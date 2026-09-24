@@ -1,0 +1,338 @@
+[
+    {
+        "path":  "apps/desktop/electron/main/application-menu.ts",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "68e7055e4bd40161a7357b7a1b199c8a0ac39c4661482b517ef9c274ab0d4863"
+    },
+    {
+        "path":  "apps/desktop/electron/main/bootstrap/window.ts",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "2aface3ec4488fa9bdd68a5400a195495621b45129fd6866e823dad6d492c053"
+    },
+    {
+        "path":  "apps/desktop/electron/main/index.ts",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  true,
+        "final_sha256":  "4cc7740f0c01942405e010b25bd464d0c7f948140a95f2798e06bdd0c8355668"
+    },
+    {
+        "path":  "apps/desktop/electron/main/ipc/session-ipc.ts",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  true,
+        "final_sha256":  "4cd0250add0cce8117ab8e541eb71940ae33891218b8943173a0fbb06c326fb1"
+    },
+    {
+        "path":  "apps/desktop/src/components/Composer.tsx",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "7fb24ae89f0f3a2add50a0e328274d11ac0c861a9c6b2f5bb3a8a4664b1a0218"
+    },
+    {
+        "path":  "apps/desktop/src/components/ConversationTopbar.tsx",
+        "preflight_category":  "上游未改：可直接迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "15ebff8bffb14421139216da9c39b5351adca082bae1b819918f53d460899ff4"
+    },
+    {
+        "path":  "apps/desktop/src/components/NotificationCenter.tsx",
+        "preflight_category":  "上游未改：可直接迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "94b8066276f22b0425649fbe640997a065d34513656a1155e738d4f87ae0e313"
+    },
+    {
+        "path":  "apps/desktop/src/components/Sidebar.tsx",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "a9e963db9eba823e3ad3c8f373708af42ebc9a74849995af7c1ffc5fe1f7e396"
+    },
+    {
+        "path":  "apps/desktop/src/components/UpdateBanner.tsx",
+        "preflight_category":  "上游未改：可直接迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "3077639d0fe5bf92ce71ef68e4e74a45477cb2a06dae95e5b8adc78535c7aa1c"
+    },
+    {
+        "path":  "apps/desktop/src/components/workpanel/WorkPanel.tsx",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "f6e50edcdbc0ad0f2ad2b548ad5f367c990433919d00e2cecd7e7e15f37697f3"
+    },
+    {
+        "path":  "apps/desktop/src/features/app/AppShell.tsx",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "b28a46ec2eef6e1651d1f96aa74238662fe0cba8aafc4905fa5eae60fbeb6c5d"
+    },
+    {
+        "path":  "apps/desktop/src/features/app/chrome.tsx",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "ab939c741f9db89053d9bac087afeab2b459794ad6acf78be2c44425967e4902"
+    },
+    {
+        "path":  "apps/desktop/src/features/chat/composer/ComposerInput.tsx",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "9bf439e173500423536f263a33f86efaa089afdd18c1708f4161923f135f91f6"
+    },
+    {
+        "path":  "apps/desktop/src/features/chat/composer/ComposerModelPicker.tsx",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "e526e1b1503e31dfb066530119c5771533cb81d22982cb58e04010ce6de49441"
+    },
+    {
+        "path":  "apps/desktop/src/features/chat/composer/ComposerStatus.tsx",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  4,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "d5a2d6ca23a4d02a6af3f6d4be10e8c1eb962f98c2565c1ca6dbf1ed8c4b7ea7"
+    },
+    {
+        "path":  "apps/desktop/src/features/chat/composer/hooks/useComposerSubmit.ts",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "1b5d7a725581e2b30e190ef9ad4eb6beea2615072d30ac82e882ea3406d565ca"
+    },
+    {
+        "path":  "apps/desktop/src/features/chat/transcript/ActivityGroup.tsx",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "6fbb3ccee371637b7edf9bbce2c932325fd82c7c71750ce427e6bcd985e1d4da"
+    },
+    {
+        "path":  "apps/desktop/src/features/chat/transcript/AssistantTurn.tsx",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "6e10a6b03b27a5cc0d8e54acec3658461b0573a6a97d52fe4d4133339b4dfb0e"
+    },
+    {
+        "path":  "apps/desktop/src/features/chat/transcript/hooks/useTranscriptScroll.ts",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "4899bfadf4d3bc83abbb50f70df2505537ab851e92cfe3acfc5b0d9774d429ed"
+    },
+    {
+        "path":  "apps/desktop/src/features/chat/transcript/shared.tsx",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "be97d9a369b767250bc471abbbe940fac6661b8e751833712424f32f9a43ade6"
+    },
+    {
+        "path":  "apps/desktop/src/lib/assistant-turns.ts",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "f98d174242ba17c575e045b5d8b8039ff975a5f83ced8eaff41162684680b428"
+    },
+    {
+        "path":  "apps/desktop/src/lib/composer-models.ts",
+        "preflight_category":  "上游未改：可直接迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "49b69de610f004986213b3a13cce1569c9bfadfaaded5093dc4ec98816a1f194"
+    },
+    {
+        "path":  "apps/desktop/src/styles/base.css",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "538b920f745ade8619ed1b8a0049e24585ca177a457f200ccdad7f260c6e7738"
+    },
+    {
+        "path":  "apps/desktop/src/styles/chrome.css",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "9ca614daadc12197cc69a84a1366bba1ccafa46d4c1057d296ae80eaee350801"
+    },
+    {
+        "path":  "apps/desktop/src/styles/composer-menus.css",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "fc92f18ef04cf3d1d92df5a905d40755fca5779a673cb0a73c652e513f97a757"
+    },
+    {
+        "path":  "apps/desktop/src/styles/composer.css",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "6975e54bf0e4798ad98c8c2794a16d1b865cb53c322ee2cb01a38d1854e1a0fe"
+    },
+    {
+        "path":  "apps/desktop/src/styles/messages.css",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "886d27bcfa5edb5e36d7e1ead9b8cceb567c579c54c6e10f4b2ae8771aa6c30e"
+    },
+    {
+        "path":  "apps/desktop/src/styles/work-panel.css",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  2,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "bccb287e1b24d76bc209b33ff2c3c0ce54ded78a73a91c3560861f972916d8de"
+    },
+    {
+        "path":  "apps/desktop/test/composer-models.test.mjs",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "f37c88ddaad78bf1ff0374368f7d1f4208cceb632a5b5a18f635cbeed2a183af"
+    },
+    {
+        "path":  "apps/desktop/test/sidebar-navigation.test.mjs",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "02e0ecb9f6231302c977c3b3b131a9c725e50789559cbb640572cd5c8dd3ac1d"
+    },
+    {
+        "path":  "apps/desktop/test/thinking-ui.test.mjs",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "21e7bd22f5b2dce72555016e03297bdb4378a42e32ed12f87e599c35dfbdcc78"
+    },
+    {
+        "path":  "apps/desktop/test/window-menu.test.mjs",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "bdcf9d5f7e453e263597e51f1c19bc0609288310862b8bf2b1ad4feae884db40"
+    },
+    {
+        "path":  "apps/desktop/test/work-panel.test.mjs",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "fbf3b1d61b7e9eb2653a01341f2bf0a3cd3fc4b2bd79f0e388361f1d8601fa8b"
+    },
+    {
+        "path":  "packages/agent-host/src/agent-host.test.ts",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "69f76c1cbd8f295f26924475ba193ca179a35d5db5724056b3b60d7f4d752370"
+    },
+    {
+        "path":  "packages/agent-host/src/agent-host.ts",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "06a396b5d940920d15fb9efa5db06d1fd401c78665dc6defe4f5a5d2ff319981"
+    },
+    {
+        "path":  "packages/agent-host/src/turn-queue.ts",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  true,
+        "final_sha256":  "27a8a56b63032458b038e6cb7e9d541a1a4fe8aea7f3782b19c572af69f9b942"
+    },
+    {
+        "path":  "packages/agent-runtime/src/provider-retry.test.ts",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "ba4b764aa3ac8d63bcfba0f3d40ff8de4e268a302d75b51e31c0087ab0bad74c"
+    },
+    {
+        "path":  "packages/agent-runtime/src/provider-retry.ts",
+        "preflight_category":  "双方改：文件级干净迁移",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "1aa7921451bec6a8303e2a13400f966d442bb5c1bc56c94c6c846e8781e76e90"
+    },
+    {
+        "path":  "packages/i18n/src/locales/de/index.ts",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "7ba531a04116342f630e1beaf4fbabc36519fe5f97083012a47a2da4da494cb4"
+    },
+    {
+        "path":  "packages/i18n/src/locales/en/index.ts",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "8118b883048709f509f8084526a2b0f3b0da5374e8b3ac7d607611c6620c76b0"
+    },
+    {
+        "path":  "packages/i18n/src/locales/es/index.ts",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "c23a6867234975cbcd5bd70234dbf545908767ea8308bbd35d01e02c9f14a7bc"
+    },
+    {
+        "path":  "packages/i18n/src/locales/fr/index.ts",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "b488e20e9f6f7bbd5f5a4bbe6ef9a1081e463137e9a4c8ce63361672282a3c36"
+    },
+    {
+        "path":  "packages/i18n/src/locales/ko/index.ts",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "94e4100045655519530243b60551d5b32dd6d928cff27b882618fb58a2c859bf"
+    },
+    {
+        "path":  "packages/i18n/src/locales/tr/index.ts",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "5fd148c70ca1df70659acae11b262444678ea93379500a6b0ba34d7561da1b57"
+    },
+    {
+        "path":  "packages/i18n/src/locales/zh-CN/index.ts",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "a7bb6d1f89a9980fa81ad0b3a80dd9da58bddb522a0b0ef3a65ac5a2563a0944"
+    },
+    {
+        "path":  "packages/i18n/src/locales/zh-TW/index.ts",
+        "preflight_category":  "文本冲突",
+        "conflict_blocks":  1,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "88f1f748fad88ab2e2f5981d60ce112c95e5c02f22fede31c0e7e1fa03ca8119"
+    },
+    {
+        "path":  "start-dev.bat",
+        "preflight_category":  "新增脚本（上游无同名）",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "27e5e0cdba0e2bb120e0b638f70607b40e30aad38a004ba1b08714d787fc0d32"
+    },
+    {
+        "path":  "start-portable.bat",
+        "preflight_category":  "新增脚本（上游无同名）",
+        "conflict_blocks":  0,
+        "equals_upstream_lf":  false,
+        "final_sha256":  "00657122bd38cd4d3eb9acf98c2d897b52dc5cadbfea4af5c5c3d223cfa1152c"
+    }
+]

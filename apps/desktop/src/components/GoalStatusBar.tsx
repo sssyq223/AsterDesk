@@ -1,0 +1,165 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  IconCheck,
+  IconChevronDown,
+  IconPencil,
+  IconStop,
+  IconTarget,
+  IconTrash,
+  IconX,
+} from "./icons";
+import { useAppStore } from "../stores/app-store";
+import { isActivePlanExecution } from "../lib/plan-mode-state";
+import { normalizeProjectPath } from "../lib/sidebar-session-groups";
+
+function elapsedLabel(startedAt: string | undefined, now: number): string {
+  const start = startedAt ? Date.parse(startedAt) : NaN;
+  if (!Number.isFinite(start)) return "";
+  const seconds = Math.max(0, Math.floor((now - start) / 1000));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+}
+
+function projectLabel(path?: string): string {
+  const normalized = normalizeProjectPath(path);
+  if (!normalized) return "";
+  return normalized.split("/").filter(Boolean).at(-1) ?? normalized;
+}
+
+/** Compact Goal execution status and non-interrupting live target editor. */
+export function GoalStatusBar() {
+  const { t } = useTranslation();
+  const activeSessionId = useAppStore((state) => state.activeSessionId);
+  const session = useAppStore((state) =>
+    state.sessions.find((item) => item.id === activeSessionId),
+  );
+  const checkpoint = useAppStore((state) =>
+    activeSessionId ? state.planCheckpoints[activeSessionId] : undefined,
+  );
+  const abort = useAppStore((state) => state.abort);
+  const steerPrompt = useAppStore((state) => state.steerPrompt);
+  const showToast = useAppStore((state) => state.showToast);
+  const [now, setNow] = useState(Date.now);
+  const [editing, setEditing] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [synced, setSynced] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  const visible =
+    session?.mode === "goal" &&
+    checkpoint?.kind === "goal" &&
+    checkpoint.status === "approved" &&
+    isActivePlanExecution(checkpoint);
+
+  useEffect(() => {
+    if (!visible) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [visible, checkpoint?.updatedAt]);
+
+  useEffect(() => {
+    if (!checkpoint || editing) return;
+    setDraft(checkpoint.markdown || checkpoint.plan || "");
+    setSynced(false);
+  }, [checkpoint?.id, checkpoint?.markdown, checkpoint?.plan, editing]);
+
+  if (!visible || !checkpoint) return null;
+  const elapsed = elapsedLabel(checkpoint.createdAt, now);
+  const path = checkpoint.artifact?.relativePath || projectLabel(session?.projectPath);
+  const title = checkpoint.title.trim() || t("goal.untitled", { defaultValue: "未命名目标" });
+
+  const beginEdit = () => {
+    setDraft(checkpoint.markdown || checkpoint.plan || "");
+    setSynced(false);
+    setEditing(true);
+  };
+
+  const cancelEdit = () => {
+    if (syncing) return;
+    setDraft(checkpoint.markdown || checkpoint.plan || "");
+    setEditing(false);
+  };
+
+  const syncGoal = async () => {
+    const content = draft.trim();
+    if (!content || syncing) return;
+    setSyncing(true);
+    try {
+      const accepted = await steerPrompt(
+        [
+          "请在不停止、不重启当前工作的前提下，同步更新当前 Goal。",
+          "已完成的工作保持不变，后续工作按以下新目标继续：",
+          "<goal-update>",
+          content,
+          "</goal-update>",
+        ].join("\n\n"),
+      );
+      if (!accepted) return;
+      setEditing(false);
+      setSynced(true);
+      showToast(t("goal.synced", { defaultValue: "目标已同步给 Agent" }), { variant: "success" });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  return (
+    <div className={`goal-status-bar${editing ? " is-editing" : ""}`} role="status" aria-live="polite">
+      <span className="goal-status-icon" aria-hidden><IconTarget size={14} /></span>
+      {editing ? (
+        <div className="goal-status-editor">
+          <div className="goal-status-editor-heading">
+            <strong>{title}</strong>
+            <span>{t("goal.editing", { defaultValue: "编辑目标内容" })}</span>
+          </div>
+          <textarea
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+                event.preventDefault();
+                void syncGoal();
+              }
+              if (event.key === "Escape") {
+                event.preventDefault();
+                cancelEdit();
+              }
+            }}
+            disabled={syncing}
+            autoFocus
+          />
+          <div className="goal-status-editor-actions">
+            <span>{t("goal.syncHint", { defaultValue: "同步不会中断当前工作" })}</span>
+            <button type="button" onClick={cancelEdit} disabled={syncing}><IconX size={13} />取消</button>
+            <button type="button" className="primary" onClick={() => void syncGoal()} disabled={syncing || !draft.trim()}>
+              <IconCheck size={13} />{syncing ? "同步中…" : "同步给 Agent"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <span className="goal-status-copy">
+            <strong>{t("goal.inProgress", { defaultValue: "进行中的目标" })}</strong>
+            <span className="goal-status-title" title={title}>{title}</span>
+            {path ? <span className="goal-status-path" title={path}>{path}</span> : null}
+            {synced ? <span className="goal-status-synced">已同步</span> : null}
+          </span>
+          {elapsed ? <time className="goal-status-elapsed">{elapsed}</time> : null}
+          <button type="button" className="goal-status-action" title="编辑目标" aria-label="编辑目标" onClick={beginEdit}>
+            <IconPencil size={13} />
+          </button>
+          <button type="button" className="goal-status-action" title={t("goal.pause", { defaultValue: "暂停目标" })} aria-label={t("goal.pause", { defaultValue: "暂停目标" })} onClick={() => void abort()}>
+            <IconStop size={13} />
+          </button>
+          <button type="button" className="goal-status-action" title={t("goal.close", { defaultValue: "关闭目标状态" })} aria-label={t("goal.close", { defaultValue: "关闭目标状态" })} disabled>
+            <IconTrash size={13} />
+          </button>
+          <span className="goal-status-chevron" aria-hidden><IconChevronDown size={13} /></span>
+        </>
+      )}
+    </div>
+  );
+}

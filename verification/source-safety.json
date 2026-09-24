@@ -1,0 +1,294 @@
+{
+    "snapshots":  [
+                      {
+                          "path":  "apps/desktop/electron/main/application-menu.ts",
+                          "expected":  "3ae06401633373be0059847f7156f7e6f3acf4113f30a700698ab2a69f16c222",
+                          "actual":  "3ae06401633373be0059847f7156f7e6f3acf4113f30a700698ab2a69f16c222",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/electron/main/bootstrap/window.ts",
+                          "expected":  "3fd53ae22a0282252b53f65692e5f1f340237e318f40cb94c7bf5adcb51a3e2a",
+                          "actual":  "3fd53ae22a0282252b53f65692e5f1f340237e318f40cb94c7bf5adcb51a3e2a",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/electron/main/index.ts",
+                          "expected":  "d8cc48e7aaada7f05b6e82fccba8ba5508fd85742c01587d61457777e1be9a7a",
+                          "actual":  "d8cc48e7aaada7f05b6e82fccba8ba5508fd85742c01587d61457777e1be9a7a",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/electron/main/ipc/session-ipc.ts",
+                          "expected":  "ab45f5c065fdb198558d4722a60e63653671cb33cec79013623a7841a0731c3b",
+                          "actual":  "ab45f5c065fdb198558d4722a60e63653671cb33cec79013623a7841a0731c3b",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/components/Composer.tsx",
+                          "expected":  "8db328e4e0d0e68ca8a482c36b3123fba936dda8aa3ac2a10581bcb8f9613a43",
+                          "actual":  "8db328e4e0d0e68ca8a482c36b3123fba936dda8aa3ac2a10581bcb8f9613a43",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/components/ConversationTopbar.tsx",
+                          "expected":  "15ebff8bffb14421139216da9c39b5351adca082bae1b819918f53d460899ff4",
+                          "actual":  "15ebff8bffb14421139216da9c39b5351adca082bae1b819918f53d460899ff4",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/components/NotificationCenter.tsx",
+                          "expected":  "b5091d4a90a8f672142254c3d76c9480f12de4e38589cee1f2290a90a0956529",
+                          "actual":  "b5091d4a90a8f672142254c3d76c9480f12de4e38589cee1f2290a90a0956529",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/components/Sidebar.tsx",
+                          "expected":  "98de85d501d5902aa03a5f831b000bb3c149791d9f4e05eb28b24301b551d2ad",
+                          "actual":  "98de85d501d5902aa03a5f831b000bb3c149791d9f4e05eb28b24301b551d2ad",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/components/UpdateBanner.tsx",
+                          "expected":  "3077639d0fe5bf92ce71ef68e4e74a45477cb2a06dae95e5b8adc78535c7aa1c",
+                          "actual":  "3077639d0fe5bf92ce71ef68e4e74a45477cb2a06dae95e5b8adc78535c7aa1c",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/components/workpanel/WorkPanel.tsx",
+                          "expected":  "92b101ff1c1f50d3eb0ce5d073e8e8b59b510bf652638624311b3dfec20b0ff4",
+                          "actual":  "92b101ff1c1f50d3eb0ce5d073e8e8b59b510bf652638624311b3dfec20b0ff4",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/features/app/AppShell.tsx",
+                          "expected":  "b90178dfcbb8786ac3f111ec1a99ae6333dbe784fcb107a7942f29a5cba6e2e8",
+                          "actual":  "b90178dfcbb8786ac3f111ec1a99ae6333dbe784fcb107a7942f29a5cba6e2e8",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/features/app/chrome.tsx",
+                          "expected":  "cb7fa7e7e603d7c1c45eaef4ac0e6c2d995383d02f2fda5ae201ada2163539b8",
+                          "actual":  "cb7fa7e7e603d7c1c45eaef4ac0e6c2d995383d02f2fda5ae201ada2163539b8",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/features/chat/composer/ComposerInput.tsx",
+                          "expected":  "977b5783ab10416ba0e0403620bc4c07fcd939d35e3a7a3d830d65f260b44c42",
+                          "actual":  "977b5783ab10416ba0e0403620bc4c07fcd939d35e3a7a3d830d65f260b44c42",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/features/chat/composer/ComposerModelPicker.tsx",
+                          "expected":  "c522522b0eacdcf980266d38b9c0b550e07c38859da2f80016f8d68ae647193b",
+                          "actual":  "c522522b0eacdcf980266d38b9c0b550e07c38859da2f80016f8d68ae647193b",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/features/chat/composer/ComposerStatus.tsx",
+                          "expected":  "71610cc37919c967fe55fe8f1fa4548eb12b1e0ff71fbddaf3cd67784c05b001",
+                          "actual":  "71610cc37919c967fe55fe8f1fa4548eb12b1e0ff71fbddaf3cd67784c05b001",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/features/chat/composer/hooks/useComposerSubmit.ts",
+                          "expected":  "2fc7fdcdcc440ac1e402366fe24af56f5583ab0e6fe2ce27a648f74c1b2c2d10",
+                          "actual":  "2fc7fdcdcc440ac1e402366fe24af56f5583ab0e6fe2ce27a648f74c1b2c2d10",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/features/chat/transcript/ActivityGroup.tsx",
+                          "expected":  "729a804b5d99809d0daf2013fc5692171245918946ec7706566e26aa39f12560",
+                          "actual":  "729a804b5d99809d0daf2013fc5692171245918946ec7706566e26aa39f12560",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/features/chat/transcript/AssistantTurn.tsx",
+                          "expected":  "9d1bd8d440c4468b607fc58ff1e179ba3425f376192de5a0f10845849e49c21b",
+                          "actual":  "9d1bd8d440c4468b607fc58ff1e179ba3425f376192de5a0f10845849e49c21b",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/features/chat/transcript/hooks/useTranscriptScroll.ts",
+                          "expected":  "9cddfb70a2bb0afefc36a4251ede9abd2a52ee6e02144d55e8d2dddf12bdb119",
+                          "actual":  "9cddfb70a2bb0afefc36a4251ede9abd2a52ee6e02144d55e8d2dddf12bdb119",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/features/chat/transcript/shared.tsx",
+                          "expected":  "b9715b4296e07150a8b6ad01af1cf23aee4f382edaab198f42fd53b974bcc502",
+                          "actual":  "b9715b4296e07150a8b6ad01af1cf23aee4f382edaab198f42fd53b974bcc502",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/lib/assistant-turns.ts",
+                          "expected":  "531e5a0e74ae8de51c6a99cd6dee5bab5829dde78842d244ea8a7e1dc29c94f2",
+                          "actual":  "531e5a0e74ae8de51c6a99cd6dee5bab5829dde78842d244ea8a7e1dc29c94f2",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/lib/composer-models.ts",
+                          "expected":  "49b69de610f004986213b3a13cce1569c9bfadfaaded5093dc4ec98816a1f194",
+                          "actual":  "49b69de610f004986213b3a13cce1569c9bfadfaaded5093dc4ec98816a1f194",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/styles/base.css",
+                          "expected":  "a88eb0a958074066058db2df4f54dae4d02442528573fd4eb95e067e104743d1",
+                          "actual":  "a88eb0a958074066058db2df4f54dae4d02442528573fd4eb95e067e104743d1",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/styles/chrome.css",
+                          "expected":  "d4300778b145bd468bb1a7c862df43945ff97b43646e846332840d8239708e2d",
+                          "actual":  "d4300778b145bd468bb1a7c862df43945ff97b43646e846332840d8239708e2d",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/styles/composer-menus.css",
+                          "expected":  "13b75380bd44022603da7eb31387ba9cd80c18afb10822047a6ff12c1587e9a9",
+                          "actual":  "13b75380bd44022603da7eb31387ba9cd80c18afb10822047a6ff12c1587e9a9",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/styles/composer.css",
+                          "expected":  "cc967a8c2d92a7af8bf2ec3cdc4bae26da2cb77a5cea9ee40134651415afe6ff",
+                          "actual":  "cc967a8c2d92a7af8bf2ec3cdc4bae26da2cb77a5cea9ee40134651415afe6ff",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/styles/messages.css",
+                          "expected":  "ec6fbdae7dc648470475b8456333e6b01f31cba3c8f9f725b4967ae91e3e9655",
+                          "actual":  "ec6fbdae7dc648470475b8456333e6b01f31cba3c8f9f725b4967ae91e3e9655",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/src/styles/work-panel.css",
+                          "expected":  "f95d9b5f0e636c434c7d2deb1b6ec18e25d1aeaa578a33978786f54ea92ddac6",
+                          "actual":  "f95d9b5f0e636c434c7d2deb1b6ec18e25d1aeaa578a33978786f54ea92ddac6",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/test/composer-models.test.mjs",
+                          "expected":  "3dd83b94f5dda2f961a270237d712f11d9b64e4b935de4e76e852f8c8f5c389e",
+                          "actual":  "3dd83b94f5dda2f961a270237d712f11d9b64e4b935de4e76e852f8c8f5c389e",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/test/sidebar-navigation.test.mjs",
+                          "expected":  "e348a2fde01576dec4391f414e4b5a090e2397893904e2039567a155411b01b5",
+                          "actual":  "e348a2fde01576dec4391f414e4b5a090e2397893904e2039567a155411b01b5",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/test/thinking-ui.test.mjs",
+                          "expected":  "a0f12f5420e6db344efa62448c2d0a34c3ff0e52ff6748fefbe179a3ad5c1cfc",
+                          "actual":  "a0f12f5420e6db344efa62448c2d0a34c3ff0e52ff6748fefbe179a3ad5c1cfc",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/test/window-menu.test.mjs",
+                          "expected":  "e328e4e9b53f7bc536e34f0a58376fa5946e7f82202d89588860647bf7694908",
+                          "actual":  "e328e4e9b53f7bc536e34f0a58376fa5946e7f82202d89588860647bf7694908",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "apps/desktop/test/work-panel.test.mjs",
+                          "expected":  "229d7bcb5b677ec79650f1513a2428724efc294089dd8c1564c8c81d78bfe268",
+                          "actual":  "229d7bcb5b677ec79650f1513a2428724efc294089dd8c1564c8c81d78bfe268",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/agent-host/src/agent-host.test.ts",
+                          "expected":  "8a191cf9096876aacfc577fca9e0a05763838de1033338fa141774f326b979ed",
+                          "actual":  "8a191cf9096876aacfc577fca9e0a05763838de1033338fa141774f326b979ed",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/agent-host/src/agent-host.ts",
+                          "expected":  "ba1a6e9d20b6d55ac2b0d85495488d74fa00d2da97faf6334af2cb827bab6138",
+                          "actual":  "ba1a6e9d20b6d55ac2b0d85495488d74fa00d2da97faf6334af2cb827bab6138",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/agent-host/src/turn-queue.ts",
+                          "expected":  "39c28c794c8532ed863e9f2b8eb13f63f919a41a44321853feed67e2f91f0adb",
+                          "actual":  "39c28c794c8532ed863e9f2b8eb13f63f919a41a44321853feed67e2f91f0adb",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/agent-runtime/src/provider-retry.test.ts",
+                          "expected":  "28fc889e246be600df0545cfc7e7d3e7758d48cd2ab5a1f1cad6defef658f3aa",
+                          "actual":  "28fc889e246be600df0545cfc7e7d3e7758d48cd2ab5a1f1cad6defef658f3aa",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/agent-runtime/src/provider-retry.ts",
+                          "expected":  "a31e339856178b9da42065df61f37895520657ab5f1c9eea9d9fc09319cd96a3",
+                          "actual":  "a31e339856178b9da42065df61f37895520657ab5f1c9eea9d9fc09319cd96a3",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/i18n/src/locales/de/index.ts",
+                          "expected":  "66585f163724185edfcf969780a68fc9a7cf2c8a5bf7c84f0b5ce1adaafeae5d",
+                          "actual":  "66585f163724185edfcf969780a68fc9a7cf2c8a5bf7c84f0b5ce1adaafeae5d",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/i18n/src/locales/en/index.ts",
+                          "expected":  "099b084e384ab6fea6df3e2948b4e7807b7c38ecd8596707023727bf615f7337",
+                          "actual":  "099b084e384ab6fea6df3e2948b4e7807b7c38ecd8596707023727bf615f7337",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/i18n/src/locales/es/index.ts",
+                          "expected":  "db8789eccc2f1642af83bfb365564718fdc2492a0f18826840e4527e749e419c",
+                          "actual":  "db8789eccc2f1642af83bfb365564718fdc2492a0f18826840e4527e749e419c",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/i18n/src/locales/fr/index.ts",
+                          "expected":  "38eb2771ade0e65d225a3654a608930ba917b3e9a107fa4e6c61e32fa2da52c2",
+                          "actual":  "38eb2771ade0e65d225a3654a608930ba917b3e9a107fa4e6c61e32fa2da52c2",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/i18n/src/locales/ko/index.ts",
+                          "expected":  "13c0287842160ee499e92624ad7a69b89d07dedccfc16bba895ab29e805ef9d0",
+                          "actual":  "13c0287842160ee499e92624ad7a69b89d07dedccfc16bba895ab29e805ef9d0",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/i18n/src/locales/tr/index.ts",
+                          "expected":  "cc104a471eb0ca921cd2c2cf537797b3bc7000a3ff763c9a81f61ba462cb4efb",
+                          "actual":  "cc104a471eb0ca921cd2c2cf537797b3bc7000a3ff763c9a81f61ba462cb4efb",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/i18n/src/locales/zh-CN/index.ts",
+                          "expected":  "2697ef292dff28c046c01718d8f94a13f56f2761a36b5af9fc71b99781dd2a28",
+                          "actual":  "2697ef292dff28c046c01718d8f94a13f56f2761a36b5af9fc71b99781dd2a28",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "packages/i18n/src/locales/zh-TW/index.ts",
+                          "expected":  "d54210b64e9afb8733d8ce09406d679bbaa5be3445b65f803c7d59419046d8ca",
+                          "actual":  "d54210b64e9afb8733d8ce09406d679bbaa5be3445b65f803c7d59419046d8ca",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "start-dev.bat",
+                          "expected":  "97f01fbf3f8982ecb28b17f2a60237c0ee06cd70d46fb7544aa45b12c55c6c0e",
+                          "actual":  "97f01fbf3f8982ecb28b17f2a60237c0ee06cd70d46fb7544aa45b12c55c6c0e",
+                          "unchanged":  true
+                      },
+                      {
+                          "path":  "start-portable.bat",
+                          "expected":  "00657122bd38cd4d3eb9acf98c2d897b52dc5cadbfea4af5c5c3d223cfa1152c",
+                          "actual":  "00657122bd38cd4d3eb9acf98c2d897b52dc5cadbfea4af5c5c3d223cfa1152c",
+                          "unchanged":  true
+                      }
+                  ],
+    "index_sha256":  "6a5183011cc5c86cc92c80d9592984901f1edce07afd5dace256732abb079d1e",
+    "config_sha256":  "05becdb83bb897f6103c8d91439e2e9092144edf5b3955a746fce4975c12bfdc"
+}

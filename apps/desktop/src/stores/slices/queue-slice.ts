@@ -1,0 +1,920 @@
+import i18n from "i18next";
+import type {
+  AgentQueueChangedEvent,
+  AgentPromptAttachment,
+  AppError,
+  SessionSummary,
+  UiMessage,
+  QueuedTurnSummary,
+} from "@asterdesk/shared";
+import { api } from "../../lib/api";
+import {
+  enqueueQueuedPrompt,
+  canReorderQueuedPrompt,
+  isPendingQueuedPrompt,
+  isQueueReceiptGuarded,
+  isQueueMutationLocked,
+  queuedPromptForSession,
+  removeQueuedPrompt,
+  reorderQueuedPrompt,
+  type QueuedPrompt,
+  type QueuedPromptDirection,
+} from "../../lib/queued-prompts";
+import type {
+  ComposerDraftSnapshot,
+  ComposerPrefill,
+} from "../../lib/composer-smart-stop";
+import { optimisticUserMessage } from "../../lib/session-transcript";
+import type { AppState } from "../app-state";
+import {
+  type SessionRuntime,
+  type SubmittedComposerDraft,
+} from "../runtime/session-runtime";
+import type { StoreAccess } from "./types";
+
+type PromptAttachmentConverter = (
+  references: ComposerDraftSnapshot["fileReferences"],
+) => AgentPromptAttachment[];
+
+export type QueueSliceDependencies = StoreAccess & {
+  runtime: SessionRuntime;
+  promptAttachmentsFromDraft: PromptAttachmentConverter;
+  withoutRecordKey: <T>(record: Record<string, T>, key: string) => Record<string, T>;
+  promptFallbackSessionTitle: (content: string, emptyTitle: string) => string;
+  untitledTaskTitle: () => string;
+  isDefaultSessionTitle: (title?: string | null) => boolean;
+  viewingSessionIdForPrompt: (
+    state: Pick<AppState, "page" | "activeSessionId">,
+    sessionId: string,
+  ) => string | null;
+  messageErrorFromUnknown: (error: unknown) => AppError;
+  assistantErrorMessage: (error: AppError) => UiMessage;
+  materializeDraftSession: (intent?: number) => Promise<string | null>;
+};
+
+/** IPC can wrap RACP error.data in AppError.details (and nest details again). */
+function queueFailure(error: unknown): {
+  message: string;
+  capacity: boolean;
+  contextPause?: "context-too-large" | "context-compaction-failed";
+} {
+  const pending: unknown[] = [error];
+  const seen = new Set<object>();
+  let message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  let full = false;
+  let limit: number | undefined;
+  let contextPause: "context-too-large" | "context-compaction-failed" | undefined;
+  while (pending.length) {
+    const value = pending.shift();
+    if (!value || typeof value !== "object" || seen.has(value)) continue;
+    seen.add(value);
+    const record = value as Record<string, unknown>;
+    if (!message && typeof record.message === "string") message = record.message;
+    if (record.code === "CONTEXT_TOO_LARGE") contextPause = "context-too-large";
+    if (record.code === "CONTEXT_COMPACTION_FAILED") contextPause = "context-compaction-failed";
+    // AGENT_BUSY alone also means native/session/host contention, not capacity.
+    if (record.queueFull === true || record.code === "QUEUE_FULL" || record.errorCode === "QUEUE_FULL") full = true;
+    const candidate = record.maxQueuedTurnsPerSession;
+    if (limit === undefined && typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate >= 0) limit = candidate;
+    for (const key of ["details", "data", "error", "cause"]) pending.push(record[key]);
+  }
+  full ||= /\bQUEUE_FULL\b|\bsession queue is full\b/i.test(message);
+  return {
+    capacity: full,
+    contextPause,
+    message: full ? i18n.t("chat.queueFull", { limit: limit ?? 100 }) : message || String(error),
+  };
+}
+
+const LEGACY_CONTINUE_PROMPTS = new Set([
+  "Continue the user's unfinished task.",
+  "Continue the current task",
+  "继续用户未完成的任务",
+  "继续当前任务",
+  "繼續使用者未完成的任務",
+  "繼續當前任務",
+  "Kullanıcının bitmemiş görevine devam et.",
+  "Geçerli göreve devam et",
+  "사용자가 완료하지 못한 작업을 계속하세요.",
+  "현재 작업 계속",
+  "Continuar con la tarea inacabada del usuario.",
+  "Continuar la tarea actual",
+  "Continuer la tâche inachevée de l'utilisateur.",
+  "Continuer la tâche en cours",
+  "Mit der unvollendeten Aufgabe des Benutzers fortfahren.",
+  "Mit der aktuellen Aufgabe fortfahren",
+]);
+
+function isLegacyContinuePrompt(entry: Pick<QueuedTurnSummary, "content" | "createdAt">): boolean {
+  // These exact phrases came from the removed Continue button. They are
+  // transport leftovers, not user-authored prompts, so never mirror or keep
+  // them even when a recent queue record is restored after a quick restart.
+  void entry.createdAt;
+  return LEGACY_CONTINUE_PROMPTS.has(entry.content.trim().replace(/\s+/g, " "));
+}
+
+export function createQueueSlice({
+  get,
+  set,
+  runtime,
+  promptAttachmentsFromDraft,
+  withoutRecordKey,
+  promptFallbackSessionTitle,
+  untitledTaskTitle,
+  isDefaultSessionTitle,
+  viewingSessionIdForPrompt,
+  messageErrorFromUnknown,
+  assistantErrorMessage,
+  materializeDraftSession,
+}: QueueSliceDependencies): Pick<
+  AppState,
+  | "enqueuePrompt"
+  | "removeQueuedPrompt"
+  | "moveQueuedPrompt"
+  | "editQueuedPrompt"
+  | "sendQueuedNow"
+  | "refreshQueuedPrompts"
+  | "applyQueueChanged"
+  | "sendPrompt"
+  | "steerPrompt"
+> {
+  const queuedDrafts = new Map<string, ComposerDraftSnapshot>();
+  const editedQueuePlacements = new Map<string, {
+    targetId: string;
+    placement: "before" | "after";
+  }>();
+  const pendingSubmissions = new Set<string>();
+  const canceledPendingQueueIds = new Set<string>();
+  const immediateRequests = new Set<string>();
+  // A send-now click can arrive before queuePrompt returns its durable ID.
+  const pendingImmediateQueueIds = new Set<string>();
+  // Suppress only the transient Ctrl+Enter transport mirror, never fallback
+  // queues or uncertain/delivered receipts after the request settles.
+  const inlineImmediateIds = new Set<string>();
+  const queueRefreshes = new Map<string, symbol>();
+  const reorderRequests = new Set<string>();
+  const removalRequests = new Set<string>();
+
+  let editingQueue = false;
+
+  async function sendNow(sessionId: string, promptId: string, expectedTurnId: string | null, initialMessage?: UiMessage): Promise<boolean> {
+    if (immediateRequests.has(promptId) || removalRequests.has(promptId) || get().pendingPlans[sessionId]?.status === "pending") return false;
+    if (get().sessions.find((session) => session.id === sessionId)?.source === "pi-native") {
+      get().showToast(i18n.t("chat.nativeSessionBusy"), { variant: "info" });
+      return false;
+    }
+    const item = queuedPromptForSession(get().queuedPrompts, sessionId, promptId);
+    if (!item) return false;
+    const message = initialMessage ?? optimisticUserMessage(item.sessionMessageId ?? item.userMessageId ?? promptId, item.content, item.draft.fileReferences);
+    message.steering = true;
+    const transcript = get().activeSessionId === sessionId
+      ? get().messages : runtime.sessionTranscriptCache.get(sessionId);
+    const inserted = !transcript?.some((row) => row.id === message.id);
+    // A retry must not overwrite a confirmed echo with a retractable row.
+    if (inserted) runtime.insertOptimisticUserMessage(sessionId, message);
+    immediateRequests.add(promptId);
+    const mark = (sendingNow: boolean) => set((state) => {
+      const queue = state.queuedPrompts[sessionId];
+      if (!queue) return { queuedPrompts: state.queuedPrompts };
+      return {
+        queuedPrompts: {
+          ...state.queuedPrompts,
+          [sessionId]: queue.map((item) =>
+            item.id === promptId ? { ...item, sendingNow } : item),
+        },
+      };
+    });
+    mark(true);
+    try {
+      const result = await api.prioritizeQueuedPrompt(promptId, expectedTurnId);
+      set((state) => ({ queuedPrompts: {
+        ...state.queuedPrompts,
+        [sessionId]: (state.queuedPrompts[sessionId] ?? []).map((row) => row.id === promptId
+          ? {
+              ...row,
+              presentedInTranscript: inserted || row.presentedInTranscript,
+              queueStatus: result.delivery === "steered" ? "delivered" : row.priority !== undefined ? "promoted" : "queued",
+            } : row),
+      } }));
+      if (result.delivery !== "steered") {
+        // The user has already submitted this row. Keep its optimistic echo in
+        // the transcript while the current turn settles; the Host will later
+        // acknowledge the same message id when the queued turn starts.
+        if (result.delivery === "queued") {
+          get().showToast(i18n.t("chat.steeringQueued"), { variant: "info" });
+          runtime.insertOptimisticUserMessage(sessionId, { ...message, steering: false });
+        }
+      } else if (result.cleanupPending) {
+        get().showToast(i18n.t("chat.steeringCleanupPending"), { variant: "error" });
+      } else {
+        set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
+      }
+      return result.delivery === "steered";
+    } catch (error) {
+      // Failed IPC is not proof of refusal. Keep a retryable receipt guard even
+      // if the queue refresh is offline; a Host event can confirm it is unsent.
+      set((state) => ({ queuedPrompts: {
+        ...state.queuedPrompts,
+        [sessionId]: (state.queuedPrompts[sessionId] ?? []).map((row) => row.id === promptId
+          ? { ...row, queueStatus: row.queueStatus === "delivered" ? "delivered" : "ambiguous" } : row),
+      } }));
+      if (inserted) runtime.retractOptimisticUserMessage(sessionId, message);
+      get().showToast(queueFailure(error).message, { variant: "error" });
+      return false;
+    } finally {
+      immediateRequests.delete(promptId);
+      // Clear RPC feedback even if refresh fails; receipt guards are independent.
+      mark(false);
+      void get().refreshQueuedPrompts(sessionId);
+    }
+  }
+  /** Reconcile an uncertain/accepted receipt before allowing a mutation. */
+  async function reconcileQueuedReceipt(
+    sessionId: string,
+    promptId: string,
+  ): Promise<"removed" | "queued" | "blocked"> {
+    const item = queuedPromptForSession(get().queuedPrompts, sessionId, promptId);
+    if (!item || !isQueueReceiptGuarded(item)) return item ? "queued" : "blocked";
+    if (immediateRequests.has(promptId) || removalRequests.has(promptId)) return "blocked";
+    immediateRequests.add(promptId);
+    const mark = (sendingNow: boolean) => set((state) => {
+      const queue = state.queuedPrompts[sessionId];
+      if (!queue) return { queuedPrompts: state.queuedPrompts };
+      return {
+        queuedPrompts: {
+          ...state.queuedPrompts,
+          [sessionId]: queue.map((row) =>
+            row.id === promptId ? { ...row, sendingNow } : row),
+        },
+      };
+    });
+    mark(true);
+    try {
+      const result = await api.prioritizeQueuedPrompt(
+        promptId,
+        get().agentStatuses[sessionId]?.currentTurnId ?? null,
+      );
+      if (result.delivery === "steered" && !result.cleanupPending) {
+        set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
+        queuedDrafts.delete(promptId);
+        return "removed";
+      }
+      if (result.delivery === "started") {
+        set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
+        queuedDrafts.delete(promptId);
+        return "removed";
+      }
+      set((state) => ({ queuedPrompts: {
+        ...state.queuedPrompts,
+        [sessionId]: (state.queuedPrompts[sessionId] ?? []).map((row) => row.id === promptId
+          ? {
+              ...row,
+              queueStatus: result.cleanupPending || result.delivery === "steered"
+                ? "delivered"
+                : row.priority !== undefined ? "promoted" : "queued",
+            }
+          : row),
+      } }));
+      if (result.cleanupPending) {
+        get().showToast(i18n.t("chat.steeringCleanupPending"), { variant: "error" });
+        return "blocked";
+      }
+      return "queued";
+    } catch (error) {
+      set((state) => ({ queuedPrompts: {
+        ...state.queuedPrompts,
+        [sessionId]: (state.queuedPrompts[sessionId] ?? []).map((row) => row.id === promptId
+          ? { ...row, queueStatus: "ambiguous" } : row),
+      } }));
+      get().showToast(queueFailure(error).message, { variant: "error" });
+      return "blocked";
+    } finally {
+      immediateRequests.delete(promptId);
+      mark(false);
+      void get().refreshQueuedPrompts(sessionId);
+    }
+  }
+
+  function toQueuedPrompt(entry: QueuedTurnSummary): QueuedPrompt {
+    const localRow = get().queuedPrompts[entry.sessionId]?.find((row) => row.id === entry.id);
+    return {
+      id: entry.id,
+      sessionId: entry.sessionId,
+      content: entry.content,
+      ...(entry.sessionMessageId ? { sessionMessageId: entry.sessionMessageId } : {}),
+      ...(entry.userMessageId ? { userMessageId: entry.userMessageId } : {}),
+      draft: queuedDrafts.get(entry.id) ?? localRow?.draft ?? {
+        text: entry.content,
+        fileReferences: (entry.attachments ?? []).map((attachment) => ({ ...attachment })),
+      },
+      createdAt: Date.parse(entry.createdAt) || Date.now(),
+      ...(entry.priority === undefined ? {} : { priority: entry.priority }),
+      queueStatus: entry.queueStatus ?? (entry.priority !== undefined ? "promoted" : "queued"),
+      sendingNow: immediateRequests.has(entry.id),
+      presentedInTranscript:
+        inlineImmediateIds.has(entry.id) ||
+        Boolean(entry.userMessageId && inlineImmediateIds.has(entry.userMessageId)) ||
+        localRow?.presentedInTranscript === true,
+    };
+  }
+
+  function applyQueueEntries(
+    sessionId: string,
+    entries: QueuedTurnSummary[],
+  ): void {
+    const promotedIds = new Set(
+      entries
+        .filter((entry) => entry.queueStatus === "promoted" || entry.priority !== undefined)
+        .map((entry) => entry.sessionMessageId ?? entry.userMessageId)
+        .filter((id): id is string => Boolean(id)),
+    );
+    for (const entry of entries) {
+      if (entry.queueStatus !== "promoted" && entry.priority === undefined) continue;
+      const messageId = entry.sessionMessageId ?? entry.userMessageId;
+      if (!messageId || inlineImmediateIds.has(messageId)) continue;
+      const fileReferences = (entry.attachments ?? []).map((attachment) => ({ ...attachment }));
+      runtime.insertOptimisticUserMessage?.(
+        sessionId,
+        optimisticUserMessage(messageId, entry.content, fileReferences, entry.createdAt),
+      );
+    }
+    set((state) => {
+      const current = state.queuedPrompts[sessionId] ?? [];
+      const pending = current.filter(isPendingQueuedPrompt);
+      const mirrored = entries.map((entry) => {
+        const row = toQueuedPrompt(entry);
+        const messageId = entry.sessionMessageId ?? entry.userMessageId;
+        return messageId && promotedIds.has(messageId) ? { ...row, presentedInTranscript: true } : row;
+      });
+      for (const item of current) {
+        if (
+          !isPendingQueuedPrompt(item) &&
+          !entries.some((entry) => entry.id === item.id)
+        ) {
+          queuedDrafts.delete(item.id);
+        }
+      }
+      const next = { ...state.queuedPrompts };
+      const merged = [...mirrored, ...pending];
+      if (merged.length === 0) delete next[sessionId];
+      else next[sessionId] = merged;
+      return { queuedPrompts: next };
+    });
+  }
+
+  /** Keep the row/draft until the Host confirms that it was actually retracted. */
+  async function detachQueuedPrompt(
+    sessionId: string,
+    promptId: string,
+    mode: "remove" | "edit" = "remove",
+  ): Promise<boolean> {
+    let item = queuedPromptForSession(get().queuedPrompts, sessionId, promptId);
+    if (!item || removalRequests.has(promptId)) return false;
+    if (isPendingQueuedPrompt(item)) {
+      canceledPendingQueueIds.add(promptId);
+      set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
+      queuedDrafts.delete(promptId);
+      return true;
+    }
+    if (isQueueReceiptGuarded(item)) {
+      const outcome = await reconcileQueuedReceipt(sessionId, promptId);
+      if (outcome === "removed") return mode === "remove";
+      if (outcome === "blocked") return false;
+      item = queuedPromptForSession(get().queuedPrompts, sessionId, promptId);
+      if (!item) return mode === "remove";
+    }
+    if (isQueueMutationLocked(item)) return false;
+    removalRequests.add(promptId);
+    try {
+      await api.removeQueuedPrompt(promptId);
+      set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
+      queuedDrafts.delete(promptId);
+      return true;
+    } catch (error) {
+      const message = queueFailure(error).message;
+      if (/only (?:an? )?undelivered queued turn can be canceled|only a queued turn can be canceled|already running/i.test(message)) {
+        // The renderer's queue mirror can race the Host drain: the row was
+        // visible when clicked, but the Host has already started it. It is no
+        // longer editable/removable, so reconcile locally without an error.
+        set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
+        void get().refreshQueuedPrompts(sessionId);
+        return false;
+      }
+      get().showToast(message, { variant: "error" });
+      void get().refreshQueuedPrompts(sessionId);
+      return false;
+    } finally {
+      removalRequests.delete(promptId);
+    }
+  }
+
+  return {
+    enqueuePrompt: async (content, draft, requestedSessionId, immediate = false) => {
+      const sessionId = requestedSessionId ?? get().activeSessionId;
+      if (!sessionId) return false;
+      const expectedTurnId = get().agentStatuses[sessionId]?.currentTurnId ?? null;
+      const queuedDraft: ComposerDraftSnapshot = draft
+        ? {
+            text: draft.text,
+            fileReferences: draft.fileReferences.map((reference) => ({
+              ...reference,
+            })),
+          }
+        : { text: content, fileReferences: [] };
+      const attachments = promptAttachmentsFromDraft(queuedDraft.fileReferences);
+      const editPlacement = editedQueuePlacements.get(sessionId);
+      const optimistic = immediate ? optimisticUserMessage(crypto.randomUUID(), content, queuedDraft.fileReferences) : undefined;
+      if (optimistic) {
+        optimistic.steering = true;
+        inlineImmediateIds.add(optimistic.id);
+        runtime.insertOptimisticUserMessage(sessionId, optimistic);
+      }
+      const item: QueuedPrompt = {
+        id: `pending:${crypto.randomUUID()}`,
+        sessionId,
+        content,
+        draft: queuedDraft,
+        createdAt: Date.now(),
+        sendingNow: immediate,
+        ...(optimistic ? { userMessageId: optimistic.id, presentedInTranscript: true } : {}),
+      };
+      set((state) => ({
+        queuedPrompts: enqueueQueuedPrompt(state.queuedPrompts, item),
+      }));
+      let acknowledgedId: string | undefined;
+      return api
+        .queuePrompt({
+          sessionId,
+          content,
+          ...(optimistic ? { userMessageId: optimistic.id, idempotencyKey: `immediate:${optimistic.id}` } : {}),
+          ...(attachments.length ? { attachments } : {}),
+        })
+        .then(async (entry) => {
+          acknowledgedId = entry.id;
+          const sendAfterAdmission = immediate || pendingImmediateQueueIds.delete(item.id);
+          if (canceledPendingQueueIds.delete(item.id)) {
+            set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, item.id) }));
+            if (optimistic) runtime.retractOptimisticUserMessage(sessionId, optimistic);
+            try { await api.removeQueuedPrompt(entry.id); } catch { void get().refreshQueuedPrompts(sessionId); }
+            return false;
+          }
+          if (optimistic) inlineImmediateIds.add(entry.id);
+          queuedDrafts.set(entry.id, queuedDraft);
+          const durableRow = toQueuedPrompt(
+            optimistic && !entry.userMessageId ? { ...entry, userMessageId: optimistic.id } : entry,
+          );
+          const localQueue = get().queuedPrompts[sessionId] ?? [];
+          const pendingIndex = localQueue.findIndex((row) => row.id === item.id);
+          const localReorder =
+            pendingIndex >= 0 && !editPlacement
+              ? {
+                  target:
+                    pendingIndex > 0
+                      ? localQueue[pendingIndex - 1]
+                      : localQueue[pendingIndex + 1],
+                  placement: pendingIndex > 0 ? "after" as const : "before" as const,
+                }
+              : undefined;
+          set((state) => {
+            const queue = state.queuedPrompts[sessionId] ?? [];
+            const index = queue.findIndex((row) => row.id === item.id);
+            if (index >= 0) {
+              const nextQueue = queue.slice();
+              nextQueue[index] = durableRow;
+              return { queuedPrompts: { ...state.queuedPrompts, [sessionId]: nextQueue } };
+            }
+            const next = removeQueuedPrompt(state.queuedPrompts, sessionId, item.id);
+            return entry.position > 0
+              ? {
+                  queuedPrompts: {
+                    ...next,
+                    [sessionId]: [
+                      ...(next[sessionId] ?? []).filter((row) => row.id !== entry.id),
+                      durableRow,
+                    ],
+                  },
+                }
+              : { queuedPrompts: next };
+          });
+          // A pending row can be reordered before Host admission finishes. Once
+          // it has a durable ID, persist the same local placement when its
+          // neighbour is already durable; the UI does not wait for this RPC.
+          if (localReorder?.target && !isPendingQueuedPrompt(localReorder.target)) {
+            try {
+              await api.reorderQueuedPrompt(entry.id, {
+                sessionId,
+                targetId: localReorder.target.id,
+                placement: localReorder.placement,
+              });
+            } catch {
+              get().showToast(i18n.t("chat.queueReorderChanged"), { variant: "info" });
+            }
+          }
+          // Queue edits are accepted at the tail by the Host. Restore the
+          // captured slot before refreshing the mirror, so an edited task does
+          // not silently jump behind every later task.
+          if (editPlacement) {
+            try {
+              const result = await api.reorderQueuedPrompt(entry.id, {
+                sessionId,
+                targetId: editPlacement.targetId,
+                placement: editPlacement.placement,
+              });
+              editedQueuePlacements.delete(sessionId);
+              if (!result.moved) {
+                get().showToast(i18n.t("chat.queueReorderChanged"), { variant: "info" });
+              }
+            } catch {
+              editedQueuePlacements.delete(sessionId);
+              get().showToast(i18n.t("chat.queueReorderChanged"), { variant: "info" });
+            }
+          }
+          void get().refreshQueuedPrompts(sessionId);
+          if (sendAfterAdmission && entry.position > 0) {
+            const steered = await sendNow(sessionId, entry.id, expectedTurnId, optimistic);
+            // Use the original object: a confirmed Host echo is never retractable.
+            if (!steered && optimistic) runtime.retractOptimisticUserMessage(sessionId, optimistic);
+          }
+          return true;
+        })
+        .catch((error) => {
+          pendingImmediateQueueIds.delete(item.id);
+          if (canceledPendingQueueIds.delete(item.id)) return false;
+          if (optimistic) runtime.retractOptimisticUserMessage(sessionId, optimistic);
+          set((state) => ({
+            queuedPrompts: removeQueuedPrompt(
+              state.queuedPrompts,
+              sessionId,
+              item.id,
+            ),
+          }));
+          get().showToast(queueFailure(error).message, { variant: "error" });
+          return false;
+        })
+        .finally(() => {
+          pendingImmediateQueueIds.delete(item.id);
+          canceledPendingQueueIds.delete(item.id);
+        })
+        .finally(() => {
+          if (!optimistic) return;
+          inlineImmediateIds.delete(optimistic.id);
+          if (acknowledgedId) inlineImmediateIds.delete(acknowledgedId);
+          set((state) => ({ queuedPrompts: {
+            ...state.queuedPrompts,
+            [sessionId]: (state.queuedPrompts[sessionId] ?? []).map((row) =>
+              row.id === acknowledgedId || row.userMessageId === optimistic.id
+                ? { ...row, presentedInTranscript: false } : row),
+          } }));
+        });
+    },
+
+    removeQueuedPrompt: async (promptId) => {
+      const sessionId = get().activeSessionId;
+      if (!sessionId) return;
+      await detachQueuedPrompt(sessionId, promptId);
+    },
+
+    /** Return one waiting row to the composer as an editable draft. */
+    editQueuedPrompt: async (promptId) => {
+      const sessionId = get().activeSessionId;
+      if (!sessionId) return;
+      if (editingQueue || get().composerPrefill) {
+        get().showToast(i18n.t("chat.editQueuedPromptBusy"), { variant: "info" });
+        return;
+      }
+      const item = queuedPromptForSession(
+        get().queuedPrompts,
+        sessionId,
+        promptId,
+      );
+      if (!item || isQueueMutationLocked(item)) return;
+      const queue = get().queuedPrompts[sessionId] ?? [];
+      const index = queue.findIndex((row) => row.id === promptId);
+      const nextWaiting = queue.slice(index + 1).find((row) => !isPendingQueuedPrompt(row));
+      const previousWaiting = queue.slice(0, index).findLast((row) => !isPendingQueuedPrompt(row));
+      const placement = nextWaiting
+        ? { targetId: nextWaiting.id, placement: "before" as const }
+        : previousWaiting
+          ? { targetId: previousWaiting.id, placement: "after" as const }
+          : undefined;
+      const restored: ComposerPrefill = {
+        sessionId,
+        onlyWhenEmpty: true,
+        text: item.draft.text,
+        fileReferences: item.draft.fileReferences.map((reference) => ({
+          ...reference,
+        })),
+      };
+      editingQueue = true;
+      try {
+        if (await detachQueuedPrompt(sessionId, promptId, "edit")) {
+          editedQueuePlacements.delete(sessionId);
+          if (placement) editedQueuePlacements.set(sessionId, placement);
+          set({ composerPrefill: restored });
+        }
+      } finally {
+        editingQueue = false;
+      }
+    },
+
+    /** Move one waiting row past its neighbour; promoted rows stay locked. */
+    moveQueuedPrompt: async (promptId, direction) => {
+      const sessionId = get().activeSessionId;
+      if (!sessionId || reorderRequests.has(sessionId) || (typeof direction !== "string" && direction.sessionId !== sessionId)) return;
+      const item = queuedPromptForSession(
+        get().queuedPrompts,
+        sessionId,
+        promptId,
+      );
+      if (!item || !canReorderQueuedPrompt(item)) return;
+      const before = get().queuedPrompts;
+      const moved = reorderQueuedPrompt(
+        before,
+        sessionId,
+        promptId,
+        direction,
+      );
+      // A promoted neighbour means the row already sits at its block boundary.
+      if (moved === before) return;
+      // Admission has not returned a durable ID yet. Reorder the local mirror
+      // immediately; the acknowledgement path persists its neighbour placement.
+      if (isPendingQueuedPrompt(item)) {
+        set({ queuedPrompts: moved });
+        return;
+      }
+      // Do not optimistically reorder durable rows: failed IPC + failed refresh
+      // must leave the last confirmed order intact, without rolling back newer events.
+      reorderRequests.add(sessionId);
+      try {
+        const result = await api.reorderQueuedPrompt(promptId, direction);
+        if (!result.moved) get().showToast(i18n.t("chat.queueReorderChanged"), { variant: "info" });
+      } catch (error) {
+        const message = queueFailure(error).message;
+        const changed = /only a queued turn can be reordered|turn .+ is unknown/i.test(message);
+        get().showToast(changed ? i18n.t("chat.queueReorderChanged") : message, {
+          variant: changed ? "info" : "error",
+        });
+      } finally {
+        await get().refreshQueuedPrompts(sessionId);
+        reorderRequests.delete(sessionId);
+      }
+    },
+
+    sendQueuedNow: async (promptId) => {
+      const sessionId = get().activeSessionId;
+      if (!sessionId) return;
+      const item = queuedPromptForSession(
+        get().queuedPrompts,
+        sessionId,
+        promptId,
+      );
+      if (!item) return;
+      if (isPendingQueuedPrompt(item)) {
+        pendingImmediateQueueIds.add(promptId);
+        set((state) => ({ queuedPrompts: {
+          ...state.queuedPrompts,
+          [sessionId]: (state.queuedPrompts[sessionId] ?? []).map((row) =>
+            row.id === promptId ? { ...row, sendingNow: true } : row),
+        } }));
+        return;
+      }
+      if (item.sendingNow || item.queueStatus === "sending") return;
+      await sendNow(sessionId, promptId, get().agentStatuses[sessionId]?.currentTurnId ?? null);
+    },
+
+    refreshQueuedPrompts: async (sessionId) => {
+      const refresh = Symbol();
+      queueRefreshes.set(sessionId, refresh);
+      try {
+        const { entries } = await api.listQueuedPrompts(sessionId);
+        const legacy = entries.filter(isLegacyContinuePrompt);
+        await Promise.allSettled(legacy.map((entry) => api.removeQueuedPrompt(entry.id)));
+        const current = entries.filter((entry) => !isLegacyContinuePrompt(entry));
+        if (queueRefreshes.get(sessionId) === refresh) applyQueueEntries(sessionId, current);
+      } catch {
+        // The next queue event resynchronizes the mirror.
+      } finally {
+        if (queueRefreshes.get(sessionId) === refresh) queueRefreshes.delete(sessionId);
+      }
+    },
+
+    applyQueueChanged: (event: AgentQueueChangedEvent) => {
+      // An event is newer than any list request that was already in flight.
+      queueRefreshes.delete(event.sessionId);
+      const legacy = event.entries.filter(isLegacyContinuePrompt);
+      if (legacy.length) {
+        void Promise.allSettled(legacy.map((entry) => api.removeQueuedPrompt(entry.id)));
+      }
+      applyQueueEntries(
+        event.sessionId,
+        event.entries.filter((entry) => !isLegacyContinuePrompt(entry)),
+      );
+    },
+
+    steerPrompt: async (content, draft) => {
+      const state = get();
+      const sessionId = state.activeSessionId;
+      const expectedTurnId = sessionId ? state.agentStatuses[sessionId]?.currentTurnId : undefined;
+      if (
+        !sessionId || !expectedTurnId || !state.runningSessions[sessionId] ||
+        state.pendingPlans[sessionId]?.status === "pending"
+      ) {
+        get().showToast(i18n.t("chat.steeringUnavailable"), { variant: "info" });
+        return false;
+      }
+      const message = optimisticUserMessage(
+        crypto.randomUUID(), content, draft?.fileReferences ?? [],
+      );
+      message.steering = true;
+      runtime.insertOptimisticUserMessage(sessionId, message);
+      try {
+        await api.steer({
+          sessionId, expectedTurnId, content, messageId: message.id,
+          attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences) : [],
+        });
+        return true;
+      } catch (error) {
+        runtime.retractOptimisticUserMessage(sessionId, message);
+        const failure = messageErrorFromUnknown(error);
+        get().showToast(
+          failure.code === "TURN_NOT_FOUND"
+            ? i18n.t("chat.steeringUnavailable")
+            : failure.message,
+          { variant: "error" },
+        );
+        return false;
+      }
+    },
+
+    sendPrompt: async (content, draft, requestedSessionId, immediate = false) => {
+      let sessionId = requestedSessionId ?? get().activeSessionId;
+      const submissionKey = sessionId ? `session:${sessionId}` : "draft";
+      if (pendingSubmissions.has(submissionKey)) return false;
+      pendingSubmissions.add(submissionKey);
+      let materializedKey: string | undefined;
+      try {
+        if (sessionId && get().pendingPlans[sessionId]?.status === "pending") {
+          return false;
+        }
+        if (!sessionId) {
+          const intent = runtime.beginNavigationIntent();
+          const createdId = await materializeDraftSession(intent);
+          if (!createdId) return false;
+          sessionId = createdId;
+          const key = `session:${createdId}`;
+          if (pendingSubmissions.has(key)) return false;
+          pendingSubmissions.add(key);
+          materializedKey = key;
+        }
+        if (!sessionId) throw new Error(i18n.t("errors.noActiveSession"));
+        if (get().pendingPlans[sessionId]?.status === "pending") return false;
+        if (get().runningSessions[sessionId]) {
+          // Native Pi children have no Desktop prompt queue. Reject the send
+          // here so the caller restores the draft instead of round-tripping a
+          // queue item the backend refuses.
+          if (
+            get().sessions.find((session) => session.id === sessionId)?.source ===
+            "pi-native"
+          ) {
+            get().showToast(i18n.t("chat.nativeSessionBusy"), { variant: "info" });
+            return false;
+          }
+          if (immediate && sessionId === get().activeSessionId) {
+            // Ctrl+Enter is an explicit same-turn steering action. Do not
+            // create a visible queue row and then promote it after admission.
+            return await get().steerPrompt(content, draft);
+          }
+          const accepted = await get().enqueuePrompt(content, draft, sessionId, immediate);
+          return accepted;
+        }
+        const startedIn = sessionId;
+        const messageCountBeforeSend =
+          startedIn === get().activeSessionId
+            ? get().messages.length
+            : runtime.sessionTranscriptCache.get(startedIn)?.length ?? 0;
+        const submission: SubmittedComposerDraft = {
+          messageCountBeforeSend,
+          draft: draft
+            ? {
+                text: draft.text,
+                fileReferences: draft.fileReferences.map((reference) => ({
+                  ...reference,
+                })),
+              }
+            : { text: content, fileReferences: [] },
+        };
+        runtime.submittedComposerDrafts.set(startedIn, submission);
+        set((state) => ({
+          isRunning: state.activeSessionId === startedIn ? true : state.isRunning,
+          error: null,
+          errorCode: null,
+          errorRetriable: null,
+          runningSessions: { ...state.runningSessions, [startedIn]: true },
+          latestTurnResults: withoutRecordKey(state.latestTurnResults, startedIn),
+          sessionOutcomes: withoutRecordKey(state.sessionOutcomes, startedIn),
+        }));
+        const optimisticMessage = optimisticUserMessage(
+          crypto.randomUUID(),
+          content,
+          submission.draft.fileReferences,
+        );
+        runtime.insertOptimisticUserMessage(startedIn, optimisticMessage);
+        try {
+          const current = get().sessions.find((session) => session.id === sessionId);
+          if (isDefaultSessionTitle(current?.title)) {
+            const nextTitle = promptFallbackSessionTitle(
+              content,
+              untitledTaskTitle(),
+            );
+            api
+              .renameSession(sessionId, nextTitle)
+              .then(() => get().refreshSessions())
+              .catch(() => {
+                // Non-fatal title fallback.
+              });
+          }
+          if (get().pendingPlans[sessionId]?.status === "pending") {
+            runtime.submittedComposerDrafts.delete(startedIn);
+            runtime.retractOptimisticUserMessage(startedIn, optimisticMessage);
+            set((state) => ({
+              isRunning:
+                state.activeSessionId === startedIn ? false : state.isRunning,
+              runningSessions: { ...state.runningSessions, [startedIn]: false },
+            }));
+            return false;
+          }
+          const submissionRecord = runtime.submittedComposerDrafts.get(startedIn);
+          if (submissionRecord?.abortResolution && (await submissionRecord.abortResolution)) {
+            runtime.submittedComposerDrafts.delete(startedIn);
+            return false;
+          }
+          await api.prompt({
+            sessionId,
+            content,
+            messageId: optimisticMessage.id,
+            viewingSessionId: viewingSessionIdForPrompt(get(), sessionId),
+            attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences) : [],
+          });
+          const submitted = runtime.submittedComposerDrafts.get(startedIn);
+          if (submitted?.abortResolution && (await submitted.abortResolution)) {
+            return false;
+          }
+          return true;
+        } catch (error) {
+          runtime.submittedComposerDrafts.delete(startedIn);
+          const failure = queueFailure(error);
+          const originalError = messageErrorFromUnknown(error);
+          const admissionFailure = [
+            "HOST_UNAVAILABLE",
+            "AGENT_UNAVAILABLE",
+            "APP_DEGRADED",
+            "INVALID_ARGUMENT",
+            "WORKSPACE_REQUIRED",
+            "PATH_OUTSIDE_WORKSPACE",
+          ].includes(originalError.code);
+          // Once the request reached the model/provider, the user turn is a
+          // real conversational event even if its response failed. Keep it in
+          // the transcript and append the classified error below it.
+          if (failure.capacity || admissionFailure) {
+            runtime.retractOptimisticUserMessage(startedIn, optimisticMessage);
+          }
+          const messageError = failure.capacity ? { ...originalError, message: failure.message } : originalError;
+          if (failure.capacity) {
+            get().showToast(failure.message, { variant: "error" });
+          }
+          const errorRow = assistantErrorMessage(messageError);
+          set((state) => {
+            return {
+              isRunning:
+                state.activeSessionId === startedIn ? false : state.isRunning,
+              runningSessions: { ...state.runningSessions, [startedIn]: false },
+              latestTurnResults: {
+                ...state.latestTurnResults,
+                [startedIn]: {
+                  status: "failed",
+                  turnId: `${startedIn}:${Date.now()}`,
+                  finishedAt: Date.now(),
+                  errorCode: messageError.code,
+                },
+              },
+              sessionOutcomes: { ...state.sessionOutcomes, [startedIn]: "failed" },
+              ...(state.activeSessionId === startedIn
+                ? { messages: [...state.messages, errorRow] }
+                : {}),
+            };
+          });
+          return false;
+        }
+      } catch (error) {
+        // Keep sendPrompt's Promise<boolean> contract so the composer can
+        // restore a draft cleared before submission, even on unexpected setup errors.
+        const failure = queueFailure(error);
+        if (failure.capacity) get().showToast(failure.message, { variant: "error" });
+        return false;
+      } finally {
+        pendingSubmissions.delete(submissionKey);
+        if (materializedKey) pendingSubmissions.delete(materializedKey);
+      }
+    },
+  };
+}

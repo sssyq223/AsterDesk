@@ -1,0 +1,678 @@
+import type {
+  ContextCompactionMark,
+  HostedSearchRound,
+  MessageUsage,
+  UiMessage,
+} from "@asterdesk/shared";
+import { hostedSearchRounds } from "@asterdesk/shared";
+import { isDelegationStartTool } from "./tool-display";
+
+export type AssistantActivityItem =
+  | { kind: "thinking"; message: UiMessage }
+  | {
+      kind: "tool";
+      message: UiMessage;
+      /** Present on a `Task` call: what the delegate it spawned did. */
+      delegate?: SubagentRun;
+    }
+  | {
+      kind: "hostedSearch";
+      message: UiMessage;
+      /** One provider search round of the message; each round is a row. */
+      round: HostedSearchRound;
+    };
+
+/** One row a delegate produced, in the order the delegate produced it. */
+export type SubagentRunItem =
+  | { kind: "thinking"; message: UiMessage }
+  | { kind: "tool"; message: UiMessage }
+  | { kind: "answer"; message: UiMessage };
+
+/**
+ * Everything one delegate did inside a single `Task` call (ADR 0062).
+ *
+ * Delegate rows arrive on the session stream interleaved with the parent's —
+ * parallel delegates guarantee it — so they are collected by the `Task` call
+ * that spawned them and rendered under it. That mirrors the model's view: the
+ * parent only ever sees the report, never these rows.
+ */
+export type SubagentRun = {
+  /** Definition name, when the runtime attributed the rows to one. */
+  agentName?: string;
+  items: SubagentRunItem[];
+};
+
+export type AssistantTurnPart =
+  | { kind: "message"; message: UiMessage }
+  | {
+      kind: "activity";
+      items: AssistantActivityItem[];
+      endedAt?: string;
+    };
+
+export type AssistantTurnEntry = {
+  kind: "assistant-turn";
+  id: string;
+  anchorId?: string;
+  /** Frontend projection only: the first non-steering request owns the clock. */
+  requestId?: string;
+  startedAt?: number;
+  parts: AssistantTurnPart[];
+};
+
+export type TranscriptEntry =
+  | { kind: "message"; message: UiMessage }
+  | { kind: "assistant-error"; message: UiMessage }
+  | { kind: "compaction"; mark: ContextCompactionMark }
+  | AssistantTurnEntry;
+
+export function messageThinking(message: UiMessage): string {
+  if (typeof message.thinking !== "string") return "";
+  return message.thinking.trim() ? message.thinking : "";
+}
+
+function isVisibleMessage(message: UiMessage): boolean {
+  return !(
+    message.role === "assistant" &&
+    message.status !== "streaming" &&
+    message.status !== "aborted" &&
+    message.status !== "error" &&
+    !(message.content || "").trim() &&
+    !messageThinking(message) &&
+    !message.hostedSearch &&
+    !message.error
+  );
+}
+
+/** A `Task` start call belongs on the delegation card; parent thinking, workspace
+ * tools, and lifecycle rows (TaskWait/TaskList/TaskStop) do not (D319). */
+function isDelegationStartActivity(item: AssistantActivityItem): boolean {
+  return item.kind === "tool" && isDelegationStartTool(item.message.toolName);
+}
+
+/** Delegate rows grouped by the `Task` call that produced them, chains merged. */
+function collectSubagentRuns(
+  messages: readonly UiMessage[],
+): Map<string, SubagentRun> {
+  const latestCall = chainLatestCalls(messages);
+  const runs = new Map<string, SubagentRun>();
+  for (const message of messages) {
+    const parent = message.parentToolCallId;
+    if (!parent) continue;
+    const key = latestCall(parent);
+    let run = runs.get(key);
+    if (!run) {
+      run = { items: [] };
+      runs.set(key, run);
+    }
+    if (message.agentName && !run.agentName) run.agentName = message.agentName;
+    if (message.role === "tool") {
+      run.items.push({ kind: "tool", message });
+      continue;
+    }
+    // A delegate turn can carry reasoning and text at once, and both are worth
+    // showing: the text is the only place its narration and report exist.
+    const thinking = messageThinking(message);
+    if (thinking) run.items.push({ kind: "thinking", message });
+    if ((message.content || "").trim() || message.error) {
+      run.items.push({ kind: "answer", message });
+    }
+  }
+  return runs;
+}
+
+// Map each Task call to the last call of its chain (ADR 0279): a resumed
+// delegation is one delegate session continued by a later Task call, so the
+// chain's rows all belong on the latest card, where they read as one
+// continuing conversation rather than a card per call.
+function chainLatestCalls(
+  messages: readonly UiMessage[],
+): (toolCallId: string) => string {
+  const callByDelegationId = new Map<string, string>();
+  const childOf = new Map<string, string>();
+  for (const message of messages) {
+    if (message.role !== "tool" || !isDelegationStartTool(message.toolName)) {
+      continue;
+    }
+    const toolCallId = message.toolCallId;
+    if (!toolCallId) continue;
+    const result = message.toolResult;
+    const details =
+      result && typeof result === "object" && !Array.isArray(result)
+        ? (result as { details?: unknown }).details
+        : undefined;
+    const delegationId =
+      details && typeof details === "object" && !Array.isArray(details)
+        ? (details as { delegationId?: unknown }).delegationId
+        : undefined;
+    if (typeof delegationId === "string" && delegationId) {
+      callByDelegationId.set(delegationId, toolCallId);
+    }
+    const args = message.toolArgs;
+    const resume =
+      args && typeof args === "object" && !Array.isArray(args)
+        ? (args as { resume?: unknown }).resume
+        : undefined;
+    const prior =
+      typeof resume === "string" && resume.trim()
+        ? callByDelegationId.get(resume.trim())
+        : undefined;
+    if (prior) childOf.set(prior, toolCallId);
+  }
+  const latest = new Map<string, string>();
+  return (toolCallId: string): string => {
+    const cached = latest.get(toolCallId);
+    if (cached) return cached;
+    let current = toolCallId;
+    const seen = new Set<string>([current]);
+    for (;;) {
+      const next = childOf.get(current);
+      if (!next || seen.has(next)) break;
+      seen.add(next);
+      current = next;
+    }
+    latest.set(toolCallId, current);
+    return current;
+  };
+}
+
+/**
+ * Group provider-level assistant fragments and tool rows into user-level turns.
+ * Providers end an assistant message before each tool call, but that transport
+ * boundary is not a separate conversational response.
+ *
+ * Compaction marks are retained by the session for context accounting, but
+ * they do not split the visible assistant turn. This keeps an automatic
+ * context rollover in the same processing block while the runtime continues
+ * the active request.
+ */
+function assistantTurnHasCompletedAnswer(entry: AssistantTurnEntry): boolean {
+  return entry.parts.some(
+    (part) =>
+      part.kind === "message" &&
+      part.message.role === "assistant" &&
+      Boolean(part.message.content?.trim()) &&
+      part.message.status !== "streaming" &&
+      part.message.status !== "aborted" &&
+      part.message.status !== "error" &&
+      !part.message.error,
+  );
+}
+
+export function buildTranscriptEntries(
+  messages: UiMessage[],
+  compactions: readonly ContextCompactionMark[] = [],
+): {
+  entries: TranscriptEntry[];
+  visible: UiMessage[];
+} {
+  const runs = collectSubagentRuns(messages);
+  // Delegate rows are not transcript rows of their own: they hang off their
+  // `Task` call, so they stay out of the turn stream and the minimap.
+  const visible = messages.filter(
+    (message) => !message.parentToolCallId && isVisibleMessage(message),
+  );
+  const entries: TranscriptEntry[] = [];
+  let turn: AssistantTurnEntry | undefined;
+  let request: UiMessage | undefined;
+
+  const ensureTurn = (message: UiMessage) => {
+    if (turn) return turn;
+    turn = {
+      kind: "assistant-turn",
+      id: message.id,
+      requestId: request?.id,
+      startedAt: request && Number.isFinite(Date.parse(request.createdAt))
+        ? Date.parse(request.createdAt) : undefined,
+      parts: [],
+    };
+    entries.push(turn);
+    return turn;
+  };
+
+  const pushActivity = (item: AssistantActivityItem) => {
+    const current = ensureTurn(item.message);
+    const last = current.parts[current.parts.length - 1];
+    // A delegation card is only the Task fan-out. Mixing the parent's later
+    // Read/Grep/thinking into that group painted them as subagent work (D319).
+    if (
+      last?.kind === "activity" &&
+      last.items.length > 0 &&
+      isDelegationStartActivity(last.items[0]) === isDelegationStartActivity(item)
+    ) {
+      last.items.push(item);
+      return;
+    }
+    current.parts.push({ kind: "activity", items: [item] });
+  };
+
+  const appendMessage = (message: UiMessage) => {
+    if (message.role === "user" && message.steering && turn) {
+      turn.parts.push({ kind: "message", message });
+      return;
+    }
+    if (message.role === "user" || message.role === "system") {
+      if (!message.steering) {
+        turn = undefined;
+        request = message.role === "user" ? message : undefined;
+      }
+      entries.push({ kind: "message", message });
+      return;
+    }
+
+    if (message.role === "tool") {
+      const delegate = message.toolCallId
+        ? runs.get(message.toolCallId)
+        : undefined;
+      pushActivity({
+        kind: "tool",
+        message,
+        ...(delegate ? { delegate } : {}),
+      });
+      return;
+    }
+
+    if (message.error) {
+      // Keep the structured error as a separate visible row, but retain the
+      // current turn anchor. Providers can deliver a final thinking/tool frame
+      // after the error; attaching that frame to a new turn would move the
+      // running clock to the transcript tail (D402).
+      const thinking = messageThinking(message);
+      if (thinking || (message.content || "").trim()) {
+        const current = ensureTurn(message);
+        if (thinking) pushActivity({ kind: "thinking", message });
+        if ((message.content || "").trim()) {
+          current.parts.push({ kind: "message", message });
+          if (!current.anchorId) current.anchorId = message.id;
+        }
+      }
+      entries.push({ kind: "assistant-error", message });
+      return;
+    }
+
+    const current = ensureTurn(message);
+    const thinking = messageThinking(message);
+    if (thinking) pushActivity({ kind: "thinking", message });
+    for (const round of hostedSearchRounds(message.hostedSearch)) {
+      pushActivity({ kind: "hostedSearch", message, round });
+    }
+    if ((message.content || "").trim() || !thinking) {
+      current.parts.push({ kind: "message", message });
+      if (!current.anchorId && (message.content || "").trim()) {
+        current.anchorId = message.id;
+      }
+    }
+    return;
+
+  };
+  for (const message of visible) {
+    appendMessage(message);
+  }
+
+
+  for (const entry of entries) {
+    if (entry.kind !== "assistant-turn") continue;
+    for (let index = 0; index < entry.parts.length; index += 1) {
+      const part = entry.parts[index];
+      const next = entry.parts[index + 1];
+      if (
+        part.kind === "activity" &&
+        next?.kind === "message" &&
+        !part.items.some((item) => item.message.id === next.message.id)
+      ) {
+        part.endedAt = next.message.createdAt;
+      }
+    }
+  }
+
+  const projectedEntries = entries.filter((entry, index) => {
+    if (entry.kind !== "assistant-error") return true;
+    // A provider can emit a transient busy/error frame while the same turn is
+    // already continuing. Once that turn has a real completed answer, the
+    // standalone error would contradict the successful result. Keep errors for
+    // turns with no completed answer.
+    let currentTurn: AssistantTurnEntry | undefined;
+    for (let cursor = index; cursor >= 0; cursor -= 1) {
+      const candidate = entries[cursor];
+      if (candidate.kind === "message") {
+        if (candidate.message.role === "user" && !candidate.message.steering) break;
+      } else if (candidate.kind === "assistant-turn") {
+        currentTurn = candidate;
+        break;
+      }
+    }
+    if (currentTurn && assistantTurnHasCompletedAnswer(currentTurn)) return false;
+    for (let cursor = index + 1; cursor < entries.length; cursor += 1) {
+      const candidate = entries[cursor];
+      if (candidate.kind === "message") {
+        if (candidate.message.role === "user" && !candidate.message.steering) break;
+      } else if (
+        candidate.kind === "assistant-turn" &&
+        assistantTurnHasCompletedAnswer(candidate)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
+  return { entries: insertCompactionRows(projectedEntries, compactions), visible };
+}
+
+function entryContainsMessage(entry: TranscriptEntry, messageId: string): boolean {
+  if (entry.kind === "message" || entry.kind === "assistant-error") {
+    return entry.message.id === messageId;
+  }
+  if (entry.kind !== "assistant-turn") return false;
+  return entry.parts.some((part) =>
+    part.kind === "message"
+      ? part.message.id === messageId
+      : part.items.some((item) => item.message.id === messageId),
+  );
+}
+
+/** Keep completed compactions visible at the point where their checkpoint ends. */
+function insertCompactionRows(
+  entries: TranscriptEntry[],
+  compactions: readonly ContextCompactionMark[],
+): TranscriptEntry[] {
+  if (compactions.length === 0) return entries;
+  const result: TranscriptEntry[] = [];
+  for (const entry of entries) {
+    result.push(entry);
+    for (const mark of compactions) {
+      if (entryContainsMessage(entry, mark.throughMessageId)) {
+        result.push({ kind: "compaction", mark });
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Whether two delegate runs render the same rows.
+ *
+ * `buildTranscriptEntries` rebuilds run objects on every message change, so
+ * memoized activity groups cannot compare them by identity; without this a
+ * delegate's rows would either never update or re-render on every tick.
+ */
+export function subagentRunsEqual(
+  previous: SubagentRun | undefined,
+  next: SubagentRun | undefined,
+): boolean {
+  if (previous === next) return true;
+  if (!previous || !next) return false;
+  if (
+    previous.agentName !== next.agentName ||
+    previous.items.length !== next.items.length
+  ) {
+    return false;
+  }
+  return previous.items.every(
+    (item, index) =>
+      item.kind === next.items[index].kind &&
+      item.message === next.items[index].message,
+  );
+}
+
+export function reuseReadonlyMap<K, V>(
+  previous: ReadonlyMap<K, V> | undefined,
+  next: ReadonlyMap<K, V>,
+  valuesEqual: (left: V, right: V) => boolean = Object.is,
+): ReadonlyMap<K, V> {
+  if (!previous || previous.size !== next.size) return next;
+  for (const [key, value] of next) {
+    if (!previous.has(key) || !valuesEqual(previous.get(key) as V, value)) {
+      return next;
+    }
+  }
+  return previous;
+}
+
+function reuseActivityItem(
+  previous: AssistantActivityItem | undefined,
+  next: AssistantActivityItem,
+): AssistantActivityItem {
+  if (!previous || previous.kind !== next.kind || previous.message !== next.message) {
+    return next;
+  }
+  if (previous.kind === "tool" && next.kind === "tool") {
+    if (subagentRunsEqual(previous.delegate, next.delegate)) return previous;
+    if (!next.delegate || !previous.delegate) return next;
+    const items = next.delegate.items.map((item, index) => {
+      const prior = previous.delegate?.items[index];
+      return prior && prior.kind === item.kind && prior.message === item.message
+        ? prior
+        : item;
+    });
+    const delegate =
+      previous.delegate.agentName === next.delegate.agentName &&
+      previous.delegate.items.length === items.length &&
+      items.every((item, index) => item === previous.delegate!.items[index])
+        ? previous.delegate
+        : { ...next.delegate, items };
+    return delegate === previous.delegate ? previous : { ...next, delegate };
+  }
+  return previous;
+}
+
+function reuseTurnPart(
+  previous: AssistantTurnPart | undefined,
+  next: AssistantTurnPart,
+): AssistantTurnPart {
+  if (!previous || previous.kind !== next.kind) return next;
+  if (previous.kind === "message" && next.kind === "message") {
+    return previous.message === next.message ? previous : next;
+  }
+  if (previous.kind === "activity" && next.kind === "activity") {
+    if (previous.endedAt !== next.endedAt) {
+      const items = next.items.map((item, index) =>
+        reuseActivityItem(previous.items[index], item),
+      );
+      return { ...next, items };
+    }
+    const items = next.items.map((item, index) =>
+      reuseActivityItem(previous.items[index], item),
+    );
+    if (
+      items.length === previous.items.length &&
+      items.every((item, index) => item === previous.items[index])
+    ) {
+      return previous;
+    }
+    return { ...next, items };
+  }
+  return next;
+}
+
+function reuseTranscriptEntry(
+  previous: TranscriptEntry | undefined,
+  next: TranscriptEntry,
+): TranscriptEntry {
+  if (!previous || previous.kind !== next.kind) return next;
+  if (previous.kind === "message" && next.kind === "message") {
+    return previous.message === next.message ? previous : next;
+  }
+  if (previous.kind === "assistant-error" && next.kind === "assistant-error") {
+    return previous.message === next.message ? previous : next;
+  }
+  if (previous.kind === "compaction" && next.kind === "compaction") {
+    return previous.mark === next.mark ||
+      (previous.mark.id === next.mark.id &&
+        previous.mark.throughMessageId === next.mark.throughMessageId &&
+        previous.mark.generation === next.mark.generation &&
+        previous.mark.summaryTokens === next.mark.summaryTokens &&
+        previous.mark.summarized === next.mark.summarized &&
+        previous.mark.fallback === next.mark.fallback)
+      ? previous
+      : next;
+  }
+  if (previous.kind === "assistant-turn" && next.kind === "assistant-turn") {
+    if (previous.id !== next.id) return next;
+    const parts = next.parts.map((part, index) =>
+      reuseTurnPart(previous.parts[index], part),
+    );
+    if (
+      previous.anchorId === next.anchorId &&
+      previous.requestId === next.requestId &&
+      previous.startedAt === next.startedAt &&
+      parts.length === previous.parts.length &&
+      parts.every((part, index) => part === previous.parts[index])
+    ) {
+      return previous;
+    }
+    return { ...next, parts };
+  }
+  return next;
+}
+
+/**
+ * Keep object identity for unchanged transcript rows so memoized activity
+ * groups can bail out when only the live tail token changed.
+ */
+export function reuseTranscriptEntries(
+  previous: readonly TranscriptEntry[] | undefined,
+  next: TranscriptEntry[],
+): TranscriptEntry[] {
+  if (!previous || previous.length === 0) return next;
+  const shared = next.map((entry, index) =>
+    reuseTranscriptEntry(previous[index], entry),
+  );
+  if (
+    shared.length === previous.length &&
+    shared.every((entry, index) => entry === previous[index])
+  ) {
+    return previous as TranscriptEntry[];
+  }
+  return shared;
+}
+
+export function assistantTurnMessages(
+  entry: AssistantTurnEntry,
+): UiMessage[] {
+  return entry.parts.flatMap((part) =>
+    part.kind === "message" && part.message.role === "assistant" ? [part.message] : [],
+  );
+}
+
+/**
+ * The rows these entries actually render, in transcript order.
+ *
+ * The minimap resolves a click by finding the marker's `data-minimap-id` node in
+ * the scroller, so it must be built from the mounted entries rather than from
+ * every loaded message (D261). Fed the full set while the transcript window
+ * withholds older rows, it would draw dashes whose click target does not exist
+ * and jump nowhere.
+ */
+export function transcriptEntryMessages(
+  entries: readonly TranscriptEntry[],
+): UiMessage[] {
+  return entries.flatMap((entry) => {
+    if (entry.kind === "message") return [entry.message];
+    if (entry.kind === "assistant-error") return [entry.message];
+    if (entry.kind === "assistant-turn") return entry.parts.flatMap((part) =>
+      part.kind === "message" ? [part.message] : [],
+    );
+    return [];
+  });
+}
+
+export function assistantTurnTools(entry: AssistantTurnEntry): UiMessage[] {
+  return entry.parts.flatMap((part) =>
+    part.kind === "activity"
+      ? part.items.flatMap((item) =>
+          item.kind === "tool" ? [item.message] : [],
+        )
+      : [],
+  );
+}
+
+export function assistantTurnResponseDuration(
+  entry: AssistantTurnEntry,
+): number | undefined {
+  const durations = assistantTurnMessages(entry).flatMap((message) =>
+    typeof message.responseDurationMs === "number" &&
+    Number.isFinite(message.responseDurationMs) &&
+    message.responseDurationMs > 0
+      ? [message.responseDurationMs]
+      : [],
+  );
+  if (durations.length === 0) return undefined;
+  return durations.reduce((total, duration) => total + duration, 0);
+}
+
+/** Wall-clock duration for the whole assistant turn, including pauses and
+ * intervening tool/thinking segments. Interruptions do not reset this timer. */
+export function assistantTurnElapsedDuration(entry: AssistantTurnEntry): number | undefined {
+  const messages = assistantTurnMessages(entry);
+  const starts = messages.map((message) => Date.parse(message.createdAt)).filter(Number.isFinite);
+  if (!starts.length) return undefined;
+  const start = Math.min(...starts);
+  const ends = messages.map((message) => {
+    const created = Date.parse(message.createdAt);
+    const response = typeof message.responseDurationMs === "number" && message.responseDurationMs > 0
+      ? message.responseDurationMs
+      : 0;
+    return Number.isFinite(created) ? created + response : 0;
+  }).filter((value) => value > 0);
+  if (!ends.length || Math.max(...ends) <= start) return undefined;
+  return Math.max(...ends) - start;
+}
+
+export function assistantTurnResponseOutputTokens(
+  entry: AssistantTurnEntry,
+): number | undefined {
+  const counts = assistantTurnMessages(entry).flatMap((message) => {
+    const value = message.usage?.outputTokens ?? message.responseOutputTokens;
+    return typeof value === "number" && Number.isFinite(value) && value > 0
+      ? [value]
+      : [];
+  });
+  if (counts.length === 0) return undefined;
+  return counts.reduce((total, count) => total + count, 0);
+}
+
+export function assistantTurnResponseOutputIsEstimated(
+  entry: AssistantTurnEntry,
+): boolean {
+  return assistantTurnMessages(entry).some(
+    (message) =>
+      (!message.usage || message.usage.outputTokens <= 0) &&
+      typeof message.responseOutputTokens === "number" &&
+      message.responseOutputTokens > 0,
+  );
+}
+
+export function assistantTurnContent(entry: AssistantTurnEntry): string {
+  return assistantTurnMessages(entry)
+    .map((message) => (message.content || "").trim())
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+export function assistantTurnUsage(
+  entry: AssistantTurnEntry,
+): MessageUsage | undefined {
+  const usages = assistantTurnMessages(entry).flatMap((message) =>
+    message.usage ? [message.usage] : [],
+  );
+  if (usages.length === 0) return undefined;
+
+  const sum = (field: keyof MessageUsage) =>
+    usages.reduce((total, usage) => total + (usage[field] ?? 0), 0);
+  const optionalSum = (
+    field: "cacheReadTokens" | "cacheWriteTokens" | "reasoningTokens",
+  ) =>
+    usages.some((usage) => usage[field] !== undefined) ? sum(field) : undefined;
+  const cacheReadTokens = optionalSum("cacheReadTokens");
+  const cacheWriteTokens = optionalSum("cacheWriteTokens");
+  const reasoningTokens = optionalSum("reasoningTokens");
+
+  return {
+    inputTokens: sum("inputTokens"),
+    outputTokens: sum("outputTokens"),
+    totalTokens: sum("totalTokens"),
+    ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
+    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
+    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
+  };
+}

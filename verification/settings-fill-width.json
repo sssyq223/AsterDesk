@@ -1,0 +1,728 @@
+{
+  "general-before": {
+    "samples": [
+      {
+        "hostWidth": 1024,
+        "paneWidth": 661,
+        "stackWidth": 661,
+        "cardWidths": [
+          661,
+          661,
+          661
+        ],
+        "cardRight": [
+          661,
+          661,
+          661
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 1280,
+        "paneWidth": 917,
+        "stackWidth": 917,
+        "cardWidths": [
+          917,
+          917,
+          917
+        ],
+        "cardRight": [
+          917,
+          917,
+          917
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 1440,
+        "paneWidth": 1077,
+        "stackWidth": 1040,
+        "cardWidths": [
+          1040,
+          1040,
+          1040
+        ],
+        "cardRight": [
+          1040,
+          1040,
+          1040
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 37
+      },
+      {
+        "hostWidth": 1600,
+        "paneWidth": 1237,
+        "stackWidth": 1040,
+        "cardWidths": [
+          1040,
+          1040,
+          1040
+        ],
+        "cardRight": [
+          1040,
+          1040,
+          1040
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 197
+      },
+      {
+        "hostWidth": 1920,
+        "paneWidth": 1557,
+        "stackWidth": 1040,
+        "cardWidths": [
+          1040,
+          1040,
+          1040
+        ],
+        "cardRight": [
+          1040,
+          1040,
+          1040
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 517
+      },
+      {
+        "hostWidth": 2560,
+        "paneWidth": 2197,
+        "stackWidth": 1040,
+        "cardWidths": [
+          1040,
+          1040,
+          1040
+        ],
+        "cardRight": [
+          1040,
+          1040,
+          1040
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 1157
+      }
+    ],
+    "sheetHasCap": true,
+    "shotGeometry": {
+      "hostWidth": 1600,
+      "paneWidth": 1237,
+      "stackWidth": 1040,
+      "cardWidths": [
+        1040,
+        1040,
+        1040
+      ],
+      "cardRight": [
+        1040,
+        1040,
+        1040
+      ],
+      "controlInset": [
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12
+      ],
+      "rightGap": 197
+    },
+    "shotSize": {
+      "width": 2439,
+      "height": 1407
+    },
+    "shotSettled": true
+  },
+  "general-after": {
+    "samples": [
+      {
+        "hostWidth": 1024,
+        "paneWidth": 661,
+        "stackWidth": 661,
+        "cardWidths": [
+          661,
+          661,
+          661
+        ],
+        "cardRight": [
+          661,
+          661,
+          661
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 1280,
+        "paneWidth": 917,
+        "stackWidth": 917,
+        "cardWidths": [
+          917,
+          917,
+          917
+        ],
+        "cardRight": [
+          917,
+          917,
+          917
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 1440,
+        "paneWidth": 1077,
+        "stackWidth": 1077,
+        "cardWidths": [
+          1077,
+          1077,
+          1077
+        ],
+        "cardRight": [
+          1077,
+          1077,
+          1077
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 1600,
+        "paneWidth": 1237,
+        "stackWidth": 1237,
+        "cardWidths": [
+          1237,
+          1237,
+          1237
+        ],
+        "cardRight": [
+          1237,
+          1237,
+          1237
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 1920,
+        "paneWidth": 1557,
+        "stackWidth": 1557,
+        "cardWidths": [
+          1557,
+          1557,
+          1557
+        ],
+        "cardRight": [
+          1557,
+          1557,
+          1557
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 2560,
+        "paneWidth": 2197,
+        "stackWidth": 2197,
+        "cardWidths": [
+          2197,
+          2197,
+          2197
+        ],
+        "cardRight": [
+          2197,
+          2197,
+          2197
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      }
+    ],
+    "sheetHasCap": true,
+    "shotGeometry": {
+      "hostWidth": 1600,
+      "paneWidth": 1237,
+      "stackWidth": 1237,
+      "cardWidths": [
+        1237,
+        1237,
+        1237
+      ],
+      "cardRight": [
+        1237,
+        1237,
+        1237
+      ],
+      "controlInset": [
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12,
+        12
+      ],
+      "rightGap": 0
+    },
+    "shotSize": {
+      "width": 2439,
+      "height": 1407
+    },
+    "shotSettled": true
+  },
+  "ai-before": {
+    "samples": [
+      {
+        "hostWidth": 1024,
+        "paneWidth": 661,
+        "stackWidth": 661,
+        "cardWidths": [
+          661,
+          661,
+          661
+        ],
+        "cardRight": [
+          661,
+          661,
+          661
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 1280,
+        "paneWidth": 917,
+        "stackWidth": 917,
+        "cardWidths": [
+          917,
+          917,
+          917
+        ],
+        "cardRight": [
+          917,
+          917,
+          917
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 1440,
+        "paneWidth": 1077,
+        "stackWidth": 1040,
+        "cardWidths": [
+          1040,
+          1040,
+          1040
+        ],
+        "cardRight": [
+          1040,
+          1040,
+          1040
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 37
+      },
+      {
+        "hostWidth": 1600,
+        "paneWidth": 1237,
+        "stackWidth": 1040,
+        "cardWidths": [
+          1040,
+          1040,
+          1040
+        ],
+        "cardRight": [
+          1040,
+          1040,
+          1040
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 197
+      },
+      {
+        "hostWidth": 1920,
+        "paneWidth": 1557,
+        "stackWidth": 1040,
+        "cardWidths": [
+          1040,
+          1040,
+          1040
+        ],
+        "cardRight": [
+          1040,
+          1040,
+          1040
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 517
+      },
+      {
+        "hostWidth": 2560,
+        "paneWidth": 2197,
+        "stackWidth": 1040,
+        "cardWidths": [
+          1040,
+          1040,
+          1040
+        ],
+        "cardRight": [
+          1040,
+          1040,
+          1040
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 1157
+      }
+    ],
+    "sheetHasCap": true,
+    "shotGeometry": {
+      "hostWidth": 1600,
+      "paneWidth": 1237,
+      "stackWidth": 1040,
+      "cardWidths": [
+        1040,
+        1040,
+        1040
+      ],
+      "cardRight": [
+        1040,
+        1040,
+        1040
+      ],
+      "controlInset": [
+        12,
+        12,
+        12,
+        12,
+        12
+      ],
+      "rightGap": 197
+    },
+    "shotSize": {
+      "width": 2439,
+      "height": 1407
+    },
+    "shotSettled": true
+  },
+  "ai-after": {
+    "samples": [
+      {
+        "hostWidth": 1024,
+        "paneWidth": 661,
+        "stackWidth": 661,
+        "cardWidths": [
+          661,
+          661,
+          661
+        ],
+        "cardRight": [
+          661,
+          661,
+          661
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 1280,
+        "paneWidth": 917,
+        "stackWidth": 917,
+        "cardWidths": [
+          917,
+          917,
+          917
+        ],
+        "cardRight": [
+          917,
+          917,
+          917
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 1440,
+        "paneWidth": 1077,
+        "stackWidth": 1077,
+        "cardWidths": [
+          1077,
+          1077,
+          1077
+        ],
+        "cardRight": [
+          1077,
+          1077,
+          1077
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 1600,
+        "paneWidth": 1237,
+        "stackWidth": 1237,
+        "cardWidths": [
+          1237,
+          1237,
+          1237
+        ],
+        "cardRight": [
+          1237,
+          1237,
+          1237
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 1920,
+        "paneWidth": 1557,
+        "stackWidth": 1557,
+        "cardWidths": [
+          1557,
+          1557,
+          1557
+        ],
+        "cardRight": [
+          1557,
+          1557,
+          1557
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      },
+      {
+        "hostWidth": 2560,
+        "paneWidth": 2197,
+        "stackWidth": 2197,
+        "cardWidths": [
+          2197,
+          2197,
+          2197
+        ],
+        "cardRight": [
+          2197,
+          2197,
+          2197
+        ],
+        "controlInset": [
+          12,
+          12,
+          12,
+          12,
+          12
+        ],
+        "rightGap": 0
+      }
+    ],
+    "sheetHasCap": true,
+    "shotGeometry": {
+      "hostWidth": 1600,
+      "paneWidth": 1237,
+      "stackWidth": 1237,
+      "cardWidths": [
+        1237,
+        1237,
+        1237
+      ],
+      "cardRight": [
+        1237,
+        1237,
+        1237
+      ],
+      "controlInset": [
+        12,
+        12,
+        12,
+        12,
+        12
+      ],
+      "rightGap": 0
+    },
+    "shotSize": {
+      "width": 2439,
+      "height": 1407
+    },
+    "shotSettled": true
+  }
+}

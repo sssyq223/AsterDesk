@@ -1,0 +1,219 @@
+import type { AppSettings, UiMessage } from "@asterdesk/shared";
+import type { AssistantTurnEntry, AssistantTurnPart } from "./assistant-turns";
+
+type ThinkingDisplayMode = NonNullable<AppSettings["thinkingDisplayMode"]>;
+
+export function resolveThinkingDisplayMode(value: unknown): ThinkingDisplayMode {
+  return value === "detailed" ? "detailed" : "compact";
+}
+
+export function isThinkingActive(message: UiMessage, active: boolean): boolean {
+  return active && message.status === "streaming" && !message.content.trim();
+}
+
+export function isTurnThinking(
+  parts: readonly AssistantTurnPart[],
+  active: boolean,
+): boolean {
+  const latestPart = parts.at(-1);
+  const latestActivity =
+    latestPart?.kind === "activity" ? latestPart.items.at(-1) : undefined;
+  return (
+    latestActivity?.kind === "thinking" &&
+    isThinkingActive(latestActivity.message, active)
+  );
+}
+
+export function processContainsMessage(
+  parts: readonly AssistantTurnPart[],
+  messageId: string,
+): boolean {
+  return parts.some((part) => {
+    if (part.kind === "message") return part.message.id === messageId;
+    return part.items.some((item) => {
+      if (item.message.id === messageId) return true;
+      return (
+        item.kind === "tool" &&
+        Boolean(item.delegate?.items.some((row) => row.message.id === messageId))
+      );
+    });
+  });
+}
+
+export function hasFailedProcessTool(parts: readonly AssistantTurnPart[]): boolean {
+  return parts.some(
+    (part) =>
+      part.kind === "activity" &&
+      part.items.some(
+        (item) =>
+          item.kind === "tool" &&
+          (item.message.toolStatus === "error" ||
+            item.message.toolStatus === "denied" ||
+            item.message.isError),
+      ),
+  );
+}
+
+/** Both display modes share the whole-turn disclosure. */
+export function shouldGroupTurnProcess(_mode: ThinkingDisplayMode): boolean {
+  return true;
+}
+
+/** Live work is visible; settled work collapses unless the reader took control. */
+export function shouldAutoOpenTurnProcess(
+  _mode: ThinkingDisplayMode,
+  isActive: boolean,
+  _hasToolFailure: boolean,
+): boolean {
+  return isActive;
+}
+
+/**
+ * Only a trailing assistant text can be the answer: text followed by tools is
+ * progress. The stream carries no final-answer marker, so a live trailing text
+ * remains visible until a later activity establishes that it was intermediate.
+ * Errors remain outside the disclosure even when more activity follows them.
+ */
+export function projectTurnProcess(entry: AssistantTurnEntry) {
+  const last = entry.parts.filter((part) =>
+    part.kind !== "message" || part.message.role !== "user",
+  ).at(-1);
+  const answer =
+    last?.kind === "message" && last.message.content.trim() ? last : undefined;
+  const process: AssistantTurnPart[] = [];
+  const responses: Extract<AssistantTurnPart, { kind: "message" }>[] = [];
+  for (const part of entry.parts) {
+    if (part.kind === "message" && part.message.role === "assistant" &&
+        (part === answer || part.message.error || part.message.status === "aborted" || part.message.status === "error")) {
+      responses.push(part);
+    } else {
+      process.push(part);
+    }
+  }
+  return { process, responses };
+}
+
+export function visibleProcessSteps(
+  parts: readonly AssistantTurnPart[],
+  mode: ThinkingDisplayMode,
+  active: boolean,
+): number {
+  let count = 0;
+  for (const part of parts) {
+    if (part.kind === "message") {
+      if (part.message.content.trim()) count += 1;
+      continue;
+    }
+    for (const item of part.items) {
+      if (
+        item.kind === "tool" ||
+        mode === "detailed" ||
+        isThinkingActive(item.message, active)
+      ) {
+        count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+export type TurnTiming = { startedAt?: number; endedAt?: number };
+export type RuntimeTurnTiming = TurnTiming & {
+  turnId: string;
+  status?: "completed" | "failed";
+};
+
+/** Only real request/terminal timestamps count, never mount time or model throughput. */
+export function turnProcessTiming(
+  _parts: readonly AssistantTurnPart[],
+  timing: TurnTiming = {},
+): TurnTiming {
+  const startedAt = Number.isFinite(timing.startedAt) ? timing.startedAt : undefined;
+  const endedAt = startedAt !== undefined && Number.isFinite(timing.endedAt) &&
+    timing.endedAt! >= startedAt ? timing.endedAt : undefined;
+  return { startedAt, endedAt };
+}
+
+export function turnElapsedSeconds(timing: TurnTiming, active: boolean, now: number): number | undefined {
+  const { startedAt, endedAt } = turnProcessTiming([], timing);
+  const end = active ? now : endedAt;
+  if (startedAt === undefined || end === undefined || !Number.isFinite(end) || end < startedAt) return undefined;
+  return Math.floor((end - startedAt) / 1000);
+}
+
+export function turnProcessStatus(parts: readonly AssistantTurnPart[], active: boolean, runtime?: RuntimeTurnTiming) {
+  if (active) return "running";
+  const messages = parts.flatMap((part) => part.kind === "message" ? [part.message] : part.items.map((item) => item.message));
+  const lastNonUserPart = [...parts].reverse().find(
+    (part) => part.kind !== "message" || part.message.role !== "user",
+  );
+  const finalMessage =
+    lastNonUserPart?.kind === "message" && lastNonUserPart.message.role === "assistant"
+      ? lastNonUserPart.message
+      : undefined;
+  const hasCompletedAnswer = Boolean(
+    finalMessage?.content.trim() &&
+      finalMessage.status !== "streaming" &&
+      finalMessage.status !== "aborted" &&
+      finalMessage.status !== "error" &&
+      !finalMessage.error,
+  );
+  // A tool can fail transiently before the model retries or explains the
+  // result successfully. The final assistant answer is the turn's outcome;
+  // do not label that completed turn as failed because of an earlier row.
+  if (hasCompletedAnswer) return "settled";
+  const hasCompletedActivity = parts.some(
+    (part) =>
+      part.kind === "activity" &&
+      part.items.some(
+        (item) =>
+          item.kind !== "thinking" &&
+          item.message.status !== "streaming" &&
+          item.message.toolStatus !== "running",
+      ),
+  );
+  if (messages.some((message) => message.status === "aborted" || message.error?.code === "TURN_ABORTED")) return "aborted";
+  if (hasFailedProcessTool(parts)) return "failed";
+  // A provider/context error can terminate the next model request after all
+  // tools have settled. The error card describes that request; it must not
+  // rewrite the already-completed process row as a failed tool run.
+  if (runtime?.status === "failed" || messages.some((message) => message.status === "error" || message.error)) {
+    return hasCompletedActivity ? "settled" : "failed";
+  }
+  // Without a terminal event, a stopped stream is not evidence of success.
+  if (messages.some((message) => message.status === "streaming" || message.toolStatus === "running")) return "stopped";
+  if (runtime?.status === "completed") return "settled";
+  return "settled";
+}
+
+export function firstTurnRequest(messages: readonly UiMessage[]): UiMessage | undefined {
+  return messages.findLast((message) => message.role === "user" && !message.steering && !message.parentToolCallId);
+}
+
+/** Pane-local projection of existing runtime identity and terminal metadata.
+ * A result is attached only to a runtime ID observed for that request. No guessed
+ * finish on unmount/stop, and no association of an old result with a new request.
+ */
+export function projectRuntimeTurnTimings(
+  previous: ReadonlyMap<string, RuntimeTurnTiming>,
+  request: UiMessage | undefined,
+  activeTurnId: string | undefined,
+  result: { turnId: string; finishedAt: number; status: "completed" | "failed" } | undefined,
+): ReadonlyMap<string, RuntimeTurnTiming> {
+  let next = previous;
+  if (request && activeTurnId && previous.get(request.id)?.turnId !== activeTurnId) {
+    const existing = [...previous.values()].find((timing) => timing.turnId === activeTurnId);
+    next = new Map(next).set(request.id, existing ?? {
+      turnId: activeTurnId,
+      startedAt: turnProcessTiming([], { startedAt: Date.parse(request.createdAt) }).startedAt,
+    });
+  }
+  if (result) {
+    for (const [id, timing] of next) {
+      if (timing.turnId !== result.turnId || (timing.endedAt === result.finishedAt && timing.status === result.status)) continue;
+      const endedAt = turnProcessTiming([], { ...timing, endedAt: result.finishedAt }).endedAt;
+      next = new Map(next).set(id, { ...timing, endedAt, status: result.status });
+    }
+  }
+  return next;
+}

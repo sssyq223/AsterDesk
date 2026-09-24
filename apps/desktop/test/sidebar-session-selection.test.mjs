@@ -1,0 +1,325 @@
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import React from "react";
+import ts from "typescript";
+
+const src = fileURLToPath(new URL("../src/", import.meta.url));
+const noop = () => {};
+const deferredPromise = () => {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+};
+const flush = () => new Promise((done) => setImmediate(done));
+const message = (id) => ({ id, role: "user", content: `fixture ${id}` });
+const summary = (id, projectPath = null) => ({
+  id, projectPath, title: id, mode: "code", providerId: "fixture", modelId: "fixture",
+  messageCount: 1, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
+});
+const detail = (id, messages = [message(id)]) => ({ session: { ...summary(id), messages } });
+
+// Execute the actual TS modules/JSX handlers, not a regex or a copy of the
+// selection algorithm. Only platform/UI boundaries are mocked; all fixtures
+// are synthetic and no Electron IPC, persistence or user data is accessed.
+function loader(mocks) {
+  const cache = new Map();
+  function load(path) {
+    if (cache.has(path)) return cache.get(path);
+    const exports = {};
+    cache.set(path, exports);
+    const code = ts.transpileModule(readFileSync(path, "utf8"), {
+      compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+      fileName: path,
+    }).outputText;
+    new Function("require", "exports", code)((id) => {
+      const mock = mocks(id, path);
+      if (mock !== undefined) return mock;
+      if (id === "@asterdesk/shared") return load(resolve(src, "../../../packages/shared/src/index.ts"));
+      if (!id.startsWith(".")) return createRequire(path)(id);
+      const base = resolve(dirname(path), id.replace(/\.js$/, ".ts"));
+      const file = [base, `${base}.ts`, `${base}.tsx`, resolve(base, "index.ts")].find(existsSync);
+      assert.ok(file, `unresolved ${id} from ${path}`);
+      return load(file);
+    }, exports);
+    return exports;
+  }
+  return load;
+}
+
+function fixture() {
+  let state = {
+    sessions: [summary("old"), summary("a"), summary("b")],
+    activeSessionId: "old", page: "chat", messages: [message("old")],
+    retainedSessionIds: ["old"], retainedTranscripts: { old: [message("old")] },
+    sessionHistory: {}, runningSessions: { old: true }, isRunning: true,
+    pendingPermissions: { old: [{ id: "permission" }] }, pendingAsks: {},
+    sessionOutcomes: {}, sessionMeta: {}, projectMeta: {}, projectCollapsed: {},
+    sessionView: { sort: "updated", showArchived: false }, projectSort: "manual",
+    openProjects: [], openProjectPaths: [], activeProjectPath: null, workspace: null,
+    navStack: [{ page: "chat", sessionId: "old" }], navIndex: 0,
+    pendingPlans: {}, planCheckpoints: {}, planningStates: {}, settings: {}, providers: [],
+    pluginViews: [], workPanelTabs: [], workPanelContexts: {}, workPanelOpen: false,
+    acknowledgeSessionOutcome: async () => {}, resetWorkPanelContext: noop,
+    canNavBack: () => false, version: null,
+  };
+  const reads = [], projects = [], toasts = [], selections = [];
+  const requests = new Map(), projectRequests = new Map();
+  let refreshRequest;
+  const api = {
+    getSession: (id) => { reads.push(id); return requests.get(id).promise; },
+    setProject: (path) => { projects.push(path); return projectRequests.get(path).promise; },
+    getProject: () => refreshRequest.promise,
+    clearProject: async () => ({}),
+    pendingPlans: async () => ({ plans: [] }),
+  };
+  let hooks = [], hookIndex = 0;
+  const useAppStore = (select) => select(state);
+  useAppStore.getState = () => state;
+  const load = loader((id, path) => {
+    if (id.endsWith("/api")) return { api };
+    if (id === "i18next") return { t: (key) => key };
+    if (id.endsWith("/recent-projects")) return { rememberProject: noop };
+    if (id === "react" && path.endsWith("Sidebar.tsx")) return {
+      ...React, useEffect: noop, useCallback: (fn) => fn, useMemo: (fn) => fn(),
+      useState: (initial) => {
+        const index = hookIndex++;
+        if (!(index in hooks)) hooks[index] = typeof initial === "function" ? initial() : initial;
+        return [hooks[index], (next) => { hooks[index] = typeof next === "function" ? next(hooks[index]) : next; }];
+      },
+      useRef: (initial) => {
+        const index = hookIndex++;
+        return hooks[index] ??= { current: initial };
+      },
+    };
+    if (id === "react-dom") return { createPortal: (children) => children };
+    if (id === "react-i18next") return { useTranslation: () => ({ t: (key) => key }) };
+    if (id.endsWith("/app-store")) return { useAppStore, isDefaultSessionTitle: () => false };
+    if (id.endsWith("/useSessionHoverCard")) return { useSessionHoverCard: () => ({ card: null, show: noop, hide: noop, scheduleHide: noop, keepVisible: noop }) };
+    if (id.endsWith("/use-armed-delete")) return { useArmedDelete: () => ({ armed: null, setArmed: noop }) };
+    if (id.endsWith("/use-update-state")) return { useUpdateState: () => ({}) };
+    if (path.endsWith("Sidebar.tsx") && (id.startsWith("./") || id.endsWith("/SessionHoverCard"))) {
+      return new Proxy({ cx: (...names) => names.filter(Boolean).join(" ") }, { get: (obj, name) => obj[name] ?? (() => null) });
+    }
+  });
+  const get = () => state;
+  const set = (next) => { state = { ...state, ...(typeof next === "function" ? next(state) : next) }; };
+  const { createSessionRuntime } = load(resolve(src, "stores/runtime/session-runtime.ts"));
+  const { createSessionSlice } = load(resolve(src, "stores/slices/session-slice.ts"));
+  const { createProjectSlice } = load(resolve(src, "stores/slices/project-slice.ts"));
+  const runtime = createSessionRuntime({ get, set });
+  Object.assign(state, createSessionSlice({
+    get, set, runtime, decorateSessions: (sessions) => sessions,
+    withoutRecordKey: (record, key) => Object.fromEntries(Object.entries(record).filter(([id]) => id !== key)),
+    sessionModeForPlanningState: () => "code", openPlanArtifact: noop,
+    rememberSessionCompactions: noop,
+  }), createProjectSlice({
+    get, set, runtime, manualSessionTitles: new Set(),
+    withProjectDisplayName: (workspace) => workspace,
+    promoteProjectPath: (paths, path) => [path, ...paths.filter((item) => item !== path)],
+    upsertWorkspace: (all, workspace) => [workspace, ...all.filter((item) => item.path !== workspace.path)],
+    persistCurrentSidebar: noop,
+  }));
+  const select = state.selectSession;
+  state.selectSession = (id, opts) => {
+    const promise = select(id, opts);
+    selections.push(promise);
+    return promise;
+  };
+  state.showToast = (text, options) => toasts.push({ text, ...options });
+  const { Sidebar } = load(resolve(src, "components/Sidebar.tsx"));
+  const nodes = () => {
+    hookIndex = 0;
+    const found = [];
+    const walk = (node) => {
+      if (Array.isArray(node)) return node.forEach(walk);
+      if (!React.isValidElement(node)) return;
+      found.push(node);
+      walk(node.props.children);
+    };
+    walk(Sidebar({ width: 250, onWidthChange: noop, onToggle: noop }));
+    return found;
+  };
+  const row = (id) => nodes().find((node) => node.props["data-sidebar-session-row"] === id);
+  const main = (id) => row(id).props.children.find((node) => node?.props?.className === "thread-item-main");
+  return { get, set, runtime, reads, projects, toasts, selections, row, main, nodes,
+    request: (id) => { const d = deferredPromise(); requests.set(id, d); return d; },
+    project: (path) => { const d = deferredPromise(); projectRequests.set(path, d); return d; },
+    refresh: () => refreshRequest = deferredPromise(),
+  };
+}
+
+// Browser globals are deliberately inert/in-memory. This is handler/store
+// coverage, not a claim about native Chromium hit testing or GUI validation.
+globalThis.window = { setTimeout, clearTimeout, innerWidth: 1200, innerHeight: 800 };
+globalThis.document = { body: {}, querySelector: () => null, hasFocus: () => true };
+globalThis.requestAnimationFrame = (fn) => { fn(); return 1; };
+const clickEvent = (control = false) => ({
+  target: { closest: () => control ? {} : null },
+  currentTarget: { getBoundingClientRect: () => ({ top: 0, right: 100, bottom: 24 }), querySelector: () => null },
+  preventDefault: noop, stopPropagation: noop,
+});
+
+test("first title click shares focus prefetch, marks selection immediately and completes once", async () => {
+  const f = fixture(), pending = f.request("a");
+  f.main("a").props.onFocus();
+  f.main("a").props.onClick(clickEvent());
+  assert.equal(f.get().selectingSessionId, "a");
+  assert.match(f.row("a").props.className, /\bactive\b/);
+  assert.equal(f.main("a").props["aria-current"], "page");
+  assert.equal(f.get().activeSessionId, "old", "cold load retains the old pane while progress is shown");
+  assert.deepEqual(f.reads, ["a"]);
+  pending.resolve(detail("a"));
+  await Promise.all(f.selections);
+  assert.equal(f.get().activeSessionId, "a");
+  assert.equal(f.get().selectingSessionId, undefined);
+  assert.equal(f.get().retainedSessionIds[0], "a");
+  assert.equal(f.get().runningSessions.old, true);
+  assert.equal(f.get().pendingPermissions.old[0].id, "permission");
+  assert.ok(f.runtime.sessionTranscriptCache.has("old"));
+});
+
+test("row gutter selects once, while bubbled main/menu/rename controls do not select", async () => {
+  const f = fixture(), pending = f.request("a");
+  for (const action of ["main", "menu", "rename"]) {
+    f.row("a").props.onClick(clickEvent(true));
+    assert.equal(f.selections.length, 0, action);
+  }
+  f.row("a").props.onClick(clickEvent());
+  assert.equal(f.selections.length, 1);
+  assert.equal(f.get().selectingSessionId, "a");
+  pending.resolve(detail("a"));
+  await Promise.all(f.selections);
+  assert.equal(f.get().activeSessionId, "a");
+});
+
+test("real menu and rename handlers do not navigate; drag start/end do not select", () => {
+  const f = fixture();
+  const menu = f.row("a").props.children.find((node) => node?.props?.className === "sidebar-row-actions").props.children;
+  let stopped = false;
+  menu.props.onClick({ ...clickEvent(true), stopPropagation: () => { stopped = true; } });
+  assert.equal(stopped, true);
+  const rename = f.nodes().find((node) => node.props["data-action"] === "rename-session");
+  assert.ok(rename);
+  rename.props.onClick(clickEvent(true));
+  assert.equal(f.selections.length, 0);
+  const event = { dataTransfer: { setData: noop }, preventDefault: noop };
+  f.row("a").props.onDragStart(event);
+  assert.equal(event.dataTransfer.effectAllowed, "move");
+  f.row("a").props.onDragEnd();
+  assert.equal(f.selections.length, 0);
+});
+
+test("running warm session switches synchronously and same-active reselect retains its pane", async () => {
+  const f = fixture(), pending = f.request("a"), live = [message("live")];
+  f.set({ runningSessions: { old: true, a: true }, retainedTranscripts: { ...f.get().retainedTranscripts, a: live } });
+  assert.equal(f.row("a").props.draggable, false);
+  let prevented = false;
+  f.row("a").props.onDragStart({ preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  f.main("a").props.onClick(clickEvent());
+  assert.equal(f.get().activeSessionId, "a");
+  assert.equal(f.get().messages, live);
+  assert.equal(f.get().isRunning, true);
+  const panes = f.get().retainedSessionIds;
+  f.main("a").props.onClick(clickEvent());
+  assert.equal(f.get().retainedSessionIds, panes);
+  pending.resolve(detail("a", []));
+  await Promise.all(f.selections);
+  assert.equal(f.get().retainedSessionIds, panes);
+  assert.deepEqual(f.get().messages, live);
+  assert.equal(f.get().runningSessions.old, true);
+  assert.equal(f.get().runningSessions.a, true);
+});
+
+test("rapid A then B wins even with out-of-order detail and subsequent prefetch", async () => {
+  const f = fixture(), a = f.request("a"), b = f.request("b");
+  f.main("a").props.onClick(clickEvent());
+  f.main("b").props.onClick(clickEvent());
+  f.main("a").props.onFocus();
+  assert.equal(f.get().selectingSessionId, "b");
+  b.resolve(detail("b"));
+  await f.selections[1];
+  a.resolve(detail("a"));
+  await f.selections[0];
+  assert.equal(f.get().activeSessionId, "b");
+  assert.equal(f.get().retainedSessionIds[0], "b");
+  assert.equal(f.get().selectingSessionId, undefined);
+  assert.ok(f.runtime.sessionTranscriptCache.has("a"));
+});
+
+test("cross-project selection preserves panes and ignores an old project hover refresh", async () => {
+  const f = fixture(), a = f.request("a"), project = f.project("D:/fixture-a"), refresh = f.refresh();
+  f.set({ sessions: [summary("old", "D:/old"), summary("a", "D:/fixture-a")],
+    activeProjectPath: "D:/old", workspace: { path: "D:/old", name: "old" },
+    openProjectPaths: ["D:/old", "D:/fixture-a"] });
+  const refreshing = f.get().refreshProject("D:/old");
+  f.main("a").props.onClick(clickEvent());
+  assert.equal(f.get().selectingSessionId, "a");
+  await flush();
+  assert.deepEqual(f.projects, ["D:/fixture-a"]);
+  project.resolve({ workspace: { path: "D:/fixture-a", name: "a" } });
+  a.resolve(detail("a"));
+  await Promise.all(f.selections);
+  refresh.resolve({ workspace: { path: "D:/old", name: "stale" } });
+  await refreshing;
+  assert.equal(f.get().activeProjectPath, "D:/fixture-a");
+  assert.equal(f.get().activeSessionId, "a");
+  assert.ok(f.get().retainedSessionIds.includes("old"));
+  assert.equal(f.get().runningSessions.old, true);
+});
+
+test("failed selection reports the actual error toast and clears pending without discarding the old pane", async () => {
+  const f = fixture(), pending = f.request("a");
+  f.main("a").props.onFocus();
+  f.main("a").props.onClick(clickEvent());
+  pending.reject(new Error("fixture read failed"));
+  await Promise.allSettled(f.selections);
+  await flush();
+  assert.deepEqual(f.toasts, [{ text: "fixture read failed", variant: "error" }]);
+  assert.equal(f.get().selectingSessionId, undefined);
+  assert.equal(f.get().activeSessionId, "old");
+  assert.equal(f.get().retainedSessionIds[0], "old");
+});
+
+test("rapid clicks across two projects keep B pending until its workspace is ready", async () => {
+  const f = fixture(), a = f.request("a"), b = f.request("b");
+  const projectA = f.project("D:/a"), projectB = f.project("D:/b");
+  f.set({ sessions: [summary("old"), summary("a", "D:/a"), summary("b", "D:/b")],
+    openProjectPaths: ["D:/a", "D:/b"] });
+  f.main("a").props.onClick(clickEvent());
+  await flush();
+  f.main("b").props.onClick(clickEvent());
+  b.resolve(detail("b"));
+  a.resolve(detail("a"));
+  projectA.resolve({ workspace: { path: "D:/a", name: "a" } });
+  await f.selections[0];
+  assert.equal(f.get().selectingSessionId, "b", "A's finally must not clear B's feedback");
+  assert.equal(f.get().activeSessionId, "old");
+  await flush();
+  assert.deepEqual(f.projects, ["D:/a", "D:/b"]);
+  projectB.resolve({ workspace: { path: "D:/b", name: "b" } });
+  await f.selections[1];
+  assert.equal(f.get().activeSessionId, "b");
+  assert.equal(f.get().activeProjectPath, "D:/b");
+  assert.equal(f.get().retainedSessionIds[0], "b");
+  assert.deepEqual(f.toasts, []);
+});
+
+test("workspace activation failure reaches the row's error toast on the first click", async () => {
+  const f = fixture(), a = f.request("a"), project = f.project("D:/a");
+  f.set({ sessions: [summary("old"), summary("a", "D:/a")], openProjectPaths: ["D:/a"] });
+  f.main("a").props.onClick(clickEvent());
+  a.resolve(detail("a"));
+  await flush();
+  project.reject(new Error("fixture workspace failed"));
+  await Promise.allSettled(f.selections);
+  await flush();
+  assert.deepEqual(f.toasts, [{ text: "fixture workspace failed", variant: "error" }]);
+  assert.equal(f.get().selectingSessionId, undefined);
+  assert.equal(f.get().activeSessionId, "old");
+  assert.equal(f.get().runningSessions.old, true);
+});

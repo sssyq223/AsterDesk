@@ -1,0 +1,826 @@
+{
+  "before": {
+    "devicePixelRatio": 1.5,
+    "cardWidth": 744,
+    "listDisplay": "block",
+    "rowDisplay": "flex",
+    "rows": [
+      {
+        "index": 0,
+        "label": "package.json",
+        "path": {
+          "left": 12.67,
+          "right": 606.19
+        },
+        "rowRight": 725.33,
+        "scope": {
+          "left": 614.19,
+          "right": 678.19
+        },
+        "counts": {
+          "left": 686.19,
+          "right": 725.33
+        },
+        "add": {
+          "left": 686.19,
+          "right": 705.76
+        },
+        "del": {
+          "left": 705.76,
+          "right": 725.33
+        },
+        "dash": null
+      },
+      {
+        "index": 1,
+        "label": "composer.css",
+        "path": {
+          "left": 12.67,
+          "right": 597.56
+        },
+        "rowRight": 725.33,
+        "scope": {
+          "left": 605.56,
+          "right": 669.56
+        },
+        "counts": {
+          "left": 677.56,
+          "right": 725.33
+        },
+        "add": {
+          "left": 677.56,
+          "right": 705.76
+        },
+        "del": {
+          "left": 705.76,
+          "right": 725.33
+        },
+        "dash": null
+      },
+      {
+        "index": 2,
+        "label": "AssistantTurn.tsx",
+        "path": {
+          "left": 12.67,
+          "right": 588.94
+        },
+        "rowRight": 725.33,
+        "scope": {
+          "left": 596.94,
+          "right": 660.94
+        },
+        "counts": {
+          "left": 668.94,
+          "right": 725.33
+        },
+        "add": {
+          "left": 668.94,
+          "right": 697.14
+        },
+        "del": {
+          "left": 697.14,
+          "right": 725.33
+        },
+        "dash": null
+      },
+      {
+        "index": 3,
+        "label": "src/a.ts",
+        "path": {
+          "left": 12.67,
+          "right": 660.94
+        },
+        "rowRight": 725.33,
+        "scope": null,
+        "counts": {
+          "left": 668.94,
+          "right": 725.33
+        },
+        "add": {
+          "left": 668.94,
+          "right": 705.76
+        },
+        "del": {
+          "left": 705.76,
+          "right": 725.33
+        },
+        "dash": null
+      },
+      {
+        "index": 4,
+        "label": "logo.png",
+        "path": {
+          "left": 12.67,
+          "right": 597.33
+        },
+        "rowRight": 669.33,
+        "scope": {
+          "left": 605.33,
+          "right": 669.33
+        },
+        "counts": null,
+        "add": null,
+        "del": null,
+        "dash": null
+      },
+      {
+        "index": 5,
+        "label": "D:/other/legacy.ts",
+        "path": {
+          "left": 12.67,
+          "right": 629.33
+        },
+        "rowRight": 701.33,
+        "scope": {
+          "left": 637.33,
+          "right": 701.33
+        },
+        "counts": null,
+        "add": null,
+        "del": null,
+        "dash": {
+          "left": 709.33,
+          "right": 725.33
+        }
+      }
+    ],
+    "dashRows": [
+      5
+    ],
+    "spread": {
+      "scopeLeft": 40.39,
+      "scopeRight": 40.39,
+      "countsLeft": 17.25,
+      "addLeft": 17.25,
+      "addRight": 8.62,
+      "delLeft": 8.62,
+      "delRight": 0
+    },
+    "columnsAligned": false
+  },
+  "after": {
+    "devicePixelRatio": 1.5,
+    "cardWidth": 744,
+    "listDisplay": "grid",
+    "rowDisplay": "contents",
+    "rows": [
+      {
+        "index": 0,
+        "label": "package.json",
+        "path": {
+          "left": 12.67,
+          "right": 516.31
+        },
+        "rowRight": 725.33,
+        "scope": {
+          "left": 524.31,
+          "right": 644.31
+        },
+        "counts": {
+          "left": 652.31,
+          "right": 725.33
+        },
+        "add": {
+          "left": 652.31,
+          "right": 689.14
+        },
+        "del": {
+          "left": 697.14,
+          "right": 725.33
+        },
+        "dash": null
+      },
+      {
+        "index": 1,
+        "label": "composer.css",
+        "path": {
+          "left": 12.67,
+          "right": 516.31
+        },
+        "rowRight": 725.33,
+        "scope": {
+          "left": 524.31,
+          "right": 644.31
+        },
+        "counts": {
+          "left": 652.31,
+          "right": 725.33
+        },
+        "add": {
+          "left": 652.31,
+          "right": 689.14
+        },
+        "del": {
+          "left": 697.14,
+          "right": 725.33
+        },
+        "dash": null
+      },
+      {
+        "index": 2,
+        "label": "AssistantTurn.tsx",
+        "path": {
+          "left": 12.67,
+          "right": 516.31
+        },
+        "rowRight": 725.33,
+        "scope": {
+          "left": 524.31,
+          "right": 644.31
+        },
+        "counts": {
+          "left": 652.31,
+          "right": 725.33
+        },
+        "add": {
+          "left": 652.31,
+          "right": 689.14
+        },
+        "del": {
+          "left": 697.14,
+          "right": 725.33
+        },
+        "dash": null
+      },
+      {
+        "index": 3,
+        "label": "src/a.ts",
+        "path": {
+          "left": 12.67,
+          "right": 516.31
+        },
+        "rowRight": 725.33,
+        "scope": {
+          "left": 524.31,
+          "right": 644.31
+        },
+        "counts": {
+          "left": 652.31,
+          "right": 725.33
+        },
+        "add": {
+          "left": 652.31,
+          "right": 689.14
+        },
+        "del": {
+          "left": 697.14,
+          "right": 725.33
+        },
+        "dash": null
+      },
+      {
+        "index": 4,
+        "label": "logo.png",
+        "path": {
+          "left": 12.67,
+          "right": 516.31
+        },
+        "rowRight": 644.31,
+        "scope": {
+          "left": 524.31,
+          "right": 644.31
+        },
+        "counts": null,
+        "add": null,
+        "del": null,
+        "dash": null
+      },
+      {
+        "index": 5,
+        "label": "D:/other/legacy.ts",
+        "path": {
+          "left": 12.67,
+          "right": 516.31
+        },
+        "rowRight": 644.31,
+        "scope": {
+          "left": 524.31,
+          "right": 644.31
+        },
+        "counts": null,
+        "add": null,
+        "del": null,
+        "dash": null
+      }
+    ],
+    "dashRows": [],
+    "spread": {
+      "scopeLeft": 0,
+      "scopeRight": 0,
+      "countsLeft": 0,
+      "addLeft": 0,
+      "addRight": 0,
+      "delLeft": 0,
+      "delRight": 0
+    },
+    "columnsAligned": true
+  },
+  "after-collapsed": {
+    "devicePixelRatio": 1.5,
+    "cardWidth": 744,
+    "listDisplay": "grid",
+    "rowDisplay": "contents",
+    "rows": [
+      {
+        "index": 0,
+        "label": "package.json",
+        "path": {
+          "left": 12.67,
+          "right": 586.94
+        },
+        "rowRight": 731.33,
+        "scope": {
+          "left": 594.94,
+          "right": 658.94
+        },
+        "counts": {
+          "left": 666.94,
+          "right": 731.33
+        },
+        "add": {
+          "left": 666.94,
+          "right": 695.14
+        },
+        "del": {
+          "left": 703.14,
+          "right": 731.33
+        },
+        "dash": null
+      },
+      {
+        "index": 1,
+        "label": "composer.css",
+        "path": {
+          "left": 12.67,
+          "right": 586.94
+        },
+        "rowRight": 731.33,
+        "scope": {
+          "left": 594.94,
+          "right": 658.94
+        },
+        "counts": {
+          "left": 666.94,
+          "right": 731.33
+        },
+        "add": {
+          "left": 666.94,
+          "right": 695.14
+        },
+        "del": {
+          "left": 703.14,
+          "right": 731.33
+        },
+        "dash": null
+      },
+      {
+        "index": 2,
+        "label": "AssistantTurn.tsx",
+        "path": {
+          "left": 12.67,
+          "right": 586.94
+        },
+        "rowRight": 731.33,
+        "scope": {
+          "left": 594.94,
+          "right": 658.94
+        },
+        "counts": {
+          "left": 666.94,
+          "right": 731.33
+        },
+        "add": {
+          "left": 666.94,
+          "right": 695.14
+        },
+        "del": {
+          "left": 703.14,
+          "right": 731.33
+        },
+        "dash": null
+      }
+    ],
+    "dashRows": [],
+    "spread": {
+      "scopeLeft": 0,
+      "scopeRight": 0,
+      "countsLeft": 0,
+      "addLeft": 0,
+      "addRight": 0,
+      "delLeft": 0,
+      "delRight": 0
+    },
+    "columnsAligned": true
+  },
+  "transcript-before": {
+    "devicePixelRatio": 1.5,
+    "cardWidth": 768,
+    "listDisplay": "block",
+    "rowDisplay": "list-item",
+    "rows": [
+      {
+        "index": 0,
+        "label": "package.json",
+        "path": {
+          "left": 40,
+          "right": 450.93
+        },
+        "rowRight": 554.07,
+        "scope": {
+          "left": 450.93,
+          "right": 514.93
+        },
+        "counts": {
+          "left": 514.93,
+          "right": 554.07
+        },
+        "add": {
+          "left": 514.93,
+          "right": 534.5
+        },
+        "del": {
+          "left": 534.5,
+          "right": 554.07
+        },
+        "dash": null
+      },
+      {
+        "index": 1,
+        "label": "composer.css",
+        "path": {
+          "left": 40,
+          "right": 524.88
+        },
+        "rowRight": 636.65,
+        "scope": {
+          "left": 524.88,
+          "right": 588.88
+        },
+        "counts": {
+          "left": 588.88,
+          "right": 636.65
+        },
+        "add": {
+          "left": 588.88,
+          "right": 617.07
+        },
+        "del": {
+          "left": 617.07,
+          "right": 636.65
+        },
+        "dash": null
+      },
+      {
+        "index": 2,
+        "label": "AssistantTurn.tsx",
+        "path": {
+          "left": 40,
+          "right": 674.56
+        },
+        "rowRight": 738.56,
+        "scope": {
+          "left": 674.56,
+          "right": 738.56
+        },
+        "counts": {
+          "left": 40,
+          "right": 96.4
+        },
+        "add": {
+          "left": 40,
+          "right": 68.2
+        },
+        "del": {
+          "left": 68.2,
+          "right": 96.4
+        },
+        "dash": null
+      },
+      {
+        "index": 3,
+        "label": "src/a.ts",
+        "path": {
+          "left": 40,
+          "right": 89.8
+        },
+        "rowRight": 146.2,
+        "scope": {
+          "left": 89.8,
+          "right": 89.8
+        },
+        "counts": {
+          "left": 89.8,
+          "right": 146.2
+        },
+        "add": {
+          "left": 89.8,
+          "right": 126.63
+        },
+        "del": {
+          "left": 126.63,
+          "right": 146.2
+        },
+        "dash": null
+      },
+      {
+        "index": 4,
+        "label": "logo.png",
+        "path": {
+          "left": 40,
+          "right": 168
+        },
+        "rowRight": 280,
+        "scope": {
+          "left": 168,
+          "right": 280
+        },
+        "counts": null,
+        "add": null,
+        "del": null,
+        "dash": null
+      },
+      {
+        "index": 5,
+        "label": "D:/other/legacy.ts",
+        "path": {
+          "left": 40,
+          "right": 165.56
+        },
+        "rowRight": 229.56,
+        "scope": {
+          "left": 165.56,
+          "right": 229.56
+        },
+        "counts": null,
+        "add": null,
+        "del": null,
+        "dash": null
+      }
+    ],
+    "dashRows": [],
+    "spread": {
+      "scopeLeft": 584.76,
+      "scopeRight": 648.76,
+      "countsLeft": 548.88,
+      "addLeft": 548.88,
+      "addRight": 548.87,
+      "delLeft": 548.87,
+      "delRight": 540.25
+    },
+    "columnsAligned": false
+  },
+  "transcript-after": {
+    "devicePixelRatio": 1.5,
+    "cardWidth": 768,
+    "listDisplay": "grid",
+    "rowDisplay": "contents",
+    "rows": [
+      {
+        "index": 0,
+        "label": "package.json",
+        "path": {
+          "left": 12.67,
+          "right": 540.31
+        },
+        "rowRight": 749.33,
+        "scope": {
+          "left": 548.31,
+          "right": 668.31
+        },
+        "counts": {
+          "left": 676.31,
+          "right": 749.33
+        },
+        "add": {
+          "left": 676.31,
+          "right": 713.14
+        },
+        "del": {
+          "left": 721.14,
+          "right": 749.33
+        },
+        "dash": null
+      },
+      {
+        "index": 1,
+        "label": "composer.css",
+        "path": {
+          "left": 12.67,
+          "right": 540.31
+        },
+        "rowRight": 749.33,
+        "scope": {
+          "left": 548.31,
+          "right": 668.31
+        },
+        "counts": {
+          "left": 676.31,
+          "right": 749.33
+        },
+        "add": {
+          "left": 676.31,
+          "right": 713.14
+        },
+        "del": {
+          "left": 721.14,
+          "right": 749.33
+        },
+        "dash": null
+      },
+      {
+        "index": 2,
+        "label": "AssistantTurn.tsx",
+        "path": {
+          "left": 12.67,
+          "right": 540.31
+        },
+        "rowRight": 749.33,
+        "scope": {
+          "left": 548.31,
+          "right": 668.31
+        },
+        "counts": {
+          "left": 676.31,
+          "right": 749.33
+        },
+        "add": {
+          "left": 676.31,
+          "right": 713.14
+        },
+        "del": {
+          "left": 721.14,
+          "right": 749.33
+        },
+        "dash": null
+      },
+      {
+        "index": 3,
+        "label": "src/a.ts",
+        "path": {
+          "left": 12.67,
+          "right": 540.31
+        },
+        "rowRight": 749.33,
+        "scope": {
+          "left": 548.31,
+          "right": 668.31
+        },
+        "counts": {
+          "left": 676.31,
+          "right": 749.33
+        },
+        "add": {
+          "left": 676.31,
+          "right": 713.14
+        },
+        "del": {
+          "left": 721.14,
+          "right": 749.33
+        },
+        "dash": null
+      },
+      {
+        "index": 4,
+        "label": "logo.png",
+        "path": {
+          "left": 12.67,
+          "right": 540.31
+        },
+        "rowRight": 668.31,
+        "scope": {
+          "left": 548.31,
+          "right": 668.31
+        },
+        "counts": null,
+        "add": null,
+        "del": null,
+        "dash": null
+      },
+      {
+        "index": 5,
+        "label": "D:/other/legacy.ts",
+        "path": {
+          "left": 12.67,
+          "right": 540.31
+        },
+        "rowRight": 668.31,
+        "scope": {
+          "left": 548.31,
+          "right": 668.31
+        },
+        "counts": null,
+        "add": null,
+        "del": null,
+        "dash": null
+      }
+    ],
+    "dashRows": [],
+    "spread": {
+      "scopeLeft": 0,
+      "scopeRight": 0,
+      "countsLeft": 0,
+      "addLeft": 0,
+      "addRight": 0,
+      "delLeft": 0,
+      "delRight": 0
+    },
+    "columnsAligned": true
+  },
+  "transcript-after-collapsed": {
+    "devicePixelRatio": 1.5,
+    "cardWidth": 768,
+    "listDisplay": "grid",
+    "rowDisplay": "contents",
+    "rows": [
+      {
+        "index": 0,
+        "label": "package.json",
+        "path": {
+          "left": 12.67,
+          "right": 610.94
+        },
+        "rowRight": 755.33,
+        "scope": {
+          "left": 618.94,
+          "right": 682.94
+        },
+        "counts": {
+          "left": 690.94,
+          "right": 755.33
+        },
+        "add": {
+          "left": 690.94,
+          "right": 719.14
+        },
+        "del": {
+          "left": 727.14,
+          "right": 755.33
+        },
+        "dash": null
+      },
+      {
+        "index": 1,
+        "label": "composer.css",
+        "path": {
+          "left": 12.67,
+          "right": 610.94
+        },
+        "rowRight": 755.33,
+        "scope": {
+          "left": 618.94,
+          "right": 682.94
+        },
+        "counts": {
+          "left": 690.94,
+          "right": 755.33
+        },
+        "add": {
+          "left": 690.94,
+          "right": 719.14
+        },
+        "del": {
+          "left": 727.14,
+          "right": 755.33
+        },
+        "dash": null
+      },
+      {
+        "index": 2,
+        "label": "AssistantTurn.tsx",
+        "path": {
+          "left": 12.67,
+          "right": 610.94
+        },
+        "rowRight": 755.33,
+        "scope": {
+          "left": 618.94,
+          "right": 682.94
+        },
+        "counts": {
+          "left": 690.94,
+          "right": 755.33
+        },
+        "add": {
+          "left": 690.94,
+          "right": 719.14
+        },
+        "del": {
+          "left": 727.14,
+          "right": 755.33
+        },
+        "dash": null
+      }
+    ],
+    "dashRows": [],
+    "spread": {
+      "scopeLeft": 0,
+      "scopeRight": 0,
+      "countsLeft": 0,
+      "addLeft": 0,
+      "addRight": 0,
+      "delLeft": 0,
+      "delRight": 0
+    },
+    "columnsAligned": true
+  }
+}

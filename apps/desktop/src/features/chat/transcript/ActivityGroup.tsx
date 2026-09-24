@@ -1,0 +1,763 @@
+import {
+  Fragment,
+  memo,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useTranslation } from "react-i18next";
+import type {
+  AgentActivity,
+  AgentActivityAgent,
+  ProposalKind,
+} from "@asterdesk/shared";
+import {
+  PROVIDER_RETRY_DELAY_MS,
+  PROVIDER_RETRY_MAX_RETRIES,
+} from "@asterdesk/shared";
+import type {
+  AssistantActivityItem,
+} from "../../../lib/assistant-turns";
+import {
+  messageThinking as thinkingText,
+  subagentRunsEqual,
+} from "../../../lib/assistant-turns";
+import {
+  delegationRoster,
+  delegationRosterOutcome,
+  delegationRosterSummary,
+  collectDelegationStatuses,
+  collectDelegationTimings,
+  delegationTimingBounds,
+  isDelegationActivityItem,
+  lifecycleKindOf,
+  summarizeSubagentActivity,
+  type SubagentOutcome,
+  type SubagentTiming,
+} from "../../../lib/subagent-topology";
+import {
+  formatToolDuration,
+  getToolAction,
+  getToolSummary,
+  getToolSummaryValue,
+  type ToolAction,
+} from "../../../lib/tool-display";
+import { ReviewChangeCard } from "../../../components/ReviewChangeCard";
+import {
+  IconChevronRight,
+  IconCircleAlert,
+  IconSearch,
+  IconSparkles,
+  IconTextSelect,
+  IconWifi,
+  IconWorkflow,
+  IconWrench,
+} from "../../../components/icons";
+import {
+  TOOL_ACTION_KEYS,
+  TOOL_RUNNING_KEYS,
+  ToolActionIcon,
+  DisclosureCollapseRail,
+  useAutomaticDisclosure,
+} from "./shared";
+import { SubagentTopology } from "./SubagentDetail";
+import { ToolRow } from "./ToolRow";
+import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
+import { useAppStore } from "../../../stores/app-store";
+import { HostedSearchRow } from "./HostedSearchRow";
+
+type Translate = (key: string, options?: Record<string, unknown>) => string;
+
+type ActivityItem = AssistantActivityItem;
+
+function mergeThinkingText(previous: string, next: string): string {
+  const left = previous.trim();
+  const right = next.trim();
+  if (!left) return right;
+  if (!right || right === left || right.startsWith(left)) return right || left;
+  if (left.startsWith(right)) return left;
+  return `${left}\n\n${right}`;
+}
+
+/** Native providers may emit one thinking message per delta. Render the run as
+ * one disclosure while retaining the complete text for the latest-line label. */
+function aggregateThinkingItems(items: readonly ActivityItem[]): ActivityItem[] {
+  const aggregated: ActivityItem[] = [];
+  for (const item of items) {
+    const previous = aggregated.at(-1);
+    if (previous?.kind === "thinking" && item.kind === "thinking") {
+      aggregated[aggregated.length - 1] = {
+        ...item,
+        message: {
+          ...item.message,
+          id: previous.message.id,
+          thinking: mergeThinkingText(
+            thinkingText(previous.message),
+            thinkingText(item.message),
+          ),
+        },
+      };
+    } else {
+      aggregated.push(item);
+    }
+  }
+  return aggregated;
+}
+
+export function activityItemDetail(item: ActivityItem): string {
+  if (item.kind === "hostedSearch") return item.round.query ?? "";
+  if (item.kind === "thinking") {
+    // Latest thought line, so a collapsed header reads like a live ticker.
+    const lines = thinkingText(item.message)
+      .split("\n")
+      .map((line) => line.replace(/^#+\s*|\*\*/g, "").trim())
+      .filter(Boolean);
+    return lines[lines.length - 1] || "";
+  }
+  if (lifecycleKindOf(item.message)) {
+    return delegationRosterSummary(delegationRoster(item.message));
+  }
+  return getToolAction(item.message.toolName) === "run"
+    ? getToolSummaryValue(item.message.toolName, item.message.toolArgs)
+    : getToolSummary(item.message.toolName, item.message.toolArgs);
+}
+
+/** Empty provider thinking deltas should not create a visible disclosure group. */
+export function hasRenderableActivity(items: readonly ActivityItem[]): boolean {
+  return items.some(
+    (item) => item.kind !== "thinking" || Boolean(activityItemDetail(item).trim()),
+  );
+}
+
+/**
+ * A collapsed batch summarizes the distinct tool actions it contains. The
+ * first-seen order stays stable, so a mixed batch reads as "edited, ran"
+ * instead of falling back to the generic "called tools" label.
+ */
+function toolBatchActions(items: readonly ActivityItem[]): ToolAction[] {
+  const actions: ToolAction[] = [];
+  const seen = new Set<ToolAction>();
+  for (const item of items) {
+    if (item.kind !== "tool") continue;
+    const action = getToolAction(item.message.toolName);
+    if (seen.has(action)) continue;
+    seen.add(action);
+    actions.push(action);
+  }
+  return actions;
+}
+function waitingSubagentActionLabel(
+  agent: AgentActivityAgent,
+  t: Translate,
+): string {
+  if (agent.lastPhase === "thinking") return t("chat.thinking");
+  if (agent.lastPhase === "waiting-model") return t("chat.waitingForModel");
+  if (agent.lastToolName) {
+    return t(TOOL_RUNNING_KEYS[getToolAction(agent.lastToolName)]);
+  }
+  return "";
+}
+
+function waitingSubagentsLabel(
+  activity: Extract<AgentActivity, { phase: "waiting-subagents" }>,
+  t: Translate,
+): string {
+  const agents = activity.agents ?? [];
+  if (agents.length === 1) {
+    const action = waitingSubagentActionLabel(agents[0], t);
+    const named = t("chat.waitingForSubagentNamed", { name: agents[0].name });
+    return action ? `${named} · ${action}` : named;
+  }
+  const base = t("chat.waitingForSubagents", { count: activity.subagentCount });
+  if (agents.length === 0) return base;
+  const details = agents
+    .map((agent) => {
+      const action = waitingSubagentActionLabel(agent, t);
+      return action ? `${agent.name} ${action}` : agent.name;
+    })
+    .join(", ");
+  return `${base} · ${details}`;
+}
+
+function retryDelaySeconds(
+  activity: Extract<AgentActivity, { phase: "retrying" }>,
+  now: number,
+): number {
+  const delayMs = PROVIDER_RETRY_DELAY_MS;
+  const elapsedMs = Math.max(0, now - activity.since);
+  return Math.max(0, Math.ceil((delayMs - elapsedMs) / 1000));
+}
+
+const MODEL_RESPONSE_SLOW_AFTER_MS = 30_000;
+
+export function runActivityLabel(
+  activity: AgentActivity,
+  t: Translate,
+  now = Date.now(),
+): string {
+  switch (activity.phase) {
+    case "starting":
+      return t("chat.startingTurn");
+    case "waiting-model":
+      return activity.retryAttempt !== undefined
+        ? t("chat.retryingModel", {
+            attempt: activity.retryAttempt,
+            maxAttempts: PROVIDER_RETRY_MAX_RETRIES,
+          })
+        : now - activity.since >= MODEL_RESPONSE_SLOW_AFTER_MS
+          ? t("chat.modelResponseSlow")
+          : t("chat.waitingForModel");
+    case "preparing":
+      return t("chat.preparingNextRequest");
+    case "compacting":
+      return t("chat.compactingContext");
+    case "recovering":
+      return t("chat.recoveringTurn");
+    case "retrying":
+      return t("chat.retryingModel", {
+        delaySeconds: retryDelaySeconds(activity, now),
+        attempt: activity.attempt,
+        maxAttempts: PROVIDER_RETRY_MAX_RETRIES,
+      });
+    case "waiting-subagents":
+      return waitingSubagentsLabel(activity, t);
+  }
+}
+
+type ActivityGroupProps = {
+  items: ActivityItem[];
+  embedded?: boolean;
+  isActive: boolean;
+  endedAt?: string;
+  /** Current runtime wait phase, when the group owns the live turn tail. */
+  runtimeActivity?: AgentActivity;
+  /** Delegation statuses from the entire assistant turn (cross-activity-part). */
+  turnDelegationStatuses?: ReadonlyMap<string, SubagentOutcome>;
+  /** Delegation timings from the entire assistant turn (cross-activity-part). */
+  turnDelegationTimings?: ReadonlyMap<string, SubagentTiming>;
+};
+
+/** Whether two activity items render identically, delegate rows included. */
+export function activityItemsEqual(
+  previous: ActivityItem,
+  next: ActivityItem,
+): boolean {
+  if (previous.kind !== next.kind || previous.message !== next.message) {
+    return false;
+  }
+  if (previous.kind === "tool" && next.kind === "tool") {
+    return subagentRunsEqual(previous.delegate, next.delegate);
+  }
+  if (previous.kind === "hostedSearch" && next.kind === "hostedSearch") {
+    return previous.round === next.round;
+  }
+  return true;
+}
+
+function activityGroupPropsEqual(
+  previous: ActivityGroupProps,
+  next: ActivityGroupProps,
+) {
+  if (
+    previous.embedded !== next.embedded ||
+    previous.isActive !== next.isActive ||
+    previous.endedAt !== next.endedAt ||
+    previous.runtimeActivity !== next.runtimeActivity ||
+    previous.items.length !== next.items.length
+  ) {
+    return false;
+  }
+  if (
+    !previous.items.every((item, index) =>
+      activityItemsEqual(item, next.items[index]),
+    )
+  ) {
+    return false;
+  }
+  // Text updates rebuild the turn's delegation maps. Only Task groups consume
+  // those maps; ordinary completed work must retain its render boundary.
+  return (
+    !previous.items.some(isDelegationActivityItem) ||
+    (previous.turnDelegationStatuses === next.turnDelegationStatuses &&
+      previous.turnDelegationTimings === next.turnDelegationTimings)
+  );
+}
+
+export const ActivityGroup = memo(function ActivityGroup({
+  items,
+  embedded = false,
+  isActive,
+  endedAt,
+  runtimeActivity,
+  turnDelegationStatuses,
+  turnDelegationTimings,
+}: ActivityGroupProps) {
+  const { t } = useTranslation();
+  const detailsId = useId();
+  const delegateItems = items.filter(isDelegationActivityItem);
+  // One delegation reads the same as five: the card is how a delegation is
+  // presented, not a treatment reserved for fan-out. A lone `Task` rendered as
+  // an ordinary tool row hid the outcome, runtime and step count that the card
+  // states outright, and made the same work look like two different features.
+  const hasSubagentTopology = delegateItems.length > 0;
+  // `Task` rows only ever say "running"; the turn's TaskWait/TaskList/TaskStop
+  // rows carry how each delegate actually ended (ADR 0089). When the lifecycle
+  // tool is in a different activity part (the agent emitted text between Task
+  // and TaskWait), the turn-level statuses computed by the parent give us the
+  // cross-part view we need.
+  const delegationStatuses = turnDelegationStatuses ?? collectDelegationStatuses(items);
+  const delegationTimings =
+    turnDelegationTimings ?? collectDelegationTimings(items);
+  const subagentSummary = summarizeSubagentActivity(
+    delegateItems,
+    delegationStatuses,
+  );
+  // Parent tools after a Task fan-out live in a later activity part (D319), so
+  // A live activity keeps its latest status in the header/preview, but must
+  // stay folded while new rows arrive. Automatic opening made every appended
+  // tool call push the transcript and hid the latest status among details.
+  const topologyLive = hasSubagentTopology && subagentSummary.running > 0;
+  const live = isActive || topologyLive;
+  const searchTarget = useContext(TranscriptSearchContext);
+  const revealRequest = searchTarget && items.some((item) => item.message.id === searchTarget.messageId)
+    ? searchTarget.requestId : undefined;
+  const {
+    open,
+    toggle: toggleDisclosure,
+    collapse: collapseDisclosure,
+    claim: claimDisclosure,
+    titleRef,
+  } = useAutomaticDisclosure(false, revealRequest);
+  const [now, setNow] = useState(Date.now);
+  const [finishedAt, setFinishedAt] = useState<number | null>(null);
+  const wasActiveRef = useRef(live);
+  const messages = items.map((item) => item.message);
+  const renderedItems = useMemo(() => aggregateThinkingItems(items), [items]);
+  const toolStepCount = renderedItems.filter((item) => item.kind === "tool").length;
+  const hasRenderableContent = hasRenderableActivity(renderedItems);
+  const topologyTiming = hasSubagentTopology
+    ? delegationTimingBounds(delegateItems, delegationTimings)
+    : null;
+  const startedAt =
+    topologyTiming?.startedAt ??
+    (Date.parse(messages[0]?.createdAt || "") || now);
+  const fallbackEnd =
+    Math.max(
+      startedAt,
+      ...messages.map(
+        (message) =>
+          Date.parse(message.toolCompletedAt || "") ||
+          (Date.parse(message.createdAt) || startedAt) +
+            (message.toolDurationMs || 0),
+      ),
+    );
+  const completedAt =
+    topologyTiming?.completedAt ??
+    (Date.parse(endedAt || "") ||
+      finishedAt ||
+      (wasActiveRef.current ? now : fallbackEnd));
+  const elapsedSeconds = Math.max(
+    0,
+    Math.floor(((live ? now : completedAt) - startedAt) / 1000),
+  );
+  const elapsed = formatToolDuration(elapsedSeconds);
+  const lastItem = renderedItems[renderedItems.length - 1];
+  const latestTool = [...renderedItems].reverse().find((item) => item.kind === "tool");
+  const liveLatestTool = lastItem?.kind === "tool" ? lastItem : latestTool;
+  const onlyThinking = items.every((item) => item.kind === "thinking");
+  const hasThinkingItems = renderedItems.some(
+    (item) => item.kind === "thinking" && Boolean(activityItemDetail(item).trim()),
+  );
+  const showThinkingOnly = hasThinkingItems && !hasSubagentTopology && toolStepCount === 0;
+  const latestThinking = [...renderedItems].reverse().find((item) => item.kind === "thinking");
+  const thinkingLiveDetail = latestThinking ? activityItemDetail(latestThinking) : "";
+  const currentToolRunning = Boolean(
+    lastItem?.kind === "tool" &&
+      (lastItem.message.toolStatus === "running" ||
+        (lastItem.message.status === "streaming" && !lastItem.message.toolCompletedAt)),
+  );
+  const batchActions = toolBatchActions(renderedItems);
+  const hasMixedToolActions = batchActions.length > 1;
+  const liveOperationDetail =
+    isActive && lastItem && (lastItem.kind === "thinking" || lastItem.kind === "tool")
+      ? activityItemDetail(lastItem)
+      : "";
+  let label: string;
+  if (hasSubagentTopology) {
+    label = t(
+      live
+        ? "chat.subagentsWorking"
+        : subagentSummary.issues > 0
+          ? "chat.subagentsFinishedWithIssues"
+          : subagentSummary.warnings > 0
+            ? "chat.subagentsFinishedWithWarnings"
+            : "chat.subagentsFinished",
+      { count: subagentSummary.total },
+    );
+  } else if (showThinkingOnly) {
+    // Show the provider's English thought while it is streaming; the whole group
+    // disappears when the response settles instead of leaving a Thought row.
+    label = isActive ? thinkingLiveDetail : "";
+  } else if (isActive && lastItem?.kind === "tool") {
+    label = [
+      t(TOOL_RUNNING_KEYS[getToolAction(lastItem.message.toolName)]),
+      liveOperationDetail,
+    ].filter(Boolean).join(" · ");
+  } else if (isActive && lastItem?.kind === "thinking") {
+    label = thinkingLiveDetail;
+  } else if (!onlyThinking && !hasSubagentTopology) {
+    const actionKeys = batchActions.map((action) =>
+      live ? TOOL_RUNNING_KEYS[action] : TOOL_ACTION_KEYS[action],
+    );
+    label = actionKeys.length
+      ? actionKeys.map((key) => t(key)).join("、")
+      : t(live ? "chat.toolBatchRunning" : "chat.toolBatchCompleted");
+  } else {
+    label = onlyThinking
+      ? (isActive ? "正在思考" : "已思考")
+      : t("chat.processedFor", { time: elapsed });
+  }
+  // A folded activity header is a compact history summary. Keep the provider's
+  // transient English operation detail inside the expanded tool rows instead of
+  // mixing it into the one-line Chinese summary.
+  const headerLabel = !open && !hasSubagentTopology && !onlyThinking && batchActions.length > 0
+    ? batchActions.map((action) => t(TOOL_ACTION_KEYS[action])).join("、")
+    : label;
+  const standaloneRuntimeStatus = runtimeActivity?.phase === "compacting";
+  const visibleRuntimeStatus = Boolean(runtimeActivity);
+  const runtimeStatus = runtimeActivity
+    ? runActivityLabel(runtimeActivity, t as Translate)
+    : "";
+  // While a batch is live, use the latest concrete tool action icon. This keeps
+  // Read/File and Bash/Terminal icons stable even when the group has mixed rows.
+  const liveLatestIcon = liveLatestTool ? (
+    <ToolActionIcon action={getToolAction(liveLatestTool.message.toolName)} />
+  ) : lastItem?.kind === "hostedSearch" ? (
+    <IconSearch size={14} />
+  ) : null;
+  const headerIcon = hasSubagentTopology ? (
+    <IconWorkflow size={15} />
+  ) : live && liveLatestIcon ? (
+    liveLatestIcon
+  ) : showThinkingOnly ? (
+    <IconSparkles size={15} />
+  ) : hasMixedToolActions ? (
+    <IconWrench size={15} />
+  ) : latestTool ? (
+    <ToolActionIcon action={getToolAction(latestTool.message.toolName)} />
+  ) : lastItem?.kind === "hostedSearch" ? (
+    <IconSearch size={14} />
+  ) : (
+    <IconSparkles size={14} />
+  );
+
+  useEffect(() => {
+    if (wasActiveRef.current && !live) setFinishedAt(Date.now());
+    wasActiveRef.current = live;
+    if (!live || (embedded && !hasSubagentTopology)) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [live, embedded, hasSubagentTopology]);
+
+  // A quiet activity part can still own the runtime phase. Keep the status
+  // visible while the model is waiting or retrying even when no tool/thinking
+  // item has produced renderable content yet.
+  if (!hasRenderableContent && !runtimeActivity) return null;
+  if (showThinkingOnly && !isActive && !runtimeActivity) return null;
+  if (showThinkingOnly) {
+    return (
+      <div
+        className={`tool-activity-thinking-inline${isActive ? " active" : ""}`}
+        aria-live={isActive ? "polite" : undefined}
+      >
+        {thinkingLiveDetail}
+      </div>
+    );
+  }
+  const renderActivityItems = () => {
+    let renderedTopology = false;
+    if (showThinkingOnly) return null;
+    return renderedItems.filter((item) => item.kind !== "thinking").map((item) => {
+      if (hasSubagentTopology && isDelegationActivityItem(item)) {
+        if (renderedTopology) return null;
+        renderedTopology = true;
+        return (
+          <SubagentTopology
+            key="subagent-topology"
+            items={delegateItems}
+            delegationStatuses={delegationStatuses}
+            delegationTimings={delegationTimings}
+            onUserInteraction={claimDisclosure}
+          />
+        );
+      }
+      return item.kind === "tool" ? (
+        <Fragment key={item.message.id}>
+          <ToolRow
+            message={item.message}
+            onUserInteraction={claimDisclosure}
+            {...(item.delegate ? { delegate: item.delegate } : {})}
+          />
+          <ReviewChangeCard message={item.message} />
+        </Fragment>
+      ) : (
+        <HostedSearchRow
+          key={`hosted-search-${item.message.id}-${item.round.id}`}
+          round={item.round}
+          streaming={isActive && item.message.status === "streaming"}
+          onUserInteraction={claimDisclosure}
+        />
+      );
+    });
+  };
+  return (
+    <div
+      className={`tool-activity-group ${hasSubagentTopology ? "has-subagents" : ""} ${
+        open ? "open" : ""
+      } ${live ? "active" : ""}${
+        runtimeActivity ? ` phase-${runtimeActivity.phase}` : ""
+      }`}
+    >
+      {showThinkingOnly ? (
+        <div className="tool-activity-thinking-inline" role="status">
+          {thinkingLiveDetail}
+        </div>
+      ) : (
+        <>
+          <button
+            ref={titleRef}
+            className="tool-activity-header"
+            aria-expanded={open}
+            aria-controls={detailsId}
+            onClick={() => toggleDisclosure()}
+          >
+            <span className={`tool-activity-icon${hasMixedToolActions ? " mixed" : ""}`} aria-hidden>
+              {headerIcon}
+            </span>
+            <span className={`tool-activity-label ${live ? "running" : ""}`}>
+              {headerLabel}
+            </span>
+            {hasSubagentTopology ? (
+              <span className="subagent-activity-metrics">
+                {t("chat.subagentCount", { count: subagentSummary.total })}
+                <span className="transcript-meta-separator" aria-hidden>·</span>
+                {t("chat.subagentFinishedCount", {
+                  finished: subagentSummary.finished,
+                  total: subagentSummary.total,
+                })}
+                <span className="transcript-meta-separator" aria-hidden>·</span>
+                {elapsed}
+              </span>
+            ) : !open && toolStepCount > 0 ? (
+              <span className="tool-activity-count">
+                <span className="transcript-meta-separator" aria-hidden>·</span>
+                {t("chat.processingSteps", { count: toolStepCount })}
+              </span>
+            ) : null}
+            <span className="tool-activity-caret" aria-hidden>
+              <IconChevronRight size={12} />
+            </span>
+          </button>
+
+          <div
+            className="tool-activity-collapse"
+            aria-hidden={!open}
+            inert={!open}
+          >
+            <div className="tool-activity-collapse-inner">
+              <div className="tool-activity-body" id={detailsId}>
+                {!live ? <DisclosureCollapseRail label={t("chat.collapseDetails")} onCollapse={collapseDisclosure} /> : null}
+                {renderActivityItems()}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+      {visibleRuntimeStatus && runtimeActivity ? (
+        <div className="turn-process-runtime-status">
+          <RunActivityIndicator activity={runtimeActivity} />
+        </div>
+      ) : null}
+    </div>
+  );
+}, activityGroupPropsEqual);
+
+/** Keep the transcript responsive while the model waits for its first event. */
+export function WorkingIndicator({ startedAt }: { startedAt?: number } = {}) {
+  const { t } = useTranslation();
+  const [elapsed, setElapsed] = useState(0);
+  const startedAtRef = useRef(startedAt ?? Date.now());
+
+  useEffect(() => {
+    startedAtRef.current = startedAt ?? Date.now();
+    const updateElapsed = () => {
+      setElapsed(Math.floor((Date.now() - startedAtRef.current) / 1000));
+    };
+    updateElapsed();
+    const timer = window.setInterval(updateElapsed, 1000);
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
+
+  return (
+    <div
+      className="working-indicator"
+      data-testid="working-indicator"
+      role="status"
+      aria-live="polite"
+    >
+      <span className="working-indicator-mark" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </span>
+      <span className="working-indicator-label">{t("chat.running")}</span>
+      {elapsed > 0 ? (
+        <span className="working-elapsed" aria-hidden="true">
+          {formatToolDuration(elapsed)}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export function RunActivityIndicator({ activity }: { activity: AgentActivity }) {
+  const { t } = useTranslation();
+  const [now, setNow] = useState(Date.now);
+  const retryNow = useAppStore((state) => state.retryNow);
+  const retryErrorDetailsId = useId();
+
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [activity.since]);
+
+  const elapsed = formatToolDuration(
+    Math.max(0, Math.floor((now - activity.since) / 1000)),
+  );
+  const label = runActivityLabel(activity, t as Translate, now);
+  const retrying = activity.phase === "retrying";
+  const retryAttempt =
+    activity.phase === "waiting-model" ? activity.retryAttempt : undefined;
+  const retryRequest = retrying || retryAttempt !== undefined;
+  const retryError = activity.phase === "retrying" ? activity.error : undefined;
+  const retryErrorSummary = retryError
+    ? (() => {
+        const key = `errors.${retryError.code}`;
+        const localized = t(key);
+        return localized === key ? t("chat.responseFailed") : localized;
+      })()
+    : undefined;
+  const retryLabel = retryError
+    ? `${label}: ${retryErrorSummary}: ${retryError.message}`
+    : label;
+  const labelContent = retryError ? (
+    <span
+      className="run-activity-retry-reason"
+      tabIndex={0}
+      aria-describedby={retryErrorDetailsId}
+      aria-label={retryLabel}
+    >
+      <span className="working-indicator-label">{retryLabel}</span>
+      <span
+        id={retryErrorDetailsId}
+        className="run-activity-error-popover message-error"
+        role="tooltip"
+      >
+        <span className="message-error-heading">
+          <span className="message-error-icon" aria-hidden>
+            <IconCircleAlert size={16} />
+          </span>
+          <span className="message-error-copy">
+            <strong>{retryErrorSummary}</strong>
+            <code>
+              {retryError.code}
+              {/* The transport errno names the failing layer (ENOTFOUND, a
+                  TLS code, a dropped socket) while the localized summary
+                  cannot; it is a technical token in the same style as the
+                  code beside it, so it needs no translation (issue #234). */}
+              {retryError.networkCode ? ` · ${retryError.networkCode}` : ""}
+              {retryError.providerStatus !== undefined
+                ? ` · HTTP ${retryError.providerStatus}`
+                : ""}
+            </code>
+          </span>
+        </span>
+        <span className="run-activity-error-message selectable">
+          {retryError.message}
+        </span>
+      </span>
+    </span>
+  ) : (
+    <span className="working-indicator-label">{label}</span>
+  );
+
+  return (
+    <div
+      className="working-indicator run-activity-indicator"
+      data-phase={activity.phase}
+      data-testid="run-activity-indicator"
+      role="status"
+      aria-live="polite"
+    >
+      {activity.phase === "compacting" ? (
+        <span className="working-indicator-phase-icon" aria-hidden="true">
+          <IconTextSelect size={14} />
+        </span>
+      ) : activity.phase === "waiting-model" || retrying ? (
+        <span className="working-indicator-phase-icon" aria-hidden="true">
+          <IconWifi size={14} />
+        </span>
+      ) : (
+        <span className="working-indicator-mark" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+        </span>
+      )}
+      {labelContent}
+      {retrying ? (
+        <button
+          type="button"
+          className="run-activity-retry-now copy-btn"
+          onClick={() => void retryNow()}
+        >
+          {t("chat.retryNow")}
+        </button>
+      ) : retryRequest ? null : (
+        <span className="working-elapsed" aria-hidden="true">
+          {elapsed}
+        </span>
+      )}
+      {retryRequest ? (
+        <span className="working-elapsed run-activity-retry-elapsed">
+          {t("chat.retryingElapsed", { elapsed })}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+export function PlanningIndicator({ kind }: { kind: ProposalKind }) {
+  const { t } = useTranslation();
+  return (
+    <div
+      className="planning-state-indicator"
+      role="status"
+      aria-live="polite"
+      data-kind={kind}
+      data-testid="planning-indicator"
+    >
+      <span className="working-indicator-mark" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </span>
+      <span>{t(`${kind}.planning`)}</span>
+    </div>
+  );
+}

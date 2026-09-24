@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+const css = read("../src/styles/settings.css");
+const page = read("../src/features/settings/SettingsPage.tsx");
+const scope = css.slice(css.indexOf("/* Global AI:"));
+const block = css.slice(css.indexOf(".settings-ai {"), css.indexOf("}", css.indexOf(".settings-ai {")));
+
+test("AI density changes are scoped to the AI tab without changing settings callbacks", () => {
+  assert.match(page, /tab === "ai" && settings && \(\s*<div className="settings-stack settings-ai">/);
+  assert.equal((page.match(/settings-stack settings-ai/g) ?? []).length, 1);
+  assert.match(page, /defaultPermissionMode: mode as GlobalPermissionMode/);
+  assert.match(page, /saveSettings\(\{ defaultMode: value \}\)/);
+  assert.match(page, /saveSettings\(\{ enterToSend: !settings.enterToSend \}\)/);
+  // The stack spans the pane: the 1040px reading cap left the right of a wide
+  // window empty. Rows keep their own control widths.
+  assert.match(block, /width: 100%;/);
+  assert.doesNotMatch(block, /max-width:/);
+  assert.match(scope, /\.settings-ai > \.settings-card-block \{ margin-bottom: 0; \}/);
+  assert.match(scope, /\.settings-ai \.settings-row \{[^}]*padding: 8px 12px;/);
+});
+
+test("descriptions use available space and narrow content stacks controls without clipping", () => {
+  assert.match(scope, /\.settings-ai \.settings-row-desc \{ max-width: none; overflow-wrap: anywhere; \}/);
+  assert.doesNotMatch(scope, /white-space: nowrap|text-overflow: ellipsis|display: none/);
+  assert.match(scope, /container: ai-settings \/ inline-size/);
+  assert.match(scope, /@container ai-settings \(max-width: 640px\)/);
+  assert.match(scope, /\.settings-ai \.settings-row-control \{ max-width: 100%; width: 100%; justify-content: flex-start; \}/);
+  // The default 62ch contract remains for unrelated settings pages.
+  assert.match(css, /\n\.settings-row-desc \{[^}]*max-width: 62ch;/);
+});

@@ -1,0 +1,2 @@
+export const PROVIDER_RETRY_DELAY_MS = 5_000;
+export const PROVIDER_RETRY_MAX_RETRIES = 10;

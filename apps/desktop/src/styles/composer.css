@@ -1,0 +1,1243 @@
+/*
+  Composer — dock, shell, textarea, toolbar, and the send/stop/nav controls.
+  Light/dark surface overrides live in theme-overrides.css; the menus that open
+  from the toolbar live in composer-menus.css.
+*/
+
+.composer-dock {
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+/* This floating dock covers scrolling history from its very first pixel,
+ * including gaps between queued rows. Bottom padding alone only protects
+ * the final scroll position, not history passing behind the dock. */
+.composer-dock-docked {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  padding: 0 24px 16px;
+  z-index: 20;
+  background: var(--ds-bg-primary);
+}
+
+/* Home mode: the shell is owned by the bottom-reserved home composer region. */
+.composer-dock-home {
+  position: relative;
+  padding: 0;
+  background: transparent;
+}
+
+.composer-dock-home .composer-stack {
+  /* Keep home and docked modes on the same state-aware content cap. */
+  width: min(100%, var(--chat-composer-max-width, 768px));
+  max-width: 100%;
+  gap: 0;
+  overflow: visible;
+}
+
+.composer-stack {
+  pointer-events: auto;
+  width: min(100%, var(--chat-composer-max-width, 768px));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  container-type: inline-size;
+  container-name: composer-stack;
+  transition: width var(--chat-width-transition, var(--motion-duration-normal) var(--motion-ease-out));
+}
+
+/* Live, loaded-session edit evidence stays visible after the turn completes. */
+.composer-changes-summary {
+  width: calc(100% - 24px);
+  min-width: 0;
+  margin: 0 12px 6px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--ds-bg-elevated-opaque);
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  overflow: hidden;
+}
+.composer-changes-header { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
+.composer-changes-heading { flex: 1; min-width: 0; }
+.composer-changes-label { display: block; font-weight: var(--font-weight-medium); }
+.composer-changes-totals { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 3px; }
+.composer-changes-incomplete, .composer-changes-binary { color: var(--ds-text-secondary); font-size: var(--text-xs-plus); }
+.composer-changes-summary.is-compact {
+  margin-bottom: 4px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-elevated-opaque);
+}
+.composer-changes-summary.is-compact .composer-changes-header {
+  justify-content: center;
+  padding: 5px 12px;
+}
+.composer-changes-summary.is-compact .composer-changes-heading {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+.composer-changes-summary.is-compact .composer-changes-label {
+  display: inline;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--leading-body);
+}
+.composer-changes-summary.is-compact .composer-changes-incomplete,
+.composer-changes-summary.is-compact .diff-counts {
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+/* One grid for the whole list rather than a flex row per file. */
+.composer-changes-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content max-content max-content;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 0;
+  max-height: min(160px, 22dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  padding: 4px 12px;
+  margin: 0;
+  border-top: 1px solid var(--ds-border-default);
+}
+.composer-changes-file { display: contents; }
+.composer-changes-path, .composer-changes-scope, .composer-changes-file > .diff-counts > span { padding: 5px 0; }
+/* Every cell is pinned to its column. `display: contents` puts the cells of all
+ * rows into one flow, so a row that renders fewer cells would otherwise carry on
+ * in whatever column the previous row stopped at. */
+.composer-changes-path { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A file can be external *and* binary. Both labels share the scope cell and the
+ * cell starts at the track's edge, so the first label lands on one x in every
+ * row instead of being pushed left by a second one; the counts still land in the
+ * next column. */
+.composer-changes-scope { grid-column: 2; display: flex; align-items: center; gap: 8px; }
+/* Add and delete split into the grid's own columns, and each of those columns is
+ * right-aligned: the digits then end on one x across every row (`+1` and `+120`
+ * share a right edge) rather than starting on one x, which left the numbers
+ * ragged against the card's right side. */
+.composer-changes-file > .diff-counts { display: contents; }
+.composer-changes-file > .diff-counts > .diff-count-add { grid-column: 3; text-align: right; }
+.composer-changes-file > .diff-counts > .diff-count-del { grid-column: 4; text-align: right; }
+.composer-changes-review, .composer-changes-more {
+  flex-shrink: 0;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.composer-changes-review { border: 1px solid var(--ds-border-default); }
+.composer-changes-more { margin: 0 4px 4px; color: var(--ds-text-secondary); }
+.composer-changes-more:focus-visible, .composer-changes-review:focus-visible { outline: 2px solid var(--ds-text-primary); outline-offset: -2px; }
+.composer-changes-more:hover, .composer-changes-review:hover { color: var(--ds-text-primary); background: var(--ds-bg-hover); }
+
+/* Asktool uses the same decision surface as Plan and Goal approval: it is
+ * mounted in the transparent composer dock, so it paints the composer plate
+ * with its shadow rather than the in-flow `--ds-tile` wash (03-permission-ux
+ * §9). Its width is the composer stack's instead of an inset panel above the
+ * input. */
+.composer-stack > .asktool-card {
+  width: 100%;
+  margin: 0 0 8px;
+  background: var(--ds-bg-composer);
+  box-shadow: var(--ds-shadow-composer);
+}
+
+/* One inset queue card; rows never own a surface or shadow. The menu portals
+ * outside this bounded scroller, leaving the editor and attachments in-shell.
+ *
+ * The queue scrolls in whole rows, never free. The scrollport is an exact whole
+ * number of rows (5 x 34px) and every row is a mandatory snap area, so the
+ * content height and the last reachable offset — (rows - 5) x 34px — are both
+ * row multiples and no edge ever parks on a clipped row. Change the row height
+ * and this max-height together.
+ *
+ * The hairline is a paint-only inset ring rather than a border. Chromium snaps a
+ * real 1px border to whole device pixels, so at 150% display scaling it computes
+ * 0.667px per edge; the scrollport would then be 170.667px — one device pixel
+ * more than five 34px rows — and a sliver of the next row would reappear while
+ * the snap offsets fell off the row grid. Keeping the edge out of layout holds
+ * the scrollport and the content at an exact whole number of rows at every
+ * display scaling. A snap offset can still land half a device pixel off the row
+ * grid where Chromium rounds it to a whole device pixel, which cannot render as
+ * a visible clipped row. */
+.composer-queued-prompts {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  box-sizing: border-box;
+  width: calc(100% - 24px);
+  margin: 0 12px 4px;
+  max-height: 170px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-snap-type: y mandatory;
+  scroll-snap-stop: always;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  border: 0;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ds-text-primary) 9%, transparent);
+  /* Match user conversation bubbles with a tighter shared radius. */
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-elevated-opaque);
+}
+.composer-queued-prompts::-webkit-scrollbar { width: 8px; }
+.composer-queued-prompts::-webkit-scrollbar-button,
+.composer-queued-prompts::-webkit-scrollbar-button:single-button,
+.composer-queued-prompts::-webkit-scrollbar-button:vertical:decrement,
+.composer-queued-prompts::-webkit-scrollbar-button:vertical:increment,
+.composer-queued-prompts::-webkit-scrollbar-button:start:decrement,
+.composer-queued-prompts::-webkit-scrollbar-button:end:increment {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.composer-queued-prompts::-webkit-scrollbar-track { background: transparent; }
+.composer-queued-prompts::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-text-primary) 22%, transparent);
+  background-clip: padding-box;
+}
+.composer-queued-prompts::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--ds-text-primary) 36%, transparent);
+  background-clip: padding-box;
+}
+
+.composer-queued-prompt {
+  display: flex;
+  flex: 0 0 34px;
+  min-width: 0;
+  height: 34px;
+  /* Snap target for the card's block scrolling; see .composer-queued-prompts. */
+  scroll-snap-align: start;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px 0 10px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm-plus);
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) var(--motion-ease-out);
+  will-change: transform;
+}
+
+.composer-queued-prompt + .composer-queued-prompt {
+  border-top: 1px solid color-mix(in oklab, var(--ds-text-primary) 7%, transparent);
+}
+
+.composer-queued-prompt-drag:not(:disabled) {
+  cursor: grab;
+}
+
+.composer-queued-prompt.is-drag-source {
+  opacity: 0.45;
+}
+
+.composer-queued-prompts-drop-end {
+  flex: 0 0 1px;
+  min-height: 1px;
+  height: 1px;
+  margin-top: -1px;
+}
+
+
+.composer-queued-prompt-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-queued-prompt-action {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ds-text-muted);
+  cursor: pointer;
+}
+
+.composer-queued-prompt-action:hover:not(:disabled),
+.composer-queued-prompt-action:focus-visible {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.composer-queued-prompt-action:focus-visible,
+.composer-queued-prompt-menu button:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: -2px;
+}
+
+.composer-queued-prompt-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.composer-queued-prompt-send-now:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+/* Priority is a quiet icon cue, not another capsule or shadow. */
+.composer-queued-prompt[data-priority="true"] .composer-queued-prompt-drag {
+  color: var(--ds-accent);
+}
+
+.composer-queued-prompt-menu-anchor {
+  display: flex;
+  flex: 0 0 auto;
+}
+
+.composer-queued-prompt-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 300;
+  visibility: hidden;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid color-mix(in oklab, var(--ds-text-primary) 9%, transparent);
+  border-radius: var(--radius-lg);
+  background: var(--ds-bg-elevated-opaque);
+  box-shadow: var(--ds-shadow-composer);
+}
+
+.composer-queued-prompt-menu.is-open {
+  visibility: visible;
+}
+
+.composer-queued-prompt-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.composer-queued-prompt-menu button svg {
+  flex-shrink: 0;
+}
+
+.composer-queued-prompt-menu button:hover:not(:disabled),
+.composer-queued-prompt-menu button:focus-visible {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.composer-queued-prompt-menu button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.composer-shell {
+  /* Positioning context for the autocomplete panel (D123–D125, ADR 0024). */
+  position: relative;
+  width: 100%;
+  border-radius: var(--ds-composer-radius, var(--radius-2xl));
+  background: var(--ds-bg-composer);
+  box-shadow: var(--ds-shadow-composer);
+  isolation: isolate;
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    box-shadow var(--motion-duration-normal) var(--motion-ease-out),
+    transform var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+/* Focus deepens the lift; the shell never gains a stroke (D297). */
+.composer-shell:focus-within {
+  box-shadow: 0 7px 24px color-mix(in oklab, var(--ds-text-primary) 9%, transparent);
+}
+
+/* Native file-system drops get a target cue without changing shell geometry. */
+.composer-shell.is-drop-target {
+  outline: 2px solid color-mix(in oklab, var(--ds-accent) 72%, transparent);
+  outline-offset: 3px;
+}
+
+.composer-input-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 10px 12px 0;
+  min-height: 44px;
+}
+
+.composer-input-stage {
+  position: relative;
+  width: 100%;
+}
+
+.composer-placeholder {
+  position: absolute;
+  top: 8px;
+  right: 0;
+  bottom: auto;
+  left: 0;
+  height: 1lh;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding-top: 0;
+  color: var(--ds-text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--leading-body);
+  opacity: 1;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  user-select: none;
+  white-space: nowrap;
+  animation: composer-placeholder-fade-in var(--motion-duration-fast) var(--motion-ease-out) both;
+}
+
+@keyframes composer-placeholder-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.composer-mode-chip-face {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  animation: composer-mode-face-in var(--motion-duration-fast)
+    var(--motion-ease-out) both;
+}
+
+.composer-mode-chip[data-planning="true"] {
+  color: var(--ds-text-primary) !important;
+}
+
+.composer-mode-chip[data-planning="true"] svg {
+  color: var(--ds-purple) !important;
+  animation: composer-mode-planning-pulse 1.2s var(--motion-ease-standard)
+    infinite;
+}
+
+@keyframes composer-mode-face-in {
+  from {
+    opacity: 0;
+    transform: translateX(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes composer-mode-planning-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+.composer-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3lh;
+  max-height: 7lh;
+  overflow-y: hidden;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ds-text-primary);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--leading-body);
+  /* Keep the live caret on the same line as the overlaid placeholder. */
+  padding-top: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  cursor: text;
+}
+
+/* Atomic inline attachment chip inside the editable draft. */
+.composer-chip {
+  display: inline-flex;
+  max-width: min(100%, 240px);
+  height: 20px;
+  align-items: center;
+  gap: 4px;
+  margin: 0 2px;
+  border-radius: var(--radius-md);
+  padding: 0 4px 0 6px;
+  background: var(--ds-tile-deep);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs-plus);
+  line-height: var(--leading-compact);
+  vertical-align: middle;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.composer-chip[data-action="expand-text-reference"] {
+  cursor: pointer;
+}
+
+.composer-chip[data-action="expand-text-reference"]:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--ds-accent) 72%, transparent);
+  outline-offset: 1px;
+}
+
+.composer-chip-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--ds-text-muted);
+}
+
+.composer-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-chip-remove {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-full);
+  color: var(--ds-text-muted);
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.composer-chip-remove:hover,
+.composer-chip-remove:focus-visible {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.composer-input::placeholder {
+  /* Keep the native value for assistive technology; the visible copy is the
+     keyed span above so text changes can fade instead of flashing. */
+  color: var(--ds-text-primary);
+  -webkit-text-fill-color: var(--ds-text-primary);
+  opacity: 0 !important;
+}
+
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  padding: 4px 8px 8px;
+}
+
+.composer-left,
+.composer-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.composer-right {
+  justify-content: flex-end;
+}
+
+.composer-right .context-inspector-trigger {
+  min-height: 28px;
+}
+
+.icon-btn {
+  display: inline-flex;
+  height: 28px;
+  min-width: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: var(--radius-full);
+  padding: 0 8px;
+  color: var(--ds-text-secondary);
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.icon-btn:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.icon-btn.active {
+  background: var(--ds-bg-active);
+  color: var(--ds-text-primary);
+}
+
+/* The attachment control is a single plus affordance, not a pill. Keep the
+   hit area for accessibility while leaving only the glyph visible. */
+.composer-plus .icon-btn.icon-btn-square {
+  width: 20px;
+  min-width: 20px;
+  flex-basis: 20px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ds-text-primary);
+}
+
+.composer-plus .icon-btn.icon-btn-square:hover,
+.composer-plus .icon-btn.icon-btn-square:active {
+  background: transparent;
+  color: var(--ds-text-primary);
+}
+
+.send-btn {
+  display: inline-flex;
+  height: 28px;
+  width: 28px; /* Codex spacing-token-button-composer = 28px */
+  flex: 0 0 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-full);
+  background: var(--gray-0);
+  color: var(--gray-1000);
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-out), transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.composer-enhance-btn {
+  min-width: 28px;
+}
+
+/* While enhancing, this control carries a label and leaves the square geometry
+   its idle state gets from `.icon-btn-square`. */
+.icon-btn.composer-enhance-btn.is-loading {
+  width: auto;
+  flex: 0 0 auto;
+  cursor: wait;
+  padding-inline: 8px;
+}
+
+.composer-enhance-btn .tool-spinner {
+  margin-left: 0;
+  border-color: color-mix(in oklab, var(--ds-text-secondary) 45%, transparent);
+  border-top-color: var(--ds-text-primary);
+}
+
+.composer-enhance-undo {
+  color: var(--ds-text-secondary);
+}
+
+.composer-enhancement-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 8px;
+  border-radius: var(--radius-lg);
+  padding: 8px 10px;
+  background: color-mix(in oklab, var(--ds-error) 8%, var(--ds-bg-composer));
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.composer-enhancement-error-message {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.composer-enhancement-error code {
+  color: var(--ds-error);
+  font-size: var(--text-xs);
+}
+
+.composer-enhancement-error-dismiss {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-md);
+  color: var(--ds-text-muted);
+}
+
+.composer-enhancement-error-dismiss:hover,
+.composer-enhancement-error-dismiss:focus-visible {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+:root[data-theme="light"] .send-btn {
+  background: var(--gray-1000);
+  color: var(--gray-0);
+}
+
+.send-btn:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.send-btn:disabled {
+  opacity: 1;
+  background: var(--ds-send-disabled-bg);
+  color: var(--ds-send-disabled-fg);
+}
+
+/*
+  `.send-btn:disabled` scores (0,2,0), but light paints the *enabled* chip from
+  a `:root[data-theme="light"] .send-btn` rule at (0,3,0), which would strand the
+  disabled state on the near-black enabled fill. The disabled state therefore
+  keeps a light-qualified companion — it reads the same tokens, so a contributed
+  theme can still move the chip, and the built-in paint is unchanged.
+*/
+:root[data-theme="light"] .send-btn:disabled {
+  background: var(--ds-send-disabled-bg);
+  color: var(--ds-send-disabled-fg);
+}
+
+.stop-btn {
+  display: inline-flex;
+  height: 28px;
+  width: 28px;
+  flex: 0 0 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-full);
+  background: var(--gray-1000);
+  color: var(--gray-0);
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    opacity var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
+  line-height: var(--leading-none);
+
+}
+.stop-btn:hover {
+  background: var(--gray-900);
+}
+
+.send-btn:active:not(:disabled),
+.stop-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.nav-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  min-height: 32px; /* Codex nav ~31-32px pitch */
+  color: var(--ds-text-secondary);
+  font-size: var(--text-base); /* readable primary sidebar nav */
+  text-align: left;
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out),
+    transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.nav-item:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.nav-item.active {
+  background: var(--ds-bg-active);
+  color: var(--ds-text-primary);
+}
+
+/* Plan approval surface. Keep the gate in the composer layer so it remains
+   adjacent to the input and follows the same container width as the dock.
+   The dock itself is transparent, so this plate uses the composer elevated
+   fill and shadow rather than the in-flow `--ds-tile` wash. */
+.plan-approval-bar {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 10px 14px;
+  margin-bottom: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-composer);
+  box-shadow: var(--ds-shadow-composer);
+}
+
+.plan-approval-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+}
+
+.plan-approval-title {
+  min-width: 0;
+  margin: 0;
+  color: var(--ds-text-primary);
+  font-size: var(--text-md-plus);
+  font-weight: var(--font-weight-strong);
+  line-height: var(--leading-compact);
+  overflow-wrap: anywhere;
+}
+
+.plan-approval-details {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 2px;
+}
+
+.plan-approval-artifact {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--radius-3xs);
+  padding: 2px 5px;
+  color: var(--ds-text-secondary);
+  font-size: var(--text-xs-plus);
+  line-height: var(--leading-compact);
+  text-align: left;
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.plan-approval-artifact:hover,
+.plan-approval-artifact:focus-visible {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.plan-approval-artifact > svg {
+  flex: 0 0 auto;
+}
+
+.plan-approval-artifact-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.plan-approval-artifact-path {
+  min-width: 0;
+  max-width: min(38vw, 320px);
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-approval-actions {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-self: end;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.plan-approval-reject,
+.plan-approval-approve-main,
+.plan-approval-approve-menu {
+  min-height: 30px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm-plus);
+  line-height: var(--leading-compact);
+  transition:
+    background var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.plan-approval-reject {
+  flex: 0 0 auto;
+  padding: 0 9px;
+  color: var(--ds-text-secondary);
+  white-space: nowrap;
+}
+
+.plan-approval-reject:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.plan-approval-split {
+  position: relative;
+  display: flex;
+  width: 220px;
+  min-width: 0;
+  flex: 0 1 220px;
+  align-items: stretch;
+  border-radius: var(--radius-sm);
+  background: var(--ds-tile-deep);
+}
+
+.plan-approval-approve-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 0 10px;
+  border-radius: var(--radius-3xs) 0 0 var(--radius-3xs);
+  color: var(--ds-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.plan-approval-approve-main:hover:not(:disabled),
+.plan-approval-approve-menu:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+}
+
+.plan-approval-approve-menu {
+  display: inline-flex;
+  width: 30px;
+  flex: 0 0 30px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0 var(--radius-3xs) var(--radius-3xs) 0;
+  color: var(--ds-text-secondary);
+}
+
+@container composer-stack (max-width: 520px) {
+  .plan-approval-bar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .plan-approval-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .plan-approval-artifact-path {
+    max-width: min(48vw, 320px);
+  }
+}
+
+@container composer-stack (max-width: 360px) {
+  .plan-approval-actions {
+    justify-content: stretch;
+  }
+
+  .plan-approval-reject,
+  .plan-approval-split {
+    min-width: 0;
+    flex: 1 1 0;
+  }
+}
+
+@container composer-stack (max-width: 280px) {
+  .plan-approval-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .plan-approval-reject,
+  .plan-approval-split {
+    width: 100%;
+    flex: 0 0 auto;
+  }
+
+}
+
+/* A folder drop asks for an explicit choice instead of attaching contents. */
+.composer-directory-drop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  background: var(--ds-tile);
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+}
+
+.composer-directory-drop-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-directory-drop-action {
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+  background: var(--ds-tile-deep);
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.composer-directory-drop-action:nth-of-type(1) {
+  margin-left: auto;
+}
+
+.composer-directory-drop-action:hover {
+  background: var(--ds-tile-hover);
+}
+.work-panel .prose-chat, .work-panel .markdown-body { min-width:0; overflow-wrap:anywhere; word-break:break-word; }
+.work-panel .prose-chat p, .work-panel .markdown-body p { margin-block:0 14px; }
+.work-panel .prose-chat h1, .work-panel .prose-chat h2, .work-panel .prose-chat h3, .work-panel .markdown-body h1, .work-panel .markdown-body h2, .work-panel .markdown-body h3 { margin-block:22px 10px; line-height:1.25; }
+.work-panel .prose-chat ul, .work-panel .prose-chat ol, .work-panel .markdown-body ul, .work-panel .markdown-body ol { margin-block:8px 16px; padding-inline-start:22px; }
+.work-panel .prose-chat li, .work-panel .markdown-body li { margin-block:7px; line-height:1.55; }
+.composer-image-previews { display:flex; gap:8px; width:100%; margin:0 0 8px; padding:8px; overflow-x:auto; border:1px solid color-mix(in oklab, var(--ds-text-primary) 8%, transparent); border-radius:var(--radius-lg); background:color-mix(in oklab, var(--ds-bg-composer) 94%, var(--ds-bg-app)); }
+/* Legacy thumbnail tiles must never resize the body-portaled preview dialog. */
+.composer-image-previews > .composer-image-preview { position:relative; width:72px; height:52px; flex:0 0 auto; overflow:hidden; border-radius:var(--radius-md); background:var(--ds-tile-deep); }
+.composer-image-previews > .composer-image-preview img { width:100%; height:100%; object-fit:cover; }
+.composer-image-preview-remove { position:absolute; top:3px; right:3px; display:grid; width:18px; height:18px; place-items:center; border:0; border-radius:50%; background:color-mix(in oklab, var(--ds-bg-primary) 84%, transparent); color:var(--ds-text-primary); cursor:pointer; }
+
+.stop-btn > svg { display: block; width: 11px; height: 11px; flex: 0 0 11px; }
+.composer-queue-paused {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 7px 10px;
+  color: var(--ds-text-secondary);
+  background: var(--ds-tile);
+  border: 1px solid color-mix(in oklab, var(--ds-warning) 38%, transparent);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+}
+.composer-queue-paused-action {
+  flex: 0 0 auto;
+  color: var(--ds-accent);
+  font: inherit;
+  cursor: pointer;
+}
+.composer-queue-paused-action:hover,
+.composer-queue-paused-action:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.goal-status-bar {
+  display: flex;
+  min-width: 0;
+  width: min(820px, calc(100% - 48px));
+  min-height: 32px;
+  align-items: center;
+  gap: 8px;
+  margin: 0 auto 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--ds-bg-elevated-opaque);
+  color: var(--ds-text-secondary);
+  box-shadow: var(--ds-shadow-composer);
+}
+
+.goal-status-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  color: var(--ds-accent);
+}
+
+.goal-status-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.goal-status-copy strong,
+.goal-status-title,
+.goal-status-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.goal-status-copy strong {
+  flex: 0 0 auto;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.goal-status-title {
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.goal-status-path {
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+.goal-status-elapsed {
+  flex: 0 0 auto;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs-plus);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.goal-status-action,
+.goal-status-chevron {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ds-text-muted);
+}
+
+.goal-status-action:not(:disabled) { cursor: pointer; }
+.goal-status-action:not(:disabled):hover { background: var(--ds-bg-hover); color: var(--ds-text-primary); }
+.goal-status-action:disabled { opacity: 0.35; }
+.goal-status-chevron { opacity: 0.7; }
+
+@media (max-width: 720px) {
+  .goal-status-bar { width: calc(100% - 20px); }
+  .goal-status-path { display: none; }
+}
+
+.goal-status-bar.is-editing {
+  align-items: stretch;
+  padding: 8px 10px;
+}
+
+.goal-status-editor {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.goal-status-editor-heading,
+.goal-status-editor-actions {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.goal-status-editor-heading strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.goal-status-editor-heading span,
+.goal-status-editor-actions > span {
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+.goal-status-editor textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 76px;
+  max-height: 180px;
+  resize: vertical;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-md);
+  background: var(--ds-field-inset-bg);
+  padding: 8px 10px;
+  color: var(--ds-text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.goal-status-editor-actions {
+  justify-content: flex-end;
+}
+
+.goal-status-editor-actions > span {
+  min-width: 0;
+  margin-inline-end: auto;
+}
+
+.goal-status-editor-actions button {
+  display: inline-flex;
+  min-height: 27px;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--ds-tile);
+  padding: 4px 9px;
+  color: var(--ds-text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-xs-plus);
+}
+
+.goal-status-editor-actions button:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.goal-status-editor-actions button.primary {
+  background: var(--ds-accent);
+  color: var(--gray-0);
+}
+
+.goal-status-editor-actions button:disabled { opacity: 0.45; cursor: default; }
+.goal-status-synced { color: var(--ds-success); font-size: var(--text-xs); }

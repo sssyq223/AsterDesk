@@ -1,0 +1,439 @@
+{
+  "review-change-card": {
+    "before": {
+      "rows": [
+        {
+          "index": 0,
+          "add": "+1",
+          "del": "−1",
+          "addText": 710.43,
+          "delText": 736,
+          "addBox": 710.43,
+          "blockRight": 736,
+          "blockWidth": 45.15,
+          "blockDisplay": "flex",
+          "addAlign": "left",
+          "delAlign": "left"
+        },
+        {
+          "index": 1,
+          "add": "+120",
+          "del": "−8",
+          "addText": 710.43,
+          "delText": 736,
+          "addBox": 710.43,
+          "blockRight": 736,
+          "blockWidth": 62.4,
+          "blockDisplay": "flex",
+          "addAlign": "left",
+          "delAlign": "left"
+        },
+        {
+          "index": 2,
+          "add": "+9",
+          "del": "−100",
+          "addText": 693.18,
+          "delText": 736,
+          "addBox": 693.18,
+          "blockRight": 736,
+          "blockWidth": 62.4,
+          "blockDisplay": "flex",
+          "addAlign": "left",
+          "delAlign": "left"
+        },
+        {
+          "index": 3,
+          "add": "+1234",
+          "del": null,
+          "addText": 736,
+          "delText": null,
+          "addBox": 736,
+          "blockRight": 736,
+          "blockWidth": 45.45,
+          "blockDisplay": "flex",
+          "addAlign": "left",
+          "delAlign": null
+        },
+        {
+          "index": 4,
+          "add": null,
+          "del": "−5",
+          "addText": null,
+          "delText": 736,
+          "addBox": null,
+          "blockRight": 736,
+          "blockWidth": 19.57,
+          "blockDisplay": "flex",
+          "addAlign": null,
+          "delAlign": "left"
+        }
+      ],
+      "band": {
+        "x": 24,
+        "y": 24,
+        "right": 744,
+        "bottom": 159
+      },
+      "insertedSheets": 1,
+      "displays": [
+        "flex"
+      ],
+      "aligns": [
+        "left"
+      ],
+      "spread": {
+        "addText": 42.82,
+        "delText": 0,
+        "blockRight": 0,
+        "blockWidth": 42.83
+      },
+      "shot": 4915
+    },
+    "after": {
+      "rows": [
+        {
+          "index": 0,
+          "add": "+1",
+          "del": "−1",
+          "addText": 686.88,
+          "delText": 736,
+          "addBox": 686.88,
+          "blockRight": 736,
+          "blockWidth": 68.7,
+          "blockDisplay": "grid",
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 1,
+          "add": "+120",
+          "del": "−8",
+          "addText": 686.88,
+          "delText": 736,
+          "addBox": 686.88,
+          "blockRight": 736,
+          "blockWidth": 85.95,
+          "blockDisplay": "grid",
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 2,
+          "add": "+9",
+          "del": "−100",
+          "addText": 686.88,
+          "delText": 736,
+          "addBox": 686.88,
+          "blockRight": 736,
+          "blockWidth": 68.7,
+          "blockDisplay": "grid",
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 3,
+          "add": "+1234",
+          "del": null,
+          "addText": 686.88,
+          "delText": null,
+          "addBox": 686.88,
+          "blockRight": 736,
+          "blockWidth": 94.57,
+          "blockDisplay": "grid",
+          "addAlign": "right",
+          "delAlign": null
+        },
+        {
+          "index": 4,
+          "add": null,
+          "del": "−5",
+          "addText": null,
+          "delText": 736,
+          "addBox": null,
+          "blockRight": 736,
+          "blockWidth": 49.13,
+          "blockDisplay": "grid",
+          "addAlign": null,
+          "delAlign": "right"
+        }
+      ],
+      "band": {
+        "x": 24,
+        "y": 24,
+        "right": 744,
+        "bottom": 159
+      },
+      "insertedSheets": 1,
+      "displays": [
+        "grid"
+      ],
+      "aligns": [
+        "right"
+      ],
+      "spread": {
+        "addText": 0,
+        "delText": 0,
+        "blockRight": 0,
+        "blockWidth": 45.44
+      },
+      "shot": 4901
+    }
+  },
+  "tool-row": {
+    "before": {
+      "rows": [
+        {
+          "index": 0,
+          "add": "+1",
+          "del": "−1",
+          "addText": 742.43,
+          "delText": 768,
+          "addBox": 742.43,
+          "blockRight": 768,
+          "blockWidth": 51.15,
+          "blockDisplay": "flex",
+          "addAlign": "left",
+          "delAlign": "left"
+        },
+        {
+          "index": 1,
+          "add": "+120",
+          "del": "−8",
+          "addText": 742.43,
+          "delText": 768,
+          "addBox": 742.43,
+          "blockRight": 768,
+          "blockWidth": 68.4,
+          "blockDisplay": "flex",
+          "addAlign": "left",
+          "delAlign": "left"
+        },
+        {
+          "index": 2,
+          "add": "+9",
+          "del": "−100",
+          "addText": 725.18,
+          "delText": 768,
+          "addBox": 725.18,
+          "blockRight": 768,
+          "blockWidth": 68.4,
+          "blockDisplay": "flex",
+          "addAlign": "left",
+          "delAlign": "left"
+        },
+        {
+          "index": 3,
+          "add": "+1234",
+          "del": null,
+          "addText": 768,
+          "delText": null,
+          "addBox": 768,
+          "blockRight": 768,
+          "blockWidth": 51.45,
+          "blockDisplay": "flex",
+          "addAlign": "left",
+          "delAlign": null
+        },
+        {
+          "index": 4,
+          "add": null,
+          "del": "−5",
+          "addText": null,
+          "delText": 768,
+          "addBox": null,
+          "blockRight": 768,
+          "blockWidth": 25.57,
+          "blockDisplay": "flex",
+          "addAlign": null,
+          "delAlign": "left"
+        }
+      ],
+      "band": {
+        "x": 0,
+        "y": 30,
+        "right": 768,
+        "bottom": 174
+      },
+      "insertedSheets": 1,
+      "displays": [
+        "flex"
+      ],
+      "aligns": [
+        "left"
+      ],
+      "spread": {
+        "addText": 42.82,
+        "delText": 0,
+        "blockRight": 0,
+        "blockWidth": 42.83
+      },
+      "shot": 4968
+    },
+    "after": {
+      "rows": [
+        {
+          "index": 0,
+          "add": "+1",
+          "del": "−1",
+          "addText": 718.88,
+          "delText": 768,
+          "addBox": 718.88,
+          "blockRight": 768,
+          "blockWidth": 74.7,
+          "blockDisplay": "grid",
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 1,
+          "add": "+120",
+          "del": "−8",
+          "addText": 718.88,
+          "delText": 768,
+          "addBox": 718.88,
+          "blockRight": 768,
+          "blockWidth": 91.95,
+          "blockDisplay": "grid",
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 2,
+          "add": "+9",
+          "del": "−100",
+          "addText": 718.88,
+          "delText": 768,
+          "addBox": 718.88,
+          "blockRight": 768,
+          "blockWidth": 74.7,
+          "blockDisplay": "grid",
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 3,
+          "add": "+1234",
+          "del": null,
+          "addText": 718.88,
+          "delText": null,
+          "addBox": 718.88,
+          "blockRight": 768,
+          "blockWidth": 100.57,
+          "blockDisplay": "grid",
+          "addAlign": "right",
+          "delAlign": null
+        },
+        {
+          "index": 4,
+          "add": null,
+          "del": "−5",
+          "addText": null,
+          "delText": 768,
+          "addBox": null,
+          "blockRight": 768,
+          "blockWidth": 55.13,
+          "blockDisplay": "grid",
+          "addAlign": null,
+          "delAlign": "right"
+        }
+      ],
+      "band": {
+        "x": 0,
+        "y": 30,
+        "right": 768,
+        "bottom": 174
+      },
+      "insertedSheets": 1,
+      "displays": [
+        "grid"
+      ],
+      "aligns": [
+        "right"
+      ],
+      "spread": {
+        "addText": 0,
+        "delText": 0,
+        "blockRight": 0,
+        "blockWidth": 45.44
+      },
+      "shot": 4952
+    }
+  },
+  "review-toolbar": {
+    "before": {
+      "rows": [
+        {
+          "index": 0,
+          "add": "+171",
+          "del": "−22",
+          "addText": 46.82,
+          "delText": 81.02,
+          "addBox": 46.82,
+          "blockRight": 81.02,
+          "blockWidth": 71.02,
+          "blockDisplay": "flex",
+          "addAlign": "start",
+          "delAlign": "start"
+        }
+      ],
+      "band": {
+        "x": 10,
+        "y": 30,
+        "right": 81,
+        "bottom": 52
+      },
+      "insertedSheets": 1,
+      "displays": [
+        "flex"
+      ],
+      "aligns": [
+        "start"
+      ],
+      "spread": {
+        "addText": 0,
+        "delText": 0,
+        "blockRight": 0,
+        "blockWidth": 0
+      },
+      "shot": 1366
+    },
+    "after": {
+      "rows": [
+        {
+          "index": 0,
+          "add": "+171",
+          "del": "−22",
+          "addText": 46.82,
+          "delText": 81.02,
+          "addBox": 46.82,
+          "blockRight": 81.02,
+          "blockWidth": 71.02,
+          "blockDisplay": "flex",
+          "addAlign": "start",
+          "delAlign": "start"
+        }
+      ],
+      "band": {
+        "x": 10,
+        "y": 30,
+        "right": 81,
+        "bottom": 52
+      },
+      "insertedSheets": 1,
+      "displays": [
+        "flex"
+      ],
+      "aligns": [
+        "start"
+      ],
+      "spread": {
+        "addText": 0,
+        "delText": 0,
+        "blockRight": 0,
+        "blockWidth": 0
+      },
+      "shot": 1366
+    }
+  },
+  "verdict": "OK — both list surfaces: the add digits drift when the pair is one right-anchored block, and end on one x once the pair has two columns."
+}

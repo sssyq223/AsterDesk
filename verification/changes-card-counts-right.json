@@ -1,0 +1,315 @@
+{
+  "composer": {
+    "before": {
+      "cardWidth": 744,
+      "cardRect": {
+        "left": 12,
+        "top": 24,
+        "right": 756,
+        "bottom": 292.33
+      },
+      "contentRight": 743.33,
+      "rows": [
+        {
+          "index": 0,
+          "addText": 666.6354370117188,
+          "delText": 720.0833740234375,
+          "addBox": 692.5104179382324,
+          "delBox": 737.3333549499512,
+          "addAlign": "start",
+          "delAlign": "start"
+        },
+        {
+          "index": 1,
+          "addText": 683.8854370117188,
+          "delText": 720.0833740234375,
+          "addBox": 692.5104179382324,
+          "delBox": 737.3333549499512,
+          "addAlign": "start",
+          "delAlign": "start"
+        },
+        {
+          "index": 2,
+          "addText": 666.6354370117188,
+          "delText": 737.3333740234375,
+          "addBox": 692.5104179382324,
+          "delBox": 737.3333549499512,
+          "addAlign": "start",
+          "delAlign": "start"
+        },
+        {
+          "index": 3,
+          "addText": 692.5104370117188,
+          "delText": 720.0833740234375,
+          "addBox": 692.5104179382324,
+          "delBox": 737.3333549499512,
+          "addAlign": "start",
+          "delAlign": "start"
+        },
+        {
+          "index": 4,
+          "addText": null,
+          "delText": null,
+          "addBox": null,
+          "delBox": null,
+          "addAlign": null,
+          "delAlign": null
+        },
+        {
+          "index": 5,
+          "addText": null,
+          "delText": null,
+          "addBox": null,
+          "delBox": null,
+          "addAlign": null,
+          "delAlign": null
+        }
+      ],
+      "insertedSheets": 1,
+      "aligns": [
+        "start"
+      ],
+      "spread": {
+        "addTextRight": 25.88,
+        "delTextRight": 17.25,
+        "addBoxRight": 0,
+        "delBoxRight": 0
+      },
+      "shot": 8110
+    },
+    "after": {
+      "cardWidth": 744,
+      "cardRect": {
+        "left": 12,
+        "top": 24,
+        "right": 756,
+        "bottom": 292.33
+      },
+      "contentRight": 743.33,
+      "rows": [
+        {
+          "index": 0,
+          "addText": 692.5104370117188,
+          "delText": 737.3333740234375,
+          "addBox": 692.5104179382324,
+          "delBox": 737.3333549499512,
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 1,
+          "addText": 692.5104370117188,
+          "delText": 737.3333740234375,
+          "addBox": 692.5104179382324,
+          "delBox": 737.3333549499512,
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 2,
+          "addText": 692.5104370117188,
+          "delText": 737.3333740234375,
+          "addBox": 692.5104179382324,
+          "delBox": 737.3333549499512,
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 3,
+          "addText": 692.5104370117188,
+          "delText": 737.3333740234375,
+          "addBox": 692.5104179382324,
+          "delBox": 737.3333549499512,
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 4,
+          "addText": null,
+          "delText": null,
+          "addBox": null,
+          "delBox": null,
+          "addAlign": null,
+          "delAlign": null
+        },
+        {
+          "index": 5,
+          "addText": null,
+          "delText": null,
+          "addBox": null,
+          "delBox": null,
+          "addAlign": null,
+          "delAlign": null
+        }
+      ],
+      "insertedSheets": 1,
+      "aligns": [
+        "right"
+      ],
+      "spread": {
+        "addTextRight": 0,
+        "delTextRight": 0,
+        "addBoxRight": 0,
+        "delBoxRight": 0
+      },
+      "shot": 8106
+    }
+  },
+  "transcript": {
+    "before": {
+      "cardWidth": 768,
+      "cardRect": {
+        "left": 0,
+        "top": 34,
+        "right": 768,
+        "bottom": 302.33
+      },
+      "contentRight": 755.33,
+      "rows": [
+        {
+          "index": 0,
+          "addText": 678.6354370117188,
+          "delText": 732.0833740234375,
+          "addBox": 704.5104179382324,
+          "delBox": 749.3333549499512,
+          "addAlign": "start",
+          "delAlign": "start"
+        },
+        {
+          "index": 1,
+          "addText": 695.8854370117188,
+          "delText": 732.0833740234375,
+          "addBox": 704.5104179382324,
+          "delBox": 749.3333549499512,
+          "addAlign": "start",
+          "delAlign": "start"
+        },
+        {
+          "index": 2,
+          "addText": 678.6354370117188,
+          "delText": 749.3333740234375,
+          "addBox": 704.5104179382324,
+          "delBox": 749.3333549499512,
+          "addAlign": "start",
+          "delAlign": "start"
+        },
+        {
+          "index": 3,
+          "addText": 704.5104370117188,
+          "delText": 732.0833740234375,
+          "addBox": 704.5104179382324,
+          "delBox": 749.3333549499512,
+          "addAlign": "start",
+          "delAlign": "start"
+        },
+        {
+          "index": 4,
+          "addText": null,
+          "delText": null,
+          "addBox": null,
+          "delBox": null,
+          "addAlign": null,
+          "delAlign": null
+        },
+        {
+          "index": 5,
+          "addText": null,
+          "delText": null,
+          "addBox": null,
+          "delBox": null,
+          "addAlign": null,
+          "delAlign": null
+        }
+      ],
+      "insertedSheets": 1,
+      "aligns": [
+        "start"
+      ],
+      "spread": {
+        "addTextRight": 25.88,
+        "delTextRight": 17.25,
+        "addBoxRight": 0,
+        "delBoxRight": 0
+      },
+      "shot": 6945
+    },
+    "after": {
+      "cardWidth": 768,
+      "cardRect": {
+        "left": 0,
+        "top": 34,
+        "right": 768,
+        "bottom": 302.33
+      },
+      "contentRight": 755.33,
+      "rows": [
+        {
+          "index": 0,
+          "addText": 704.5104370117188,
+          "delText": 749.3333740234375,
+          "addBox": 704.5104179382324,
+          "delBox": 749.3333549499512,
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 1,
+          "addText": 704.5104370117188,
+          "delText": 749.3333740234375,
+          "addBox": 704.5104179382324,
+          "delBox": 749.3333549499512,
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 2,
+          "addText": 704.5104370117188,
+          "delText": 749.3333740234375,
+          "addBox": 704.5104179382324,
+          "delBox": 749.3333549499512,
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 3,
+          "addText": 704.5104370117188,
+          "delText": 749.3333740234375,
+          "addBox": 704.5104179382324,
+          "delBox": 749.3333549499512,
+          "addAlign": "right",
+          "delAlign": "right"
+        },
+        {
+          "index": 4,
+          "addText": null,
+          "delText": null,
+          "addBox": null,
+          "delBox": null,
+          "addAlign": null,
+          "delAlign": null
+        },
+        {
+          "index": 5,
+          "addText": null,
+          "delText": null,
+          "addBox": null,
+          "delBox": null,
+          "addAlign": null,
+          "delAlign": null
+        }
+      ],
+      "insertedSheets": 1,
+      "aligns": [
+        "right"
+      ],
+      "spread": {
+        "addTextRight": 0,
+        "delTextRight": 0,
+        "addBoxRight": 0,
+        "delBoxRight": 0
+      },
+      "shot": 6942
+    }
+  },
+  "verdict": "OK — every card: digits end on one x when right-aligned, and do not when not."
+}

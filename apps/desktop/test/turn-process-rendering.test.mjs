@@ -1,0 +1,221 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { register } from "node:module";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
+import { createServer } from "vite";
+import ts from "typescript";
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { zhCN } = await import("../../../packages/i18n/src/locales/zh-CN/index.ts");
+const { buildTranscriptEntries } = await import("../src/lib/assistant-turns.ts");
+const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+
+const start = Date.parse("2026-09-17T00:00:00.000Z");
+const row = (id, role, content, extra = {}) => ({ id, role, content, createdAt: new Date(start).toISOString(), ...extra });
+
+test("whole-turn SSR: live header, final collapse, search expansion, steering and truthful history", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: start + 84000 });
+  // Transform-only middleware; no listening server or desktop application.
+  const server = await createServer({
+    root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" }, appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const { AssistantTurn } = await server.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");
+    const { TurnProcessLabel } = await server.ssrLoadModule("/src/features/chat/transcript/TurnProcess.tsx");
+    const { TurnProcessTimingContext } = await server.ssrLoadModule("/src/lib/turn-process-context.ts");
+    const { TranscriptSearchContext } = await server.ssrLoadModule("/src/lib/transcript-search-context.ts");
+    const i18n = createInstance();
+    await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: zhCN } } });
+    const messages = [row("u", "user", "request"),
+      row("a", "assistant", "INTERMEDIATE", { thinking: "REASONING", status: "complete" }),
+      row("s", "user", "STEERING", { steering: true }),
+      row("tool", "tool", "TOOL RESULT", { toolName: "Read", toolStatus: "success" }),
+      row("final", "assistant", "FINAL CONCLUSION", { status: "complete" })];
+    const entry = buildTranscriptEntries(messages).entries[1];
+    const render = (active, search = null, recorded = true) => renderToStaticMarkup(
+      h(I18nextProvider, { i18n }, h(TurnProcessTimingContext.Provider, {
+        value: recorded ? new Map([["u", { turnId: "runtime", startedAt: start, endedAt: start + 128000, status: "completed" }]]) : new Map(),
+      }, h(TranscriptSearchContext.Provider, { value: search }, h(AssistantTurn, { entry, isActive: active })))),
+    );
+    const live = render(true);
+    assert.match(live, /正在执行[\s\S]*transcript-meta-separator[\s\S]*用时1分24秒/);
+    assert.doesNotMatch(live, /turn-process-preview/);
+    assert.doesNotMatch(live, /<div class="turn-process-step" hidden="" inert=""><div class="message-line assistant-turn-line"[\s\S]*INTERMEDIATE/);
+    assert.match(live, /<div class="turn-process-step"><div class="message-line assistant-turn-line"[\s\S]*INTERMEDIATE/);
+    assert.match(live, /FINAL CONCLUSION/);
+    assert.match(live, /aria-expanded="true"/);
+    assert.doesNotMatch(live, /working-indicator/);
+    const collapsed = render(false);
+    assert.match(collapsed, /用时2分8秒/);
+    assert.match(collapsed, /aria-expanded="false"/);
+    assert.match(collapsed, /<div[^>]* hidden="" inert="">[\s\S]*data-message-id="a"/);
+    assert.match(collapsed, /data-message-id="s"/);
+    assert.match(collapsed, /STEERING/);
+    assert.doesNotMatch(collapsed, /hidden="" inert=""><[^>]*data-message-id="s"/);
+    assert.match(collapsed, /<\/section><div class="message-line assistant-turn-line"><div class="message-bubble assistant-turn-fragment" data-message-id="final"><div class="prose-chat">/);
+    assert.match(collapsed, /FINAL CONCLUSION/);
+    const expanded = render(false, { messageId: "a", requestId: 1, query: "REASONING" });
+    assert.match(expanded, /aria-expanded="true"/);
+    assert.doesNotMatch(expanded, /<div[^>]* hidden="" inert="">/);
+    assert.doesNotMatch(expanded, /thinking-prose/);
+    assert.doesNotMatch(expanded, /REASONING/);
+    assert.match(expanded, /data-message-id="tool"/);
+    assert.match(expanded, /INTERMEDIATE/);
+    const history = render(false, null, false);
+    assert.match(history, /处理过程/);
+    assert.doesNotMatch(history, /用时\d/);
+    const preToken = renderToStaticMarkup(h(I18nextProvider, { i18n },
+      h(TurnProcessLabel, { timing: { startedAt: start }, status: "running" })));
+    assert.match(preToken, /正在执行[\s\S]*transcript-meta-separator[\s\S]*用时1分24秒/);
+    t.mock.timers.tick(1000);
+    const tick = renderToStaticMarkup(h(I18nextProvider, { i18n },
+      h(TurnProcessLabel, { timing: { startedAt: start }, status: "running" })));
+    assert.match(tick, /用时1分25秒/);
+    for (const [status, label] of [["failed", "执行失败"], ["aborted", "已中止"], ["stopped", "已停止"]]) {
+      const html = renderToStaticMarkup(h(I18nextProvider, { i18n }, h(TurnProcessLabel, { timing: {}, status })));
+      assert.ok(html.includes(label));
+      assert.doesNotMatch(html, /用时|已完成/);
+    }
+    // Each model/tool batch owns a disclosure; commentary separates batches.
+    const batchMessages = [row("batch-user", "user", "request"),
+      row("read-a", "tool", "READ A", { toolName: "Read", toolStatus: "success" }),
+      row("read-b", "tool", "READ B", { toolName: "Read", toolStatus: "success" }),
+      row("progress", "assistant", "STAGE COMMENTARY", { status: "complete" }),
+      row("read-c", "tool", "", { toolName: "Read", toolStatus: "running" })];
+    const renderBatch = (messages, active) => renderToStaticMarkup(h(I18nextProvider, { i18n },
+      h(AssistantTurn, { entry: buildTranscriptEntries(messages).entries[1], isActive: active })));
+    const groupStates = (html) => [...html.matchAll(/class="tool-activity-group ([^"]*)"/g)].map((match) => match[1]);
+    const twoBatches = renderBatch(batchMessages, true);
+    assert.deepEqual(groupStates(twoBatches).map((state) => /\bopen\b/.test(state)), [false, false]);
+    assert.match(twoBatches, /class="tool-activity-group\s+active"[\s\S]*?正在阅读文件/);
+    assert.doesNotMatch(twoBatches, /class="tool-activity-preview"/);
+    assert.match(twoBatches, /已调用工具/);
+    assert.match(twoBatches, /正在阅读文件/);
+    assert.match(twoBatches, /STAGE COMMENTARY/);
+    assert.doesNotMatch(twoBatches, /class="turn-process-activity"/);
+    const mixedBatchMessages = [
+      row("mixed-user", "user", "request"),
+      row("mixed-search", "tool", "SEARCH", { toolName: "Grep", toolStatus: "success" }),
+      row("mixed-run", "tool", "RUN", { toolName: "Bash", toolStatus: "success" }),
+      row("mixed-edit", "tool", "EDIT", { toolName: "Edit", toolStatus: "success" }),
+      row("mixed-final", "assistant", "MIXED CONCLUSION", { status: "complete" }),
+    ];
+    const mixedBatch = renderBatch(mixedBatchMessages, false);
+    assert.match(mixedBatch, /class="tool-activity-icon mixed"/);
+    const finishedBatches = renderBatch([...batchMessages.slice(0, -1),
+      row("read-c", "tool", "READ C", { toolName: "Read", toolStatus: "success" }),
+      row("batch-final", "assistant", "VISIBLE CONCLUSION", { status: "complete" })], false);
+    assert.deepEqual(groupStates(finishedBatches).map((state) => /\bopen\b/.test(state)), [false, false]);
+    assert.doesNotMatch(finishedBatches, /class="turn-process open/);
+    assert.match(finishedBatches, /<\/section><div class="message-line assistant-turn-line"><div class="message-bubble assistant-turn-fragment" data-message-id="batch-final"><div class="prose-chat"><p[^>]*>VISIBLE CONCLUSION/);
+  } finally { await server.close(); }
+});
+
+test("real disclosure hook keeps manual choices across completion and search reopens it", async () => {
+  const source = await read("../src/features/chat/transcript/shared.tsx");
+  const hook = source.match(/export function useAutomaticDisclosure\([\s\S]*?return \{ open, toggle, collapse, claim, titleRef \};\n\}/)[0];
+  const compiled = ts.transpile(hook.replace("export ", ""));
+  const slots = []; let cursor = 0; let effects = [];
+  const state = (initial) => {
+    const i = cursor++; if (!(i in slots)) slots[i] = initial;
+    return [slots[i], (value) => { slots[i] = typeof value === "function" ? value(slots[i]) : value; }];
+  };
+  const ref = (initial) => { const i = cursor++; return slots[i] ??= { current: initial }; };
+  const effect = (fn, deps) => {
+    const i = cursor++; const prior = slots[i];
+    if (!prior || deps.some((dep, index) => dep !== prior[index])) effects.push(fn);
+    slots[i] = deps;
+  };
+  const callback = (fn, deps) => {
+    const i = cursor++; const prior = slots[i];
+    if (!prior || deps.some((dep, index) => dep !== prior.deps[index])) slots[i] = { fn, deps };
+    return slots[i].fn;
+  };
+  const useHook = new Function("useState", "useRef", "useCallback", "useLayoutEffect", "useDisclosureAnchorNotifier",
+    compiled + ";return useAutomaticDisclosure;")(state, ref, callback, effect, () => undefined);
+  const render = (active, reveal, memory) => {
+    cursor = 0; effects = []; useHook(active, reveal, memory); effects.forEach((fn) => fn());
+    cursor = 0; effects = []; return useHook(active, reveal, memory);
+  };
+  assert.equal(render(true).open, true);
+  assert.equal(render(false).open, false);
+  render(false).toggle(); // the same handler wired to aria-expanded in the UI
+  assert.equal(render(false).open, true);
+  assert.equal(render(true).open, true);
+  assert.equal(render(false).open, true);
+  render(false).collapse();
+  assert.equal(render(true).open, false);
+  assert.equal(render(false, 1).open, true);
+  render(false, 1).collapse();
+  assert.equal(render(false, 1).open, false);
+  assert.equal(render(false, 2).open, true);
+
+  const { turnProcessDisclosureChoice } = await import("../src/lib/turn-process-context.ts");
+  const sessionA = new Map();
+  const sessionB = new Map();
+  const choice = (pane, key = "request:u1") => turnProcessDisclosureChoice(pane, key);
+  const remount = (pane, active = false, reveal, key) => {
+    slots.length = 0; // destroy all hook state, like Tail -> History reconciliation
+    return render(active, reveal, choice(pane, key));
+  };
+  // A completed tail is opened manually, then removed from Tail and mounted in History.
+  assert.equal(remount(sessionA).open, false);
+  render(false, undefined, choice(sessionA)).toggle();
+  assert.equal(remount(sessionA).open, true);
+  assert.equal(remount(sessionA, false, undefined, "request:u2").open, false);
+  assert.equal(remount(sessionB).open, false, "same request ID in another session has no saved choice");
+  assert.equal(remount(sessionA).open, true, "other pane cannot overwrite the first pane");
+  // Persist synchronously: no intervening render/effect before destroying the tail.
+  render(false, undefined, choice(sessionA)).collapse();
+  assert.equal(remount(sessionA, true).open, false, "manual close also survives remount");
+  assert.equal(remount(sessionA, false, 10).open, true, "new search overrides a saved close");
+  assert.equal(remount(sessionA).open, true, "search reveal survives clearing the target and remounting");
+  render(false, 10, choice(sessionA)).collapse();
+  assert.equal(remount(sessionA, false, 10).open, false, "consumed search must not undo a later manual close");
+  assert.equal(remount(sessionA, false, 11).open, true, "a new search request still reveals");
+  const untouched = "turn:without-request";
+  assert.equal(remount(sessionA, true, undefined, untouched).open, true);
+  assert.equal(remount(sessionA, false, undefined, untouched).open, false, "automatic live openness is not a saved reader choice");
+  remount(sessionA, true, undefined, "request:claimed").claim();
+  assert.equal(remount(sessionA, false, undefined, "request:claimed").open, true, "interacting with process details claims the open state");
+});
+
+test("only the lightweight header owns its one-second clock; all locales define new copy", async () => {
+  const source = await read("../src/features/chat/transcript/TurnProcess.tsx");
+  const [label, process] = source.split("export function TurnProcess(");
+  assert.match(label, /setInterval\(\(\) => setNow\(Date.now\(\)\), 1000\)/);
+  assert.match(label, /clearInterval\(timer\)/);
+  assert.doesNotMatch(process, /setInterval|setNow/);
+  for (const locale of ["en", "zh-CN", "zh-TW", "de", "es", "fr", "ko", "tr"]) {
+    const catalog = await read(`../../../packages/i18n/src/locales/${locale}/index.ts`);
+    for (const key of ["toolBatchRunning", "toolBatchCompleted", "turnRunning", "turnElapsed", "turnProcess", "turnFailed", "turnAborted", "turnStopped", "turnDurationSeconds", "turnDurationMinutes"]) {
+      assert.match(catalog, new RegExp(`\\b${key}"?:`), `${locale}: ${key}`);
+    }
+  }
+});
+
+test("disclosure memory is owned above both transcript lanes and reset on session change", async () => {
+  const pane = await read("../src/features/chat/transcript/ChatTranscript.tsx");
+  const turn = await read("../src/features/chat/transcript/AssistantTurn.tsx");
+  const process = await read("../src/features/chat/transcript/TurnProcess.tsx");
+  assert.match(pane, /disclosuresRef.current.sessionId !== sessionId[^\n]*choices: new Map\(\)/);
+  assert.match(pane, /<TurnProcessDisclosureContext.Provider key=\{sessionId\} value=\{disclosuresRef.current.choices\}>[\s\S]*<TranscriptHistory[\s\S]*<TranscriptTail[\s\S]*<\/TurnProcessDisclosureContext.Provider>/);
+  assert.match(turn, /turnKey=\{entry.requestId \? `request:\$\{entry.requestId\}` : `turn:\$\{entry.id\}`\}/);
+  assert.match(process, /turnProcessDisclosureChoice\(choices, turnKey\)/);
+  assert.match(process, /useAutomaticDisclosure\([\s\S]*?isActive,\s*revealRequest,\s*memory,\s*1400/);
+});
+
+test("clicking process contents does not permanently pin the outer turn open", async () => {
+  const process = await read("../src/features/chat/transcript/TurnProcess.tsx");
+  assert.match(process, /onClick=\{\(\) => disclosure\.toggle\(\)\}/);
+  assert.match(process, /aria-expanded=\{disclosure\.open\}/);
+  assert.match(process, /children\(disclosure\.open\)/);
+  assert.match(process, /const preview = !isActive && !disclosure\.open/);
+});

@@ -1,0 +1,181 @@
+/*
+ * Readability overrides for the conversation. Keep these selectors after feature
+ * styles so the readable scale wins without changing the user's global font
+ * setting. Prose and tool rows are 14px, thinking and tool details are
+ * 13px, and code/metadata are 12px.
+ */
+.thread-content {
+  --chat-reading-leading: 1.75;
+  /* Tool metadata follows the neutral waiting-model status, not blue activity ink. */
+  --chat-tool-ink: var(--ds-info);
+  --chat-tool-heading: var(--ds-info);
+}
+
+.thread-content .prose-chat:not(.thinking-prose) {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+  color: var(--ds-text-primary);
+}
+
+.thread-content .thinking-prose {
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: var(--chat-reading-leading);
+  color: var(--chat-tool-ink);
+}
+
+.thread-content :is(.tool-row-header, .tool-activity-header,
+  .tool-row-name, .tool-row-summary, .tool-row-agent,
+  .tool-activity-label, .tool-activity-count, .tool-activity-thinking-summary,
+  .working-indicator-label,
+  .working-elapsed, .subagent-activity-metrics, .subagent-topology-node-summary) {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+  color: var(--chat-tool-ink);
+}
+
+/* Edit/write rows keep their +/− counts on the same readable scale as the
+   surrounding tool label instead of inheriting the compact diff scale. */
+.thread-content .tool-row-diff-counts.diff-counts {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+}
+
+/* Tool action labels share the muted ink and baseline of their path/summary. */
+.thread-content .tool-row-name {
+  font-weight: var(--font-weight-normal);
+}
+
+/* Run commands use the same readable prose metrics as adjacent tool rows;
+   the command itself remains copyable without shrinking or switching to a
+   separate monospace face in the collapsed header. */
+.thread-content .tool-row-head.is-run .tool-row-summary {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+}
+
+.thread-content :is(.tool-row-content, .tool-file-list, .tool-match-list,
+  .tool-fields, .tool-match-line-text, .tool-match-line-no, .tool-chip,
+  .tool-row-section-head, .message-meta-chip) {
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: var(--leading-prose);
+  color: var(--chat-tool-ink);
+}
+
+.thread-content :is(.tool-row-header, .tool-activity-header) {
+  color: var(--chat-tool-heading);
+}
+
+.thread-content :is(.tool-row-name, .tool-activity-label) {
+  color: var(--chat-tool-ink);
+  font-weight: var(--font-weight-normal);
+}
+
+.thread-content .tool-activity-thinking-summary {
+  color: var(--ds-text-muted);
+  font-weight: var(--font-weight-normal);
+}
+
+.thread-content :is(.tool-row-state, .tool-row-status) {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+}
+
+/*
+ * The running process label mixes CJK glyphs with Latin digits in one span.
+ * A synthesized 500 weight makes the CJK part look larger than the elapsed
+ * value on Windows, even though both use the same font size. Keep this line
+ * at regular weight so “正在执行 · 用时17秒” shares one visual scale.
+ */
+.thread-content .tool-activity-label {
+  font-weight: var(--font-weight-normal);
+}
+
+.thread-content :is(.tool-row-summary, .tool-activity-preview,
+  .tool-activity-count) {
+  color: var(--chat-tool-ink);
+}
+
+/* The live process label and its step count form one metadata pair. */
+.thread-content :is(.tool-activity-label.running, .tool-activity-count) {
+  color: var(--chat-tool-ink);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-normal);
+}
+
+/* Thinking is a neutral transcript status, not an info/accent state. Keep the
+   first and later thought rows on the same gray ink as ordinary tool rows. */
+.thread-content :is(
+  .tool-row.thinking > .tool-row-header,
+  .tool-row.thinking > .tool-row-header:hover,
+  .tool-row.thinking .tool-row-icon,
+  .tool-row.thinking .tool-row-name,
+  .tool-row.thinking .tool-row-thinking-preview,
+  .thinking-prose
+) {
+  color: var(--ds-text-muted);
+}
+
+/* Keep semantic error/success/warning ink: readability must not erase state. */
+.thread-content :is(.tool-row-content.is-error, .tool-chip.is-error) {
+  color: var(--ds-error);
+}
+
+/* Phase ink comes from the parent indicator (warning/info/purple). */
+.thread-content .run-activity-indicator .working-indicator-label,
+.thread-content .run-activity-indicator .working-elapsed {
+  color: inherit;
+}
+
+.thread-content .prose-chat code {
+  /* Inline code shares the prose baseline; block code keeps its compact scale below. */
+  font-size: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
+}
+
+.thread-content .prose-chat pre,
+.thread-content .prose-chat .code-block pre,
+.thread-content .prose-chat .code-block pre code {
+  font-size: var(--text-sm);
+}
+
+/* Waiting/retry labels share the body prose scale instead of the compact
+   tool-heading scale. */
+.thread-content .working-indicator-label,
+.thread-content .working-elapsed {
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+}
+
+/* Retry action and elapsed wait form one status line; the button must not
+   inherit the smaller generic copy-button scale. */
+.thread-content .run-activity-retry-now {
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+}
+
+/* The runtime status below tool rows uses the same readable metrics as the
+   tool row above; the compact 13px/1.25 fallback made its baseline look too tight. */
+.thread-content :is(
+  .turn-process-runtime-status > .run-activity-indicator,
+  .tool-activity-runtime-status > .run-activity-indicator
+) {
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+  padding-block: 0;
+}
+.thread-content :is(
+  .turn-process-runtime-status .working-indicator-label,
+  .turn-process-runtime-status .working-elapsed,
+  .tool-activity-runtime-status .working-indicator-label,
+  .tool-activity-runtime-status .working-elapsed
+) {
+  line-height: var(--chat-reading-leading);
+}
