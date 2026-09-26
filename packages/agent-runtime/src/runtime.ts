@@ -6523,7 +6523,11 @@ Delegation rules:
       promise: Promise.resolve(),
     };
     this.backgroundCompaction = job;
-    this.emit({ type: "compaction_start", reason: "threshold" });
+    this.emit({
+      type: "compaction_start",
+      reason: "threshold",
+      background: true,
+    });
     job.promise = (async () => {
       try {
         job.result = await this.buildCheckpoint(

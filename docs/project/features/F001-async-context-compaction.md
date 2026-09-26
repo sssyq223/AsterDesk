@@ -158,7 +158,11 @@ being prepared.
 - [x] Coalesce, cancel, and discard stale jobs deterministically.
 - [ ] Add request-local reduction for the largest stale tool outputs.
 - [x] Add runtime tests for non-blocking preparation and tail preservation.
-- [ ] Add renderer coverage for non-blocking status and composer focus.
+- [x] Mark background compaction lifecycle events so the renderer and tray do
+      not treat preparation as a busy user turn.
+- [x] Add renderer coverage for non-blocking status and composer focus at the
+      source-contract level; full desktop typecheck remains blocked by missing
+      workspace build artifacts in the current checkout.
 - [ ] Update the changelog and release notes only after verification.
 
 ## Acceptance tests
@@ -201,3 +205,5 @@ being prepared.
 | 2026-09-26 | `pnpm --filter @asterdesk/agent-runtime typecheck` | Passed |
 | 2026-09-26 | `pnpm --filter @asterdesk/agent-runtime test -- runtime.test.ts` | 223 passed |
 | 2026-09-26 | Agent-runtime suite excluding unrelated native fork fixture test | 611 passed |
+| 2026-09-26 | Background `compaction_start` carries `background: true` | Renderer and tray busy-state handling updated; 13 source-contract tests passed |
+| 2026-09-26 | `pnpm --filter @asterdesk/desktop typecheck` | Blocked by existing missing workspace package build artifacts; no errors remain in the updated event-slice path |

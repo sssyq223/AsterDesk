@@ -165,10 +165,12 @@ export function createEventsSlice({
       const incomingTurnId =
         envelope.turnId ??
         (event.type === "status" ? event.status.currentTurnId : undefined);
+      const backgroundCompactionStart =
+        event.type === "compaction_start" && event.background === true;
       const startsTurn =
         event.type === "agent_start" ||
         event.type === "turn_start" ||
-        event.type === "compaction_start";
+        (event.type === "compaction_start" && !backgroundCompactionStart);
       if (startsTurn && incomingTurnId) {
         latestEventTurnIds.set(envelope.sessionId, incomingTurnId);
         settledEventTurnIds.delete(envelope.sessionId);
@@ -287,7 +289,7 @@ export function createEventsSlice({
       if (
         event.type === "agent_start" ||
         event.type === "turn_start" ||
-        event.type === "compaction_start"
+        (event.type === "compaction_start" && !backgroundCompactionStart)
       ) {
         set((state) => ({
           runningSessions: {
@@ -482,6 +484,7 @@ export function createEventsSlice({
         case "agent_start":
         case "turn_start":
         case "compaction_start":
+          if (event.type === "compaction_start" && event.background) break;
           set({ isRunning: true });
           break;
         case "compaction_end":

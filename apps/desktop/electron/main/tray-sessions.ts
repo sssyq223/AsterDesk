@@ -133,7 +133,7 @@ export function createTraySessions({
         if (
           event.type === "agent_start" ||
           event.type === "turn_start" ||
-          event.type === "compaction_start"
+          (event.type === "compaction_start" && event.background !== true)
         ) {
           running = true;
         } else if (

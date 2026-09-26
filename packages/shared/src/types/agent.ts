@@ -260,6 +260,8 @@ export type AgentEvent =
   | {
       type: "compaction_start";
       reason: ContextCompactionReason;
+      /** True when preparation runs in parallel with the active turn. */
+      background?: boolean;
     }
   | {
       type: "compaction_end";

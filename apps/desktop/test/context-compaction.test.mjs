@@ -167,13 +167,11 @@ test("the no-summary rollover family stays an internal switch", () => {
   assert.doesNotMatch(enLocale, /compactionStrategy/);
 });
 
-test("compaction runs inline at the hard boundary, never ahead of it", () => {
-  // Codex has no off-critical-path compaction: the summary is paid for at the
-  // turn boundary the user is already waiting on.
-  assert.doesNotMatch(runtime, /maybeStartBackgroundCompaction/);
-  assert.doesNotMatch(runtime, /pendingBackgroundCheckpoint/);
-  assert.doesNotMatch(runtime, /BACKGROUND_COMPACTION_LIMIT_RATIO/);
-  assert.doesNotMatch(runtime, /phase: "background"/);
+test("compaction prepares in the background and installs at a safe boundary", () => {
+  assert.match(runtime, /maybeStartBackgroundCompaction/);
+  assert.match(runtime, /BACKGROUND_COMPACTION_RATIO/);
+  assert.match(runtime, /background: true/);
+  assert.match(runtime, /private async installBackgroundCompactionIfReady\(/);
   assert.match(
     runtime,
     /const budget = this\.contextBudget\(context\.messages\);\s*const hardLimitReached = budget\.tokens >= budget\.hardLimit;/,
@@ -182,7 +180,7 @@ test("compaction runs inline at the hard boundary, never ahead of it", () => {
   // fall through to the retained-tail recovery path.
   assert.match(
     runtime,
-    /private async buildCheckpoint\(\s*signal: AbortSignal,\s*retentionMode: CompactionRetentionMode,?\s*\)/,
+    /private async buildCheckpoint\(\s*signal: AbortSignal,\s*retentionMode: CompactionRetentionMode,\s*snapshot\?: CompactionSnapshot,?\s*\)/,
   );
   assert.match(runtime, /private async installCheckpoint\(/);
 });
@@ -198,7 +196,7 @@ test("compaction lifecycle keeps the renderer busy until its actual terminal eve
   assert.doesNotMatch(types, /ContextCompactionPhase/);
   assert.match(
     store,
-    /event\.type === "compaction_start"\s*\)/,
+    /event\.type === "compaction_start" && event\.background === true/,
   );
   assert.match(
     store,
@@ -206,7 +204,7 @@ test("compaction lifecycle keeps the renderer busy until its actual terminal eve
   );
   assert.match(
     store,
-    /case "compaction_start":\s*set\(\{ isRunning: true \}\)/,
+    /case "compaction_start":[\s\S]*event\.background[\s\S]*set\(\{ isRunning: true \}\)/,
   );
   assert.match(
     store,
