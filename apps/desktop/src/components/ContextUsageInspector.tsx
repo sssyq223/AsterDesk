@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   formatCompactTokenCount,
+  type AgentContextDiagnostics,
   type MessageUsage,
   type UiMessage,
 } from "@asterdesk/shared";
@@ -41,12 +42,14 @@ export function ContextUsageInspector({
   responseDurationMs,
   responseOutputTokens,
   responseOutputEstimated = false,
+  contextDiagnostics,
 }: {
   usage: MessageUsage;
   turnUsage: MessageUsage;
   contextWindow: number;
   /** Active runtime estimate supersedes stale last-request occupancy. */
   contextTokens?: number;
+  contextDiagnostics?: AgentContextDiagnostics;
   tools: UiMessage[];
   responseDurationMs?: number;
   responseOutputTokens?: number;
@@ -351,6 +354,28 @@ export function ContextUsageInspector({
               : t("chat.usageNoTools")}
           </span>
         </div>
+        {contextDiagnostics ? (
+          <div className="context-inspector-summary-row">
+            <strong>{t("chat.usageContextDiagnostics")}</strong>
+            <span className="context-inspector-summary-values">
+              <span>
+                {t("chat.usageContextDiagnosticsSummary", {
+                  durable: formatCompactTokenCount(contextDiagnostics.durableTokens),
+                  request: formatCompactTokenCount(contextDiagnostics.requestTokens),
+                })}
+              </span>
+              {contextDiagnostics.toolResultsShortened > 0 ||
+              contextDiagnostics.thinkingBlocksRemoved > 0 ? (
+                <span>
+                  {t("chat.usageContextReductions", {
+                    tools: contextDiagnostics.toolResultsShortened,
+                    thinking: contextDiagnostics.thinkingBlocksRemoved,
+                  })}
+                </span>
+              ) : null}
+            </span>
+          </div>
+        ) : null}
       </div>
       {compaction ? (
         <div className="context-inspector-compaction">

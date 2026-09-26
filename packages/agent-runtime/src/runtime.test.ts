@@ -5907,6 +5907,34 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     };
   }
 
+  it("bounds repeated summaries instead of carrying unbounded history", async () => {
+    const runtime = createRuntime({
+      host: { call: vi.fn().mockResolvedValue(undefined) },
+      onEvent: vi.fn(),
+      history,
+    });
+    vi.spyOn(runtime as any, "contextBudget").mockReturnValue(overBudget());
+    vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue(
+      summaryResult("important decision\n" + "stale narration ".repeat(20_000)),
+    );
+    try {
+      const build = await (runtime as any).buildCheckpoint(
+        new AbortController().signal,
+        "completed_turn",
+      );
+      expect(build.ok).toBe(true);
+      expect(build.checkpoint.summary.length).toBeLessThanOrEqual(16_000);
+      expect(build.checkpoint.summary).toContain("important decision");
+      expect(build.checkpoint.details).toMatchObject({
+        summaryPolicy: "memory_decay",
+        summaryOriginalChars: expect.any(Number),
+        summaryStoredChars: expect.any(Number),
+      });
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   /** Over the boundary until the checkpoint's summary is part of the context. */
   function budgetSpy(runtime: DesktopAgentRuntime) {
     return vi.spyOn(runtime as any, "contextBudget").mockImplementation(

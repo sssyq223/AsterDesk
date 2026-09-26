@@ -49,9 +49,9 @@ Implemented in the current branch:
 
 - Compare provider-reported input tokens with the local durable estimate across
   the same long-session fixture.
-- Add a UI inspector row for durable tokens, request tokens, and reductions.
-- Add quality fixtures proving that important decisions survive three or more
-  compaction generations.
+- Add a UI inspector row for durable tokens, request tokens, and reductions. (Implemented.)
+- Add provider-backed quality fixtures proving that important decisions survive
+  three or more compaction generations.
 - Decide whether durable reduced artifacts need an archive for debugging.
 - Tune the caps per model family after measuring real tool-heavy sessions.
 
@@ -76,6 +76,16 @@ Implemented in the current branch:
 - [x] Runtime typecheck passes.
 - [x] Five request-reduction unit tests pass.
 - [ ] Provider-token comparison fixture.
-- [ ] Multi-generation quality fixture.
-- [ ] UI inspector for the four diagnostics.
+- [x] Runtime fixture proves an oversized summary is bounded and annotated.
+- [x] UI inspector exposes durable/request tokens and reduction counts.
+- [ ] Provider-backed multi-generation quality fixture.
 
+## Verification log
+
+| Date | Check | Result |
+| --- | --- | --- |
+| 2026-09-26 | Runtime typecheck | Passed |
+| 2026-09-26 | Runtime and request-reduction tests | 229 passed |
+| 2026-09-26 | Latest-turn context inspector tests | 8 passed |
+| 2026-09-26 | Desktop context-compaction contract tests | 13 passed |
+| 2026-09-26 | Desktop full typecheck | Still blocked by existing missing workspace package build artifacts; no errors in updated renderer files |

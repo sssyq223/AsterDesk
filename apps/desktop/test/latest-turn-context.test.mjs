@@ -247,3 +247,37 @@ test("latest turn inspector prefers the active runtime budget while a turn is ru
   assert.equal(inspector?.contextWindow, 300_000);
   assert.equal(inspector?.contextTokens, 287_000);
 });
+
+test("latest turn inspector exposes request-side reduction diagnostics", () => {
+  const inspector = latestTurnContextInspector(
+    [
+      message("u1", "user", "continue"),
+      message("a1", "assistant", "done", {
+        providerId: "provider",
+        modelId: "catalog-model",
+        usage: { inputTokens: 7_000, outputTokens: 200, totalTokens: 7_200 },
+      }),
+    ],
+    providerModels,
+    providers,
+    [],
+    {
+      isRunning: false,
+      contextWindow: 256_000,
+      contextTokens: 7_200,
+      contextDiagnostics: {
+        durableTokens: 7_200,
+        requestTokens: 4_100,
+        toolResultsShortened: 3,
+        thinkingBlocksRemoved: 2,
+      },
+    },
+  );
+
+  assert.deepEqual(inspector?.contextDiagnostics, {
+    durableTokens: 7_200,
+    requestTokens: 4_100,
+    toolResultsShortened: 3,
+    thinkingBlocksRemoved: 2,
+  });
+});
