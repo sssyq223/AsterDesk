@@ -6022,6 +6022,58 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     await runtime.dispose();
   });
 
+  it("prepares a threshold checkpoint in the background and keeps the live tail", async () => {
+    const host = { call: vi.fn().mockResolvedValue(undefined) };
+    const runtime = createRuntime({ host, history });
+    budgetSpy(runtime);
+    let release: (value: unknown) => void = () => {};
+    const generateCompaction = vi
+      .spyOn(runtime as any, "generateCompaction")
+      .mockReturnValue(
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      );
+
+    (runtime as any).maybeStartBackgroundCompaction("active_turn");
+    await Promise.resolve();
+
+    expect(generateCompaction).toHaveBeenCalledOnce();
+    expect((runtime as any).compactionInProgress).toBe(false);
+    expect(runtime.getStatus().isRunning).toBe(false);
+
+    (runtime as any).appendLiveEntry("tail-user", {
+      role: "user",
+      content: "message created while the checkpoint was preparing",
+      timestamp: Date.now(),
+    });
+    release(summaryResult());
+    const job = (runtime as any).backgroundCompaction;
+    await job.promise;
+    await expect(
+      (runtime as any).installBackgroundCompactionIfReady(true),
+    ).resolves.toBe(true);
+
+    expect(host.call).toHaveBeenCalledWith(
+      "session.appendCompaction",
+      expect.objectContaining({
+        compaction: expect.objectContaining({
+          throughMessageId: "recent-user",
+          summary: SUMMARY,
+        }),
+      }),
+    );
+    expect((runtime as any).activeCompaction.throughMessageId).toBe(
+      "recent-user",
+    );
+    expect((runtime as any).liveSessionContext().messages).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: "user", content: "message created while the checkpoint was preparing" }),
+      ]),
+    );
+    await runtime.dispose();
+  });
+
   it("does not compact when automatic protection is disabled", async () => {
     const runtime = createRuntime({
       host: { call: vi.fn().mockResolvedValue(undefined), onNotification: vi.fn(() => () => {}) },

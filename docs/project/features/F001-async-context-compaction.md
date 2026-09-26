@@ -147,16 +147,17 @@ being prepared.
 
 ## Implementation checklist
 
-- [ ] Add a per-session `CompactionJob` state with snapshot generation and
+- [x] Add a per-session `CompactionJob` state with a snapshot boundary and
       promise result.
-- [ ] Split `runCompaction()` into prepare and install operations.
-- [ ] Start background preparation at the threshold without awaiting it in the
-      active turn.
-- [ ] Add a continuation-barrier hook that installs a ready result.
-- [ ] Rebuild and preserve the live tail when the generation advanced.
-- [ ] Coalesce, cancel, and discard stale jobs deterministically.
+- [x] Split the existing checkpoint path so preparation can run separately
+      from installation.
+- [x] Start background preparation at the soft threshold without marking the
+      active turn as busy.
+- [x] Add a continuation-barrier hook that installs a ready result.
+- [x] Rebuild and preserve the live tail when the generation advanced.
+- [x] Coalesce, cancel, and discard stale jobs deterministically.
 - [ ] Add request-local reduction for the largest stale tool outputs.
-- [ ] Add runtime tests for every invariant above.
+- [x] Add runtime tests for non-blocking preparation and tail preservation.
 - [ ] Add renderer coverage for non-blocking status and composer focus.
 - [ ] Update the changelog and release notes only after verification.
 
@@ -196,3 +197,7 @@ being prepared.
 | --- | --- | --- |
 | 2026-09-24 | Reviewed Chord context-management and performance docs | Reference behavior captured |
 | 2026-09-24 | Inspected AsterDesk runtime compaction path | Existing durable checkpoint path confirmed; scheduling gap identified |
+| 2026-09-26 | Added background checkpoint preparation and safe installation | Runtime implementation complete for the first F001 slice |
+| 2026-09-26 | `pnpm --filter @asterdesk/agent-runtime typecheck` | Passed |
+| 2026-09-26 | `pnpm --filter @asterdesk/agent-runtime test -- runtime.test.ts` | 223 passed |
+| 2026-09-26 | Agent-runtime suite excluding unrelated native fork fixture test | 611 passed |
