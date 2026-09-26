@@ -68,6 +68,7 @@ import type {
   AgentActivityAgent,
   AgentActivityAgentPhase,
   AgentActivityError,
+  AgentContextDiagnostics,
   AgentEventEnvelope,
   AgentStatus,
   AgentPromptAttachment,
@@ -189,6 +190,10 @@ import {
   estimateSummaryPromptTokens,
   reduceSummaryInput,
 } from "./compaction-summary-input.js";
+import {
+  reduceRequestContext,
+  type RequestContextReductionDiagnostics,
+} from "./request-context-reduction.js";
 import {
   mergeProviderHeaders,
   providerHeadersEqual,
@@ -776,6 +781,12 @@ const COMPACTION_RETAINED_USER_MESSAGE_MAX_TOKENS = 20_000;
 const COMPACTION_FALLBACK_KEEP_RECENT_RATIO = 0.25;
 const COMPACTION_FALLBACK_MAX_SUMMARY_CHARS = 12_000;
 const COMPACTION_SUMMARY_PROMPT_SAFETY_TOKENS = 2_048;
+/** Keep iterative summaries bounded so every generation does not inherit an
+ * ever-growing copy of the previous summary. */
+const COMPACTION_SUMMARY_MAX_CHARS = 16_000;
+const COMPACTION_SUMMARY_MIN_CHARS = 4_000;
+const COMPACTION_MEMORY_DECAY_INSTRUCTIONS =
+  "Rewrite the previous summary into a compact current checkpoint. Preserve the user's goals, explicit constraints, important decisions, unresolved blockers, exact paths or identifiers still needed, and the next actionable steps. Remove completed low-level narration, duplicate facts, stale tool output, transient errors that were resolved, and details no longer relevant to the current task. Do not grow the summary merely by copying the previous summary; prefer a concise replacement that fits the current context window.";
 export const COMPACTION_FALLBACK_MARKER =
   "[automatic context recovery: older context was omitted after summary generation failed]";
 /** Stored in place of a carried-forward summary when a fallback had none. */
@@ -2070,6 +2081,7 @@ export class DesktopAgentRuntime {
    * background job must not make the composer reject a new prompt.
    */
   private backgroundCompaction?: BackgroundCompactionJob;
+  private requestContextDiagnostics?: RequestContextReductionDiagnostics;
   /** The in-flight checkpoint was cut short by Stop/dispose, not by a failure. */
   private compactionAborted = false;
   /** Set by the `new_context` tool, consumed at the next turn boundary. */
@@ -6672,14 +6684,17 @@ Delegation rules:
     const previousSummary = stripCompactionFallbackNotice(
       prepared.value.previousSummary,
     );
+    const boundedPreviousSummary = previousSummary
+      ? this.decayCompactionSummary(previousSummary, budget)
+      : undefined;
     return {
       ok: true as const,
       value: this.codexShapedPreparation(
         {
           ...prepared.value,
-          ...(previousSummary === prepared.value.previousSummary
+          ...(boundedPreviousSummary === prepared.value.previousSummary
             ? {}
-            : { previousSummary }),
+            : { previousSummary: boundedPreviousSummary }),
         },
         retainedUserTokens,
         retentionMode,
@@ -6737,8 +6752,16 @@ Delegation rules:
     };
   }
 
-  private rebuiltAgentContext(): AgentContext {
-    const messages = this.liveSessionContext().messages;
+  private rebuiltAgentContext(
+    durableMessages = this.liveSessionContext().messages,
+  ): AgentContext {
+    const budget = this.contextBudget(durableMessages);
+    const reduction = reduceRequestContext(durableMessages, {
+      pressureTokens: budget.tokens,
+      hardLimit: budget.hardLimit,
+    });
+    this.requestContextDiagnostics = reduction.diagnostics;
+    const messages = reduction.messages;
     const tools = this.activeTools();
     this.agent.state.messages = messages;
     this.agent.state.tools = tools;
@@ -6774,13 +6797,14 @@ Delegation rules:
     if (this.backgroundCompaction) {
       await this.installBackgroundCompactionIfReady(false);
     }
-    let context = this.rebuiltAgentContext();
+    let durableMessages = this.liveSessionContext().messages;
+    let budget = this.contextBudget(durableMessages);
+    let context = this.rebuiltAgentContext(durableMessages);
     if (!this.compactionEnabled) {
       this.pendingModelCompaction = false;
       return { context };
     }
 
-    const budget = this.contextBudget(context.messages);
     const hardLimitReached = budget.tokens >= budget.hardLimit;
     // Codex's `should_roll_over`: either the model asked for a new window or
     // the limit forces one. A model request that fails to compact is not fatal
@@ -6806,8 +6830,10 @@ Delegation rules:
       ? await this.installBackgroundCompactionIfReady(true)
       : false;
     if (installedBackground) {
-      context = this.rebuiltAgentContext();
-      const postBackgroundBudget = this.contextBudget(context.messages);
+      durableMessages = this.liveSessionContext().messages;
+      budget = this.contextBudget(durableMessages);
+      context = this.rebuiltAgentContext(durableMessages);
+      const postBackgroundBudget = budget;
       if (postBackgroundBudget.tokens < postBackgroundBudget.hardLimit) {
         return { context };
       }
@@ -6832,8 +6858,10 @@ Delegation rules:
         "CONTEXT_COMPACTION_FAILED: unable to create a checkpoint before the next model request",
       );
     }
-    context = this.rebuiltAgentContext();
-    const postCompactionBudget = this.contextBudget(context.messages);
+    durableMessages = this.liveSessionContext().messages;
+    budget = this.contextBudget(durableMessages);
+    context = this.rebuiltAgentContext(durableMessages);
+    const postCompactionBudget = budget;
     if (postCompactionBudget.tokens >= postCompactionBudget.hardLimit) {
       throw new Error(
         "CONTEXT_COMPACTION_FAILED: checkpoint remained above the safe model context budget",
@@ -7035,6 +7063,17 @@ Delegation rules:
       modelId: this.provider.modelId,
       createdAt: nowIso(),
     };
+  }
+
+  private decayCompactionSummary(summary: string, budget: ContextBudget): string {
+    const maxChars = Math.min(
+      COMPACTION_SUMMARY_MAX_CHARS,
+      Math.max(
+        COMPACTION_SUMMARY_MIN_CHARS,
+        Math.floor(budget.hardLimit * 4 * 0.12),
+      ),
+    );
+    return boundedText(summary, maxChars);
   }
 
   /**
@@ -7343,7 +7382,7 @@ Delegation rules:
       // so the headers have to ride on the collection.
       withCompactionRequestHeaders(this.models, this.provider, this.sessionId),
       this.model,
-      undefined,
+      COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
       // Compaction is a short bookkeeping summary, not a user-facing answer.
       // Reusing the turn's high/xhigh reasoning level made context recovery
       // spend minutes thinking before it could resume the actual task.
@@ -7451,6 +7490,7 @@ Delegation rules:
         recoverable: false,
       };
     }
+    const summary = this.decayCompactionSummary(result.value.summary, budget);
     return {
       ok: true,
       entries,
@@ -7459,11 +7499,14 @@ Delegation rules:
       checkpoint: this.createCheckpoint(
         preparation.value,
         throughMessageId,
-        result.value.summary,
+        summary,
         result.value.usage,
         {
           ...(isRecord(result.value.details) ? result.value.details : {}),
           strategy: "summary" satisfies CompactionStrategy,
+          summaryPolicy: "memory_decay",
+          summaryOriginalChars: result.value.summary.length,
+          summaryStoredChars: summary.length,
           retainedTailMode: retentionMode,
           ...this.retainedReasoningForCheckpoint(preparation.value),
         },
@@ -8488,7 +8531,7 @@ Delegation rules:
       // fresh prompt. A failed stream may still be present in pi's in-memory
       // message list; the normalized partial response in `fullEntries` is the
       // continuation-safe representation the next request should receive.
-      this.agent.state.messages = this.liveSessionContext().messages;
+      this.agent.state.messages = this.rebuiltAgentContext().messages;
       await this.extensionBeforeAgentStart(modelInput);
       if (this.runCancelled) throw turnAbortedError("Turn aborted before provider request");
       if (typeof modelInput === "string") {
@@ -8733,6 +8776,16 @@ Delegation rules:
       modelId: this.provider.modelId,
       contextWindow: Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW),
       contextTokens,
+      ...(this.requestContextDiagnostics
+        ? {
+            contextDiagnostics: {
+              durableTokens: contextTokens,
+              requestTokens: this.requestContextDiagnostics.reducedTokens,
+              toolResultsShortened: this.requestContextDiagnostics.toolResultsShortened,
+              thinkingBlocksRemoved: this.requestContextDiagnostics.thinkingBlocksRemoved,
+            } satisfies AgentContextDiagnostics,
+          }
+        : {}),
       maxTokens: Math.round(this.model.maxTokens || DEFAULT_MAX_TOKENS),
       pendingToolConfirmations: 0,
       planningState: this.planningState,

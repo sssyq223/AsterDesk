@@ -174,8 +174,10 @@ test("compaction prepares in the background and installs at a safe boundary", ()
   assert.match(runtime, /private async installBackgroundCompactionIfReady\(/);
   assert.match(
     runtime,
-    /const budget = this\.contextBudget\(context\.messages\);\s*const hardLimitReached = budget\.tokens >= budget\.hardLimit;/,
+    /let budget = this\.contextBudget\(durableMessages\);[\s\S]*?const hardLimitReached = budget\.tokens >= budget\.hardLimit;/,
   );
+  assert.match(runtime, /reduceRequestContext\(durableMessages/);
+  assert.match(runtime, /COMPACTION_MEMORY_DECAY_INSTRUCTIONS/);
   // Generation stays separate from installation so a failed build can still
   // fall through to the retained-tail recovery path.
   assert.match(

@@ -24,7 +24,7 @@ will keep the checklist and links up to date as implementation proceeds.
 | F002 | Long-term user memory | Proposed | F001 state and persistence boundaries |
 | F003 | SideAsk message branches | Proposed | Existing session fork and F001 context snapshots |
 | F004 | Multi-agent roundtable | Proposed | F003 branch isolation and runtime orchestration |
-| F005 | Context reduction and memory decay | Proposed | F001 durable checkpoints |
+| F005 | Context reduction and memory decay | In Progress | F001 durable checkpoints |
 | F006 | Mobile/LAN and remote control | Proposed | Security review and stable session API |
 | F007 | Repository, CUA, and release hardening | Ongoing | All feature work |
 
@@ -47,4 +47,4 @@ the release notes are written, and the user has reviewed the result.
 - Baseline tag: `v0.15.1-custom.5`
 - Active feature branch: `feat/async-context-compaction`
 - Active worktree: `D:\AsterDesk-async-compaction`
-- Current focus: [`F001 asynchronous context compaction`](features/F001-async-context-compaction.md)
+- Current focus: [`F001 asynchronous context compaction`](features/F001-async-context-compaction.md) and [`F005 context reduction and memory decay`](features/F005-context-reduction-memory-decay.md)

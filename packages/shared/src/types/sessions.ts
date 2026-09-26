@@ -143,12 +143,21 @@ export type AgentStatus = {
   contextWindow?: number;
   /** Estimated tokens currently held by the active runtime context. */
   contextTokens?: number;
+  /** Runtime diagnostics separating durable context from the next request copy. */
+  contextDiagnostics?: AgentContextDiagnostics;
   /** Effective model output budget used by the active runtime. */
   maxTokens?: number;
   pendingToolConfirmations: number;
   planningState?: PlanningState;
   pendingPlanId?: string;
   activity?: AgentActivity;
+};
+
+export type AgentContextDiagnostics = {
+  durableTokens: number;
+  requestTokens: number;
+  toolResultsShortened: number;
+  thinkingBlocksRemoved: number;
 };
 
 /** Bounded provider diagnostics shown while the runtime waits before retrying. */

@@ -47,7 +47,7 @@ and [performance notes](https://github.com/keakon/chord/blob/main/docs/performan
 
 ### Deferred to F005
 
-- More request-time reduction rules for individual tool types.
+- More aggressive request-time reduction rules for individual tool types.
 - Durable reduced-artifact archives and content-addressed recovery files.
 - Multi-round memory decay and policy for which historical facts become stale.
 
@@ -156,7 +156,8 @@ being prepared.
 - [x] Add a continuation-barrier hook that installs a ready result.
 - [x] Rebuild and preserve the live tail when the generation advanced.
 - [x] Coalesce, cancel, and discard stale jobs deterministically.
-- [ ] Add request-local reduction for the largest stale tool outputs.
+- [x] Add a bounded first request-local reduction pass for stale tool output and
+      private thinking blocks; extended policy remains in F005.
 - [x] Add runtime tests for non-blocking preparation and tail preservation.
 - [x] Mark background compaction lifecycle events so the renderer and tray do
       not treat preparation as a busy user turn.
@@ -207,3 +208,4 @@ being prepared.
 | 2026-09-26 | Agent-runtime suite excluding unrelated native fork fixture test | 611 passed |
 | 2026-09-26 | Background `compaction_start` carries `background: true` | Renderer and tray busy-state handling updated; 13 source-contract tests passed |
 | 2026-09-26 | `pnpm --filter @asterdesk/desktop typecheck` | Blocked by existing missing workspace package build artifacts; no errors remain in the updated event-slice path |
+| 2026-09-26 | Request-local reduction and bounded summary memory decay | 5 reduction tests passed; summary output and carried summaries are capped and stale details are explicitly pruned |
