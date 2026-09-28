@@ -101,6 +101,18 @@ export type DraftSessionConfiguration = {
   permissionMode?: PermissionMode;
 };
 
+export type SideAskPanelTarget = {
+  sessionId: string;
+  messageId: string;
+  /** Existing side question selected from the right rail/history. */
+  question?: string;
+  displayQuestion?: string;
+  selectedText?: string;
+  childId?: string;
+  anchorLeft?: number;
+  anchorTop?: number;
+};
+
 
 export type AppState = {
   ready: boolean;
@@ -121,6 +133,8 @@ export type AppState = {
   projectCollapsed: Record<string, boolean>;
   projectSort: ProjectSort;
   activeSessionId?: string;
+  /** Renderer-only SideAsk panel target; the source session stays active. */
+  sideAskPanelTarget: SideAskPanelTarget | null;
   /** Composer toolbar choices retained on the draft while it has no session. */
   draftConfiguration: DraftSessionConfiguration | null;
   /** Latest user-selected session while its transcript/workspace is resolving. */
@@ -196,6 +210,17 @@ export type AppState = {
   newSession: (options?: { projectPath?: string | null }) => Promise<void>;
   forkSession: (id: string) => Promise<void>;
   forkAssistantMessage: (messageId: string) => Promise<void>;
+  sideAskAssistantMessage: (
+    messageId: string,
+    question: string,
+    selectedText?: string,
+    displayQuestion?: string,
+  ) => Promise<boolean>;
+  openSideAskPanel: (
+    messageId: string,
+    options?: Omit<SideAskPanelTarget, "sessionId" | "messageId">,
+  ) => void;
+  closeSideAskPanel: () => void;
   configureActiveSession: (config: {
     mode: Mode;
     providerId?: string;

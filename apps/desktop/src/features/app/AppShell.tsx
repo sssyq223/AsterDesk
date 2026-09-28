@@ -9,6 +9,7 @@ import {
 import { ProjectCreateDialog } from "../../components/ProjectCreateDialog";
 import { SearchDialog } from "../../components/SearchDialog";
 import { Sidebar } from "../../components/Sidebar";
+import { SideAskPanel } from "../../components/SideAskPanel";
 import { ToastHost } from "../../components/Toast";
 import { UpdateBanner } from "../../components/UpdateBanner";
 import { cx, TooltipButton } from "../../components/ui";
@@ -115,6 +116,8 @@ export function AppShell() {
               onResizeCollapse={handleSidebarResizeCollapse}
             />
           ) : null}
+
+          <SideAskPanel />
 
           {workPanelMaximized && (
             /* MainChat is absent; the panel header owns dragging while this

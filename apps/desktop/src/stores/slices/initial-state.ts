@@ -49,6 +49,7 @@ export function createInitialState(): AppStateData {
     workPanelWidth: initialWorkPanelWidth,
     workPanelFileRequest: null,
     projectSort: initialSidebarPreferences.projectSort,
+    sideAskPanelTarget: null,
     messages: [],
     retainedSessionIds: [],
     retainedTranscripts: {},

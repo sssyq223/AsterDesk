@@ -88,6 +88,7 @@ export type SessionSliceDependencies = StoreAccess & {
     session: SessionDetail,
     options: { activate: boolean; clearError?: boolean },
   ) => void;
+  persistCurrentSidebar: () => void;
   persistSessionAndSelect: (options: {
     intent: number;
     projectPath?: string | null;
@@ -105,6 +106,7 @@ export function createSessionSlice({
   openPlanArtifact,
   rememberSessionCompactions,
   commitForkedSession,
+  persistCurrentSidebar,
   persistSessionAndSelect,
 }: SessionSliceDependencies): Pick<
   AppState,
@@ -116,10 +118,84 @@ export function createSessionSlice({
   | "newSession"
   | "forkSession"
   | "forkAssistantMessage"
+  | "sideAskAssistantMessage"
   | "configureActiveSession"
   | "abortSession"
   | "retryNow"
 > {
+  async function forkAssistantMessageIntoBranch(
+    messageId: string,
+    sideAsk: boolean,
+    question?: string,
+    selectedText?: string,
+    displayQuestion?: string,
+  ): Promise<boolean> {
+    const intent = runtime.beginNavigationIntent();
+    const state = await prepareTranscriptAction({ get, set }, runtime, messageId);
+    if (!state || !runtime.navigationIntentIsCurrent(intent)) return false;
+    const sessionId = state.activeSessionId;
+    if (!sessionId || state.runningSessions[sessionId]) return false;
+    const message = state.messages.find((candidate) => candidate.id === messageId);
+    const source = state.sessions.find((session) => session.id === sessionId);
+    if (!message || message.role !== "assistant" || !source) return false;
+    const sideAskQuestion = question?.trim();
+    if (sideAsk && !sideAskQuestion) return false;
+
+    try {
+      const sourceTitle = source.title.trim() || i18n.t("chat.untitledTask");
+      const result = await api.forkSession(
+        sessionId,
+        sideAsk
+          ? i18n.t("chat.sideAskTitle", { title: sourceTitle })
+          : i18n.t("nav.branchTitle", { title: sourceTitle }),
+        messageId,
+      );
+      commitForkedSession(result.session, {
+        activate: sideAsk ? false : runtime.navigationIntentIsCurrent(intent),
+        clearError: true,
+      });
+      if (!sideAsk) return true;
+
+      set((current) => ({
+        sessionMeta: {
+          ...current.sessionMeta,
+          [result.session.id]: {
+            ...(current.sessionMeta[result.session.id] ?? {}),
+            sideAskParent: {
+              sessionId,
+              messageId,
+              question: sideAskQuestion,
+              ...(displayQuestion ? { displayQuestion } : {}),
+              ...(selectedText ? { selectedText } : {}),
+              title: sourceTitle,
+            },
+          },
+        },
+      }));
+      persistCurrentSidebar();
+      const accepted = await get().sendPrompt(sideAskQuestion!, undefined, result.session.id);
+      if (accepted) {
+        set({
+          sideAskPanelTarget: {
+            sessionId,
+            messageId,
+            childId: result.session.id,
+            question: sideAskQuestion,
+            ...(displayQuestion ? { displayQuestion } : {}),
+            ...(selectedText ? { selectedText } : {}),
+          },
+        });
+      }
+      return accepted;
+    } catch (error) {
+      set({
+        error: error instanceof Error ? error.message : String(error),
+        errorCode: (error as { code?: string })?.code ?? null,
+      });
+      return false;
+    }
+  }
+
   const refreshSessionList = createRefreshCoordinator(async () => {
     const result = await api.listSessions();
     set({ sessions: decorateSessions(result.sessions, get().sessionMeta) });
@@ -547,32 +623,17 @@ export function createSessionSlice({
     },
 
     forkAssistantMessage: async (messageId) => {
-      const intent = runtime.beginNavigationIntent();
-      const state = await prepareTranscriptAction({ get, set }, runtime, messageId);
-      if (!state || !runtime.navigationIntentIsCurrent(intent)) return;
-      const sessionId = state.activeSessionId;
-      if (!sessionId || state.runningSessions[sessionId]) return;
-      const message = state.messages.find((candidate) => candidate.id === messageId);
-      const source = state.sessions.find((session) => session.id === sessionId);
-      if (!message || message.role !== "assistant" || !source) return;
+      await forkAssistantMessageIntoBranch(messageId, false);
+    },
 
-      try {
-        const sourceTitle = source.title.trim() || i18n.t("chat.untitledTask");
-        const result = await api.forkSession(
-          sessionId,
-          i18n.t("nav.branchTitle", { title: sourceTitle }),
-          messageId,
-        );
-        commitForkedSession(result.session, {
-          activate: runtime.navigationIntentIsCurrent(intent),
-          clearError: true,
-        });
-      } catch (error) {
-        set({
-          error: error instanceof Error ? error.message : String(error),
-          errorCode: (error as { code?: string })?.code ?? null,
-        });
-      }
+    sideAskAssistantMessage: async (messageId, question, selectedText, displayQuestion) => {
+      return forkAssistantMessageIntoBranch(
+        messageId,
+        true,
+        question,
+        selectedText,
+        displayQuestion,
+      );
     },
 
     configureActiveSession: async (config) => {

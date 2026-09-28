@@ -721,6 +721,446 @@
   white-space: pre-wrap;
 }
 
+/* SideAsk markers mirror the conversation minimap on the right edge. They are
+ * anchored to the source assistant row, while the question card opens only
+ * after an explicit click so it never obscures the transcript while reading. */
+.sideask-rail {
+  position: absolute;
+  /* Unlike the transcript minimap, SideAsk belongs to the conversation edge,
+   * not the centered prose column. Keep its marker at the far right even when
+   * the message column is narrower than the available pane. */
+  right: 0;
+  top: 0;
+  bottom: calc(var(--composer-dock-height, 200px) + 16px);
+  z-index: 50;
+  width: 26px;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.sideask-marker {
+  position: absolute;
+  right: 0;
+  display: flex;
+  width: 100%;
+  height: 8px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.sideask-marker::before {
+  content: "";
+  width: 12px;
+  height: 2px;
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-accent) 48%, transparent);
+  transition: width var(--motion-duration-fast) var(--motion-ease-out),
+    background var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.sideask-marker:hover::before,
+.sideask-marker:focus-visible::before,
+.sideask-marker.active::before {
+  width: 20px;
+  background: #8b5cf6;
+}
+
+/* The right rail uses the same hover preview as the conversation minimap, but
+ * opens toward the transcript so it never hangs off the window edge. */
+.sideask-popover {
+  right: 34px;
+  left: auto;
+  width: 248px;
+  pointer-events: none;
+}
+
+.message-row.sideask-source-selected {
+  position: relative;
+  border-radius: var(--radius-md);
+  background: transparent;
+  box-shadow: inset 2px 0 0 color-mix(in srgb, #8b5cf6 72%, transparent);
+}
+
+::highlight(sideask-source-selected) {
+  color: inherit;
+  background: color-mix(in srgb, #8b5cf6 18%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, #8b5cf6 82%, transparent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+
+/* Chromium's Custom Highlight API paints the exact Range. This inline
+ * fallback covers older embedded Chromium builds and also gives code spans a
+ * visible selected state when the range crosses Markdown nodes. */
+.sideask-text-selected {
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, #8b5cf6 20%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, #8b5cf6 72%, transparent);
+}
+
+/* SideAsk is a shell-level surface. The trigger lives in the titlebar's
+ * right-side action lane, while the panel opens below that control instead of
+ * inheriting a message row's geometry. */
+.sideask-panel-toggle {
+  position: fixed;
+  top: 0;
+  /* Keep the SideAsk control immediately left of the right-panel toggle.
+     Both controls share the same viewport chrome lane; anchoring this one to
+     the shell made it overlap or drift into the sidebar when the main pane
+     was resized. */
+  right: calc(
+    var(--ds-window-controls-width) +
+      var(--ds-work-panel-toggle-inset) +
+      var(--ds-work-panel-toggle-size) +
+      var(--ds-work-panel-control-gap)
+  );
+  z-index: 1201;
+  display: inline-flex;
+  width: 40px;
+  height: var(--ds-toolbar-height);
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ds-bg-primary);
+  color: color-mix(in oklab, var(--ds-text-primary) 55%, transparent);
+  box-shadow: none;
+}
+
+.sideask-panel-toggle:hover,
+.sideask-panel-toggle.active {
+  background: var(--ds-bg-hover);
+  color: var(--ds-accent);
+}
+
+.sideask-panel-count {
+  min-width: 12px;
+  color: currentColor;
+  font-size: var(--text-3xs);
+  line-height: var(--leading-none);
+  text-align: center;
+}
+
+.sideask-panel {
+  position: absolute;
+  top: calc(var(--ds-toolbar-height) + 14px);
+  right: 14px;
+  left: auto;
+  z-index: 39;
+  display: flex;
+  width: min(340px, 34vw);
+  max-height: calc(100% - var(--ds-toolbar-height) - 28px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-lg-plus);
+  background: var(--ds-bg-elevated-opaque);
+  box-shadow: var(--ds-shadow-dialog);
+}
+
+.sideask-panel-card {
+  width: min(340px, 34vw);
+  max-height: calc(100% - var(--ds-toolbar-height) - 28px);
+}
+
+.app-shell.sideask-open .main-pane {
+  margin-right: min(368px, calc(34vw + 28px));
+  transition: margin-right var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+.sideask-panel-message-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.sideask-panel-message-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+.sideask-panel-message-block strong,
+.sideask-panel-answer {
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm-plus);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--leading-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sideask-panel-answer {
+  padding-left: 9px;
+  border-left: 2px solid var(--ds-border-default);
+  white-space: normal;
+}
+
+.sideask-panel-answer .prose-chat {
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  letter-spacing: normal;
+}
+
+.sideask-panel-answer .prose-chat > :first-child {
+  margin-top: 0;
+}
+
+.sideask-panel-answer .prose-chat > :last-child {
+  margin-bottom: 0;
+}
+
+.sideask-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 14px 11px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+.sideask-panel-title {
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+  font-weight: var(--font-weight-medium);
+}
+
+.sideask-panel-subtitle {
+  min-width: 0;
+  overflow: hidden;
+  margin-top: 3px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sideask-panel-close {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ds-text-muted);
+  cursor: pointer;
+}
+
+.sideask-panel-close:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.sideask-panel-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--ds-border-subtle);
+}
+
+.sideask-panel-source {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+.sideask-panel-source span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  color: var(--ds-text-secondary);
+  line-height: var(--leading-body);
+  white-space: pre-wrap;
+}
+
+.sideask-panel-selected-question {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 9px;
+  border-left: 2px solid #8b5cf6;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+.sideask-panel-selected-question strong {
+  color: var(--ds-text-primary);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--leading-body);
+  white-space: pre-wrap;
+}
+
+.sideask-panel-input {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  min-height: 88px;
+  padding: 8px 9px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-primary);
+  color: var(--ds-text-primary);
+  font: inherit;
+  font-size: var(--text-sm-plus);
+  line-height: var(--leading-body);
+}
+
+.sideask-panel-input:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--ds-accent) 45%, transparent);
+  outline-offset: 1px;
+}
+
+.sideask-panel-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+.sideask-panel-actions .btn {
+  padding: 4px 10px;
+  font-size: var(--text-sm);
+}
+
+.sideask-panel-history {
+  min-height: 0;
+  padding: 10px 8px 12px;
+  overflow-y: auto;
+}
+
+.sideask-panel-section-label {
+  padding: 0 6px 6px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+}
+
+.sideask-panel-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--ds-bg-primary);
+  color: var(--ds-text-muted);
+}
+
+.sideask-panel-search:focus-within {
+  border-color: color-mix(in oklab, var(--ds-accent) 55%, var(--ds-border-subtle));
+}
+
+.sideask-panel-search input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ds-text-primary);
+  font: inherit;
+  font-size: var(--text-xs);
+}
+
+.sideask-panel-search input::placeholder {
+  color: var(--ds-text-muted);
+}
+
+.sideask-panel-entry {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ds-text-primary);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.sideask-panel-entry:hover {
+  background: var(--ds-bg-hover);
+}
+
+.sideask-panel-entry-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sideask-panel-entry-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sideask-panel-entry-copy small {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sideask-panel-empty {
+  padding: 10px 6px 4px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+}
+
+/* AppShell gives every direct child a base stacking level with a more
+ * specific selector. Reassert the overlay levels here so the trigger and
+ * card stay above the main conversation surface instead of opening invisibly
+ * underneath it. */
+.app-shell > .sideask-panel-toggle {
+  z-index: 1201;
+}
+
+.app-shell > .sideask-panel {
+  z-index: 1200;
+}
+
+@media (max-width: 720px) {
+  .app-shell.sideask-open .main-pane {
+    margin-right: min(300px, 42vw);
+  }
+
+  .sideask-panel {
+    right: 8px;
+    width: min(300px, 42vw);
+  }
+}
+
 /* Empty chat home: scroll the content while keeping the composer at the bottom. */
 .home-main-content {
   position: relative;

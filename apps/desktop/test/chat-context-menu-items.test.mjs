@@ -119,7 +119,7 @@ test("a running turn disables edit, delete, and revision navigation", () => {
   }
 });
 
-test("a completed assistant turn offers copy, select, regenerate, and branch", () => {
+test("a completed assistant turn offers copy, select, regenerate, branch, and SideAsk", () => {
   const items = assistantTurnMenuItems({
     t,
     answer: "Patched main.ts.",
@@ -129,7 +129,7 @@ test("a completed assistant turn offers copy, select, regenerate, and branch", (
     onRegenerate: noop,
     onBranch: noop,
   });
-  assert.deepEqual(ids(items), ["copy", "select-text", "regenerate", "branch"]);
+  assert.deepEqual(ids(items), ["copy", "select-text", "regenerate", "branch", "sideask"]);
   assert.equal(items.find((item) => item.id === "regenerate").separatorBefore, true);
 });
 

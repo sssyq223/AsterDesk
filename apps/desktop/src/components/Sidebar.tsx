@@ -43,6 +43,7 @@ import type { SessionSummary } from "@asterdesk/shared";
 import type {
   ProjectMeta,
   ProjectSort,
+  SessionMeta,
   SessionSort,
 } from "../lib/sidebar-preferences";
 import {
@@ -234,6 +235,7 @@ export function Sidebar({
   const projectMeta = useAppStore((s) => s.projectMeta);
   const projectCollapsed = useAppStore((s) => s.projectCollapsed);
   const sessionMeta = useAppStore((s) => s.sessionMeta);
+  const openSideAskPanel = useAppStore((s) => s.openSideAskPanel);
   const sessionView = useAppStore((s) => s.sessionView);
   const projectSort = useAppStore((s) => s.projectSort);
   const runningSessions = useAppStore((s) => s.runningSessions);
@@ -244,6 +246,7 @@ export function Sidebar({
   const settings = useAppStore((s) => s.settings);
   const prefetchSession = useAppStore((s) => s.prefetchSession);
   const selectSession = useAppStore((s) => s.selectSession);
+  const navigateTranscript = useAppStore((s) => s.navigateTranscript);
   const newSession = useAppStore((s) => s.newSession);
   const forkSessionAction = useAppStore((s) => s.forkSession);
   const openProject = useAppStore((s) => s.openProject);
@@ -596,10 +599,13 @@ export function Sidebar({
       : sessions.filter(
           (session) => !sessionArchived(session, sessionMeta[session.id]),
         );
+    // SideAsk branches are anchored in the source transcript and should not
+    // become duplicate top-level conversations in the ordinary history.
+    const visible = candidates.filter((session) => !sessionMeta[session.id]?.sideAskParent);
     // Empty sessions are durable sidebar rows now. Their message count, not
     // their title, controls New Task reuse, so a manual rename never changes
     // the empty-slot behavior.
-    return candidates;
+    return visible;
   }, [sessions, showArchived, sessionMeta]);
 
   const compareSessions = useCallback((a: SessionSummary, b: SessionSummary) => {
@@ -1011,8 +1017,19 @@ export function Sidebar({
     }
   };
 
-  const selectProjectSession = async (session: SessionSummary): Promise<boolean> => {
+  const selectSessionRow = async (session: SessionSummary): Promise<boolean> => {
     try {
+      const parent = sessionMeta[session.id]?.sideAskParent;
+      if (parent?.sessionId && parent.messageId) {
+        await selectSession(parent.sessionId);
+        openSideAskPanel(parent.messageId, {
+          childId: session.id,
+          question: parent.question,
+          displayQuestion: parent.displayQuestion,
+          selectedText: parent.selectedText,
+        });
+        return true;
+      }
       await selectSession(session.id);
       focusComposer();
       return true;
@@ -1022,9 +1039,26 @@ export function Sidebar({
     }
   };
 
+  const selectProjectSession = async (session: SessionSummary): Promise<boolean> => {
+    return selectSessionRow(session);
+  };
+
   const selectTemporarySession = async (sessionId: string) => {
+    const session = sessions.find((item) => item.id === sessionId);
+    if (session) await selectSessionRow(session);
+  };
+
+  const openSideAskSource = async (meta: SessionMeta | undefined) => {
+    const parent = meta?.sideAskParent;
+    if (!parent?.sessionId) return;
+    closeMenus(false);
     try {
-      await selectSession(sessionId);
+      await selectSession(parent.sessionId);
+      await navigateTranscript({
+        sessionId: parent.sessionId,
+        messageId: parent.messageId,
+        query: "",
+      });
       focusComposer();
     } catch (error) {
       reportError(error);
@@ -1503,6 +1537,7 @@ export function Sidebar({
     options?: { temporary?: boolean; projectPath?: string; global?: boolean },
   ) => items.map((session) => {
     const meta = sessionMeta[session.id] ?? {};
+    const sideAskParent = meta.sideAskParent;
     const normalizedProjectPath = normalizeProjectPath(session.projectPath);
     const temporary = options?.temporary ?? !normalizedProjectPath;
     const active = page === "chat" && selectedSessionId === session.id;
@@ -1592,6 +1627,17 @@ export function Sidebar({
           ) : null}
           <span className="thread-item-copy">
             <span className="thread-item-title">{taskTitle(session.title)}</span>
+            {sideAskParent ? (
+              <span
+                className="thread-item-sideask"
+                aria-label={t("nav.sideAskSource", {
+                  title: sideAskParent.title || t("nav.conversation"),
+                  defaultValue: "SideAsk from {{title}}",
+                })}
+              >
+                {t("chat.sideAsk", { defaultValue: "SideAsk" })}
+              </span>
+            ) : null}
           </span>
         </button>
         <div className="sidebar-row-actions">
@@ -1873,9 +1919,21 @@ export function Sidebar({
       >
         {session ? (
           <>
-            {session.source !== "pi-native" ? (
+            {sessionMeta[session.id]?.sideAskParent ? (
               <button
                 ref={menuFirstItemRef}
+                type="button"
+                role="menuitem"
+                data-action="return-to-sideask-source"
+                onClick={() => void openSideAskSource(sessionMeta[session.id])}
+              >
+                <IconBranch size={14} />
+                {t("nav.returnToSideAskSource", { defaultValue: "Return to original reply" })}
+              </button>
+            ) : null}
+            {session.source !== "pi-native" ? (
+              <button
+                ref={sessionMeta[session.id]?.sideAskParent ? undefined : menuFirstItemRef}
                 type="button"
                 role="menuitem"
                 data-action="rename-session"

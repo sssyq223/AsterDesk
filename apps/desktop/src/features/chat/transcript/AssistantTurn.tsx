@@ -38,7 +38,7 @@ import {
 import { useAppStore } from "../../../stores/app-store";
 import { Markdown } from "../../../components/Markdown";
 import { ChatTimestamp } from "../../../components/ChatTimestamp";
-import { IconArchive, IconBranch, IconClose, IconReview } from "../../../components/icons";
+import { IconArchive, IconBranch, IconChat, IconClose, IconReview } from "../../../components/icons";
 import { TooltipButton } from "../../../components/ui";
 import {
   AssistantErrorMessage,
@@ -59,6 +59,16 @@ type AssistantTurnProps = {
   isActive: boolean;
   runtimeActivity?: AgentActivity;
 };
+
+function selectedTextWithin(root: HTMLElement | null): string | undefined {
+  if (!root || typeof window === "undefined") return undefined;
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return undefined;
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return undefined;
+  const text = selection.toString().trim();
+  return text ? text.slice(0, 1000) : undefined;
+}
 
 function assistantTurnPropsEqual(
   previous: AssistantTurnProps,
@@ -258,6 +268,8 @@ export const AssistantTurn = memo(function AssistantTurn({
   const { copyText, selectText } = useChatTextActions();
   const retryAssistantMessage = useAppStore((s) => s.retryAssistantMessage);
   const forkAssistantMessage = useAppStore((s) => s.forkAssistantMessage);
+  const openSideAskPanel = useAppStore((s) => s.openSideAskPanel);
+  const sideAskSelectionRef = useRef<string | undefined>(undefined);
   const messages = assistantTurnMessages(entry);
   const content = assistantTurnContent(entry);
   const actionMessage = [...messages]
@@ -302,6 +314,25 @@ export const AssistantTurn = memo(function AssistantTurn({
           </TooltipButton>
           <TooltipButton
             className="copy-btn icon"
+            tooltip={t("chat.sideAsk")}
+            ariaLabel={t("chat.sideAsk")}
+            onMouseDown={(event) => {
+              sideAskSelectionRef.current = selectedTextWithin(
+                event.currentTarget.closest<HTMLElement>(".message-row"),
+              );
+            }}
+            onClick={(event) => {
+              openSideAskPanel(actionMessage!.id, {
+                selectedText:
+                  sideAskSelectionRef.current ??
+                  selectedTextWithin(event.currentTarget.closest<HTMLElement>(".message-row")),
+              });
+            }}
+          >
+            <IconChat size={13} />
+          </TooltipButton>
+          <TooltipButton
+            className="copy-btn icon"
             tooltip={t("chat.retry")}
             ariaLabel={t("chat.retry")}
             onClick={() => void retryAssistantMessage(actionMessage!.id)}
@@ -338,6 +369,13 @@ export const AssistantTurn = memo(function AssistantTurn({
         },
         onBranch: () => {
           if (actionMessage) void forkAssistantMessage(actionMessage.id);
+        },
+        onSideAsk: () => {
+          if (actionMessage) {
+            openSideAskPanel(actionMessage.id, {
+              selectedText: selectedTextWithin(event.currentTarget),
+            });
+          }
         },
       }),
     });

@@ -19,6 +19,7 @@ import {
   IconBranch,
   IconChevronLeft,
   IconChevronRight,
+  IconChat,
   IconCopy,
   IconPencil,
   IconReview,
@@ -147,6 +148,7 @@ export function assistantTurnMenuItems({
   actions,
   onRegenerate,
   onBranch,
+  onSideAsk,
 }: {
   t: TFunction;
   answer: string;
@@ -156,6 +158,7 @@ export function assistantTurnMenuItems({
   actions: MenuItemActions;
   onRegenerate: () => void;
   onBranch: () => void;
+  onSideAsk: () => void;
 }): ContextMenuItem[] {
   const items: ContextMenuItem[] = [];
   if (answer.trim()) {
@@ -185,6 +188,12 @@ export function assistantTurnMenuItems({
       label: t("chat.forkResponse"),
       icon: branchIcon(),
       onSelect: onBranch,
+    });
+    items.push({
+      id: "sideask",
+      label: t("chat.sideAsk"),
+      icon: sideAskIcon(),
+      onSelect: onSideAsk,
     });
   }
   return items;
@@ -279,6 +288,10 @@ function regenerateIcon() {
 
 function branchIcon() {
   return <IconBranch size={14} />;
+}
+
+function sideAskIcon() {
+  return <IconChat size={14} />;
 }
 
 function upIcon() {

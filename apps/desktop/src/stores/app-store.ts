@@ -457,6 +457,7 @@ export const useAppStore = create<AppState>((set, get) => {
     openPlanArtifact,
     rememberSessionCompactions,
     commitForkedSession,
+    persistCurrentSidebar: () => persistCurrentSidebar(get),
     persistSessionAndSelect,
   }),
 
@@ -526,6 +527,13 @@ export const useAppStore = create<AppState>((set, get) => {
     runtime: sessionRuntime,
     interactionRuntime,
   }),
+
+  openSideAskPanel: (messageId, options) => {
+    const sessionId = get().activeSessionId;
+    if (!sessionId || !messageId) return;
+    set({ sideAskPanelTarget: { sessionId, messageId, ...options } });
+  },
+  closeSideAskPanel: () => set({ sideAskPanelTarget: null }),
 
   bootstrap: async () => {
     let recoveredSettings: AppSettings | undefined;

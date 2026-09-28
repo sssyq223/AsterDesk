@@ -58,6 +58,15 @@
   white-space: nowrap;
 }
 
+.thread-item-sideask {
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-compact);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .thread-item:hover,
 .thread-item.active,
 .project-group > .sidebar-session-group-header:hover {

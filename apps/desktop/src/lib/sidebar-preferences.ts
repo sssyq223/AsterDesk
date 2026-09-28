@@ -23,6 +23,15 @@ export type SessionMeta = {
   order?: number;
   /** Survives renderer restarts so automatic titles never replace a manual one. */
   manualTitle?: boolean;
+  /** Renderer-owned relation for a SideAsk child branch. */
+  sideAskParent?: {
+    sessionId: string;
+    messageId: string;
+    question?: string;
+    displayQuestion?: string;
+    selectedText?: string;
+    title?: string;
+  };
 };
 export const MAX_PROJECT_NAME_CHARS = 80;
 export type ProjectMeta = {
@@ -98,6 +107,11 @@ function manualOrder(value: unknown): number | undefined {
     ? value
     : undefined;
 }
+function boundedString(value: unknown, maxChars: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const result = value.trim();
+  return result && Array.from(result).length <= maxChars ? result : undefined;
+}
 export function normalizeProjectName(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const name = value.trim();
@@ -114,10 +128,30 @@ function cleanSessionMeta(value: unknown): Record<string, SessionMeta> {
     const archived = bool(raw.archived);
     const order = manualOrder(raw.order);
     const manualTitle = bool(raw.manualTitle);
+    const parent = object(raw.sideAskParent)
+      ? {
+          sessionId: boundedString(raw.sideAskParent.sessionId, 200),
+          messageId: boundedString(raw.sideAskParent.messageId, 200),
+          question: boundedString(raw.sideAskParent.question, 4000),
+          displayQuestion: boundedString(raw.sideAskParent.displayQuestion, 1000),
+          selectedText: boundedString(raw.sideAskParent.selectedText, 1000),
+          title: boundedString(raw.sideAskParent.title, 240),
+        }
+      : undefined;
     if (pinned !== undefined) item.pinned = pinned;
     if (archived !== undefined) item.archived = archived;
     if (order !== undefined) item.order = order;
     if (manualTitle !== undefined) item.manualTitle = manualTitle;
+    if (parent?.sessionId && parent.messageId) {
+      item.sideAskParent = {
+        sessionId: parent.sessionId,
+        messageId: parent.messageId,
+        ...(parent.question ? { question: parent.question } : {}),
+        ...(parent.displayQuestion ? { displayQuestion: parent.displayQuestion } : {}),
+        ...(parent.selectedText ? { selectedText: parent.selectedText } : {}),
+        ...(parent.title ? { title: parent.title } : {}),
+      };
+    }
     if (Object.keys(item).length) output[id] = item;
   }
   return output;

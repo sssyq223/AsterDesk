@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { PlanningState, UiMessage } from "@asterdesk/shared";
 import { proposalKindForMode } from "@asterdesk/shared";
 import { ConversationMinimap } from "../../../components/ConversationMinimap";
+import { SideAskMinimap } from "../../../components/SideAskMinimap";
 import { PermissionCard } from "../../../components/PermissionCard";
 import { TooltipButton } from "../../../components/ui";
 import { TurnOutcomeCard } from "../../../components/TurnOutcomeCard";
@@ -315,6 +316,9 @@ function TranscriptBody({
           loadingEarlier={loadingOlder}
           onRevealEarlier={revealEarlierHistory}
         />
+      ) : null}
+      {paneVisible && !veilCovering ? (
+        <SideAskMinimap sessionId={sessionId} scrollRef={scrollRef} />
       ) : null}
       <div
         className="thread-scroll"
