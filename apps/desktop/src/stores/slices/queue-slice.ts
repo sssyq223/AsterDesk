@@ -152,6 +152,10 @@ export function createQueueSlice({
   // queues or uncertain/delivered receipts after the request settles.
   const inlineImmediateIds = new Set<string>();
   const queueRefreshes = new Map<string, symbol>();
+  // Remove/edit acknowledgements can race a stale queue-changed event. Keep a
+  // tombstone for the lifetime of this store (queue IDs are never reused), so
+  // an edited prompt cannot reappear beside its replacement after a snapshot.
+  const locallyRemovedQueueIds = new Set<string>();
   const reorderRequests = new Set<string>();
   const removalRequests = new Set<string>();
 
@@ -166,7 +170,9 @@ export function createQueueSlice({
     const item = queuedPromptForSession(get().queuedPrompts, sessionId, promptId);
     if (!item) return false;
     const message = initialMessage ?? optimisticUserMessage(item.sessionMessageId ?? item.userMessageId ?? promptId, item.content, item.draft.fileReferences);
-    message.steering = true;
+    const targetTurnId =
+      get().runningSessions[sessionId] === true ? expectedTurnId : null;
+    message.steering = targetTurnId !== null;
     const transcript = get().activeSessionId === sessionId
       ? get().messages : runtime.sessionTranscriptCache.get(sessionId);
     const inserted = !transcript?.some((row) => row.id === message.id);
@@ -186,7 +192,7 @@ export function createQueueSlice({
     });
     mark(true);
     try {
-      const result = await api.prioritizeQueuedPrompt(promptId, expectedTurnId);
+      const result = await api.prioritizeQueuedPrompt(promptId, targetTurnId);
       set((state) => ({ queuedPrompts: {
         ...state.queuedPrompts,
         [sessionId]: (state.queuedPrompts[sessionId] ?? []).map((row) => row.id === promptId
@@ -197,12 +203,15 @@ export function createQueueSlice({
             } : row),
       } }));
       if (result.delivery !== "steered") {
-        // The user has already submitted this row. Keep its optimistic echo in
-        // the transcript while the current turn settles; the Host will later
-        // acknowledge the same message id when the queued turn starts.
+        // A stale/raced target can be reported as `started`: this is a fresh
+        // turn, not steering. Replace the optimistic row's marker as well as
+        // keeping it visible while the Host emits the canonical user event.
+        runtime.insertOptimisticUserMessage(sessionId, { ...message, steering: false });
         if (result.delivery === "queued") {
+          // The user has already submitted this row. Keep its optimistic echo
+          // in the transcript while the current turn settles; the Host will
+          // later acknowledge the same message id when the queued turn starts.
           get().showToast(i18n.t("chat.steeringQueued"), { variant: "info" });
-          runtime.insertOptimisticUserMessage(sessionId, { ...message, steering: false });
         }
       } else if (result.cleanupPending) {
         get().showToast(i18n.t("chat.steeringCleanupPending"), { variant: "error" });
@@ -255,11 +264,13 @@ export function createQueueSlice({
         get().agentStatuses[sessionId]?.currentTurnId ?? null,
       );
       if (result.delivery === "steered" && !result.cleanupPending) {
+        locallyRemovedQueueIds.add(promptId);
         set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
         queuedDrafts.delete(promptId);
         return "removed";
       }
       if (result.delivery === "started") {
+        locallyRemovedQueueIds.add(promptId);
         set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
         queuedDrafts.delete(promptId);
         return "removed";
@@ -322,13 +333,14 @@ export function createQueueSlice({
     sessionId: string,
     entries: QueuedTurnSummary[],
   ): void {
+    const visibleEntries = entries.filter((entry) => !locallyRemovedQueueIds.has(entry.id));
     const promotedIds = new Set(
-      entries
+      visibleEntries
         .filter((entry) => entry.queueStatus === "promoted" || entry.priority !== undefined)
         .map((entry) => entry.sessionMessageId ?? entry.userMessageId)
         .filter((id): id is string => Boolean(id)),
     );
-    for (const entry of entries) {
+    for (const entry of visibleEntries) {
       if (entry.queueStatus !== "promoted" && entry.priority === undefined) continue;
       const messageId = entry.sessionMessageId ?? entry.userMessageId;
       if (!messageId || inlineImmediateIds.has(messageId)) continue;
@@ -341,7 +353,7 @@ export function createQueueSlice({
     set((state) => {
       const current = state.queuedPrompts[sessionId] ?? [];
       const pending = current.filter(isPendingQueuedPrompt);
-      const mirrored = entries.map((entry) => {
+      const mirrored = visibleEntries.map((entry) => {
         const row = toQueuedPrompt(entry);
         const messageId = entry.sessionMessageId ?? entry.userMessageId;
         return messageId && promotedIds.has(messageId) ? { ...row, presentedInTranscript: true } : row;
@@ -349,7 +361,7 @@ export function createQueueSlice({
       for (const item of current) {
         if (
           !isPendingQueuedPrompt(item) &&
-          !entries.some((entry) => entry.id === item.id)
+          !visibleEntries.some((entry) => entry.id === item.id)
         ) {
           queuedDrafts.delete(item.id);
         }
@@ -372,6 +384,7 @@ export function createQueueSlice({
     if (!item || removalRequests.has(promptId)) return false;
     if (isPendingQueuedPrompt(item)) {
       canceledPendingQueueIds.add(promptId);
+      locallyRemovedQueueIds.add(promptId);
       set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
       queuedDrafts.delete(promptId);
       return true;
@@ -387,6 +400,7 @@ export function createQueueSlice({
     removalRequests.add(promptId);
     try {
       await api.removeQueuedPrompt(promptId);
+      locallyRemovedQueueIds.add(promptId);
       set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
       queuedDrafts.delete(promptId);
       return true;
@@ -396,6 +410,7 @@ export function createQueueSlice({
         // The renderer's queue mirror can race the Host drain: the row was
         // visible when clicked, but the Host has already started it. It is no
         // longer editable/removable, so reconcile locally without an error.
+        locallyRemovedQueueIds.add(promptId);
         set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
         void get().refreshQueuedPrompts(sessionId);
         return false;
@@ -424,6 +439,10 @@ export function createQueueSlice({
       const attachments = promptAttachmentsFromDraft(queuedDraft.fileReferences);
       const editPlacement = editedQueuePlacements.get(sessionId);
       const optimistic = immediate ? optimisticUserMessage(crypto.randomUUID(), content, queuedDraft.fileReferences) : undefined;
+      // Every queued prompt keeps one stable user-row identity from admission
+      // through the later normal turn. This prevents the right-aligned user row
+      // from being lost when the host echoes the started queue entry.
+      const userMessageId = optimistic?.id ?? crypto.randomUUID();
       if (optimistic) {
         optimistic.steering = true;
         inlineImmediateIds.add(optimistic.id);
@@ -433,10 +452,11 @@ export function createQueueSlice({
         id: `pending:${crypto.randomUUID()}`,
         sessionId,
         content,
+        userMessageId,
         draft: queuedDraft,
         createdAt: Date.now(),
         sendingNow: immediate,
-        ...(optimistic ? { userMessageId: optimistic.id, presentedInTranscript: true } : {}),
+        ...(optimistic ? { presentedInTranscript: true } : {}),
       };
       set((state) => ({
         queuedPrompts: enqueueQueuedPrompt(state.queuedPrompts, item),
@@ -446,7 +466,8 @@ export function createQueueSlice({
         .queuePrompt({
           sessionId,
           content,
-          ...(optimistic ? { userMessageId: optimistic.id, idempotencyKey: `immediate:${optimistic.id}` } : {}),
+          userMessageId,
+          ...(optimistic ? { idempotencyKey: `immediate:${optimistic.id}` } : {}),
           ...(attachments.length ? { attachments } : {}),
         })
         .then(async (entry) => {
@@ -679,7 +700,12 @@ export function createQueueSlice({
         return;
       }
       if (item.sendingNow || item.queueStatus === "sending") return;
-      await sendNow(sessionId, promptId, get().agentStatuses[sessionId]?.currentTurnId ?? null);
+      const state = get();
+      const expectedTurnId =
+        state.runningSessions[sessionId] === true
+          ? state.agentStatuses[sessionId]?.currentTurnId ?? null
+          : null;
+      await sendNow(sessionId, promptId, expectedTurnId);
     },
 
     refreshQueuedPrompts: async (sessionId) => {

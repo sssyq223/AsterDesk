@@ -362,7 +362,7 @@ export const es = {
     "usageToolsSummary": "{{count}} tipos de herramientas · {{calls}} llamadas · ~{{tokens}} tokens",
     "usageNoTools": "Ninguna herramienta llama en este turno",
     "usageCompaction": "Compactado {{times}}× · resumen",
-    "compactionRow": "Contexto compactado · #{{times}}",
+    "compactionRow": "Contexto compactado automáticamente",
     "compactionRowSummary": "resumen ≈{{tokens}} tokens",
     "compactionRowNoSummary": "no se generó ningún resumen",
     "compactionRowSummaryFailed": "falló la generación del resumen · se conservó el contexto reciente",

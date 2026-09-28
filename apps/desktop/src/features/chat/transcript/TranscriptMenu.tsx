@@ -27,6 +27,8 @@ import {
   type ContextMenuRequest,
 } from "../../../components/ContextMenu";
 import { useAppStore } from "../../../stores/app-store";
+import { copyTextAndImageDataUrlToClipboard, copyTextAndImageToClipboard } from "../../../lib/copy-image-to-clipboard";
+import { api } from "../../../lib/api";
 
 export type OpenTranscriptMenu = (
   event: ReactMouseEvent<HTMLElement>,
@@ -79,11 +81,41 @@ export function useChatTextActions() {
     [showToast, t],
   );
 
-  /*
-    Selecting the row's rendered text hands a partial copy back to the platform:
-    dragging across a long answer is the only way to take a sentence out of it,
-    and the row is already on screen, so nothing needs measuring.
-  */
+  const copyTextWithImages = useCallback(
+    async (text: string, target: HTMLElement | null) => {
+      const image = target?.querySelector<HTMLImageElement>(
+        ".message-attachment-image img, img",
+      );
+      const imageNode = target?.matches("[data-image-ref]")
+        ? target
+        : target?.querySelector<HTMLElement>("[data-image-ref]");
+      const dataUrl = target?.querySelector<HTMLElement>("[data-image-preview-src]")
+        ?.dataset.imagePreviewSrc;
+      const imageRef = imageNode?.dataset.imageRef ?? target?.dataset.messageImageRef;
+      const imageMime = imageNode?.dataset.imageMime ?? target?.dataset.messageImageMime;
+      if (!image && !dataUrl && !imageRef) {
+        await copyText(text);
+        return;
+      }
+      try {
+        if (image) await copyTextAndImageToClipboard(text, image);
+        else if (dataUrl) await copyTextAndImageDataUrlToClipboard(text, dataUrl);
+        else {
+          const result = await api.fsReadImageDataUrl(imageRef!, imageMime);
+          if (result.kind !== "image" || !result.dataUrl) throw new Error("Image attachment is unavailable");
+          await copyTextAndImageDataUrlToClipboard(text, result.dataUrl);
+        }
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLElement>(".composer-input")?.focus({ preventScroll: true });
+        });
+        showToast(t("chat.copied"), { variant: "success" });
+      } catch {
+        showToast(t("chat.copyFailed"), { variant: "error" });
+      }
+    },
+    [copyText, showToast, t],
+  );
+
   const selectText = useCallback((element: HTMLElement | null) => {
     const selection = window.getSelection();
     if (!element || !selection) return;
@@ -93,5 +125,5 @@ export function useChatTextActions() {
     selection.addRange(range);
   }, []);
 
-  return { copyText, selectText };
+  return { copyText, copyTextWithImages, selectText };
 }

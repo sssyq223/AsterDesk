@@ -3,8 +3,11 @@ import {
   memo,
   useMemo,
   useRef,
+  useEffect,
+  useState,
   type MouseEvent as ReactMouseEvent,
 } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type {
   AgentActivity,
@@ -35,14 +38,14 @@ import {
 import { useAppStore } from "../../../stores/app-store";
 import { Markdown } from "../../../components/Markdown";
 import { ChatTimestamp } from "../../../components/ChatTimestamp";
-import { IconArchive, IconBranch, IconReview } from "../../../components/icons";
+import { IconArchive, IconBranch, IconClose, IconReview } from "../../../components/icons";
 import { TooltipButton } from "../../../components/ui";
 import {
   AssistantErrorMessage,
   CopyButton,
   MessageMeta,
 } from "./shared";
-import { activityItemsEqual, hasRenderableActivity, ActivityGroup, RunActivityIndicator } from "./ActivityGroup";
+import { activityItemsEqual, hasRenderableActivity, ActivityGroup } from "./ActivityGroup";
 import { MessageRow } from "./MessageRow";
 import { assistantTurnMenuItems } from "./menu-items";
 import {
@@ -96,6 +99,7 @@ export function compactionMarksEqual(
 ): boolean {
   return (
     previous.id === next.id &&
+    previous.summary === next.summary &&
     previous.throughMessageId === next.throughMessageId &&
     previous.generation === next.generation &&
     previous.summaryTokens === next.summaryTokens &&
@@ -376,16 +380,26 @@ export const AssistantTurn = memo(function AssistantTurn({
       resolveThinkingDisplayMode(state.settings?.thinkingDisplayMode),
     ),
   );
+  // Keep the trailing assistant answer outside the collapsible process for
+  // both live and settled turns. Reconnect status changes must never move the
+  // same text between a hidden process body and the answer lane.
   const { process, responses } = projectTurnProcess(entry);
+  const processHasVisibleWork = process.some((part) =>
+    part.kind === "activity" ||
+    part.message.role === "user" ||
+    Boolean(
+      (part.message.content || "").trim() ||
+        (part.message.thinking || "").trim() ||
+        part.message.error,
+    ),
+  );
   const activePart = isActive
     ? [...entry.parts].reverse().find((part) => part.kind === "activity")
     : undefined;
-  const hasActivityPart = entry.parts.some((part) => part.kind === "activity");
 
   const renderPart = (part: AssistantTurnPart, partIndex: number) =>
     part.kind === "activity" &&
-      !hasRenderableActivity(part.items) &&
-      !(part === activePart && runtimeActivity)
+      !hasRenderableActivity(part.items)
       ? null
       : part.kind === "activity" ? (
       <Fragment key={`activity-${part.items[0].message.id}`}>
@@ -394,7 +408,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           items={part.items}
           endedAt={part.endedAt}
           isActive={part === activePart}
-          runtimeActivity={part === activePart ? runtimeActivity : undefined}
+          turnActive={isActive}
           turnDelegationStatuses={turnDelegationStatuses}
           turnDelegationTimings={turnDelegationTimings}
         />
@@ -433,7 +447,7 @@ export const AssistantTurn = memo(function AssistantTurn({
       aria-label={t("chat.assistantMessage")}
     >
       <div className="message-col">
-        {groupProcess ? (
+        {groupProcess && processHasVisibleWork ? (
           <>
             <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
               turnKey={entry.requestId ? `request:${entry.requestId}` : `turn:${entry.id}`}
@@ -444,9 +458,24 @@ export const AssistantTurn = memo(function AssistantTurn({
                   : `activity-${part.items[0].message.id}-${index}`;
                 const userMessage = part.kind === "message" && part.message.role === "user";
                 const partIndex = entry.parts.indexOf(part);
+                // Keep every already-rendered live process part mounted while
+                // the turn is active. Restricting this to `activePart` made a
+                // reconnect or the next tool hide the previous tool row, which
+                // shrank the transcript and let the browser clamp the scroll
+                // position downward. The process body remains collapsed; these
+                // are stable headers/visible rows, not a disclosure expansion.
+                const hasVisibleMessage =
+                  part.kind === "message" &&
+                  Boolean(
+                    (part.message.content || "").trim() ||
+                      (part.message.thinking || "").trim() ||
+                      part.message.error,
+                  );
+                const showStep = open ||
+                  (isActive && (part.kind === "activity" || hasVisibleMessage));
                 return userMessage
                   ? renderPart(part, partIndex)
-                  : <div className="turn-process-step" key={key} hidden={!open} inert={!open}>{renderPart(part, partIndex)}</div>;
+                  : <div className="turn-process-step" key={key} hidden={!showStep} inert={!showStep}>{renderPart(part, partIndex)}</div>;
               })}
             </TurnProcess>
             {responses.map((part) => renderPart(part, entry.parts.indexOf(part)))}
@@ -454,11 +483,6 @@ export const AssistantTurn = memo(function AssistantTurn({
         ) : (
           entry.parts.map((part, index) => renderPart(part, index))
         )}
-        {runtimeActivity && !hasActivityPart ? (
-          <div className="turn-process-runtime-status">
-            <RunActivityIndicator activity={runtimeActivity} />
-          </div>
-        ) : null}
         {!isActive && (metaMessage || complete || metaActions) ? (
           <MessageMeta
             modelId={metaMessage?.modelId}
@@ -481,23 +505,97 @@ export const AssistantTurn = memo(function AssistantTurn({
  */
 export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
   const { t } = useTranslation();
-  return (
-    <div className="transcript-compaction-row" role="separator">
+  const [summaryOpen, setSummaryOpen] = useState(false);
+  const label = t("chat.compactionRow", { times: mark.generation });
+  const detail = mark.fallback
+    ? t("chat.compactionRowSummaryFailed")
+    : mark.summarized
+      ? t("chat.compactionRowSummary", {
+          tokens: formatCompactTokenCount(mark.summaryTokens),
+        })
+      : t("chat.compactionRowNoSummary");
+  const accessibleLabel = `${label} · ${detail}`;
+  useEffect(() => {
+    if (!summaryOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSummaryOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [summaryOpen]);
+  const rowContent = (
+    <>
       <span className="transcript-compaction-icon" aria-hidden>
         <IconArchive size={13} />
       </span>
-      <span className="transcript-compaction-label">
-        {t("chat.compactionRow", { times: mark.generation })}
+      <span className="transcript-compaction-copy transcript-compaction-label">
+        {label}
       </span>
-      <span className="transcript-compaction-detail">
-        {mark.fallback
-          ? t("chat.compactionRowSummaryFailed")
-          : mark.summarized
-            ? t("chat.compactionRowSummary", {
-                tokens: formatCompactTokenCount(mark.summaryTokens),
-              })
-            : t("chat.compactionRowNoSummary")}
+      <span className="transcript-compaction-copy transcript-compaction-detail">
+        {detail}
       </span>
-    </div>
+    </>
+  );
+  if (!mark.summary || !mark.summarized || mark.fallback) {
+    return (
+      <div
+        className="transcript-compaction-row"
+        data-compaction-id={mark.id}
+        role="separator"
+        aria-label={accessibleLabel}
+        title={accessibleLabel}
+      >
+        {rowContent}
+      </div>
+    );
+  }
+  const dialog = summaryOpen && typeof document !== "undefined"
+    ? createPortal(
+        <div
+          className="transcript-compaction-dialog-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSummaryOpen(false);
+          }}
+        >
+          <section
+            className="transcript-compaction-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={`compaction-title-${mark.id}`}
+          >
+            <header className="transcript-compaction-dialog-head">
+              <h2 id={`compaction-title-${mark.id}`}>{label}</h2>
+              <button
+                type="button"
+                className="transcript-compaction-dialog-close"
+                aria-label={t("common.close")}
+                onClick={() => setSummaryOpen(false)}
+              >
+                <IconClose size={16} />
+              </button>
+            </header>
+            <div className="transcript-compaction-dialog-summary">
+              {mark.summary}
+            </div>
+          </section>
+        </div>,
+        document.body,
+      )
+    : null;
+  return (
+    <>
+      <button
+        type="button"
+        className="transcript-compaction-row transcript-compaction-row-button"
+        data-compaction-id={mark.id}
+        aria-label={accessibleLabel}
+        title={accessibleLabel}
+        onClick={() => setSummaryOpen(true)}
+      >
+        {rowContent}
+      </button>
+      {dialog}
+    </>
   );
 }

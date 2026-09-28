@@ -1,5 +1,6 @@
 import {
   memo,
+  useRef,
   useMemo,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -14,6 +15,7 @@ import { ChatTimestamp } from "../../../components/ChatTimestamp";
 import {
   IconChevronLeft,
   IconChevronRight,
+  IconCopy,
   IconPencil,
   IconTrash,
 } from "../../../components/icons";
@@ -40,7 +42,7 @@ export const MessageRow = memo(function MessageRow({
 }) {
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
-  const { copyText, selectText } = useChatTextActions();
+  const { copyText, copyTextWithImages, selectText } = useChatTextActions();
   const editUserMessage = useAppStore((s) => s.editUserMessage);
   const activateMessageRevision = useAppStore((s) => s.activateMessageRevision);
   const deleteMessage = useAppStore((s) => s.deleteMessage);
@@ -56,6 +58,7 @@ export const MessageRow = memo(function MessageRow({
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(editSeed);
   const [retryingEdit, setRetryingEdit] = useState(false);
+  const messageBubbleRef = useRef<HTMLDivElement>(null);
   const copyLabel = t("chat.copy");
   const editLabel = t("chat.editMessage");
   const deleteLabel = t("chat.deleteMessage");
@@ -76,6 +79,9 @@ export const MessageRow = memo(function MessageRow({
     );
     return attachments.filter((attachment) => !inline.has(attachment.ref));
   }, [message.attachments, message.content, workspaceRoot]);
+  const hasImageAttachment = Boolean(
+    message.attachments?.some((attachment) => attachment.kind === "image"),
+  );
   const cancelEdit = () => {
     setEditValue(editSeed);
     setEditing(false);
@@ -108,7 +114,7 @@ export const MessageRow = memo(function MessageRow({
         revision: showRevisionPager
           ? { count: revisionCount, active: activeRevision }
           : null,
-        actions: { copyText, selectText },
+        actions: { copyText, copyTextWithImages, selectText },
         onEdit: () => {
           setEditValue(editSeed);
           setEditing(true);
@@ -133,7 +139,12 @@ export const MessageRow = memo(function MessageRow({
         {message.sessionMessage ? <SessionMessageOrigin origin={message.sessionMessage} /> : null}
         {isUser || displayed ? (
           <div className="message-line">
-            <div className="message-bubble">
+            <div
+              className="message-bubble"
+              ref={messageBubbleRef}
+              data-message-image-ref={message.attachments?.find((attachment) => attachment.kind === "image")?.ref}
+              data-message-image-mime={message.attachments?.find((attachment) => attachment.kind === "image")?.mimeType}
+            >
             {editing && editableUserMessage ? (
               <form
                 className="message-edit"
@@ -241,7 +252,7 @@ export const MessageRow = memo(function MessageRow({
             </div>
           </div>
         ) : null}
-        {!editing && (hasAnswer || showRevisionPager) ? (
+        {!editing && (hasAnswer || hasImageAttachment || showRevisionPager) ? (
           <div className="message-actions">
             {showRevisionPager ? (
               <div className="message-revision-pager" role="group" aria-label={t("chat.revisions")}>
@@ -285,7 +296,16 @@ export const MessageRow = memo(function MessageRow({
                 className="message-action-timestamp"
               />
             ) : null}
-            {hasAnswer ? <CopyButton text={message.content} label={copyLabel} /> : null}
+            {hasImageAttachment && isUser ? (
+              <TooltipButton
+                className="copy-btn icon"
+                tooltip={copyLabel}
+                ariaLabel={copyLabel}
+                onClick={() => void copyTextWithImages(message.content || "", messageBubbleRef.current)}
+              >
+                <IconCopy size={13} />
+              </TooltipButton>
+            ) : hasAnswer ? <CopyButton text={message.content} label={copyLabel} /> : null}
             {editableUserMessage ? (
               <TooltipButton
                 className="copy-btn icon"

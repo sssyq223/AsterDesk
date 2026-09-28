@@ -107,13 +107,17 @@ export type ContextCompactionStatus = {
  * `ContextCompaction` turn item per compaction and this is its equivalent.
  *
  * Both the durable record and the live `compaction_end` event carry a mark
- * rather than the record itself: a record holds the whole summary and retained
- * tail, which is far too much payload for a stream event.
+ * rather than the record itself. The mark includes only the bounded summary
+ * text needed for the optional transcript card, never the retained tail.
  */
 export type ContextCompactionMark = ContextCompactionStatus & {
   id: string;
+  /** The persisted summary, shown on demand from the transcript row. */
+  summary?: string;
   /** Last message the checkpoint covers; the row renders right after it. */
   throughMessageId: string;
+  /** First message retained after the checkpoint; used when the covered prefix is not loaded. */
+  firstKeptMessageId?: string;
   /** False when the window rolled over without asking for a summary. */
   summarized: boolean;
   /**

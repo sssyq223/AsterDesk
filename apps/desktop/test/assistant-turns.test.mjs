@@ -413,6 +413,21 @@ test("compaction rows require a visible anchor message", () => {
   assert.deepEqual(entries.map((entry) => entry.kind), ["message", "compaction", "message", "compaction"]);
 });
 
+test("compaction rows use the retained-message anchor when the covered prefix is not loaded", () => {
+  const { entries } = buildTranscriptEntries(
+    [
+      message("kept-user", "user", "Retained message"),
+      message("kept-answer", "assistant", "Retained answer"),
+    ],
+    [mark("cp-1", "trimmed-answer", { firstKeptMessageId: "kept-user" })],
+  );
+
+  assert.deepEqual(
+    entries.map((entry) => entry.kind),
+    ["compaction", "message", "assistant-turn"],
+  );
+});
+
 test("delegate runs compare by rows so memoized groups still update", () => {
   const rowA = message("a", "tool", "one", { toolCallId: "a" });
   const rowB = message("b", "tool", "two", { toolCallId: "b" });

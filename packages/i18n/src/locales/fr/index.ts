@@ -362,7 +362,7 @@ export const fr = {
     "usageToolsSummary": "{{count}} types d'outils · {{calls}} appels · ~{{tokens}} jetons",
     "usageNoTools": "Aucun appel d'outil dans ce tour",
     "usageCompaction": "Compacté {{times}}× · résumé",
-    "compactionRow": "Contexte compacté · #{{times}}",
+    "compactionRow": "Contexte compacté automatiquement",
     "compactionRowSummary": "résumé ≈{{tokens}} jetons",
     "compactionRowNoSummary": "aucun résumé généré",
     "compactionRowSummaryFailed": "échec de la génération du résumé · contexte récent conservé",

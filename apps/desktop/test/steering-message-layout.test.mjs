@@ -48,4 +48,5 @@ test("streaming prose and process prose share geometry and a single gap owner", 
   assert.equal(value(".turn-process-step > .assistant-turn-fragment", "margin-block"), "0");
   assert.equal(value(".turn-process-step > .tool-activity-group", "margin-block"), "0");
   assert.equal(value(".turn-process-step > .tool-activity-group:not(.has-subagents) .tool-activity-body", "padding"), "6px 0 0");
+  assert.equal(value(".turn-process-step > .tool-activity-group:not(.has-subagents) .tool-activity-body", "gap"), "6px");
 });

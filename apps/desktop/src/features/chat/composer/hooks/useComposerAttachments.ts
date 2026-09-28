@@ -16,6 +16,7 @@ import {
 import type { ComposerDraftSnapshot } from "../../../../lib/composer-smart-stop";
 import {
   clipboardFiles,
+  clipboardImageDataUrl,
   createFileReference,
   editorSelectionRange,
   formatDroppedDirectoryPath,
@@ -184,8 +185,29 @@ export function useComposerAttachments({
   const pasteClipboardFiles = async (event: ClipboardEvent<HTMLDivElement>) => {
     if (isInputBlocked) return;
     const text = event.clipboardData.getData("text/plain");
-    const pastedFiles = clipboardFiles(event.clipboardData);
-    const files = preferClipboardText(text, pastedFiles, api.getDroppedFilePath)
+    const html = event.clipboardData.getData("text/html");
+    let pastedFiles = clipboardFiles(event.clipboardData);
+    // Electron's native clipboard exposes the image as a file on most paste
+    // targets. Keep a deterministic fallback for contenteditable targets that
+    // expose only the HTML representation.
+    const combinedImageUrl = clipboardImageDataUrl(html);
+    if (combinedImageUrl && !pastedFiles.some((file) => isClipboardImage(file))) {
+      try {
+        const response = await fetch(combinedImageUrl);
+        if (response.ok) {
+          const blob = await response.blob();
+          pastedFiles = [
+            ...pastedFiles,
+            new File([blob], "pasted-message-image.png", {
+              type: blob.type || "image/png",
+            }),
+          ];
+        }
+      } catch {
+        // Continue with the native clipboard files, if any.
+      }
+    }
+    const files = preferClipboardText(text, pastedFiles, api.getDroppedFilePath, html)
       ? []
       : pastedFiles;
     const textLength = Array.from(text).length;

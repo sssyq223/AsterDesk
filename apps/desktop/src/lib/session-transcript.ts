@@ -176,7 +176,12 @@ export function reconcileUserMessageEvent(
     optimisticMessageIds?.has(row.id) === true &&
     sameUserMessageShape(row, message),
   );
-  if (fallbackIndex < 0) return messages;
+  // Queue turns do not create a renderer-side optimistic row while waiting.
+  // Their first canonical user event is therefore the only insertion point;
+  // dropping it makes the assistant reply look like a continuation of the
+  // previous turn. Equal ids were handled above, so this append is idempotent
+  // across the message_start/message_end pair.
+  if (fallbackIndex < 0) return upsertLiveSessionMessage(messages, message);
   return upsertLiveSessionMessage(
     messages.map((row, index) => index === fallbackIndex ? message : row),
     message,

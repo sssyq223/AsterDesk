@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeTheme, screen, type Tray } from "electron";
+import { app, BrowserWindow, nativeImage, nativeTheme, screen, type Tray } from "electron";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -214,7 +214,10 @@ export async function createWindow({
   const window = windowState.mainWindow;
   if (process.platform === "win32") {
     const iconPath = windowsIconPath();
-    if (iconPath) window.setIcon(iconPath);
+    if (iconPath) {
+      const icon = nativeImage.createFromPath(iconPath);
+      if (!icon.isEmpty()) window.setIcon(icon);
+    }
   }
   suppressLinuxFramelessSystemMenu(window);
   const initialBounds = window.getBounds();

@@ -178,7 +178,7 @@ test("queue CSS has one owner, compact shadowless rows and bounded scrolling abo
   assert.match(card, /max-height: \d+px/);
   assert.match(card, /overflow-y: auto/);
   assert.match(card, /background: var\(--ds-bg-elevated-opaque\)/);
-  assert.match(css, /\.composer-queued-prompts::\-webkit-scrollbar-button\s*\{[^}]*display: none;[^}]*width: 0;[^}]*height: 0;/);
+  assert.match(css, /\.composer-queued-prompts::\-webkit-scrollbar\s*\{[^}]*display: none;[^}]*width: 0;[^}]*height: 0;/);
   const row = rules("composer-queued-prompt")[0][1];
   assert.match(row, /flex: 0 0 34px/);
   assert.match(row, /border-radius: 0/);

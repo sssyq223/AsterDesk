@@ -44,8 +44,8 @@ export type TurnStartRequest = {
 };
 
 /**
- * One more user message for a turn that is already running (`send now` keeps
- * promoted messages adjacent, ADR 0265).
+ * One more user message for a turn that is already running. Explicit Send-now
+ * may use steering; ordinary queued delivery always starts its own turn.
  */
 export type TurnSteerRequest = {
   sessionId: string;
@@ -60,8 +60,7 @@ export type TurnSteerRequest = {
 /** The pi runtime as the module drives it. Electron Main adapts its prompt,
  * stop, abort, and asktool paths to this port; nothing here knows about IPC. */
 export interface RuntimePort {
-  /** Inject one more user message into a running turn. Optional: a runtime that
-   * cannot steer delivers a promoted block as consecutive turns instead. */
+  /** Inject one more user message into a running turn for explicit Send-now. */
   steer?(request: TurnSteerRequest): Promise<{ accepted: boolean }>;
   prompt(request: TurnStartRequest): Promise<{ turnId: string }>;
   stop(sessionId: string): Promise<{ requested: boolean }>;

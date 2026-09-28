@@ -71,6 +71,10 @@ test("work panel exposes close and maximize controls with a separate reopen entr
     globalStyles,
     /--ds-work-panel-control-gap:\s*4px/,
   );
+  assert.match(
+    globalStyles,
+    /:root\[data-platform="win32"\] \.app-work-panel-toggle,[\s\S]*?right:\s*calc\(\s*var\(--ds-window-controls-width\)\s*-\s*var\(--ds-work-panel-control-gap\)\s*\)/,
+  );
   assert.match(appSource, /!workPanelOpen && !presentedWorkPanelOpen && !workPanelExiting/);
   assert.match(appSource, /onClose=\{togglePresentedWorkPanel\}/);
   assert.match(panelSource, /className="work-panel-close"[\s\S]*?onClick=\{onClose\}/);

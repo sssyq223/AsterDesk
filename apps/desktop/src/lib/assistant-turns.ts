@@ -376,8 +376,27 @@ function insertCompactionRows(
   compactions: readonly ContextCompactionMark[],
 ): TranscriptEntry[] {
   if (compactions.length === 0) return entries;
+  const visibleThroughIds = new Set(
+    compactions
+      .filter((mark) =>
+        entries.some((entry) => entryContainsMessage(entry, mark.throughMessageId)),
+      )
+      .map((mark) => mark.throughMessageId),
+  );
   const result: TranscriptEntry[] = [];
   for (const entry of entries) {
+    // A bounded transcript can begin after the message that the checkpoint
+    // covered. Anchor the row before the first retained message instead of
+    // letting it fall through to the tail.
+    for (const mark of compactions) {
+      if (
+        mark.firstKeptMessageId &&
+        !visibleThroughIds.has(mark.throughMessageId) &&
+        entryContainsMessage(entry, mark.firstKeptMessageId)
+      ) {
+        result.push({ kind: "compaction", mark });
+      }
+    }
     result.push(entry);
     for (const mark of compactions) {
       if (entryContainsMessage(entry, mark.throughMessageId)) {
@@ -499,6 +518,7 @@ function reuseTranscriptEntry(
     return previous.mark === next.mark ||
       (previous.mark.id === next.mark.id &&
         previous.mark.throughMessageId === next.mark.throughMessageId &&
+        previous.mark.firstKeptMessageId === next.mark.firstKeptMessageId &&
         previous.mark.generation === next.mark.generation &&
         previous.mark.summaryTokens === next.mark.summaryTokens &&
         previous.mark.summarized === next.mark.summarized &&

@@ -70,15 +70,12 @@ test("terminal notifications flow from host completion to the renderer", () => {
   assert.doesNotMatch(changedHandler, /selectSession|openNotification/);
 });
 
-test("the visible chat session suppresses durable task notifications", () => {
-  assert.match(mainSource, /shouldCreateTaskNotificationPolicy/);
-  assert.match(mainSource, /viewingSessionId: getViewingSessionId\(\)/);
-  assert.match(mainSource, /window\?\.isVisible\(\)/);
-  assert.match(mainSource, /window\?\.isFocused\(\)/);
+test("durable completion records feed the taskbar badge while native popups stay policy-controlled", () => {
+  assert.match(mainSource, /shouldCreateTaskNotification/);
   assert.match(mainSource, /createNotification,/);
-  assert.match(mainSource, /"did-start-loading"[\s\S]*windowState\.notificationViewingSessionId = null/);
-  assert.match(mainSource, /"render-process-gone"[\s\S]*windowState\.notificationViewingSessionId = null/);
-  assert.match(appSource, /page === "chat" \? activeSessionId \?\? null : null/);
+  assert.match(mainSource, /refreshTaskbarBadge/);
+  assert.match(mainSource, /IPC\.event\.notificationChanged/);
+  assert.match(appSource, /api\.onNotificationChanged/);
   assert.match(appSource, /setNotificationViewingSession\(viewingSessionId\)/);
 });
 

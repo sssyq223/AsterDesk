@@ -412,15 +412,55 @@ describe("AgentHost turns", () => {
     expect(runtime.stops).toEqual(["s1"]);
   });
 
+  it("binds a queued user event that arrives before agent_start to its queue turn", async () => {
+    const { host, runtime, received } = build();
+    const first = await host.startTurn(controller, {
+      sessionId: "s1",
+      input: { text: "one" },
+      context: { requestId: "boundary-1" },
+    });
+    host.ingest(envelope("s1", first.turn.id, { type: "agent_start" }));
+    const queued = await host.startTurn(controller, {
+      sessionId: "s1",
+      admission: "queue",
+      input: { text: "two", userMessageId: "user-two" },
+      context: { requestId: "boundary-2" },
+    });
+    const prompt = runtime.prompt.bind(runtime);
+    vi.spyOn(runtime, "prompt").mockImplementation(async (request) => {
+      const started = await prompt(request);
+      if (request.content === "two") {
+        host.ingest(envelope("s1", started.turnId, {
+          type: "message_start",
+          message: {
+            id: "user-two",
+            role: "user",
+            content: "two",
+            createdAt: "2026-09-10T00:00:01.000Z",
+            status: "complete",
+          },
+        }));
+      }
+      return started;
+    });
 
-  it("folds the rest of the promoted block into the started turn, in click order", async () => {
+    host.ingest(envelope("s1", first.turn.id, { type: "agent_end", messageIds: [] }));
+    await vi.waitFor(() => expect(runtime.prompts.at(-1)?.content).toBe("two"));
+    host.ingest(envelope("s1", "rt_2", { type: "agent_start" }));
+
+    expect(received.filter((event) => event.kind === "item.started").at(-1)?.turnId).toBe(queued.turn.id);
+    expect(host.getTurn(queued.turn.id).status).toBe("running");
+  });
+
+
+  it("keeps promoted queue rows in independent turns, in click order", async () => {
     const { host, runtime } = build();
     const first = await host.startTurn(controller, { sessionId: "s1", input: { text: "one" }, context: { requestId: "r1" } });
     host.ingest(envelope("s1", first.turn.id, { type: "agent_start" }));
     const second = await host.startTurn(controller, { sessionId: "s1", admission: "queue", input: { text: "two" }, context: { requestId: "r2" } });
     const third = await host.startTurn(controller, { sessionId: "s1", admission: "queue", input: { text: "three" }, context: { requestId: "r3" } });
     // Send now on the later row first, then on the earlier one: click order is
-    // delivery order.
+    // delivery order, but each delivered row still owns a new turn.
     await host.prioritizeTurn(controller, third.turn.id);
     await host.prioritizeTurn(controller, second.turn.id);
     expect(host.queueEntries("s1").map((entry) => entry.content)).toEqual(["three", "two"]);
@@ -429,15 +469,17 @@ describe("AgentHost turns", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    // One turn carries both rows: the first click starts it, the second joins it
-    // as input.
     expect(runtime.prompts.map((prompt) => prompt.content)).toEqual(["one", "three"]);
-    expect(runtime.steers.map((steer) => steer.content)).toEqual(["two"]);
-    expect(runtime.steers[0]?.turnId).toBe("rt_2");
-    expect(host.queueEntries("s1")).toHaveLength(0);
-    // The injected row never runs its own turn.
-    expect(host.getTurn(second.turn.id).status).toBe("canceled");
+    expect(runtime.steers).toEqual([]);
+    expect(host.queueEntries("s1").map((entry) => entry.content)).toEqual(["two"]);
     expect(host.getTurn(third.turn.id).status).toBe("running");
+
+    host.ingest(envelope("s1", "rt_2", { type: "agent_end", messageIds: [] }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(runtime.prompts.map((prompt) => prompt.content)).toEqual(["one", "three", "two"]);
+    expect(host.queueEntries("s1")).toHaveLength(0);
+    expect(host.getTurn(second.turn.id).status).toBe("running");
   });
 
   it("keeps a promoted row queued when the runtime cannot steer it", async () => {
@@ -961,40 +1003,28 @@ describe("immediate queued sends steer the existing turn", () => {
     expect(runtime.stops).toEqual([]);
   });
 
-  it("holds a promoted block's lost acknowledgement after turn end and reconciles its receipt without replay", async () => {
+  it("does not fold a later promoted row into the first queued turn", async () => {
     const { host, runtime } = build();
     const active = await start(host, "active");
     const head = await start(host, "head"), selected = await start(host, "selected");
     await host.prioritizeTurn(owner, head.turn.id);
     await host.prioritizeTurn(owner, selected.turn.id);
-    const receipts = new Set<string>();
-    let delivered = 0;
-    runtime.steer = vi.fn(async (request) => {
-      const receipt = `${request.turnId}:${request.sessionMessageId}`;
-      if (receipts.has(receipt)) return { accepted: true };
-      receipts.add(receipt);
-      delivered++;
-      host.endTurn("s1", request.turnId, "completed");
-      throw new Error("accepted but acknowledgement lost");
-    });
+
     host.endTurn("s1", active.turn.id, "completed");
-    await vi.waitFor(() => expect(runtime.steer).toHaveBeenCalledTimes(1));
-    // Let the terminal event's drain and the old bounded refusal retry elapse.
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(runtime.prompts.map((row) => row.content)).toEqual(["active", "head"]);
-    expect(host.queueEntries("s1").map((row) => row.content)).toEqual(["selected"]);
-    expect(host.getTurn(head.turn.id).status).toBe("completed");
-    expect((await host.sendQueuedNow(owner, selected.turn.id, "new-renderer-turn")).delivery).toBe("steered");
-    expect(runtime.steer).toHaveBeenLastCalledWith(expect.objectContaining({
-      turnId: "rt_2", sessionMessageId: selected.turn.id,
-    }));
     await tick();
-    expect(delivered).toBe(1);
-    expect(runtime.steer).toHaveBeenCalledTimes(2);
+    await tick();
     expect(runtime.prompts.map((row) => row.content)).toEqual(["active", "head"]);
+    expect(runtime.steers).toEqual([]);
+    expect(host.queueEntries("s1").map((row) => row.content)).toEqual(["selected"]);
+    expect(host.getTurn(head.turn.id).status).toBe("running");
+
+    host.ingest(envelope("s1", "rt_2", { type: "agent_end", messageIds: [] }));
+    await tick();
+    await tick();
+    expect(runtime.prompts.map((row) => row.content)).toEqual(["active", "head", "selected"]);
+    expect(runtime.steers).toEqual([]);
     expect(host.queueEntries("s1")).toEqual([]);
-    expect(runtime.aborts).toEqual([]);
-    expect(runtime.stops).toEqual([]);
+    expect(host.getTurn(selected.turn.id).status).toBe("running");
   });
 
   it.each([null, "stale"])("missing/stale target %s leaves normal queued input without steering", async (target) => {
@@ -1006,6 +1036,17 @@ describe("immediate queued sends steer the existing turn", () => {
     expect(runtime.steers).toEqual([]);
     expect(runtime.aborts).toEqual([]);
     expect(runtime.stops).toEqual([]);
+  });
+
+  it("starts a queued row as a fresh turn when an idle host receives a stale target", async () => {
+    const { host, runtime } = build();
+    const selected = await start(host, "selected");
+    host.endTurn("s1", "rt_1", "completed");
+    await tick();
+    expect((await host.sendQueuedNow(owner, selected.turn.id, "stale")).delivery).toBe("started");
+    await tick();
+    expect(runtime.prompts.map((row) => row.content)).toEqual(["selected"]);
+    expect(runtime.steers).toEqual([]);
   });
 
   it("turn ending during attachment IO refuses steering and keeps input for the normal next turn", async () => {

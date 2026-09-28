@@ -77,6 +77,22 @@ test("a session-relayed user message cannot be edited or deleted", () => {
   assert.deepEqual(ids(items), ["copy", "select-text"]);
 });
 
+test("an image-only user message still offers copy", () => {
+  const items = userMessageMenuItems({
+    t,
+    text: "",
+    selectTarget: { querySelector: () => ({}) },
+    editable: false,
+    running: false,
+    revision: null,
+    actions: { ...actions, copyTextWithImages: noop },
+    onEdit: noop,
+    onDelete: noop,
+    onActivateRevision: noop,
+  });
+  assert.deepEqual(ids(items), ["copy"]);
+});
+
 test("a running turn disables edit, delete, and revision navigation", () => {
   const items = userMessageMenuItems({
     t,

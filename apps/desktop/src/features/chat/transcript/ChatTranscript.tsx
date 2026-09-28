@@ -11,6 +11,7 @@ import { useAppStore } from "../../../stores/app-store";
 import type { PendingPermission } from "../../../lib/pending-permissions";
 import { TRANSCRIPT_SKELETON_ROWS } from "../../../lib/transcript-settle";
 import {
+  hasRenderableActivity,
   PlanningIndicator,
   RunActivityIndicator,
 } from "./ActivityGroup";
@@ -91,10 +92,56 @@ function TranscriptBody({
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, selectText } = useChatTextActions();
-  const transcriptRunning = isRunning && !readingWindow;
+  // The desktop runtime can briefly clear the coarse running flag while a
+  // provider request is being rebuilt. Keep the transcript in its running
+  // layout as long as the phase status is still present; otherwise the
+  // waiting placeholder is removed for one render and added back on the next,
+  // which moves the pinned viewport up and down during reconnects.
+  const agentActivity = useAppStore((state) =>
+    sessionId ? state.agentStatuses[sessionId]?.activity : undefined,
+  );
+  // During provider reconnect the runtime can clear `runningSessions` and the
+  // phase payload for a render before publishing the next status. The current
+  // turn id is the durable anchor for that gap; keep the same transcript lane
+  // mounted so the waiting row is replaced in place instead of removing and
+  // re-adding a block that moves every message around it.
+  const runtimeTurnId = useAppStore((state) =>
+    sessionId ? state.agentStatuses[sessionId]?.currentTurnId : undefined,
+  );
   const latestTurnResult = useAppStore((state) =>
     sessionId ? state.latestTurnResults[sessionId] : undefined,
   );
+  const request = firstTurnRequest(messages);
+  // A provider reconnect can clear both `runningSessions` and the phase status
+  // for one or more commits. Keep the live turn identity across that gap so
+  // the layout/effect path does not interpret it as an actual turn end and
+  // scroll the pane to the smaller bottom. The latch is released by the
+  // terminal result, then a future turn can acquire it again.
+  const runtimeTurnLatchRef = useRef<{
+    sessionId?: string;
+    requestId?: string;
+    turnId?: string;
+    active: boolean;
+  }>({ sessionId, active: false });
+  if (runtimeTurnLatchRef.current.sessionId !== sessionId) {
+    runtimeTurnLatchRef.current = { sessionId, active: false };
+  }
+  const runtimeSignal =
+    isRunning || agentActivity !== undefined || runtimeTurnId !== undefined;
+  if (runtimeSignal) {
+    runtimeTurnLatchRef.current.active = true;
+    runtimeTurnLatchRef.current.requestId = request?.id;
+    runtimeTurnLatchRef.current.turnId =
+      runtimeTurnId ?? runtimeTurnLatchRef.current.turnId;
+  } else if (
+    runtimeTurnLatchRef.current.active &&
+    runtimeTurnLatchRef.current.turnId &&
+    latestTurnResult?.turnId === runtimeTurnLatchRef.current.turnId
+  ) {
+    runtimeTurnLatchRef.current.active = false;
+  }
+  const transcriptRunning =
+    !readingWindow && (runtimeSignal || runtimeTurnLatchRef.current.active);
   const approvalPending = useAppStore((state) =>
     Boolean(
       sessionId && state.pendingPlans[sessionId]?.status === "pending",
@@ -109,17 +156,10 @@ function TranscriptBody({
           "agent",
       ) ?? "plan",
   );
-  const agentActivity = useAppStore((state) =>
-    sessionId ? state.agentStatuses[sessionId]?.activity : undefined,
-  );
   const workspacePath = useAppStore((state) => state.workspace?.path);
   const compactions = useAppStore((state) =>
     sessionId ? state.sessionCompactions[sessionId] : undefined,
   );
-  const runtimeTurnId = useAppStore((state) =>
-    sessionId ? state.agentStatuses[sessionId]?.currentTurnId : undefined,
-  );
-  const request = firstTurnRequest(messages);
   const timingRef = useRef<{ sessionId?: string; timings: ReadonlyMap<string, RuntimeTurnTiming> }>({ sessionId, timings: new Map() });
   if (timingRef.current.sessionId !== sessionId) timingRef.current = { sessionId, timings: new Map() };
   timingRef.current.timings = projectRuntimeTurnTimings(
@@ -167,7 +207,10 @@ function TranscriptBody({
   const lastEntry = tailEntry;
   const lastTurnPart =
     lastEntry?.kind === "assistant-turn" ? lastEntry.parts.at(-1) : undefined;
-  const activeToolGroup = transcriptRunning && lastTurnPart?.kind === "activity";
+  const activeToolGroup =
+    transcriptRunning &&
+    lastTurnPart?.kind === "activity" &&
+    hasRenderableActivity(lastTurnPart.items);
   const assistantIsAnswering =
     lastTurnPart?.kind === "message" &&
     lastTurnPart.message.status === "streaming" &&
@@ -180,10 +223,29 @@ function TranscriptBody({
     !askPending &&
     !approvalPending &&
     !assistantIsAnswering &&
+    !activeToolGroup &&
     hasSpecializedActivity;
   // The same request-based clock covers quiet pre-token time and streamed work.
   // Never add a second WorkingIndicator beside the whole-turn header.
   const showPendingTurn = transcriptRunning && lastEntry?.kind !== "assistant-turn";
+  // An empty streaming assistant row can be created before the first token.
+  // It is not yet a visible process header, so keep the request clock in the
+  // tail timing row until the row has real work to render. This keeps the timer
+  // visible from send time instead of making it appear late with the first
+  // answer fragment.
+  const emptyAssistantTurn =
+    lastEntry?.kind === "assistant-turn" &&
+    !lastEntry.parts.some((part) =>
+      part.kind === "activity" ||
+      part.message.role === "user" ||
+      Boolean(
+        (part.message.content || "").trim() ||
+          (part.message.thinking || "").trim() ||
+          part.message.error,
+      ),
+    );
+  const showPendingTurnLabel = transcriptRunning &&
+    (showPendingTurn || emptyAssistantTurn);
   // Same pre-stream slot as Working: once tools or an answer exist, activity
   // rows carry the live state so a Planning label does not sit orphaned above
   // the composer. The Composer mode chip keeps pulsing for the turn.
@@ -197,11 +259,10 @@ function TranscriptBody({
     !assistantIsAnswering &&
     !hasSpecializedActivity;
 
-  // The tail status lane is part of the layout for the whole running turn: the
-  // indicators below mount and clear with the turn's phase, and a lane that
-  // came and went with them would resize `.thread-content` and push the rows
-  // the user is already reading (issue #323). An idle transcript renders no
-  // lane at all, so a finished transcript keeps its exact layout.
+  // Runtime feedback stays in ordinary transcript flow. It may add height
+  // below the current reading position, but it must never reserve a permanent
+  // tail slot that lifts existing messages and drops them again when the turn
+  // settles.
   const runtimeStatusLane = transcriptRunning;
 
   /*
@@ -281,24 +342,17 @@ function TranscriptBody({
             // view, which is exactly the jitter this avoids.
             <div className="transcript-hydration-spacer" aria-hidden />
           ) : null}
-          <TranscriptHistory entries={historyEntries} isRunning={isRunning} />
+          <TranscriptHistory entries={historyEntries} isRunning={transcriptRunning} />
           {tailEntry ? (
             <TranscriptTail
               entry={tailEntry}
-              isRunning={isRunning}
+              isRunning={transcriptRunning}
               isActive={transcriptRunning && tailEntry.kind === "assistant-turn"}
-              runtimeActivity={specializedActivity}
             />
           ) : null}
           {tailAfterEntries.length > 0 ? (
-            <TranscriptHistory entries={tailAfterEntries} isRunning={isRunning} />
+            <TranscriptHistory entries={tailAfterEntries} isRunning={transcriptRunning} />
           ) : null}
-          {showPendingTurn ? <div className="turn-process active" role="status">
-            <div className="tool-activity-header">
-              <TurnProcessLabel timing={(request && timingRef.current.timings.get(request.id)) ||
-                { startedAt: request ? Date.parse(request.createdAt) : undefined }} status="running" />
-            </div>
-          </div> : null}
           {hasMoreAfter ? (
             <button
               type="button"
@@ -323,11 +377,27 @@ function TranscriptBody({
             />
           ) : null}
           {runtimeStatusLane ? (
-            <div className="transcript-runtime-status">
-              {showRunActivity && specializedActivity && (!tailEntry || tailEntry.kind !== "assistant-turn") ? (
+            <div
+              className="transcript-runtime-status"
+              data-pending-turn={showPendingTurn ? "true" : undefined}
+              role="status"
+              aria-live="polite"
+            >
+              <div
+                className="transcript-runtime-timing"
+                data-empty={!showPendingTurnLabel ? "true" : undefined}
+                aria-hidden={!showPendingTurnLabel}
+              >
+                {showPendingTurnLabel ? (
+                  <TurnProcessLabel timing={(request && timingRef.current.timings.get(request.id)) ||
+                    { startedAt: request ? Date.parse(request.createdAt) : undefined }} status="running" />
+                ) : null}
+              </div>
+              {showRunActivity && specializedActivity ? (
                 <RunActivityIndicator activity={specializedActivity} />
+              ) : showPlanning ? (
+                <PlanningIndicator kind={planningKind} />
               ) : null}
-              {showPlanning ? <PlanningIndicator kind={planningKind} /> : null}
             </div>
           ) : null}
         </div>

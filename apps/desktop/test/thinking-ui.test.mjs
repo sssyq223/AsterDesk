@@ -255,9 +255,9 @@ test("thinking groups stay silent while tool summaries remain visible", () => {
   assert.match(transcriptActivityGroupSource, /renderedItems\.filter\(\(item\) => item\.kind !== "thinking"\)/);
   assert.doesNotMatch(transcriptActivityGroupSource, /Markdown source=\{thinkingText\(item\.message\)\}/);
   assert.match(transcriptActivityGroupSource, /const thinkingLiveDetail = latestThinking \? activityItemDetail\(latestThinking\) : ""/);
-  assert.match(transcriptActivityGroupSource, /else if \(isActive && lastItem\?\.kind === "thinking"\) \{\s*label = thinkingLiveDetail;/);
-  assert.match(transcriptActivityGroupSource, /className=\{`tool-activity-thinking-inline\$\{isActive \? " active" : ""\}`\}/);
-  assert.match(transcriptActivityGroupSource, /aria-live=\{isActive \? "polite" : undefined\}/);
+  assert.match(transcriptActivityGroupSource, /else if \(live && lastItem\?\.kind === "thinking"\) \{\s*label = thinkingLiveDetail;/);
+  assert.match(transcriptActivityGroupSource, /className=\{`tool-activity-thinking-inline\$\{live \? " active" : ""\}`\}/);
+  assert.match(transcriptActivityGroupSource, /aria-live=\{live \? "polite" : undefined\}/);
   assert.match(
     transcriptActivityGroupSource,
     /if \(showThinkingOnly\) \{\s*return \(\s*<div[\s\S]*?tool-activity-thinking-inline[\s\S]*?thinkingLiveDetail/,
@@ -267,8 +267,8 @@ test("thinking groups stay silent while tool summaries remain visible", () => {
   assert.match(transcriptSource, /onClick=\{toggleRow\}/);
   assert.match(transcriptSource, /onCollapse=\{collapseDisclosure\}/);
   assert.match(transcriptSource, /onUserInteraction=\{claimDisclosure\}/);
-  assert.match(transcriptActivityGroupSource, /const visibleRuntimeStatus = Boolean\(runtimeActivity\)/);
-  assert.match(transcriptActivityGroupSource, /className="turn-process-runtime-status"[\s\S]*?<RunActivityIndicator activity=\{runtimeActivity\}/);
+  assert.match(transcriptActivityGroupSource, /runtimeActivity \? ` phase-\$\{runtimeActivity\.phase\}` : ""/);
+  assert.doesNotMatch(transcriptActivityGroupSource, /className="turn-process-runtime-status"/);
 });
 
 test("activity headers omit the redundant status capsule", () => {

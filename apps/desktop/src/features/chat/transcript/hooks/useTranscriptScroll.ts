@@ -98,6 +98,10 @@ export function useTranscriptScroll({
   const wasRunningRef = useRef(isRunning);
   const followFrameRef = useRef(0);
   const prependHeightRef = useRef<number | null>(null);
+  // Runtime rows can appear/disappear while a provider reconnects. Keep the
+  // previous layout metrics so their removal cannot trigger another bottom
+  // snap for a reader who is already away from the tail.
+  const observedSizeRef = useRef({ scrollHeight: -1, clientHeight: -1 });
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showJump, setShowJump] = useState(false);
 
@@ -403,11 +407,12 @@ export function useTranscriptScroll({
     }
   }, [cancelFollowScroll, reachTop, readingWindow, scheduleFollowScroll]);
 
-  // Send / retry / regenerate always re-pins follow mode so the new prompt and
-  // its stream stay in view, even if the user had scrolled up through history.
-  // This must run in the layout phase: the send state is committed before the
-  // persisted user-message event arrives, and a passive effect allows one
-  // frame where a long transcript can remain at its old/top position.
+  // A new turn releases bottom-follow for the stream. This is the Codex
+  // behavior: output grows below the reader's current viewport and never lifts
+  // older messages just because tokens or a tool row arrived. A short transcript
+  // may still be bottomed because that cannot move an existing row; an
+  // overflowing transcript waits for the reader to scroll down or use the
+  // jump-to-latest control.
   useLayoutEffect(() => {
     const turnStarted = isRunning && !wasRunningRef.current;
     const turnEnded = !isRunning && wasRunningRef.current;
@@ -428,17 +433,22 @@ export function useTranscriptScroll({
     if (!turnStarted) return;
     releaseDisclosureAnchor();
     cancelFollowScroll();
-    pinnedRef.current = true;
-    userReleasedFollowRef.current = false;
+    const scroller = scrollRef.current;
+    if (
+      pinnedRef.current &&
+      scroller &&
+      scroller.scrollHeight <= scroller.clientHeight
+    ) {
+      scrollToBottom();
+    }
+    pinnedRef.current = false;
+    userReleasedFollowRef.current = true;
     setShowJump(false);
-    scrollToBottom();
-    scheduleFollowScroll();
   }, [
     cancelFollowScroll,
     isRunning,
     paneVisible,
     releaseDisclosureAnchor,
-    scheduleFollowScroll,
     scrollToBottom,
   ]);
 
@@ -454,19 +464,39 @@ export function useTranscriptScroll({
     scheduleFollowScroll,
   ]);
 
-  // Streamed Markdown, expanded activity rows, late images, and diagrams change
-  // the content height without a React commit, so pinned follow is kept in sync
-  // from the observed layout. The content is observed on its border box: the
-  // bottom padding is the composer's published height, and a multi-line draft
-  // growing that padding must re-pin too, or the newest turn slides behind the
-  // composer until the next commit happens to re-pin it. The content box does
-  // not include padding and would miss that change entirely. The scroller is
-  // observed as well so a window or work-panel resize keeps the bottom in view.
+  // Streamed Markdown, late images, and diagrams can grow the content without
+  // a React commit, so pinned follow is kept in sync from the observed layout.
+  // A runtime row disappearing is different: snapping to the smaller bottom is
+  // the downward jump users see. Only growth (or a viewport resize) is allowed
+  // to follow here.
   useEffect(() => {
     const content = contentRef.current;
     const scroller = scrollRef.current;
     if (!content || !scroller || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(followScrollNow);
+    observedSizeRef.current = {
+      scrollHeight: scroller.scrollHeight,
+      clientHeight: scroller.clientHeight,
+    };
+    const ro = new ResizeObserver(() => {
+      const previous = observedSizeRef.current;
+      const current = {
+        scrollHeight: scroller.scrollHeight,
+        clientHeight: scroller.clientHeight,
+      };
+      observedSizeRef.current = current;
+      if (
+        current.scrollHeight > previous.scrollHeight ||
+        current.clientHeight !== previous.clientHeight
+      ) {
+        if (pinnedRef.current) {
+          followScrollNow();
+        } else if (current.scrollHeight > previous.scrollHeight) {
+          // The stream is intentionally anchored above the growing tail. Make
+          // the jump affordance available without changing the reader's view.
+          setShowJump(true);
+        }
+      }
+    });
     ro.observe(content, { box: "border-box" });
     ro.observe(scroller, { box: "border-box" });
     return () => ro.disconnect();

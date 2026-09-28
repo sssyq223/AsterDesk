@@ -2,12 +2,16 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ContextMenu, useContextMenu } from "../../../components/ContextMenu";
-import { IconChevronLeft, IconChevronRight, IconClose, IconCopy, IconDownload, IconMinus, IconPlus } from "../../../components/icons";
+import { IconChevronLeft, IconChevronRight, IconClose, IconCopy, IconDownload } from "../../../components/icons";
 import { useBlockingOverlay } from "../../../lib/blocking-overlay";
 import { useImagePreviewPan } from "./hooks/useImagePreviewPan";
 import type { ComposerImagePreviewController } from "./hooks/useComposerImagePreview";
 import { useAppStore } from "../../../stores/app-store";
-import { copyImageBlobToClipboard } from "../../../lib/copy-image-to-clipboard";
+import {
+  copyImageBlobToClipboard,
+  copyImageElementToClipboard,
+  downloadImageDataUrl,
+} from "../../../lib/copy-image-to-clipboard";
 import "../../../styles/composer-image-preview.css";
 
 export function ComposerImagePreview({ controller }: { controller: ComposerImagePreviewController }) {
@@ -60,6 +64,22 @@ function ImagePreviewDialog({ controller, preview }: {
     return () => { dialog.close(); preview.restoreFocus(); };
   }, [preview.restoreFocus]);
 
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const onOutsidePointerDown = (event: PointerEvent) => {
+      const rect = dialog.getBoundingClientRect();
+      if (
+        event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom
+      ) {
+        controller.close();
+      }
+    };
+    window.addEventListener("pointerdown", onOutsidePointerDown, true);
+    return () => window.removeEventListener("pointerdown", onOutsidePointerDown, true);
+  }, [controller.close]);
+
   useLayoutEffect(() => {
     const element = viewportRef.current!;
     const resize = () => setViewport({ width: element.clientWidth, height: element.clientHeight });
@@ -102,8 +122,19 @@ function ImagePreviewDialog({ controller, preview }: {
   const copyImage = useCallback(async () => {
     if (!src || failed) return;
     try {
-      const blob = await fetch(src).then((response) => response.blob());
-      await copyImageBlobToClipboard(blob);
+      const image = imageRef.current;
+      if (image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0) {
+        try {
+          await copyImageElementToClipboard(image);
+          showToast(t("chat.copied"), { variant: "success" });
+          return;
+        } catch {
+          // Fall back to the source blob if a remote preview taints the canvas.
+        }
+      }
+      const response = await fetch(src);
+      if (!response.ok) throw new Error(`Image preview request failed: ${response.status}`);
+      await copyImageBlobToClipboard(await response.blob());
       showToast(t("chat.copied"), { variant: "success" });
     } catch {
       showToast(t("chat.copyFailed"), { variant: "error" });
@@ -127,6 +158,12 @@ function ImagePreviewDialog({ controller, preview }: {
               icon: <IconCopy size={14} />,
               disabled: !src || failed,
               onSelect: () => { void copyImage(); },
+            }, {
+              id: "download-image",
+              label: t("chat.imagePreview.download"),
+              icon: <IconDownload size={14} />,
+              disabled: !src || failed,
+              onSelect: () => { if (src) downloadImageDataUrl(src, reference.name); },
             }],
           });
         }}
@@ -142,7 +179,7 @@ function ImagePreviewDialog({ controller, preview }: {
       >
       <header className="composer-image-preview-header">
         <span className="composer-image-preview-name">{reference.name}</span>
-        {src && !failed ? <a href={src} download={reference.name} aria-label={t("chat.imagePreview.download")} title={t("chat.imagePreview.download")}><IconDownload size={18} /></a> : null}
+        {preview.images.length > 1 ? <span className="composer-image-preview-position" role="status">{t("chat.imagePreview.position", { current: index + 1, total: preview.images.length })}</span> : null}
         <button type="button" autoFocus onClick={controller.close} aria-label={t("common.close")} title={t("common.close")}><IconClose size={20} /></button>
       </header>
       <div className="composer-image-preview-viewport" ref={viewportRef} onClick={dismissBackground} onClickCapture={pan.onClickCapture} onPointerDownCapture={pan.onPointerDownCapture}>
@@ -164,20 +201,13 @@ function ImagePreviewDialog({ controller, preview }: {
           onLoad={(event) => setSize({ src, width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
           onError={() => setFailedSrc(src)}
         /> : <div className="composer-image-preview-status" role="status">{t("common.loading")}</div>}
+        {preview.images.length > 1 ? <div className="composer-image-preview-navigation" role="group" aria-label={t("chat.imagePreview.title")}>
+          <button type="button" className="composer-image-preview-nav composer-image-preview-nav-previous" disabled={index === 0} onClick={() => move(-1)} aria-label={t("chat.imagePreview.previous")} title={t("chat.imagePreview.previous")}><IconChevronLeft size={18} /></button>
+          <button type="button" className="composer-image-preview-nav composer-image-preview-nav-next" disabled={index === preview.images.length - 1} onClick={() => move(1)} aria-label={t("chat.imagePreview.next")} title={t("chat.imagePreview.next")}><IconChevronRight size={18} /></button>
+        </div> : null}
       </div>
-      <footer className="composer-image-preview-controls">
-        {preview.images.length > 1 ? <>
-          <button type="button" disabled={index === 0} onClick={() => move(-1)} aria-label={t("chat.imagePreview.previous")}><IconChevronLeft size={18} /></button>
-          <span role="status">{t("chat.imagePreview.position", { current: index + 1, total: preview.images.length })}</span>
-          <button type="button" disabled={index === preview.images.length - 1} onClick={() => move(1)} aria-label={t("chat.imagePreview.next")}><IconChevronRight size={18} /></button>
-        </> : null}
-        <button type="button" disabled={!natural || failed || zoom <= Math.min(0.1, fit)} onClick={() => changeZoom(zoom / 1.25)} aria-label={t("menu.zoomOut")}><IconMinus size={18} /></button>
-        <output>{Math.round(zoom * 100)}%</output>
-        <button type="button" disabled={!natural || failed || zoom >= 8} onClick={() => changeZoom(zoom * 1.25)} aria-label={t("menu.zoomIn")}><IconPlus size={18} /></button>
-        <button type="button" disabled={!natural || failed} onClick={() => { setManualZoom(null); pan.reset(); }}>{t("chat.imagePreview.fit")}</button>
-      </footer>
       </dialog>
-      <ContextMenu state={contextMenu} onClose={closeContextMenu} />
+      <ContextMenu state={contextMenu} onClose={closeContextMenu} portalTarget={dialogRef.current} />
     </>, document.body,
   );
 }

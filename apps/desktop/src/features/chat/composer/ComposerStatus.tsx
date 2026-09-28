@@ -23,7 +23,7 @@ import {
 } from "../../../lib/queued-prompts";
 
 const QUEUED_PROMPT_ROW_HEIGHT = 34;
-const QUEUED_PROMPT_VISIBLE_ROWS = 5;
+const QUEUED_PROMPT_WHEEL_STEP_ROWS = 1;
 type QueueDragPreview = {
   sourceId: string;
   targetId: string;
@@ -93,6 +93,7 @@ export function ComposerStatus({
   const [menuId, setMenuId] = useState<string | null>(null);
   const [dragPreview, setDragPreview] = useState<QueueDragPreview | null>(null);
   const dragSourceRef = useRef<{ sessionId: string; id: string } | null>(null);
+  const dragDropPendingRef = useRef(false);
   const readActiveDragSource = (event: DragEvent<HTMLDivElement>) =>
     readQueueDrag(event.dataTransfer.getData(QUEUE_DRAG_MIME)) ?? dragSourceRef.current;
   const previewOrder = useMemo(() => {
@@ -117,11 +118,14 @@ export function ComposerStatus({
     const target = queuedPrompts.at(-1);
     dragSourceRef.current = null;
     if (!source || !target || source.sessionId !== target.sessionId || source.id === target.id || !canReorderQueuedPrompt(target)) return;
-    setDragPreview(null);
+    dragDropPendingRef.current = true;
     void moveQueuedPrompt(source.id, {
       sessionId: source.sessionId,
       targetId: target.id,
       placement: "after",
+    }).finally(() => {
+      dragDropPendingRef.current = false;
+      setDragPreview(null);
     });
   };
 
@@ -155,14 +159,13 @@ export function ComposerStatus({
       window.clearTimeout(queueSnapTimer.current);
       queueSnapTimer.current = null;
     }
-    const direction = event.deltaY > 0 ? 1 : -1;
-    const deltaRows = event.deltaMode === 1
-      ? Math.abs(event.deltaY)
-      : Math.max(1, Math.round(Math.abs(event.deltaY) / QUEUED_PROMPT_ROW_HEIGHT));
-    const rows = Math.min(QUEUED_PROMPT_VISIBLE_ROWS, Math.max(1, deltaRows));
     const current = Math.round(element.scrollTop / QUEUED_PROMPT_ROW_HEIGHT) * QUEUED_PROMPT_ROW_HEIGHT;
-    const next = Math.min(max, Math.max(0, current + direction * rows * QUEUED_PROMPT_ROW_HEIGHT));
-    element.scrollTo({ top: next, behavior: "smooth" });
+    const direction = event.deltaY > 0 ? 1 : -1;
+    const next = Math.min(
+      max,
+      Math.max(0, current + direction * QUEUED_PROMPT_WHEEL_STEP_ROWS * QUEUED_PROMPT_ROW_HEIGHT),
+    );
+    element.scrollTo({ top: next, behavior: "auto" });
   };
   useEffect(() => {
     const element = queueScrollRef.current;
@@ -212,6 +215,10 @@ export function ComposerStatus({
           onWheel={handleQueueWheel}
           onDragEnd={(event) => {
             dragSourceRef.current = null;
+            if (dragDropPendingRef.current) {
+              dragDropPendingRef.current = false;
+              return;
+            }
             setDragPreview(null);
             event.currentTarget.querySelectorAll<HTMLElement>("[data-drop-position]").forEach((row) => {
               delete row.dataset.dropPosition;
@@ -267,25 +274,30 @@ export function ComposerStatus({
                     });
                   }
                 }}
-                onDragLeave={(event) => {
-                  const relatedTarget = event.relatedTarget;
-                  if (relatedTarget instanceof Node && event.currentTarget.contains(relatedTarget)) {
-                    return;
-                  }
-                  if (dragPreview?.targetId === item.id) setDragPreview(null);
-                }}
+                // Do not clear the preview from a row-level dragleave. The transforms
+                // move row hitboxes while dragging, so clearing here makes an upward
+                // drag oscillate between the original and previewed layouts.
                 onDrop={(event) => {
                   if (!event.dataTransfer.types.includes(QUEUE_DRAG_MIME)) return;
                   event.preventDefault();
                   event.stopPropagation();
                   const source = readActiveDragSource(event);
-                  dragSourceRef.current = null;
-                  if (!draggable || !source || source.sessionId !== item.sessionId) return;
+                  if (!draggable || !source || source.sessionId !== item.sessionId) {
+                    dragDropPendingRef.current = false;
+                    dragSourceRef.current = null;
+                    setDragPreview(null);
+                    return;
+                  }
                   const rect = event.currentTarget.getBoundingClientRect();
+                  dragDropPendingRef.current = true;
+                  dragSourceRef.current = null;
                   void moveQueuedPrompt(source.id, {
                     sessionId: source.sessionId,
                     targetId: item.id,
                     placement: event.clientY < rect.top + rect.height / 2 ? "before" : "after",
+                  }).finally(() => {
+                    dragDropPendingRef.current = false;
+                    setDragPreview(null);
                   });
                 }}
               >
@@ -300,6 +312,7 @@ export function ComposerStatus({
                   onDragStart={(event) => {
                     if (!draggable) { event.preventDefault(); return; }
                     closeMenu(false);
+                    dragDropPendingRef.current = false;
                     setDragPreview(null);
                     dragSourceRef.current = { sessionId: item.sessionId, id: item.id };
                     event.dataTransfer.clearData();

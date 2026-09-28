@@ -50,6 +50,16 @@ test("a squeezed pane keeps min\(100%, preferred\) and does not force 640px", ()
     styles,
     /\.thread-content\s*\{[\s\S]*?width:\s*min\(100%,\s*var\(--chat-content-max-width\)\)/,
   );
+  assert.match(styles, /\.main-pane\s*\{[\s\S]*?container-type:\s*inline-size/);
+  assert.match(
+    styles,
+    /@container main-pane \(max-width: 760px\)[\s\S]*?\.thread-content,[\s\S]*?padding-inline-start:\s*34px/,
+  );
+  assert.match(
+    styles,
+    /@container main-pane \(max-width: 760px\)[\s\S]*?\.composer-dock-docked[\s\S]*?padding-inline: 34px;/,
+  );
+  assert.doesNotMatch(styles, /\.message-row\.assistant > \.message-col[\s\S]*?calc\(100% \+ 24px\)/);
 });
 test("dragging the width also scales the per-message prose width", () => {
   // The drag handler publishes the preferred width to every width consumer so

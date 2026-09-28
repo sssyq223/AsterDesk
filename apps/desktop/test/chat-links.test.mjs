@@ -18,6 +18,7 @@ test("parseFileRef accepts pathy tokens and strips line refs", () => {
   assert.equal(parseFileRef("apps/desktop/src/App.tsx"), "apps/desktop/src/App.tsx");
   assert.equal(parseFileRef("src/main.rs:42"), "src/main.rs");
   assert.equal(parseFileRef("src/main.rs:42:7"), "src/main.rs");
+  assert.equal(parseFileRef("src/main.rs:42-48"), "src/main.rs");
   assert.equal(parseFileRef("./scripts/build.sh"), "./scripts/build.sh");
   assert.equal(parseFileRef("/abs/path/file.ts"), "/abs/path/file.ts");
   assert.equal(parseFileRef("docs/Makefile"), "docs/Makefile");
@@ -97,6 +98,10 @@ test("resolvePreviewTarget classifies urls and workspace files", () => {
     url: "https://example.com/docs",
   });
   assert.deepEqual(resolvePreviewTarget("src/a.ts:10", ROOT), {
+    kind: "file",
+    path: "src/a.ts",
+  });
+  assert.deepEqual(resolvePreviewTarget("src/a.ts:10-18", ROOT), {
     kind: "file",
     path: "src/a.ts",
   });

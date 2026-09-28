@@ -598,11 +598,13 @@ export function registerAgentIpc({
     }
     emitAgentEvent({
       sessionId: req.sessionId,
+      turnId: durableTurnId,
       ts: Date.now(),
       event: { type: "message_start", message: userMessage },
     } satisfies AgentEventEnvelope);
     emitAgentEvent({
       sessionId: req.sessionId,
+      turnId: durableTurnId,
       ts: Date.now(),
       event: { type: "message_end", message: userMessage },
     } satisfies AgentEventEnvelope);

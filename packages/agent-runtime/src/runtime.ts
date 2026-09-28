@@ -128,7 +128,10 @@ import {
   usageFromPi,
   usageToPi,
 } from "./agent-messages.js";
-import { buildSessionContext } from "./session-context.js";
+import {
+  buildSessionContext,
+  normalizeToolCallPairs,
+} from "./session-context.js";
 import {
   apiBindingForProviderModel,
   buildProviderModel,
@@ -2316,7 +2319,7 @@ Delegation rules:
       getApiKey: async () => runtimeApiKey || undefined,
       convertToLlm: (messages) =>
         alignRetainedReasoningIdentity(
-          convertToLlm(messages),
+          convertToLlm(normalizeToolCallPairs(messages)),
           this.reasoningReplayIdentity(),
         ),
       prepareNextTurnWithContext: (context, signal) =>
@@ -3064,19 +3067,11 @@ Delegation rules:
       } else if (m.role === "tool") {
         if (!m.toolCallId || !m.toolName) continue;
         if (!toolCarrier) {
-          // Tool row whose assistant row was lost (truncated branch):
-          // synthesize a carrier so the call/result pair stays well-formed.
-          toolCarrier = {
-            role: "assistant",
-            content: [],
-            api,
-            provider: this.provider.id,
-            model: this.provider.modelId,
-            usage: usageToPi(undefined),
-            stopReason: "toolUse",
-            timestamp,
-          };
-          append(`${m.id}:carrier`, toolCarrier);
+          // A tool row without its originating assistant call is an orphan
+          // from an interrupted/truncated branch. Recreating a synthetic call
+          // here can turn a stale result into an invalid Responses
+          // function_call_output, so leave it transcript-only.
+          continue;
         }
         toolCarrier.content.push({
           type: "toolCall",
@@ -6755,11 +6750,7 @@ Delegation rules:
   private rebuiltAgentContext(
     durableMessages = this.liveSessionContext().messages,
   ): AgentContext {
-    const budget = this.contextBudget(durableMessages);
-    const reduction = reduceRequestContext(durableMessages, {
-      pressureTokens: budget.tokens,
-      hardLimit: budget.hardLimit,
-    });
+    const reduction = this.reduceRequestContext(durableMessages);
     this.requestContextDiagnostics = reduction.diagnostics;
     const messages = reduction.messages;
     const tools = this.activeTools();
@@ -6770,6 +6761,20 @@ Delegation rules:
       messages,
       tools,
     };
+  }
+
+  /**
+   * Build the request-local context without touching the durable transcript.
+   * Keeping this as a separate helper lets an unfinished background summary
+   * yield a safe reduced request instead of turning the next turn into a
+   * synchronous compaction wait.
+   */
+  private reduceRequestContext(messages: AgentMessage[]) {
+    const budget = this.contextBudget(messages);
+    return reduceRequestContext(messages, {
+      pressureTokens: budget.tokens,
+      hardLimit: budget.hardLimit,
+    });
   }
 
   /**
@@ -6811,6 +6816,24 @@ Delegation rules:
     // — nothing is over the boundary yet — so only the limit throws.
     const modelRequested = this.pendingModelCompaction;
     this.pendingModelCompaction = false;
+    // A background summary may still be generating when the durable context
+    // crosses the hard line. The request-local reduction above can still make
+    // this continuation fit; let the agent keep working and install the
+    // durable checkpoint at a later safe boundary. Only wait when the reduced
+    // request is also unsafe.
+    if (
+      hardLimitReached &&
+      !modelRequested &&
+      this.backgroundCompaction &&
+      !this.backgroundCompaction.result
+    ) {
+      const reducedBudget = this.contextBudget(context.messages);
+      if (reducedBudget.tokens < reducedBudget.hardLimit) {
+        return {
+          context: this.withContextBudgetReminder(context, reducedBudget),
+        };
+      }
+    }
     if (!hardLimitReached && !modelRequested) {
       this.maybeStartBackgroundCompaction(
         (turn.toolResults?.length ?? 0) > 0 ||
@@ -8493,10 +8516,35 @@ Delegation rules:
       const promptNeedsCompaction = this.automaticCompactionNeeded([
         incomingUserMessage,
       ]);
-      if (this.backgroundCompaction) {
+      let reducedPromptMessages: AgentMessage[] | undefined;
+      if (
+        promptNeedsCompaction &&
+        this.backgroundCompaction &&
+        !this.backgroundCompaction.result
+      ) {
+        // The summary request is deliberately independent from the active
+        // prompt. If the deterministic request reduction leaves room for the
+        // new user message, send that reduced copy now and let the durable
+        // checkpoint finish in the background.
+        const reduced = this.reduceRequestContext(
+          this.liveSessionContext().messages,
+        );
+        const pendingBudget = this.contextBudget([
+          ...reduced.messages,
+          incomingUserMessage,
+        ]);
+        if (pendingBudget.tokens < pendingBudget.hardLimit) {
+          reducedPromptMessages = reduced.messages;
+          this.requestContextDiagnostics = reduced.diagnostics;
+        }
+      }
+      if (this.backgroundCompaction && !reducedPromptMessages) {
         await this.installBackgroundCompactionIfReady(promptNeedsCompaction);
       }
-      if (this.automaticCompactionNeeded([incomingUserMessage])) {
+      if (
+        this.automaticCompactionNeeded([incomingUserMessage]) &&
+        !reducedPromptMessages
+      ) {
         const compacted = await this.runCompaction("threshold", false);
         if (!compacted) {
           if (this.compactionAborted) {
@@ -8531,7 +8579,8 @@ Delegation rules:
       // fresh prompt. A failed stream may still be present in pi's in-memory
       // message list; the normalized partial response in `fullEntries` is the
       // continuation-safe representation the next request should receive.
-      this.agent.state.messages = this.rebuiltAgentContext().messages;
+      this.agent.state.messages =
+        reducedPromptMessages ?? this.rebuiltAgentContext().messages;
       await this.extensionBeforeAgentStart(modelInput);
       if (this.runCancelled) throw turnAbortedError("Turn aborted before provider request");
       if (typeof modelInput === "string") {

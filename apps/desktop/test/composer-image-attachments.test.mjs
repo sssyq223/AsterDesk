@@ -38,6 +38,13 @@ test("draft images have one preview owner, not a second status preview strip", (
   assert.doesNotMatch(status, /ComposerImagePreview|composer-image-previews|useReferencedImageDataUrl/);
 });
 
+test("composer thumbnail copy uses the loaded image before refetching its preview URL", () => {
+  const attachments = readFileSync(new URL("../src/features/chat/composer/ComposerImageAttachments.tsx", import.meta.url), "utf8");
+  assert.match(attachments, /copyImageElementToClipboard/);
+  assert.match(attachments, /querySelector\("img"\)/);
+  assert.match(attachments, /copyImageBlobToClipboard\(await response\.blob\(\)\)/);
+});
+
 test("the only attachment strip is a shell child above the editor and below the queue", () => {
   const composer = readFileSync(new URL("../src/components/Composer.tsx", import.meta.url), "utf8");
   const tree = ts.createSourceFile("Composer.tsx", composer, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -74,12 +81,12 @@ test("in-shell thumbnails wrap and scroll in compact viewports while dock height
   assert.match(composer, /const el = dockRef.current;[\s\S]*?el.getBoundingClientRect\(\).height[\s\S]*?"--composer-dock-height"[\s\S]*?new ResizeObserver\(publish\)[\s\S]*?ro.observe\(el\)/);
 });
 
-test("legacy thumbnail CSS cannot match the body-portaled fullscreen dialog", () => {
+test("legacy thumbnail CSS cannot match the body-portaled preview dialog", () => {
   const css = readFileSync(new URL("../src/styles/composer.css", import.meta.url), "utf8");
   const preview = readFileSync(new URL("../src/styles/composer-image-preview.css", import.meta.url), "utf8");
   const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(withoutComments, /(?:^|\})\s*\.composer-image-preview(?:\s+img)?\s*\{/);
   assert.match(css, /\.composer-image-previews\s*>\s*\.composer-image-preview\s*\{[^}]*width:\s*72px/);
   assert.match(css, /\.composer-image-previews\s*>\s*\.composer-image-preview\s+img\s*\{/);
-  assert.match(preview, /\.composer-image-preview\s*\{[^}]*position:\s*fixed;[^}]*width:\s*100vw;[^}]*height:\s*100dvh;/);
+  assert.match(preview, /\.composer-image-preview\s*\{[^}]*position:\s*fixed;[^}]*width:\s*min\(78vw, 960px\);[^}]*height:\s*min\(78dvh, 720px\);/);
 });

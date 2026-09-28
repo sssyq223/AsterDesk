@@ -26,8 +26,15 @@ function derivedTurnEndedAt(
         const toolEnd = Date.parse(message.toolCompletedAt ?? "");
         if (Number.isFinite(toolEnd)) candidates.push(toolEnd);
         const createdAt = Date.parse(message.createdAt);
-        if (Number.isFinite(createdAt) && typeof message.toolDurationMs === "number") {
-          candidates.push(createdAt + Math.max(0, message.toolDurationMs));
+        if (Number.isFinite(createdAt)) {
+          // Older persisted tool rows do not always carry `toolCompletedAt` or
+          // `toolDurationMs`. Their creation time is still a real terminal
+          // lower bound, so keep it in the history clock instead of dropping
+          // the entire elapsed label.
+          candidates.push(createdAt);
+          if (typeof message.toolDurationMs === "number") {
+            candidates.push(createdAt + Math.max(0, message.toolDurationMs));
+          }
         }
       }
       continue;
@@ -44,6 +51,24 @@ function derivedTurnEndedAt(
   return endedAt !== undefined && (startedAt === undefined || endedAt >= startedAt)
     ? endedAt
     : undefined;
+}
+
+function derivedTurnStartedAt(
+  parts: readonly AssistantTurnPart[],
+  startedAt?: number,
+): number | undefined {
+  if (startedAt !== undefined && Number.isFinite(startedAt)) return startedAt;
+  const candidates: number[] = [];
+  for (const part of parts) {
+    const messages = part.kind === "activity"
+      ? part.items.map((item) => item.message)
+      : [part.message];
+    for (const message of messages) {
+      const createdAt = Date.parse(message.createdAt);
+      if (Number.isFinite(createdAt)) candidates.push(createdAt);
+    }
+  }
+  return candidates.length > 0 ? Math.min(...candidates) : undefined;
 }
 import { useAutomaticDisclosure } from "./shared";
 
@@ -71,7 +96,18 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
     }),
   });
   const steps = count > 0 ? t("chat.processingSteps", { count }) : undefined;
-  const segments = [elapsed, steps].filter((value): value is string => Boolean(value));
+  const terminalStatus = status === "failed"
+    ? t("chat.turnFailed")
+    : status === "aborted"
+      ? t("chat.turnAborted")
+      : status === "stopped"
+        ? t("chat.turnStopped")
+        : undefined;
+  // The outer turn keeps its aggregate clock and step total while running. The
+  // per-tool ActivityGroup hides its own count until that tool has settled.
+  const segments = terminalStatus
+    ? [terminalStatus]
+    : [elapsed, steps].filter((value): value is string => Boolean(value));
   return <span className={`tool-activity-label${active ? " running" : ""}`}>
     {segments.length
       ? segments.map((segment, index) => (
@@ -104,26 +140,40 @@ export function TurnProcess({
   const revealRequest = search && processContainsMessage(processParts, search.messageId)
     ? search.requestId : undefined;
   const disclosure = useAutomaticDisclosure(
-    isActive, revealRequest,
+    false, revealRequest,
     memory,
     1400,
     true,
   );
+  // `automaticOpen` is false above, so a live turn stays collapsed by default.
+  // Preserve an explicit reader/search disclosure while the turn continues;
+  // forcing it closed on every reconnect hid already-visible tool details and
+  // made the browser clamp the transcript downward.
+  const processOpen = disclosure.open;
   const detailsId = useId();
   const count = visibleProcessSteps(processParts.filter((part) =>
     part.kind !== "message" || part.message.role !== "user",
   ), "detailed", isActive);
   const status = turnProcessStatus(turnParts, isActive, runtime);
-  const derivedEndedAt = derivedTurnEndedAt(turnParts, startedAt);
+  const effectiveStartedAt = derivedTurnStartedAt(turnParts, startedAt);
+  const derivedEndedAt = derivedTurnEndedAt(turnParts, effectiveStartedAt);
+  const timing: TurnTiming = runtime
+    ? {
+        ...runtime,
+        startedAt: runtime.startedAt ?? effectiveStartedAt,
+        endedAt: runtime.endedAt ?? derivedEndedAt,
+      }
+    : {
+        startedAt: effectiveStartedAt,
+        endedAt: derivedEndedAt,
+      };
   return (
-    <section className={`turn-process${disclosure.open ? " open" : ""}${isActive ? " active" : ""}`}>
+    <section className={`turn-process${processOpen ? " open" : ""}${isActive ? " active" : ""}`}>
       <button type="button" ref={disclosure.titleRef} className="tool-activity-header"
-        aria-expanded={disclosure.open} aria-controls={detailsId}
+        aria-expanded={processOpen} aria-controls={detailsId}
         onClick={() => disclosure.toggle()}>
         <TurnProcessLabel
-          timing={runtime
-            ? { ...runtime, endedAt: runtime.endedAt ?? derivedEndedAt }
-            : { startedAt, endedAt: derivedEndedAt }}
+          timing={timing}
           status={status}
           count={count}
         />
@@ -132,7 +182,7 @@ export function TurnProcess({
       {/* Individual process chunks collapse, never interleaved user steering. */}
       <div id={detailsId} className="turn-process-body">
         <TurnProcessDetailsContext.Provider value={true}>
-          {children(disclosure.open)}
+          {children(processOpen)}
         </TurnProcessDetailsContext.Provider>
       </div>
     </section>

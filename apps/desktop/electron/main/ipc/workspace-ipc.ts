@@ -561,10 +561,20 @@ export function registerWorkspaceIpc({
 
   handleWithEvent(
     IPC.invoke.clipboardWriteImage,
-    async (event, input: { data?: unknown } = {}) => {
+    async (event, input: { data?: unknown; text?: unknown; html?: unknown } = {}) => {
       assertMainWindowSender(event);
       if (typeof input.data !== "string" || !input.data.trim()) {
         throw Object.assign(new Error("image data must be a nonempty image string"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      if (input.text !== undefined && typeof input.text !== "string") {
+        throw Object.assign(new Error("clipboard text must be a string"), {
+          errorCode: ErrorCodes.INVALID_ARGUMENT,
+        });
+      }
+      if (input.html !== undefined && typeof input.html !== "string") {
+        throw Object.assign(new Error("clipboard HTML must be a string"), {
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
@@ -577,7 +587,7 @@ export function registerWorkspaceIpc({
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
-      clipboard.writeImage(image);
+      clipboard.write({ image, text: input.text ?? "", html: input.html ?? "" });
       return { ok: true };
     },
   );

@@ -10,6 +10,7 @@ const { default: i18n } = await import("i18next");
 const { zhCN } = await import("../../../packages/i18n/src/locales/zh-CN/index.ts");
 await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: zhCN } } });
 const realQueuePrompt = api.queuePrompt;
+const realRemoveQueuedPrompt = api.removeQueuedPrompt;
 
 function fixture() {
   const draft = { text: "selected with attachment", fileReferences: [{ kind: "image", path: "x.png", name: "x.png", inlineData: "YWJj" }] };
@@ -298,6 +299,33 @@ test("rejected removal/edit preserves row, attachments and existing composer con
     assert.deepEqual(get().queuedPrompts.s1[0].draft, draft);
     assert.strictEqual(get().composerPrefill, existing);
     assert.deepEqual(toasts, ["not retractable"]);
+  }
+});
+
+test("an edited row stays removed when a stale queue event races its replacement", async () => {
+  const { get, slice, draft } = fixture();
+  try {
+    api.removeQueuedPrompt = async () => {};
+    await slice.editQueuedPrompt("q1");
+    api.queuePrompt = async (request) => ({
+      ...request,
+      id: "q2",
+      position: 1,
+      createdAt: new Date().toISOString(),
+    });
+    await slice.enqueuePrompt("edited", draft);
+
+    slice.applyQueueChanged({
+      sessionId: "s1",
+      entries: [
+        { id: "q1", sessionId: "s1", content: "selected", createdAt: new Date().toISOString() },
+        { id: "q2", sessionId: "s1", content: "edited", createdAt: new Date().toISOString() },
+      ],
+    });
+    assert.deepEqual(get().queuedPrompts.s1.map((row) => row.id), ["q2"]);
+  } finally {
+    api.queuePrompt = realQueuePrompt;
+    api.removeQueuedPrompt = realRemoveQueuedPrompt;
   }
 });
 

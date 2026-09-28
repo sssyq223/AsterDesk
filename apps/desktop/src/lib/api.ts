@@ -741,8 +741,8 @@ export const api = {
     }),
   recordClipboardPaste: (text: string) =>
     invoke<{ ok: boolean }>(IPC.invoke.clipboardRecordPaste, { text }),
-  writeClipboardImage: (data: string) =>
-    invoke<{ ok: boolean }>(IPC.invoke.clipboardWriteImage, { data }),
+  writeClipboardImage: (data: string, text?: string, html?: string) =>
+    invoke<{ ok: boolean }>(IPC.invoke.clipboardWriteImage, { data, text, html }),
   clearProject: () => invoke(IPC.invoke.projectClear),
   removeProject: (path: string) =>
     invoke<{ removed: boolean; sessionsRemoved: number }>(
@@ -816,7 +816,11 @@ export const api = {
   removeQueuedPrompt: (turnId: string) =>
     invoke(IPC.invoke.agentQueueRemove, { turnId }),
   prioritizeQueuedPrompt: (turnId: string, expectedTurnId?: string | null) =>
-    invoke<{ delivery: "steered" | "queued" | "started"; cleanupPending?: boolean }>(IPC.invoke.agentQueuePrioritize, { turnId, immediate: true, expectedTurnId }),
+    invoke<{ delivery: "steered" | "queued" | "started"; cleanupPending?: boolean }>(IPC.invoke.agentQueuePrioritize, {
+      turnId,
+      immediate: true,
+      expectedTurnId,
+    }),
   reorderQueuedPrompt: (turnId: string, direction: import("./queued-prompts").QueuedPromptDirection) =>
     invoke<{ moved: boolean }>(IPC.invoke.agentQueueReorder, { turnId, direction }),
   getStatus: (sessionId: string) =>

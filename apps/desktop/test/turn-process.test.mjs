@@ -225,6 +225,13 @@ test("fake clock spans pre-token wait, stream fragments, tool batches and steeri
   assert.equal(turnElapsedSeconds(timings.get("u"), false, Date.now()), 128);
 });
 
+
+test("turn elapsed time rounds positive fractions up instead of showing zero", () => {
+  assert.equal(turnElapsedSeconds({ startedAt: 1_000, endedAt: 1_001 }, false, 9_000), 1);
+  assert.equal(turnElapsedSeconds({ startedAt: 1_000, endedAt: 1_999 }, false, 9_000), 1);
+  assert.equal(turnElapsedSeconds({ startedAt: 1_000, endedAt: 2_001 }, false, 9_000), 2);
+});
+
 test("runtime ID retains the clock across request hydration and rejects unrelated results", () => {
   const u = message("optimistic", "user", "request");
   const first = projectRuntimeTurnTimings(new Map(), u, "r1");

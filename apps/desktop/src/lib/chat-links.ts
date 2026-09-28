@@ -38,7 +38,7 @@ const KNOWN_BARE_NAMES = new Set([
 ]);
 
 const FILE_TOKEN_RE =
-  /^(?:~\/|\/)?(?:\.{1,2}\/)?[\p{L}\p{N}_@+.-]+(?:\/[\p{L}\p{N}_@+.-]+)*(?::\d+(?::\d+)?)?$/u;
+  /^(?:~\/|\/)?(?:\.{1,2}\/)?[\p{L}\p{N}_@+.-]+(?:\/[\p{L}\p{N}_@+.-]+)*(?::\d+(?:-\d+)?(?::\d+)?)?$/u;
 
 const AT_QUOTED_RE = /^@"([^"\n]+)"$/;
 const AT_UNQUOTED_RE = /^@(\/?[^\s]+)$/;
@@ -52,7 +52,7 @@ export function isHtmlFilePath(path: string): boolean {
 }
 
 function stripLineRef(path: string): string {
-  return path.replace(/:\d+(?::\d+)?$/, "");
+  return path.replace(/:\d+(?:-\d+)?(?::\d+)?$/, "");
 }
 
 function leafName(path: string): string {

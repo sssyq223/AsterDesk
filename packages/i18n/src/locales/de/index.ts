@@ -362,7 +362,7 @@ export const de = {
     "usageToolsSummary": "{{count}} Werkzeugtypen · {{calls}} Aufrufe · ~{{tokens}} Token",
     "usageNoTools": "Keine Tool-Aufrufe in dieser Runde",
     "usageCompaction": "Verdichtet {{times}}× · Zusammenfassung",
-    "compactionRow": "Kontext komprimiert · #{{times}}",
+    "compactionRow": "Kontext automatisch komprimiert",
     "compactionRowSummary": "Zusammenfassung ≈{{tokens}} Token",
     "compactionRowNoSummary": "keine Zusammenfassung generiert",
     "compactionRowSummaryFailed": "Zusammenfassung fehlgeschlagen · aktueller Kontext beibehalten",

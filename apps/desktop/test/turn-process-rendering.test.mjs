@@ -45,12 +45,13 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       }, h(TranscriptSearchContext.Provider, { value: search }, h(AssistantTurn, { entry, isActive: active })))),
     );
     const live = render(true);
-    assert.match(live, /正在执行[\s\S]*transcript-meta-separator[\s\S]*用时1分24秒/);
+    assert.match(live, /用时1分24秒/);
+    assert.match(live, /3 个步骤/);
     assert.doesNotMatch(live, /turn-process-preview/);
     assert.doesNotMatch(live, /<div class="turn-process-step" hidden="" inert=""><div class="message-line assistant-turn-line"[\s\S]*INTERMEDIATE/);
     assert.match(live, /<div class="turn-process-step"><div class="message-line assistant-turn-line"[\s\S]*INTERMEDIATE/);
     assert.match(live, /FINAL CONCLUSION/);
-    assert.match(live, /aria-expanded="true"/);
+    assert.match(live, /aria-expanded="false"/);
     assert.doesNotMatch(live, /working-indicator/);
     const collapsed = render(false);
     assert.match(collapsed, /用时2分8秒/);
@@ -69,15 +70,20 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.match(expanded, /data-message-id="tool"/);
     assert.match(expanded, /INTERMEDIATE/);
     const history = render(false, null, false);
-    assert.match(history, /处理过程/);
-    assert.doesNotMatch(history, /用时\d/);
+    assert.match(history, /3 个步骤/);
     const preToken = renderToStaticMarkup(h(I18nextProvider, { i18n },
       h(TurnProcessLabel, { timing: { startedAt: start }, status: "running" })));
-    assert.match(preToken, /正在执行[\s\S]*transcript-meta-separator[\s\S]*用时1分24秒/);
+    assert.match(preToken, /用时1分24秒/);
     t.mock.timers.tick(1000);
     const tick = renderToStaticMarkup(h(I18nextProvider, { i18n },
-      h(TurnProcessLabel, { timing: { startedAt: start }, status: "running" })));
+      h(TurnProcessLabel, { timing: { startedAt: start }, status: "running", count: 5 })));
     assert.match(tick, /用时1分25秒/);
+    assert.match(tick, /5 个步骤/);
+    const settledWithCount = renderToStaticMarkup(h(I18nextProvider, { i18n },
+      h(TurnProcessLabel, {
+        timing: { startedAt: start, endedAt: start + 128000 }, status: "settled", count: 5,
+      })));
+    assert.match(settledWithCount, /用时2分8秒[\s\S]*transcript-meta-separator[\s\S]*5 个步骤/);
     for (const [status, label] of [["failed", "执行失败"], ["aborted", "已中止"], ["stopped", "已停止"]]) {
       const html = renderToStaticMarkup(h(I18nextProvider, { i18n }, h(TurnProcessLabel, { timing: {}, status })));
       assert.ok(html.includes(label));
@@ -96,8 +102,12 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.deepEqual(groupStates(twoBatches).map((state) => /\bopen\b/.test(state)), [false, false]);
     assert.match(twoBatches, /class="tool-activity-group\s+active"[\s\S]*?正在阅读文件/);
     assert.doesNotMatch(twoBatches, /class="tool-activity-preview"/);
-    assert.match(twoBatches, /已调用工具/);
+    assert.match(twoBatches, /已读取文件/);
     assert.match(twoBatches, /正在阅读文件/);
+    // A later tool part must not hide the earlier visible activity row while
+    // the same turn is still live; doing so shrinks the scroll content and
+    // lets the browser clamp the pinned viewport downward.
+    assert.doesNotMatch(twoBatches, /hidden="" inert=""><div class="tool-activity-group/);
     assert.match(twoBatches, /STAGE COMMENTARY/);
     assert.doesNotMatch(twoBatches, /class="turn-process-activity"/);
     const mixedBatchMessages = [
@@ -209,13 +219,13 @@ test("disclosure memory is owned above both transcript lanes and reset on sessio
   assert.match(pane, /<TurnProcessDisclosureContext.Provider key=\{sessionId\} value=\{disclosuresRef.current.choices\}>[\s\S]*<TranscriptHistory[\s\S]*<TranscriptTail[\s\S]*<\/TurnProcessDisclosureContext.Provider>/);
   assert.match(turn, /turnKey=\{entry.requestId \? `request:\$\{entry.requestId\}` : `turn:\$\{entry.id\}`\}/);
   assert.match(process, /turnProcessDisclosureChoice\(choices, turnKey\)/);
-  assert.match(process, /useAutomaticDisclosure\([\s\S]*?isActive,\s*revealRequest,\s*memory,\s*1400/);
+  assert.match(process, /useAutomaticDisclosure\(\s*false,\s*revealRequest,\s*memory,\s*1400/);
 });
 
 test("clicking process contents does not permanently pin the outer turn open", async () => {
   const process = await read("../src/features/chat/transcript/TurnProcess.tsx");
   assert.match(process, /onClick=\{\(\) => disclosure\.toggle\(\)\}/);
-  assert.match(process, /aria-expanded=\{disclosure\.open\}/);
-  assert.match(process, /children\(disclosure\.open\)/);
-  assert.match(process, /const preview = !isActive && !disclosure\.open/);
+  assert.match(process, /aria-expanded=\{processOpen\}/);
+  assert.match(process, /children\(processOpen\)/);
+  assert.match(process, /const processOpen = disclosure\.open/);
 });

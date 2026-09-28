@@ -672,7 +672,7 @@
 
 .sidebar-list-label {
   color: var(--ds-text-muted);
-  font-size: var(--text-sm); /* section labels less micro */
+  font-size: var(--text-base); /* align section labels with session titles */
   font-weight: var(--font-weight-medium);
   letter-spacing: var(--tracking-wide);
   text-transform: uppercase;

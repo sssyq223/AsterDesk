@@ -42,6 +42,8 @@
 .main-pane {
   position: relative;
   display: flex;
+  container-type: inline-size;
+  container-name: main-pane;
   /* MainChat is the first-priority column and must never be compressed below
      the shared three-column layout floor. */
   min-width: var(--ds-main-pane-min-width, 450px);
@@ -202,12 +204,26 @@
   will-change: scroll-position;
   min-height: 0;
   flex: 1;
-  overflow: auto;
+  /* Keep the scroll container in the same mode even while the transcript is
+   * shorter than the viewport. A reconnect/status row must not switch it from
+   * `auto` to an overflowing state mid-turn, which changes the layout anchor. */
+  overflow-x: hidden;
+  overflow-y: scroll;
+  /* Keep wheel/touch scrolling, but do not let the native scrollbar appear
+   * and change the conversation's measured width during reconnects. */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   /* Keep the content axis stable when the scrollbar appears, but do not reserve
    * a second empty gutter on the left of the conversation. */
   scrollbar-gutter: stable;
-  /* Pinned-follow drives the scroll position; native anchoring fights it. */
-  overflow-anchor: none;
+  /* Let the browser preserve the reader's visible content when ordinary
+   * runtime rows grow below it. Explicit bottom-follow remains responsible
+   * only while the reader is pinned to the tail. */
+  overflow-anchor: auto;
+}
+
+.thread-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 /* Floats above the docked composer fade when the user scrolls away from latest */
@@ -257,7 +273,21 @@
   margin: 0 auto;
   transition: width var(--chat-width-transition);
   /* Keep the transcript edges on the same width band as the Composer. */
-  padding: 20px 0 calc(var(--composer-dock-height, 228px) + 16px);
+  /* The docked composer has 20px side rails. Keep transcript prose on the
+     same inner edge so tool rows and completion text do not sit wider than
+     the input box. */
+  padding: 20px 20px calc(var(--composer-dock-height, 228px) + 16px);
+}
+
+
+/* The minimap stays on the pane's left edge when a side panel narrows the
+ * conversation below its readable width. Reserve its rail inside the content
+ * band so the first characters never sit underneath the markers. */
+@container main-pane (max-width: 760px) {
+  .thread-content,
+  .transcript-settle-veil-band {
+    padding-inline: 20px;
+  }
 }
 
 /* Holds enough scroll height for the bounded first commit of a session switch to
@@ -361,24 +391,79 @@
   padding: 2px 0 12px;
 }
 
-/* The tail runtime status (working / planning / run activity) mounts and clears
- * with the turn's phase, and each of those rows is its own box: without a
- * reserve, an indicator appearing between two tool rows grows `.thread-content`
- * and pushes the rows the user is already reading off the top of the viewport
- * while pinned follow re-baselines to the new bottom. The lane reserves that
- * row for the whole running turn, so the status can come and go without moving
- * anything, and it stays reserved - empty and invisible - while a concrete row,
- * a permission card, or the answer itself owns the tail. The height is exactly
- * the indicator's own box: 8px padding-top, 4px padding-bottom, the 2px/8px
- * vertical margins and one line of its `--text-sm-plus` copy, the metrics both
- * `.working-indicator` and `.planning-state-indicator` build. `flow-root` keeps
- * those margins inside the reserve instead of letting them collapse out of a
- * lane that is empty at rest. An idle transcript does not render the lane at
- * all, so a finished transcript keeps its exact layout. */
+/* Runtime feedback is ordinary transcript flow. It grows below the current
+ * reading position and never reserves a permanent tail slot that can lift the
+ * messages above it when the turn starts or drop them when it settles. */
 .transcript-runtime-status {
+  --transcript-body-gap: var(--chat-transcript-gap, 8px);
   box-sizing: border-box;
-  display: flow-root;
-  min-height: calc(var(--text-base) * var(--leading-body) + 22px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--transcript-body-gap);
+  width: 100%;
+  min-width: 0;
+  position: relative;
+  z-index: 10;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  overflow: visible;
+}
+
+.transcript-runtime-timing {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--chat-transcript-line-height, 24.5px);
+  align-items: center;
+  padding-inline: 0;
+  border-bottom: 0;
+}
+
+.transcript-runtime-timing[data-empty="true"] {
+  border-bottom: 0;
+}
+
+.transcript-runtime-status > .run-activity-indicator,
+.transcript-runtime-status > .planning-state-indicator {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  z-index: 1;
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading, var(--leading-prose));
+  overflow: visible;
+}
+
+/* Keep the phase glyph inside the conversation column. It participates in the
+ * same inline row as the label so the glyph cannot protrude past the pane's
+ * left edge. */
+.transcript-runtime-status > .run-activity-indicator
+  :is(.working-indicator-phase-icon, .working-indicator-mark) {
+  position: relative;
+  left: 0;
+}
+
+/* Reconnect text can be much longer than the normal waiting label. Keep the
+ * inline label single-line so changing retry details does not create a second
+ * block in the transcript; the full error remains in the focused popover owned
+ * by RunActivityIndicator. */
+.transcript-runtime-status > .run-activity-indicator .working-indicator-label,
+.transcript-runtime-status > .planning-state-indicator {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 

@@ -39,6 +39,7 @@ test("the transcript owns one menu and each speaking row can open it", () => {
   assert.match(transcriptSource, /conversationMenuItems\(/);
   assert.match(messageRowSource, /onContextMenu=\{onContextMenu\}/);
   assert.match(messageRowSource, /userMessageMenuItems\(/);
+  assert.match(messageRowSource, /copyTextWithImages/);
   assert.match(assistantTurnSource, /onContextMenu=\{onContextMenu\}/);
   assert.match(assistantTurnSource, /assistantTurnMenuItems\(/);
 });

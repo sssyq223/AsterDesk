@@ -49,6 +49,61 @@ function assistant(
   };
 }
 
+function assistantToolCall(
+  id: string,
+  toolCallId: string,
+  seq: number,
+): MessageEntry {
+  return {
+    type: "message",
+    id,
+    parentId: null,
+    seq,
+    timestamp: seq,
+    message: {
+      role: "assistant",
+      api: "openai-responses",
+      provider: "openai-codex",
+      model: "gpt-5.5",
+      usage: {
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "toolUse",
+      timestamp: seq,
+      content: [
+        { type: "toolCall", id: toolCallId, name: "Read", arguments: {} },
+      ],
+    } as AgentMessage,
+  };
+}
+
+function toolResult(
+  id: string,
+  toolCallId: string,
+  seq: number,
+): MessageEntry {
+  return {
+    type: "message",
+    id,
+    parentId: null,
+    seq,
+    timestamp: seq,
+    message: {
+      role: "toolResult",
+      toolCallId,
+      toolName: "Read",
+      content: [{ type: "text", text: "ok" }],
+      isError: false,
+      timestamp: seq,
+    } as AgentMessage,
+  };
+}
+
 function compaction(
   id: string,
   seq: number,
@@ -160,6 +215,49 @@ describe("buildSessionContext", () => {
       "user",
     ]);
     expect(JSON.stringify(messages)).not.toContain("prior DeepSeek plan");
+  });
+
+  it("drops orphaned tool outputs left across a compaction boundary", () => {
+    const messages = buildSessionContext([
+      compaction("c1", 0),
+      toolResult("orphan", "missing-call|fc_1", 1),
+      user("u1", "continue", 2),
+    ]).messages;
+    expect(messages.map((message) => message.role)).toEqual([
+      "compactionSummary",
+      "user",
+    ]);
+    expect(JSON.stringify(messages)).not.toContain("missing-call");
+  });
+
+  it("keeps a complete Responses tool call and output pair", () => {
+    const messages = buildSessionContext([
+      user("u1", "read", 0),
+      assistantToolCall("a1", "call-1|fc_1", 1),
+      toolResult("r1", "call-1|fc_1", 2),
+      user("u2", "next", 3),
+    ]).messages;
+    expect(messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "toolResult",
+      "user",
+    ]);
+  });
+
+  it("matches legacy call-only and item-only tool ids", () => {
+    const messages = buildSessionContext([
+      user("u1", "read", 0),
+      assistantToolCall("a1", "fc_legacy", 1),
+      toolResult("r1", "call_legacy|fc_legacy", 2),
+      user("u2", "next", 3),
+    ]).messages;
+    expect(messages.map((message) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "toolResult",
+      "user",
+    ]);
   });
 
 });

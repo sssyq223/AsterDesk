@@ -473,8 +473,24 @@ function InlineCode({
     text && !className && !text.includes("\n")
       ? resolvePreviewTarget(text, root, baseDir)
       : null;
+  const lineRef = text?.match(/:(\d+(?:-\d+)?)(?::\d+)?$/)?.[1];
+  const sourceLabel = lineRef && target?.kind === "file"
+    ? `# ${target.path.replaceAll("\\", "/").split("/").pop() || target.path} (line ${lineRef})`
+    : null;
   const fileTitle = usePreviewTitle("file");
   const urlTitle = usePreviewTitle("url");
+  if (sourceLabel && target?.kind === "file") {
+    return (
+      <button
+        type="button"
+        className="chat-code-link chat-source-link"
+        title={fileTitle}
+        onClick={() => openFileRef(text ?? target.path, baseDir)}
+      >
+        {sourceLabel}
+      </button>
+    );
+  }
   if (!target) {
     return (
       <code className={className} {...rest}>

@@ -907,6 +907,11 @@
   align-items: center;
   gap: 6px;
   padding: 4px 6px;
+  cursor: pointer;
+}
+
+.provider-chosen-row-head:hover {
+  background: var(--ds-bg-hover);
 }
 
 .provider-chosen-row-id {
@@ -944,14 +949,25 @@
 }
 
 .provider-chosen-advanced-toggle {
+  display: inline-flex;
   flex: none;
-  padding: 2px 8px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border-radius: var(--radius-full);
   background: var(--ds-tile-deep);
   color: var(--ds-text-muted);
-  font-size: var(--text-3xs);
-  line-height: var(--leading-normal);
   cursor: pointer;
+}
+
+.provider-chosen-advanced-toggle > svg {
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.provider-chosen-advanced-toggle.is-expanded > svg {
+  transform: rotate(180deg);
 }
 
 .provider-chosen-advanced-toggle:hover,

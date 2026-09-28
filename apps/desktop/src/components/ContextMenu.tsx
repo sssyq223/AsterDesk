@@ -100,9 +100,11 @@ export function useContextMenu() {
 export function ContextMenu({
   state,
   onClose,
+  portalTarget,
 }: {
   state: ContextMenuState | null;
   onClose: () => void;
+  portalTarget?: Element | null;
 }) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<ContextMenuPlacement | null>(null);
@@ -242,6 +244,7 @@ export function ContextMenu({
   };
 
   if (!state || typeof document === "undefined") return null;
+  const target = portalTarget ?? document.body;
 
   return createPortal(
     <div
@@ -288,6 +291,6 @@ export function ContextMenu({
         </Fragment>
       ))}
     </div>,
-    document.body,
+    target,
   );
 }

@@ -5,6 +5,7 @@ import {
   durableCoversLiveSessionMessages,
   mergeLiveSessionMessages,
   optimisticUserMessage,
+  reconcileUserMessageEvent,
   removeLiveSessionMessage,
   upsertLiveSessionMessage,
 } from "../src/lib/session-transcript.ts";
@@ -169,6 +170,24 @@ test("host echo under the same id replaces the optimistic user row in place (D28
     durable,
   ]);
   assert.deepEqual(mergeLiveSessionMessages([message("earlier")], before), before);
+});
+
+test("a queued turn without an optimistic row starts a new transcript turn", () => {
+  const previous = message("previous-answer", {
+    content: "previous reply",
+    status: "complete",
+  });
+  const queued = message("queued-user", {
+    role: "user",
+    content: "queued follow-up",
+    status: "complete",
+  });
+
+  const afterStart = reconcileUserMessageEvent([previous], queued);
+  const afterEnd = reconcileUserMessageEvent(afterStart, queued);
+
+  assert.deepEqual(afterStart.map((row) => row.id), ["previous-answer", "queued-user"]);
+  assert.deepEqual(afterEnd.map((row) => row.id), ["previous-answer", "queued-user"]);
 });
 
 const at = (id, createdAt, overrides = {}) =>

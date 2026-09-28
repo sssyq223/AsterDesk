@@ -3,11 +3,9 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 const css = readFileSync(new URL("../src/styles/composer.css", import.meta.url), "utf8");
 
-test("queue scrollbar stays inside the rounded card with a transparent track", () => {
-  assert.match(css, /\.composer-queued-prompts\s*\{[^}]*box-sizing: border-box;[^}]*scrollbar-gutter: stable;[^}]*border-radius: var\(--radius-md\);/);
-  assert.match(css, /\.composer-queued-prompts::-webkit-scrollbar\s*\{ width: 8px; \}/);
-  assert.match(css, /\.composer-queued-prompts::-webkit-scrollbar-track\s*\{ background: transparent; \}/);
-  assert.match(css, /\.composer-queued-prompts::-webkit-scrollbar-thumb\s*\{[^}]*border: 2px solid transparent;[^}]*background-clip: padding-box;/);
+test("queue scrollbar is hidden while the card remains scrollable", () => {
+  assert.match(css, /\.composer-queued-prompts\s*\{[^}]*overflow-y: auto;[^}]*scrollbar-width: none;[^}]*scrollbar-gutter: auto;[^}]*border-radius: var\(--radius-md\);/);
+  assert.match(css, /\.composer-queued-prompts::-webkit-scrollbar\s*\{[^}]*display: none;[^}]*width: 0;[^}]*height: 0;/);
 });
 
 test("queue end drop target does not add a visible blank row", () => {

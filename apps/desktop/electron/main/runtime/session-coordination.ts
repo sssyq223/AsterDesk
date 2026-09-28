@@ -233,15 +233,13 @@ export function createSessionCoordination({
     return !isActiveTurn(envelope.sessionId, envelope.turnId);
   }
 
-  function shouldCreateTaskNotification(sessionId: string): boolean {
-    const window = getMainWindow();
-    const liveWindow = window !== null && !window.isDestroyed();
-    return shouldCreateTaskNotificationPolicy({
-      finishingSessionId: sessionId,
-      viewingSessionId: getViewingSessionId(),
-      windowVisible: liveWindow && window?.isVisible() === true,
-      windowFocused: liveWindow && window?.isFocused() === true,
-    });
+  /**
+   * Durable completion records also drive the Windows taskbar overlay badge.
+   * Native pop-up visibility is handled separately by notification-policy, so a
+   * focused chat can stay quiet while the unread count still reaches the tray.
+   */
+  function shouldCreateTaskNotification(_sessionId: string): boolean {
+    return true;
   }
 
   return {

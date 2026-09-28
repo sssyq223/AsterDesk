@@ -81,9 +81,8 @@ export function ConversationTopbar({
         </div>
       </div>
 
-      {sidebarCollapsed && (
+      {sidebarCollapsed && !workPanelOpen && (
       <div className="ct-right">
-        <div className="ct-actions">
           <TooltipButton
             type="button"
             className="ct-icon-btn"
@@ -103,7 +102,6 @@ export function ConversationTopbar({
             <IconSearch size={15} />
           </TooltipButton>
         </div>
-      </div>
       )}
     </div>
   );

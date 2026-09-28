@@ -45,6 +45,7 @@ import {
   nativePiSnapshot,
   type NativePiSnapshot,
 } from "./native-pi-session-lease.js";
+import { normalizeToolCallPairs } from "./session-context.js";
 
 export const NATIVE_PI_SESSION_PREFIX = "native-pi:";
 
@@ -1068,6 +1069,13 @@ export class NativePiSessionService {
         noTools: "all",
         thinkingLevel: thinkingLevel(context.thinkingLevel),
       });
+      // Native session files can predate the current tool-call persistence
+      // shape. Sanitize the in-memory request context before the first prompt
+      // so an orphaned function_call_output cannot poison a continued or
+      // forked session. The canonical transcript remains byte-preserving.
+      created.session.agent.state.messages = normalizeToolCallPairs(
+        created.session.agent.state.messages,
+      );
       // The persistent manager has already parsed the complete native branch;
       // AgentSession owns all later appends to that same file.
       session = created.session;

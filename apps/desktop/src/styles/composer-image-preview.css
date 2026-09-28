@@ -61,15 +61,15 @@
 .composer-image-preview {
   box-sizing: border-box;
   position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  padding: 24px 32px;
-  border: 0;
-  background: transparent;
+  width: min(78vw, 960px);
+  height: min(78dvh, 720px);
+  max-width: calc(100vw - 48px);
+  max-height: calc(100dvh - 48px);
+  margin: auto;
+  padding: 18px 24px;
+  border: 1px solid var(--gray-700);
+  border-radius: 16px;
+  background: var(--gray-1000);
   color: var(--gray-0);
   overflow: hidden;
   -webkit-app-region: no-drag;
@@ -82,7 +82,7 @@
 }
 
 .composer-image-preview::backdrop {
-  background: color-mix(in oklab, var(--gray-1000) 92%, transparent);
+  background: color-mix(in oklab, var(--gray-1000) 72%, transparent);
 }
 
 .composer-image-preview-header {
@@ -101,6 +101,14 @@
   font-size: var(--text-sm);
 }
 
+.composer-image-preview-position {
+  min-width: 48px;
+  color: var(--gray-300);
+  font-size: var(--text-sm);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 .composer-image-preview-viewport {
   position: relative;
   display: flex;
@@ -109,6 +117,28 @@
   width: 100%;
   overflow: hidden;
   overscroll-behavior: contain;
+}
+
+.composer-image-preview-navigation {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+  pointer-events: none;
+}
+
+.composer-image-preview-nav {
+  position: absolute;
+  top: 50%;
+  min-width: 40px !important;
+  min-height: 40px !important;
+  border: 1px solid var(--gray-600) !important;
+  background: var(--gray-800) !important;
+  pointer-events: auto;
+  transform: none;
 }
 
 .composer-image-preview-viewport > img {
@@ -165,8 +195,6 @@
 .composer-image-preview a:hover { background: var(--gray-700); }
 .composer-image-preview button:focus-visible,
 .composer-image-preview a:focus-visible { outline: 2px solid var(--gray-0); outline-offset: 2px; }
-.composer-image-preview output { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
-
 @media (max-width: 600px) {
   .composer-image-preview { padding: 16px; gap: 12px; }
 }

@@ -382,13 +382,22 @@ export function clipboardFiles(data: DataTransfer): File[] {
   return files;
 }
 
+/** Extract the image carried by AsterDesk's combined message clipboard HTML. */
+export function clipboardImageDataUrl(html: string): string | undefined {
+  if (!html.includes('data-asterdesk-clipboard="message-image"')) return undefined;
+  const match = html.match(/<img\b[^>]*\bsrc=["'](data:image\/[^"]+)["']/i);
+  return match?.[1];
+}
+
 /** Word may copy text plus a synthesized image of the same selection. Keep
  * that text editable, but preserve explicit native files and image-only paste. */
 export function preferClipboardText(
   text: string,
   files: readonly File[],
   resolveNativePath: (file: File) => string | null,
+  html = "",
 ): boolean {
+  if (html.includes('data-asterdesk-clipboard="message-image"')) return false;
   return (
     text.trim().length > 0 &&
     files.length > 0 &&

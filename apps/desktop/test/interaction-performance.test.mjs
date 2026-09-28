@@ -138,13 +138,15 @@ test("manual upward scrolling cancels pending transcript follow work", () => {
   assert.match(transcript, /setShowJump\(transition\.showJump\)/);
 });
 
-test("send re-pins before paint instead of flashing the old transcript position", () => {
+test("a new turn releases follow so streamed output grows below the reader", () => {
   const turnStartEffect = transcript.match(
-    /\/\/ Send \/ retry \/ regenerate[\s\S]*?useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[[\s\S]*?\]\);/,
+    /\/\/ A new turn releases bottom-follow[\s\S]*?useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[[\s\S]*?\]\);/,
   )?.[1] ?? "";
   assert.match(turnStartEffect, /const turnStarted = isRunning && !wasRunningRef\.current/);
   assert.match(turnStartEffect, /cancelFollowScroll\(\)/);
-  assert.match(turnStartEffect, /pinnedRef\.current = true/);
+  assert.match(turnStartEffect, /pinnedRef\.current = false/);
+  assert.match(turnStartEffect, /userReleasedFollowRef\.current = true/);
+  assert.match(turnStartEffect, /scrollHeight <= scroller\.clientHeight/);
   assert.match(turnStartEffect, /scrollToBottom\(\)/);
   assert.match(transcript, /const targetTop = Math\.max\(0, el\.scrollHeight - el\.clientHeight\)/);
 });

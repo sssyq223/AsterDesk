@@ -202,7 +202,7 @@ export function getToolSummary(toolName: string | undefined, args: unknown) {
 }
 
 export function formatToolDuration(totalSeconds: number) {
-  const seconds = Math.max(0, Math.floor(totalSeconds));
+  const seconds = totalSeconds > 0 ? Math.max(1, Math.ceil(totalSeconds)) : 0;
   const hours = Math.floor(seconds / 3_600);
   const minutes = Math.floor((seconds % 3_600) / 60);
   const remainingSeconds = seconds % 60;

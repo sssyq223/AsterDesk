@@ -35,9 +35,9 @@ export type NativeNotificationVisibility = {
 };
 
 /**
- * Task outcomes are only native when the app is unfocused. Interactive asks
- * retain their focused-background behavior, but stay silent for the exact
- * visible session that can answer them immediately.
+ * Task outcomes are announced on every completion. Interactive asks retain
+ * their focused-background behavior, but stay silent for the exact visible
+ * session that can answer them immediately.
  */
 export function shouldShowNativeNotification({
   kind,
@@ -46,7 +46,7 @@ export function shouldShowNativeNotification({
   windowVisible,
   windowFocused,
 }: NativeNotificationVisibility): boolean {
+  if (kind === "task") return true;
   if (!windowVisible || !windowFocused) return true;
-  if (kind === "task") return false;
   return viewingSessionId !== sessionId;
 }

@@ -32,7 +32,7 @@ import {
   matchPresetIndex,
 } from "../../lib/model-limit-presets";
 import { Button, Field, Input, Tooltip, TooltipButton, cx } from "../ui";
-import { IconClose, IconGripVertical, IconHelp, IconPlus, IconRefresh, IconSearch } from "../icons";
+import { IconChevronDown, IconClose, IconGripVertical, IconHelp, IconPlus, IconRefresh, IconSearch } from "../icons";
 import { SettingsMenuSelect } from "./SettingsMenuSelect";
 import { filterChosenModels, hidesAddedBinding } from "./model-chosen-filter";
 import { describeModelsFetchError } from "./model-fetch-error";
@@ -214,9 +214,7 @@ export function ModelSelectionPanes({
   const [chosenQuery, setChosenQuery] = useState("");
   const [customModelId, setCustomModelId] = useState("");
   const [customModelError, setCustomModelError] = useState("");
-  const [expandedModelId, setExpandedModelId] = useState<string | null>(
-    () => models[0]?.id ?? null,
-  );
+  const [expandedModelId, setExpandedModelId] = useState<string | null>(null);
 
   // The returned list is short and already local, so filtering is client-side:
   // no host search and no debounced IPC round trip.
@@ -540,7 +538,16 @@ export function ModelSelectionPanes({
                   }
                   {...reorder.rowEvents(binding.id)}
                 >
-                  <div className="provider-chosen-row-head">
+                  <div
+                    className="provider-chosen-row-head"
+                    onClick={(event) => {
+                      const target = event.target as HTMLElement;
+                      if (target.closest("button, input, textarea, select")) return;
+                      setExpandedModelId((current) =>
+                        current === binding.id ? null : binding.id,
+                      );
+                    }}
+                  >
                     <button
                       type="button"
                       className="provider-chosen-reorder"
@@ -562,7 +569,11 @@ export function ModelSelectionPanes({
                     </span>
                     <button
                       type="button"
-                      className="provider-chosen-advanced-toggle"
+                      className={cx(
+                        "provider-chosen-advanced-toggle",
+                        expanded && "is-expanded",
+                      )}
+                      aria-label={t("settings.advancedSettings", { defaultValue: t("settings.advanced") })}
                       aria-expanded={expanded}
                       aria-controls={advancedId}
                       onClick={() =>
@@ -571,7 +582,7 @@ export function ModelSelectionPanes({
                         )
                       }
                     >
-                      {t("settings.advanced")}
+                      <IconChevronDown size={14} aria-hidden />
                     </button>
                     <TooltipButton
                       type="button"

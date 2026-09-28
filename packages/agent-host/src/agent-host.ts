@@ -257,8 +257,11 @@ export class AgentHost {
   ingest(envelope: AgentEventEnvelope, meta: { interrupted?: boolean } = {}): void {
     const state = this.state(envelope.sessionId);
     const event = envelope.event;
-    const turnId = envelope.turnId ? this.resolveTurnId(state, envelope.turnId,
-      event.type === "agent_start" && !envelope.parentToolCallId) : state.activeTurnId;
+    const adoptsDispatch =
+      (event.type === "agent_start" ||
+        (event.type === "message_start" && event.message.role === "user")) &&
+      !envelope.parentToolCallId;
+    const turnId = envelope.turnId ? this.resolveTurnId(state, envelope.turnId, adoptsDispatch) : state.activeTurnId;
     const mapping = racpKindForAgentEvent(event.type, { interrupted: meta.interrupted });
     const meta2 = {
       turnId,
@@ -658,9 +661,22 @@ export class AgentHost {
         }
         const active = expected ? state.turns.get(expected) : undefined;
         const uncertainTarget = this.uncertainImmediate.get(turnId);
-        // A missing/stale observed id is never permission to steer a newer turn.
-        if (!this.runtime.steer || (!uncertainTarget && (!active || state.activeTurnId !== expected || !isActive(active.status)))) {
-          if (!expected && expectedTurnId == null && !this.isOccupied(state)) {
+        const steer = this.runtime.steer?.bind(this.runtime);
+        const canSteer = Boolean(
+          steer && (
+            Boolean(uncertainTarget) ||
+            (
+              active &&
+              state.activeTurnId === expected &&
+              isActive(active.status)
+            )
+          ),
+        );
+        // A stale renderer target is not permission to steer a newer turn. If
+        // the session is already idle, release this row into the normal drain
+        // so it starts a fresh turn instead of remaining stuck in the queue.
+        if (!steer || !canSteer) {
+          if (!this.isOccupied(state)) {
             await this.queue.promote(state.id, turnId);
             this.queue.resume(state.id);
             void this.drain(state.id);
@@ -675,7 +691,7 @@ export class AgentHost {
         this.notifyQueue(state.id);
         let accepted: boolean;
         try {
-          ({ accepted } = await this.runtime.steer({
+          ({ accepted } = await steer({
             sessionId: state.id,
             turnId: target,
             content: record.content,
@@ -1025,10 +1041,9 @@ export class AgentHost {
           state.status = "running";
           this.renumberQueue(state);
           this.notifyQueue(sessionId);
-          // The rest of the promoted block joins this turn as user input, so the
-          // messages stay adjacent instead of waiting for their own turns
-          // (ADR 0265). A runtime without steering keeps the previous behavior.
-          void this.deliverPromotedBlock(state, started.turnId);
+          // Every queued record, including promoted records, owns its own
+          // execution turn. Only an explicit Send-now request that observed a
+          // live turn may use RuntimePort.steer above.
           return;
         } catch (error) {
           turn.status = "failed";
@@ -1068,62 +1083,6 @@ export class AgentHost {
     }
   }
 
-  /**
-   * Deliver the promoted entries that are still queued into the turn that just
-   * started, so "Send now" twice puts both messages in front of the model
-   * together instead of spreading them over two turns (ADR 0265).
-   *
-   * The runtime only accepts input for a turn whose run is live, so a refusal is
-   * retried a bounded number of times. Anything still undelivered stays queued
-   * and leaves at the next boundary as its own turn: the previous behavior is
-   * the fallback, never a lost prompt.
-   */
-  private async deliverPromotedBlock(state: SessionState, runtimeTurnId: string): Promise<void> {
-    return this.withAdmission(state.id, async () => {
-    const steer = this.runtime.steer?.bind(this.runtime);
-    if (!steer) return;
-    for (let attempt = 0; attempt < PROMOTED_DELIVERY_ATTEMPTS; attempt += 1) {
-      const head = this.queue.peek(state.id);
-      if (!head || head.priority === undefined || this.deliveredImmediate.has(head.id) || this.uncertainImmediate.has(head.id)) return;
-      const active = state.activeTurnId ? state.turns.get(state.activeTurnId) : undefined;
-      if (!active || active.runtimeTurnId !== runtimeTurnId) {
-        // The turn ended (or moved on) while the block was being delivered.
-        return;
-      }
-      let accepted = false;
-      this.uncertainImmediate.set(head.id, runtimeTurnId);
-      this.sendingImmediate.add(head.id);
-      this.notifyQueue(state.id);
-      try {
-        ({ accepted } = await steer({
-          sessionId: state.id,
-          turnId: runtimeTurnId,
-          content: head.content,
-          sessionMessageId: head.sessionMessageId ?? head.userMessageId ?? head.id,
-          ...(head.attachments ? { attachments: head.attachments } : {}),
-          principal: { subject: head.principalSubject, roles: ["controller"] },
-        }));
-        this.uncertainImmediate.delete(head.id);
-        if (accepted) this.deliveredImmediate.add(head.id);
-      } catch {
-        // Unknown acknowledgement: keep the original target/ID gate even if
-        // this turn ends. Send now reconciles the receipt before any dispatch.
-        return;
-      } finally {
-        this.sendingImmediate.delete(head.id);
-        this.notifyQueue(state.id);
-      }
-      if (!accepted) {
-        await delay(PROMOTED_DELIVERY_RETRY_MS);
-        continue;
-      }
-      try { await this.queue.remove(state.id, head.id); } catch { return; }
-      this.markDeliveredIntoAnotherTurn(state, head.id);
-      this.renumberQueue(state);
-      this.notifyQueue(state.id);
-    }
-    });
-  }
 
   /**
    * An injected entry never runs its own turn: its input was delivered into the
@@ -1533,15 +1492,4 @@ export function hashInput(input: StartTurnParams["input"]): string {
     hash = ((hash << 5) + hash + encoded.charCodeAt(index)) | 0;
   }
   return `${encoded.length}:${(hash >>> 0).toString(16)}`;
-}
-
-export type { UiMessage };
-
-/** Bounded attempts to fold a promoted entry into the turn that just started. */
-const PROMOTED_DELIVERY_ATTEMPTS = 8;
-/** Gap between those attempts: the runtime accepts input once its run is live. */
-const PROMOTED_DELIVERY_RETRY_MS = 150;
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

@@ -30,6 +30,7 @@ import type { ContextMenuItem } from "../../../components/ContextMenu";
 /** Actions the builders call; the components own their real implementations. */
 export type MenuItemActions = {
   copyText: (text: string) => void;
+  copyTextWithImages?: (text: string, target: HTMLElement | null) => void;
   selectText: (element: HTMLElement | null) => void;
 };
 
@@ -66,19 +67,28 @@ export function userMessageMenuItems({
   onActivateRevision: (index: number) => void;
 }): ContextMenuItem[] {
   const items: ContextMenuItem[] = [];
-  if (text.trim()) {
+  const hasImage = Boolean(
+    selectTarget?.matches("img, [data-image-ref], [data-message-image-ref]") ||
+      selectTarget?.querySelector(".message-attachment-image img, img, [data-image-ref]"),
+  );
+  if (text.trim() || hasImage) {
     items.push({
       id: "copy",
       label: t("chat.copy"),
       icon: copyIcon(),
-      onSelect: () => actions.copyText(text),
+      onSelect: () =>
+        actions.copyTextWithImages
+          ? actions.copyTextWithImages(text, selectTarget)
+          : actions.copyText(text),
     });
-    items.push({
-      id: "select-text",
-      label: t("chat.selectMessageText"),
-      icon: selectIcon(),
-      onSelect: () => actions.selectText(selectTarget),
-    });
+    if (text.trim()) {
+      items.push({
+        id: "select-text",
+        label: t("chat.selectMessageText"),
+        icon: selectIcon(),
+        onSelect: () => actions.selectText(selectTarget),
+      });
+    }
   }
   if (editable) {
     items.push({

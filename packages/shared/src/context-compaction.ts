@@ -50,7 +50,11 @@ export function contextCompactionMark(
   const fallback = checkpointFallback(record.details);
   return {
     id: record.id,
+    ...(record.summary ? { summary: record.summary } : {}),
     throughMessageId: record.throughMessageId,
+    ...(record.firstKeptMessageId
+      ? { firstKeptMessageId: record.firstKeptMessageId }
+      : {}),
     generation: checkpointGeneration(record.details),
     summaryTokens: estimateSummaryTokens(record.summary ?? ""),
     summarized: checkpointSummarized(record.details),

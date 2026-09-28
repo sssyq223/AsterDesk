@@ -298,12 +298,22 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   assert.match(transcript, /function CompactionRow\(\{ mark \}/);
   assert.match(transcript, /chat\.compactionRow/);
   assert.match(transcript, /mark\.summarized/);
+  assert.match(transcript, /className="transcript-compaction-row transcript-compaction-row-button"/);
+  assert.match(transcript, /className="transcript-compaction-dialog-backdrop"/);
+  assert.match(transcript, /className="transcript-compaction-dialog-summary"/);
+  assert.match(transcript, /setSummaryOpen\(true\)/);
+  assert.match(transcript, /mark\.summary/);
   assert.match(transcript, /chat\.compactionRowNoSummary/);
   // A retained-tail recovery is labelled as a failed summary, never as a
   // summary of N tokens (#543).
   assert.match(transcript, /mark\.fallback/);
   assert.match(transcript, /chat\.compactionRowSummaryFailed/);
   assert.match(styles, /\.transcript-compaction-row \{/);
+  assert.match(styles, /\.transcript-compaction-row \{[\s\S]*?font-size: var\(--text-base\);[\s\S]*?line-height: var\(--chat-reading-leading/);
+  assert.match(styles, /\.transcript-compaction-copy \{[\s\S]*?display: inline;/);
+  assert.match(styles, /\.run-activity-indicator\[data-phase="compacting"\] \{[\s\S]*?gap: 8px;/);
+  assert.doesNotMatch(styles, /\.run-activity-indicator\[data-phase="compacting"\] \.working-indicator-label,[\s\S]*?clip: rect/);
+  assert.match(styles, /\.transcript-compaction-card \{/);
   // The inspector keeps its own line, now fed by the newest row.
   assert.match(
     inspector,

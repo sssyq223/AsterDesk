@@ -49,11 +49,18 @@ describe("contextCompactionMark", () => {
   it("describes one compaction for its transcript row and the inspector", () => {
     expect(contextCompactionMark(record({ details: { generation: 3 } }))).toEqual({
       id: "checkpoint-1",
+      summary: "a".repeat(400),
       throughMessageId: "m9",
       generation: 3,
       summaryTokens: 100,
       summarized: true,
     });
+  });
+
+  it("keeps the retained-message anchor for bounded transcript placement", () => {
+    expect(
+      contextCompactionMark(record({ firstKeptMessageId: "m10" })),
+    ).toHaveProperty("firstKeptMessageId", "m10");
   });
 
   it("marks a rollover checkpoint as carrying no real summary", () => {

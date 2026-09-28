@@ -24,6 +24,21 @@
  .chat-code-link:focus-visible code {
   color: var(--ds-accent);
   text-decoration-color: var(--ds-accent);
+
+/* Source references such as `runtime.ts:2163-2168` use the same compact blue
+   affordance as ordinary markdown file links, rather than an inline code chip. */
+.chat-source-link {
+  color: var(--ds-accent);
+  font-family: var(--font-sans);
+  font-size: inherit;
+  line-height: inherit;
+  text-decoration: none;
+}
+.chat-source-link:hover,
+.chat-source-link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 }
 .message-row.user .message-bubble .chat-code-link code,
 .message-row.user .message-bubble .chat-code-link:hover code,

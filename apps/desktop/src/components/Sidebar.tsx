@@ -2144,7 +2144,7 @@ export function Sidebar({
             ariaLabel={t("nav.newProject")}
             onClick={() => void openProjectPicker()}
           >
-            <IconNewProject size={14} />
+            <IconPlus size={14} />
           </TooltipButton>
         </div>
 

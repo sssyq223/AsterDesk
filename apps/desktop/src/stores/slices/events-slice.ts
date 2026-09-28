@@ -167,7 +167,14 @@ export function createEventsSlice({
         (event.type === "status" ? event.status.currentTurnId : undefined);
       const backgroundCompactionStart =
         event.type === "compaction_start" && event.background === true;
+      // Desktop Main emits the queued turn's user message before the sidecar's
+      // `agent_start`. Treat that canonical user boundary as the start of the
+      // new turn, otherwise the stale previous turn id filters the row out and
+      // the queued assistant response is rendered as a continuation of it.
+      const userMessageStartsTurn =
+        event.type === "message_start" && event.message.role === "user";
       const startsTurn =
+        userMessageStartsTurn ||
         event.type === "agent_start" ||
         event.type === "turn_start" ||
         (event.type === "compaction_start" && !backgroundCompactionStart);

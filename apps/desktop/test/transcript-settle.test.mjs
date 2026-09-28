@@ -131,19 +131,29 @@ test("a long transcript mounts under the settle veil and lifts it from measured 
   );
 });
 
-test("pinned follow re-pins inside the resize observer, on the border box", () => {
-  // A frame requested from a ResizeObserver callback lands in the next frame,
-  // so the grown content painted unpinned once. Re-pinning inside the callback
-  // (after layout, before paint) removes that frame. A held disclosure
-  // position (#324) is restored ahead of it, in the same callback.
+test("pinned follow only re-pins for growth inside the resize observer", () => {
+  // A reconnect row may disappear after it has pushed the transcript upward.
+  // The observer must follow growth and viewport changes, but must not snap to
+  // a smaller bottom when that temporary row is removed.
   assert.match(
     transcript,
     /const followScrollNow = useCallback\(\(\) => \{[\s\S]{0,400}?if \(!paneVisibleRef\.current \|\| !pinnedRef\.current\) return;\s*cancelFollowScroll\(\);\s*scrollToBottom\(\);/,
   );
-  assert.match(transcript, /new ResizeObserver\(followScrollNow\)/);
+  assert.match(transcript, /const ro = new ResizeObserver\(\(\) => \{/);
+  assert.match(transcript, /current\.scrollHeight > previous\.scrollHeight/);
   assert.doesNotMatch(transcript, /new ResizeObserver\(scheduleFollowScroll\)/);
   // The composer publishes its height as the content's bottom padding; only the
   // border box sees that change. The scroller's own box covers window resizes.
   assert.match(transcript, /ro\.observe\(content, \{ box: "border-box" \}\)/);
   assert.match(transcript, /ro\.observe\(scroller, \{ box: "border-box" \}\)/);
+});
+
+test("reconnect keeps the running turn latched without reserving a fixed runtime lane", () => {
+  assert.match(transcript, /const runtimeTurnLatchRef = useRef/);
+  assert.match(transcript, /runtimeSignal =/);
+  assert.match(transcript, /runtimeTurnLatchRef\.current\.active/);
+  assert.match(transcript, /const transcriptRunning =\s*!readingWindow && \(runtimeSignal \|\| runtimeTurnLatchRef\.current\.active\)/);
+  assert.match(shell, /\.transcript-runtime-status \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?gap: var\(--transcript-body-gap\);[\s\S]*?overflow: visible;/);
+  assert.match(shell, /\.transcript-runtime-status > \.run-activity-indicator,[\s\S]*?height: auto;[\s\S]*?padding: 0;[\s\S]*?line-height: var\(--chat-reading-leading, var\(--leading-prose\)\);/);
+  assert.doesNotMatch(transcript, /runtimeLaneHeldRef/);
 });

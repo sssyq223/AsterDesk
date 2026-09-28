@@ -6,6 +6,13 @@
  */
 .thread-content {
   --chat-reading-leading: 1.75;
+  --chat-transcript-line-height: calc(
+    var(--text-base) * var(--chat-reading-leading)
+  );
+  /* Execution rows use the same vertical distance as one readable prose line. */
+  --chat-transcript-gap: calc(
+    var(--text-base) * var(--chat-reading-leading)
+  );
   /* Tool metadata follows the neutral waiting-model status, not blue activity ink. */
   --chat-tool-ink: var(--ds-info);
   --chat-tool-heading: var(--ds-info);
@@ -34,6 +41,22 @@
   font-size: var(--text-base);
   line-height: var(--chat-reading-leading);
   color: var(--chat-tool-ink);
+}
+
+/* All transcript counters use one numeric face and tabular digits. This keeps
+   elapsed time, step totals, and edit counts aligned even when their labels
+   come from different rows or contain CJK text. */
+.thread-content :is(
+  .tool-activity-label,
+  .tool-activity-count,
+  .working-elapsed,
+  .tool-row-diff-counts.diff-counts,
+  .transcript-completed-changes-totals > .diff-counts,
+  .transcript-completed-changes-file > .diff-counts > span
+) {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
 }
 
 /* Edit/write rows keep their +/− counts on the same readable scale as the
@@ -164,7 +187,7 @@
 /* The runtime status below tool rows uses the same readable metrics as the
    tool row above; the compact 13px/1.25 fallback made its baseline look too tight. */
 .thread-content :is(
-  .turn-process-runtime-status > .run-activity-indicator,
+  .transcript-runtime-status > .run-activity-indicator,
   .tool-activity-runtime-status > .run-activity-indicator
 ) {
   font-size: var(--text-base);
@@ -172,8 +195,8 @@
   padding-block: 0;
 }
 .thread-content :is(
-  .turn-process-runtime-status .working-indicator-label,
-  .turn-process-runtime-status .working-elapsed,
+  .transcript-runtime-status .working-indicator-label,
+  .transcript-runtime-status .working-elapsed,
   .tool-activity-runtime-status .working-indicator-label,
   .tool-activity-runtime-status .working-elapsed
 ) {

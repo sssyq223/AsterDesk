@@ -14,6 +14,7 @@ const [transcript, markdown, api, main, panel, protocol, hook] = await Promise.a
   read("../../../packages/shared/src/protocol.ts"),
   read("../src/lib/use-referenced-image-data-url.ts"),
 ]);
+const composerPreview = await read("../src/features/chat/composer/ComposerImagePreview.tsx");
 
 test("in-chat image display has a contained renderer-to-main bridge", () => {
   assert.match(protocol, /fsReadImageDataUrl: "asterdesk\/fs\/readImageDataUrl"/);
@@ -45,7 +46,14 @@ test("user image thumbnails open a downloadable lightbox instead of the work pan
     transcript,
     /className="image-lightbox" role="dialog"/,
   );
-  assert.match(transcript, /download=\{activeName\}/);
+  assert.match(transcript, /className="image-lightbox-name"\>{activeName}<\/span>/);
+  assert.match(transcript, /copyImageElementToClipboard/);
+  assert.match(transcript, /imageRef\.current/);
+  assert.match(transcript, /id: "download-image"/);
+  assert.match(transcript, /downloadImageDataUrl\(activeDataUrl, activeName\)/);
+  assert.doesNotMatch(transcript, /className="image-lightbox-copy"/);
+  assert.doesNotMatch(transcript, /className="image-lightbox-download"/);
+  assert.match(transcript, /onSelect: \(\) => \{ void copyImage\(\); \}/);
   assert.match(transcript, /className="image-lightbox-close" onClick=\{onClose\}/);
   assert.match(transcript, /collectImageGallery\(galleryId, fallback\)/);
   assert.match(transcript, /data-image-gallery=\{galleryId\}/);
@@ -55,6 +63,20 @@ test("user image thumbnails open a downloadable lightbox instead of the work pan
     transcript,
     /attachment\.kind === "image" \?/,
   );
+});
+
+test("composer image preview copies the decoded image instead of only its preview URL", () => {
+  assert.match(composerPreview, /copyImageElementToClipboard/);
+  assert.match(composerPreview, /imageRef\.current/);
+  assert.match(composerPreview, /copyImageBlobToClipboard\(await response\.blob\(\)\)/);
+  assert.match(composerPreview, /id: "download-image"/);
+  assert.match(composerPreview, /downloadImageDataUrl\(src, reference\.name\)/);
+  assert.match(composerPreview, /composer-image-preview-navigation/);
+  assert.match(composerPreview, /composer-image-preview-nav-previous/);
+  assert.match(composerPreview, /composer-image-preview-nav-next/);
+  assert.doesNotMatch(composerPreview, /composer-image-preview-controls/);
+  assert.match(composerPreview, /window\.addEventListener\("pointerdown", onOutsidePointerDown, true\)/);
+  assert.match(composerPreview, /event\.clientX < rect\.left[\s\S]*?event\.clientY > rect\.bottom/);
 });
 
 test("local markdown images render inline with a chip fallback", () => {
@@ -70,7 +92,7 @@ test("message lightbox escapes clipped ancestors and uses native modal focus man
   assert.match(dialog, /preview \? \(/);
   assert.match(dialog, /images=\{preview\.images\}/);
   assert.match(lightbox, /const entries = images\?\.length/);
-  assert.match(lightbox, /return createPortal\([\s\S]*<dialog[\s\S]*<\/dialog>, document.body/);
+  assert.match(lightbox, /return createPortal\([\s\S]*<dialog[\s\S]*<\/dialog>[\s\S]*document.body/);
   assert.match(lightbox, /useBlockingOverlay\(\)/);
   assert.match(lightbox, /dialog\.showModal\(\)/);
   assert.match(lightbox, /dialog\.close\(\)/);
@@ -79,6 +101,9 @@ test("message lightbox escapes clipped ancestors and uses native modal focus man
   assert.match(lightbox, /onKeyDown=[\s\S]*event.stopPropagation\(\)/);
   assert.match(lightbox, /event\.key === "ArrowLeft" \|\| event\.key === "ArrowRight"/);
   assert.match(lightbox, /className="image-lightbox-navigation"/);
+  assert.match(lightbox, /image-lightbox-nav-side image-lightbox-nav-previous/);
+  assert.match(lightbox, /image-lightbox-nav-side image-lightbox-nav-next/);
+  assert.match(lightbox, /window\.addEventListener\("pointerdown", onOutsidePointerDown, true\)/);
   assert.match(lightbox, /imagePreview\.position/);
   assert.match(lightbox, /autoFocus className="image-lightbox-close"/);
   assert.match(lightbox, /image\.decode\(\)[\s\S]*image\.naturalWidth[\s\S]*image\.naturalHeight/);
@@ -92,8 +117,11 @@ test("lightbox CSS reserves a toolbar and explicitly contains images within the 
   const css = await read("../src/styles/messages.css");
   assert.match(css, /dialog\.image-lightbox\[open\]\s*\{[^}]*display:grid; place-items:center/);
   assert.match(css, /dialog\.image-lightbox::backdrop/);
+  assert.match(css, /dialog\.image-lightbox\s*\{[^}]*width:min\(78vw, 960px\); height:min\(78dvh, 720px\)/);
+  assert.match(css, /dialog\.image-lightbox\s*\{[^}]*border-radius:16px/);
   assert.match(css, /\.image-lightbox-toolbar\s*\{[^}]*flex:0 0 auto/);
-  assert.match(css, /\.image-lightbox-navigation\s*\{[^}]*display:flex/);
+  assert.match(css, /\.image-lightbox-navigation\s*\{[^}]*position:absolute; inset:0;[^}]*display:flex;[^}]*align-items:center;[^}]*justify-content:space-between/);
+  assert.match(css, /\.image-lightbox-nav-side\s*\{[^}]*position:static;[^}]*pointer-events:auto/);
   assert.match(css, /\.image-lightbox-position\s*\{[^}]*font-variant-numeric:tabular-nums/);
   assert.match(css, /\.image-lightbox-viewport\s*\{[^}]*min-height:0/);
   assert.match(css, /\.image-lightbox-viewport > img\.image-lightbox-image\s*\{[^}]*position:absolute; left:50%; top:50%;[^}]*max-width:none; max-height:none;[^}]*object-fit:contain/);

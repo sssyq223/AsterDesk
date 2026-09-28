@@ -3555,7 +3555,7 @@ describe("DesktopAgentRuntime tool history restore (D120)", () => {
     await runtime.dispose();
   });
 
-  it("synthesizes a carrier for tool rows whose assistant row was lost", async () => {
+  it("drops tool rows whose assistant row was lost", async () => {
     const runtime = createRuntime({
       history: [
         {
@@ -3570,20 +3570,7 @@ describe("DesktopAgentRuntime tool history restore (D120)", () => {
     });
     const messages = (runtime as any).agent.state.messages;
 
-    expect(messages.map((m: any) => m.role)).toEqual([
-      "user",
-      "assistant",
-      "toolResult",
-    ]);
-    expect(messages[1].content).toEqual([
-      {
-        type: "toolCall",
-        id: "call-1",
-        name: "Grep",
-        arguments: { pattern: "renderFormContent" },
-      },
-    ]);
-    expect(messages[1].stopReason).toBe("toolUse");
+    expect(messages.map((m: any) => m.role)).toEqual(["user"]);
 
     await runtime.dispose();
   });
@@ -6099,6 +6086,43 @@ describe("DesktopAgentRuntime inline context compaction", () => {
         expect.objectContaining({ role: "user", content: "message created while the checkpoint was preparing" }),
       ]),
     );
+    await runtime.dispose();
+  });
+
+  it("keeps a continuation moving when background compaction is still pending", async () => {
+    const runtime = createRuntime({
+      host: { call: vi.fn().mockResolvedValue(undefined) },
+      history,
+    });
+    const pendingJob = new Promise<void>(() => {});
+    (runtime as any).backgroundCompaction = {
+      snapshot: { entries: history, throughMessageId: "recent-user" },
+      retentionMode: "active_turn",
+      abort: new AbortController(),
+      promise: pendingJob,
+    };
+    const context = {
+      systemPrompt: "base",
+      messages: [{ role: "user", content: "reduced tail", timestamp: Date.now() }],
+      tools: [],
+    };
+    vi.spyOn(runtime as any, "rebuiltAgentContext").mockReturnValue(context);
+    vi.spyOn(runtime as any, "contextBudget")
+      .mockReturnValueOnce(overBudget())
+      .mockReturnValueOnce({ ...overBudget(), tokens: 40_000 });
+
+    const result = await Promise.race([
+      (runtime as any).prepareNextTurn(nextTurn),
+      new Promise<never>((_, reject) =>
+        setTimeout(
+          () => reject(new Error("continuation waited for background compaction")),
+          100,
+        ),
+      ),
+    ]);
+
+    expect(result.context).toBe(context);
+    expect((runtime as any).backgroundCompaction).toBeDefined();
     await runtime.dispose();
   });
 

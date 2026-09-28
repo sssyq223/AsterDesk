@@ -79,7 +79,9 @@ export function projectTurnProcess(entry: AssistantTurnEntry) {
     part.kind !== "message" || part.message.role !== "user",
   ).at(-1);
   const answer =
-    last?.kind === "message" && last.message.content.trim() ? last : undefined;
+    last?.kind === "message" && last.message.content.trim()
+      ? last
+      : undefined;
   const process: AssistantTurnPart[] = [];
   const responses: Extract<AssistantTurnPart, { kind: "message" }>[] = [];
   for (const part of entry.parts) {
@@ -138,7 +140,7 @@ export function turnElapsedSeconds(timing: TurnTiming, active: boolean, now: num
   const { startedAt, endedAt } = turnProcessTiming([], timing);
   const end = active ? now : endedAt;
   if (startedAt === undefined || end === undefined || !Number.isFinite(end) || end < startedAt) return undefined;
-  return Math.floor((end - startedAt) / 1000);
+  return Math.ceil((end - startedAt) / 1000);
 }
 
 export function turnProcessStatus(parts: readonly AssistantTurnPart[], active: boolean, runtime?: RuntimeTurnTiming) {

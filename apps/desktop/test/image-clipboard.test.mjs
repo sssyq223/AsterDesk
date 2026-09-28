@@ -16,10 +16,13 @@ test("image copy normalizes non-PNG blobs and sends a MIME-aware data URL", () =
   assert.match(helper, /const dataUrl = `data:\$\{mimeType\};base64,\$\{base64\}`/);
   assert.match(helper, /api\.writeClipboardImage\(dataUrl\)/);
   assert.match(helper, /new ClipboardItem\(\{ \[mimeType\]: clipboardBlob \}\)/);
+  assert.match(helper, /api\.writeClipboardImage\([\s\S]*normalizedDataUrl,[\s\S]*combinedClipboardHtml/);
+  assert.match(helper, /"text\/html": new Blob\(\[combinedClipboardHtml/);
 });
 
 test("native clipboard accepts the MIME-aware image data URL", () => {
   assert.match(main, /source\.startsWith\("data:image\/"\)/);
   assert.match(main, /nativeImage\.createFromDataURL\(source\)/);
   assert.match(main, /nativeImage\.createFromBuffer\(Buffer\.from\(source, "base64"\)\)/);
+  assert.match(main, /clipboard\.write\(\{ image, text: input\.text \?\? "", html: input\.html \?\? "" \}\)/);
 });

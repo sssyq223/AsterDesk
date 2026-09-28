@@ -32,14 +32,18 @@ import { messageThinking as thinkingText } from "../../../lib/assistant-turns";
 import { useReferencedImageDataUrl } from "../../../lib/use-referenced-image-data-url";
 import { useVerifiedChatText } from "../../../hooks/use-verified-chat-text";
 import { isHtmlFilePath } from "../../../lib/chat-links";
-import { copyImageBlobToClipboard } from "../../../lib/copy-image-to-clipboard";
+import {
+  copyImageBlobToClipboard,
+  copyImageElementToClipboard,
+  downloadImageDataUrl,
+} from "../../../lib/copy-image-to-clipboard";
 import type { SourcePositionProps } from "../../../lib/markdown-source";
 import { getToolAction, type ToolAction } from "../../../lib/tool-display";
 import { calculateTokenRate } from "../../../lib/context-usage";
 import { modelDisplayName } from "../../../lib/composer-models";
 import { useAppStore } from "../../../stores/app-store";
-import { useTranscriptMenu } from "./TranscriptMenu";
 import { Markdown, useCopy } from "../../../components/Markdown";
+import { ContextMenu, useContextMenu } from "../../../components/ContextMenu";
 import {
   IconArchive,
   IconAudio,
@@ -557,7 +561,15 @@ export function MessageAttachmentImage({
   const dataUrl = useReferencedImageDataUrl(attachment.ref, attachment.mimeType);
   const [preview, setPreview] = useState<{ images: ImageLightboxItem[]; index: number } | null>(null);
   if (!dataUrl) {
-    return <FileRefChip name={attachment.name} path={attachment.ref} kind="image" onOpen={onOpenFile} />;
+    return (
+      <span
+        data-image-ref={attachment.ref}
+        data-image-mime={attachment.mimeType}
+        data-image-name={attachment.name}
+      >
+        <FileRefChip name={attachment.name} path={attachment.ref} kind="image" onOpen={onOpenFile} />
+      </span>
+    );
   }
   const openPreview = () => {
     const fallback = { name: attachment.name, dataUrl };
@@ -577,7 +589,8 @@ export function MessageAttachmentImage({
         data-image-gallery={galleryId}
         data-image-preview-src={dataUrl}
         data-image-preview-name={attachment.name}
-        onClick={openPreview}
+        data-image-ref={attachment.ref}
+        data-image-mime={attachment.mimeType}
       >
         <img src={dataUrl} alt={attachment.name} />
       </button>
@@ -630,7 +643,7 @@ export function ImageLightbox({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const openTranscriptMenu = useTranscriptMenu();
+  const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
   const showToast = useAppStore((state) => state.showToast);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -677,6 +690,21 @@ export function ImageLightbox({
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
     };
   }, []);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const onOutsidePointerDown = (event: PointerEvent) => {
+      const rect = dialog.getBoundingClientRect();
+      if (
+        event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom
+      ) {
+        onClose();
+      }
+    };
+    window.addEventListener("pointerdown", onOutsidePointerDown, true);
+    return () => window.removeEventListener("pointerdown", onOutsidePointerDown, true);
+  }, [onClose]);
   useLayoutEffect(() => {
     const element = viewportRef.current;
     if (!element) return;
@@ -694,8 +722,20 @@ export function ImageLightbox({
     : undefined;
   const copyImage = useCallback(async () => {
     try {
-      const blob = await fetch(activeDataUrl).then((response) => response.blob());
-      await copyImageBlobToClipboard(blob);
+      const image = imageRef.current;
+      if (image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0) {
+        try {
+          await copyImageElementToClipboard(image);
+          showToast(t("chat.copied"), { variant: "success" });
+          return;
+        } catch {
+          // A cross-origin preview may taint the canvas. Keep the original
+          // blob path as a fallback for previews that can still be fetched.
+        }
+      }
+      const response = await fetch(activeDataUrl);
+      if (!response.ok) throw new Error(`Image preview request failed: ${response.status}`);
+      await copyImageBlobToClipboard(await response.blob());
       showToast(t("chat.copied"), { variant: "success" });
     } catch {
       showToast(t("chat.copyFailed"), { variant: "error" });
@@ -707,10 +747,16 @@ export function ImageLightbox({
     );
   }, [entries.length]);
   return createPortal(
+    <>
     <dialog ref={dialogRef} className="image-lightbox" role="dialog" aria-modal="true" aria-label={activeName}
       onCancel={(event) => { event.preventDefault(); onClose(); }}
       onKeyDown={(event) => {
         event.stopPropagation();
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
+          event.preventDefault();
+          void copyImage();
+          return;
+        }
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
           move(event.key === "ArrowLeft" ? -1 : 1);
@@ -719,13 +765,19 @@ export function ImageLightbox({
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        openTranscriptMenu(event, {
+        openContextMenu(event, {
           label: t("chat.imagePreview.title"),
           items: [{
             id: "copy-image",
             label: t("chat.copy"),
             icon: <IconCopy size={14} />,
             onSelect: () => { void copyImage(); },
+          }, {
+            id: "download-image",
+            label: t("chat.imagePreview.download"),
+            icon: <IconDownload size={14} />,
+            disabled: status !== "ready" || !activeDataUrl,
+            onSelect: () => { downloadImageDataUrl(activeDataUrl, activeName); },
           }],
         });
       }}
@@ -735,41 +787,42 @@ export function ImageLightbox({
           <span className="image-lightbox-name">{activeName}</span>
           <div className="image-lightbox-actions">
             {entries.length > 1 ? (
-              <div className="image-lightbox-navigation" role="group" aria-label={t("chat.imagePreview.title")}>
-                <button
-                  type="button"
-                  className="image-lightbox-nav"
-                  disabled={activeIndex === 0}
-                  onClick={() => move(-1)}
-                  aria-label={t("chat.imagePreview.previous")}
-                  title={t("chat.imagePreview.previous")}
-                ><IconChevronLeft size={18} /></button>
-                <span className="image-lightbox-position" role="status">
-                  {t("chat.imagePreview.position", { current: activeIndex + 1, total: entries.length })}
-                </span>
-                <button
-                  type="button"
-                  className="image-lightbox-nav"
-                  disabled={activeIndex === entries.length - 1}
-                  onClick={() => move(1)}
-                  aria-label={t("chat.imagePreview.next")}
-                  title={t("chat.imagePreview.next")}
-                ><IconChevronRight size={18} /></button>
-              </div>
+              <span className="image-lightbox-position" role="status">
+                {t("chat.imagePreview.position", { current: activeIndex + 1, total: entries.length })}
+              </span>
             ) : null}
-            <a className="image-lightbox-download" href={activeDataUrl} download={activeName} aria-label={t("chat.imagePreview.download")} title={t("chat.imagePreview.download")}><IconDownload size={20} /></a>
             <button type="button" autoFocus className="image-lightbox-close" onClick={onClose} aria-label={t("common.close")} title={t("common.close")}><IconX size={20} /></button>
           </div>
         </div>
         <div className="image-lightbox-viewport" ref={viewportRef} aria-busy={status === "loading"}>
           {status !== "ready" ? <div className="image-lightbox-status" role="status">{t(status === "error" ? "chat.imagePreview.error" : "common.loading")}</div> : null}
+          {entries.length > 1 ? <div className="image-lightbox-navigation" role="group" aria-label={t("chat.imagePreview.title")}>
+            <button
+              type="button"
+              className="image-lightbox-nav image-lightbox-nav-side image-lightbox-nav-previous"
+              disabled={activeIndex === 0}
+              onClick={() => move(-1)}
+              aria-label={t("chat.imagePreview.previous")}
+              title={t("chat.imagePreview.previous")}
+            ><IconChevronLeft size={18} /></button>
+            <button
+              type="button"
+              className="image-lightbox-nav image-lightbox-nav-side image-lightbox-nav-next"
+              disabled={activeIndex === entries.length - 1}
+              onClick={() => move(1)}
+              aria-label={t("chat.imagePreview.next")}
+              title={t("chat.imagePreview.next")}
+            ><IconChevronRight size={18} /></button>
+          </div> : null}
           <img ref={imageRef} key={activeDataUrl} className="image-lightbox-image" src={activeDataUrl} alt={activeName} draggable={false}
             onLoad={(event) => { setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight }); setStatus("ready"); }}
             onError={() => setStatus("error")}
             style={imageStyle} />
         </div>
       </div>
-    </dialog>, document.body,
+    </dialog>
+      <ContextMenu state={contextMenu} onClose={closeContextMenu} portalTarget={dialogRef.current} />
+    </>, document.body,
   );
 }
 

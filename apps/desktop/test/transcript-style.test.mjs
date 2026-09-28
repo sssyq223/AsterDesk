@@ -20,6 +20,13 @@ const minimapSource = await readFile(
   "utf8",
 );
 
+test("transcript elapsed, step and change counts share numeric typography", () => {
+  assert.match(
+    stylesSource,
+    /\.thread-content :is\([\s\S]*?\.tool-activity-label,[\s\S]*?\.tool-activity-count,[\s\S]*?\.working-elapsed,[\s\S]*?\.tool-row-diff-counts\.diff-counts,[\s\S]*?font-family: var\(--font-sans\);[\s\S]*?font-variant-numeric: tabular-nums;[\s\S]*?font-feature-settings: "tnum";/,
+  );
+});
+
 test("user turns keep a compact right-aligned plate", () => {
   const userBubbleStyles = stylesSource.match(
     /\.message-row\.user \.message-bubble \{([^}]*)\}/,

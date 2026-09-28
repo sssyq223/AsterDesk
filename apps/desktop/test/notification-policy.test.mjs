@@ -45,7 +45,7 @@ test("fails safe when the viewing context is unknown", () => {
 });
 
 
-test("suppresses focused task banners for background sessions", () => {
+test("shows focused task banners for completion feedback", () => {
   assert.equal(
     shouldShowNativeNotification({
       kind: "task",
@@ -54,7 +54,7 @@ test("suppresses focused task banners for background sessions", () => {
       windowVisible: true,
       windowFocused: true,
     }),
-    false,
+    true,
   );
 });
 

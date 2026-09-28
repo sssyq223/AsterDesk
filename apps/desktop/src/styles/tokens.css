@@ -385,6 +385,8 @@
   --leading-relaxed: 1.5;
   --leading-chat: 1.55;
   --leading-prose: 1.6;
+  /* Shared vertical rhythm between transcript rows and execution states. */
+  --chat-transcript-gap: 8px;
   --leading-row: calc(18px * var(--font-scale)); /* sidebar thread titles */
 
   --tracking-tighter: -0.03em;

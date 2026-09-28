@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { ContextMenu, useContextMenu } from "../../../components/ContextMenu";
 import { IconClose, IconCopy, IconImage } from "../../../components/icons";
 import { useAppStore } from "../../../stores/app-store";
-import { copyImageBlobToClipboard } from "../../../lib/copy-image-to-clipboard";
+import { copyImageBlobToClipboard, copyImageElementToClipboard } from "../../../lib/copy-image-to-clipboard";
 import type { ComposerImagePreviewController } from "./hooks/useComposerImagePreview";
 
 /** Attachment controls sit inside the shell, above and outside the editable draft. */
@@ -32,6 +32,9 @@ export function ComposerImageAttachments({ controller, onRemove, disabled }: {
               onContextMenu={(event) => {
                 event.preventDefault();
                 event.stopPropagation();
+                // Keep the already loaded thumbnail around. Fetching the
+                // short-lived preview URL again can fail in packaged builds.
+                const previewImage = event.currentTarget.querySelector("img");
                 openContextMenu(event, {
                   label: t("chat.imagePreview.title"),
                   items: [{
@@ -41,13 +44,26 @@ export function ComposerImageAttachments({ controller, onRemove, disabled }: {
                     disabled: source?.status !== "ready",
                     onSelect: () => {
                       if (source?.status !== "ready") return;
-                      void fetch(source.src)
-                        .then((response) => response.blob())
-                        .then(async (blob) => {
-                          await copyImageBlobToClipboard(blob);
+                      void (async () => {
+                        try {
+                          if (previewImage instanceof HTMLImageElement) {
+                            try {
+                              await copyImageElementToClipboard(previewImage);
+                            } catch {
+                              const response = await fetch(source.src);
+                              if (!response.ok) throw new Error(`Image fetch failed: ${response.status}`);
+                              await copyImageBlobToClipboard(await response.blob());
+                            }
+                          } else {
+                            const response = await fetch(source.src);
+                            if (!response.ok) throw new Error(`Image fetch failed: ${response.status}`);
+                            await copyImageBlobToClipboard(await response.blob());
+                          }
                           showToast(t("chat.copied"), { variant: "success" });
-                        })
-                        .catch(() => showToast(t("chat.copyFailed"), { variant: "error" }));
+                        } catch {
+                          showToast(t("chat.copyFailed"), { variant: "error" });
+                        }
+                      })();
                     },
                   }],
                 });

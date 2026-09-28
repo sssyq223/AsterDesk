@@ -231,9 +231,10 @@ type ActivityGroupProps = {
   items: ActivityItem[];
   embedded?: boolean;
   isActive: boolean;
-  endedAt?: string;
-  /** Current runtime wait phase, when the group owns the live turn tail. */
+  /** The containing assistant turn is still streaming. */
+  turnActive?: boolean;
   runtimeActivity?: AgentActivity;
+  endedAt?: string;
   /** Delegation statuses from the entire assistant turn (cross-activity-part). */
   turnDelegationStatuses?: ReadonlyMap<string, SubagentOutcome>;
   /** Delegation timings from the entire assistant turn (cross-activity-part). */
@@ -264,6 +265,7 @@ function activityGroupPropsEqual(
   if (
     previous.embedded !== next.embedded ||
     previous.isActive !== next.isActive ||
+    previous.turnActive !== next.turnActive ||
     previous.endedAt !== next.endedAt ||
     previous.runtimeActivity !== next.runtimeActivity ||
     previous.items.length !== next.items.length
@@ -289,9 +291,10 @@ function activityGroupPropsEqual(
 export const ActivityGroup = memo(function ActivityGroup({
   items,
   embedded = false,
-  isActive,
-  endedAt,
   runtimeActivity,
+  isActive,
+  turnActive = isActive,
+  endedAt,
   turnDelegationStatuses,
   turnDelegationTimings,
 }: ActivityGroupProps) {
@@ -320,7 +323,15 @@ export const ActivityGroup = memo(function ActivityGroup({
   // stay folded while new rows arrive. Automatic opening made every appended
   // tool call push the transcript and hid the latest status among details.
   const topologyLive = hasSubagentTopology && subagentSummary.running > 0;
-  const live = isActive || topologyLive;
+  // The outer turn flag can briefly lag behind the newest activity event. Use
+  // the message lifecycle as a second source of truth so a collapsed group
+  // shows the current tool/thinking line instead of its completed summary.
+  const itemIsLive = items.some(
+    (item) =>
+      item.message.status === "streaming" ||
+      item.message.toolStatus === "running",
+  );
+  const live = isActive || topologyLive || itemIsLive;
   const searchTarget = useContext(TranscriptSearchContext);
   const revealRequest = searchTarget && items.some((item) => item.message.id === searchTarget.messageId)
     ? searchTarget.requestId : undefined;
@@ -372,7 +383,11 @@ export const ActivityGroup = memo(function ActivityGroup({
     (item) => item.kind === "thinking" && Boolean(activityItemDetail(item).trim()),
   );
   const showThinkingOnly = hasThinkingItems && !hasSubagentTopology && toolStepCount === 0;
-  const latestThinking = [...renderedItems].reverse().find((item) => item.kind === "thinking");
+  // Do not use the merged thinking item for the live label. Providers can emit
+  // adjacent thinking messages; showing the accumulated text makes two
+  // separate thoughts run together on one line. The live row represents only
+  // the latest thought, while the completed process remains collapsed.
+  const latestThinking = [...items].reverse().find((item) => item.kind === "thinking");
   const thinkingLiveDetail = latestThinking ? activityItemDetail(latestThinking) : "";
   const currentToolRunning = Boolean(
     lastItem?.kind === "tool" &&
@@ -382,7 +397,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   const batchActions = toolBatchActions(renderedItems);
   const hasMixedToolActions = batchActions.length > 1;
   const liveOperationDetail =
-    isActive && lastItem && (lastItem.kind === "thinking" || lastItem.kind === "tool")
+    live && lastItem && (lastItem.kind === "thinking" || lastItem.kind === "tool")
       ? activityItemDetail(lastItem)
       : "";
   let label: string;
@@ -400,13 +415,13 @@ export const ActivityGroup = memo(function ActivityGroup({
   } else if (showThinkingOnly) {
     // Show the provider's English thought while it is streaming; the whole group
     // disappears when the response settles instead of leaving a Thought row.
-    label = isActive ? thinkingLiveDetail : "";
-  } else if (isActive && lastItem?.kind === "tool") {
+    label = live ? thinkingLiveDetail : "";
+  } else if (live && lastItem?.kind === "tool") {
     label = [
       t(TOOL_RUNNING_KEYS[getToolAction(lastItem.message.toolName)]),
       liveOperationDetail,
     ].filter(Boolean).join(" · ");
-  } else if (isActive && lastItem?.kind === "thinking") {
+  } else if (live && lastItem?.kind === "thinking") {
     label = thinkingLiveDetail;
   } else if (!onlyThinking && !hasSubagentTopology) {
     const actionKeys = batchActions.map((action) =>
@@ -420,17 +435,12 @@ export const ActivityGroup = memo(function ActivityGroup({
       ? (isActive ? "正在思考" : "已思考")
       : t("chat.processedFor", { time: elapsed });
   }
-  // A folded activity header is a compact history summary. Keep the provider's
-  // transient English operation detail inside the expanded tool rows instead of
-  // mixing it into the one-line Chinese summary.
-  const headerLabel = !open && !hasSubagentTopology && !onlyThinking && batchActions.length > 0
+  // While a batch is live, the collapsed header is a live ticker: show the
+  // current thinking/tool operation. Once the batch settles, switch back to
+  // the compact completed-action summary.
+  const headerLabel = !live && !open && !hasSubagentTopology && !onlyThinking && batchActions.length > 0
     ? batchActions.map((action) => t(TOOL_ACTION_KEYS[action])).join("、")
     : label;
-  const standaloneRuntimeStatus = runtimeActivity?.phase === "compacting";
-  const visibleRuntimeStatus = Boolean(runtimeActivity);
-  const runtimeStatus = runtimeActivity
-    ? runActivityLabel(runtimeActivity, t as Translate)
-    : "";
   // While a batch is live, use the latest concrete tool action icon. This keeps
   // Read/File and Bash/Terminal icons stable even when the group has mixed rows.
   const liveLatestIcon = liveLatestTool ? (
@@ -453,6 +463,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   ) : (
     <IconSparkles size={14} />
   );
+  const hideThinkingHeaderIcon = live && lastItem?.kind === "thinking";
 
   useEffect(() => {
     if (wasActiveRef.current && !live) setFinishedAt(Date.now());
@@ -463,16 +474,13 @@ export const ActivityGroup = memo(function ActivityGroup({
     return () => window.clearInterval(id);
   }, [live, embedded, hasSubagentTopology]);
 
-  // A quiet activity part can still own the runtime phase. Keep the status
-  // visible while the model is waiting or retrying even when no tool/thinking
-  // item has produced renderable content yet.
-  if (!hasRenderableContent && !runtimeActivity) return null;
-  if (showThinkingOnly && !isActive && !runtimeActivity) return null;
+  if (!hasRenderableContent) return null;
+  if (showThinkingOnly && !live) return null;
   if (showThinkingOnly) {
     return (
       <div
-        className={`tool-activity-thinking-inline${isActive ? " active" : ""}`}
-        aria-live={isActive ? "polite" : undefined}
+        className={`tool-activity-thinking-inline${live ? " active" : ""}`}
+        aria-live={live ? "polite" : undefined}
       >
         {thinkingLiveDetail}
       </div>
@@ -508,7 +516,7 @@ export const ActivityGroup = memo(function ActivityGroup({
         <HostedSearchRow
           key={`hosted-search-${item.message.id}-${item.round.id}`}
           round={item.round}
-          streaming={isActive && item.message.status === "streaming"}
+          streaming={live && item.message.status === "streaming"}
           onUserInteraction={claimDisclosure}
         />
       );
@@ -535,13 +543,15 @@ export const ActivityGroup = memo(function ActivityGroup({
             aria-controls={detailsId}
             onClick={() => toggleDisclosure()}
           >
-            <span className={`tool-activity-icon${hasMixedToolActions ? " mixed" : ""}`} aria-hidden>
+            <span className={`tool-activity-icon${hasMixedToolActions ? " mixed" : ""}${
+              hideThinkingHeaderIcon ? " is-hidden" : ""
+            }`} aria-hidden>
               {headerIcon}
             </span>
             <span className={`tool-activity-label ${live ? "running" : ""}`}>
               {headerLabel}
             </span>
-            {hasSubagentTopology ? (
+            {hasSubagentTopology && !live ? (
               <span className="subagent-activity-metrics">
                 {t("chat.subagentCount", { count: subagentSummary.total })}
                 <span className="transcript-meta-separator" aria-hidden>·</span>
@@ -552,7 +562,7 @@ export const ActivityGroup = memo(function ActivityGroup({
                 <span className="transcript-meta-separator" aria-hidden>·</span>
                 {elapsed}
               </span>
-            ) : !open && toolStepCount > 0 ? (
+            ) : !turnActive && !isActive && !live && !open && toolStepCount > 0 ? (
               <span className="tool-activity-count">
                 <span className="transcript-meta-separator" aria-hidden>·</span>
                 {t("chat.processingSteps", { count: toolStepCount })}
@@ -577,11 +587,6 @@ export const ActivityGroup = memo(function ActivityGroup({
           </div>
         </>
       )}
-      {visibleRuntimeStatus && runtimeActivity ? (
-        <div className="turn-process-runtime-status">
-          <RunActivityIndicator activity={runtimeActivity} />
-        </div>
-      ) : null}
     </div>
   );
 }, activityGroupPropsEqual);

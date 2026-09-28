@@ -47,7 +47,7 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.match(transcript, /function PlanningIndicator\(/);
   assert.match(transcript, /data-testid="planning-indicator"/);
   assert.match(transcript, /const showPlanning =/);
-  assert.match(transcript, /\{showPlanning \? <PlanningIndicator kind=\{planningKind\} \/> : null\}/);
+  assert.match(transcript, /showPlanning \? \([\s\S]*?<PlanningIndicator kind=\{planningKind\} \/>/);
   assert.match(
     transcript,
     /planningState === "planning"[\s\S]*!activeToolGroup[\s\S]*!assistantIsAnswering/,
@@ -72,9 +72,9 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.doesNotMatch(messagesStyles, /\.tool-activity-current/);
   assert.match(messagesStyles, /\.working-indicator-mark\s*\{/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="waiting-model"\]/);
-  assert.match(transcript, /const standaloneRuntimeStatus = runtimeActivity\?\.phase === "compacting";/);
-  assert.match(transcript, /className="tool-activity-runtime-status"/);
-  assert.match(messagesStyles, /\.tool-activity-runtime-status > \.run-activity-indicator/);
+  assert.match(transcript, /const runtimeStatusLane = transcriptRunning;/);
+  assert.match(transcript, /className="transcript-runtime-status"/);
+  assert.match(chatShellStyles, /\.transcript-runtime-status > \.run-activity-indicator/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="compacting"\]/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="recovering"\]/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="retrying"\]/);
@@ -93,7 +93,7 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.doesNotMatch(messagesStyles, /\.shimmer-text\s*\{|animation:\s*shimmer\b/);
   assert.match(
     messagesStyles,
-    /\.tool-activity-label\.running::after,\s*\.tool-row-name\.running::after\s*\{[\s\S]*?animation:\s*activity-marker-pulse\s+1s/,
+    /\.tool-activity-label\.running,\s*\.tool-row-name\.running\s*\{[\s\S]*?color:\s*var\(--ds-text-muted\)/,
   );
   assert.doesNotMatch(
     en,
@@ -116,23 +116,22 @@ test("active turns show immediate and phase-specific feedback without a progress
   }
   assert.match(store, /agentStatuses: Record<string, AgentStatus>/);
   assert.match(store, /event\.type === "status"/);
-  // The tail status lane is part of the layout for the whole running turn, so
-  // the indicators coming and going cannot resize the transcript (issue #323).
+  // Runtime feedback remains a normal tail row instead of a fixed reserve.
   assert.match(transcript, /const runtimeStatusLane = transcriptRunning;/);
   assert.match(transcript, /\{runtimeStatusLane \? \(/);
   assert.match(transcript, /className="transcript-runtime-status"/);
+  assert.match(transcript, /className="transcript-runtime-timing"/);
+  assert.match(transcript, /data-pending-turn=\{showPendingTurn \? "true" : undefined\}/);
   assert.match(
     chatShellStyles,
-    /\.transcript-runtime-status \{[\s\S]*?display: flow-root;[\s\S]*?min-height: calc\(var\(--text-base\) \* var\(--leading-body\) \+ 22px\);/
+    /\.transcript-runtime-status \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?gap: var\(--transcript-body-gap\);[\s\S]*?overflow: visible;/
   );
-  // An empty lane must read as nothing at all: the reserve is geometry only,
-  // so the rule may not paint a surface of its own.
+  // The normal-flow status row must not paint a surface of its own.
   const laneRule =
     chatShellStyles.match(/\.transcript-runtime-status \{[\s\S]*?\n\}/)?.[0] ?? "";
   assert.match(laneRule, /min-height:/);
   assert.doesNotMatch(laneRule, /background|box-shadow|border-style|border-width|border:/);
-  // The reserve is sized from the indicator's own box, so the two must be
-  // changed together or the row starts moving again.
+  assert.match(chatShellStyles, /\.thread-scroll \{[\s\S]*?overflow-anchor: auto;/);
   assert.match(
     messagesStyles,
     /\.working-indicator \{[\s\S]*?margin: 8px 0;[\s\S]*?padding: 0;[\s\S]*?font-size: var\(--text-base\);/,
@@ -141,4 +140,6 @@ test("active turns show immediate and phase-specific feedback without a progress
     messagesStyles,
     /\.planning-state-indicator \{[\s\S]*?margin: 8px 0;[\s\S]*?padding: 0;[\s\S]*?font-size: var\(--text-base\);/,
   );
+  assert.match(messagesStyles, /\.turn-process-body \{[\s\S]*?gap: 8px;/);
+  assert.match(messagesStyles, /\.turn-process\.open > \.turn-process-body \{[\s\S]*?padding-top: 8px;/);
 });
