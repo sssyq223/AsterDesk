@@ -37,7 +37,7 @@
 
 .thread-item-icon {
   flex: 0 0 auto;
-  color: var(--ds-text-muted);
+  color: var(--ds-sidebar-icon);
 }
 
 .thread-item-icon-placeholder {
@@ -201,7 +201,7 @@
 
 .sidebar-session-group-title svg {
   flex: 0 0 auto;
-  color: var(--ds-text-muted);
+  color: var(--ds-sidebar-icon);
 }
 
 .sidebar-session-group-title span {

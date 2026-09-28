@@ -815,8 +815,14 @@
      Both controls share the same viewport chrome lane; anchoring this one to
      the shell made it overlap or drift into the sidebar when the main pane
      was resized. */
-  right: calc(var(--ds-window-controls-width) + var(--ds-work-panel-toggle-size));
+  right: calc(
+    var(--ds-window-controls-width) + var(--ds-work-panel-toggle-size) +
+      2 * var(--ds-work-panel-control-gap)
+  );
   z-index: 1201;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
   display: inline-flex;
   width: var(--ds-work-panel-toggle-size);
   height: var(--ds-work-panel-toggle-size);
@@ -829,6 +835,9 @@
   background: var(--ds-bg-primary);
   color: color-mix(in oklab, var(--ds-text-primary) 55%, transparent);
   box-shadow: none;
+  cursor: pointer;
+  transition: background var(--motion-duration-fast) var(--motion-ease-out),
+    color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .sideask-panel-toggle:hover,

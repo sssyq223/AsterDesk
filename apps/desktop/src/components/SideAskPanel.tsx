@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
 import { resolveSideAskSelection } from "../lib/sideask";
 import { useAppStore } from "../stores/app-store";
-import { IconChat, IconChevronRight, IconSearch, IconX } from "./icons";
+import { IconChevronRight, IconSearch, IconSliders, IconX } from "./icons";
 import { Markdown } from "./Markdown";
 import { TooltipButton } from "./ui";
 
@@ -157,7 +157,7 @@ export function SideAskPanel() {
           }
         }}
       >
-        <IconChat size={15} />
+        <IconSliders size={15} />
         {count > 0 ? <span className="sideask-panel-count">{count}</span> : null}
       </TooltipButton>
       {open ? (

@@ -182,8 +182,11 @@
   --ds-preview-action-lane-width: calc(
     2 * var(--ds-work-panel-toggle-size) + 4px + 8px
   );
-  /* Keep an 8px visual buffer between work-panel actions and window chrome. */
-  --ds-window-controls-width: 120px;
+  /* Three renderer-drawn controls use the same 28px seat as the adjacent
+     SideAsk and work-panel controls, with one 4px gap between seats. */
+  --ds-window-controls-width: calc(
+    3 * var(--ds-work-panel-toggle-size) + 2 * var(--ds-work-panel-control-gap)
+  );
   /* macOS traffic lights sit at the window's top-left. Their footprint is
      native geometry, injected at boot from @asterdesk/shared (window-chrome.ts)
      so it cannot drift from the position electron/main/bootstrap/window.ts
@@ -239,7 +242,7 @@
   /* MoldPilot light palette: dark slate headings, readable slate metadata. */
   --ds-activity-heading: #263342;
   --ds-activity-ink: var(--ds-info);
-  --ds-sidebar-icon: #64778b;
+  --ds-sidebar-icon: #526579;
   --ds-border-default: #d5dde6;
   --ds-border-subtle: #e2e8ef;
   --ds-border-strong: #b9c4cf;
