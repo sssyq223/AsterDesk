@@ -17,13 +17,18 @@ export type DeviceRecord = {
   /** SHA-256 of the token, hex. */
   tokenHash: string;
   createdAt: string;
+  /** Optional expiry; absent means revocable until removed. */
+  expiresAt?: string;
   lastSeenAt?: string;
   revokedAt?: string;
 };
 
 export type PairingRecord = {
   tokenHash: string;
-  expiresAt: string;
+  /** Omit for a deliberately non-expiring invite. */
+  expiresAt?: string;
+  roles?: RacpRole[];
+  deviceExpiresAt?: string;
   /** Set once exchanged; a second exchange is refused. */
   consumedAt?: string;
 };
@@ -168,7 +173,12 @@ export class DeviceTokenAuthenticator {
     const tokenHash = hashToken(token);
     if (isDeviceToken(token)) {
       const device = await this.store.findDeviceByTokenHash(tokenHash);
-      if (!device || device.revokedAt || !hashesEqual(device.tokenHash, tokenHash)) return null;
+      if (
+        !device ||
+        device.revokedAt ||
+        (device.expiresAt !== undefined && Date.parse(device.expiresAt) <= this.now()) ||
+        !hashesEqual(device.tokenHash, tokenHash)
+      ) return null;
       await this.store.touchDevice(device.deviceId, new Date(this.now()).toISOString());
       return {
         kind: "device",
@@ -183,7 +193,11 @@ export class DeviceTokenAuthenticator {
     }
     if (isPairingToken(token)) {
       const pairing = await this.store.findPairing(tokenHash);
-      if (!pairing || pairing.consumedAt || Date.parse(pairing.expiresAt) <= this.now()) return null;
+      if (
+        !pairing ||
+        pairing.consumedAt ||
+        (pairing.expiresAt !== undefined && Date.parse(pairing.expiresAt) <= this.now())
+      ) return null;
       return {
         kind: "pairing",
         tokenHash,
@@ -194,19 +208,31 @@ export class DeviceTokenAuthenticator {
   }
 
   /** Mint a single-use pairing token; the caller hands it over the bootstrap channel. */
-  async issuePairingToken(lifetimeMs: number): Promise<{ token: string; expiresAt: string }> {
+  async issuePairingToken(
+    lifetimeMs: number | null,
+    options: { deviceLifetimeMs?: number | null; roles?: RacpRole[] } = {},
+  ): Promise<{ token: string; expiresAt?: string; deviceExpiresAt?: string }> {
     const token = newPairingToken();
-    const expiresAt = new Date(this.now() + lifetimeMs).toISOString();
-    await this.store.savePairing({ tokenHash: hashToken(token), expiresAt });
-    return { token, expiresAt };
+    const expiresAt = lifetimeMs === null ? undefined : new Date(this.now() + lifetimeMs).toISOString();
+    const deviceExpiresAt =
+      options.deviceLifetimeMs === undefined || options.deviceLifetimeMs === null
+        ? undefined
+        : new Date(this.now() + options.deviceLifetimeMs).toISOString();
+    await this.store.savePairing({
+      tokenHash: hashToken(token),
+      ...(expiresAt ? { expiresAt } : {}),
+      ...(deviceExpiresAt ? { deviceExpiresAt } : {}),
+      roles: options.roles ? [...options.roles] : ["owner"],
+    });
+    return { token, ...(expiresAt ? { expiresAt } : {}), ...(deviceExpiresAt ? { deviceExpiresAt } : {}) };
   }
 
   /** Exchange a pairing token (already authenticated on the upgrade) for a device credential. */
-  async pair(tokenHash: string, label: string, roles: RacpRole[]): Promise<{ deviceId: string; token: string }> {
+  async pair(tokenHash: string, label: string, roles?: RacpRole[]): Promise<{ deviceId: string; token: string }> {
     const consumedAt = new Date(this.now()).toISOString();
     const pairing = await this.store.findPairing(tokenHash);
     if (!pairing) throw pairingError("PAIRING_FAILED", "the pairing token is unknown");
-    if (Date.parse(pairing.expiresAt) <= this.now()) {
+    if (pairing.expiresAt !== undefined && Date.parse(pairing.expiresAt) <= this.now()) {
       throw pairingError("PAIRING_TOKEN_EXPIRED", "the pairing token has expired");
     }
     if (!(await this.store.consumePairing(tokenHash, consumedAt))) {
@@ -217,9 +243,10 @@ export class DeviceTokenAuthenticator {
     await this.store.saveDevice({
       deviceId,
       label,
-      roles,
+      roles: roles ? [...roles] : [...(pairing.roles ?? ["owner"])],
       tokenHash: hashToken(token),
       createdAt: consumedAt,
+      ...(pairing.deviceExpiresAt ? { expiresAt: pairing.deviceExpiresAt } : {}),
     });
     return { deviceId, token };
   }

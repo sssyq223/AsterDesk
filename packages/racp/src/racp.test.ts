@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentEventEnvelope, RacpEventEnvelope, RacpInitializeResult, RacpSessionSnapshot, RacpTurn, UiMessage } from "@asterdesk/shared";
 
-import { hashToken, newPairingToken } from "./auth.js";
+import { DeviceTokenAuthenticator, MemoryCredentialStore, hashToken, newPairingToken } from "./auth.js";
 import { OWNER_TOKEN, VIEWER_TOKEN, flush, harness } from "./test-harness.js";
 
 function envelope(sessionId: string, turnId: string, event: AgentEventEnvelope["event"]): AgentEventEnvelope {
@@ -82,6 +82,22 @@ describe("RACP-WS handshake and authentication", () => {
     await expect(h.connect(expired)).rejects.toMatchObject({ code: "REMOTE_AUTH_FAILED" });
     const { client } = await h.connect(OWNER_TOKEN);
     await expect(client.request("connection/pair", {})).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("keeps QR lifetime separate from the exchanged device lifetime", async () => {
+    let now = Date.parse("2026-09-18T00:00:00.000Z");
+    const store = new MemoryCredentialStore();
+    const auth = new DeviceTokenAuthenticator(store, () => now);
+    const issued = await auth.issuePairingToken(60_000, { deviceLifetimeMs: 120_000, roles: ["controller"] });
+    const pairing = await auth.authenticateToken(issued.token, "pairing");
+    expect(pairing?.kind).toBe("pairing");
+    if (!pairing || pairing.kind !== "pairing") throw new Error("pairing setup failed");
+    const device = await auth.pair(pairing.tokenHash, "phone", undefined);
+    const stored = await store.listDevices();
+    expect(stored[0]?.roles).toEqual(["controller"]);
+    expect(stored[0]?.expiresAt).toBe("2026-09-18T00:02:00.000Z");
+    now += 121_000;
+    expect(await auth.authenticateToken(device.token, "device")).toBeNull();
   });
 });
 

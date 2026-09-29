@@ -17,6 +17,7 @@ export type SettingsTabId =
   | "import"
   | "projects"
   | "remoteHosts"
+  | "devices"
   | "plugins"
   | "about";
 
@@ -256,6 +257,20 @@ export const SETTINGS_NAV: SettingsNavEntry[] = [
       "settings.remoteHosts.statusOnline",
       "settings.remoteHosts.statusOffline",
       "settings.remoteHosts.experimental",
+    ],
+  },
+  {
+    id: "devices",
+    labelKey: "settings.nav.devices",
+    titleKey: "settings.devices.title",
+    group: "system",
+    keywordKeys: [
+      "settings.devices.title",
+      "settings.devices.allowConnections",
+      "settings.devices.pairingLifetime",
+      "settings.devices.deviceLifetime",
+      "settings.devices.generateQr",
+      "settings.devices.pairedDevices",
     ],
   },
   {

@@ -77,6 +77,7 @@ import {
   Search,
   Server,
   Settings,
+  Smartphone,
   Shield,
   ShieldAlert,
   SlidersHorizontal,
@@ -176,6 +177,7 @@ export const IconPullRequest = icon(GitPullRequestArrow);
 export const IconClock = icon(Clock);
 export const IconAt = icon(AtSign);
 export const IconSettings = icon(Settings);
+export const IconSmartphone = icon(Smartphone);
 export const IconHelp = icon(CircleHelp);
 export const IconPanel = icon(PanelRight);
 export const IconPanelOpen = icon(PanelRightOpen);

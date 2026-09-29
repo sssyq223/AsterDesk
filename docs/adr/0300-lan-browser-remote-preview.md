@@ -19,8 +19,10 @@ its relay and protocol are outside AsterDesk's scope.
 Electron Main remains the Host and reuses the existing `AgentHost`, RACP
 operation catalog, event cursor, queue, approval, and permission semantics. A
 same-origin mobile page is served by the desktop only when
-`ASTERDESK_LAN_REMOTE=1`. The page pairs once with a short-lived Host-issued
-pairing token through `POST /pair`; the resulting device token is stored in an
+`ASTERDESK_LAN_REMOTE=1`. The page pairs once with a Host-issued single-use
+pairing invite through `POST /pair`; Settings can choose separate QR and device
+lifetimes, including 7-day or permanent personal access and short-lived shares.
+The QR may encode the invite URL, but the resulting device token is stored in an
 `HttpOnly`, `SameSite=Strict` cookie and is never placed in a URL. The RACP-WS
 upgrade accepts that cookie and keeps the normal `connection/initialize`
 handshake.
@@ -38,8 +40,8 @@ no relay, Gateway, cloud account, or EnsoCode protocol dependency.
 - Pairing credentials and the stable LAN Host identity are persisted under
   `<dataDir>/lan-remote/`; only token hashes are written to disk.
 - The first phone surface is intentionally small: session list, snapshot and
-  event timeline, queued prompt submission, and reconnect handling. Approval
-  and input-request UI remain the next increment because their RACP server
-  requests need a dedicated mobile interaction model.
+  event timeline, queued prompt submission, reconnect handling, and basic
+  approval/input prompts. A fuller mobile interaction model can replace the
+  browser dialogs later without changing RACP.
 - Enabling the preview on an untrusted network is unsafe until TLS/WSS is
   configured; the default remains disabled.

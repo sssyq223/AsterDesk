@@ -113,6 +113,10 @@ import type {
   TrustedExtensionStatusEvent,
   TrustedExtensionUiPrompt,
   TrustedExtensionUiPromptResponse,
+  LanRemoteStatus,
+  LanRemoteIssuePairingRequest,
+  LanRemotePairing,
+  LanRemoteDeviceSummary,
 } from "@asterdesk/shared";
 import {
   defaultCommandShellForPlatform,
@@ -585,6 +589,13 @@ export const api = {
   getSettings: () => invoke<AppSettings>(IPC.invoke.settingsGet).then(normalizeSettings),
   setSettings: (settings: AppSettings) =>
     invoke(IPC.invoke.settingsSet, validateSettingsWrite(settings)),
+  lanRemoteStatus: () => invoke<LanRemoteStatus>(IPC.invoke.lanRemoteStatus),
+  lanRemoteIssuePairing: (input: LanRemoteIssuePairingRequest) =>
+    invoke<LanRemotePairing>(IPC.invoke.lanRemoteIssuePairing, input),
+  lanRemoteDevices: () =>
+    invoke<{ devices: LanRemoteDeviceSummary[] }>(IPC.invoke.lanRemoteDevices),
+  lanRemoteRevokeDevice: (deviceId: string) =>
+    invoke<{ ok: boolean }>(IPC.invoke.lanRemoteRevokeDevice, { deviceId }),
   testNetworkProxy: (settings: unknown) =>
     invoke<{ ok: boolean; error?: string }>(IPC.invoke.networkProxyTest, settings),
   /** Installed system font families (Electron main, cached briefly). */

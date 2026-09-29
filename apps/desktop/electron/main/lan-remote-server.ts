@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { createHostOperations, type HostRpc } from "@asterdesk/host-runtime";
 import { DeviceTokenAuthenticator, RacpServer, bindRacpWebSocket, type WsBinding } from "@asterdesk/racp";
-import { APP_VERSION, RACP_WS_SUBPROTOCOL } from "@asterdesk/shared";
+import { APP_VERSION, RACP_WS_SUBPROTOCOL, type RacpRole } from "@asterdesk/shared";
 
 import type { AgentHostBridge } from "./agent-host-bridge";
 import { LanCredentialStore, loadOrCreateLanHostId } from "./lan-remote-credentials";
@@ -29,7 +29,9 @@ const $=s=>document.querySelector(s), call=(method,params={})=>new Promise((reso
 function showError(e){$('pairMsg').textContent=String(e);$('pairMsg').className='error'}
 async function connect(){ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/v1/racp/ws','${RACP_WS_SUBPROTOCOL}');ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(m.error):p.resolve(m.result)}if(m.id&&m.method==='approval/request'){const p=m.params||{};const ok=window.confirm((p.title||'需要审批')+'\\n'+(p.summary||''));ws.send(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{approvalId:p.id,decision:ok?'allow-once':'deny',context:{requestId:'mobile-approval-'+Date.now()}}}))}if(m.id&&m.method==='input/request'){const p=m.params||{};const answers=(p.questions||[]).map(q=>{const v=window.prompt(q.question,'');return v===null?null:[v]});ws.send(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{inputId:p.id,answers,context:{requestId:'mobile-input-'+Date.now()}}}))}if(m.method==='session/event'){const x=m.params;if(x?.payload?.item?.content?.text)$('chat').textContent+=x.payload.item.content.text} };ws.onclose=()=>{$('status').textContent='已断开';if($('pair').hidden)setTimeout(connect,1500)};ws.onopen=async()=>{try{await call('connection/initialize',{protocolVersion:'1.0',client:{name:'asterdesk-lan-mobile',version:'${APP_VERSION}'},bindings:['RACP-WS'],capabilities:{eventReplay:true,approvals:true,inputRequests:true,turnQueue:true,hostEvents:true,history:true}});ws.send(JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}));$('status').textContent='已连接';$('pair').hidden=true;$('app').hidden=false;$('composer').hidden=false;await refresh()}catch(e){$('status').textContent='未配对';ws.close()}}}
 async function refresh(){const r=await call('session/list');const el=$('sessions');el.innerHTML='';for(const s of r.sessions||[]){const li=document.createElement('li');li.className='session';li.innerHTML='<i class="dot"></i><div><b></b><small></small></div>';li.querySelector('b').textContent=s.title||'未命名会话';li.querySelector('small').textContent=s.status||'就绪';li.onclick=async()=>{current=s.id;$('sessionTitle').textContent=s.title||s.id;try{const a=await call('session/attach',{sessionId:s.id,includeSnapshot:true});await call('events/subscribe',{scope:'session',sessionId:s.id});$('chat').textContent=(a.snapshot?.items||[]).map(x=>x.content?.text||x.content?.message?.content||'').filter(Boolean).join('\\n\\n')||'会话已连接'}catch(e){$('chat').textContent=String(e)}};el.appendChild(li)}}
-$('#pairBtn').onclick=async()=>{try{const r=await fetch('/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:$('#token').value,label:$('#label').value})});if(!r.ok)throw new Error(await r.text());await connect()}catch(e){showError(e)}};
+async function pairFromToken(token){try{const r=await fetch('/pair',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token,label:$('#label').value})});if(!r.ok)throw new Error(await r.text());history.replaceState(null,'/',location.pathname);await connect()}catch(e){showError(e)}}
+$('#pairBtn').onclick=async()=>pairFromToken($('#token').value.trim());
+const queryToken=new URLSearchParams(location.search).get('pair');if(queryToken){$('#token').value=queryToken;void pairFromToken(queryToken)}
 $('#refresh').onclick=refresh;$('#send').onclick=async()=>{if(!current)return showError('请先选择会话');const text=$('#prompt').value.trim();if(!text)return;await call('turn/start',{sessionId:current,admission:'queue',input:{text},context:{requestId:'mobile-'+Date.now()}});$('#prompt').value=''};$('#stop').onclick=async()=>{if(current){const s=await call('session/get',{sessionId:current});if(s.session?.activeTurnId)await call('turn/interrupt',{turnId:s.session.activeTurnId})}};
 connect();
 </script></main>`;
@@ -38,7 +40,15 @@ type Log = (level: "info" | "warn" | "error", message: string, data?: Record<str
 
 export type LanRemoteServer = {
   address: { host: string; port: number };
-  pairing: { token: string; expiresAt: string };
+  addresses: string[];
+  pairing: { token: string; expiresAt?: string; deviceExpiresAt?: string };
+  issuePairing(options?: {
+    pairingLifetimeMs: number | null;
+    deviceLifetimeMs: number | null;
+    roles?: RacpRole[];
+  }): Promise<{ token: string; expiresAt?: string; deviceExpiresAt?: string; url: string }>;
+  listDevices(): Promise<Array<{ deviceId: string; label: string; roles: RacpRole[]; createdAt: string; lastSeenAt?: string; expiresAt?: string; revokedAt?: string }>>;
+  revokeDevice(deviceId: string): Promise<boolean>;
   stop(): Promise<void>;
 };
 
@@ -129,7 +139,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
             json(response, 401, { error: "invalid or expired pairing token" });
             return true;
           }
-          const paired = await authenticator.pair(auth.tokenHash, typeof input.label === "string" ? input.label.trim() || "mobile" : "mobile", ["owner"]);
+          const paired = await authenticator.pair(auth.tokenHash, typeof input.label === "string" ? input.label.trim() || "mobile" : "mobile");
           response.setHeader("set-cookie", `${COOKIE_NAME}=${encodeURIComponent(paired.token)}; Path=/; HttpOnly; SameSite=Strict`);
           json(response, 200, { deviceId: paired.deviceId });
         } catch (error) {
@@ -146,5 +156,22 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
   await mkdir(join(options.dataDir, "lan-remote"), { recursive: true, mode: 0o700 });
   await writeFile(connectionFile, `${JSON.stringify({ host: binding.address.host, addresses, port: binding.address.port, pairingToken: pairing.token, pairingExpiresAt: pairing.expiresAt }, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
   options.log("info", "LAN remote control listening", { host: binding.address.host, addresses, port: binding.address.port, pairingExpiresAt: pairing.expiresAt, pairingFile: connectionFile });
-  return { address: binding.address, pairing, stop: async () => { server.close(); await binding.close(); } };
+  const issuePairing = async (options: { pairingLifetimeMs: number | null; deviceLifetimeMs: number | null; roles?: RacpRole[] } = { pairingLifetimeMs: PAIRING_LIFETIME_MS, deviceLifetimeMs: null }) => {
+    const issued = await authenticator.issuePairingToken(options.pairingLifetimeMs, {
+      deviceLifetimeMs: options.deviceLifetimeMs,
+      roles: options.roles,
+    });
+    const address = addresses[0] ?? binding.address.host;
+    const url = `http://${address}:${binding.address.port}/?pair=${encodeURIComponent(issued.token)}`;
+    return { ...issued, url };
+  };
+  return {
+    address: binding.address,
+    addresses,
+    pairing,
+    issuePairing: issuePairing as LanRemoteServer["issuePairing"],
+    listDevices: () => store.listDevices(),
+    revokeDevice: (deviceId) => store.revokeDevice(deviceId, new Date().toISOString()),
+    stop: async () => { server.close(); await binding.close(); },
+  };
 }

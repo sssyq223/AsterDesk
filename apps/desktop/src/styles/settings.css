@@ -3482,6 +3482,19 @@
   gap: 18px;
 }
 .settings-ai > .settings-card-block { margin-bottom: 0; }
+
+.settings-devices-intro { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-devices-intro p, .settings-devices-hint, .settings-devices-error { margin: 0; color: var(--ds-text-secondary); font-size: var(--text-sm); }
+.settings-devices-error { color: var(--ds-accent); margin-top: 10px; overflow-wrap: anywhere; }
+.settings-devices-qr-card { display: grid; justify-items: center; gap: 8px; padding: 18px; border: 1px dashed var(--ds-border-default); border-radius: 12px; margin-top: 12px; }
+.settings-devices-qr { width: 260px; max-width: 100%; background: #fff; border-radius: 8px; image-rendering: pixelated; }
+.settings-devices-qr-meta { margin: 0; color: var(--ds-text-secondary); font-size: var(--text-sm); }
+.settings-devices-url { display: flex; align-items: center; gap: 8px; width: 100%; }
+.settings-devices-url code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-secondary); }
+.settings-device-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--ds-border-subtle); }
+.settings-device-row:last-child { border-bottom: 0; }
+.settings-device-row strong, .settings-device-row span { display: block; }
+.settings-device-row span { color: var(--ds-text-secondary); font-size: var(--text-sm); margin-top: 3px; }
 .settings-ai .settings-card-heading { margin-bottom: 6px; }
 .settings-ai .settings-row {
   flex-direction: row;

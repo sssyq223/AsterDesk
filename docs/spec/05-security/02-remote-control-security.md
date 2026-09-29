@@ -78,9 +78,13 @@ Because a browser cannot set request headers on the `WebSocket` and
   with the session. A browser client MAY instead stream events through `fetch`
   with the header profile.
 
-In both profiles access tokens MUST NOT be placed in query strings, WebSocket
-URLs, SSE URLs, attachment names, or event payloads. Bearer-only APIs still
-validate Origin for browser requests.
+In both profiles durable access tokens MUST NOT be placed in query strings,
+WebSocket URLs, SSE URLs, attachment names, or event payloads. A LAN browser
+pairing QR is a narrow bootstrap exception: it may contain a single-use
+pairing invite URL, never the durable device token. The `/pair` endpoint
+consumes that invite and the page removes it from browser history before the
+RACP-WS connection is opened. Bearer-only APIs still validate Origin for
+browser requests.
 
 The Gateway and the cookie profile belong to the unscheduled Gateway and
 browser milestones (D375). The first remote topology uses the header profile
@@ -106,9 +110,26 @@ device credential.
 - The Host link authenticates the Gateway only. User authority on a relayed
   connection comes solely from the per-connection route context in §3.3.
 
-Direct LAN or development connections still use TLS and an expiring device
-token. Plain `ws://`, plain HTTP, and static shared tokens in URLs are not
-supported.
+Direct LAN or development connections use an expiring or explicitly
+non-expiring device token selected by the Host operator. The opt-in AsterDesk
+LAN preview permits plain `ws://` and HTTP only for a trusted local network;
+its QR contains a single-use invite, never a device token. Static shared
+tokens in URLs are not supported.
+
+### 3.5 LAN pairing lifetime and device lifetime
+
+The Settings page issues two independent durations:
+
+- **QR validity** controls how long the one-time invite can be redeemed;
+- **Device validity** controls how long the resulting device credential can
+  authenticate after redemption.
+
+Either duration can be set to never expire. A permanent device credential is
+still revocable from Settings and is stored only as a hash on disk. Short
+shares should use a short QR and device lifetime; a personal phone can use a
+long lifetime or permanent device validity. Expiry is checked by the Host on
+every authentication, so changing the QR lifetime does not extend an already
+issued device token.
 
 ### 3.3 Host capability context
 

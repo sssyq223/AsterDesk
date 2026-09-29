@@ -34,7 +34,6 @@
     "electron-updater": "^6.8.9"
   },
   "devDependencies": {
-    "@earendil-works/pi-ai": "0.85.1",
     "@asterdesk/agent-host": "workspace:*",
     "@asterdesk/agent-runtime": "workspace:*",
     "@asterdesk/host-runtime": "workspace:*",
@@ -43,7 +42,9 @@
     "@asterdesk/plugin-sdk": "workspace:*",
     "@asterdesk/racp": "workspace:*",
     "@asterdesk/shared": "workspace:*",
+    "@earendil-works/pi-ai": "0.85.1",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@types/ws": "^8.18.1",
@@ -58,6 +59,7 @@
     "marked": "^18.0.9",
     "mermaid": "^11.16.1",
     "pinyin-pro": "3.29.1",
+    "qrcode": "^1.5.4",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-i18next": "^15.6.0",
