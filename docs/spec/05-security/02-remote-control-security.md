@@ -532,3 +532,15 @@ D454 (2026-09-19) added SSH password authentication for the bootstrap (§3.4,
 ADR 0293): the credential-handling rules above and gate 21. It relaxes
 `BatchMode=yes` for a password target only, with `NumberOfPasswordPrompts=1`
 and `PubkeyAuthentication=no`, and keeps a key or agent as the default path.
+
+### 5.5 Development-only LAN preview exception
+
+The R-LAN-PREVIEW desktop slice is a deliberately explicit development
+exception to the production rules above. It starts only with
+`ASTERDESK_LAN_REMOTE=1` and the binding's non-loopback/insecure opt-ins, is
+intended for a trusted private LAN, and uses the same-origin page plus an
+HttpOnly `SameSite=Strict` device cookie. It MUST NOT be enabled on an
+untrusted network or treated as production deployment. Before production LAN
+support, the exception must be removed by adding TLS/WSS, an explicit Origin
+allowlist, CSRF protection for WebSocket mutations, and the browser harness
+security gates.

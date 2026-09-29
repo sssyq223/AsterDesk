@@ -13638,3 +13638,14 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Status:** Automated for the executing native platform; run on macOS/Linux
   runners for native qualification. Optional screenshots are written only to
   `ASTERDESK_CHROME_ARTIFACT_DIR`.
+
+### E2E-LAN-browser-preview: Pair and control the local desktop from a phone browser
+
+- **Preconditions:** A desktop candidate started with `ASTERDESK_LAN_REMOTE=1`, an isolated data directory, one local session, and a phone or browser on the same trusted LAN. No public relay or live provider is required.
+- **Steps:** Read the LAN connection record and one-time pairing code. Open `GET /` from the phone, pair through `POST /pair`, connect the same-origin RACP-WS, initialize, list sessions, attach one session, subscribe to its events, submit a queued prompt, and reload the page while the connection is live. Stop the desktop and start it again with the feature flag off.
+- **Expected:** The page presents a mobile session drawer, timeline, and bottom composer. Pairing sets an HttpOnly SameSite cookie and never puts the token in a URL. The cookie-authenticated WebSocket initializes and lists sessions; the attached session receives snapshot/event updates; the prompt reaches the existing Agent Host queue; reload reconnects without creating a second turn; shutdown closes the listener; and the default-off restart exposes no LAN listener.
+- **Automation:** `packages/racp/src/ws-binding.test.ts` covers explicit non-loopback opt-in and cookie authentication. The full browser path runs in the LAN harness once the Electron network test fixture is enabled.
+- **Specs:** `03-runtime/19-remote-agent-control-protocol.md`, `05-security/02-remote-control-security.md`, ADR 0300.
+- **Acceptance:** A (runtime) + C (sessions) + Security.
+- **Milestone:** R-LAN-PREVIEW.
+- **Status:** Automated transport contract; browser harness pending.

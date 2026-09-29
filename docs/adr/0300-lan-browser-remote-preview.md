@@ -1,0 +1,45 @@
+# ADR 0300: Opt-in LAN browser remote preview
+
+- Status: Accepted
+- Date: 2026-09-29
+- Decision: The desktop may expose an opt-in LAN browser client for local
+  development and validation.
+
+## Context
+
+AsterDesk already has the Agent Host and RACP WebSocket contract, but the
+desktop only uses that contract as a client for SSH-paired hosts. A phone
+needs a small client that can inspect sessions, follow events, and submit
+turns without a second agent protocol. EnsoCode's useful interaction pattern
+is a mobile companion with a session drawer, timeline, and bottom composer;
+its relay and protocol are outside AsterDesk's scope.
+
+## Decision
+
+Electron Main remains the Host and reuses the existing `AgentHost`, RACP
+operation catalog, event cursor, queue, approval, and permission semantics. A
+same-origin mobile page is served by the desktop only when
+`ASTERDESK_LAN_REMOTE=1`. The page pairs once with a short-lived Host-issued
+pairing token through `POST /pair`; the resulting device token is stored in an
+`HttpOnly`, `SameSite=Strict` cookie and is never placed in a URL. The RACP-WS
+upgrade accepts that cookie and keeps the normal `connection/initialize`
+handshake.
+
+The preview binds to the configured LAN address and uses plain HTTP/WS only
+with the explicit feature flag and binding opt-ins. It is for a trusted LAN
+development run; production exposure still requires TLS/WSS, origin policy,
+and the security gates in the remote-control security specification. There is
+no relay, Gateway, cloud account, or EnsoCode protocol dependency.
+
+## Consequences
+
+- Existing local IPC, SSH remote hosts, and default startup behavior are
+  unchanged.
+- Pairing credentials and the stable LAN Host identity are persisted under
+  `<dataDir>/lan-remote/`; only token hashes are written to disk.
+- The first phone surface is intentionally small: session list, snapshot and
+  event timeline, queued prompt submission, and reconnect handling. Approval
+  and input-request UI remain the next increment because their RACP server
+  requests need a dedicated mobile interaction model.
+- Enabling the preview on an untrusted network is unsafe until TLS/WSS is
+  configured; the default remains disabled.

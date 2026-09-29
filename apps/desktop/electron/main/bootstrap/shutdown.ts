@@ -14,6 +14,7 @@ import type { UserMcpRuntime } from "../user-mcp";
 import type { McpControlServer } from "../mcp-control";
 import type { McpOAuthManager } from "../mcp-oauth";
 import { getActiveRemoteHostsBoot, setActiveRemoteHostsBoot } from "./remote-hosts";
+import type { LanRemoteServer } from "../lan-remote-server";
 
 const QUIT_TURN_SETTLE_BUDGET_MS = 2_000;
 
@@ -34,6 +35,7 @@ export type ShutdownDependencies = {
   getHost: () => HostProcess | null;
   getSidecar: () => AgentSidecar | null;
   getMcpControl: () => McpControlServer | null;
+  getLanRemote: () => LanRemoteServer | null;
   activeTurns: Map<string, string>;
   persistenceOutbox: PersistenceOutbox;
   inflightCheckpointer: InflightCheckpointer;
@@ -55,6 +57,7 @@ export function registerShutdownHandlers({
   getHost,
   getSidecar,
   getMcpControl,
+  getLanRemote,
   activeTurns,
   persistenceOutbox,
   inflightCheckpointer,
@@ -132,6 +135,7 @@ export function registerShutdownHandlers({
       // parallelism inside `closeAll`; safe to run before local disposals.
       const remoteHostsShutdown = getActiveRemoteHostsBoot()?.closeAll();
       setActiveRemoteHostsBoot(null);
+      const lanRemoteShutdown = getLanRemote()?.stop();
       // Replies still streaming are stopped through the sidecar first so their
       // aborted final rows can reach the transcript while host-core is alive;
       // whatever does not make it in time is covered by the last checkpoint
@@ -144,6 +148,7 @@ export function registerShutdownHandlers({
         persistenceOutbox,
         logger,
       });
+      await lanRemoteShutdown;
       const hostShutdown = getHost()?.dispose();
       const mcpShutdown = getMcpControl()?.stop();
       const pluginPanelShutdown = pluginPanels.closeAll();

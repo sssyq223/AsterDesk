@@ -114,6 +114,16 @@ export function bearerToken(authorization: string | undefined): string | null {
   return match ? match[1]! : null;
 }
 
+/** Read a credential from an HttpOnly cookie used by the browser profile. */
+export function cookieToken(cookieHeader: string | undefined, name = "racp_device"): string | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(";")) {
+    const [key, ...value] = part.trim().split("=");
+    if (key === name && value.length > 0) return decodeURIComponent(value.join("="));
+  }
+  return null;
+}
+
 export function isLoopbackAddress(address: string | undefined): boolean {
   if (!address) return false;
   const bare = address.startsWith("::ffff:") ? address.slice("::ffff:".length) : address;
@@ -149,6 +159,11 @@ export class DeviceTokenAuthenticator {
   async authenticate(input: AuthenticateInput): Promise<ConnectionAuth | null> {
     if (input.urlHasToken) return null;
     const token = bearerToken(input.authorization);
+    return this.authenticateToken(token, input.connectionId);
+  }
+
+  /** Authenticate a token obtained from a header or a browser cookie. */
+  async authenticateToken(token: string | null, connectionId: string): Promise<ConnectionAuth | null> {
     if (!token) return null;
     const tokenHash = hashToken(token);
     if (isDeviceToken(token)) {
@@ -162,7 +177,7 @@ export class DeviceTokenAuthenticator {
           subject: device.deviceId,
           roles: [...device.roles],
           pairedDevice: true,
-          connectionId: input.connectionId,
+          connectionId,
         },
       };
     }
@@ -172,7 +187,7 @@ export class DeviceTokenAuthenticator {
       return {
         kind: "pairing",
         tokenHash,
-        principal: { subject: `pairing:${tokenHash.slice(0, 12)}`, roles: [], connectionId: input.connectionId },
+        principal: { subject: `pairing:${tokenHash.slice(0, 12)}`, roles: [], connectionId },
       };
     }
     return null;

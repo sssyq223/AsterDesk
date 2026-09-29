@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { register } from "node:module";
+import { dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import test from "node:test";
+import { WebSocket } from "ws";
+
+const here = dirname(fileURLToPath(import.meta.url));
+register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
+
+const { createAgentHostBridge } = await import("../electron/main/agent-host-bridge.ts");
+const { startLanRemoteServer } = await import("../electron/main/lan-remote-server.ts");
+const { IPC, RACP_WS_SUBPROTOCOL } = await import("@asterdesk/shared");
+
+test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-test-"));
+  const session = { id: "s1", title: "LAN session", mode: "agent", permissionMode: "ask", createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() };
+  const host = {
+    async call(method) {
+      if (method === "session.list") return { sessions: [session] };
+      if (method === "projects.list") return { projects: [] };
+      if (method === "session.get") return { session };
+      if (method.startsWith("session.queue")) return { entries: [] };
+      throw new Error(`unexpected host call: ${method}`);
+    },
+  };
+  const bridge = createAgentHostBridge({
+    channels: IPC.invoke,
+    getHost: () => host,
+    isSessionBusy: () => false,
+    log: () => undefined,
+    invoke: async (channel) => channel === IPC.invoke.agentPrompt ? { accepted: true, turnId: "rt_1" } : {},
+  });
+  const oldHost = process.env.ASTERDESK_LAN_REMOTE_HOST;
+  const oldPort = process.env.ASTERDESK_LAN_REMOTE_PORT;
+  process.env.ASTERDESK_LAN_REMOTE_HOST = "127.0.0.1";
+  process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
+  const app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
+  try {
+    const response = await fetch(`http://127.0.0.1:${app.address.port}/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: app.pairing.token, label: "test phone" }),
+    });
+    assert.equal(response.status, 200);
+    const cookie = response.headers.get("set-cookie");
+    assert.match(cookie ?? "", /asterdesk_device=/);
+    const socket = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], { headers: { Cookie: cookie.split(";")[0] } });
+    const messages = [];
+    socket.on("message", (data) => messages.push(JSON.parse(String(data))));
+    await new Promise((resolve, reject) => { socket.once("open", resolve); socket.once("error", reject); });
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "connection/initialize", params: { protocolVersion: "1.0", client: { name: "test", version: "1" }, bindings: ["RACP-WS"], capabilities: { eventReplay: true, history: true } } }));
+    await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 1)) { clearInterval(timer); resolve(); } }, 5); });
+    assert.equal(messages.find((m) => m.id === 1)?.result?.server?.name, "asterdesk-desktop-lan");
+    socket.terminate();
+  } finally {
+    await app.stop();
+    await rm(dataDir, { recursive: true, force: true });
+    if (oldHost === undefined) delete process.env.ASTERDESK_LAN_REMOTE_HOST; else process.env.ASTERDESK_LAN_REMOTE_HOST = oldHost;
+    if (oldPort === undefined) delete process.env.ASTERDESK_LAN_REMOTE_PORT; else process.env.ASTERDESK_LAN_REMOTE_PORT = oldPort;
+  }
+});

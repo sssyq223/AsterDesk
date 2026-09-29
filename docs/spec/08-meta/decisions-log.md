@@ -6399,3 +6399,9 @@ that was sitting at the bottom — including after the turn had finished.
 - `out/renderer` emits no application font face any more; only KaTeX's `woff2`
   glyphs remain. See ADR 0298, `04-ux/06-settings-ia.md`,
   `04-ux/07-ui-design-system.md`, and E2E-126.
+
+## 2026-09-29 — AsterDesk LAN browser companion preview (D600)
+
+- The desktop can host an opt-in same-origin mobile companion behind `ASTERDESK_LAN_REMOTE=1`.
+- The phone uses the existing RACP Agent Host contract. Pairing exchanges a short-lived code for an HttpOnly SameSite cookie; credentials are never sent in URLs and no EnsoCode relay or protocol is used.
+- The first slice is intentionally a trusted-LAN development preview over explicitly enabled plain HTTP/WS. Production LAN exposure remains gated on TLS/WSS, Origin, CSRF, cookie, and browser harness validation. See ADR 0300 and E2E-LAN-browser-preview.

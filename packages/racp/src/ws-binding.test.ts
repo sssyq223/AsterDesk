@@ -81,4 +81,43 @@ describe("RACP-WS over a loopback socket", () => {
     await expect(bindRacpWebSocket({ server: h.server, authenticator: h.authenticator, host: "0.0.0.0", port: 0, log: () => undefined })).rejects.toMatchObject({ errorCode: "INVALID_ARGUMENT" });
     await expect(wsClientTransport({ url: "ws://example.com/v1/racp/ws", token: OWNER_TOKEN })()).rejects.toMatchObject({ errorCode: "REMOTE_CONNECTION_FAILED" });
   });
+
+  it("accepts a browser cookie only when LAN binding is explicitly enabled", async () => {
+    const h = await harness();
+    const pairing = await h.authenticator.issuePairingToken(60_000);
+    const pairingAuth = await h.authenticator.authenticateToken(pairing.token, "pairing-http");
+    expect(pairingAuth?.kind).toBe("pairing");
+    if (!pairingAuth || pairingAuth.kind !== "pairing") throw new Error("pairing setup failed");
+    const device = await h.authenticator.pair(pairingAuth.tokenHash, "phone", ["owner"]);
+    const binding = await bindRacpWebSocket({
+      server: h.server,
+      authenticator: h.authenticator,
+      host: "0.0.0.0",
+      port: 0,
+      allowNonLoopback: true,
+      allowInsecureNonLoopback: true,
+      cookieName: "asterdesk_device",
+      sameOriginOnly: true,
+      log: () => undefined,
+    });
+    try {
+      const socket = new WebSocket(`ws://127.0.0.1:${binding.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], {
+        headers: { Cookie: `asterdesk_device=${encodeURIComponent(device.token)}` },
+      });
+      await new Promise<void>((resolve, reject) => {
+        socket.once("open", () => { socket.terminate(); resolve(); });
+        socket.once("error", reject);
+      });
+      const denied = await new Promise<number>((resolve) => {
+        const crossSite = new WebSocket(`ws://127.0.0.1:${binding.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], {
+          headers: { Cookie: `asterdesk_device=${encodeURIComponent(device.token)}`, Origin: "http://evil.test" },
+        });
+        crossSite.once("unexpected-response", (_request, response) => { resolve(response.statusCode ?? 0); crossSite.terminate(); });
+        crossSite.once("error", () => resolve(0));
+      });
+      expect(denied).toBe(403);
+    } finally {
+      await binding.close();
+    }
+  });
 });

@@ -111,6 +111,7 @@ import {
 import { createPlanUiProbe } from "./plan-ui-probe";
 import type { McpControlController, McpControlServer } from "./mcp-control";
 import type { AgentHostBridge } from "./agent-host-bridge";
+import type { LanRemoteServer } from "./lan-remote-server";
 import { registerAppIpc } from "./ipc/app-ipc";
 import { registerNotificationIpc } from "./ipc/notification-ipc";
 import { registerSessionIpc } from "./ipc/session-ipc";
@@ -284,6 +285,7 @@ let host: HostProcess | null = null;
 let sidecar: AgentSidecar | null = null;
 let mcpControl: McpControlServer | null = null;
 let agentHostBridge: AgentHostBridge | null = null;
+let lanRemote: LanRemoteServer | null = null;
 let desktopControl: McpControlController | null = null;
 let quitting = false;
 let shutdownComplete = false;
@@ -1411,6 +1413,12 @@ const startupState: StartupState = {
   set agentHostBridge(value) {
     agentHostBridge = value;
   },
+  get lanRemote() {
+    return lanRemote;
+  },
+  set lanRemote(value) {
+    lanRemote = value;
+  },
   backendRouter: null,
   get desktopControl() {
     return desktopControl;
@@ -1520,6 +1528,7 @@ registerShutdownHandlers({
   getHost: () => host,
   getSidecar: () => sidecar,
   getMcpControl: () => mcpControl,
+  getLanRemote: () => lanRemote,
   activeTurns,
   persistenceOutbox,
   inflightCheckpointer,

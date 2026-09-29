@@ -5,7 +5,7 @@
 - Status: Target specification; post-MVP
 - Decision: D373 / ADR 0205, amended by D374 and D375
 - Transport profiles: `RACP-WS` (normative v1 binding; first deployed over an
-  SSH tunnel), `RACP-HTTP` (browser profile; unscheduled), `RACP-GRPC`
+  SSH tunnel), `RACP-HTTP` (browser profile; deferred), `RACP-GRPC`
   (reserved)
 
 This document is normative for the remote control contract. It defines the
@@ -1047,10 +1047,11 @@ MAY instead consume the stream through `fetch` with header authentication, in
 which case it sends `Last-Event-ID` as a request header itself and implements
 its own reconnect.
 
-`RACP-HTTP` is required before any browser client ships. The browser
-milestone is unscheduled (D375); the mapping is retained so the contract does
-not drift, and the binding joins the conformance fixture with `RACP-WS` when
-it is scheduled.
+The full HTTP/JSON + SSE browser binding remains deferred. The LAN preview
+uses the cookie authentication profile on the existing RACP-WS binding, so it
+does not create a second operation contract or claim HTTP/SSE parity. When
+`RACP-HTTP` is scheduled, its mapping joins the conformance fixture with
+`RACP-WS`.
 
 ### 11.3 gRPC (`RACP-GRPC`, reserved)
 

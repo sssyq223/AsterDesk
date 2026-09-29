@@ -261,6 +261,9 @@ importers:
       '@asterdesk/agent-runtime':
         specifier: workspace:*
         version: link:../agent-runtime
+      '@asterdesk/racp':
+        specifier: workspace:*
+        version: link:../racp
       '@asterdesk/shared':
         specifier: workspace:*
         version: link:../shared

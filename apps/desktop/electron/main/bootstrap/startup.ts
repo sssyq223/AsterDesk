@@ -32,6 +32,7 @@ import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PluginRuntime } from "../plugin-runtime";
 import { runSessionListProbe } from "../session-list-probe";
+import { startLanRemoteServer, type LanRemoteServer } from "../lan-remote-server";
 
 type IpcInvoker = (
   channel: string,
@@ -59,6 +60,7 @@ export type StartupState = {
   applicationBooted: boolean;
   closeBehavior: CloseBehavior;
   agentHostBridge: AgentHostBridge | null;
+  lanRemote: LanRemoteServer | null;
   backendRouter: BackendRouter | null;
   desktopControl: McpControlController | null;
   mcpControl: McpControlServer | null;
@@ -264,6 +266,18 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
           data: String(error),
         });
       });
+    }
+    if (!bootError && state.agentHostBridge && process.env.ASTERDESK_LAN_REMOTE === "1") {
+      try {
+        state.lanRemote = await startLanRemoteServer({
+          dataDir,
+          bridge: state.agentHostBridge,
+          log: (level, message, data) => logger.app("runtime", level, message, { data }),
+        });
+      } catch (error) {
+        logger.app("runtime", "warn", "LAN remote control server failed to start", { data: String(error) });
+        state.lanRemote = null;
+      }
     }
     const host = getHost();
     if (host) {

@@ -13,7 +13,9 @@ Remote control is a post-MVP capability. The current MVP continues to ship:
 - Node pi sidecar as the Agent runtime;
 - Rust host-core over local stdio NDJSON JSON-RPC;
 - optional loopback-only MCP control under ADR 0203; and
-- no public or LAN Gateway listener.
+- no public or LAN Gateway listener by default. An opt-in desktop LAN browser
+  preview is scheduled below as a development-only slice; it is not a public
+  Gateway and does not change the default listener surface.
 
 Remote work MUST NOT begin by exposing the existing host-core or IPC endpoint.
 The implementation starts with the typebox contract, the headless Agent Host
@@ -32,7 +34,7 @@ around transport breadth:
 - no recorded request asks for a browser or phone client of the desktop, so
   the Gateway and browser milestones are unscheduled.
 
-The scheduled order is R0, R1, R2, R3. Milestones marked unscheduled keep
+The scheduled order is R0, R1, R2, R3 plus the opt-in LAN preview below. Milestones marked unscheduled keep
 their specifications so the contract does not drift, and they are scheduled
 only by a later product decision.
 
@@ -208,6 +210,27 @@ inbound listener.
 
 Exit criteria: E2E-232 passes; payloads contain summaries and ids only;
 commands from an unlinked chat have no effect; the Host has no new listener.
+
+### R-LAN-PREVIEW — Opt-in desktop browser companion
+
+Deliver a trusted-LAN development slice hosted by Electron Main:
+
+- `ASTERDESK_LAN_REMOTE=1` starts the server; the default remains off;
+- `GET /` serves a mobile-first session drawer, timeline, and bottom composer;
+- `POST /pair` exchanges a short-lived pairing code for an HttpOnly device
+  cookie, with no token in a URL;
+- the browser uses the existing RACP-WS operations and event stream; and
+- shutdown closes the listener before host-core disposal.
+
+This preview deliberately uses plain HTTP/WS only behind the explicit feature
+flag and binding opt-ins so a LAN can be validated without a certificate
+provisioning workflow. It is not a production security profile; production
+LAN use remains subject to TLS/WSS, Origin, CSRF, and cookie checks in
+`05-security/02-remote-control-security.md`.
+
+Exit criteria: E2E-LAN-browser-preview passes for pairing, cookie-authenticated
+WebSocket initialization, session listing, event subscription, prompt
+submission, reconnect, and clean shutdown.
 
 ### Unscheduled — Gateway and Host link (formerly R3)
 

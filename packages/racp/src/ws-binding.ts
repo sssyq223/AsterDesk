@@ -1,11 +1,11 @@
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, type Server } from "node:http";
 import type { Socket } from "node:net";
 
 import { RACP_WS_PATH, RACP_WS_SUBPROTOCOL } from "@asterdesk/shared";
 import { WebSocket, WebSocketServer } from "ws";
 
-import { isLoopbackAddress, type DeviceTokenAuthenticator } from "./auth.js";
+import { bearerToken, cookieToken, isLoopbackAddress, type DeviceTokenAuthenticator } from "./auth.js";
 import type { ClientTransport, ClientTransportFactory } from "./client.js";
 import type { RacpServer, ServerConnectionTransport } from "./server.js";
 
@@ -15,6 +15,18 @@ export type WsBindingOptions = {
   /** Loopback only unless TLS terminates in front (security §5.1); a non-loopback bind is refused here. */
   host?: string;
   port: number;
+  /** Explicit opt-in for a LAN listener. Defaults to loopback-only. */
+  allowNonLoopback?: boolean;
+  /** The first LAN preview is plain HTTP/WS; require a second explicit opt-in. */
+  allowInsecureNonLoopback?: boolean;
+  /** Browser profile cookie name. */
+  cookieName?: string;
+  /** Exact origins accepted for browser WebSocket upgrades. */
+  allowedOrigins?: readonly string[];
+  /** Require a browser Origin to match the HTTP Host header. */
+  sameOriginOnly?: boolean;
+  /** Handle non-WebSocket HTTP routes (pairing page, health, static client). */
+  handleHttpRequest?: (request: IncomingMessage, response: ServerResponse) => boolean | Promise<boolean>;
   log: (level: "info" | "warn" | "error", message: string, data?: Record<string, unknown>) => void;
   heartbeatMs?: number;
 };
@@ -53,12 +65,27 @@ function wsTransport(socket: WebSocket): ServerConnectionTransport {
  */
 export async function bindRacpWebSocket(options: WsBindingOptions): Promise<WsBinding> {
   const host = options.host ?? "127.0.0.1";
-  if (!isLoopbackAddress(host)) {
+  const nonLoopback = !isLoopbackAddress(host);
+  if (nonLoopback && (!options.allowNonLoopback || !options.allowInsecureNonLoopback)) {
     throw Object.assign(new Error("pi-host binds loopback only; a non-loopback bind requires TLS"), {
       errorCode: "INVALID_ARGUMENT",
     });
   }
-  const http: Server = createServer((_request, response) => {
+  const http: Server = createServer((request, response) => {
+    if (options.handleHttpRequest) {
+      Promise.resolve(options.handleHttpRequest(request, response)).then((handled) => {
+        if (handled || response.writableEnded) return;
+        response.statusCode = 404;
+        response.end("Not Found");
+      }).catch((error) => {
+        options.log("error", "racp http request failed", { error: String(error) });
+        if (!response.writableEnded) {
+          response.statusCode = 500;
+          response.end("Internal Server Error");
+        }
+      });
+      return;
+    }
     response.statusCode = 426;
     response.setHeader("Upgrade", "websocket");
     response.end("RACP-WS endpoint");
@@ -75,13 +102,20 @@ export async function bindRacpWebSocket(options: WsBindingOptions): Promise<WsBi
         socket.destroy();
       };
       if (url.pathname !== RACP_WS_PATH) return reject(404, "Not Found");
-      if (!isLoopbackAddress(request.socket.remoteAddress)) return reject(403, "Forbidden");
+      if (!options.allowNonLoopback && !isLoopbackAddress(request.socket.remoteAddress)) return reject(403, "Forbidden");
+      const origin = request.headers.origin;
+      if (options.allowedOrigins && origin && !options.allowedOrigins.includes(origin)) return reject(403, "Forbidden");
+      if (options.sameOriginOnly && origin) {
+        try {
+          if (new URL(origin).host !== request.headers.host) return reject(403, "Forbidden");
+        } catch {
+          return reject(403, "Forbidden");
+        }
+      }
       const urlHasToken = [...url.searchParams.keys()].some((key) => /token|auth/i.test(key));
-      const auth = await options.authenticator.authenticate({
-        authorization: request.headers.authorization,
-        urlHasToken,
-        connectionId: "pending",
-      });
+      const headerToken = bearerToken(request.headers.authorization);
+      const token = headerToken ?? cookieToken(request.headers.cookie, options.cookieName);
+      const auth = urlHasToken ? null : await options.authenticator.authenticateToken(token, "pending");
       if (!auth) return reject(401, "Unauthorized");
       wss.handleUpgrade(request, socket, head, (ws) => {
         sockets.add(ws);

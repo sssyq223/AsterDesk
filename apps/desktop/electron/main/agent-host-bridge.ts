@@ -328,6 +328,11 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
 
   return {
     agentHost,
+    /** Internal seams used by the optional LAN RACP server. */
+    getHost: options.getHost,
+    invoke: options.invoke,
+    channels: options.channels,
+    isSessionBusy: options.isSessionBusy,
     queue,
     /**
      * A normal renderer prompt must never authorize persisted queue work.
