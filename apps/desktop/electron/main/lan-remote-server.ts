@@ -83,6 +83,15 @@ function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceId: stri
   });
 }
 
+function preferredLanAddress(addresses: string[], fallback: string): string {
+  const privateAddress = addresses.find((address) =>
+    address.startsWith("10.") ||
+    address.startsWith("192.168.") ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(address),
+  );
+  return privateAddress ?? addresses[0] ?? fallback;
+}
+
 /** Start the opt-in LAN browser profile on the desktop's existing AgentHost. */
 export async function startLanRemoteServer(options: { dataDir: string; bridge: AgentHostBridge; log: Log }): Promise<LanRemoteServer> {
   const store = new LanCredentialStore(options.dataDir);
@@ -161,7 +170,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
       deviceLifetimeMs: options.deviceLifetimeMs,
       roles: options.roles,
     });
-    const address = addresses[0] ?? binding.address.host;
+    const address = preferredLanAddress(addresses, binding.address.host);
     const url = `http://${address}:${binding.address.port}/?pair=${encodeURIComponent(issued.token)}`;
     return { ...issued, url };
   };
