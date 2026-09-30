@@ -1291,6 +1291,11 @@
   gap: 8px;
 }
 
+.sidebar-standalone-sessions {
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
 .sidebar-session-groups,
 .sidebar-session-group-body,
 .sidebar-session-group-list {

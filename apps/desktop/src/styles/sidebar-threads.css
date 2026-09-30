@@ -344,9 +344,9 @@
   color: var(--ds-text-secondary);
 }
 .sidebar-session-group-body.standalone {
-  /* Five compact 24px rows plus the four 1px gaps between them, and the 2px
-     label inset, before the list starts scrolling internally. */
-  max-height: 126px;
+  /* Fill the whole column above the footer. The list starts scrolling only
+     after its rows have used that available height. */
+  flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
@@ -357,7 +357,8 @@
 
 .sidebar-standalone-sessions {
   min-width: 0;
-  flex: 0 0 auto;
+  min-height: 0;
+  flex: 1 1 auto;
 }
 
 .sidebar-session-empty {
