@@ -59,7 +59,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     const script = page.match(/<script>([\s\S]*?)<\/script>/)?.[1];
     assert.ok(script, "mobile page should contain its client script");
     assert.doesNotThrow(() => new Script(script), "mobile client script should parse in a browser");
-    assert.match(script, /messageText\(item\?\.content\)/, "mobile client should read UiMessage content from snapshot items");
+    assert.match(script, /const value=item\?\.content/, "mobile client should read UiMessage content from snapshot items");
 
     const directPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
     const directResponse = await fetch(`http://127.0.0.1:${app.address.port}/?pair=${encodeURIComponent(directPairing.token)}`);
