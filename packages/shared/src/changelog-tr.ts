@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "Eşzamansız bağlam sıkıştırma tamamlanırken veya kurtarılabilir bir hatadan sonra yeniden denenirken uzun görevler çalışmayı sürdürür.",
+      "Yeniden bağlanma ve sıkıştırma geçişlerinde geçen süre, bağlam kullanımı ve dosya değişikliği sayıları korunur.",
+      "Etkin hedefler ve plan onayı, mevcut tam erişim değiştirilmeden güvenilir biçimde gösterilir.",
+      "Sağlayıcı yeniden denemeleri işlem başına sıfırlanır; yinelenen hatalardan sonra elle yeniden deneme sunulur.",
+    ],
+  },
+  {
     version: "0.16.0",
     date: "2026-09-30",
     highlights: [

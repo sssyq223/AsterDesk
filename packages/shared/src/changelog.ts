@@ -29,6 +29,16 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "Keep long-running turns active while asynchronous context compaction completes or retries after a recoverable failure.",
+      "Preserve elapsed time, context usage, and file change counts across reconnects and compaction handoffs.",
+      "Show active goals and plan approval reliably without changing a session that already has full access.",
+      "Make provider retries restart per operation and leave a manual retry after repeated failures.",
+    ],
+  },
+  {
     version: "0.16.0",
     date: "2026-09-30",
     highlights: [
@@ -825,6 +835,16 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "异步上下文压缩完成或发生可恢复失败并重试时，长任务仍保持连续执行。",
+      "在重连和压缩接续后保留完整用时、上下文占用与文件改动统计。",
+      "稳定显示进行中的目标与计划审批，并且不会改变已启用的完全访问权限。",
+      "模型重试按每次操作重新计数，多次失败后保留手动重试入口。",
+    ],
+  },
+  {
     version: "0.16.0",
     date: "2026-09-30",
     highlights: [
@@ -1620,6 +1640,16 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "非同步上下文壓縮完成或發生可恢復失敗並重試時，長任務仍保持連續執行。",
+      "在重新連線和壓縮接續後保留完整耗時、上下文用量與檔案變更統計。",
+      "穩定顯示進行中的目標與計畫核准，且不會改變已啟用的完整存取權限。",
+      "模型重試依每次操作重新計數，多次失敗後保留手動重試入口。",
+    ],
+  },
   {
     version: "0.16.0",
     date: "2026-09-30",

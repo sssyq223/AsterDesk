@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "Lange Ausführungen bleiben aktiv, während die asynchrone Kontextkomprimierung abgeschlossen oder nach einem behebbaren Fehler wiederholt wird.",
+      "Laufzeit, Kontextnutzung und Dateiänderungen bleiben nach Neuverbindungen und Komprimierungsübergaben erhalten.",
+      "Aktive Ziele und Planfreigaben werden zuverlässig angezeigt, ohne bestehenden Vollzugriff zu verändern.",
+      "Anbieter-Wiederholungen beginnen pro Vorgang neu; nach wiederholten Fehlern bleibt eine manuelle Wiederholung verfügbar.",
+    ],
+  },
+  {
     version: "0.16.0",
     date: "2026-09-30",
     highlights: [

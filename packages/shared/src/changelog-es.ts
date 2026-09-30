@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "Las tareas largas siguen activas mientras termina la compactación asíncrona del contexto o se reintenta tras un error recuperable.",
+      "El tiempo transcurrido, el uso del contexto y los cambios de archivos se conservan tras reconexiones y relevos de compactación.",
+      "Los objetivos activos y la aprobación de planes se muestran de forma fiable sin cambiar el acceso completo existente.",
+      "Los reintentos del proveedor se reinician por operación y queda un reintento manual tras fallos repetidos.",
+    ],
+  },
+  {
     version: "0.16.0",
     date: "2026-09-30",
     highlights: [

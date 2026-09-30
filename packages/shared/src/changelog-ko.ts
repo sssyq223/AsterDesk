@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "비동기 컨텍스트 압축이 끝나거나 복구 가능한 실패 후 재시도되는 동안에도 장기 작업을 계속 실행합니다.",
+      "재연결과 압축 전환 이후에도 경과 시간, 컨텍스트 사용량, 파일 변경 통계를 유지합니다.",
+      "기존 전체 접근 권한을 바꾸지 않고 활성 목표와 계획 승인을 안정적으로 표시합니다.",
+      "공급자 재시도 횟수를 작업마다 다시 계산하고 반복 실패 후 수동 재시도를 제공합니다.",
+    ],
+  },
+  {
     version: "0.16.0",
     date: "2026-09-30",
     highlights: [
