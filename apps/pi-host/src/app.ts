@@ -264,7 +264,13 @@ export async function startPiHost(config: PiHostConfig, options: { log?: HostLog
     authenticator,
     server,
     log,
-    issuePairingToken: (lifetimeMs) => authenticator.issuePairingToken(lifetimeMs),
+    async issuePairingToken(lifetimeMs) {
+      const pairing = await authenticator.issuePairingToken(lifetimeMs);
+      if (!pairing.expiresAt) {
+        throw new Error("expiring pi-host pairing token is missing expiresAt");
+      }
+      return { token: pairing.token, expiresAt: pairing.expiresAt };
+    },
     async stop() {
       if (state.stopping) return;
       state.stopping = true;

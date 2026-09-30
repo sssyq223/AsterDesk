@@ -44,16 +44,19 @@ describe("identity and credentials", () => {
     await store.saveDevice({ deviceId: "dev_1", label: "laptop", roles: ["owner"], tokenHash: "ab".repeat(32), createdAt: "2026-09-18T00:00:00.000Z" });
     await store.savePairing({ tokenHash: "cd".repeat(32), expiresAt: new Date(Date.now() + 60_000).toISOString() });
     await store.savePairing({ tokenHash: "ef".repeat(32), expiresAt: "2000-01-01T00:00:00.000Z" });
+    await store.savePairing({ tokenHash: "12".repeat(32) });
     const raw = await readFile(join(dir, "pi-host", "credentials.json"), "utf8");
     expect(raw).not.toContain("pdt1.");
     expect(raw).toContain("ab".repeat(32));
     expect(raw).not.toContain("ef".repeat(32));
+    expect(raw).toContain("12".repeat(32));
     const info = await stat(join(dir, "pi-host", "credentials.json"));
     expect(info.mode & 0o077).toBe(0);
 
     const reloaded = new FileCredentialStore(dir);
     expect((await reloaded.findDeviceByTokenHash("ab".repeat(32)))?.deviceId).toBe("dev_1");
     expect(await reloaded.consumePairing("cd".repeat(32), "2026-09-18T00:00:01.000Z")).toBe(true);
+    expect(await reloaded.findPairing("12".repeat(32))).not.toBeNull();
     expect(await reloaded.consumePairing("cd".repeat(32), "2026-09-18T00:00:02.000Z")).toBe(false);
     expect(await reloaded.revokeDevice("dev_1", "2026-09-18T00:00:03.000Z")).toBe(true);
     expect(await reloaded.revokeDevice("dev_1", "2026-09-18T00:00:04.000Z")).toBe(false);

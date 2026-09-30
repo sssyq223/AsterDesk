@@ -65,7 +65,11 @@ export class FileCredentialStore implements DeviceCredentialStore {
       result = operation(state);
       // Expired, consumed pairings are useless after a write; drop them.
       const now = Date.now();
-      state.pairings = state.pairings.filter((pairing) => !pairing.consumedAt && Date.parse(pairing.expiresAt) > now);
+      state.pairings = state.pairings.filter(
+        (pairing) =>
+          !pairing.consumedAt &&
+          (pairing.expiresAt === undefined || Date.parse(pairing.expiresAt) > now),
+      );
       await writeJsonAtomic(this.path, state);
     });
     this.chain = run.catch(() => undefined);
