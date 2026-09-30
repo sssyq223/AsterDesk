@@ -216,7 +216,9 @@ commands from an unlinked chat have no effect; the Host has no new listener.
 Deliver a trusted-LAN development slice hosted by Electron Main:
 
 - `ASTERDESK_LAN_REMOTE=1` starts the server; the default remains off;
-- `GET /` serves a mobile-first session drawer, timeline, and bottom composer;
+- `GET /` serves a mobile-first project-grouped session drawer, session
+  creation, a streaming message/tool timeline with live turn timing, and a
+  bottom composer;
 - `POST /pair` exchanges a short-lived pairing code for an HttpOnly device
   cookie, with no token in a URL;
 - the browser uses the existing RACP-WS operations and event stream; and
@@ -229,8 +231,9 @@ LAN use remains subject to TLS/WSS, Origin, CSRF, and cookie checks in
 `05-security/02-remote-control-security.md`.
 
 Exit criteria: E2E-LAN-browser-preview passes for pairing, cookie-authenticated
-WebSocket initialization, session listing, event subscription, prompt
-submission, reconnect, and clean shutdown.
+WebSocket initialization, project/session listing, project-scoped session
+creation, event subscription and stream projection, prompt submission,
+reconnect, and clean shutdown.
 
 ### Unscheduled — Gateway and Host link (formerly R3)
 

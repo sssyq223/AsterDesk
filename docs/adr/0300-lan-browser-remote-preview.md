@@ -39,9 +39,12 @@ no relay, Gateway, cloud account, or EnsoCode protocol dependency.
   unchanged.
 - Pairing credentials and the stable LAN Host identity are persisted under
   `<dataDir>/lan-remote/`; only token hashes are written to disk.
-- The first phone surface is intentionally small: session list, snapshot and
-  event timeline, queued prompt submission, reconnect handling, and basic
-  approval/input prompts. A fuller mobile interaction model can replace the
-  browser dialogs later without changing RACP.
+- The phone surface groups sessions by the Host project catalog and can create
+  a session under a selected project. Its timeline projects snapshot and live
+  item events into user, assistant, and tool rows, retains a live turn clock,
+  and omits internal system/instruction rows. Queued prompt submission,
+  reconnect handling, and basic approval/input prompts continue to use RACP;
+  richer browser dialogs can replace the current prompts without changing the
+  protocol.
 - Enabling the preview on an untrusted network is unsafe until TLS/WSS is
   configured; the default remains disabled.

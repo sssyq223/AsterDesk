@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { useTranslation } from "react-i18next";
 import type { LanRemoteDeviceSummary, LanRemoteStatus, RacpRole } from "@asterdesk/shared";
 import { api } from "../../lib/api";
+import { useAppStore } from "../../stores/app-store";
 import { Badge, Button, cx } from "../ui";
 import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
 
@@ -33,6 +34,7 @@ function expiryText(value: string | undefined, t: (key: string) => string): stri
 
 export function RemoteDevicesPage() {
   const { t } = useTranslation();
+  const showToast = useAppStore((state) => state.showToast);
   const [status, setStatus] = useState<LanRemoteStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [access, setAccess] = useState<Access>("owner");
@@ -40,6 +42,8 @@ export function RemoteDevicesPage() {
   const [deviceLifetime, setDeviceLifetime] = useState<Duration>("never");
   const [pairing, setPairing] = useState<{ token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; roles?: RacpRole[]; qr?: string } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const copyTimer = useRef<number | undefined>(undefined);
 
   const refresh = useCallback(async () => {
     try {
@@ -62,6 +66,8 @@ export function RemoteDevicesPage() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
   const roles = useMemo<RacpRole[]>(
     () => (access === "owner" ? ["owner"] : access === "controller" ? ["controller"] : ["viewer"]),
@@ -99,8 +105,17 @@ export function RemoteDevicesPage() {
   }, [refresh]);
 
   const copy = useCallback(async (text: string) => {
-    await navigator.clipboard.writeText(text);
-  }, []);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.clearTimeout(copyTimer.current);
+      copyTimer.current = window.setTimeout(() => setCopied(false), 1_500);
+      showToast(t("chat.copied"), { variant: "success" });
+    } catch {
+      setCopied(false);
+      showToast(t("chat.copyFailed"), { variant: "error" });
+    }
+  }, [showToast, t]);
 
   return (
     <div className="settings-stack settings-devices">
@@ -145,7 +160,7 @@ export function RemoteDevicesPage() {
             {pairing.qr ? <img className="settings-devices-qr" src={pairing.qr} alt={t("settings.devices.qrAlt")} /> : null}
             <p className="settings-devices-qr-meta">{t("settings.devices.qrExpiry", { expiry: expiryText(pairing.expiresAt, t) })}</p>
             <p className="settings-devices-qr-meta">{t("settings.devices.deviceExpiry", { expiry: expiryText(pairing.deviceExpiresAt, t) })}</p>
-            <div className="settings-devices-url"><code>{pairing.url}</code><Button variant="secondary" type="button" onClick={() => void copy(pairing.url)}>复制</Button></div>
+            <div className="settings-devices-url"><code>{pairing.url}</code><Button variant="secondary" type="button" onClick={() => void copy(pairing.url)}>{copied ? t("chat.copied") : t("chat.copy")}</Button></div>
           </div>
         ) : null}
       </SettingsCard>

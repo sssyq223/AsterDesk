@@ -21,6 +21,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
   const session = {
     id: "s1",
     title: "LAN session",
+    projectPath: "C:\\work\\asterdesk",
     mode: "agent",
     permissionMode: "ask",
     createdAt: new Date(0).toISOString(),
@@ -30,11 +31,32 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
       { id: "a1", role: "assistant", content: "历史回答", createdAt: new Date(1).toISOString(), status: "complete" },
     ],
   };
+  const sessions = [session];
+  const projects = [{ id: 1, path: "C:\\work\\asterdesk", name: "AsterDesk" }];
   const host = {
-    async call(method) {
-      if (method === "session.list") return { sessions: [session] };
-      if (method === "projects.list") return { projects: [] };
-      if (method === "session.get") return { session };
+    async call(method, params = {}) {
+      if (method === "session.list") return { sessions };
+      if (method === "projects.list") return { projects };
+      if (method === "session.get") return { session: sessions.find((item) => item.id === params.id) ?? null };
+      if (method === "session.create") {
+        const created = {
+          id: `created-${sessions.length}`,
+          title: params.title ?? "",
+          projectPath: params.projectPath,
+          mode: params.mode ?? "agent",
+          permissionMode: "ask",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          messages: [],
+        };
+        sessions.push(created);
+        return { session: created };
+      }
+      if (method === "session.configure") {
+        const current = sessions.find((item) => item.id === params.id);
+        if (current) Object.assign(current, params);
+        return { session: current };
+      }
       if (method.startsWith("session.queue")) return { entries: [] };
       if (method === "permissions.pending") return { requests: [] };
       throw new Error(`unexpected host call: ${method}`);
@@ -59,7 +81,15 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     const script = page.match(/<script>([\s\S]*?)<\/script>/)?.[1];
     assert.ok(script, "mobile page should contain its client script");
     assert.doesNotThrow(() => new Script(script), "mobile client script should parse in a browser");
-    assert.match(script, /const value=item\?\.content/, "mobile client should read UiMessage content from snapshot items");
+    assert.match(script, /function normalizeItem\(item\)/, "mobile client should normalize snapshot items");
+    assert.match(script, /attached\.snapshot\?\.activeItems/, "mobile client should restore active streamed items");
+    assert.match(script, /item\.delta/, "mobile client should consume stream deltas");
+    assert.match(script, /tool\.progress/, "mobile client should consume tool progress");
+    assert.match(script, /events\/unsubscribe/, "mobile client should release the previous session subscription");
+    assert.match(script, /call\('project\/list'\)/, "mobile client should load the project catalog");
+    assert.match(script, /call\('session\/create'/, "mobile client should create sessions through RACP");
+    assert.match(script, /INTERNAL_MARKERS/, "mobile client should hide internal instruction rows");
+    assert.match(page, /id="newSessionForm"/, "mobile page should expose the new-session form");
 
     const directPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
     const directResponse = await fetch(`http://127.0.0.1:${app.address.port}/?pair=${encodeURIComponent(directPairing.token)}`);
@@ -93,6 +123,13 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
       attachMessage?.result?.snapshot?.items.map((item) => item.content.content),
       ["历史问题", "历史回答"],
     );
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id: 3, method: "project/list", params: {} }));
+    await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 3)) { clearInterval(timer); resolve(); } }, 5); });
+    assert.deepEqual(messages.find((m) => m.id === 3)?.result?.projects, [{ id: "1", label: "AsterDesk", archived: false }]);
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id: 4, method: "session/create", params: { title: "手机新会话", projectId: "1", permissionMode: "ask" } }));
+    await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 4)) { clearInterval(timer); resolve(); } }, 5); });
+    assert.equal(messages.find((m) => m.id === 4)?.result?.session?.title, "手机新会话");
+    assert.equal(messages.find((m) => m.id === 4)?.result?.session?.projectId, "1");
     socket.terminate();
 
     const firstDevice = (await app.listDevices()).find((device) => device.label === "test phone");
@@ -128,4 +165,11 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     if (oldHost === undefined) delete process.env.ASTERDESK_LAN_REMOTE_HOST; else process.env.ASTERDESK_LAN_REMOTE_HOST = oldHost;
     if (oldPort === undefined) delete process.env.ASTERDESK_LAN_REMOTE_PORT; else process.env.ASTERDESK_LAN_REMOTE_PORT = oldPort;
   }
+});
+
+test("device pairing link reports clipboard success and failure", async () => {
+  const source = await readFile(join(here, "..", "src", "components", "settings", "RemoteDevicesPage.tsx"), "utf8");
+  assert.match(source, /showToast\(t\("chat\.copied"\), \{ variant: "success" \}\)/);
+  assert.match(source, /showToast\(t\("chat\.copyFailed"\), \{ variant: "error" \}\)/);
+  assert.match(source, /copied \? t\("chat\.copied"\) : t\("chat\.copy"\)/);
 });
