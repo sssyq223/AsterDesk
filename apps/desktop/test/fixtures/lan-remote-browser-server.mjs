@@ -32,7 +32,7 @@ const sessions = [
       { id: "u1", role: "user", content: "帮我检查一下今天的项目进度。", createdAt: new Date(0).toISOString(), status: "complete" },
       { id: "internal", role: "assistant", content: "<multi_agent_mode>internal instruction</multi_agent_mode>", createdAt: new Date(1).toISOString(), status: "complete" },
       { id: "tool1", role: "tool", content: "读取完成", toolName: "Read", toolCallId: "tool1", toolStatus: "success", toolArgs: { path: "README.md" }, toolResult: "42 lines", createdAt: new Date(2).toISOString(), status: "complete" },
-      { id: "a1", role: "assistant", content: "已完成局域网配对、设备去重和数据库兼容修复。手机端页面正在优化中。", providerId: "openai", modelId: "gpt-test", usage: { inputTokens: 22000, outputTokens: 1800, cacheReadTokens: 4000, cacheWriteTokens: 0, reasoningTokens: 1200, totalTokens: 29000 }, createdAt: new Date(3).toISOString(), status: "complete" },
+      { id: "a1", role: "assistant", content: "**已完成**局域网配对：\n\n- 设备去重\n- 数据库兼容修复\n\n```text\n手机端 Markdown 预览\n```", providerId: "openai", modelId: "gpt-test", usage: { inputTokens: 22000, outputTokens: 1800, cacheReadTokens: 4000, cacheWriteTokens: 0, reasoningTokens: 1200, totalTokens: 29000 }, createdAt: new Date(3).toISOString(), status: "complete" },
     ],
   },
   {

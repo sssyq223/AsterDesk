@@ -43,7 +43,9 @@ no relay, Gateway, cloud account, or EnsoCode protocol dependency.
   tapping a project reveals its sessions, and tapping a session enters it. It
   can also create a session under a selected project. Its timeline groups each
   user request with the assistant, tool, and process rows that follow, retains
-  a live turn clock, and omits internal system/instruction rows. The bottom
+  a live turn clock, omits internal system/instruction rows, and renders common
+  Markdown blocks and inline formatting through DOM nodes without accepting
+  raw HTML. The bottom
   composer exposes the Host's non-secret model catalog, thinking level,
   durable permission mode, latest-request context occupancy, manual context
   compaction, and authenticated attachment upload. Attachment bytes are bound

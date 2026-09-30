@@ -106,6 +106,9 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /groupTranscriptTurns/, "mobile transcript should group each request with its response activity");
     assert.match(script, /INTERNAL_MARKERS/, "mobile client should hide internal instruction rows");
     assert.doesNotMatch(script, /function roleLabel/, "mobile transcript should not prefix messages with speaker labels");
+    assert.match(script, /function renderMarkdown\(root,value\)/, "mobile transcript should render Markdown into safe DOM nodes");
+    assert.match(script, /document\.createElement\('strong'\)/, "mobile Markdown should render inline emphasis");
+    assert.match(script, /document\.createElement\('pre'\)/, "mobile Markdown should render fenced code blocks");
     assert.match(script, /call\('model\/list'\)/, "mobile client should load the non-secret model catalog");
     assert.match(script, /call\('session\/configure'/, "mobile composer should configure its active session");
     assert.match(script, /call\('session\/compact'/, "mobile composer should compact context through RACP");
