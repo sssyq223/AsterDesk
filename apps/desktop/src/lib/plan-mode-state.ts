@@ -1,11 +1,7 @@
 import type {
-  GlobalPermissionMode,
   PlanProposal,
   PlanningStateEvent,
 } from "@asterdesk/shared";
-
-/** Every new approval is an explicit, per-proposal Ask decision. */
-export const PLAN_APPROVAL_DEFAULT_MODE: GlobalPermissionMode = "ask";
 
 export type PlanCheckpointStatus =
   | "pending"

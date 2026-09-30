@@ -28,9 +28,11 @@ function fixture() {
       submittedComposerDrafts: new Map(), sessionTranscriptCache: new Map(),
       insertOptimisticUserMessage(_session, message) { transcriptOps.push(["insert", message.id]); state.messages = upsertLiveSessionMessage(state.messages, message); },
       retractOptimisticUserMessage(_session, message) { transcriptOps.push(["retract", message.id]); state.messages = state.messages.filter((row) => row !== message); },
+      forgetOptimisticUserMessage(_session, id) { transcriptOps.push(["forget", id]); },
     },
     withoutRecordKey: (record = {}, key) => Object.fromEntries(Object.entries(record).filter(([id]) => id !== key)),
     isDefaultSessionTitle: () => false,
+    triggerAutoTitleSummarization: async () => {},
     viewingSessionIdForPrompt: () => null,
     promptAttachmentsFromDraft: (refs) => refs,
     messageErrorFromUnknown: (error) => ({ code: error.code ?? "INTERNAL_ERROR", message: error.message ?? String(error), retriable: false }),
@@ -161,6 +163,33 @@ test("idle Ctrl+Enter uses normal prompt with attachments, no steering", async (
   assert.equal(await slice.sendPrompt("idle immediate", draft, undefined, true), true);
   assert.equal(prompts.length, 1);
   assert.deepEqual(prompts[0].attachments, draft.fileReferences);
+});
+
+test("provider retry exhaustion keeps one submitted row and does not restore the old draft", async () => {
+  const { get, slice, draft, transcriptOps } = fixture();
+  get().runningSessions = {}; get().queuedPrompts = {};
+  let calls = 0;
+  api.prompt = async () => {
+    calls++;
+    throw Object.assign(new Error("Request timed out after 10 retries"), {
+      code: "PROVIDER_TIMEOUT",
+      retriable: false,
+    });
+  };
+
+  assert.equal(await slice.sendPrompt("failed old message", draft), true);
+  assert.equal(await slice.sendPrompt("new message", draft), true);
+  assert.equal(calls, 2);
+  assert.equal(
+    get().messages.filter((message) => message.role === "user" && message.content === "failed old message").length,
+    1,
+  );
+  assert.equal(
+    get().messages.filter((message) => message.role === "user" && message.content === "new message").length,
+    1,
+  );
+  assert.equal(transcriptOps.filter(([kind]) => kind === "retract").length, 0);
+  assert.equal(transcriptOps.filter(([kind]) => kind === "forget").length, 2);
 });
 
 test("native readonly and pending Plan never enter immediate IPC", async () => {

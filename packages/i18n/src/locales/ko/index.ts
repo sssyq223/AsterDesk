@@ -339,6 +339,7 @@ export const ko = {
     sideAsk: "Ask a side question about this reply",
     sideAskTitle: "SideAsk · {{title}}",
     sideAskPlaceholder: "Ask about this reply without changing the original conversation…",
+    sideAskFollowUpPlaceholder: "이 SideAsk 대화에서 후속 질문을 하세요…",
     sideAskHint: "Enter to send · Shift+Enter for a new line",
     sideAskSending: "Sending…",
     sideAskOpen: "Open side question",
@@ -1043,6 +1044,7 @@ sklm: {
     linkContextMenuOpenExternal: "기본 브라우저에서 열기",
     linkContextMenuOpenWorkpanel: "작업 패널에서 열기",
     linkContextMenuCopy: "링크 주소 복사",
+    linkContextMenuRevealFile: "폴더에서 보기",
     linkCopied: "링크가 클립보드에 복사되었습니다",
     linkCopyFailed: "링크 주소를 복사하지 못했습니다.",
     largePasteThreshold: "대용량 붙여넣기 기준",
@@ -1274,6 +1276,7 @@ sklm: {
     default: "기본값",
     makeDefault: "기본값으로 설정",
     defaultUpdated: "기본 AI 프로바이더 업데이트됨",
+    defaultThinkingUpdated: "기본 생각 수준이 업데이트됨",
     providerRemoved: "AI 프로바이더 제거됨",
     application: "애플리케이션",
     logs: "로그",
@@ -2152,6 +2155,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
     recovered:
       "컨텍스트 요약에 실패했지만 최근 컨텍스트를 유지하고 작업을 계속합니다",
     failed: "컨텍스트 압축 실패",
+    failedRetrying: "컨텍스트 압축에 실패했으며 이후 메시지 경계에서 다시 시도합니다",
     longThreadWarning:
       "컨텍스트가 압축되었습니다. 긴 대화는 압축할 때마다 이전 세부 정보가 줄어드니 관련 없는 작업은 새 세션을 시작하세요.",
   },

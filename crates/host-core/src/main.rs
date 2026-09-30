@@ -81,6 +81,18 @@ async fn main() -> anyhow::Result<()> {
         let st = state.lock().await;
         // Only sweep with a real session list: an empty fallback on a db
         // error would wipe scratch dirs of sessions that still exist.
+        match sessions::repair_missing_transcripts(&st.db) {
+            Ok(count) if count > 0 => {
+                tracing::warn!(
+                    count,
+                    "repaired missing session transcripts from SQLite index"
+                );
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(%error, "could not repair missing session transcripts");
+            }
+        }
         if let Ok(list) = sessions::list_sessions(&st.db) {
             let live: std::collections::HashSet<String> = list.into_iter().map(|s| s.id).collect();
             scratch::sweep(&data_dir, &live);

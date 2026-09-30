@@ -133,7 +133,8 @@ test("the preview and route-band actions share the chrome control geometry", () 
   assert.match(shared, /width:\s*var\(--ds-work-panel-toggle-size\)/);
   // `flex: 0 0` keeps the control square when a crowded band squeezes it.
   assert.match(shared, /flex:\s*0 0 var\(--ds-work-panel-toggle-size\)/);
-  assert.match(shared, /border-radius:\s*var\(--radius-md\)/);
+  assert.match(shared, /border-radius:\s*0/);
+  assert.match(shared, /padding:\s*0/);
 
   // The lane must not state its own size or seat again — that is what made it
   // render 22px wide next to 28px siblings.
@@ -225,18 +226,51 @@ test("the work-panel header controls take the shared seat, not one of their own"
   }
 });
 
-test("the pressed work-panel toggle keeps the transparent seat", () => {
-  // The open state is the glyph swap plus the engaged ink. The raised pill this
-  // used to paint floated over the panel header as a filled circular seat.
+test("the pressed work-panel toggle keeps the shared square engaged seat", () => {
   const pressed =
     styles.match(
       /\.app-work-panel-toggle\[aria-pressed="true"\]\s*\{([^}]*)\}/,
     )?.[1] ?? "";
   assert.ok(pressed, "the pressed toggle rule is missing");
   assert.match(pressed, /color:\s*var\(--ds-text-primary\);/);
-  assert.doesNotMatch(pressed, /background:/);
+  assert.match(pressed, /background:\s*var\(--ds-bg-active\);/);
   assert.doesNotMatch(pressed, /box-shadow:/);
   assert.doesNotMatch(styles, /\.app-work-panel-toggle[^{}]*\{[^}]*--ds-raised-shadow/);
+});
+
+test("SideAsk, panel, and native window controls share one square hit target", () => {
+  const sideAsk = styles.match(/\.sideask-panel-toggle\s*\{[^}]*\}/)?.[0] ?? "";
+  const windowControl = styles.match(/\.window-control-btn\s*\{[^}]*\}/)?.[0] ?? "";
+  for (const rule of [sideAsk, sharedChromeControlRule(), windowControl]) {
+    assert.match(rule, /height:\s*var\(--ds-work-panel-toggle-size\);/);
+    assert.match(rule, /width:\s*var\(--ds-work-panel-toggle-size\);/);
+    assert.match(rule, /border-radius:\s*0/);
+  }
+  assert.match(sideAsk, /background:\s*transparent;/);
+  assert.match(windowControl, /padding:\s*0;/);
+  assert.doesNotMatch(windowControl, /height:\s*100%/);
+  assert.match(styles, /\.window-control-btn:hover\s*\{[^}]*background:\s*var\(--ds-bg-hover\);/s);
+  assert.match(styles, /\.window-control-btn:active\s*\{[^}]*background:\s*var\(--ds-bg-active\);/s);
+  assert.match(styles, /\.sideask-panel-toggle\.active\s*\{[^}]*background:\s*var\(--ds-bg-active\);/s);
+});
+
+test("the native control lane leaves a painted inset after Close", () => {
+  assert.match(styles, /--ds-window-controls-edge-inset:\s*4px;/);
+  assert.match(
+    styles,
+    /--ds-window-controls-buttons-width:\s*calc\(\s*3 \* var\(--ds-work-panel-toggle-size\)\s*\+\s*2 \* var\(--ds-work-panel-control-gap\)\s*\)/,
+  );
+  assert.match(
+    styles,
+    /--ds-window-controls-width:\s*calc\(\s*var\(--ds-window-controls-buttons-width\)\s*\+\s*var\(--ds-window-controls-edge-inset\)\s*\)/,
+  );
+  const lane = styles.match(/\.window-controls\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(lane, /right:\s*0;/);
+  assert.match(lane, /box-sizing:\s*border-box;/);
+  assert.match(
+    lane,
+    /padding-right:\s*var\(--ds-window-controls-edge-inset\);/,
+  );
 });
 
 test("the preview action lane is derived from the control it reserves room for", () => {

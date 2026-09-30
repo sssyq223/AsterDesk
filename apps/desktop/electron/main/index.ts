@@ -1263,6 +1263,7 @@ const { wireHost, startHost } = createHostRuntime({
   finishTurn,
   isTurnDispatchable,
   finishApprovedExecution,
+  dispatchApprovedPlan,
   activeTurns,
   approvedExecutionIdsBySession,
   claimedExecutionSessions,

@@ -109,6 +109,8 @@ pub struct SessionSummary {
     pub thinking_level: String,
     #[serde(default = "default_permission_mode")]
     pub permission_mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side_ask_parent: Option<Value>,
     pub updated_at: String,
     pub created_at: String,
 }
@@ -1110,7 +1112,8 @@ fn session_created_at(db: &Database, session_id: &str) -> Result<String> {
 
 const SUMMARY_SELECT: &str =
     "SELECT s.id, s.title, s.last_seq, p.path, s.model_id, s.provider_id, s.mode,
-            s.thinking_level, s.permission_mode, s.updated_at, s.created_at
+            s.thinking_level, s.permission_mode, s.side_ask_parent_json,
+            s.updated_at, s.created_at
      FROM sessions s LEFT JOIN projects p ON p.id = s.project_id
      WHERE s.deleted_at IS NULL";
 
@@ -1125,8 +1128,11 @@ pub(crate) fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sess
         mode: row.get(6)?,
         thinking_level: row.get(7)?,
         permission_mode: row.get(8)?,
-        updated_at: ms_to_ts(row.get(9)?),
-        created_at: ms_to_ts(row.get(10)?),
+        side_ask_parent: row
+            .get::<_, Option<String>>(9)?
+            .and_then(|value| serde_json::from_str(&value).ok()),
+        updated_at: ms_to_ts(row.get(10)?),
+        created_at: ms_to_ts(row.get(11)?),
     })
 }
 
@@ -1173,6 +1179,67 @@ pub fn list_sessions(db: &Database) -> Result<Vec<SessionSummary>> {
         out.push(session);
     }
     Ok(out)
+}
+
+/// Rebuild a missing canonical transcript from the durable SQLite message
+/// index.  The index deliberately keeps searchable text and role metadata, so
+/// this is a loss-bounded recovery path for an interrupted file move or an
+/// older cleanup bug.  Existing transcripts are never rewritten.
+pub fn repair_missing_transcripts(db: &Database) -> Result<usize> {
+    let mut sessions = db
+        .conn()
+        .prepare("SELECT id, created_at FROM sessions ORDER BY created_at")?;
+    let session_rows = sessions.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+    })?;
+    let mut repaired = 0;
+
+    for session_row in session_rows {
+        let (session_id, created_at) = session_row?;
+        let path = transcripts::transcript_path(db.data_dir(), &session_id)?;
+        if path.exists() {
+            continue;
+        }
+
+        let mut messages = db.conn().prepare(
+            "SELECT id, role, tool_name, is_error, text, created_at
+             FROM messages WHERE session_id = ?1 ORDER BY seq",
+        )?;
+        let rows = messages.query_map(params![session_id], |row| {
+            let id: String = row.get(0)?;
+            let role: String = row.get(1)?;
+            let tool_name: Option<String> = row.get(2)?;
+            let is_error: bool = row.get(3)?;
+            let text: Option<String> = row.get(4)?;
+            let created_at_ms: i64 = row.get(5)?;
+            let content = text.unwrap_or_default();
+            let blocks = if role == "tool" {
+                json!([{
+                    "type": "tool_call",
+                    "callId": id,
+                    "name": tool_name.clone().unwrap_or_else(|| "tool".into()),
+                    "text": content,
+                }])
+            } else {
+                json!([{"type": "text", "text": content}])
+            };
+            let meta = (role != "tool").then(|| json!({"status": "complete"}));
+            Ok(MessageRecord {
+                id,
+                role,
+                tool_name,
+                is_error,
+                blocks,
+                meta,
+                created_at: ms_to_ts(created_at_ms),
+            })
+        })?;
+        let records = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+        transcripts::write_transcript(db.data_dir(), &session_id, &ms_to_ts(created_at), &records)?;
+        repaired += 1;
+    }
+
+    Ok(repaired)
 }
 
 /// Backwards-compatible session constructor.  New callers that need an
@@ -1290,6 +1357,7 @@ pub fn create_session_with_options(
         mode,
         thinking_level,
         permission_mode,
+        side_ask_parent: None,
         updated_at: ms_to_ts(now),
         created_at: ms_to_ts(now),
     })
@@ -1509,11 +1577,26 @@ pub fn session_has_running_turn(db: &Database, id: &str) -> Result<bool> {
 /// stopping after one message. Message-scoped forks use this to keep later
 /// turns out of the child while preserving the same cache/runtime isolation as
 /// a full session fork.
+#[allow(dead_code)]
 pub fn fork_session_through(
     db: &Database,
     source_id: &str,
     title: Option<&str>,
     through_message_id: Option<&str>,
+) -> Result<ForkSessionResult> {
+    fork_session_through_with_side_ask(db, source_id, title, through_message_id, None)
+}
+
+/// Fork with optional host-owned SideAsk provenance. Ordinary branches use
+/// `fork_session_through`; the dedicated entry point keeps its public contract
+/// stable while letting the RPC persist the hidden-child relation atomically
+/// with the new session row.
+pub fn fork_session_through_with_side_ask(
+    db: &Database,
+    source_id: &str,
+    title: Option<&str>,
+    through_message_id: Option<&str>,
+    side_ask_parent: Option<&Value>,
 ) -> Result<ForkSessionResult> {
     let Some(source) = get_session(db, source_id)? else {
         return Ok(ForkSessionResult::NotFound);
@@ -1551,6 +1634,10 @@ pub fn fork_session_through(
     let title = requested_title
         .map(|value| value.chars().take(100).collect::<String>())
         .unwrap_or_else(|| format!("{} (branch)", source.summary.title));
+    let side_ask_parent_json = side_ask_parent
+        .filter(|value| value.is_object())
+        .map(serde_json::to_string)
+        .transpose()?;
 
     invalidate_transcript_layout(&id);
     transcripts::write_transcript_with_compactions(
@@ -1566,13 +1653,21 @@ pub fn fork_session_through(
             .prepare_cached(
                 "INSERT INTO sessions (
                     id, title, project_id, provider_id, model_id, mode, thinking_level,
-                    permission_mode, source, pinned, last_seq, created_at, updated_at
+                    permission_mode, source, side_ask_parent_json, pinned, last_seq,
+                    created_at, updated_at
                  )
                  SELECT ?1, ?2, project_id, provider_id, model_id, mode, thinking_level,
-                        permission_mode, NULL, 0, ?3, ?4, ?4
-                 FROM sessions WHERE id = ?5",
+                        permission_mode, NULL, ?3, 0, ?4, ?5, ?5
+                 FROM sessions WHERE id = ?6",
             )?
-            .execute(params![id, title, records.len() as i64, now, source_id])?;
+            .execute(params![
+                id,
+                title,
+                side_ask_parent_json,
+                records.len() as i64,
+                now,
+                source_id
+            ])?;
         if inserted == 0 {
             return Err(anyhow!("session not found: {source_id}"));
         }
@@ -1598,6 +1693,7 @@ pub fn fork_session_through(
         mode: source.summary.mode,
         thinking_level: source.summary.thinking_level,
         permission_mode: source.summary.permission_mode,
+        side_ask_parent: side_ask_parent.cloned(),
         updated_at: created_at.clone(),
         created_at,
     };
@@ -2493,9 +2589,9 @@ fn owning_turns_for(
 ///
 /// A branch keeps growing after its first archive: every later prompt appends
 /// to it, and error-ended turns never reach the agent_end archive at all. The
-/// revisions file is append-only and `read_revision` takes the last record for
-/// a (root, index) pair, so a refresh is one more line plus a count update, and
-/// the DB stamp (identity, ordering, active flag) is untouched.
+/// refreshed payload replaces older snapshots for this revision key so the
+/// revisions file remains proportional to retained branches instead of every
+/// intermediate size of the active branch. The DB stamp is untouched.
 pub fn refresh_message_revision(
     db: &Database,
     session_id: &str,
@@ -2518,7 +2614,7 @@ pub fn refresh_message_revision(
         .ok_or_else(|| anyhow!("revision not found"))?;
     let (records, _) = records_and_texts(messages);
     let turns = owning_turns_for(db, session_id, messages)?;
-    transcripts::append_revision(
+    transcripts::replace_revision(
         db.data_dir(),
         session_id,
         &RevisionRecord {
@@ -2899,11 +2995,17 @@ pub fn import_session(
             }
             "external".to_string()
         });
+        let side_ask_parent_json = summary
+            .side_ask_parent
+            .as_ref()
+            .filter(|value| value.is_object())
+            .map(serde_json::to_string)
+            .transpose()?;
         tx.prepare_cached(
             "INSERT INTO sessions (
                 id, title, project_id, provider_id, model_id, mode, thinking_level, source,
-                last_seq, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                side_ask_parent_json, last_seq, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         )?
         .execute(params![
             summary.id,
@@ -2914,6 +3016,7 @@ pub fn import_session(
             mode,
             summary.thinking_level,
             source,
+            side_ask_parent_json,
             records.len() as i64,
             ts_to_ms(&summary.created_at),
             ts_to_ms(&summary.updated_at),
@@ -3820,6 +3923,7 @@ mod tests {
             mode: "agent".into(),
             thinking_level: "off".into(),
             permission_mode: "inherit".into(),
+            side_ask_parent: None,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-02T00:00:00Z".into(),
         };
@@ -3870,6 +3974,7 @@ mod tests {
             mode: "agent".into(),
             thinking_level: "off".into(),
             permission_mode: "inherit".into(),
+            side_ask_parent: None,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-01T00:00:00Z".into(),
         };
@@ -4609,6 +4714,7 @@ mod tests {
             mode: "agent".into(),
             thinking_level: "medium".into(),
             permission_mode: "inherit".into(),
+            side_ask_parent: None,
             created_at: "2025-01-01T00:00:00Z".into(),
             updated_at: "2025-01-01T00:00:00Z".into(),
         };
@@ -5006,6 +5112,43 @@ mod tests {
             fork_session_through(&db, &source.id, None, Some("missing")).unwrap(),
             ForkSessionResult::NotFound
         ));
+    }
+
+    #[test]
+    fn side_ask_fork_persists_parent_provenance() {
+        let db = test_db();
+        let source = create_session(&db, Some("Source".into()), None, None, None, None).unwrap();
+        let mut assistant = user_msg("assistant-a", "source answer", "2025-05-01T00:00:01Z");
+        assistant.role = "assistant".into();
+        append_message(&db, &source.id, &assistant, None).unwrap();
+        let parent = json!({
+            "sessionId": source.id,
+            "messageId": "assistant-a",
+            "question": "What does this mean?",
+            "selectedText": "source"
+        });
+        let ForkSessionResult::Created(fork) = fork_session_through_with_side_ask(
+            &db,
+            &source.id,
+            Some("SideAsk"),
+            Some("assistant-a"),
+            Some(&parent),
+        )
+        .unwrap() else {
+            panic!("expected SideAsk fork");
+        };
+
+        assert_eq!(fork.summary.side_ask_parent.as_ref(), Some(&parent));
+        let restored = get_session(&db, &fork.summary.id).unwrap().unwrap();
+        assert_eq!(restored.summary.side_ask_parent.as_ref(), Some(&parent));
+        assert_eq!(
+            list_sessions(&db)
+                .unwrap()
+                .into_iter()
+                .find(|session| session.id == fork.summary.id)
+                .and_then(|session| session.side_ask_parent),
+            Some(parent),
+        );
     }
 
     #[test]

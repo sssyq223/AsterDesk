@@ -892,6 +892,57 @@ pub fn append_revision(data_dir: &Path, session_id: &str, record: &RevisionRecor
         .with_context(|| format!("append revisions {}", path.display()))
 }
 
+/// Atomically replace every older payload for one revision key with its latest
+/// branch snapshot. A growing active branch is refreshed after later turns;
+/// appending the complete branch each time makes the file grow quadratically
+/// and was responsible for multi-gigabyte `.revisions.jsonl` files.
+pub fn replace_revision(data_dir: &Path, session_id: &str, record: &RevisionRecord) -> Result<()> {
+    let path = revisions_path(data_dir, session_id)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("jsonl.tmp");
+    {
+        let mut writer = BufWriter::new(File::create(&tmp)?);
+        match File::open(&path) {
+            Ok(file) => {
+                let mut reader = BufReader::new(file);
+                let mut line = Vec::new();
+                loop {
+                    line.clear();
+                    if reader.read_until(b'\n', &mut line)? == 0 {
+                        break;
+                    }
+                    let trimmed = line.strip_suffix(b"\n").unwrap_or(&line);
+                    let trimmed = trimmed.strip_suffix(b"\r").unwrap_or(trimmed);
+                    let is_target = serde_json::from_slice::<Value>(trimmed).is_ok_and(|value| {
+                        value.get("type").and_then(Value::as_str) == Some("revision")
+                            && value.get("rootUserId").and_then(Value::as_str)
+                                == Some(record.root_user_id.as_str())
+                            && value.get("revisionIndex").and_then(Value::as_i64)
+                                == Some(record.revision_index)
+                    });
+                    if !is_target {
+                        writer.write_all(&line)?;
+                        if !line.ends_with(b"\n") {
+                            writer.write_all(b"\n")?;
+                        }
+                    }
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error).with_context(|| format!("read {}", path.display()));
+            }
+        }
+        writer.write_all(tagged("revision", record)?.as_bytes())?;
+        writer.write_all(b"\n")?;
+        writer.flush()?;
+        writer.get_ref().sync_data()?;
+    }
+    swap_into_place(&tmp, &path)
+}
+
 /// Find one archived branch by its family key and index (linear scan; the
 /// file holds at most a handful of branches per root). The LAST match wins:
 /// a crash between file append and index commit can leave a duplicate index
@@ -903,13 +954,19 @@ pub fn read_revision(
     revision_index: i64,
 ) -> Result<Option<RevisionRecord>> {
     let path = revisions_path(data_dir, session_id)?;
-    let raw = match fs::read_to_string(&path) {
-        Ok(raw) => raw,
+    let file = match File::open(&path) {
+        Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
     };
     let mut found = None;
-    for line in raw.lines() {
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 {
+            break;
+        }
         let line = line.trim();
         if line.is_empty() {
             continue;
@@ -1489,6 +1546,35 @@ mod tests {
         assert_eq!(found.messages[0].blocks[0]["text"], "second");
         assert!(read_revision(dir.path(), "s1", "u9", 1).unwrap().is_none());
         assert!(read_revision(dir.path(), "s1", "u1", 3).unwrap().is_none());
+    }
+
+    #[test]
+    fn replacing_revision_drops_older_snapshots_for_that_key() {
+        let dir = tempdir().unwrap();
+        let rev = |i: i64, text: &str| RevisionRecord {
+            turns: Default::default(),
+            root_user_id: "u1".into(),
+            revision_index: i,
+            created_at: "2026-07-26T00:00:00Z".into(),
+            messages: vec![record("m", text)],
+        };
+        append_revision(dir.path(), "s1", &rev(1, "old-1")).unwrap();
+        append_revision(dir.path(), "s1", &rev(2, "other")).unwrap();
+        append_revision(dir.path(), "s1", &rev(1, "old-2")).unwrap();
+        replace_revision(dir.path(), "s1", &rev(1, "latest")).unwrap();
+
+        let path = revisions_path(dir.path(), "s1").unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap().lines().count(), 2);
+        let found = read_revision(dir.path(), "s1", "u1", 1).unwrap().unwrap();
+        assert_eq!(found.messages[0].blocks[0]["text"], "latest");
+        assert_eq!(
+            read_revision(dir.path(), "s1", "u1", 2)
+                .unwrap()
+                .unwrap()
+                .messages[0]
+                .blocks[0]["text"],
+            "other",
+        );
     }
 
     #[test]

@@ -101,6 +101,14 @@ test("renders semantic, shape-distinct sidebar status indicators", () => {
   assert.match(styles, /thread-item-status\.failed[\s\S]*--ds-error/);
   assert.match(
     styles,
+    /\.thread-item-status \{[\s\S]*?right:\s*4px;[\s\S]*?top:\s*50%;/,
+  );
+  assert.match(
+    styles,
+    /\.thread-item:hover \.thread-item-status,[\s\S]*?\.thread-item:focus-within \.thread-item-status \{[\s\S]*?opacity:\s*0;/,
+  );
+  assert.match(
+    styles,
     /prefers-reduced-motion: reduce[\s\S]*thread-item-status\.running::before[\s\S]*animation: none/,
   );
   assert.match(

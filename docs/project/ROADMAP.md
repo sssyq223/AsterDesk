@@ -1,8 +1,8 @@
 # AsterDesk Roadmap
 
-This is the active roadmap for the AsterDesk product line. The repository
-baseline is `v0.15.1-custom.5`; feature work is developed on a dedicated
-branch and worktree, then reviewed before it is merged into `main`.
+This is the active roadmap for the AsterDesk product line. Development started
+from the `v0.15.1-custom.5` PI-derived baseline. The first AsterDesk release
+candidate is `0.16.0`; feature work is reviewed before a release tag is cut.
 
 ## How to use this file
 
@@ -20,11 +20,11 @@ will keep the checklist and links up to date as implementation proceeds.
 
 | ID | Feature | Status | Depends on |
 | --- | --- | --- | --- |
-| F001 | Asynchronous context compaction | In Progress | Existing runtime compaction |
+| F001 | Asynchronous context compaction | Review | Existing runtime compaction |
 | F002 | Long-term user memory | Proposed | F001 state and persistence boundaries |
-| F003 | SideAsk message branches | Proposed | Existing session fork and F001 context snapshots |
+| F003 | SideAsk message branches | Review | Existing session fork and F001 context snapshots |
 | F004 | Multi-agent roundtable | Proposed | F003 branch isolation and runtime orchestration |
-| F005 | Context reduction and memory decay | In Progress | F001 durable checkpoints |
+| F005 | Context reduction and memory decay | Review | F001 durable checkpoints |
 | F006 | Mobile/LAN and remote control | Proposed | Security review and stable session API |
 | F007 | Repository, CUA, and release hardening | Ongoing | All feature work |
 
@@ -41,10 +41,11 @@ feature. Use the existing baseline while the feature is being developed. A
 new version is chosen only after the feature's acceptance checklist passes,
 the release notes are written, and the user has reviewed the result.
 
-## Current baseline
+## Current release candidate
 
 - Product: AsterDesk
-- Baseline tag: `v0.15.1-custom.5`
-- Active feature branch: `feat/async-context-compaction`
-- Active worktree: `D:\AsterDesk-async-compaction`
-- Current focus: [`F001 asynchronous context compaction`](features/F001-async-context-compaction.md) and [`F005 context reduction and memory decay`](features/F005-context-reduction-memory-decay.md)
+- Source baseline: `v0.15.1-custom.5`
+- Candidate version: `0.16.0`
+- Candidate branch: `release/0.16.0`
+- Candidate checkout: `D:\AsterDesk`
+- Current focus: validate [`F001 asynchronous context compaction`](features/F001-async-context-compaction.md), [`F003 SideAsk message branches`](features/F003-sideask-message-branches.md), and [`F005 context reduction and memory decay`](features/F005-context-reduction-memory-decay.md) together before tagging `v0.16.0`.

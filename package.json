@@ -1,7 +1,7 @@
 {
   "name": "asterdesk",
   "private": true,
-  "version": "0.15.1-custom.5",
+  "version": "0.16.1",
   "description": "Local-first AI coding agent desktop client",
   "packageManager": "pnpm@11.18.0",
   "engines": {

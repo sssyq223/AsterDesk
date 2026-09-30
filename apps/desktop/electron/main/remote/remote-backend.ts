@@ -255,11 +255,17 @@ export function createRemoteBackend(options: RemoteBackendOptions): RemoteBacken
         return { session: racpSessionToSummary(remoteSessionId, session, 0) };
       }
       case IPC.invoke.sessionFork: {
-        const req = args[0] as { sessionId: string; title?: string; throughMessageId?: string };
+        const req = args[0] as {
+          sessionId: string;
+          title?: string;
+          throughMessageId?: string;
+          sideAskParent?: unknown;
+        };
         const { session } = await client.request<{ session: RacpSession }>("session/fork", {
           sessionId: parseRemoteSessionId(req.sessionId)!.hostSessionId,
           ...(req.title ? { title: req.title } : {}),
           ...(req.throughMessageId ? { throughMessageId: req.throughMessageId } : {}),
+          ...(req.sideAskParent ? { sideAskParent: req.sideAskParent } : {}),
         });
         // The fork is a new host session; the connection layer registers its
         // backend on the `session.created` event. Attach to build its transcript.

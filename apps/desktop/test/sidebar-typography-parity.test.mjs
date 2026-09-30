@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const settings = await readFile(
+  new URL("../src/styles/settings.css", import.meta.url),
+  "utf8",
+);
+
+function rule(source, selector) {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return source.match(new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`))?.[1] ?? "";
+}
+
+test("Settings keeps the LAN navigation geometry with stronger text and icons", () => {
+  const settingsGroup = rule(settings, ".settings-nav-group-label");
+  const settingsRow = rule(settings, ".settings-nav-item");
+  const settingsIcon = rule(settings, ".settings-nav-icon");
+
+  assert.match(settingsGroup, /padding:\s*0 10px 6px/);
+  assert.match(settingsGroup, /font-size:\s*var\(--text-md\)/);
+  assert.match(settingsGroup, /font-weight:\s*var\(--font-weight-medium\)/);
+  assert.match(settingsGroup, /line-height:\s*var\(--leading-tight\)/);
+  assert.match(settingsGroup, /color:\s*var\(--ds-text-primary\)/);
+  assert.match(settingsRow, /gap:\s*10px/);
+  assert.match(settingsRow, /padding:\s*6px 10px/);
+  assert.match(settingsRow, /color:\s*var\(--ds-text-primary\)/);
+  assert.match(settingsRow, /font-size:\s*var\(--text-md\)/);
+  assert.match(settingsRow, /line-height:\s*var\(--leading-tight\)/);
+  assert.match(settingsIcon, /width:\s*16px/);
+  assert.match(settingsIcon, /height:\s*16px/);
+  assert.match(settingsIcon, /color:\s*var\(--ds-text-primary\)/);
+  assert.doesNotMatch(settingsIcon, /opacity:/);
+});

@@ -579,12 +579,16 @@ mod tests {
     fn parser_rejects_missing_description() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("agent.md");
-        fs::write(&path, "---
+        fs::write(
+            &path,
+            "---
 name: agent
 ---
 
 Do it
-").unwrap();
+",
+        )
+        .unwrap();
         let state = CapabilityState::new(dir.path(), SUBAGENT_KIND);
         assert!(parse_record(&path, &state).is_none());
     }
@@ -637,7 +641,9 @@ Do the job.
     fn fallback_pins_survive_record_document_round_trips() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("worker.md");
-        fs::write(&path, "---
+        fs::write(
+            &path,
+            "---
 name: worker
 description: Fixture.
 model: primary/model
@@ -645,7 +651,9 @@ fallbackModels: [backup/one, Other Gateway/vendor/two]
 ---
 
 Keep the body.
-").unwrap();
+",
+        )
+        .unwrap();
         let state = CapabilityState::new(dir.path(), SUBAGENT_KIND);
         let mut record = parse_record(&path, &state).unwrap();
         assert_eq!(
@@ -680,7 +688,11 @@ Keep the body.
     fn behavior_mode_round_trips_and_rejects_unknown_values() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("worker.md");
-        fs::write(&path, "---\nname: worker\ndescription: Fixture.\nbehaviorMode: fast\n---\n\nKeep the body.\n").unwrap();
+        fs::write(
+            &path,
+            "---\nname: worker\ndescription: Fixture.\nbehaviorMode: fast\n---\n\nKeep the body.\n",
+        )
+        .unwrap();
         let state = CapabilityState::new(dir.path(), SUBAGENT_KIND);
         let record = parse_record(&path, &state).unwrap();
         assert_eq!(record.behavior_mode.as_deref(), Some("fast"));
@@ -739,8 +751,10 @@ Keep the body.
             updated_at: String::new(),
         };
         let document = render_document(&record, "Review it");
-        assert!(document.contains("maxTokens: 16000
-"));
+        assert!(document.contains(
+            "maxTokens: 16000
+"
+        ));
 
         // Absent means "follow the model", so the key must not appear at all —
         // a written `maxTokens: 0` would read back as an explicit empty cap.

@@ -570,6 +570,16 @@ fn configure_gate_blocks_pending_and_active_execution_changes() {
         .to_string(),
         "PLAN_CONFIGURATION_BLOCKED"
     );
+    assert!(gate_session_configure(
+        &db,
+        &proposal.session_id,
+        "plan",
+        None,
+        None,
+        None,
+        Some("auto"),
+    )
+    .is_ok());
     for blocked in [
         gate_session_configure(
             &db,
@@ -642,6 +652,9 @@ fn configure_gate_blocks_changes_while_a_turn_is_running() {
     )
     .unwrap();
     let turn = sessions::begin_turn(&db, &session.id, None, None).unwrap();
+    assert!(
+        gate_session_configure(&db, &session.id, "agent", None, None, None, Some("auto"),).is_ok()
+    );
     assert_eq!(
         gate_session_configure(
             &db,

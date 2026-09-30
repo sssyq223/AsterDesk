@@ -92,15 +92,16 @@ notifications, and run scheduled prompts manually or on a remembered cadence.
 |---|---|
 | Agent | The pi Agent runs with the full execution tool set under the selected permission policy. |
 | Plan | The same pi Agent runs in planning state. It can inspect with Read/Glob/Grep/BrowserPreview, run Bash under the selected permission policy, use plan/context controls, and call `SubmitPlan(title, markdown, question)`. Host-core preserves the exact Markdown bytes in a new immutable `<workspaceRoot>/.pi/plan/*.md` artifact before separate approval; title/question remain structured approval fields and the card opens the artifact. Write/Edit/plugin tools are denied. |
-| Goal | The same pi Agent negotiates an outcome contract through `SubmitGoal(title, markdown, question)`, preserving an immutable `<workspaceRoot>/.pi/goal/*.md` artifact before separate approval. After approval it returns to Agent mode and works toward the stated acceptance criteria, reporting the criteria it verified or the boundary that stopped it. |
+| Goal | The same pi Agent negotiates an outcome contract through `SubmitGoal(title, markdown, question)`, preserving an immutable `<workspaceRoot>/.pi/goal/*.md` artifact. Under Full access the host atomically approves and queues the Goal; other permission modes show the approval card. Once accepted it returns to Agent mode and works toward the stated acceptance criteria, reporting the criteria it verified or the boundary that stopped it. |
 
 Plan and Goal are contract modes, not strict read-only security profiles: Bash
 under `ask` or `accept-edits` prompts, while Bash under `auto` runs without
 confirmation and may mutate the workspace or scratch directory. The mode
 selector and `EnterPlanMode`/`EnterGoalMode` all address the same Agent;
-approval transitions that Agent into Agent execution without creating a second
-planner. Approval is approve/reject only, and the explicit execution permission
-selection defaults to Ask. A host restart interrupts pending, queued, or
+an accepted contract transitions that Agent into Agent execution without
+creating a second planner. When an approval card is required it is
+approve/reject only, and its execution permission starts from the session's
+current effective mode. A host restart interrupts pending, queued, or
 running contract work without replay; an already-approved interrupted run
 leaves the session in Agent.
 

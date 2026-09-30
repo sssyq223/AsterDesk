@@ -500,8 +500,8 @@ describe("bounded transient provider retry", () => {
   });
 
   it("allows ten transient retries and caps the later waits at 8s", () => {
-    expect(PROVIDER_RATE_LIMIT_MAX_RETRIES).toBe(10);
-    expect(PROVIDER_TRANSIENT_MAX_RETRIES).toBe(10);
+    expect(PROVIDER_RATE_LIMIT_MAX_RETRIES).toBe(20);
+    expect(PROVIDER_TRANSIENT_MAX_RETRIES).toBe(20);
     expect(providerSetupRetryDelayMs(1)).toBe(1_000);
     expect(providerSetupRetryDelayMs(2)).toBe(2_000);
     expect(providerSetupRetryDelayMs(3)).toBe(4_000);
@@ -567,7 +567,7 @@ describe("bounded transient provider retry", () => {
     const events: string[] = [];
     for await (const event of stream) events.push(event.type);
 
-    // Ten retries after the initial attempt, so eleven provider attempts.
+    // Twenty retries after the initial attempt, so twenty-one provider attempts.
     expect(attempts).toBe(PROVIDER_TRANSIENT_MAX_RETRIES + 1);
     expect(claims.map((claim) => claim.attempt)).toEqual(
       Array.from({ length: PROVIDER_TRANSIENT_MAX_RETRIES }, (_, index) => index + 1),

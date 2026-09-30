@@ -493,6 +493,88 @@ export function parseModelsDevCatalog(body: unknown): ModelsDevProvider[] {
   return providers;
 }
 
+// pi-ai owns the signed-in account's selectable model ids, while models.dev
+// supplies the metadata shown by AsterDesk. Keep a small release-day bridge so
+// a newly published OAuth model is fully described even when the bundled
+// models.dev snapshot predates it. A remote refresh naturally wins because we
+// only add the record when the OpenAI catalog does not already contain it.
+const GPT_6_1_SOL_ID = "gpt-6.1-sol";
+const GPT_6_1_SOL_MODELS_DEV_RECORD: JsonRecord = {
+  id: GPT_6_1_SOL_ID,
+  name: "GPT-6.1 Sol",
+  description:
+    "Near-Astra performance for complex coding, computer use, and professional work at a lower cost.",
+  family: "gpt-sol",
+  attachment: true,
+  reasoning: true,
+  reasoning_options: [{
+    type: "effort",
+    values: ["low", "medium", "high", "xhigh", "max"],
+  }],
+  tool_call: true,
+  structured_output: true,
+  temperature: false,
+  knowledge: "2026-04-30",
+  release_date: "2026-09-29",
+  last_updated: "2026-09-29",
+  modalities: {
+    input: ["text", "image", "pdf"],
+    output: ["text"],
+  },
+  open_weights: false,
+  limit: {
+    context: 1_050_000,
+    input: 922_000,
+    output: 128_000,
+  },
+  cost: {
+    input: 2,
+    output: 10,
+    cache_read: 0.1,
+    cache_write: 2.5,
+    tiers: [{
+      input: 4,
+      output: 15,
+      cache_read: 0.2,
+      cache_write: 5,
+      tier: { type: "context", size: 272_000 },
+    }],
+    context_over_200k: {
+      input: 4,
+      output: 15,
+      cache_read: 0.2,
+      cache_write: 5,
+    },
+  },
+};
+
+function withSupplementalModels(providers: ModelsDevProvider[]): ModelsDevProvider[] {
+  const openaiIndex = providers.findIndex(
+    (provider) => normalizedProviderKey(provider.providerKey) === "openai",
+  );
+  if (openaiIndex < 0) return providers;
+  const openai = providers[openaiIndex]!;
+  if (openai.models.some((model) => modelIdsMatch(model.modelId, GPT_6_1_SOL_ID))) {
+    return providers;
+  }
+  const model = modelFromRaw(
+    openai.providerKey,
+    {
+      name: openai.name,
+      ...(openai.api ? { api: openai.api } : {}),
+    },
+    GPT_6_1_SOL_ID,
+    GPT_6_1_SOL_MODELS_DEV_RECORD,
+  );
+  if (!model) return providers;
+  const next = [...providers];
+  next[openaiIndex] = {
+    ...openai,
+    models: [...openai.models, model].sort((a, b) => a.modelId.localeCompare(b.modelId)),
+  };
+  return next;
+}
+
 function normalizedProviderKey(value: string | undefined): string {
   return (value ?? "").trim().toLowerCase().replace(/_/g, "-");
 }
@@ -872,7 +954,7 @@ export class ModelsDevCatalog {
     this.localLoadPromise = (async () => {
       try {
         const raw = JSON.parse(await readFile(this.catalogPath, "utf8")) as unknown;
-        const parsed = parseModelsDevCatalog(raw);
+        const parsed = withSupplementalModels(parseModelsDevCatalog(raw));
         if (parsed.length === 0) throw new Error("models.dev snapshot contained no providers");
         this.providers = new Map(parsed.map((provider) => [provider.providerKey, provider]));
         // Replacing the provider map invalidates the derived lookup index.
@@ -913,7 +995,7 @@ export class ModelsDevCatalog {
         if (!response.ok) {
           throw new Error(`models.dev catalog request failed (${response.status})`);
         }
-        const parsed = parseModelsDevCatalog(await response.json());
+        const parsed = withSupplementalModels(parseModelsDevCatalog(await response.json()));
         if (parsed.length === 0) throw new Error("models.dev catalog contained no usable providers");
         this.providers = new Map(parsed.map((provider) => [provider.providerKey, provider]));
         // Replacing the provider map invalidates the derived lookup index.

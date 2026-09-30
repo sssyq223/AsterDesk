@@ -226,6 +226,18 @@ export function SessionHoverCard({
         </div>
       ) : null}
       <div className="sidebar-session-hover-card-meta">
+        <div className="sidebar-session-hover-card-meta-row sidebar-session-hover-card-id-row">
+          <span className="sidebar-session-hover-card-meta-value sidebar-session-hover-card-id-label">
+            {t("nav.sessionId", { defaultValue: "Session ID" })}
+          </span>
+          <code className="sidebar-session-hover-card-session-id" title={session.id} data-session-id={session.id}>
+            {session.id}
+          </code>
+        </div>
+        <div className="sidebar-session-hover-card-file-hint">
+          <span>{t("nav.sessionFile", { defaultValue: "Transcript file" })}</span>
+          <code>{`sessions\\${session.id}.jsonl`}</code>
+        </div>
         {modelLabel ? <div className="sidebar-session-hover-card-model">{modelLabel}</div> : null}
         <div className="sidebar-session-hover-card-meta-row">
           <span className="sidebar-session-hover-card-meta-icon" aria-hidden><IconFolder size={12} /></span>

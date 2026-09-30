@@ -1,4 +1,5 @@
 import { redactValue } from "../logger";
+import { stat } from "node:fs/promises";
 
 export type ExternalSource = "claude-code" | "opencode" | "codex" | "pi";
 
@@ -56,6 +57,25 @@ export interface SessionImporter {
 /** Deterministic session id so re-importing the same source session is a no-op. */
 export function importedSessionId(source: ExternalSource, externalId: string): string {
   return `import-${source}-${externalId}`;
+}
+
+/**
+ * Keep a source workspace binding only when it still names a local directory.
+ * External archives often outlive a checkout (or move between machines). A
+ * stale cwd would make the imported session impossible to select because the
+ * renderer correctly refuses to activate a missing project. Pathless imports
+ * remain ordinary standalone sessions and are always reachable in the sidebar.
+ */
+export async function reachableImportedProjectPath(
+  projectPath: string | null | undefined,
+): Promise<string | null> {
+  const candidate = projectPath?.trim();
+  if (!candidate) return null;
+  try {
+    return (await stat(candidate)).isDirectory() ? candidate : null;
+  } catch {
+    return null;
+  }
 }
 
 export function toIso(value: string | number | undefined | null, fallback?: string): string {

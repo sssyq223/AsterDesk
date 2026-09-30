@@ -58,3 +58,21 @@ test("a failed flush keeps the staged configuration instead of dropping it", () 
   assert.match(flush, /catch \(error\) \{[\s\S]*?failed = true;\n\s*break;/);
   assert.match(flush, /!failed &&\n\s*runtime\.pendingSessionConfigurations\.has\(sessionId\)/);
 });
+
+test("a live permission change reaches the host immediately and Full access clears stale prompts", () => {
+  const configure = between(
+    sessionSlice,
+    "configureActiveSession: async",
+    "\n\n    retryNow:",
+  );
+  assert.match(
+    configure,
+    /await api\.configureSession\(sessionId, \{\s*mode: currentSession\.mode,\s*permissionMode: config\.permissionMode,/,
+  );
+  assert.match(configure, /config\.permissionMode === "auto"/);
+  assert.match(
+    configure,
+    /clearSessionPermissions\(state\.pendingPermissions, sessionId\)/,
+  );
+  assert.match(configure, /if \(!changesBeyondPermission\) return;/);
+});

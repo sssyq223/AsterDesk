@@ -20,12 +20,12 @@ import type { RetryPolicy } from "@earendil-works/pi-ai";
 
 /**
  * One compaction summary is best-effort: automatic compaction has a retained-tail
- * fallback, and blocking the whole turn for an SDK's default 10-minute HTTP
- * timeout is worse than using that fallback. Keep each attempt short and allow
- * only two transient retries: a provider that is merely flapping gets another
- * chance, while a black-holed request stops in about a minute instead of several.
+ * fallback, but a 20-second deadline was too short for a large summary request:
+ * real sessions repeatedly fell back even while ordinary model calls remained
+ * healthy. Background generation does not block the active response, so allow
+ * each attempt two minutes and retain the bounded transient retry policy.
  */
-export const COMPACTION_SUMMARY_REQUEST_TIMEOUT_MS = 20_000;
+export const COMPACTION_SUMMARY_REQUEST_TIMEOUT_MS = 120_000;
 /**
  * Retries after the first failed summary request. pi-ai only retries responses
  * its classifier calls transient (overload, 5xx, dropped streams, timeouts);

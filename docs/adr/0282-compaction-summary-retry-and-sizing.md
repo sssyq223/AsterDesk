@@ -49,6 +49,12 @@ here; those two mechanisms are not.
 
 ## Decision
 
+Amended 2026-09-30: the per-attempt summary timeout is 120 seconds. A failed
+background draft publishes its failure as soon as the worker settles, then may
+retry after backoff on a later durable transcript boundary; the failure never
+settles the active agent turn. Retained-tail checkpoints persist only a redacted
+failure code and retriable flag.
+
 1. **The summary request retries transient failures, bounded.**
    `generateCompaction` passes pi-ai a `RetryPolicy` of three retries with
    2 s / 4 s / 8 s backoff (`COMPACTION_SUMMARY_RETRY_POLICY`). pi-ai's own

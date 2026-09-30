@@ -29,6 +29,30 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "Keep long-running turns active while asynchronous context compaction completes or retries after a recoverable failure.",
+      "Preserve elapsed time, context usage, and file change counts across reconnects and compaction handoffs.",
+      "Show active goals and plan approval reliably without changing a session that already has full access.",
+      "Make provider retries restart per operation and leave a manual retry after repeated failures.",
+    ],
+  },
+  {
+    version: "0.16.0",
+    date: "2026-09-30",
+    highlights: [
+      "Continue working while context compaction runs in the background, with safe tail preservation and retry after failure.",
+      "Ask focused SideAsk questions from a settled response in an isolated branch, then return to the source message.",
+      "Import Codex conversations with clear project grouping and reliably open the imported sessions.",
+      "Keep new turns near the top with stable waiting and elapsed-time layout plus smoother streaming text.",
+      "Align sidebar and Settings typography, icons, hover scrolling, status markers, and window controls.",
+      "Generate concise session titles and keep queue, step, and compaction status displays accurate.",
+      "Open linked local files in Explorer, refresh the model catalog, and configure the default reasoning effort.",
+    ],
+  },
+
+  {
     version: "0.15.1",
     date: "2026-09-19",
     highlights: [
@@ -811,6 +835,30 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "异步上下文压缩完成或发生可恢复失败并重试时，长任务仍保持连续执行。",
+      "在重连和压缩接续后保留完整用时、上下文占用与文件改动统计。",
+      "稳定显示进行中的目标与计划审批，并且不会改变已启用的完全访问权限。",
+      "模型重试按每次操作重新计数，多次失败后保留手动重试入口。",
+    ],
+  },
+  {
+    version: "0.16.0",
+    date: "2026-09-30",
+    highlights: [
+      "上下文在后台压缩时仍可继续工作，安全保留新增消息，并能在失败后重试。",
+      "可从已完成的回复发起独立 SideAsk 分支，针对消息追问，并返回原消息位置。",
+      "Codex 会话导入增加清晰的项目分组，并确保导入后的会话可以正常打开。",
+      "新消息稳定靠上显示，等待与用时布局不再跳动，流式文字输出更加平滑。",
+      "统一侧边栏和设置页的字体、图标、悬停滚动、状态标记与窗口控制样式。",
+      "自动生成简洁的会话标题，并修正队列、步骤和上下文压缩状态显示。",
+      "本地文件链接可在资源管理器中打开，同时刷新模型目录并支持默认推理等级。",
+    ],
+  },
+
+  {
     version: "0.15.1",
     date: "2026-09-19",
     highlights: [
@@ -1592,6 +1640,30 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "非同步上下文壓縮完成或發生可恢復失敗並重試時，長任務仍保持連續執行。",
+      "在重新連線和壓縮接續後保留完整耗時、上下文用量與檔案變更統計。",
+      "穩定顯示進行中的目標與計畫核准，且不會改變已啟用的完整存取權限。",
+      "模型重試依每次操作重新計數，多次失敗後保留手動重試入口。",
+    ],
+  },
+  {
+    version: "0.16.0",
+    date: "2026-09-30",
+    highlights: [
+      "上下文在背景壓縮時仍可繼續工作，安全保留新增訊息，並能在失敗後重試。",
+      "可從已完成的回覆發起獨立 SideAsk 分支，針對訊息追問，並返回原訊息位置。",
+      "Codex 工作階段匯入增加清楚的專案分組，並確保匯入後的工作階段可以正常開啟。",
+      "新訊息穩定靠上顯示，等待與耗時版面不再跳動，串流文字輸出更加平滑。",
+      "統一側邊欄和設定頁的字型、圖示、懸停捲動、狀態標記與視窗控制樣式。",
+      "自動產生簡潔的工作階段標題，並修正佇列、步驟和上下文壓縮狀態顯示。",
+      "本機檔案連結可在檔案總管中開啟，同時更新模型目錄並支援預設推理等級。",
+    ],
+  },
+
   {
     version: "0.15.1",
     date: "2026-09-19",

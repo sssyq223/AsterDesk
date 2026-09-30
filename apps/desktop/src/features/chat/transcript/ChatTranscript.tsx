@@ -238,12 +238,13 @@ function TranscriptBody({
     lastEntry?.kind === "assistant-turn" &&
     !lastEntry.parts.some((part) =>
       part.kind === "activity" ||
-      part.message.role === "user" ||
-      Boolean(
-        (part.message.content || "").trim() ||
-          (part.message.thinking || "").trim() ||
-          part.message.error,
-      ),
+      (part.kind === "message" &&
+        (part.message.role === "user" ||
+          Boolean(
+            (part.message.content || "").trim() ||
+              (part.message.thinking || "").trim() ||
+              part.message.error,
+          ))),
     );
   const showPendingTurnLabel = transcriptRunning &&
     (showPendingTurn || emptyAssistantTurn);

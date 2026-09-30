@@ -1,7 +1,7 @@
 # F005: Context Reduction and Memory Decay
 
-Status: **In Progress**  
-Branch: `feat/async-context-compaction`  
+Status: **Review**
+Branch: `release/0.16.0`
 Depends on: F001 asynchronous context compaction
 
 ## Goal

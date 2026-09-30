@@ -125,3 +125,39 @@ export function useOpenChatFileRef() {
     ],
   );
 }
+
+/**
+ * Reveal a file reference from the transcript in the operating system's file
+ * manager. Chat references are resolved before revealing for the same reason
+ * they are resolved before opening: assistants often name only a leaf file,
+ * while the real file can live in a nested project folder, a sibling project
+ * root, or the session scratch directory.
+ */
+export function useRevealChatFileRef() {
+  const { t } = useTranslation();
+  const workspacePath = useAppStore((s) => s.workspace?.path ?? null);
+  const sessionId = useAppStore((s) => s.activeSessionId);
+  const showToast = useAppStore((s) => s.showToast);
+
+  return useCallback(
+    (path: string, baseDir?: string) => {
+      const raw = String(path ?? "").trim();
+      if (!raw) return;
+      const anchored = isDotRelative(raw)
+        ? toWorkspaceRel(raw, workspacePath, baseDir)
+        : null;
+      void (async () => {
+        try {
+          const match = (await api.fsResolveRef(anchored ?? raw, sessionId)).match;
+          if (!match) throw new Error("file reference did not resolve");
+          await api.fsReveal(match.absolutePath);
+        } catch {
+          showToast(t("chat.fileRefMissing", { name: raw }), {
+            variant: "error",
+          });
+        }
+      })();
+    },
+    [sessionId, showToast, t, workspacePath],
+  );
+}

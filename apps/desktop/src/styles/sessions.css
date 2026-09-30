@@ -9,8 +9,7 @@
  * Settings > Import. One workbench per kind — sessions, model configuration,
  * skills, MCP servers: a segmented kind switcher, one toolbar (select-all with
  * both counts, kind options, rescan, import selected), then one list panel
- * whose group headers are quiet label lines and whose rows are individual
- * tiles. The rhythm matches the agent capability destinations.
+ * whose project/source cards contain their own item rows.
  */
 
 .import-page {
@@ -147,20 +146,41 @@
   overflow: visible;
 }
 
+/* Give scanned results breathing room below the toolbar and optional note. */
+.import-results {
+  margin-top: 12px;
+}
+
 .import-groups {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
 }
 
-/* Quiet label line above its rows: which source, where it lives, how many. */
+/* A group is the outer project/source card; its rows are the conversations or
+   imported items inside it. The separate surfaces make that hierarchy visible
+   before the labels are read. */
+.import-group {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--ds-border-default);
+  border-radius: var(--radius-lg);
+  background: var(--ds-bg-primary);
+}
+
 .import-group-header {
   display: flex;
   min-width: 0;
+  min-height: 42px;
   align-items: center;
   gap: 8px;
-  padding: 0 10px 6px;
+  padding: 8px 12px;
+  background: var(--ds-bg-secondary);
+}
+
+.import-group-header:has(+ .import-group-body) {
+  border-bottom: 1px solid var(--ds-border-subtle);
 }
 
 .import-group-toggle {
@@ -194,13 +214,31 @@
   transform: rotate(180deg);
 }
 
+.import-group-kind,
+.import-row-kind {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  border-radius: var(--radius-full);
+  font-size: var(--text-3xs);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-normal);
+  white-space: nowrap;
+}
+
+.import-group-kind {
+  background: color-mix(in oklab, var(--ds-accent) 12%, transparent);
+  padding: 2px 7px;
+  color: var(--ds-accent);
+}
+
 .import-group-name {
   flex: 0 0 auto;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-strong);
-  letter-spacing: var(--tracking-wide);
-  text-transform: uppercase;
+  color: var(--ds-text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--leading-compact);
   white-space: nowrap;
 }
 
@@ -231,6 +269,7 @@
   min-width: 0;
   flex-direction: column;
   gap: 4px;
+  padding: 8px;
 }
 
 /* One candidate: checkbox, identity, badge. */
@@ -241,7 +280,7 @@
   gap: 10px;
   border-radius: var(--radius-md);
   background: var(--ds-tile);
-  padding: 6px 10px;
+  padding: 8px 10px;
   cursor: pointer;
   transition: background var(--motion-duration-fast) var(--motion-ease-out);
 }
@@ -269,6 +308,13 @@
   margin: 0;
 }
 
+.import-row > .import-row-kind {
+  border: 1px solid var(--ds-border-default);
+  background: var(--ds-bg-primary);
+  padding: 1px 6px;
+  color: var(--ds-text-secondary);
+}
+
 .import-row-main {
   display: flex;
   min-width: 0;
@@ -280,9 +326,10 @@
 .import-row-title {
   overflow: hidden;
   color: var(--ds-text-primary);
-  font-size: var(--text-md);
-  font-weight: var(--font-weight-medium);
-  line-height: var(--leading-compact);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--leading-row);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -352,9 +399,19 @@
   justify-content: center;
   color: var(--ds-text-muted);
   position: absolute;
-  right: 30px;
+  /* Mirror the 14px leading icon in its 4px inset: both indicator centres sit
+     11px from their respective row edge. */
+  right: 4px;
   top: 50%;
   transform: translateY(-50%);
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+/* The trailing menu occupies this same edge only while it is revealed. Swap
+   the passive status mark out instead of painting the two controls together. */
+.thread-item:hover .thread-item-status,
+.thread-item:focus-within .thread-item-status {
+  opacity: 0;
 }
 
 .thread-item-status.running::before {
@@ -674,6 +731,7 @@
   color: var(--ds-text-muted);
   font-size: var(--text-base); /* align section labels with session titles */
   font-weight: var(--font-weight-medium);
+  line-height: var(--leading-row);
   letter-spacing: var(--tracking-wide);
   text-transform: uppercase;
 }
@@ -681,9 +739,7 @@
 /* CJK has no case and wide tracking splits glyphs unnaturally. */
 :lang(zh-CN) .sidebar-list-label,
 :lang(zh-CN) .dest-section-label,
-:lang(zh-CN) .shortcut-group-label,
-:lang(zh-CN) .import-group-name,
-:lang(zh-TW) .import-group-name {
+:lang(zh-CN) .shortcut-group-label {
   letter-spacing: var(--tracking-normal);
   text-transform: none;
 }
@@ -1001,6 +1057,42 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.sidebar-session-hover-card-id-row {
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding-top: 2px;
+  border-top: 1px solid var(--ds-border-subtle);
+}
+
+.sidebar-session-hover-card-id-label {
+  flex: 0 0 auto;
+}
+
+.sidebar-session-hover-card-session-id {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ds-text-secondary);
+  font: 10px/1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
+  user-select: text;
+}
+
+.sidebar-session-hover-card-file-hint {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--ds-text-faint);
+  font-size: var(--text-xs);
+}
+
+.sidebar-session-hover-card-file-hint code {
+  overflow-wrap: anywhere;
+  color: var(--ds-text-secondary);
+  font: 10px/1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
+  user-select: text;
 }
 
 .sidebar-session-hover-card-meta-icon {

@@ -5,8 +5,8 @@
  * and model configuration, skills, and MCP servers. A tab per kind means a
  * scan result survives a switch; the active kind owns one toolbar (select-all
  * with both counts, its own options, rescan, import selected) and one list
- * panel whose group headers are quiet label lines and whose rows are
- * individual tiles — the same rhythm as the agent capability destinations.
+ * panel whose project/source cards contain their own item rows. Explicit type
+ * labels keep project groups and conversation rows easy to distinguish.
  *
  * Every kind keeps its own explicit scan: switching tabs never starts one.
  */
@@ -219,9 +219,10 @@ function ImportOption({
   );
 }
 
-/** One group: a quiet label line that also discloses its rows. */
+/** One project/source card whose header discloses its contained rows. */
 function ImportGroup({
   bodyId,
+  kindLabel,
   name,
   path,
   count,
@@ -232,6 +233,8 @@ function ImportGroup({
   children,
 }: {
   bodyId: string;
+  /** Visible group type, such as Project or Source. */
+  kindLabel?: string;
   name: string;
   /** Exact project path, or the resolved config path, when the group has one. */
   path?: string | null;
@@ -275,6 +278,9 @@ function ImportGroup({
           >
             <IconChevronLeft size={13} />
           </span>
+          {kindLabel ? (
+            <span className="import-group-kind">{kindLabel}</span>
+          ) : null}
           <span className="import-group-name">{name}</span>
           {path ? (
             <code className="import-group-path" title={path}>
@@ -302,12 +308,15 @@ function ImportGroup({
 function ImportRow({
   title,
   meta,
+  kindLabel,
   checked,
   onChange,
   badge,
 }: {
   title: string;
   meta: ReactNode;
+  /** Visible item type, used when group and row hierarchy needs emphasis. */
+  kindLabel?: string;
   checked: boolean;
   onChange: (on: boolean) => void;
   badge?: ReactNode;
@@ -319,6 +328,7 @@ function ImportRow({
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
       />
+      {kindLabel ? <span className="import-row-kind">{kindLabel}</span> : null}
       <span className="import-row-main">
         <span className="import-row-title">{title}</span>
         <span className="import-row-meta">{meta}</span>
@@ -364,7 +374,7 @@ function ImportIdle({
 /** The result surface: rows when a scan found something, a line when it did not. */
 function ImportResults({ message, children }: { message?: string; children?: ReactNode }) {
   return (
-    <div className="settings-panel import-panel">
+    <div className="settings-panel import-panel import-results">
       {message ? <p className="import-empty">{message}</p> : children}
     </div>
   );
@@ -407,6 +417,8 @@ function useGroupDisclosure() {
 export function SessionImportPanel() {
   const { t, i18n } = useTranslation();
   const refreshSessions = useAppStore((s) => s.refreshSessions);
+  const selectSession = useAppStore((s) => s.selectSession);
+  const setProjectCollapsed = useAppStore((s) => s.setProjectCollapsed);
   const showToast = useAppStore((s) => s.showToast);
   const [candidates, setCandidates] = useState<ImportCandidate[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -444,6 +456,11 @@ export function SessionImportPanel() {
     try {
       const res = await api.runImportSessions(items);
       await refreshSessions({ revealImportedProjects: true });
+      const landing = res.sessions[0];
+      if (landing) {
+        if (landing.projectPath) setProjectCollapsed(landing.projectPath, false);
+        await selectSession(landing.id);
+      }
       showToast(
         t("settings.importResult", {
           imported: res.imported,
@@ -549,6 +566,11 @@ export function SessionImportPanel() {
                   <ImportGroup
                     key={group.id}
                     bodyId={bodyId}
+                    kindLabel={
+                      groupBy === "path"
+                        ? t("nav.projects")
+                        : t("settings.importGroupBySource")
+                    }
                     name={group.name}
                     path={group.projectPath}
                     count={group.items.length}
@@ -570,6 +592,7 @@ export function SessionImportPanel() {
                       return (
                         <ImportRow
                           key={key}
+                          kindLabel={t("nav.sessions")}
                           title={candidate.title}
                           meta={`${
                             candidate.messageCount === null

@@ -138,17 +138,21 @@ test("manual upward scrolling cancels pending transcript follow work", () => {
   assert.match(transcript, /setShowJump\(transition\.showJump\)/);
 });
 
-test("a new turn releases follow so streamed output grows below the reader", () => {
+test("a new user turn anchors the submitted bubble above the answer space", () => {
   const turnStartEffect = transcript.match(
-    /\/\/ A new turn releases bottom-follow[\s\S]*?useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[[\s\S]*?\]\);/,
+    /\/\/ A new user turn gets a Codex-style reading window[\s\S]*?useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[[\s\S]*?\]\);/,
   )?.[1] ?? "";
   assert.match(turnStartEffect, /const turnStarted = isRunning && !wasRunningRef\.current/);
   assert.match(turnStartEffect, /cancelFollowScroll\(\)/);
   assert.match(turnStartEffect, /pinnedRef\.current = false/);
   assert.match(turnStartEffect, /userReleasedFollowRef\.current = true/);
-  assert.match(turnStartEffect, /scrollHeight <= scroller\.clientHeight/);
-  assert.match(turnStartEffect, /scrollToBottom\(\)/);
-  assert.match(transcript, /const targetTop = Math\.max\(0, el\.scrollHeight - el\.clientHeight\)/);
+  const turnStartBranch = turnStartEffect.split("if (!turnStarted) return;")[1] ?? "";
+  assert.match(turnStartBranch, /positionSubmittedTurn\(\)/);
+  assert.doesNotMatch(turnStartBranch, /scheduleFollowScroll\(\)/);
+  assert.match(transcript, /CSS\.escape\(latestUser\.id\)/);
+  assert.match(transcript, /latestUser\.steering/);
+  assert.match(transcript, /submittedTurnPlacement\(\{/);
+  assert.match(transcript, /--submitted-turn-runway/);
 });
 
 test("layout clamps after send cannot release transcript follow as a gesture", () => {

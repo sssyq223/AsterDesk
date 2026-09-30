@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 /// Stale scratch dirs older than this are removed by the startup sweep even
-/// if their session still exists (spec 03-tools-and-permissions §scratch).
+/// if their session still exists, unless they contain host-owned Plan/Goal
+/// contracts (spec 03-tools-and-permissions §scratch).
 const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// Session ids come from our own DB (UUIDs), but stay defensive: an id that
@@ -68,7 +69,12 @@ pub fn sweep(data_dir: &Path, live_session_ids: &HashSet<String>) {
             .and_then(|mtime| now.duration_since(mtime).ok())
             .map(|age| age > MAX_AGE)
             .unwrap_or(false);
-        if live_session_ids.contains(&name) && !stale {
+        // A projectless session stores immutable Plan/Goal artifacts under
+        // `<scratch>/.pi`. Those checkpoints outlive ordinary temporary files
+        // and remain reviewable for the life of the session. Session deletion
+        // still removes the whole directory through `remove_session_dir`.
+        let owns_contract_artifacts = path.join(".pi").is_dir();
+        if live_session_ids.contains(&name) && (!stale || owns_contract_artifacts) {
             continue;
         }
         if let Err(error) = std::fs::remove_dir_all(&path) {

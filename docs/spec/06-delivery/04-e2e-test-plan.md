@@ -430,10 +430,12 @@ identify the platform validation still needed.
 
 ### Provider & Key
 
-#### E2E-169: Default model picker selects a configured model
+#### E2E-169: Default model and thinking pickers configure new sessions
 
 - **Preconditions**: Two runnable providers exist; one provider has at least two configured model bindings.
-- **Steps**: Open Settings → Model configuration → Change default model, then select the second model under the provider.
+- **Steps**: Open Settings → Model configuration → Change default model, select
+  the second model under the provider, then choose one of that model's enabled
+  levels from Default thinking level and create a new session.
 - **Expected**: The Defaults card presents a compact settings row with the
   provider name and exact model ID beneath the Default model label; its quiet
   Change action does not repeat the current value. The picker groups
@@ -443,7 +445,10 @@ identify the platform validation still needed.
   provider/model; only a new session or the unpersisted home draft follows the
   live default. Searching by provider or model filters locally, the result list
   scrolls without moving the settings card, and an unmatched query shows an empty
-  state.
+  state. The adjacent thinking picker lists only the selected binding's valid
+  default choices, persists the selection on that binding, and the new session
+  inherits it. Existing sessions retain their own stored level. A
+  non-reasoning default shows a disabled Off value.
 - **Specs linked**: `03-runtime/13-model-catalog-and-selection.md`
 - **Acceptance**: B (model selection)
 - **Milestone**: M6
@@ -1957,9 +1962,10 @@ identify the platform validation still needed.
   recent-activity ordering do not change, and historical notification title
   snapshots are unchanged. Empty and overlong values are rejected. A custom
   title is not replaced by first-prompt auto-title; a still-default session
-  continues to receive its automatic title. After its first turn, the default
-  session first shows the prompt fallback and then adopts the concise
-  background LLM summary when the provider returns one.
+  continues to receive its automatic title. The default session first shows
+  the prompt fallback, then adopts the concise background LLM summary while
+  the initial agent turn may still be running. A failed submission-time title
+  request retries after `agent_end` without issuing two concurrent requests.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `03-runtime/04-data-storage.md`, `03-runtime/06-host-rpc-protocol.md`,
   `04-ux/01-ui-ia.md`, `04-ux/08-component-spec.md`, ADR 0143
@@ -5010,6 +5016,9 @@ identify the platform validation still needed.
      `prompt is too long: N tokens > M maximum` once.
   8. Run a turn where the model calls `new_context` well below the hard budget.
   9. Invoke `/compact` manually while idle.
+  10. Configure a 315,000-token model with a 128,000 maximum-output capability;
+      observe background preparation, let output continue, and repeat once with
+      the background summary timing out.
 - **Expected**:
   - Each `turn_end` is evaluated before another provider request and never
     marks the overall task idle; composer/config controls remain blocked until
@@ -5033,6 +5042,19 @@ identify the platform validation still needed.
   - At the hard boundary a durable checkpoint is created before the next model
     request. The complete visible transcript is unchanged, and the continued
     task stays below the model-aware safe budget.
+  - The 315K model starts background preparation at 269,325 tokens (85.5% of
+    the raw window) and does not install before the 283,500-token (90%) hard
+    boundary. Its 128K output capability does not restore the former 236,250
+    (75%) boundary. During preparation, the usage indicator keeps increasing
+    from the old window; after durable install it switches once to the compacted
+     window including output produced during preparation.
+  - Alternate a full-history response around 288K tokens with a request-local
+    reduced response around 74K tokens in the same checkpoint generation. The
+    visible durable occupancy continues from the stronger value instead of
+    alternating near 92% and 24%; a terminal provider error also leaves that
+    durable value intact. When installation succeeds, the status and divider
+    appear in one update and the new generation then grows from its real compact
+    occupancy. A non-empty checkpoint never flashes 0%.
   - After a checkpoint the next provider request contains no assistant or tool
     message from before the boundary — only the summary and, while an active
     turn continues, its latest user message, which may carry the
@@ -5051,13 +5073,18 @@ identify the platform validation still needed.
     checkpoint is appended, the run stays active, and one warning explains
     that older model context was reduced; the transcript row for that
     checkpoint reads "summary generation failed · recent context retained",
-    never `summary ≈N tokens` (ADR 0282). Before that fallback, the summary
-    request retries transient provider failures up to three times with
-    2s/4s/8s backoff, Stop cancels the backoff, deterministic failures do not
+    never `summary ≈N tokens` (ADR 0282). The row still opens its persisted
+    carried summary/recovery context. Before that fallback, each summary attempt
+    has a two-minute deadline and retries transient provider failures twice with
+    2s/4s backoff; Stop cancels the backoff, deterministic failures do not
     retry, and an input whose serialized prompt exceeds the window is sent
     once more with tool results cut to a short prefix rather than skipping the
     model. If fallback persistence or the safe budget guard fails,
     `CONTEXT_COMPACTION_FAILED` is emitted once.
+  - A background timeout does not disable later automatic compaction: after
+    the transcript grows, preparation remains eligible with capped
+    5s/10s/20s backoff. Reaching the hard boundary still runs the
+    blocking/fallback path before another full provider request.
   - If the newest checkpoint is already the transcript leaf when a follow-up
     prompt crosses the hard budget, the runtime rebuilds a smaller tail from
     the full transcript and carries the existing summary forward instead of
@@ -5342,8 +5369,8 @@ identify the platform validation still needed.
 - **Expected**:
   - `terminated` is classified as `STREAM_FAILED`, and an upstream gateway
     `502`/`503`/`504` as retryable `PROVIDER_ERROR`.
-  - Non-429 transient failures share one bounded budget of ten retries after
-    the initial attempt, for eleven provider attempts total, shared by request
+  - Non-429 transient failures share one bounded budget of twenty consecutive
+    retries after the initial attempt, for twenty-one provider attempts total, shared by request
     setup and stream delivery. Each retry waits for an abortable bounded
     backoff, removes the failed assistant from model context, and produces no
     duplicate assistant bubble or terminal error notification.
@@ -5411,8 +5438,8 @@ identify the platform validation still needed.
     and post-start recovery, including a response body that omits rate-limit
     wording when the captured HTTP status is 429. Diagnostics retain
     `providerStatus: 429`.
-  - Setup and mid-stream failures share one budget of ten retries after the
-    initial attempt. A persistent fixture therefore makes eleven provider
+  - Setup and mid-stream failures share one budget of twenty consecutive retries
+    after the initial attempt. A persistent fixture therefore makes twenty-one provider
     attempts, never multiplies attempts through nested pi-ai retries, and
     emits no intermediate assistant error, lifecycle `error`, `turn_end`, or
     `agent_end`.
@@ -5420,19 +5447,23 @@ identify the platform validation still needed.
     reuses its visible assistant message id. The transcript has one assistant
     bubble and one terminal lifecycle; bounded retry diagnostics retain the
     phase, delay, and attempt number.
+  - A successful assistant response, including `toolUse`, resets both retry
+    counters before the next tool-result continuation request. Twenty isolated
+    429s across twenty successful tool steps therefore never exhaust a later
+    request's budget.
   - Delay precedence is `retry-after-ms`, `retry-after` seconds, HTTP-date,
     then exponential backoff with positive jitter. Server and fallback waits
     are capped at 30 seconds and the wait is abortable.
   - Exhaustion emits one terminal `PROVIDER_RATE_LIMITED` assistant error and
-    lifecycle event with `retryAttempt: 10` and `providerStatus: 429`; no
-    eleventh retry occurs after the eleven provider attempts. The structured
+    lifecycle event with `retryAttempt: 20` and `providerStatus: 429`; no
+    twenty-first retry occurs after the twenty-one provider attempts. The structured
     assistant error card remains the only failure
-    surface, exposing one localized **Continue** action and no **Regenerate**
-    action; the generic TurnOutcomeCard is omitted. Activating **Continue**
+    surface, exposing one localized **Retry** action and no **Regenerate**
+    action; the generic TurnOutcomeCard is omitted. Activating **Retry**
     appends the localized continuation prompt (`Continue the user's unfinished
     task.` / `继续用户未完成的任务`) to the same session and starts the next turn
     without discarding the failed turn.
-  - The subagent uses the same ten-retry budget and one visible child bubble;
+  - The subagent uses the same twenty-retry budget and one visible child bubble;
     its final report is failed only after the budget is exhausted, while
     intermediate 429s never become a parent-visible error report.
   - Aborting during a backoff cancels the pending timer and starts no later
@@ -5831,11 +5862,11 @@ identify the platform validation still needed.
 - **Expected**: Agent is the default; the left-of-input Composer chip is the
   sole active-session Agent/Plan/Goal control; Plan and Goal show
   Ask/Accept edits/Auto, the submitted title, an artifact opener,
-  remembered approval mode, approve/reject only, shell catalog/fallback status,
+  session-derived approval mode, approve/reject only, shell catalog/fallback status,
   and localized failed-closed states. No
   Chat mode, `/chat-mode`, request-changes action, inline Markdown/hash/size
-  requirement, or stale actionable queue is exposed; terminal checkpoint
-  metadata may remain non-actionable only for the current renderer lifetime,
+  requirement, or stale actionable queue is exposed; the latest durable
+  checkpoint may restore as non-actionable status after a renderer reload,
   while the composer approval surface is removed after host-confirmed
   resolution.
   Renderer reload does not rehydrate rejected, expired, approved/completed, or
@@ -7051,6 +7082,21 @@ identify the platform validation still needed.
 - **Status**: Unit/source-contract covered (`packages/agent-runtime` and
   host-core Goal tests); full UI journey Draft (run only in a capable environment when this surface changes)
 
+#### E2E-121A: Full access Goal queues without approval or permission downgrade
+
+- **Preconditions**: A project-bound idle session uses Goal mode and Full
+  access.
+- **Steps**: 1) Submit a Goal contract. 2) Observe that no approval card is
+  shown and the same Agent enters queued/running execution. 3) Switch sessions
+  or reload the renderer while the execution remains active. 4) Return to the
+  session and inspect its permission chip and Goal status bar.
+- **Expected**: host-core preserves the immutable artifact, atomically records
+  `approved` plus a queued execution, keeps permission mode `auto`, and emits
+  the execution for dispatch. The Goal status bar restores from the durable
+  checkpoint after session switching/reload. No approval action is restored.
+- **Status**: Automated at host-core, agent-runtime, and desktop source/unit
+  boundaries; full UI journey Draft.
+
 #### E2E-122: Plugins request and deliver native notifications
 
 - **Preconditions**: An installed plugin declares and is granted `notify`; the
@@ -7860,7 +7906,9 @@ This test plan spec is accepted when:
 ### US-UI-06 Session auto-title
 - Create a new task and send a first prompt such as "同步代码".
 - Expect its project or temporary session row to show the normalized prompt
-  fallback immediately, then adopt a concise LLM summary after the first turn.
+  fallback immediately, then adopt a concise LLM summary while the first turn
+  is still running. Force the first title request to fail and expect one retry
+  after `agent_end`; never observe two concurrent title requests.
 - Restart before/after the summary and confirm the current title is retained;
   rename a task from its session menu and send a first prompt if it was still
   using a default title. Expect the custom label to remain unchanged while the
@@ -8666,8 +8714,9 @@ This test plan spec is accepted when:
   label (English "Agent" / zh-CN "智能体"); the adjacent Thinking and
   permission controls, send button, and composer shell do not move or resize.
 - In Goal, expect the permission chip to remain visible with the same geometry,
-  show Full auto / 全自动, and stay disabled without opening a permission menu.
-  The Plan/Goal approval card remains the separate execution-policy control.
+  show the effective Ask / Accept edits / Full access mode, and open the same
+  permission menu. Full access Goal submission queues directly; the other modes
+  retain the Plan/Goal approval card as the execution-policy control.
 - **Specs linked**: `04-ux/08-component-spec.md` §11.3
 - **Milestone**: M5
 - **Status**: Partially automated (renderer style/source contract)

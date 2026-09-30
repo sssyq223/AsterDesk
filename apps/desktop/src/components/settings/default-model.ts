@@ -7,7 +7,13 @@
  * is not configured, so these helpers keep the two notions apart: what a
  * provider itself offers, and what is safe to display for it.
  */
-import { modelIdsMatch, type ProviderPublic } from "@asterdesk/shared";
+import {
+  modelIdsMatch,
+  resolveBindingDefaultThinkingLevel,
+  type ModelBinding,
+  type ProviderPublic,
+  type SessionThinkingLevel,
+} from "@asterdesk/shared";
 
 export type DefaultModelOption = {
   provider: ProviderPublic;
@@ -63,4 +69,35 @@ export function displayedDefaultModelId(
   return providerOffersModel(provider, settingsModelId)
     ? settingsModelId
     : defaultModelIdOf(provider);
+}
+
+/** The configured binding represented by the app-default model selection. */
+export function defaultModelBinding(
+  provider: ProviderPublic,
+  settingsModelId?: string,
+): ModelBinding | undefined {
+  const modelId = displayedDefaultModelId(provider, settingsModelId);
+  if (!modelId) return undefined;
+  const normalized = modelId.trim().toLowerCase();
+  return (
+    provider.models.find((binding) => binding.id.trim().toLowerCase() === normalized) ??
+    provider.models.find((binding) => modelIdsMatch(binding.id, modelId))
+  );
+}
+
+/** Update only the selected default model's persisted thinking default. */
+export function withDefaultModelThinkingLevel(
+  provider: ProviderPublic,
+  settingsModelId: string | undefined,
+  requested: SessionThinkingLevel,
+): ModelBinding[] {
+  const target = defaultModelBinding(provider, settingsModelId);
+  if (!target) return provider.models;
+  const defaultThinkingLevel = resolveBindingDefaultThinkingLevel(
+    requested,
+    target.thinkingLevels,
+  );
+  return provider.models.map((binding) =>
+    binding === target ? { ...binding, defaultThinkingLevel } : binding,
+  );
 }

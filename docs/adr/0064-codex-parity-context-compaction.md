@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-08-06
 - Deciders: AsterDesk core
-- Amends: ADR 0061 / ADR 0030 / D158 / D200; amended by ADR 0136
+- Amends: ADR 0061 / ADR 0030 / D158 / D200; amended by ADR 0136 and D459
 
 ## Context
 
@@ -57,13 +57,19 @@ retained-tail recovery, ADR 0061's model-window-derived budgets, and ADR 0061's
 `buildCheckpoint` / `installCheckpoint` split all stay; ADR 0061 clauses 2, 4,
 6, 7, and 8 are replaced.
 
-1. **Inline only.** All background pre-computation is deleted:
-   `pendingBackgroundCheckpoint`, `backgroundCompaction`, `backgroundAbort`,
-   `checkpointBaselineTokens`, `backgroundLimit`, and the three call sites in
-   `tool_execution_start`, `prompt()`, and the run `finally`.
-   `prepareNextTurn()` re-estimates the budget and compacts synchronously when
-   the total crosses `hardLimit`. The increment-scoped trigger goes with it —
-   there is no longer a second threshold for it to guard.
+1. **Codex limit with background preparation (amended by D459).** The durable
+   rollover boundary follows Codex's default auto-compact limit at 90% of the
+   model window, subject to AsterDesk's 16,384-token minimum fixed-prompt
+   headroom for small windows. `model.maxTokens` no longer lowers that boundary:
+   it is a capability ceiling, and treating it as a reservation made a
+   315K/128K model compact at 75%. AsterDesk deliberately extends Codex by
+   preparing one checkpoint from an immutable snapshot at 95% of the hard
+   limit. It keeps the current window active until the hard boundary or a
+   `new_context` request, then installs the ready result or blocks on the
+   ordinary path. A failed background build can restart twice after transcript
+   growth with 5s/10s backoff; hard-boundary retained-tail recovery remains the
+   terminal safety path. The renderer receives the growing pre-checkpoint
+   occupancy until installation publishes exactly one compacted value.
 2. **Codex's retained shape.** `codexShapedPreparation()` keeps
    `prepareCompaction()`'s cut point (and therefore its turn-boundary and
    split-turn handling), then folds `turnPrefixMessages` and `retainedTail` back
@@ -138,10 +144,14 @@ compaction controls and still ignores persisted `contextCompaction` values
   retain only its latest user message, while a completed-turn checkpoint has
   an empty tail so the next prompt cannot be mistaken for a continuation of
   completed work.
-- **`hardLimit` derivation.** Codex compacts at 90% of the window; we keep
-  ADR 0030's "window − output reserve". Codex can afford the looser number
-  because it has a separate full-window guard; we do not, and an oversized
-  request is a hard provider error.
+- **Small-window reserve floor.** Codex compacts at 90% of the window. We match
+  that boundary for normal and large windows, but retain at least 16,384 tokens
+  of headroom (capped at half the window) when 10% would be smaller because our
+  pre-provider estimate excludes part of the fixed system/tool prompt.
+- **Background preparation.** Codex's normal summarizing path runs inline.
+  AsterDesk may pre-generate the same checkpoint at 95% of the hard limit to
+  hide provider latency, but never activates it before the Codex-aligned hard
+  boundary and never exposes intermediate summary-request usage.
 - **Tool registration.** Codex gates `new_context` behind
   `Feature::TokenBudget`, so it exists only for the no-summary family. We
   register it in both, because the requirement was that the model has the tool.
@@ -157,9 +167,9 @@ compaction controls and still ignores persisted `contextCompaction` values
 
 ## Consequences
 
-- Compaction is paid for at the moment the user is waiting again. That is the
-  cost of parity; Codex pays it too. The zero-wait property from ADR 0061 is
-  gone.
+- Compaction usually has no additional wait when the background checkpoint is
+  ready. A fast-growing turn can still reach the hard boundary first and wait
+  for the same blocking lifecycle; correctness does not depend on preparation.
 - Model context after a compaction is much smaller and much lossier: no
   assistant reasoning and no tool output survives except through the summary.
   The visible transcript is untouched, so nothing is lost to the user.

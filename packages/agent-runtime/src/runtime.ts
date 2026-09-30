@@ -194,6 +194,7 @@ import {
   reduceSummaryInput,
 } from "./compaction-summary-input.js";
 import {
+  estimateDurableContextTokens,
   reduceRequestContext,
   type RequestContextReductionDiagnostics,
 } from "./request-context-reduction.js";
@@ -761,12 +762,14 @@ function formatDelegationResults(
   };
 }
 /**
- * Tokens held back from the context window for the summary prompt and the
- * model's own output. Compaction thresholds are derived from the active model's
- * window rather than configured, and this floor reproduces the reserve that
- * used to be the default setting, so the hard safety boundary is unchanged.
+ * Minimum tokens held back from the context window for system/tool prompt
+ * overhead on small windows. Larger windows follow Codex's 90% auto-compact
+ * limit; the floor keeps our estimate-only guard safe when the fixed prompt is
+ * a material share of a 32K or smaller window.
  */
 const COMPACTION_RESERVE_FLOOR_TOKENS = 16_384;
+/** Codex's default `auto_compact_token_limit`: 90% of the model window. */
+const COMPACTION_AUTO_LIMIT_RATIO = 0.9;
 /**
  * Retained-tail target as a share of the safe budget, bounded so a 32K window
  * still keeps a usable tail and a 1M window does not carry the whole session
@@ -1040,8 +1043,16 @@ const CONTEXT_REMINDER_MAX_TOKENS = 32_000;
 const CONTEXT_REMINDER_RATIO = 0.15;
 /** Close enough to the boundary that the next turn is likely to cross it. */
 const CONTEXT_FALLBACK_REMINDER_TOKENS = 2_000;
-/** Start preparing a checkpoint before the hard request boundary. */
-const BACKGROUND_COMPACTION_RATIO = 0.8;
+/**
+ * Prepare at 95% of the 90% auto-compact limit (85.5% of a large raw window);
+ * installation still waits for the hard limit so the visible occupancy changes
+ * exactly once.
+ */
+const BACKGROUND_COMPACTION_RATIO = 0.95;
+/** A failed background summary already used the provider's bounded retries. */
+const BACKGROUND_COMPACTION_RETRY_BASE_MS = 5_000;
+/** Cap only the backoff exponent; later durable boundaries may still retry. */
+const BACKGROUND_COMPACTION_MAX_BACKOFF_STEP = 2;
 
 function contextBudgetReminder(remaining: number): string {
   return [
@@ -1067,8 +1078,8 @@ function contextFallbackReminder(): string {
  * Context thresholds derived from the active model's window.
  *
  * `hardLimit` is the safety boundary: the next provider request must not be
- * issued while the context is at or above it. Compaction happens inline at that
- * boundary, the way Codex does it — there is no off-critical-path variant.
+ * issued while the durable context is at or above it. A checkpoint may be
+ * prepared beforehand, but it is installed only at this boundary.
  */
 type ContextBudget = {
   /** Estimated tokens in the reconstructed model context. */
@@ -1299,6 +1310,9 @@ type BackgroundCompactionJob = {
   retentionMode: CompactionRetentionMode;
   abort: AbortController;
   result?: CheckpointBuild;
+  completedAt?: number;
+  /** A failed draft is reported when the worker settles, not at some later turn. */
+  failureReported?: boolean;
   promise: Promise<void>;
 };
 
@@ -2005,7 +2019,7 @@ export class DesktopAgentRuntime {
    * across the request-setup and stream phases (D259).
    */
   private providerTransientRetryAttempt = 0;
-  /** Shared OpenCode-style 429 retry count across setup and stream phases. */
+  /** Consecutive OpenCode-style 429 retry count for the current provider request. */
   private providerRateLimitRetryAttempt = 0;
   private activeProviderRetryAttempt = 0;
   private providerRetryInProgress = false;
@@ -2084,6 +2098,9 @@ export class DesktopAgentRuntime {
    * background job must not make the composer reject a new prompt.
    */
   private backgroundCompaction?: BackgroundCompactionJob;
+  private backgroundCompactionRestartCount = 0;
+  private backgroundCompactionRetryAfter = 0;
+  private backgroundCompactionFailedBoundary?: string;
   private requestContextDiagnostics?: RequestContextReductionDiagnostics;
   /** The in-flight checkpoint was cut short by Stop/dispose, not by a failure. */
   private compactionAborted = false;
@@ -2834,7 +2851,7 @@ Delegation rules:
       },
       hasPendingMessages: () => false,
       getContextUsage: () => {
-        const budget = runtime.contextBudget(runtime.agent.state.messages);
+        const budget = runtime.contextBudget(runtime.liveSessionContext().messages);
         return {
           tokens: budget.tokens,
           contextWindow: budget.hardLimit,
@@ -4249,7 +4266,7 @@ Delegation rules:
               text:
                 kind === "plan"
                   ? "Plan mode is active. Inspect the workspace, formulate the plan, then call SubmitPlan for approval."
-                  : "Goal mode is active. Clarify the outcome and how it will be verified, then call SubmitGoal for approval.",
+                  : "Goal mode is active. Clarify the outcome and how it will be verified, then call SubmitGoal. Under Full access the host starts it directly; other permission modes ask the user first.",
             },
           ],
           details: { mode: kind, kind, planningState: "planning" },
@@ -5714,7 +5731,7 @@ Delegation rules:
       description:
         kind === "plan"
           ? "Submit one new complete Markdown implementation plan for user approval. Prior submissions are immutable historical checkpoints; after a rejected, expired, or interrupted approval, revise the plan and submit a new full snapshot in this turn. Do not use this until the plan is concrete."
-          : "Submit one new complete Markdown goal contract for user approval: the outcome to reach, the acceptance criteria that prove it, and the boundaries you must not cross. Prior submissions are immutable historical checkpoints; after a rejected, expired, or interrupted approval, revise the contract and submit a new full snapshot in this turn. Do not use this until the goal is unambiguous and every criterion is checkable.",
+          : "Submit one new complete Markdown goal contract: the outcome to reach, the acceptance criteria that prove it, and the boundaries you must not cross. Under Full access the host approves and queues it directly; other permission modes ask the user first. Prior submissions are immutable historical checkpoints; after a rejected, expired, or interrupted approval, revise the contract and submit a new full snapshot in this turn. Do not use this until the goal is unambiguous and every criterion is checkable.",
       parameters: Type.Object({
         title: Type.String({
           description:
@@ -5732,7 +5749,7 @@ Delegation rules:
           description:
             kind === "plan"
               ? "The question or decision the user should answer when approving this plan."
-              : "The question or decision the user should answer when approving this goal contract.",
+              : "The approval question shown when this goal contract is not submitted under Full access.",
         }),
       }),
       executionMode: "sequential",
@@ -5761,7 +5778,11 @@ Delegation rules:
             isError: true,
           };
         }
-        let result: { status?: string; proposal?: PlanProposal };
+        let result: {
+          status?: string;
+          proposal?: PlanProposal;
+          execution?: PlanExecution;
+        };
         try {
           result = await this.host.call("plans.submit", {
             sessionId: this.sessionId,
@@ -5787,13 +5808,12 @@ Delegation rules:
             ],
             details: { errorCode },
             isError: true,
-            terminate: true,
           };
         }
 
         const proposal = result.proposal;
         if (
-          result.status !== "pending" ||
+          (result.status !== "pending" && result.status !== "approved") ||
           !proposal ||
           typeof proposal.id !== "string" ||
           !proposal.artifact ||
@@ -5810,6 +5830,19 @@ Delegation rules:
             ],
             details: { errorCode: "PLAN_SUBMIT_FAILED" },
             isError: true,
+          };
+        }
+
+        if (result.status === "approved" && kind === "goal") {
+          this.setMode("agent");
+          return {
+            content: [
+              {
+                type: "text",
+                text: "Goal accepted under Full access. Autonomous execution is queued.",
+              },
+            ],
+            details: { proposal, execution: result.execution },
             terminate: true,
           };
         }
@@ -6025,6 +6058,11 @@ Delegation rules:
     this.emit({ type: "status", status: this.getStatus() });
   }
 
+  /** Publish the durable context ledger after one transcript edge settles. */
+  private emitContextStatus(): void {
+    this.emit({ type: "status", status: this.getStatus() });
+  }
+
   private retryActivityError(
     error: ReturnType<typeof classifyAgentError>,
   ): AgentActivityError {
@@ -6069,12 +6107,11 @@ Delegation rules:
   }
 
   /**
-   * Claim a retry without exposing an intermediate error to the user. Rate
-   * limits use one shared ten-retry budget across request setup and stream
-   * recovery. Other transient failures — upstream gateway 5xx, dropped sockets,
-   * timeouts, truncated streams — share their own bounded budget across both
-   * phases, so a flapping gateway is retried instead of surfacing an error
-   * after a single attempt.
+   * Claim a retry without exposing an intermediate error to the user. The
+   * request may retry up to twenty consecutive failures before surfacing its
+   * structured, manually retriable error. A successful provider response resets
+   * both counters, so failures separated by tool calls cannot accumulate across
+   * a long Goal.
    */
   private claimProviderRetry(
     error: ReturnType<typeof classifyAgentError>,
@@ -6082,10 +6119,7 @@ Delegation rules:
   ): number | undefined {
     if (!error.retriable) return undefined;
     if (error.code === "PROVIDER_RATE_LIMITED") {
-      if (
-        this.providerRateLimitRetryAttempt >=
-        PROVIDER_RATE_LIMIT_MAX_RETRIES
-      ) {
+      if (this.providerRateLimitRetryAttempt >= PROVIDER_RATE_LIMIT_MAX_RETRIES) {
         return undefined;
       }
       const attempt = ++this.providerRateLimitRetryAttempt;
@@ -6104,6 +6138,13 @@ Delegation rules:
     const attempt = ++this.providerTransientRetryAttempt;
     this.activeProviderRetryAttempt = attempt;
     return attempt;
+  }
+
+  /** One completed response proves the next model call is a new retry streak. */
+  private resetProviderRetryStreak(): void {
+    this.providerTransientRetryAttempt = 0;
+    this.providerRateLimitRetryAttempt = 0;
+    this.activeProviderRetryAttempt = 0;
   }
 
   private providerErrorWithDiagnostics(
@@ -6440,34 +6481,43 @@ Delegation rules:
 
   setCompactionSettings(settings?: ContextCompactionSettings): void {
     this.compactionEnabled = compactionEnabled(settings);
-    if (!this.compactionEnabled) this.cancelBackgroundCompaction();
+    if (!this.compactionEnabled) {
+      this.cancelBackgroundCompaction();
+      this.backgroundCompactionRestartCount = 0;
+      this.backgroundCompactionRetryAfter = 0;
+      this.backgroundCompactionFailedBoundary = undefined;
+    }
     this.pendingModelCompaction = false;
     this.rebuildToolCatalog();
     this.agent.state.tools = this.activeTools();
   }
 
-  private contextBudget(messages: AgentMessage[]): ContextBudget {
+  private contextBudget(
+    messages: AgentMessage[],
+    scope: "durable" | "request" = "durable",
+  ): ContextBudget {
     const contextWindow = Math.max(
       1,
       Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW),
-    );
-    const modelOutputBudget = Math.min(
-      Math.max(1, Math.round(this.model.maxTokens || DEFAULT_MAX_TOKENS)),
-      Math.max(1, Math.floor(contextWindow * 0.25)),
     );
     const reserveFloor = Math.min(
       COMPACTION_RESERVE_FLOOR_TOKENS,
       Math.max(1, Math.floor(contextWindow * 0.5)),
     );
-    const requestHeadroom = Math.min(
-      contextWindow - 1,
-      Math.max(
-        reserveFloor,
-        modelOutputBudget,
-        Math.ceil(contextWindow * 0.05),
-      ),
+    // Codex clamps automatic compaction to 90% of the model window rather
+    // than subtracting the model's maximum possible output. A 128K output cap
+    // is a capability ceiling, not the amount every response reserves; using
+    // it here made a 315K model compact at 75%. Our estimator does not include
+    // every fixed system/tool token, so the 16K floor remains for small models.
+    const codexAutoCompactLimit = Math.max(
+      1,
+      Math.floor(contextWindow * COMPACTION_AUTO_LIMIT_RATIO),
     );
-    const hardLimit = Math.max(1, contextWindow - requestHeadroom);
+    const hardLimit = Math.max(
+      1,
+      Math.min(codexAutoCompactLimit, contextWindow - reserveFloor),
+    );
+    const requestHeadroom = Math.max(0, contextWindow - hardLimit);
     const keepRecentTokens = Math.min(
       Math.max(
         COMPACTION_MIN_KEEP_RECENT_TOKENS,
@@ -6479,7 +6529,10 @@ Delegation rules:
       Math.max(1, Math.floor(hardLimit * 0.5)),
     );
     return {
-      tokens: estimateContextTokens(messages).tokens,
+      tokens:
+        scope === "durable"
+          ? estimateDurableContextTokens(messages)
+          : estimateContextTokens(messages).tokens,
       hardLimit,
       requestHeadroom,
       keepRecentTokens,
@@ -6506,19 +6559,39 @@ Delegation rules:
     if (
       !this.compactionEnabled ||
       this.disposed ||
-      this.compactionInProgress ||
-      this.backgroundCompaction
+      this.compactionInProgress
     ) {
       return;
     }
     const context = this.liveSessionContext();
     const budget = this.contextBudget(context.messages);
+    // The hard boundary owns synchronous recovery. Do not replace a failed
+    // job here before `prepareNextTurn` can consume its preparation and use the
+    // deterministic retained-tail fallback.
+    if (budget.tokens >= budget.hardLimit) return;
+
+    const failedResult =
+      this.backgroundCompaction?.result?.ok === false
+        ? this.backgroundCompaction.result
+        : undefined;
+    const failedJob = failedResult ? this.backgroundCompaction : undefined;
+    if (failedJob && failedResult) {
+      this.reportBackgroundCompactionFailure(failedJob);
+      this.backgroundCompaction = undefined;
+    }
+    if (this.backgroundCompaction) return;
     const backgroundLimit = Math.floor(
       budget.hardLimit * BACKGROUND_COMPACTION_RATIO,
     );
     if (budget.tokens < backgroundLimit) return;
     const throughMessageId = this.fullEntries.at(-1)?.id;
     if (!throughMessageId) return;
+    if (
+      Date.now() < this.backgroundCompactionRetryAfter ||
+      throughMessageId === this.backgroundCompactionFailedBoundary
+    ) {
+      return;
+    }
 
     const job: BackgroundCompactionJob = {
       snapshot: {
@@ -6550,8 +6623,43 @@ Delegation rules:
           message: error instanceof Error ? error.message : String(error),
           recoverable: !job.abort.signal.aborted,
         };
+      } finally {
+        job.completedAt = Date.now();
+        // Failure is useful immediately even when the turn goes idle before a
+        // later provider boundary calls `maybeStartBackgroundCompaction` again.
+        // Success stays parked for atomic installation at the safe boundary.
+        this.reportBackgroundCompactionFailure(job);
       }
     })();
+  }
+
+  /** Publish one failure edge and arm a retry on a later durable boundary. */
+  private reportBackgroundCompactionFailure(job: BackgroundCompactionJob): void {
+    if (
+      job.failureReported ||
+      this.backgroundCompaction !== job ||
+      this.disposed ||
+      job.abort.signal.aborted ||
+      job.result?.ok !== false
+    ) {
+      return;
+    }
+    job.failureReported = true;
+    this.backgroundCompactionRestartCount += 1;
+    this.backgroundCompactionFailedBoundary = job.snapshot.throughMessageId;
+    const backoffStep = Math.min(
+      Math.max(0, this.backgroundCompactionRestartCount - 1),
+      BACKGROUND_COMPACTION_MAX_BACKOFF_STEP,
+    );
+    this.backgroundCompactionRetryAfter =
+      (job.completedAt ?? Date.now()) +
+      BACKGROUND_COMPACTION_RETRY_BASE_MS * 2 ** backoffStep;
+    this.emitCompactionFailure(
+      "threshold",
+      job.result.tokensBefore,
+      job.result.message,
+      job.result.recoverable,
+    );
   }
 
   /**
@@ -6567,6 +6675,7 @@ Delegation rules:
     if (!job.result && !waitForResult) return false;
     if (!job.result) await job.promise;
     if (this.backgroundCompaction !== job) return false;
+    this.reportBackgroundCompactionFailure(job);
     this.backgroundCompaction = undefined;
     if (this.disposed || job.abort.signal.aborted) return false;
 
@@ -6576,11 +6685,6 @@ Delegation rules:
     const currentBudget = this.contextBudget(currentContext.messages);
     if (!result.ok) {
       if (currentBudget.tokens < currentBudget.hardLimit) {
-        this.emitCompactionFailure(
-          "threshold",
-          result.tokensBefore,
-          result.message,
-        );
         return false;
       }
       const recovered = await this.recoverCompactionFailure(
@@ -6796,12 +6900,10 @@ Delegation rules:
     turn: PrepareNextTurnContext,
     _signal?: AbortSignal,
   ): Promise<AgentLoopTurnUpdate> {
-    // A finished background summary is installed before rebuilding the next
-    // provider context. If it is still running, the current request can go
-    // out unless the hard safety boundary has already been reached.
-    if (this.backgroundCompaction) {
-      await this.installBackgroundCompactionIfReady(false);
-    }
+    // A background summary is only preparation. Keep using the current window
+    // until the hard safety boundary is reached (or the model explicitly asks
+    // for a new window); installing as soon as the summary finished made an
+    // 95%-of-safe-budget worker look like an unexpectedly early compaction.
     let durableMessages = this.liveSessionContext().messages;
     let budget = this.contextBudget(durableMessages);
     let context = this.rebuiltAgentContext(durableMessages);
@@ -6827,7 +6929,7 @@ Delegation rules:
       this.backgroundCompaction &&
       !this.backgroundCompaction.result
     ) {
-      const reducedBudget = this.contextBudget(context.messages);
+      const reducedBudget = this.contextBudget(context.messages, "request");
       if (reducedBudget.tokens < reducedBudget.hardLimit) {
         return {
           context: this.withContextBudgetReminder(context, reducedBudget),
@@ -6994,6 +7096,7 @@ Delegation rules:
     reason: ContextCompactionReason,
     tokensBefore: number | undefined,
     message: string,
+    willRetry = false,
   ): void {
     // A checkpoint cut short by the user's Stop is not a failed compaction;
     // it reports under the abort code so the turn reads as stopped.
@@ -7003,7 +7106,7 @@ Delegation rules:
       reason,
       ok: false,
       ...(tokensBefore !== undefined ? { tokensBefore } : {}),
-      willRetry: false,
+      willRetry,
       error: aborted
         ? { code: "TURN_ABORTED", message: "Context compaction was stopped" }
         : { code: "CONTEXT_COMPACTION_FAILED", message },
@@ -7124,7 +7227,9 @@ Delegation rules:
     throughMessageId: string,
     maxSummaryChars: number,
     retentionMode: CompactionRetentionMode,
+    failureMessage: string,
   ): ContextCompactionRecord {
+    const summaryFailure = classifyAgentError(failureMessage);
     const previousSummary = preparation.previousSummary
       ? boundedText(
           preparation.previousSummary,
@@ -7168,6 +7273,10 @@ Delegation rules:
         ...this.checkpointDetails(preparation),
         fallback: "retained_tail" satisfies ContextCompactionFallback,
         failureCode: "CONTEXT_COMPACTION_FAILED",
+        summaryFailure: {
+          code: summaryFailure.code,
+          retriable: summaryFailure.retriable,
+        },
         retainedTailMode: retentionMode,
         ...this.retainedReasoningForCheckpoint(preparation),
       },
@@ -7272,11 +7381,19 @@ Delegation rules:
     }
 
     this.activeCompaction = checkpoint;
+    this.backgroundCompactionRestartCount = 0;
+    this.backgroundCompactionRetryAfter = 0;
+    this.backgroundCompactionFailedBoundary = undefined;
     // A new window means both reminders are available again, matching Codex
     // resetting its `claim_*` flags when the context window turns over.
     this.contextReminderClaimed = false;
     this.contextFallbackReminderClaimed = false;
     this.agent.state.messages = this.liveSessionContext().messages;
+    // Replace any pre-checkpoint occupancy snapshot before the renderer sees
+    // the compaction mark. Without this status edge, the composer can briefly
+    // alternate between the old durable estimate and the summary request's
+    // much smaller provider usage.
+    this.emitContextStatus();
     this.emit({
       type: "compaction_end",
       reason,
@@ -7375,6 +7492,7 @@ Delegation rules:
         ),
       ),
       retentionMode,
+      failureMessage,
     );
     const persisted = await this.persistCheckpoint(
       checkpoint,
@@ -7823,10 +7941,13 @@ Delegation rules:
             this.pendingUserMessageId = undefined;
           }
           this.appendLiveEntry(id, event.message);
+          this.emitContextStatus();
+          this.maybeStartBackgroundCompaction("active_turn");
           break;
         }
         if (event.message.role === "toolResult") {
           this.appendLiveEntry(event.message.toolCallId || randomUUID(), event.message);
+          this.emitContextStatus();
           // Tool output is usually the largest source of context growth. Arm
           // the background worker as soon as a result crosses the soft line,
           // while pi-agent-core is still free to continue the active turn.
@@ -7937,7 +8058,14 @@ Delegation rules:
           // or user input under the ordinary contract. A provider failure
           // keeps it for the retried attempt.
           const exemptSilence = silence && this.allowSilentCompletion;
-          if (!failed && !aborted) this.allowSilentCompletion = false;
+          if (!failed && !aborted) {
+            this.allowSilentCompletion = false;
+            // Provider retries belong to this one request boundary. A tool-use
+            // response is a successful boundary too: its follow-up request must
+            // start at attempt 1 instead of inheriting failures accumulated by
+            // a long autonomous Goal.
+            this.resetProviderRetryStreak();
+          }
           const silentTurn = silence && !exemptSilence;
           if (silentTurn && !this.silentTurnRerunAttempted) {
             this.silentTurnRerunAttempted = true;
@@ -8119,6 +8247,18 @@ Delegation rules:
               });
             }
           }
+          // Count the completed response (or its continuation-safe partial)
+          // against the old window before a prepared checkpoint can install.
+          // The later checkpoint status already includes this live tail, so
+          // the UI moves directly from e.g. 77% to 7%, never 77% -> 5% -> 7%.
+          this.emitContextStatus();
+          if (!failed && !aborted) {
+            this.maybeStartBackgroundCompaction(
+              event.message.stopReason === "toolUse"
+                ? "active_turn"
+                : "completed_turn",
+            );
+          }
           if (canRecoverOverflow) {
             this.pendingOverflow = true;
             this.suppressOverflowRunEnd = true;
@@ -8239,6 +8379,15 @@ Delegation rules:
         this.autonomousExecution = false;
         this.clearAgentActivity();
         this.reportMutationTermination();
+        // Keep one authoritative occupancy snapshot after the turn settles.
+        // A background checkpoint may remain prepared across this idle gap;
+        // the renderer must continue showing the pre-checkpoint value until
+        // `persistCheckpoint` publishes the single post-checkpoint update.
+        const { currentTurnId: _settledTurnId, ...settledStatus } = this.getStatus();
+        this.emit({
+          type: "status",
+          status: { ...settledStatus, isRunning: false },
+        });
         this.emit({
           type: "agent_end",
           messageIds: [],
@@ -8516,6 +8665,7 @@ Delegation rules:
       const promptNeedsCompaction = this.automaticCompactionNeeded([
         incomingUserMessage,
       ]);
+      let checkpointInstalledBeforePrompt = false;
       let reducedPromptMessages: AgentMessage[] | undefined;
       if (
         promptNeedsCompaction &&
@@ -8532,14 +8682,19 @@ Delegation rules:
         const pendingBudget = this.contextBudget([
           ...reduced.messages,
           incomingUserMessage,
-        ]);
+        ], "request");
         if (pendingBudget.tokens < pendingBudget.hardLimit) {
           reducedPromptMessages = reduced.messages;
           this.requestContextDiagnostics = reduced.diagnostics;
         }
       }
-      if (this.backgroundCompaction && !reducedPromptMessages) {
-        await this.installBackgroundCompactionIfReady(promptNeedsCompaction);
+      if (
+        promptNeedsCompaction &&
+        this.backgroundCompaction &&
+        !reducedPromptMessages
+      ) {
+        checkpointInstalledBeforePrompt =
+          await this.installBackgroundCompactionIfReady(true);
       }
       if (
         this.automaticCompactionNeeded([incomingUserMessage]) &&
@@ -8561,6 +8716,7 @@ Delegation rules:
           });
           return { turnId: this.turnId };
         }
+        checkpointInstalledBeforePrompt = true;
         if (this.automaticCompactionNeeded([incomingUserMessage])) {
           this.failBeforeProviderRequest(incomingUserMessage, {
             code: "CONTEXT_TOO_LARGE",
@@ -8574,7 +8730,13 @@ Delegation rules:
       // Start the next checkpoint before the provider request. The new user
       // message is appended by the agent event stream and therefore becomes
       // part of the live tail rather than the background snapshot.
-      this.maybeStartBackgroundCompaction("completed_turn");
+      // A pre-flight checkpoint already summarized this exact prefix. Starting
+      // another background job immediately would produce two consecutive
+      // "Context automatically compacted" rows before the model has added any
+      // new work. Tool results can still arm the next checkpoint later.
+      if (!checkpointInstalledBeforePrompt) {
+        this.maybeStartBackgroundCompaction("completed_turn");
+      }
       // Rebuild pi's provider context from the durable projection before a
       // fresh prompt. A failed stream may still be present in pi's in-memory
       // message list; the normalized partial response in `fullEntries` is the
@@ -8814,6 +8976,9 @@ Delegation rules:
 
   getStatus(): AgentStatus {
     const contextTokens = this.contextBudget(this.liveSessionContext().messages).tokens;
+    const contextGeneration = this.activeCompaction
+      ? checkpointGeneration(this.activeCompaction.details)
+      : 0;
     return {
       sessionId: this.sessionId,
       isRunning:
@@ -8825,6 +8990,7 @@ Delegation rules:
       modelId: this.provider.modelId,
       contextWindow: Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW),
       contextTokens,
+      contextGeneration,
       ...(this.requestContextDiagnostics
         ? {
             contextDiagnostics: {
@@ -8840,7 +9006,7 @@ Delegation rules:
       planningState: this.planningState,
       ...(this.pendingPlanId ? { pendingPlanId: this.pendingPlanId } : {}),
       ...(this.agentActivity ? { activity: this.agentActivity } : {}),
-    } as AgentStatus & { contextTokens: number };
+    } as AgentStatus & { contextTokens: number; contextGeneration: number };
   }
 
   async dispose(): Promise<void> {

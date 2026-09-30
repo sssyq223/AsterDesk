@@ -5,6 +5,8 @@ register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { buildTranscriptEntries } = await import("../src/lib/assistant-turns.ts");
 const {
   projectTurnProcess,
+  processPartHasVisibleContent,
+  isTransientThinkingVisible,
   visibleProcessSteps,
   resolveThinkingDisplayMode,
   shouldAutoOpenTurnProcess,
@@ -42,7 +44,7 @@ test("one turn groups thinking, tools and progress while retaining only the trai
     projected.responses.map((part) => part.message.id),
     ["final"],
   );
-  assert.equal(visibleProcessSteps(projected.process, "detailed", false), 5);
+  assert.equal(visibleProcessSteps(projected.process, "detailed", false), 4);
   assert.equal(visibleProcessSteps(projected.process, "compact", false), 4);
 });
 
@@ -127,6 +129,38 @@ test("compact thinking disappears after reasoning ends without removing stored d
     0,
   );
   assert.equal(thinking.thinking, "Private reasoning");
+});
+
+test("provider thinking stops being a step as soon as the answer starts", () => {
+  const thinking = message("think", "assistant", "", {
+    thinking: "Incorporating animation cleanup",
+    status: "streaming",
+  });
+  const process = projectTurnProcess(turn([
+    thinking,
+    message("answer", "assistant", "The answer is streaming", {
+      status: "streaming",
+    }),
+  ])).process;
+
+  assert.equal(isTransientThinkingVisible(thinking, true, false), true);
+  assert.equal(isTransientThinkingVisible(thinking, true, true), false);
+  assert.equal(visibleProcessSteps(process, "compact", true, false), 1);
+  assert.equal(visibleProcessSteps(process, "compact", true, true), 0);
+});
+
+test("an empty provider thinking frame cannot create a blank process step", () => {
+  const emptyThinking = message("empty-thought", "assistant", "", {
+    thinking: "",
+    status: "complete",
+  });
+  const emptyPart = {
+    kind: "activity",
+    items: [{ kind: "thinking", message: emptyThinking }],
+  };
+
+  assert.equal(processPartHasVisibleContent(emptyPart), false);
+  assert.equal(visibleProcessSteps([emptyPart], "detailed", false), 0);
 });
 
 test("missing and unknown display settings default to compact mode", () => {
@@ -232,6 +266,15 @@ test("turn elapsed time rounds positive fractions up instead of showing zero", (
   assert.equal(turnElapsedSeconds({ startedAt: 1_000, endedAt: 2_001 }, false, 9_000), 2);
 });
 
+test("a compaction checkpoint is visible without becoming a process step", () => {
+  const checkpoint = {
+    kind: "compaction",
+    mark: { id: "cp", throughMessageId: "tool", generation: 1 },
+  };
+  assert.equal(processPartHasVisibleContent(checkpoint), true);
+  assert.equal(visibleProcessSteps([checkpoint], "compact", true), 0);
+});
+
 test("runtime ID retains the clock across request hydration and rejects unrelated results", () => {
   const u = message("optimistic", "user", "request");
   const first = projectRuntimeTurnTimings(new Map(), u, "r1");
@@ -240,7 +283,32 @@ test("runtime ID retains the clock across request hydration and rejects unrelate
   assert.equal(second.get("persisted"), first.get("optimistic"));
   const unrelated = { turnId: "old", finishedAt: Date.parse(persisted.createdAt), status: "completed" };
   assert.equal(projectRuntimeTurnTimings(second, persisted, undefined, unrelated), second);
-  assert.equal(projectRuntimeTurnTimings(new Map(), persisted, undefined, unrelated).size, 0);
+  const provisional = projectRuntimeTurnTimings(new Map(), persisted, undefined, unrelated);
+  assert.equal(provisional.size, 1);
+  assert.equal(provisional.get("persisted").startedAt, Date.parse(persisted.createdAt));
+  const connected = projectRuntimeTurnTimings(provisional, persisted, "r2");
+  assert.equal(connected.get("persisted").startedAt, provisional.get("persisted").startedAt);
+  assert.equal(connected.get("persisted").turnId, "r2");
+});
+
+test("a new prompt does not inherit the previous settled runtime clock", () => {
+  const oldRequest = message("old-request", "user", "old", {
+    createdAt: "2026-09-17T00:00:00.000Z",
+  });
+  const nextRequest = message("next-request", "user", "next", {
+    createdAt: "2026-09-17T00:02:00.000Z",
+  });
+  const old = projectRuntimeTurnTimings(new Map(), oldRequest, "old-turn");
+  const duringSend = projectRuntimeTurnTimings(old, nextRequest, "old-turn", {
+    turnId: "old-turn",
+    finishedAt: Date.parse("2026-09-17T00:01:00.000Z"),
+    status: "completed",
+  });
+  assert.equal(duringSend.get("next-request").startedAt, Date.parse(nextRequest.createdAt));
+  assert.equal(duringSend.get("next-request").turnId, "pending:next-request");
+  const connected = projectRuntimeTurnTimings(duringSend, nextRequest, "next-turn");
+  assert.equal(connected.get("next-request").startedAt, Date.parse(nextRequest.createdAt));
+  assert.equal(connected.get("next-request").turnId, "next-turn");
 });
 
 test("steering is not included in copied assistant content or throughput statistics", async () => {

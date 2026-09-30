@@ -43,6 +43,7 @@ export type QueueSliceDependencies = StoreAccess & {
   promptFallbackSessionTitle: (content: string, emptyTitle: string) => string;
   untitledTaskTitle: () => string;
   isDefaultSessionTitle: (title?: string | null) => boolean;
+  triggerAutoTitleSummarization: (sessionId: string) => Promise<void>;
   viewingSessionIdForPrompt: (
     state: Pick<AppState, "page" | "activeSessionId">,
     sessionId: string,
@@ -122,6 +123,7 @@ export function createQueueSlice({
   promptFallbackSessionTitle,
   untitledTaskTitle,
   isDefaultSessionTitle,
+  triggerAutoTitleSummarization,
   viewingSessionIdForPrompt,
   messageErrorFromUnknown,
   assistantErrorMessage,
@@ -845,6 +847,7 @@ export function createQueueSlice({
           submission.draft.fileReferences,
         );
         runtime.insertOptimisticUserMessage(startedIn, optimisticMessage);
+        let fallbackTitlePromise: Promise<void> | undefined;
         try {
           const current = get().sessions.find((session) => session.id === sessionId);
           if (isDefaultSessionTitle(current?.title)) {
@@ -852,7 +855,7 @@ export function createQueueSlice({
               content,
               untitledTaskTitle(),
             );
-            api
+            fallbackTitlePromise = api
               .renameSession(sessionId, nextTitle)
               .then(() => get().refreshSessions())
               .catch(() => {
@@ -881,6 +884,14 @@ export function createQueueSlice({
             viewingSessionId: viewingSessionIdForPrompt(get(), sessionId),
             attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences) : [],
           });
+          // The accepted first prompt is already projected optimistically, so
+          // title generation can run beside the main turn instead of waiting
+          // for a potentially long agent_end. The terminal trigger remains a
+          // retry path when this one-shot fails. Let the fallback write settle
+          // first so it cannot overwrite a faster model-generated title.
+          void (fallbackTitlePromise ?? Promise.resolve()).then(() =>
+            triggerAutoTitleSummarization(startedIn),
+          );
           const submitted = runtime.submittedComposerDrafts.get(startedIn);
           if (submitted?.abortResolution && (await submitted.abortResolution)) {
             return false;
@@ -898,11 +909,16 @@ export function createQueueSlice({
             "WORKSPACE_REQUIRED",
             "PATH_OUTSIDE_WORKSPACE",
           ].includes(originalError.code);
+          const acceptedByHost = !failure.capacity && !admissionFailure;
           // Once the request reached the model/provider, the user turn is a
           // real conversational event even if its response failed. Keep it in
-          // the transcript and append the classified error below it.
-          if (failure.capacity || admissionFailure) {
+          // the transcript, do not restore it into the composer, and append
+          // the classified error below it. Restoring that draft made every
+          // later Enter resubmit the already displayed failed turn.
+          if (!acceptedByHost) {
             runtime.retractOptimisticUserMessage(startedIn, optimisticMessage);
+          } else {
+            runtime.forgetOptimisticUserMessage(startedIn, optimisticMessage.id);
           }
           const messageError = failure.capacity ? { ...originalError, message: failure.message } : originalError;
           if (failure.capacity) {
@@ -929,7 +945,7 @@ export function createQueueSlice({
                 : {}),
             };
           });
-          return false;
+          return acceptedByHost;
         }
       } catch (error) {
         // Keep sendPrompt's Promise<boolean> contract so the composer can

@@ -109,8 +109,8 @@ Progress:
 Status: **Complete (2026-08-05)**
 
 Goal: replace the former Chat operating profile with host-authoritative Plan
-and Goal contract states on the same pi Agent, including a separate approval
-boundary.
+and Goal contract states on the same pi Agent, including an approval boundary
+when the effective permission mode is not Full access.
 
 Deliverables:
 - Agent | Plan | Goal selector with Agent as the default
@@ -122,9 +122,10 @@ Deliverables:
   fallback and turn-pinned identity,
   streamed Bash output, bounded timeout, and process-tree cancellation
 - one-Agent `EnterPlanMode` / `SubmitPlan` and `EnterGoalMode` / `SubmitGoal`
-  lifecycles with approve/reject-only resolution and fail-closed recovery
-- Plan artifact approval IPC/RPC/events, current-lifetime renderer projection,
-  pending-only reload hydration, shell selection, approval UX, and EN/zh-CN copy
+  lifecycles with direct Full access Goal queueing, approve/reject-only
+  resolution in other modes, and fail-closed recovery
+- Plan artifact approval IPC/RPC/events, durable active-Goal checkpoint reload,
+  pending-only approval hydration, shell selection, approval UX, and EN/zh-CN copy
 - plugin denial, scheduled contract rejection, selectable shell execution,
   focused unit/integration verification, and the current extension/subagent
   flows documented in the E2E plan

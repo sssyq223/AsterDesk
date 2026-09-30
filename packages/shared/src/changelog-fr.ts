@@ -2,6 +2,30 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "Les tâches longues restent actives pendant la compaction asynchrone du contexte ou sa reprise après un échec récupérable.",
+      "Le temps écoulé, l’utilisation du contexte et les statistiques de fichiers sont conservés après reconnexion et reprise de compaction.",
+      "Les objectifs actifs et l’approbation des plans s’affichent de façon fiable sans modifier l’accès complet existant.",
+      "Les nouvelles tentatives du fournisseur repartent par opération et une reprise manuelle reste disponible après des échecs répétés.",
+    ],
+  },
+  {
+    version: "0.16.0",
+    date: "2026-09-30",
+    highlights: [
+      "Continuez à travailler pendant la compression du contexte en arrière-plan, avec conservation des nouveaux messages et reprise après échec.",
+      "Ouvrez une branche SideAsk isolée depuis une réponse terminée, puis revenez au message source.",
+      "Importez les conversations Codex avec un regroupement clair par projet et ouvrez les sessions importées de façon fiable.",
+      "Gardez les nouveaux tours en haut, sans saut des états d’attente et de durée, avec un texte diffusé plus régulièrement.",
+      "Uniformisez la typographie, les icônes, le défilement au survol, les états et les contrôles de fenêtre de la barre latérale et des Réglages.",
+      "Générez des titres de session concis et affichez correctement la file, les étapes et l’état de compression.",
+      "Ouvrez les fichiers locaux liés dans l’Explorateur, actualisez le catalogue de modèles et réglez le raisonnement par défaut.",
+    ],
+  },
+
+  {
     "version": "0.15.1",
     "date": "2026-09-19",
     "highlights": [

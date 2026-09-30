@@ -119,7 +119,11 @@ pub fn gate_session_configure(
         params![session_id],
         |row| row.get(0),
     )?;
-    if blocked {
+    // Permission is consulted from the durable session row for every tool call,
+    // so changing only that field is safe while a turn or approved execution is
+    // active. Provider/model/thinking/mode still describe the running runtime
+    // and must wait for its boundary.
+    if blocked && (mode_changes || provider_changes || model_changes || thinking_changes) {
         return Err(plan_error("PLAN_CONFIGURATION_BLOCKED"));
     }
     Ok(())
@@ -310,6 +314,29 @@ impl PlanManager {
         let mut stmt = db.conn().prepare_cached(&sql)?;
         let rows = stmt.query_map(params![session_id], proposal_from_row)?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Latest durable contract checkpoint for one session, including approved
+    /// execution state. Pending-only reads cannot restore a Goal status bar
+    /// after a renderer reload or session switch.
+    pub fn checkpoint_for_session(
+        &self,
+        db: &Database,
+        session_id: &str,
+    ) -> Result<Option<PlanProposal>> {
+        expire_pending_approvals(db)?;
+        let sql = format!(
+            "SELECT {PROPOSAL_COLUMNS}
+             FROM plan_approvals
+             WHERE session_id = ?1
+             ORDER BY updated_at DESC, created_at DESC
+             LIMIT 1"
+        );
+        Ok(db
+            .conn()
+            .prepare_cached(&sql)?
+            .query_row(params![session_id], proposal_from_row)
+            .optional()?)
     }
 
     pub fn state_for_session(&self, db: &Database, session_id: &str) -> Result<String> {

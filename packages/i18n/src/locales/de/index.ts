@@ -330,6 +330,7 @@ export const de = {
     "sideAsk": "Ask a side question about this reply",
     "sideAskTitle": "SideAsk · {{title}}",
     "sideAskPlaceholder": "Ask about this reply without changing the original conversation…",
+    "sideAskFollowUpPlaceholder": "Stelle eine Folgefrage in diesem SideAsk-Gespräch…",
     "sideAskHint": "Enter to send · Shift+Enter for a new line",
     "sideAskSending": "Sending…",
     "sideAskOpen": "Open side question",
@@ -1033,6 +1034,7 @@ sklm: {
     "linkContextMenuOpenExternal": "Im Standard-Browser öffnen",
     "linkContextMenuOpenWorkpanel": "Im Arbeitsbereich öffnen",
     "linkContextMenuCopy": "Link-Adresse kopieren",
+    "linkContextMenuRevealFile": "Im Ordner anzeigen",
     "linkCopied": "Link in die Zwischenablage kopiert",
     "linkCopyFailed": "Die Link-Adresse konnte nicht kopiert werden.",
     "largePasteThreshold": "Großer Einfügeschwellenwert",
@@ -1257,6 +1259,7 @@ sklm: {
     "default": "Standard",
     "makeDefault": "Als Standard festlegen",
     "defaultUpdated": "Standard-AI-Anbieter aktualisiert",
+    "defaultThinkingUpdated": "Standard-Denkebene aktualisiert",
     "providerRemoved": "AI-Anbieter entfernt",
     "application": "Anwendung",
     "logs": "Protokolle",
@@ -2116,6 +2119,7 @@ sklm: {
     "retrying": "Kontext komprimiert; Wiederholen der Modellanforderung",
     "recovered": "Kontextzusammenfassung fehlgeschlagen; Der aktuelle Kontext wurde beibehalten und die Aufgabe wird fortgesetzt.",
     "failed": "Kontextkomprimierung fehlgeschlagen.",
+    "failedRetrying": "Die Kontextkomprimierung ist fehlgeschlagen und wird an einer späteren Nachrichtengrenze erneut versucht.",
     "longThreadWarning": "Kontext komprimiert. Lange Threads verlieren mit jeder Komprimierung frühere Details. Starten Sie eine neue Sitzung für nicht zusammenhängende Arbeiten."
   },
   "notifications": {

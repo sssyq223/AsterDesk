@@ -488,8 +488,11 @@ CREATE INDEX idx_session_import_origins_plugin
   the projected state is shared. Terminal approval rows are historical
   durable records, not renderer gates; reject, expiry, or pending interruption
   returns live planning to editable state. The renderer may retain the latest
-  proposal/execution snapshot per session only for its current lifetime from
-  live Host events; `plans.pending` rehydrates only pending rows.
+  proposal/execution snapshot per session from live Host events. The
+  `plans.pending` response keeps `plans` pending-only and separately returns
+  the latest durable `checkpoint`, so an approved queued/running Goal can
+  restore its status bar after renderer reload or session switching without
+  becoming an actionable approval again.
 - New sessions default to `agent`. Imported legacy `chat` values are normalized
   to `plan`; forked sessions copy the durable mode but never copy pending,
   queued, or running approval rows.
@@ -596,10 +599,12 @@ At startup, before serving RPC, one transaction changes every `pending` row to
 The associated running turn is aborted. There is no serialized process-epoch
 column and no replay. A pending interruption leaves the session in its contract
 mode, while an already-approved queued/running interruption leaves it Agent.
-Renderer reload
-within the same host can list the pending row and its original `expires_at`;
-`plans.pending` returns no terminal rows, so rejected, expired, approved,
-completed, and interrupted cards are not rehydrated.
+Renderer reload within the same host can list the pending row and its original
+`expires_at`. `plans.pending.plans` returns no terminal rows, so rejected,
+expired, approved, completed, and interrupted approval cards are not
+rehydrated. Its separate `checkpoint` field may contain the latest terminal or
+approved row; the renderer uses an approved queued/running Goal checkpoint for
+the non-actionable goal status bar.
 
 Serves: mid-session model switches ("next turn only", spec 13 §4), the
 per-message cost chip's session rollup (benchmark §3.2), failed/aborted badges

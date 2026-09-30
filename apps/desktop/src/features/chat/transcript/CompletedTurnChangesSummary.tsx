@@ -17,7 +17,9 @@ export function CompletedTurnChangesSummary({
     () => entry.parts.flatMap((part) =>
       part.kind === "message"
         ? [part.message]
-        : part.items.map((item) => item.message),
+        : part.kind === "activity"
+          ? part.items.map((item) => item.message)
+          : [],
     ),
     [entry.parts],
   );
@@ -49,9 +51,7 @@ function CompletedChangesCard({ summary }: {
               <LineCounts additions={summary.additions} deletions={summary.deletions} />
             ) : null}
             {summary.countsIncomplete ? (
-              <span className="composer-changes-incomplete">
-                {t("chat.composerChanges.incomplete")}
-              </span>
+              <span className="composer-changes-incomplete">{t("chat.composerChanges.incomplete")}</span>
             ) : null}
           </span>
         </div>

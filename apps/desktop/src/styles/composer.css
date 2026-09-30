@@ -239,6 +239,8 @@
   min-width: 0;
   flex: 1;
   overflow: hidden;
+  font-size: var(--text-base);
+  line-height: var(--leading-chat);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

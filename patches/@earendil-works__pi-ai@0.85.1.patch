@@ -521,3 +521,68 @@ index 8692e906caa2609396bdccae98d4d593e024ecf6..029138715f58dbb2e5825f9a2d0c182e
      }
      return {
          type: "oauth",
+diff --git a/dist/providers/openai-codex.models.js b/dist/providers/openai-codex.models.js
+index c53dcaa..f19184f 100644
+--- a/dist/providers/openai-codex.models.js
++++ b/dist/providers/openai-codex.models.js
+@@ -2,5 +2,57 @@
+ // Do not edit manually - run 'npm run generate-models' to update
+ import values from "./data/openai-codex.json" with { type: "json" };
+ import { flattenModelCatalog } from "../model-catalog.js";
+-export const OPENAI_CODEX_MODELS = flattenModelCatalog("openai-codex", values);
+-//# sourceMappingURL=openai-codex.models.js.map
+\ No newline at end of file
++const generatedModels = flattenModelCatalog("openai-codex", values);
++export const OPENAI_CODEX_MODELS = {
++    ...generatedModels,
++    "gpt-6.1-sol": {
++        id: "gpt-6.1-sol",
++        name: "GPT-6.1 Sol",
++        api: "openai-codex-responses",
++        provider: "openai-codex",
++        baseUrl: "https://chatgpt.com/backend-api",
++        reasoning: true,
++        input: ["text", "image"],
++        cost: {
++            input: 2,
++            output: 10,
++            cacheRead: 0.1,
++            cacheWrite: 2.5,
++            tiers: [{
++                    inputTokensAbove: 272000,
++                    input: 4,
++                    output: 15,
++                    cacheRead: 0.2,
++                    cacheWrite: 5,
++                }],
++        },
++        contextWindow: 272000,
++        maxTokens: 128000,
++        thinkingLevelMap: {
++            off: null,
++            minimal: "low",
++            low: "low",
++            medium: "medium",
++            high: "high",
++            xhigh: "xhigh",
++            max: "max",
++        },
++        compat: {
++            supportsOpenAIGrammarTools: true,
++            supportsAdditionalTools: true,
++            supportsToolSearch: true,
++            supportsMidConvoSystemMessages: true,
++        },
++        inputLimits: {
++            images: {
++                resize: {
++                    maxWidth: 2000,
++                    maxHeight: 2000,
++                    maxBytes: 4718592,
++                    jpegQuality: 80,
++                },
++            },
++        },
++    },
++};
++//# sourceMappingURL=openai-codex.models.js.map

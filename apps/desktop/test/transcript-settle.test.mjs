@@ -148,12 +148,14 @@ test("pinned follow only re-pins for growth inside the resize observer", () => {
   assert.match(transcript, /ro\.observe\(scroller, \{ box: "border-box" \}\)/);
 });
 
-test("reconnect keeps the running turn latched without reserving a fixed runtime lane", () => {
+test("reconnect keeps the running turn latched and reserves its intra-turn status rows", () => {
   assert.match(transcript, /const runtimeTurnLatchRef = useRef/);
   assert.match(transcript, /runtimeSignal =/);
   assert.match(transcript, /runtimeTurnLatchRef\.current\.active/);
   assert.match(transcript, /const transcriptRunning =\s*!readingWindow && \(runtimeSignal \|\| runtimeTurnLatchRef\.current\.active\)/);
   assert.match(shell, /\.transcript-runtime-status \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?gap: var\(--transcript-body-gap\);[\s\S]*?overflow: visible;/);
+  assert.match(shell, /\.transcript-runtime-status \{[\s\S]*?--transcript-body-gap:\s*var\(--runtime-status-gap, 4px\);[\s\S]*?min-height:\s*calc\([\s\S]*?var\(--turn-process-header-height, 34px\)[\s\S]*?var\(--transcript-body-gap\)[\s\S]*?var\(--chat-transcript-line-height, 24\.5px\)/);
+  assert.match(shell, /\.transcript-runtime-timing \{[\s\S]*?height:\s*var\(--turn-process-header-height, 34px\);[\s\S]*?min-height:\s*var\(--turn-process-header-height, 34px\);/);
   assert.match(shell, /\.transcript-runtime-status > \.run-activity-indicator,[\s\S]*?height: auto;[\s\S]*?padding: 0;[\s\S]*?line-height: var\(--chat-reading-leading, var\(--leading-prose\)\);/);
   assert.doesNotMatch(transcript, /runtimeLaneHeldRef/);
 });

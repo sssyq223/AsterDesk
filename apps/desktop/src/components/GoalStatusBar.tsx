@@ -48,7 +48,6 @@ export function GoalStatusBar() {
   const [draft, setDraft] = useState("");
 
   const visible =
-    session?.mode === "goal" &&
     checkpoint?.kind === "goal" &&
     checkpoint.status === "approved" &&
     isActivePlanExecution(checkpoint);

@@ -26,6 +26,7 @@ const [
   hostSessions,
   hostTranscripts,
   transcript,
+  icons,
   inspector,
   turns,
   styles,
@@ -44,6 +45,7 @@ const [
   read("../../../crates/host-core/src/sessions.rs"),
   read("../../../crates/host-core/src/transcripts.rs"),
   readTranscriptSource(),
+  read("../src/components/icons.tsx"),
   read("../src/components/ContextUsageInspector.tsx"),
   read("../src/lib/assistant-turns.ts"),
   loadStyles(),
@@ -169,7 +171,8 @@ test("the no-summary rollover family stays an internal switch", () => {
 
 test("compaction prepares in the background and installs at a safe boundary", () => {
   assert.match(runtime, /maybeStartBackgroundCompaction/);
-  assert.match(runtime, /BACKGROUND_COMPACTION_RATIO/);
+  assert.match(runtime, /COMPACTION_AUTO_LIMIT_RATIO = 0\.9/);
+  assert.match(runtime, /BACKGROUND_COMPACTION_RATIO = 0\.95/);
   assert.match(runtime, /background: true/);
   assert.match(runtime, /private async installBackgroundCompactionIfReady\(/);
   assert.match(
@@ -285,11 +288,26 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   // value, so the host persists them without a record schema change.
   assert.match(runtime, /checkpointDetailsWithGeneration/);
   assert.match(runtime, /mark: contextCompactionMark\(checkpoint\)/);
+  assert.match(types, /contextGeneration\?: number/);
+  assert.match(runtime, /contextGeneration = this\.activeCompaction/);
   // Both the durable records and the live event feed the same per-session list.
   assert.match(store, /sessionCompactions: Record<string, ContextCompactionMark\[\]>/);
   assert.match(store, /rememberSessionCompactions\(id, detail\.session\)/);
-  assert.match(store, /event\.type === "compaction_end" && event\.ok && event\.mark/);
+  assert.match(store, /event\.type === "compaction_end"/);
+  assert.match(store, /event\.ok && event\.mark/);
   assert.match(store, /withCompactionMark\(/);
+  assert.match(
+    events,
+    /event\.type === "compaction_end" \|\|\s*advancesContextGeneration/,
+  );
+  assert.match(
+    events,
+    /const staleContext = incomingGeneration < previousGeneration/,
+  );
+  assert.match(events, /contextTokens: previous\.contextTokens/);
+  assert.match(events, /pendingCompactionStatuses/);
+  assert.match(events, /event\.ok && pendingStatus/);
+  assert.match(events, /isRunning: false/);
   assert.match(store, /withoutRecordKey\(state\.sessionCompactions, id\)/);
   // Compaction rows remain available to the inspector, while the active
   // assistant processing block stays intact across an automatic rollover.
@@ -297,12 +315,24 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   assert.doesNotMatch(turns, /anchored\.get\(message\.id\)/);
   assert.match(transcript, /function CompactionRow\(\{ mark \}/);
   assert.match(transcript, /chat\.compactionRow/);
+  assert.match(transcript, /<IconContextCompaction size=\{15\} \/>/);
+  assert.match(icons, /<path d="M8 4H3v16h5" \/>/);
+  assert.match(icons, /<path d="M16 4h5v16h-5" \/>/);
+  assert.match(icons, /<path d="M9 9h6" \/>/);
+  assert.match(icons, /<path d="M9 14h5" \/>/);
+  assert.doesNotMatch(transcript, /<IconArchive size=\{13\} \/>/);
   assert.match(transcript, /mark\.summarized/);
   assert.match(transcript, /className="transcript-compaction-row transcript-compaction-row-button"/);
   assert.match(transcript, /className="transcript-compaction-dialog-backdrop"/);
   assert.match(transcript, /className="transcript-compaction-dialog-summary"/);
+  assert.match(
+    styles,
+    /\.transcript-compaction-dialog-summary\s*\{[^}]*color:\s*var\(--ds-text-primary\)/,
+  );
   assert.match(transcript, /setSummaryOpen\(true\)/);
   assert.match(transcript, /mark\.summary/);
+  assert.doesNotMatch(transcript, /!mark\.summary \|\| !mark\.summarized \|\| mark\.fallback/);
+  assert.match(transcript, /transcript-compaction-dialog-notice/);
   assert.match(transcript, /chat\.compactionRowNoSummary/);
   // A retained-tail recovery is labelled as a failed summary, never as a
   // summary of N tokens (#543).

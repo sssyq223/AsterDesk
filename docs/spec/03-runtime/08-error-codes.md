@@ -89,12 +89,12 @@ does not turn temporary thread pressure into a host process exit.
 | `TURN_NOT_FOUND` | no | turn id invalid |
 | `TURN_ABORTED` | no | turn aborted by user/system |
 | `MODEL_NOT_CONFIGURED` | no | no usable model selected, or provider rejects the selected model as unknown |
-| `PROVIDER_ERROR` | yes | upstream provider failure; a retryable one (5xx gateway) gets up to ten same-turn retries, a malformed 400/422 request is terminal |
+| `PROVIDER_ERROR` | yes | upstream provider failure; a retryable one (5xx gateway) gets up to twenty consecutive retries for one provider request, a malformed 400/422 request is terminal |
 | `PROVIDER_UNAUTHORIZED` | no | bad/missing provider credentials |
-| `PROVIDER_RATE_LIMITED` | yes | provider rate limited; runtime silently retries up to ten times across setup/stream before the terminal event |
+| `PROVIDER_RATE_LIMITED` | yes | provider rate limited; runtime silently retries up to twenty consecutive times across setup/stream before the terminal event |
 | `CONTEXT_TOO_LARGE` | no | prompt/context still exceeds the safe model budget after recovery, the second provider overflow occurred, or automatic recovery is disabled |
 | `CONTEXT_COMPACTION_FAILED` | no | automatic retained-tail recovery could not prepare, persist, or fit a checkpoint, or manual checkpoint summary generation / durable append failed; the guarded next provider request does not start |
-| `STREAM_FAILED` | yes | provider stream was terminated, closed prematurely, or otherwise ended before a complete response; up to ten same-turn retries may precede the terminal event |
+| `STREAM_FAILED` | yes | provider stream was terminated, closed prematurely, or otherwise ended before a complete response; up to twenty consecutive retries may precede the terminal event |
 | `EMPTY_MODEL_RESPONSE` | yes | the model ended its turn with no tool call and no visible text twice: once as streamed, once after the automatic re-run; the first reply to a Host-ledger completion notice is exempt (spec 02-agent-runtime §5e, D446) |
 | `PROMPT_ENHANCEMENT_EMPTY` | no | the one-shot enhancement model returned no text |
 | `SPEECH_NOT_CONFIGURED` | no | host speech ASR or TTS is not bound in settings |
@@ -138,7 +138,7 @@ does not turn temporary thread pressure into a host process exit.
 | `PLAN_REQUIRES_INTERACTIVE_SESSION` | no | unattended/scheduled Plan or Goal run cannot request approval |
 | `PLAN_NOT_FOUND` | no | no approval row matches the proposal id |
 | `PLAN_SESSION_NOT_FOUND` | no | the Plan/Goal RPC named a session the host does not have |
-| `PLAN_WORKSPACE_REQUIRED` | no | the session has no persisted project; temporary sessions cannot enter Plan or Goal |
+| `PLAN_WORKSPACE_REQUIRED` | no | the session's project or isolated scratch workspace cannot be resolved or created |
 | `PLAN_ALREADY_ACTIVE` | no | the session already has a contract being negotiated |
 | `PLAN_ALREADY_PENDING` | no | a submit arrived while an approval for the same turn is still pending |
 | `PLAN_ALREADY_RESOLVED` | no | a second approve/reject reached an already-resolved approval |
@@ -315,11 +315,13 @@ Node sidecar maps provider SDK errors into:
 
 An exact `terminated` provider message and equivalent premature stream-close
 messages map to `STREAM_FAILED`. A request-setup or post-response
-`PROVIDER_RATE_LIMITED` uses the shared runtime budget: ten retries after the
-initial attempt, with setup and stream failures counting together. Non-429
+`PROVIDER_RATE_LIMITED` uses the shared runtime budget: twenty consecutive
+retries after the initial attempt, with setup and stream failures counting
+together. A successful response resets the counter before a tool-result
+continuation issues its next provider request. Non-429
 transient failures — `STREAM_FAILED`, `NETWORK_ERROR`, `TIMEOUT`, and retryable
 `PROVIDER_ERROR` such as an upstream gateway 502/503/504 — share their own
-bounded budget of ten retries after the initial attempt, also counted together
+bounded budget of twenty consecutive retries after the initial attempt, also counted together
 across setup and stream, and separate from the 429 budget. Both budgets are
 abortable. The 429 path honors `retry-after-ms`, `retry-after` seconds, and
 HTTP-date headers before client backoff and caps a wait at 30 seconds; the

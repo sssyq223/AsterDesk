@@ -23,7 +23,7 @@ const minimapSource = await readFile(
 test("transcript elapsed, step and change counts share numeric typography", () => {
   assert.match(
     stylesSource,
-    /\.thread-content :is\([\s\S]*?\.tool-activity-label,[\s\S]*?\.tool-activity-count,[\s\S]*?\.working-elapsed,[\s\S]*?\.tool-row-diff-counts\.diff-counts,[\s\S]*?font-family: var\(--font-sans\);[\s\S]*?font-variant-numeric: tabular-nums;[\s\S]*?font-feature-settings: "tnum";/,
+    /\.thread-content :is\([\s\S]*?\.tool-activity-label,[\s\S]*?\.tool-activity-count,[\s\S]*?\.working-elapsed,[\s\S]*?\.tool-row-diff-counts\.diff-counts,[\s\S]*?\.transcript-completed-changes-label,[\s\S]*?font-family: var\(--font-sans\);[\s\S]*?font-variant-numeric: proportional-nums;[\s\S]*?font-feature-settings: "pnum";[\s\S]*?font-weight: var\(--font-weight-normal\);/,
   );
 });
 

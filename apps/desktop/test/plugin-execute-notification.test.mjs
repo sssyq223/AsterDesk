@@ -83,6 +83,7 @@ const TOOL_NAME = VALUE_BY_FIELD.toolName;
 function fixture({ activeTurn } = {}) {
   const calls = [];
   const invocations = [];
+  const approvedPlanDispatches = [];
   let notification = null;
 
   const activeTurns = new Map();
@@ -135,6 +136,9 @@ function fixture({ activeTurn } = {}) {
     finishTurn: async () => undefined,
     isTurnDispatchable: coordination.isTurnDispatchable,
     finishApprovedExecution: async () => undefined,
+    dispatchApprovedPlan: async (execution) => {
+      approvedPlanDispatches.push(execution);
+    },
     activeTurns,
     approvedExecutionIdsBySession: new Map(),
     claimedExecutionSessions: new Map(),
@@ -147,6 +151,7 @@ function fixture({ activeTurn } = {}) {
   return {
     calls,
     invocations,
+    approvedPlanDispatches,
     notify: (method, params) => notification(method, params),
   };
 }
@@ -184,6 +189,16 @@ test("the host-core notification carries every field the receiver reads", () => 
     1,
     "the turn identity must be sent exactly once",
   );
+});
+
+test("an automatically approved Goal dispatches its queued execution", async () => {
+  const f = fixture({ activeTurn: TURN_ID });
+  const execution = { id: "goal-execution-1", sessionId: SESSION_ID, state: "queued" };
+
+  f.notify("plans.changed", { automatic: true, execution });
+  await setImmediate();
+
+  assert.deepEqual(f.approvedPlanDispatches, [execution]);
 });
 
 test("the live turn's payload runs the plugin tool and is answered", async () => {

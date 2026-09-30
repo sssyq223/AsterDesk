@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-09-08
+- Amended by: D460
 
 ## Context
 
@@ -13,13 +14,14 @@ renderer or changing host-owned session storage.
 ## Decision
 
 Keep the normalized first-prompt fallback synchronous from the renderer's point
-of view. After the initial turn emits `agent_end`, the renderer calls the
-allowlisted `session/summarizeTitle` IPC. Electron validates the session and
-prompt, resolves the session's effective provider/model, and invokes the
-agent-runtime `summarizeSessionTitle` one-shot with thinking disabled. The
-runtime sanitizes the response and an empty or failed completion leaves the
-fallback unchanged. The renderer persists a valid result through the existing
-`session.rename` path.
+of view. As soon as Electron accepts the initial prompt, the renderer calls the
+allowlisted `session/summarizeTitle` IPC without awaiting it. Electron validates
+the session and prompt, resolves the session's effective provider/model, and
+invokes the agent-runtime `summarizeSessionTitle` one-shot with thinking
+disabled while the main turn continues. The runtime sanitizes the response and
+the renderer persists a valid result through the existing `session.rename`
+path. `agent_end` retries the request when the submission-time one-shot failed;
+an in-flight guard prevents two title requests from running concurrently.
 
 Renderer-local session metadata persists `manualTitle`. The automatic path also
 refuses to run for a persisted title that is neither a recognized default nor
@@ -30,9 +32,11 @@ on a later renderer restart. No host RPC or storage schema version changes.
 ## Consequences
 
 - New sessions get immediate, readable fallback labels and a concise background
-  summary when the configured provider succeeds.
+  summary while the first turn is still running when the configured provider
+  succeeds.
 - Manual titles remain authoritative across renderer restart.
-- Provider failures cannot block or fail the conversation turn.
+- Provider failures cannot block or fail the conversation turn and may recover
+  through the terminal retry.
 - The title-summary IPC is main-owned and cannot expose provider credentials or
   model execution to the renderer.
 

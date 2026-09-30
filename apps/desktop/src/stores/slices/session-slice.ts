@@ -37,6 +37,7 @@ import {
 } from "../../lib/sidebar-preferences";
 import { api } from "../../lib/api";
 import { createRefreshCoordinator } from "../../lib/refresh-coordinator";
+import { clearSessionPermissions } from "../../lib/pending-permissions";
 import {
   applyOptimisticSessionConfiguration,
 } from "../../lib/session-thinking";
@@ -86,7 +87,11 @@ export type SessionSliceDependencies = StoreAccess & {
   ) => void;
   commitForkedSession: (
     session: SessionDetail,
-    options: { activate: boolean; clearError?: boolean },
+    options: {
+      activate: boolean;
+      clearError?: boolean;
+      sideAskParent?: SessionMeta["sideAskParent"];
+    },
   ) => void;
   persistCurrentSidebar: () => void;
   persistSessionAndSelect: (options: {
@@ -143,35 +148,34 @@ export function createSessionSlice({
 
     try {
       const sourceTitle = source.title.trim() || i18n.t("chat.untitledTask");
+      const sideAskParent = sideAsk
+        ? {
+            sessionId,
+            messageId,
+            question: sideAskQuestion,
+            ...(displayQuestion ? { displayQuestion } : {}),
+            ...(selectedText ? { selectedText } : {}),
+            title: sourceTitle,
+          }
+        : undefined;
       const result = await api.forkSession(
         sessionId,
         sideAsk
           ? i18n.t("chat.sideAskTitle", { title: sourceTitle })
           : i18n.t("nav.branchTitle", { title: sourceTitle }),
         messageId,
+        sideAskParent,
       );
       commitForkedSession(result.session, {
         activate: sideAsk ? false : runtime.navigationIntentIsCurrent(intent),
         clearError: true,
+        sideAskParent,
       });
       if (!sideAsk) return true;
 
-      set((current) => ({
-        sessionMeta: {
-          ...current.sessionMeta,
-          [result.session.id]: {
-            ...(current.sessionMeta[result.session.id] ?? {}),
-            sideAskParent: {
-              sessionId,
-              messageId,
-              question: sideAskQuestion,
-              ...(displayQuestion ? { displayQuestion } : {}),
-              ...(selectedText ? { selectedText } : {}),
-              title: sourceTitle,
-            },
-          },
-        },
-      }));
+      // The child and its relation were committed atomically above. Persist
+      // after that state transition so a restart cannot restore it as a normal
+      // conversation.
       persistCurrentSidebar();
       const accepted = await get().sendPrompt(sideAskQuestion!, undefined, result.session.id);
       if (accepted) {
@@ -198,7 +202,24 @@ export function createSessionSlice({
 
   const refreshSessionList = createRefreshCoordinator(async () => {
     const result = await api.listSessions();
-    set({ sessions: decorateSessions(result.sessions, get().sessionMeta) });
+    let importedSideAskMeta = false;
+    set((state) => {
+      let sessionMeta = state.sessionMeta;
+      for (const session of result.sessions) {
+        if (!session.sideAskParent) continue;
+        if (sessionMeta === state.sessionMeta) sessionMeta = { ...state.sessionMeta };
+        sessionMeta[session.id] = {
+          ...(sessionMeta[session.id] ?? {}),
+          sideAskParent: session.sideAskParent,
+        };
+        importedSideAskMeta = true;
+      }
+      return {
+        sessionMeta,
+        sessions: decorateSessions(result.sessions, sessionMeta),
+      };
+    });
+    if (importedSideAskMeta) persistCurrentSidebar();
     return result;
   });
 
@@ -221,7 +242,8 @@ export function createSessionSlice({
         if (generation !== runtime.planSyncGeneration(sessionId)) return "unavailable";
         const existingCheckpoint = get().planCheckpoints[sessionId];
         const wasPending = existingCheckpoint?.status === "pending";
-        const proposal = latestPlanProposal(result.plans, sessionId);
+        const proposal =
+          result.checkpoint ?? latestPlanProposal(result.plans, sessionId);
         const durableMode = get().sessions.find(
           (session) => session.id === sessionId,
         )?.mode;
@@ -652,11 +674,45 @@ export function createSessionSlice({
         }));
         return;
       }
-      if (get().pendingPlans[sessionId]?.status === "pending") return;
+      if (
+        get().pendingPlans[sessionId]?.status === "pending" &&
+        config.permissionMode === undefined
+      ) return;
       if (
         get().runningSessions[sessionId] ||
         runtime.sessionConfigurationFlushes.has(sessionId)
       ) {
+        const currentSession = get().sessions.find((session) => session.id === sessionId);
+        if (config.permissionMode !== undefined && currentSession) {
+          const result = await api.configureSession(sessionId, {
+            mode: currentSession.mode,
+            permissionMode: config.permissionMode,
+          });
+          set((state) => ({
+            sessions: state.sessions.map((session) =>
+              session.id === sessionId
+                ? {
+                    ...result.session,
+                    pinned: sessionIsPinned(sessionId, state.sessionMeta),
+                    archived: sessionIsArchived(sessionId, state.sessionMeta),
+                  }
+                : session,
+            ),
+            pendingPermissions:
+              config.permissionMode === "auto"
+                ? clearSessionPermissions(state.pendingPermissions, sessionId)
+                : state.pendingPermissions,
+          }));
+          const changesBeyondPermission =
+            config.mode !== currentSession.mode ||
+            (config.providerId !== undefined &&
+              config.providerId !== currentSession.providerId) ||
+            (config.modelId !== undefined && config.modelId !== currentSession.modelId) ||
+            (config.thinkingLevel !== undefined &&
+              config.thinkingLevel !== currentSession.thinkingLevel);
+          if (!changesBeyondPermission) return;
+          config = { ...config, permissionMode: undefined };
+        }
         runtime.pendingSessionConfigurations.set(
           sessionId,
           runtime.mergeSessionConfiguration(

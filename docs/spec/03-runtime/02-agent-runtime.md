@@ -88,13 +88,15 @@ finalization. A steering failure must not terminate the active run.
 ### 4.1 Session title summarization
 
 The renderer applies a short first-prompt fallback immediately so sending a
-prompt never waits on title generation. After the first turn emits `agent_end`,
-Electron main resolves the session's effective provider/model and invokes the
-runtime's `summarizeSessionTitle` one-shot path with thinking disabled. The
-runtime supplies the initial user prompt and an optional assistant reply,
-returns only sanitized title text, and treats an empty/failing completion as a
-non-fatal result. The renderer persists a successful title through the existing
-`session.rename` path.
+prompt never waits on title generation. As soon as the initial prompt is
+accepted, the renderer starts `session/summarizeTitle` in parallel with the
+main turn. Electron main resolves the session's effective provider/model and
+invokes the runtime's `summarizeSessionTitle` one-shot path with thinking
+disabled. The runtime supplies the initial user prompt, returns only sanitized
+title text, and treats an empty/failing completion as a non-fatal result. The
+renderer persists a successful title through the existing `session.rename`
+path. An in-flight guard deduplicates the request; `agent_end` is a retry point
+if the submission-time request failed and may add the first assistant reply.
 
 The renderer also persists a `manualTitle` marker in its local session metadata.
 Automatic summarization is skipped for that marker and for any persisted title
@@ -122,8 +124,8 @@ No host RPC or storage schema change is required.
 7. snapshot the effective shell ID and dialect for the turn
 8. start pi turn with the resolved session configuration and effective
    thinking level; HTTP 429 setup and stream failures use the runtime-owned
-   silent ten-retry budget, while other transient transport/provider failures
-   share a runtime-owned bounded ten-retry budget across the setup and stream
+   silent twenty-retry budget, while other transient transport/provider failures
+   share a runtime-owned bounded twenty-retry budget across the setup and stream
    phases (D127, D186, D245, D258, D378)
 9. stream normalized answer and thinking events to UI
 10. on tool calls, delegate to Rust host bridge with the durable `sessionId`;
@@ -169,8 +171,11 @@ Provider request setup and stream delivery are separate failure phases, but
 HTTP 429 handling is one logical-turn policy. pi-ai's nested adapter retry is
 disabled for this path so the runtime can share one budget across both phases.
 
-`PROVIDER_RATE_LIMITED` receives at most ten retries after the initial
-attempt, for eleven provider attempts total. A setup 429 is retried inside the
+`PROVIDER_RATE_LIMITED` receives at most twenty consecutive retries after the
+initial attempt, for twenty-one provider attempts total. The counter resets
+after every successful assistant response, including a tool-use response, so
+separate model requests in a long autonomous task cannot exhaust one another's
+budget. A setup 429 is retried inside the
 provider stream adapter. A mid-stream 429 removes the failed assistant from
 the next model context and calls `continue()` in the same turn. Both phases
 claim the same counter, so a setup 429 followed by a stream 429 cannot reset or
@@ -243,9 +248,9 @@ When the retry budget is exhausted, the final assistant error and lifecycle
 `networkSyscall`, `networkHost`, `networkRoute`) and the request correlation
 (`requestMessages`, `requestBytes`, `compactionGeneration`). For a persistent
 429 or non-429 transient failure,
-`retryAttempt` is `10`. Credentials and unrestricted response bodies never
+`retryAttempt` is `20`. Credentials and unrestricted response bodies never
 enter the event or log. The active-turn status shows the remaining backoff and
-the retry budget as `Retrying in 0s · attempt 9/10` in English.
+the retry budget as `Retrying in 0s · attempt 19/20` in English.
 
 Each retry builds a new request, stream, and `AbortController`; the one piece of
 state a retry shares is the process-wide undici dispatcher. When the same origin
@@ -372,10 +377,12 @@ entries. The desktop runtime owns when they run and how the result crosses the
 Rust storage boundary; OpenCode DCP is an AGPL-3.0 behavioral reference only,
 not a linked or copied dependency.
 
-Compaction follows Codex's mechanism (ADR 0064): it always happens inline at a
-turn boundary, the model can request it through `new_context`, every compaction
-adds a transcript row and raises one warning toast, and there is no
-pre-computation anywhere.
+Compaction follows Codex's window limits and rollover shape (ADR 0064, D459):
+the automatic hard boundary is 90% of the model context window, the model can
+request it through `new_context`, and every installed compaction adds a
+transcript row and raises one warning toast. AsterDesk additionally prepares
+the summary off the critical path after 95% of that hard budget (85.5% of a
+large raw window), but the prepared checkpoint is not installed early.
 
 pi 0.84.4+ invokes `prepareNextTurn` only when the loop will start another
 assistant turn in the same run — including between a completed tool batch and
@@ -389,14 +396,16 @@ For every pi loop turn:
 2. AsterDesk rebuilds the context from the full transcript plus the newest
    valid checkpoint and estimates the next request budget
 3. below the hard boundary, and with no pending model request, the next turn
-   proceeds unchanged
-4. at or above the hard boundary, or when the model called `new_context`,
-   compaction runs synchronously before the next provider request. In the
-   summary family, generation is mandatory; the runtime preflights the summary
-   input against the model window and skips a request that cannot fit. An
-   automatic summary failure first attempts a deterministic retained-tail
-   checkpoint, while manual compaction still reports
-   `CONTEXT_COMPACTION_FAILED`
+   proceeds unchanged; after the background-preparation boundary, one immutable
+   checkpoint snapshot may be summarized while later model output remains in
+   the live tail
+4. at or above the hard boundary, or when the model called `new_context`, a
+   ready background checkpoint is installed; if none is ready, compaction runs
+   synchronously before the next provider request. In the summary family,
+   generation is mandatory; the runtime preflights the summary input against
+   the model window and skips a request that cannot fit. An automatic summary
+   failure first attempts a deterministic retained-tail checkpoint, while
+   manual compaction still reports `CONTEXT_COMPACTION_FAILED`
 5. successful generation or deterministic recovery first appends the
    checkpoint through host-core, then installs its summary plus the applicable
    retained tail as the runtime context for the next provider request; a
@@ -408,7 +417,23 @@ Checkpoint generation and installation are separate operations.
 `buildCheckpoint` runs the preparation, budget preflight, and summary request
 without persisting anything or changing the active checkpoint; installation
 re-estimates, appends through host-core, updates the active checkpoint, and
-emits `compaction_end`. The blocking path composes the two back to back.
+emits `compaction_end`. The blocking path composes the two back to back. A
+background build that fails immediately emits one non-terminal
+`compaction_end(ok: false, willRetry: true)` even if the turn has already gone
+idle. It retries only after the transcript grows, with capped 5s/10s/20s
+backoff; later durable boundaries remain eligible instead of permanently
+disabling background preparation. Reaching the hard boundary still uses the
+deterministic recovery path. While preparation runs, context usage continues
+to show the old window plus new output. Installation publishes one recomputed
+occupancy immediately before `compaction_end`, so the UI switches once rather
+than exposing the summary request's transient token count. Runtime status also
+carries the checkpoint generation; delayed status from the previous generation
+cannot restore the pre-checkpoint occupancy after that switch. Inside one
+generation, durable occupancy uses the strongest successful provider-usage
+base plus messages appended after that base. A request-local tool-result
+reduction may lower the next wire request, but its smaller usage snapshot never
+lowers the durable ledger or feeds the following reduction decision. Installing
+a checkpoint removes the covered messages and therefore starts a fresh ledger.
 
 **What survives a checkpoint.** The model context after a compaction is the
 summary plus, at most, one **user** message; assistant and tool messages are
@@ -463,20 +488,25 @@ installed: one when the remaining budget falls to
 one at 2,000 tokens remaining, telling it to write down whatever must survive.
 Neither reminder is persisted or shown in the transcript.
 
-The hard boundary is the model context window minus request headroom.
-Headroom is the maximum of a 16,384-token reserve floor, model maximum output
-capped at 25% of the context window, and a 5% safety margin. The reserve floor
-is itself capped at half the window. The cut-point target passed to pi is
-derived from the model window as 20% of the hard budget clamped to
+The hard boundary follows Codex's default automatic-compaction limit: 90% of
+the active model context window. A 16,384-token minimum headroom still applies
+to small windows because AsterDesk estimates message tokens before the provider
+serializes the fixed system/tool prompt; the floor is capped at half the
+window. A model's maximum output is a capability ceiling and does not lower the
+hard boundary. Background preparation starts at 95% of the hard boundary. For
+a 315,000-token model this means preparation at 269,325 and mandatory install
+at 283,500, regardless of a 128,000 maximum-output capability. The cut-point
+target passed to pi is derived from the model window as 20% of the hard budget clamped to
 8,000–64,000 tokens, then capped at half the hard budget; it decides where the
 boundary falls, not what survives it. The active-user retention limit is 20,000
 tokens, capped at half the hard budget so retention alone cannot fill a small
 window and leave the summary no room. None of these values are configurable.
 
 The incoming user prompt participates in budgeting before the first provider
-request. The automatic summary request retries transient provider failures
-under a bounded pi-ai retry policy (3 retries, 2s/4s/8s backoff, cancelled by
-Stop); deterministic failures such as quota or auth return at once. The
+request. Each automatic summary attempt has a two-minute deadline and retries
+transient provider failures under a bounded pi-ai retry policy (two retries
+after the first attempt, 2s/4s backoff, cancelled by Stop); deterministic
+failures such as quota or auth return at once. The
 preflight guard sizes the prompt pi actually serializes — tool results already
 capped — rather than the raw messages, and when that prompt still exceeds the
 window it tries exactly one reduced input (tool results cut to a short prefix,
@@ -486,8 +516,9 @@ overflow recovery, the runtime persists a short recovery checkpoint with the
 previous summary (when available) and an aggressively bounded applicable tail.
 The complete transcript remains durable and visible, while the next model
 request receives only that recovery checkpoint and applicable tail. The
-lifecycle event marks this as `fallback: "retained_tail"`, and the checkpoint's
-mark carries the same `fallback`, so the renderer shows a warning and labels
+lifecycle event marks this as `fallback: "retained_tail"`; checkpoint details
+also retain a redacted summary-failure code and retriable flag for diagnostics.
+The checkpoint's mark carries the same `fallback`, so the renderer shows a warning and labels
 the transcript row as a failed summary rather than a false success. If the
 fallback cannot be prepared, persisted, or kept below the safe budget, the user
 row and an assistant error remain durable and no provider request starts.
@@ -569,8 +600,10 @@ once with a new complete Markdown snapshot to create a new artifact. If approval
 already committed and a queued/running execution is interrupted, durable mode
 remains Agent and the execution is not replayed.
 
-Manual mode and configuration selection may be staged by the renderer while a
-turn runs, but host persistence remains idle-only. Selecting Agent is an
+Manual mode/model/thinking selection may be staged by the renderer while a turn
+runs. Permission changes persist immediately because every tool call reads the
+durable session policy; switching to Auto releases that session's currently
+queued permission requests. Selecting Agent is an
 intentional user override and does not synthesize a plan or approval. Each
 session has one active turn, one pending approval, and one queued/running
 execution; a second prompt or execution is rejected, while staged
@@ -586,9 +619,11 @@ boundaries that must not be crossed — not a list of implementation steps. A
 submit tool is rejected with `PLAN_KIND_MISMATCH` when the session's active kind
 is the other one, and with `PLAN_NOT_ACTIVE` when no contract is active.
 
-Goal approval commits exactly what Plan approval commits: `mode = agent`, the
-explicit permission mode, an execution ID, and `execution_state = queued` on the
-same row. The queued execution instruction differs by kind. An approved plan is
+When Goal needs an approval card, approval commits exactly what Plan approval
+commits: `mode = agent`, the explicit permission mode, an execution ID, and
+`execution_state = queued` on the same row. Under effective Auto, submission
+commits those fields atomically and queues execution without a separate user
+gate. The queued execution instruction differs by kind. An approved plan is
 replayed as steps to follow; an approved goal instructs the Agent to choose its
 own approach, verify every acceptance criterion by running the checks the
 contract names, keep working while a criterion is unmet and an untried approach

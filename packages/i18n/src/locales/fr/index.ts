@@ -330,6 +330,7 @@ export const fr = {
     "sideAsk": "Ask a side question about this reply",
     "sideAskTitle": "SideAsk · {{title}}",
     "sideAskPlaceholder": "Ask about this reply without changing the original conversation…",
+    "sideAskFollowUpPlaceholder": "Posez une question de suivi dans cette conversation SideAsk…",
     "sideAskHint": "Enter to send · Shift+Enter for a new line",
     "sideAskSending": "Sending…",
     "sideAskOpen": "Open side question",
@@ -1033,6 +1034,7 @@ sklm: {
     "linkContextMenuOpenExternal": "Ouvrir dans le navigateur par défaut",
     "linkContextMenuOpenWorkpanel": "Ouvrir dans le panneau de travail",
     "linkContextMenuCopy": "Copier l'adresse du lien",
+    "linkContextMenuRevealFile": "Afficher dans le dossier",
     "linkCopied": "Lien copié dans le presse-papiers",
     "linkCopyFailed": "Impossible de copier l'adresse du lien.",
     "largePasteThreshold": "Seuil de collage élevé",
@@ -1257,6 +1259,7 @@ sklm: {
     "default": "par défaut",
     "makeDefault": "Définir par défaut",
     "defaultUpdated": "Fournisseur d'IA par défaut mis à jour",
+    "defaultThinkingUpdated": "Niveau de réflexion par défaut mis à jour",
     "providerRemoved": "Fournisseur d'IA supprimé",
     "application": "Application",
     "logs": "Journaux",
@@ -2116,6 +2119,7 @@ sklm: {
     "retrying": "Contexte compacté ; nouvelle tentative de demande de modèle",
     "recovered": "Le résumé du contexte a échoué ; le contexte récent a été conservé et la tâche se poursuit",
     "failed": "Échec du compactage du contexte",
+    "failedRetrying": "Le compactage du contexte a échoué ; il sera réessayé à une limite de message ultérieure",
     "longThreadWarning": "Contexte compacté. Les threads longs perdent les détails antérieurs à chaque compactage : démarrez une nouvelle session pour un travail sans rapport."
   },
   "notifications": {

@@ -25,8 +25,14 @@ test("session title summarization is wired through the full desktop path", () =>
   assert.match(runtime, /completeOneShot\(/);
 });
 
-test("automatic title generation runs after the first turn and respects restart-safe custom titles", () => {
+test("automatic title generation starts after prompt admission and retries after the first turn", () => {
+  assert.match(store, /await api\.prompt\([\s\S]*fallbackTitlePromise[\s\S]*triggerAutoTitleSummarization\(startedIn\)/);
   assert.match(store, /event\.type === "agent_end"[\s\S]*triggerAutoTitleSummarization/);
+  assert.match(store, /summarizingSessionIds\.has\(sessionId\)/);
+  assert.match(store, /summarizingSessionIds\.delete\(sessionId\)/);
+  assert.match(store, /summarizedSessionIds\.add\(sessionId\)/);
+  assert.match(store, /retryAfterInFlightSessionIds\.add\(sessionId\)/);
+  assert.match(store, /shouldRetry && !summarizedSessionIds\.has\(sessionId\)/);
   assert.match(store, /manualTitle/);
   assert.match(store, /!isDefaultSessionTitle\(session\.title\)/);
   assert.match(store, /promptFallbackSessionTitle\(firstUser\.content, ""\)/);

@@ -2,6 +2,30 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "Lange Ausführungen bleiben aktiv, während die asynchrone Kontextkomprimierung abgeschlossen oder nach einem behebbaren Fehler wiederholt wird.",
+      "Laufzeit, Kontextnutzung und Dateiänderungen bleiben nach Neuverbindungen und Komprimierungsübergaben erhalten.",
+      "Aktive Ziele und Planfreigaben werden zuverlässig angezeigt, ohne bestehenden Vollzugriff zu verändern.",
+      "Anbieter-Wiederholungen beginnen pro Vorgang neu; nach wiederholten Fehlern bleibt eine manuelle Wiederholung verfügbar.",
+    ],
+  },
+  {
+    version: "0.16.0",
+    date: "2026-09-30",
+    highlights: [
+      "Während die Kontextkomprimierung im Hintergrund läuft, kann weitergearbeitet werden; neue Nachrichten bleiben sicher erhalten und Fehler können erneut versucht werden.",
+      "Aus einer abgeschlossenen Antwort lässt sich eine isolierte SideAsk-Verzweigung öffnen und anschließend zur Quellnachricht zurückkehren.",
+      "Codex-Unterhaltungen werden mit klarer Projektgruppierung importiert und lassen sich danach zuverlässig öffnen.",
+      "Neue Runden bleiben oben; Warte- und Laufzeitanzeigen springen nicht mehr, und Text wird flüssiger gestreamt.",
+      "Typografie, Symbole, Hover-Scrollen, Statusmarkierungen und Fenstersteuerung in Seitenleiste und Einstellungen sind vereinheitlicht.",
+      "Sitzungstitel werden knapp zusammengefasst; Warteschlangen-, Schritt- und Komprimierungsstatus bleiben korrekt.",
+      "Lokale Dateilinks lassen sich im Explorer öffnen; Modellkatalog und Standard-Reasoning-Stufe wurden ergänzt.",
+    ],
+  },
+
+  {
     "version": "0.15.1",
     "date": "2026-09-19",
     "highlights": [

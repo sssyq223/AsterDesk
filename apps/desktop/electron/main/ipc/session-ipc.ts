@@ -18,6 +18,7 @@ import {
   convertSession,
   scanAllSources,
   scanModelConfigs,
+  reachableImportedProjectPath,
   type ExternalSessionSummary,
   type ExternalSource,
 } from "../importers";
@@ -175,7 +176,12 @@ export function registerSessionIpc({
   handle(
     IPC.invoke.sessionFork,
     async (
-      input: { sessionId?: string; title?: string; throughMessageId?: string } = {},
+      input: {
+        sessionId?: string;
+        title?: string;
+        throughMessageId?: string;
+        sideAskParent?: unknown;
+      } = {},
     ) => {
       const sessionId = String(input.sessionId ?? "").trim();
       if (sessionId.startsWith("native-pi:")) {
@@ -225,6 +231,9 @@ export function registerSessionIpc({
           title: String(input.title ?? "").trim() || undefined,
           throughMessageId:
             String(input.throughMessageId ?? "").trim() || undefined,
+          ...(input.sideAskParent && typeof input.sideAskParent === "object"
+            ? { sideAskParent: input.sideAskParent }
+            : {}),
         });
       } catch (error: any) {
         if (error?.data?.errorCode === ErrorCodes.CONFLICT) {
@@ -584,6 +593,11 @@ export function registerSessionIpc({
       let imported = 0;
       let skipped = 0;
       let failed = 0;
+      const sessions: Array<{
+        id: string;
+        projectPath: string | null;
+        imported: boolean;
+      }> = [];
       const items = Array.isArray(selections) ? selections : [];
       for (const selection of items) {
         const key = importSelectionKey(selection);
@@ -597,11 +611,20 @@ export function registerSessionIpc({
         }
         try {
           const converted = await convertSession(item);
+          converted.session.projectPath = await reachableImportedProjectPath(
+            converted.session.projectPath,
+          );
           const res = await host.call<{ imported?: boolean }>("session.import", {
             session: converted.session,
             messages: converted.messages,
           });
-          if (res.imported) imported += 1;
+          const wasImported = res.imported === true;
+          sessions.push({
+            id: converted.session.id,
+            projectPath: converted.session.projectPath,
+            imported: wasImported,
+          });
+          if (wasImported) imported += 1;
           else skipped += 1;
         } catch (e) {
           failed += 1;
@@ -613,7 +636,7 @@ export function registerSessionIpc({
       logger.app("session", "info", "session import finished", {
         data: { imported, skipped, failed },
       });
-      return { imported, skipped, failed };
+      return { imported, skipped, failed, sessions };
     },
   );
 

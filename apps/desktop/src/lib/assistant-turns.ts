@@ -44,6 +44,7 @@ export type SubagentRun = {
 
 export type AssistantTurnPart =
   | { kind: "message"; message: UiMessage }
+  | { kind: "compaction"; mark: ContextCompactionMark }
   | {
       kind: "activity";
       items: AssistantActivityItem[];
@@ -181,10 +182,10 @@ function chainLatestCalls(
  * Providers end an assistant message before each tool call, but that transport
  * boundary is not a separate conversational response.
  *
- * Compaction marks are retained by the session for context accounting, but
- * they do not split the visible assistant turn. This keeps an automatic
- * context rollover in the same processing block while the runtime continues
- * the active request.
+ * Compaction marks are retained by the session for context accounting and are
+ * also visible boundaries in the transcript. A rollover is a checkpoint in
+ * the current processing block: it remains visible without creating a second
+ * user-level turn or replacing the request clock.
  */
 function assistantTurnHasCompletedAnswer(entry: AssistantTurnEntry): boolean {
   return entry.parts.some(
@@ -366,8 +367,52 @@ function entryContainsMessage(entry: TranscriptEntry, messageId: string): boolea
   return entry.parts.some((part) =>
     part.kind === "message"
       ? part.message.id === messageId
-      : part.items.some((item) => item.message.id === messageId),
+      : part.kind === "activity"
+        ? part.items.some((item) => item.message.id === messageId)
+        : false,
   );
+}
+
+/** Insert a checkpoint after its covered row without splitting the turn. */
+function insertCompactionPart(
+  entry: AssistantTurnEntry,
+  messageId: string,
+  mark: ContextCompactionMark,
+): AssistantTurnEntry | undefined {
+  for (let partIndex = 0; partIndex < entry.parts.length; partIndex += 1) {
+    const part = entry.parts[partIndex];
+    if (part.kind === "message") {
+      if (part.message.id !== messageId) continue;
+      // A checkpoint taken after a terminal answer belongs after the turn. Tool
+      // boundaries stay inside it because the provider may continue from that
+      // checkpoint without another user request.
+      if (partIndex === entry.parts.length - 1) return undefined;
+      const parts = entry.parts.slice();
+      parts.splice(partIndex + 1, 0, { kind: "compaction", mark });
+      return { ...entry, parts };
+    }
+    if (part.kind !== "activity") continue;
+    const itemIndex = part.items.findIndex((item) => item.message.id === messageId);
+    if (itemIndex < 0) continue;
+    const beforeItems = part.items.slice(0, itemIndex + 1);
+    const afterItems = part.items.slice(itemIndex + 1);
+    const replacement: AssistantTurnPart[] = [{
+      kind: "activity",
+      items: beforeItems,
+      ...(afterItems.length === 0 && part.endedAt ? { endedAt: part.endedAt } : {}),
+    }, { kind: "compaction", mark }];
+    if (afterItems.length > 0) {
+      replacement.push({
+        kind: "activity",
+        items: afterItems,
+        ...(part.endedAt ? { endedAt: part.endedAt } : {}),
+      });
+    }
+    const parts = entry.parts.slice();
+    parts.splice(partIndex, 1, ...replacement);
+    return { ...entry, parts };
+  }
+  return undefined;
 }
 
 /** Keep completed compactions visible at the point where their checkpoint ends. */
@@ -397,12 +442,30 @@ function insertCompactionRows(
         result.push({ kind: "compaction", mark });
       }
     }
-    result.push(entry);
-    for (const mark of compactions) {
-      if (entryContainsMessage(entry, mark.throughMessageId)) {
-        result.push({ kind: "compaction", mark });
+    const anchoredMarks = compactions.filter((mark) =>
+      entryContainsMessage(entry, mark.throughMessageId),
+    );
+    let segments: TranscriptEntry[] = [entry];
+    for (const mark of anchoredMarks) {
+      const index = segments.findIndex((segment) =>
+        entryContainsMessage(segment, mark.throughMessageId),
+      );
+      if (index < 0) continue;
+      const segment = segments[index];
+      if (segment.kind === "assistant-turn") {
+        const withCheckpoint = insertCompactionPart(
+          segment,
+          mark.throughMessageId,
+          mark,
+        );
+        if (withCheckpoint) {
+          segments.splice(index, 1, withCheckpoint);
+          continue;
+        }
       }
+      segments.splice(index, 1, segment, { kind: "compaction", mark });
     }
+    result.push(...segments);
   }
   return result;
 }
@@ -481,6 +544,9 @@ function reuseTurnPart(
   if (!previous || previous.kind !== next.kind) return next;
   if (previous.kind === "message" && next.kind === "message") {
     return previous.message === next.message ? previous : next;
+  }
+  if (previous.kind === "compaction" && next.kind === "compaction") {
+    return previous.mark === next.mark ? previous : next;
   }
   if (previous.kind === "activity" && next.kind === "activity") {
     if (previous.endedAt !== next.endedAt) {

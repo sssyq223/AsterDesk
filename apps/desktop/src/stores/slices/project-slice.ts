@@ -24,6 +24,7 @@ import {
   projectIsArchived,
   projectIsCollapsed,
   projectIsPinned,
+  projectWorkspaceFromPath,
   sessionIsArchived,
   sessionIsPinned,
   sortProjects,
@@ -690,21 +691,31 @@ export function createProjectSlice({
     },
 
     restoreProjects: (paths) => {
-      const keys = new Set<string>();
+      const pathsByKey = new Map<string, string>();
       for (const path of paths) {
         const key = normalizeProjectPath(path);
-        if (key) keys.add(key);
+        if (key) pathsByKey.set(key, path);
       }
-      const archivedKeys = [...keys].filter((key) =>
-        projectIsArchived(key, get().projectMeta),
-      );
-      if (archivedKeys.length === 0) return;
+      if (pathsByKey.size === 0) return;
       set((state) => {
         const projectMeta = { ...state.projectMeta };
-        for (const key of archivedKeys) {
-          projectMeta[key] = { ...(projectMeta[key] || {}), archived: false };
+        const projectCollapsed = { ...state.projectCollapsed };
+        let openProjectPaths = state.openProjectPaths;
+        let openProjects = state.openProjects;
+        for (const [key, path] of pathsByKey) {
+          projectMeta[key] = {
+            ...(projectMeta[key] || {}),
+            archived: false,
+            collapsed: false,
+          };
+          projectCollapsed[key] = false;
+          openProjectPaths = promoteProjectPath(openProjectPaths, path);
+          openProjects = upsertWorkspace(
+            openProjects,
+            withProjectDisplayName(projectWorkspaceFromPath(path), projectMeta),
+          );
         }
-        return { projectMeta };
+        return { projectMeta, projectCollapsed, openProjectPaths, openProjects };
       });
       persistCurrentSidebar(get);
     },

@@ -330,6 +330,7 @@ export const es = {
     "sideAsk": "Ask a side question about this reply",
     "sideAskTitle": "SideAsk · {{title}}",
     "sideAskPlaceholder": "Ask about this reply without changing the original conversation…",
+    "sideAskFollowUpPlaceholder": "Haz una pregunta de seguimiento en esta conversación de SideAsk…",
     "sideAskHint": "Enter to send · Shift+Enter for a new line",
     "sideAskSending": "Sending…",
     "sideAskOpen": "Open side question",
@@ -1033,6 +1034,7 @@ sklm: {
     "linkContextMenuOpenExternal": "Abrir en el navegador predeterminado",
     "linkContextMenuOpenWorkpanel": "Abrir en el panel de trabajo",
     "linkContextMenuCopy": "Copiar dirección del enlace",
+    "linkContextMenuRevealFile": "Mostrar en carpeta",
     "linkCopied": "Enlace copiado al portapapeles",
     "linkCopyFailed": "No se pudo copiar la dirección del enlace.",
     "largePasteThreshold": "Umbral de pegado grande",
@@ -1257,6 +1259,7 @@ sklm: {
     "default": "predeterminado",
     "makeDefault": "Establecer como predeterminado",
     "defaultUpdated": "Proveedor de IA predeterminado actualizado",
+    "defaultThinkingUpdated": "Nivel de pensamiento predeterminado actualizado",
     "providerRemoved": "Proveedor de IA eliminado",
     "application": "Aplicación",
     "logs": "Registros",
@@ -2116,6 +2119,7 @@ sklm: {
     "retrying": "Contexto compactado; al volver a intentar la solicitud del modelo",
     "recovered": "Error en el resumen de contexto; Se retuvo el contexto reciente y la tarea continúa.",
     "failed": "Error en la compactación del contexto.",
+    "failedRetrying": "La compactación del contexto falló; se volverá a intentar en un límite de mensaje posterior.",
     "longThreadWarning": "Contexto compactado. Los hilos largos pierden detalles anteriores con cada compactación: inicie una nueva sesión para trabajos no relacionados."
   },
   "notifications": {

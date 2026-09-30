@@ -43,20 +43,22 @@
   color: var(--chat-tool-ink);
 }
 
-/* All transcript counters use one numeric face and tabular digits. This keeps
-   elapsed time, step totals, and edit counts aligned even when their labels
-   come from different rows or contain CJK text. */
+/* Inline transcript counters use the same proportional numeric face as prose.
+   Their font size stays owned by each component; only the glyph style is
+   unified so elapsed time, step totals and edit summaries read as one line. */
 .thread-content :is(
   .tool-activity-label,
   .tool-activity-count,
   .working-elapsed,
   .tool-row-diff-counts.diff-counts,
+  .transcript-completed-changes-label,
   .transcript-completed-changes-totals > .diff-counts,
   .transcript-completed-changes-file > .diff-counts > span
 ) {
   font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum";
+  font-variant-numeric: proportional-nums;
+  font-feature-settings: "pnum";
+  font-weight: var(--font-weight-normal);
 }
 
 /* Edit/write rows keep their +/− counts on the same readable scale as the

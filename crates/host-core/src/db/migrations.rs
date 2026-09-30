@@ -840,7 +840,10 @@ pub(crate) fn migrate_v18_to_v19(conn: &Connection, path: &Path) -> Result<()> {
     result
 }
 
-/// v20 adds nullable SideAsk provenance without changing ordinary sessions.
+/// v20 persists SideAsk provenance on the child session itself. This is
+/// intentionally additive: transcript files and ordinary sessions are left
+/// untouched, while a renderer restart can still distinguish hidden SideAsk
+/// branches from normal conversations.
 pub(crate) fn migrate_v19_to_v20(conn: &Connection, path: &Path) -> Result<()> {
     let backup = create_migration_backup(conn, path, 19)?;
     let tx = conn.unchecked_transaction()?;

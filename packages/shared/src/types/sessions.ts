@@ -23,6 +23,18 @@ export type SessionCapabilities = {
   canRefresh: boolean;
 };
 
+/** Durable provenance for a one-shot SideAsk branch. Keeping this on the
+ * session row prevents background title generation or a renderer restart from
+ * turning the hidden child into a normal sidebar conversation. */
+export type SideAskParent = {
+  sessionId: string;
+  messageId: string;
+  question?: string;
+  displayQuestion?: string;
+  selectedText?: string;
+  title?: string;
+};
+
 export type SessionSummary = {
   id: string;
   /** Transcript authority. Omitted by older hosts and normalized to `desktop`. */
@@ -31,6 +43,7 @@ export type SessionSummary = {
   capabilities?: SessionCapabilities;
   /** Stable machine-readable reason why a native session cannot be continued. */
   readOnlyReason?: string;
+  sideAskParent?: SideAskParent;
   title: string;
   /** Number of messages in the current canonical transcript. */
   messageCount: number;
@@ -147,6 +160,13 @@ export type AgentStatus = {
   contextWindow?: number;
   /** Estimated tokens currently held by the active runtime context. */
   contextTokens?: number;
+  /**
+   * Monotonic durable context generation. Generation 0 is the original
+   * window; every installed compaction checkpoint advances it once. The
+   * desktop uses this to keep a delayed pre-compaction status frame from
+   * replacing the newly installed window's occupancy.
+   */
+  contextGeneration?: number;
   /** Runtime diagnostics separating durable context from the next request copy. */
   contextDiagnostics?: AgentContextDiagnostics;
   /** Effective model output budget used by the active runtime. */

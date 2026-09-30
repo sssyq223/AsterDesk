@@ -403,7 +403,7 @@
   position: absolute;
   inset-inline: 0;
   top: 0;
-  z-index: 10;
+  z-index: 100;
   display: flex;
   height: var(--ds-toolbar-height);
   align-items: center;
@@ -429,7 +429,7 @@
   position: absolute;
   inset-inline: 0;
   top: 0;
-  z-index: 10;
+  z-index: 100;
   display: flex;
   height: var(--ds-toolbar-height);
   align-items: center;
@@ -521,7 +521,9 @@
 .main-titlebar .title-nav-btn,
 .window-chrome-row .title-nav-btn,
 .work-panel-new-tab,
+.work-panel-close,
 .work-panel-maximize {
+  box-sizing: border-box;
   display: inline-flex;
   height: var(--ds-work-panel-toggle-size);
   width: var(--ds-work-panel-toggle-size);
@@ -529,7 +531,8 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: 0;
+  padding: 0;
   background: transparent;
   color: var(--ds-text-secondary);
   cursor: pointer;
@@ -542,8 +545,20 @@
 .main-titlebar .title-nav-btn:hover:not(:disabled),
 .window-chrome-row .title-nav-btn:hover:not(:disabled),
 .work-panel-new-tab:hover:not(:disabled),
+.work-panel-close:hover:not(:disabled),
 .work-panel-maximize:hover:not(:disabled) {
   background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.conversation-topbar .ct-icon-btn:active:not(:disabled),
+.app-work-panel-toggle:active:not(:disabled),
+.main-titlebar .title-nav-btn:active:not(:disabled),
+.window-chrome-row .title-nav-btn:active:not(:disabled),
+.work-panel-new-tab:active:not(:disabled),
+.work-panel-close:active:not(:disabled),
+.work-panel-maximize:active:not(:disabled) {
+  background: var(--ds-bg-active);
   color: var(--ds-text-primary);
 }
 
@@ -552,6 +567,7 @@
 .main-titlebar .title-nav-btn:disabled,
 .window-chrome-row .title-nav-btn:disabled,
 .work-panel-new-tab:disabled,
+.work-panel-close:disabled,
 .work-panel-maximize:disabled {
   opacity: 0.4;
   cursor: default;
@@ -586,10 +602,10 @@
   app-region: no-drag;
 }
 
-/* The open state is the glyph swap plus the engaged ink — the same transparent
-   seat as every other chrome icon control, so the toggle never floats over the
-   panel header as a raised pill. */
+/* Persistent shell toggles use the same square engaged seat as their pressed
+   state. Geometry stays identical to hover; only the surface token changes. */
 .app-work-panel-toggle[aria-pressed="true"] {
+  background: var(--ds-bg-active);
   color: var(--ds-text-primary);
 }
 
@@ -698,8 +714,8 @@
   flex: 0 0 28px;
 }
 
-/* Frameless Windows/Linux controls own a 120px band at the conversation pane's
- * right edge: 112px of controls plus an 8px visual buffer. */
+/* Frameless Windows/Linux controls own the full measured control lane at the
+ * conversation pane's right edge, including the inset after Close. */
 :root[data-platform="win32"] .conversation-topbar,
 :root[data-platform="linux"] .conversation-topbar {
   right: var(--ds-window-controls-width);
@@ -987,6 +1003,7 @@
   width: var(--ds-window-controls-width);
   height: var(--ds-toolbar-height);
   box-sizing: border-box;
+  padding-right: var(--ds-window-controls-edge-inset);
   gap: var(--ds-work-panel-control-gap);
   /* Paint a separate full hit band so page content cannot show through the
    * controls and panel actions cannot read as part of the same button group. */
@@ -1019,14 +1036,17 @@
   -webkit-app-region: no-drag;
   app-region: no-drag;
   pointer-events: auto;
+  box-sizing: border-box;
   display: inline-flex;
-  height: 100%;
+  height: var(--ds-work-panel-toggle-size);
   width: var(--ds-work-panel-toggle-size);
   min-width: var(--ds-work-panel-toggle-size);
   flex: 0 0 var(--ds-work-panel-toggle-size);
   align-items: center;
   justify-content: center;
+  border: 0;
   border-radius: 0;
+  padding: 0;
   color: color-mix(in oklab, var(--ds-text-primary) 55%, transparent);
   background: transparent;
   transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
@@ -1037,9 +1057,19 @@
   background: var(--ds-bg-hover);
 }
 
+.window-control-btn:active {
+  color: var(--ds-text-primary);
+  background: var(--ds-bg-active);
+}
+
 .window-control-btn.window-control-close:hover {
   color: var(--gray-0);
   background: var(--ds-error);
+}
+
+.window-control-btn.window-control-close:active {
+  color: var(--gray-0);
+  background: color-mix(in oklab, var(--ds-error) 84%, black);
 }
 
 /* End every native drag rectangle before the window-control hit targets.

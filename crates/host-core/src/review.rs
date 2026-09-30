@@ -444,7 +444,9 @@ pub fn read_change_before(path: &Path) -> Option<Vec<u8>> {
         Err(_) => return None,
     };
     let metadata = file.metadata().ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_DIFF_BYTES { return None; }
+    if !metadata.is_file() || metadata.len() > MAX_DIFF_BYTES {
+        return None;
+    }
     let mut bytes = Vec::new();
     file.take(MAX_DIFF_BYTES + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= MAX_DIFF_BYTES).then_some(bytes)
@@ -452,9 +454,15 @@ pub fn read_change_before(path: &Path) -> Option<Vec<u8>> {
 
 pub fn change_line_stats(before: Option<&[u8]>, after: Option<&[u8]>) -> Value {
     let unknown = || serde_json::json!({ "version": 1, "complete": false });
-    let (Some(before), Some(after)) = (before, after) else { return unknown(); };
-    if before.len() as u64 > MAX_DIFF_BYTES || after.len() as u64 > MAX_DIFF_BYTES { return unknown(); }
-    let (Ok(before_text), Ok(after_text)) = (std::str::from_utf8(before), std::str::from_utf8(after)) else {
+    let (Some(before), Some(after)) = (before, after) else {
+        return unknown();
+    };
+    if before.len() as u64 > MAX_DIFF_BYTES || after.len() as u64 > MAX_DIFF_BYTES {
+        return unknown();
+    }
+    let (Ok(before_text), Ok(after_text)) =
+        (std::str::from_utf8(before), std::str::from_utf8(after))
+    else {
         return serde_json::json!({ "version": 1, "complete": false, "binary": true });
     };
     if before.contains(&0) || after.contains(&0) {
@@ -464,13 +472,25 @@ pub fn change_line_stats(before: Option<&[u8]>, after: Option<&[u8]>) -> Value {
     let after: Vec<String> = after_text.lines().map(str::to_string).collect();
     // A tiny edit in a large file should not exhaust the LCS budget just
     // because thousands of unchanged lines surround it.
-    let prefix = before.iter().zip(&after).take_while(|(a, b)| a == b).count();
-    let suffix = before[prefix..].iter().rev().zip(after[prefix..].iter().rev())
-        .take_while(|(a, b)| a == b).count();
+    let prefix = before
+        .iter()
+        .zip(&after)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let suffix = before[prefix..]
+        .iter()
+        .rev()
+        .zip(after[prefix..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
     let before = &before[prefix..before.len() - suffix];
     let after = &after[prefix..after.len() - suffix];
-    if before.len() > MAX_DIFF_LINES || after.len() > MAX_DIFF_LINES { return unknown(); }
-    let Some(ops) = diff_ops(before, after) else { return unknown(); };
+    if before.len() > MAX_DIFF_LINES || after.len() > MAX_DIFF_LINES {
+        return unknown();
+    }
+    let Some(ops) = diff_ops(before, after) else {
+        return unknown();
+    };
     let (additions, deletions) = line_counts(&ops);
     serde_json::json!({ "version": 1, "complete": true, "additions": additions, "deletions": deletions })
 }
@@ -768,8 +788,10 @@ mod line_statistics_tests {
     #[test]
     fn records_create_replace_delete_and_noop_without_snapshots() {
         for (before, after, additions, deletions) in [
-            ("", "a\nb\n", 2, 0), ("a\nb\n", "a\nc\n", 1, 1),
-            ("a\nb\n", "", 0, 2), ("a\r\nb\r\n", "a\nb\n", 0, 0),
+            ("", "a\nb\n", 2, 0),
+            ("a\nb\n", "a\nc\n", 1, 1),
+            ("a\nb\n", "", 0, 2),
+            ("a\r\nb\r\n", "a\nb\n", 0, 0),
         ] {
             let stats = change_line_stats(Some(before.as_bytes()), Some(after.as_bytes()));
             assert_eq!(stats["complete"], true);
@@ -792,9 +814,14 @@ mod line_statistics_tests {
         let binary = change_line_stats(Some(b"\0"), Some(b"text"));
         assert_eq!(binary["binary"], true);
         assert!(binary.get("additions").is_none());
-        assert!(change_line_stats(None, Some(b"x")).get("additions").is_none());
+        assert!(change_line_stats(None, Some(b"x"))
+            .get("additions")
+            .is_none());
         let before = "old\n".repeat(3000);
         let after = "new\n".repeat(3000);
-        assert_eq!(change_line_stats(Some(before.as_bytes()), Some(after.as_bytes()))["complete"], false);
+        assert_eq!(
+            change_line_stats(Some(before.as_bytes()), Some(after.as_bytes()))["complete"],
+            false
+        );
     }
 }

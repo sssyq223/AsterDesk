@@ -2,6 +2,30 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.16.1",
+    date: "2026-09-30",
+    highlights: [
+      "Las tareas largas siguen activas mientras termina la compactación asíncrona del contexto o se reintenta tras un error recuperable.",
+      "El tiempo transcurrido, el uso del contexto y los cambios de archivos se conservan tras reconexiones y relevos de compactación.",
+      "Los objetivos activos y la aprobación de planes se muestran de forma fiable sin cambiar el acceso completo existente.",
+      "Los reintentos del proveedor se reinician por operación y queda un reintento manual tras fallos repetidos.",
+    ],
+  },
+  {
+    version: "0.16.0",
+    date: "2026-09-30",
+    highlights: [
+      "Sigue trabajando mientras el contexto se compacta en segundo plano, conservando los mensajes nuevos y permitiendo reintentar tras un fallo.",
+      "Abre una rama SideAsk aislada desde una respuesta terminada y vuelve después al mensaje de origen.",
+      "Importa conversaciones de Codex con una agrupación clara por proyecto y abre las sesiones importadas de forma fiable.",
+      "Mantén los turnos nuevos arriba, sin saltos en la espera ni el tiempo transcurrido y con texto en streaming más fluido.",
+      "Unifica tipografía, iconos, desplazamiento al pasar el cursor, estados y controles de ventana en la barra lateral y Ajustes.",
+      "Genera títulos de sesión concisos y muestra correctamente la cola, los pasos y el estado de compactación.",
+      "Abre archivos locales enlazados en el Explorador, actualiza el catálogo de modelos y configura el razonamiento predeterminado.",
+    ],
+  },
+
+  {
     "version": "0.15.1",
     "date": "2026-09-19",
     "highlights": [

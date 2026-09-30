@@ -132,15 +132,17 @@ test("completed change rows share one pinned grid, like the composer card", asyn
   assert.doesNotMatch(scopeRule, /justify-self/);
 });
 
-test("a completed change row ends at its counts, with no trailing marker", async () => {
+test("a completed change row keeps known counts and marks incomplete evidence", async () => {
   const source = await read("src/features/chat/transcript/CompletedTurnChangesSummary.tsx");
   // Both scope labels share one cell, so the cell always starts at the track
   // edge whether the row has one label or two.
   assert.match(source, /<span className="transcript-completed-changes-scope">/);
   assert.match(source, /file\.root === "external"/);
   assert.match(source, /file\.binary/);
-  // The per-row incomplete marker (a bare `—` after the counts) is gone. The
-  // condition is still reported, but in words, in the header.
+  // One tool may lose exact line counts during reconnect recovery. Keep the
+  // other tools' durable counts visible and label the aggregate as partial.
   assert.doesNotMatch(source, /file\.countsIncomplete/);
   assert.match(source, /summary\.countsIncomplete/);
+  assert.match(source, /chat\.composerChanges\.incomplete/);
+  assert.doesNotMatch(source, /summary\.hasTextChanges\s*&&\s*!summary\.countsIncomplete/);
 });

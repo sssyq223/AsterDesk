@@ -129,9 +129,26 @@ test("active turns show immediate and phase-specific feedback without a progress
   // The normal-flow status row must not paint a surface of its own.
   const laneRule =
     chatShellStyles.match(/\.transcript-runtime-status \{[\s\S]*?\n\}/)?.[0] ?? "";
-  assert.match(laneRule, /min-height:/);
+  assert.match(laneRule, /--transcript-body-gap:\s*var\(--runtime-status-gap, 4px\)/);
+  assert.match(
+    laneRule,
+    /min-height:\s*calc\([\s\S]*?var\(--turn-process-header-height, 34px\)[\s\S]*?var\(--transcript-body-gap\)[\s\S]*?var\(--chat-transcript-line-height, 24\.5px\)/,
+  );
+  assert.doesNotMatch(laneRule, /min-height:\s*0\s*;/);
   assert.doesNotMatch(laneRule, /background|box-shadow|border-style|border-width|border:/);
+  assert.match(
+    chatShellStyles,
+    /\.transcript-runtime-timing \{[\s\S]*?height:\s*var\(--turn-process-header-height, 34px\);[\s\S]*?min-height:\s*var\(--turn-process-header-height, 34px\);/,
+  );
+  assert.match(
+    messagesStyles,
+    /\.turn-process > \.tool-activity-header \{[\s\S]*?height:\s*var\(--turn-process-header-height, 34px\);[\s\S]*?min-height:\s*var\(--turn-process-header-height, 34px\);/,
+  );
   assert.match(chatShellStyles, /\.thread-scroll \{[\s\S]*?overflow-anchor: auto;/);
+  assert.match(
+    chatShellStyles,
+    /\.run-activity-indicator\[data-phase="waiting-model"\][\s\S]*?\.working-indicator-label \{[\s\S]*?flex:\s*0 1 auto;/,
+  );
   assert.match(
     messagesStyles,
     /\.working-indicator \{[\s\S]*?margin: 8px 0;[\s\S]*?padding: 0;[\s\S]*?font-size: var\(--text-base\);/,

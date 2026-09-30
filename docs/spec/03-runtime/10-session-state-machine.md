@@ -15,7 +15,8 @@ Agent / inactive
   -- user selects Plan while idle OR Agent calls EnterPlanMode --> Plan / planning
   -- user selects Goal while idle OR Agent calls EnterGoalMode --> Goal / planning
 Plan | Goal / planning
-  -- SubmitPlan | SubmitGoal (title, markdown, question) --> awaiting_approval
+  -- SubmitGoal under effective auto --> Agent / queued, same Agent continues
+  -- SubmitPlan or non-auto SubmitGoal (title, markdown, question) --> awaiting_approval
 Plan | Goal / awaiting_approval
   -- approve(permission mode) --> Agent / queued, same Agent continues
   -- reject | expiry | abort | crash | persistence failure
@@ -39,8 +40,10 @@ proposes a goal statement, acceptance criteria, and boundaries, and its
 execution keeps working — choosing its own approach — until every acceptance
 criterion is verified or a boundary blocks it.
 
-Mode and configuration changes through the UI/session API are allowed only
-while idle. Approval is not a generic tool permission: it is a separate
+Mode/provider/model/thinking configuration changes through the UI/session API
+are allowed only while idle. Permission-only changes commit during a live turn
+and affect its next tool call; switching to `auto` releases already-pending tool
+permission requests. Approval is not a generic tool permission: it is a separate
 host-owned state transition. A host restart interrupts every pending approval
 and queued/running execution field without replay; an already-approved
 interruption keeps the durable session in Agent.
@@ -132,11 +135,13 @@ turn that has ended.
 12. `EnterPlanMode`, `EnterGoalMode`, `SubmitPlan`, and `SubmitGoal` must be the
     only tool call in their
     assistant batch. A submit tool preserves exact Markdown bytes in a new
-    host-owned `.pi/<kind>/*.md` artifact and creates one pending
-    `plan_approvals` row with its `kind` plus structured title/question and
-    artifact fields. A submit tool called against the other kind's mode fails
+    host-owned `.pi/<kind>/*.md` artifact and creates one `plan_approvals` row
+    with its `kind` plus structured title/question and artifact fields. A Goal
+    submitted under effective `auto` is approved and queued atomically; other
+    Goal rows and all Plan rows begin pending. A submit tool called against the other kind's mode fails
     with `PLAN_KIND_MISMATCH` and writes nothing.
-13. Only a matching `plans.resolve` can settle a pending proposal. Approval
+13. Only a matching `plans.resolve` can settle a pending proposal. Full-access
+    Goal submission performs that same resolution inside `plans.submit`. Approval
     atomically changes the durable mode to Agent, stores the selected explicit
     permission mode, assigns an execution ID, and changes the row's
     `execution_state` to `queued`.
@@ -145,10 +150,12 @@ turn that has ended.
     planning state of the same contract mode
     and grant no execution tools. A pending interruption does the same; a
     queued/running interruption after approval stays Agent.
-15. A second prompt, Plan or Goal submission, configuration change, or execution
+15. A second prompt, Plan or Goal submission, runtime configuration change, or execution
     is
     rejected while the session has an active turn, pending approval, or
-    queued/running execution. Configuration is accepted only while idle.
+    queued/running execution. Permission-only configuration is the exception:
+    it is accepted live because tool authorization reads the durable value for
+    each call.
 16. A later turn in the same contract mode may revise a
     rejected/expired/interrupted checkpoint and
     must create a new immutable artifact rather than overwrite the earlier
@@ -191,7 +198,7 @@ transcript-file line first, index transaction second.
 - mode/project fields: on change
 - temporary-session tool binding: a path-less session uses its own
   `<data_dir>/scratch/<sessionId>` root while keeping `projectPath` absent;
-  Plan/Goal workspace validation continues to require a persisted project
+  Plan/Goal writes and verifies `.pi` artifacts in that same session root
 - Plan/Goal submission: write exact Markdown bytes to a new unique
   `.pi/<kind>/*.md`,
   record path/hash/size plus the kind and structured title/question, and insert

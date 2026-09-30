@@ -1,8 +1,8 @@
 # F001: Asynchronous Context Compaction
 
-Status: **In Progress**  
-Branch: `feat/async-context-compaction`  
-Baseline: `v0.15.1-custom.5`  
+Status: **Review**
+Branch: `release/0.16.0`
+Baseline: `v0.15.1-custom.5`; candidate: `0.16.0`
 Owner: AsterDesk maintainers
 
 ## Problem

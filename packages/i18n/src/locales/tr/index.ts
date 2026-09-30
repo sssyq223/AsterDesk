@@ -339,6 +339,7 @@ export const tr = {
     sideAsk: "Ask a side question about this reply",
     sideAskTitle: "SideAsk · {{title}}",
     sideAskPlaceholder: "Ask about this reply without changing the original conversation…",
+    sideAskFollowUpPlaceholder: "Bu SideAsk konuşmasında bir takip sorusu sorun…",
     sideAskHint: "Enter to send · Shift+Enter for a new line",
     sideAskSending: "Sending…",
     sideAskOpen: "Open side question",
@@ -1043,6 +1044,7 @@ sklm: {
     linkContextMenuOpenExternal: "Varsayılan tarayıcıda aç",
     linkContextMenuOpenWorkpanel: "Çalışma panelinde aç",
     linkContextMenuCopy: "Bağlantı adresini kopyala",
+    linkContextMenuRevealFile: "Klasörde göster",
     linkCopied: "Bağlantı panoya kopyalandı",
     linkCopyFailed: "Bağlantı adresi kopyalanamadı",
     largePasteThreshold: "Uzun yapıştırma eşiği",
@@ -1274,6 +1276,7 @@ sklm: {
     default: "varsayılan",
     makeDefault: "Varsayılan yap",
     defaultUpdated: "Varsayılan AI servisi güncellendi",
+    defaultThinkingUpdated: "Varsayılan düşünme düzeyi güncellendi",
     providerRemoved: "AI servisi kaldırıldı",
     application: "Uygulama",
     logs: "Günlükler",
@@ -2152,6 +2155,8 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
     recovered:
       "Bağlam özeti başarısız; son bağlam tutuldu ve görev sürüyor",
     failed: "Bağlam sıkıştırılamadı",
+    failedRetrying:
+      "Bağlam sıkıştırma başarısız oldu; daha sonraki bir ileti sınırında yeniden denenecek",
     longThreadWarning:
       "Bağlam sıkıştırıldı. Uzun diziler her sıkıştırmada erken ayrıntıyı kaybeder — ilgisiz iş için yeni oturum açın.",
   },

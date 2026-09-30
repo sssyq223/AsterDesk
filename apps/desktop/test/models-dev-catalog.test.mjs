@@ -133,6 +133,41 @@ test("repeated model matches and misses resolve through the bounded catalog inde
   assert.equal(reads(), afterMiss, "a repeated miss must not search again");
 });
 
+test("the bundled OpenAI snapshot supplements GPT-6.1 Sol until models.dev catches up", async (t) => {
+  const catalog = await loadFixtureCatalog(t, {
+    openai: {
+      name: "OpenAI",
+      models: {
+        "gpt-6-sol": {
+          id: "gpt-6-sol",
+          name: "GPT-6 Sol",
+          modalities: { input: ["text", "image"], output: ["text"] },
+          limit: { context: 1_050_000, output: 128_000 },
+        },
+      },
+    },
+  });
+
+  const model = catalog.findModel({
+    vendorKey: "openai-codex",
+    baseUrl: "https://chatgpt.com/backend-api",
+    modelId: "gpt-6.1-sol",
+  });
+  assert.ok(model);
+  assert.equal(model.displayName, "GPT-6.1 Sol");
+  assert.equal(model.reasoning, true);
+  assert.deepEqual(model.thinkingLevels, ["low", "medium", "high", "xhigh", "max"]);
+  assert.deepEqual(model.modalities, {
+    input: ["text", "image", "pdf"],
+    output: ["text"],
+  });
+  assert.deepEqual(model.limit, {
+    context: 1_050_000,
+    input: 922_000,
+    output: 128_000,
+  });
+});
+
 test("cached matches remain scoped to the requested provider and endpoint", async (t) => {
   const fixture = Object.fromEntries(["alpha", "beta"].map((key) => [key, {
     name: key,
@@ -472,9 +507,12 @@ test("maps the OpenAI Codex account to OpenAI models.dev metadata", async () => 
       baseUrl: input.baseUrl,
       providerId: "oauth-row",
     });
-    assert.equal(fallback.length, 1);
-    assert.equal(fallback[0].modelId, "gpt-5.6-sol");
-    assert.deepEqual(fallback[0].supportedThinkingLevels, [
+    assert.deepEqual(
+      fallback.map((model) => model.modelId),
+      ["gpt-5.6-sol", "gpt-6.1-sol"],
+    );
+    const published = fallback.find((model) => model.modelId === "gpt-5.6-sol");
+    assert.deepEqual(published?.supportedThinkingLevels, [
       "off",
       "low",
       "medium",

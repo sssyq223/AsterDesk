@@ -107,7 +107,7 @@ export function assistantContent(content: unknown): AssistantContent {
   }
 
   let text = "";
-  let thinking = "";
+  const thinkingBlocks: string[] = [];
   let hasText = false;
   let hasThinking = false;
   for (const part of content) {
@@ -123,12 +123,16 @@ export function assistantContent(content: unknown): AssistantContent {
     } else if (block.type === "thinking") {
       hasThinking = true;
       if (typeof block.thinking === "string") {
-        thinking += block.thinking;
+        if (block.thinking) thinkingBlocks.push(block.thinking);
       } else if (typeof block.text === "string") {
         // Accept OpenAI-compatible adapters that expose thinking as `text`.
-        thinking += block.text;
+        if (block.text) thinkingBlocks.push(block.text);
       }
     }
   }
+  // Multiple thinking blocks are semantic reasoning sections, not token
+  // fragments. Keep their boundary so the transcript's live ticker can show
+  // only the newest section instead of painting `firstPlanning...` on one row.
+  const thinking = thinkingBlocks.join("\n\n");
   return { text, thinking, hasText, hasThinking };
 }

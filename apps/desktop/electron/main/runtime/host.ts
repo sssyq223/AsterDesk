@@ -28,6 +28,7 @@ export type HostRuntimeDependencies = {
     status: PlanExecutionFinishStatus,
     errorCode?: string,
   ) => Promise<void>;
+  dispatchApprovedPlan: (execution: unknown) => Promise<void>;
   /**
    * Last synchronous gate before a plugin side effect. A turn that was cancelled
    * or started finalizing while this handler awaited the session read must not
@@ -60,6 +61,7 @@ export function createHostRuntime({
   finishTurn,
   isTurnDispatchable,
   finishApprovedExecution,
+  dispatchApprovedPlan,
   activeTurns,
   approvedExecutionIdsBySession,
   claimedExecutionSessions,
@@ -302,6 +304,13 @@ export function createHostRuntime({
       );
     } else if (method === "plans.changed") {
       sendToRenderer(IPC.event.plansChanged, params);
+      const planChange = params as {
+        automatic?: boolean;
+        execution?: unknown;
+      } | null;
+      if (planChange?.automatic && planChange.execution) {
+        void dispatchApprovedPlan(planChange.execution);
+      }
     }
   });
   h.onExit(({ code, signal, intentional }) => {

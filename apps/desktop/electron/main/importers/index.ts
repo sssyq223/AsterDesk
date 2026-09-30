@@ -10,6 +10,7 @@ import type {
 } from "./types";
 
 export type { ExternalSessionSummary, ExternalSource, ImportedSession } from "./types";
+export { reachableImportedProjectPath } from "./types";
 export { scanModelConfigs } from "./model-config";
 
 const importers: SessionImporter[] = [
@@ -51,4 +52,3 @@ export async function convertSession(
   if (!importer) throw new Error(`unknown import source: ${summary.source}`);
   return importer.convert(summary);
 }
-
