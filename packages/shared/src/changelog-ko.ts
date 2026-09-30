@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.16.2",
+    date: "2026-09-30",
+    highlights: [
+      "데스크톱이 제공하는 페어링 브라우저 컴패니언으로 신뢰하는 LAN에서 휴대폰으로 AsterDesk를 제어합니다.",
+      "모바일 화면에서 프로젝트와 세션을 탐색하고 스트리밍 작업을 확인하며 메시지와 대기열을 관리합니다.",
+      "승인, 모델과 사고 수준, 컨텍스트 압축, 인증된 첨부 파일을 휴대폰에서 처리합니다.",
+      "설정에서 QR 페어링 기간과 기기를 관리하고 환경 변수로 LAN 리스너를 명시적으로 끌 수 있습니다.",
+    ],
+  },
+  {
     version: "0.16.1",
     date: "2026-09-30",
     highlights: [

@@ -29,6 +29,16 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.16.2",
+    date: "2026-09-30",
+    highlights: [
+      "Control AsterDesk from a phone on a trusted LAN through the paired browser companion hosted by the desktop.",
+      "Browse projects and sessions, follow streaming turns, send prompts, and manage queued work from the mobile layout.",
+      "Handle approvals, model and thinking selection, context compaction, and authenticated attachments from the companion.",
+      "Manage QR pairing lifetimes and devices in Settings, with an explicit environment opt-out for the LAN listener.",
+    ],
+  },
+  {
     version: "0.16.1",
     date: "2026-09-30",
     highlights: [
@@ -835,6 +845,16 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.16.2",
+    date: "2026-09-30",
+    highlights: [
+      "通过桌面端托管的配对浏览器伴侣，在可信局域网内使用手机控制 AsterDesk。",
+      "在手机布局中浏览项目和会话、跟随流式任务、发送消息并管理排队任务。",
+      "从手机端处理审批、模型与思考等级、上下文压缩和经过认证的附件。",
+      "在设置中管理二维码配对时效与设备，并可通过环境变量明确关闭局域网监听。",
+    ],
+  },
+  {
     version: "0.16.1",
     date: "2026-09-30",
     highlights: [
@@ -1640,6 +1660,16 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.16.2",
+    date: "2026-09-30",
+    highlights: [
+      "透過桌面端託管的配對瀏覽器夥伴，在可信區域網路內使用手機控制 AsterDesk。",
+      "在手機版面中瀏覽專案和工作階段、追蹤串流任務、傳送訊息並管理排隊任務。",
+      "從手機端處理核准、模型與思考等級、上下文壓縮和已驗證的附件。",
+      "在設定中管理 QR Code 配對期限與裝置，並可透過環境變數明確關閉區域網路監聽。",
+    ],
+  },
   {
     version: "0.16.1",
     date: "2026-09-30",

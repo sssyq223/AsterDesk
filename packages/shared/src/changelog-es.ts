@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.16.2",
+    date: "2026-09-30",
+    highlights: [
+      "Controla AsterDesk desde el teléfono en una LAN de confianza mediante el asistente web emparejado que sirve el escritorio.",
+      "Explora proyectos y sesiones, sigue tareas en streaming, envía mensajes y gestiona la cola desde el diseño móvil.",
+      "Gestiona aprobaciones, modelo y razonamiento, compactación de contexto y adjuntos autenticados desde el teléfono.",
+      "Administra la duración del emparejamiento QR y los dispositivos en Ajustes, con una variable para desactivar el listener LAN.",
+    ],
+  },
+  {
     version: "0.16.1",
     date: "2026-09-30",
     highlights: [

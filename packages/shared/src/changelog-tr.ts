@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.16.2",
+    date: "2026-09-30",
+    highlights: [
+      "Masaüstünün sunduğu eşlenmiş tarayıcı yardımcısıyla güvenilir yerel ağda AsterDesk’i telefondan yönetin.",
+      "Mobil düzende projeleri ve oturumları gezin, akış görevlerini izleyin, ileti gönderin ve kuyruğu yönetin.",
+      "Onayları, model ve düşünme seçimini, bağlam sıkıştırmayı ve doğrulanmış ekleri telefondan yönetin.",
+      "Ayarlar’dan QR eşleme sürelerini ve cihazları yönetin; ortam değişkeniyle LAN dinleyicisini kapatın.",
+    ],
+  },
+  {
     version: "0.16.1",
     date: "2026-09-30",
     highlights: [

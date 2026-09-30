@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.16.2",
+    date: "2026-09-30",
+    highlights: [
+      "Pilotez AsterDesk depuis un téléphone sur un réseau local de confiance avec le compagnon web appairé servi par le bureau.",
+      "Parcourez projets et sessions, suivez les tâches en streaming, envoyez des messages et gérez la file depuis l’interface mobile.",
+      "Traitez les autorisations, le modèle et le raisonnement, la compaction du contexte et les pièces jointes authentifiées sur mobile.",
+      "Gérez la durée des QR d’appairage et les appareils dans les réglages, avec une variable pour désactiver l’écoute LAN.",
+    ],
+  },
+  {
     version: "0.16.1",
     date: "2026-09-30",
     highlights: [

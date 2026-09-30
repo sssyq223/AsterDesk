@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.16.2",
+    date: "2026-09-30",
+    highlights: [
+      "AsterDesk lässt sich im vertrauenswürdigen LAN über den vom Desktop bereitgestellten, gekoppelten Browser-Begleiter vom Telefon steuern.",
+      "Projekte und Sitzungen durchsuchen, laufende Ausgaben verfolgen, Prompts senden und Warteschlangen mobil verwalten.",
+      "Freigaben, Modell- und Denkstufenauswahl, Kontextkomprimierung und authentifizierte Anhänge mobil bedienen.",
+      "QR-Kopplungsdauer und Geräte in den Einstellungen verwalten; der LAN-Listener lässt sich per Umgebungsvariable abschalten.",
+    ],
+  },
+  {
     version: "0.16.1",
     date: "2026-09-30",
     highlights: [
