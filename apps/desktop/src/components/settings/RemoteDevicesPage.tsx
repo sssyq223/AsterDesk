@@ -145,7 +145,7 @@ export function RemoteDevicesPage() {
             {pairing.qr ? <img className="settings-devices-qr" src={pairing.qr} alt={t("settings.devices.qrAlt")} /> : null}
             <p className="settings-devices-qr-meta">{t("settings.devices.qrExpiry", { expiry: expiryText(pairing.expiresAt, t) })}</p>
             <p className="settings-devices-qr-meta">{t("settings.devices.deviceExpiry", { expiry: expiryText(pairing.deviceExpiresAt, t) })}</p>
-            <div className="settings-devices-url"><code>{pairing.url}</code><Button variant="secondary" type="button" onClick={() => void copy(pairing.url)}>{t("common.copy")}</Button></div>
+            <div className="settings-devices-url"><code>{pairing.url}</code><Button variant="secondary" type="button" onClick={() => void copy(pairing.url)}>复制</Button></div>
           </div>
         ) : null}
       </SettingsCard>

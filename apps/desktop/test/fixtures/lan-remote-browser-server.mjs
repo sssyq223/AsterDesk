@@ -14,11 +14,15 @@ const { IPC } = await import("@asterdesk/shared");
 const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-browser-"));
 const session = {
   id: "browser-test-session",
-  title: "浏览器连接测试",
+  title: "手机端布局与历史对话预览",
   mode: "agent",
   permissionMode: "ask",
   createdAt: new Date(0).toISOString(),
   updatedAt: new Date(0).toISOString(),
+  messages: [
+    { id: "u1", role: "user", content: "帮我检查一下今天的项目进度。", createdAt: new Date(0).toISOString(), status: "complete" },
+    { id: "a1", role: "assistant", content: "已完成局域网配对、设备去重和数据库兼容修复。手机端页面正在优化中。", createdAt: new Date(1).toISOString(), status: "complete" },
+  ],
 };
 const host = {
   async call(method) {

@@ -18,13 +18,25 @@ const { IPC, RACP_WS_SUBPROTOCOL } = await import("@asterdesk/shared");
 
 test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-test-"));
-  const session = { id: "s1", title: "LAN session", mode: "agent", permissionMode: "ask", createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() };
+  const session = {
+    id: "s1",
+    title: "LAN session",
+    mode: "agent",
+    permissionMode: "ask",
+    createdAt: new Date(0).toISOString(),
+    updatedAt: new Date(0).toISOString(),
+    messages: [
+      { id: "u1", role: "user", content: "历史问题", createdAt: new Date(0).toISOString(), status: "complete" },
+      { id: "a1", role: "assistant", content: "历史回答", createdAt: new Date(1).toISOString(), status: "complete" },
+    ],
+  };
   const host = {
     async call(method) {
       if (method === "session.list") return { sessions: [session] };
       if (method === "projects.list") return { projects: [] };
       if (method === "session.get") return { session };
       if (method.startsWith("session.queue")) return { entries: [] };
+      if (method === "permissions.pending") return { requests: [] };
       throw new Error(`unexpected host call: ${method}`);
     },
   };
@@ -47,6 +59,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     const script = page.match(/<script>([\s\S]*?)<\/script>/)?.[1];
     assert.ok(script, "mobile page should contain its client script");
     assert.doesNotThrow(() => new Script(script), "mobile client script should parse in a browser");
+    assert.match(script, /messageText\(item\?\.content\)/, "mobile client should read UiMessage content from snapshot items");
 
     const directPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
     const directResponse = await fetch(`http://127.0.0.1:${app.address.port}/?pair=${encodeURIComponent(directPairing.token)}`);
@@ -71,6 +84,15 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     socket.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "connection/initialize", params: { protocolVersion: "1.0", client: { name: "test", version: "1" }, bindings: ["RACP-WS"], capabilities: { eventReplay: true, history: true } } }));
     await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 1)) { clearInterval(timer); resolve(); } }, 5); });
     assert.equal(messages.find((m) => m.id === 1)?.result?.server?.name, "asterdesk-desktop-lan");
+    socket.send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "session/attach", params: { sessionId: "s1", includeSnapshot: true } }));
+    await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 2)) { clearInterval(timer); resolve(); } }, 5); });
+    const attachMessage = messages.find((m) => m.id === 2);
+    assert.equal(attachMessage?.error, undefined, JSON.stringify(attachMessage?.error));
+    assert.deepEqual(
+      attachMessage?.result?.snapshot?.items.map((item) => item.content.content),
+      ["历史问题", "历史回答"],
+    );
     socket.terminate();
 
     const firstDevice = (await app.listDevices()).find((device) => device.label === "test phone");
