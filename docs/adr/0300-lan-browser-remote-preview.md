@@ -39,10 +39,11 @@ no relay, Gateway, cloud account, or EnsoCode protocol dependency.
   unchanged.
 - Pairing credentials and the stable LAN Host identity are persisted under
   `<dataDir>/lan-remote/`; only token hashes are written to disk.
-- The phone surface groups sessions by the Host project catalog and can create
-  a session under a selected project. Its timeline projects snapshot and live
-  item events into user, assistant, and tool rows, retains a live turn clock,
-  and omits internal system/instruction rows. Queued prompt submission,
+- The phone surface presents the Host project catalog as a collapsed accordion:
+  tapping a project reveals its sessions, and tapping a session enters it. It
+  can also create a session under a selected project. Its timeline groups each
+  user request with the assistant, tool, and process rows that follow, retains
+  a live turn clock, and omits internal system/instruction rows. Queued prompt submission,
   reconnect handling, and basic approval/input prompts continue to use RACP;
   richer browser dialogs can replace the current prompts without changing the
   protocol.

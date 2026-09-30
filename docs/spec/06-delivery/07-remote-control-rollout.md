@@ -216,9 +216,10 @@ commands from an unlinked chat have no effect; the Host has no new listener.
 Deliver a trusted-LAN development slice hosted by Electron Main:
 
 - `ASTERDESK_LAN_REMOTE=1` starts the server; the default remains off;
-- `GET /` serves a mobile-first project-grouped session drawer, session
-  creation, a streaming message/tool timeline with live turn timing, and a
-  bottom composer;
+- `GET /` serves a mobile-first project accordion whose collapsed project rows
+  reveal their sessions on demand, project-scoped session creation, a streaming
+  timeline grouped by user turn with tool rows and live timing, and a bottom
+  composer;
 - `POST /pair` exchanges a short-lived pairing code for an HttpOnly device
   cookie, with no token in a URL;
 - the browser uses the existing RACP-WS operations and event stream; and

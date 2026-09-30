@@ -88,6 +88,9 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /events\/unsubscribe/, "mobile client should release the previous session subscription");
     assert.match(script, /call\('project\/list'\)/, "mobile client should load the project catalog");
     assert.match(script, /call\('session\/create'/, "mobile client should create sessions through RACP");
+    assert.match(script, /openProjects/, "mobile client should keep project accordion state");
+    assert.match(script, /aria-expanded/, "mobile project rows should expose their expanded state");
+    assert.match(script, /groupTranscriptTurns/, "mobile transcript should group each request with its response activity");
     assert.match(script, /INTERNAL_MARKERS/, "mobile client should hide internal instruction rows");
     assert.match(page, /id="newSessionForm"/, "mobile page should expose the new-session form");
 
