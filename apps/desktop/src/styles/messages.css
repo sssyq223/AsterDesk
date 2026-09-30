@@ -1454,7 +1454,7 @@
   max-width: 100%;
   align-items: center;
   gap: 8px;
-  margin: 8px 0;
+  margin: 6px 0;
   padding: 0;
   color: var(--ds-text-muted);
   font-size: var(--text-base);
@@ -1596,7 +1596,10 @@
 }
 
 .transcript-compaction-dialog-summary {
+  display: flex;
   min-height: 0;
+  flex-direction: column;
+  gap: 12px;
   overflow: auto;
   padding: 16px;
   color: var(--ds-text-primary);
@@ -1605,6 +1608,13 @@
   line-height: var(--chat-reading-leading, var(--leading-prose));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.transcript-compaction-dialog-notice {
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3793,7 +3803,11 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
 .turn-process.open > .turn-process-body {
   padding-top: 8px;
 }
+.turn-process.has-persistent-rows > .turn-process-body {
+  padding-top: 8px;
+}
 .turn-process-step { width: 100%; min-width: 0; }
+.turn-process-step > .transcript-compaction-row { margin-block: 0; }
 .turn-process-step > .tool-activity-group { margin-block: 0; }
 
 /* A tool batch is already grouped by its disclosure; don't indent its

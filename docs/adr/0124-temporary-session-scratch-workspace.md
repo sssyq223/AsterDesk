@@ -23,8 +23,11 @@ hero copy for a temporary chat and for having no active session.
    mutable global workspace, and the existing containment and permission
    checks still apply. A missing-session compatibility call may retain the
    legacy global-workspace fallback.
-3. Plan and Goal workspace validation continues to require a persisted project
-   binding, so a scratch workspace does not broaden contract-mode execution.
+3. Plan and Goal artifacts use the same session workspace rule. A project
+   session writes `.pi/plan` and `.pi/goal` under its project; a path-less
+   session writes them under its isolated scratch root. This only supplies a
+   durable artifact and verification root. Access to an explicit path outside
+   that root still follows the selected permission mode; `auto` allows it.
 4. The renderer derives the empty-home hero state from the selected session:
    project sessions retain the project-underlined welcome, temporary sessions
    show dedicated temporary-chat copy without a project action, and no active
@@ -36,9 +39,13 @@ hero copy for a temporary chat and for having no active session.
   inheriting the most recently active project.
 - Relative tool paths in temporary chats are useful immediately; scratch data
   remains ephemeral and follows the existing session deletion/startup sweep.
+  A live session's host-owned `.pi` contract directory is exempt from the
+  seven-day stale sweep so immutable approval checkpoints remain reviewable;
+  deleting the session still removes the entire scratch directory.
 - Temporary sessions remain visibly and structurally distinct from project
   sessions without introducing a new session type or persistence migration.
-- Plan and Goal keep their existing project-root boundary.
+- Path-less sessions can submit and approve Plan or Goal contracts without
+  attaching themselves to the renderer's currently visible project.
 
 ## Alternatives considered
 

@@ -194,6 +194,7 @@ import {
   reduceSummaryInput,
 } from "./compaction-summary-input.js";
 import {
+  estimateDurableContextTokens,
   reduceRequestContext,
   type RequestContextReductionDiagnostics,
 } from "./request-context-reduction.js";
@@ -1050,7 +1051,8 @@ const CONTEXT_FALLBACK_REMINDER_TOKENS = 2_000;
 const BACKGROUND_COMPACTION_RATIO = 0.95;
 /** A failed background summary already used the provider's bounded retries. */
 const BACKGROUND_COMPACTION_RETRY_BASE_MS = 5_000;
-const BACKGROUND_COMPACTION_MAX_RESTARTS = 2;
+/** Cap only the backoff exponent; later durable boundaries may still retry. */
+const BACKGROUND_COMPACTION_MAX_BACKOFF_STEP = 2;
 
 function contextBudgetReminder(remaining: number): string {
   return [
@@ -1309,6 +1311,8 @@ type BackgroundCompactionJob = {
   abort: AbortController;
   result?: CheckpointBuild;
   completedAt?: number;
+  /** A failed draft is reported when the worker settles, not at some later turn. */
+  failureReported?: boolean;
   promise: Promise<void>;
 };
 
@@ -2015,7 +2019,7 @@ export class DesktopAgentRuntime {
    * across the request-setup and stream phases (D259).
    */
   private providerTransientRetryAttempt = 0;
-  /** Shared OpenCode-style 429 retry count across setup and stream phases. */
+  /** Consecutive OpenCode-style 429 retry count for the current provider request. */
   private providerRateLimitRetryAttempt = 0;
   private activeProviderRetryAttempt = 0;
   private providerRetryInProgress = false;
@@ -2847,7 +2851,7 @@ Delegation rules:
       },
       hasPendingMessages: () => false,
       getContextUsage: () => {
-        const budget = runtime.contextBudget(runtime.agent.state.messages);
+        const budget = runtime.contextBudget(runtime.liveSessionContext().messages);
         return {
           tokens: budget.tokens,
           contextWindow: budget.hardLimit,
@@ -4262,7 +4266,7 @@ Delegation rules:
               text:
                 kind === "plan"
                   ? "Plan mode is active. Inspect the workspace, formulate the plan, then call SubmitPlan for approval."
-                  : "Goal mode is active. Clarify the outcome and how it will be verified, then call SubmitGoal for approval.",
+                  : "Goal mode is active. Clarify the outcome and how it will be verified, then call SubmitGoal. Under Full access the host starts it directly; other permission modes ask the user first.",
             },
           ],
           details: { mode: kind, kind, planningState: "planning" },
@@ -5727,7 +5731,7 @@ Delegation rules:
       description:
         kind === "plan"
           ? "Submit one new complete Markdown implementation plan for user approval. Prior submissions are immutable historical checkpoints; after a rejected, expired, or interrupted approval, revise the plan and submit a new full snapshot in this turn. Do not use this until the plan is concrete."
-          : "Submit one new complete Markdown goal contract for user approval: the outcome to reach, the acceptance criteria that prove it, and the boundaries you must not cross. Prior submissions are immutable historical checkpoints; after a rejected, expired, or interrupted approval, revise the contract and submit a new full snapshot in this turn. Do not use this until the goal is unambiguous and every criterion is checkable.",
+          : "Submit one new complete Markdown goal contract: the outcome to reach, the acceptance criteria that prove it, and the boundaries you must not cross. Under Full access the host approves and queues it directly; other permission modes ask the user first. Prior submissions are immutable historical checkpoints; after a rejected, expired, or interrupted approval, revise the contract and submit a new full snapshot in this turn. Do not use this until the goal is unambiguous and every criterion is checkable.",
       parameters: Type.Object({
         title: Type.String({
           description:
@@ -5745,7 +5749,7 @@ Delegation rules:
           description:
             kind === "plan"
               ? "The question or decision the user should answer when approving this plan."
-              : "The question or decision the user should answer when approving this goal contract.",
+              : "The approval question shown when this goal contract is not submitted under Full access.",
         }),
       }),
       executionMode: "sequential",
@@ -5774,7 +5778,11 @@ Delegation rules:
             isError: true,
           };
         }
-        let result: { status?: string; proposal?: PlanProposal };
+        let result: {
+          status?: string;
+          proposal?: PlanProposal;
+          execution?: PlanExecution;
+        };
         try {
           result = await this.host.call("plans.submit", {
             sessionId: this.sessionId,
@@ -5800,13 +5808,12 @@ Delegation rules:
             ],
             details: { errorCode },
             isError: true,
-            terminate: true,
           };
         }
 
         const proposal = result.proposal;
         if (
-          result.status !== "pending" ||
+          (result.status !== "pending" && result.status !== "approved") ||
           !proposal ||
           typeof proposal.id !== "string" ||
           !proposal.artifact ||
@@ -5823,6 +5830,19 @@ Delegation rules:
             ],
             details: { errorCode: "PLAN_SUBMIT_FAILED" },
             isError: true,
+          };
+        }
+
+        if (result.status === "approved" && kind === "goal") {
+          this.setMode("agent");
+          return {
+            content: [
+              {
+                type: "text",
+                text: "Goal accepted under Full access. Autonomous execution is queued.",
+              },
+            ],
+            details: { proposal, execution: result.execution },
             terminate: true,
           };
         }
@@ -6087,12 +6107,11 @@ Delegation rules:
   }
 
   /**
-   * Claim a retry without exposing an intermediate error to the user. Rate
-   * limits use one shared ten-retry budget across request setup and stream
-   * recovery. Other transient failures — upstream gateway 5xx, dropped sockets,
-   * timeouts, truncated streams — share their own bounded budget across both
-   * phases, so a flapping gateway is retried instead of surfacing an error
-   * after a single attempt.
+   * Claim a retry without exposing an intermediate error to the user. The
+   * request may retry up to twenty consecutive failures before surfacing its
+   * structured, manually retriable error. A successful provider response resets
+   * both counters, so failures separated by tool calls cannot accumulate across
+   * a long Goal.
    */
   private claimProviderRetry(
     error: ReturnType<typeof classifyAgentError>,
@@ -6100,10 +6119,7 @@ Delegation rules:
   ): number | undefined {
     if (!error.retriable) return undefined;
     if (error.code === "PROVIDER_RATE_LIMITED") {
-      if (
-        this.providerRateLimitRetryAttempt >=
-        PROVIDER_RATE_LIMIT_MAX_RETRIES
-      ) {
+      if (this.providerRateLimitRetryAttempt >= PROVIDER_RATE_LIMIT_MAX_RETRIES) {
         return undefined;
       }
       const attempt = ++this.providerRateLimitRetryAttempt;
@@ -6122,6 +6138,13 @@ Delegation rules:
     const attempt = ++this.providerTransientRetryAttempt;
     this.activeProviderRetryAttempt = attempt;
     return attempt;
+  }
+
+  /** One completed response proves the next model call is a new retry streak. */
+  private resetProviderRetryStreak(): void {
+    this.providerTransientRetryAttempt = 0;
+    this.providerRateLimitRetryAttempt = 0;
+    this.activeProviderRetryAttempt = 0;
   }
 
   private providerErrorWithDiagnostics(
@@ -6469,7 +6492,10 @@ Delegation rules:
     this.agent.state.tools = this.activeTools();
   }
 
-  private contextBudget(messages: AgentMessage[]): ContextBudget {
+  private contextBudget(
+    messages: AgentMessage[],
+    scope: "durable" | "request" = "durable",
+  ): ContextBudget {
     const contextWindow = Math.max(
       1,
       Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW),
@@ -6503,7 +6529,10 @@ Delegation rules:
       Math.max(1, Math.floor(hardLimit * 0.5)),
     );
     return {
-      tokens: estimateContextTokens(messages).tokens,
+      tokens:
+        scope === "durable"
+          ? estimateDurableContextTokens(messages)
+          : estimateContextTokens(messages).tokens,
       hardLimit,
       requestHeadroom,
       keepRecentTokens,
@@ -6547,23 +6576,8 @@ Delegation rules:
         : undefined;
     const failedJob = failedResult ? this.backgroundCompaction : undefined;
     if (failedJob && failedResult) {
+      this.reportBackgroundCompactionFailure(failedJob);
       this.backgroundCompaction = undefined;
-      if (!failedJob.abort.signal.aborted) {
-        this.backgroundCompactionRestartCount += 1;
-        this.backgroundCompactionFailedBoundary =
-          failedJob.snapshot.throughMessageId;
-        const delay = BACKGROUND_COMPACTION_RETRY_BASE_MS *
-          2 ** Math.max(0, this.backgroundCompactionRestartCount - 1);
-        this.backgroundCompactionRetryAfter =
-          (failedJob.completedAt ?? Date.now()) + delay;
-        this.emitCompactionFailure(
-          "threshold",
-          failedResult.tokensBefore,
-          failedResult.message,
-          this.backgroundCompactionRestartCount <=
-            BACKGROUND_COMPACTION_MAX_RESTARTS,
-        );
-      }
     }
     if (this.backgroundCompaction) return;
     const backgroundLimit = Math.floor(
@@ -6573,8 +6587,6 @@ Delegation rules:
     const throughMessageId = this.fullEntries.at(-1)?.id;
     if (!throughMessageId) return;
     if (
-      this.backgroundCompactionRestartCount >
-        BACKGROUND_COMPACTION_MAX_RESTARTS ||
       Date.now() < this.backgroundCompactionRetryAfter ||
       throughMessageId === this.backgroundCompactionFailedBoundary
     ) {
@@ -6613,8 +6625,41 @@ Delegation rules:
         };
       } finally {
         job.completedAt = Date.now();
+        // Failure is useful immediately even when the turn goes idle before a
+        // later provider boundary calls `maybeStartBackgroundCompaction` again.
+        // Success stays parked for atomic installation at the safe boundary.
+        this.reportBackgroundCompactionFailure(job);
       }
     })();
+  }
+
+  /** Publish one failure edge and arm a retry on a later durable boundary. */
+  private reportBackgroundCompactionFailure(job: BackgroundCompactionJob): void {
+    if (
+      job.failureReported ||
+      this.backgroundCompaction !== job ||
+      this.disposed ||
+      job.abort.signal.aborted ||
+      job.result?.ok !== false
+    ) {
+      return;
+    }
+    job.failureReported = true;
+    this.backgroundCompactionRestartCount += 1;
+    this.backgroundCompactionFailedBoundary = job.snapshot.throughMessageId;
+    const backoffStep = Math.min(
+      Math.max(0, this.backgroundCompactionRestartCount - 1),
+      BACKGROUND_COMPACTION_MAX_BACKOFF_STEP,
+    );
+    this.backgroundCompactionRetryAfter =
+      (job.completedAt ?? Date.now()) +
+      BACKGROUND_COMPACTION_RETRY_BASE_MS * 2 ** backoffStep;
+    this.emitCompactionFailure(
+      "threshold",
+      job.result.tokensBefore,
+      job.result.message,
+      job.result.recoverable,
+    );
   }
 
   /**
@@ -6630,6 +6675,7 @@ Delegation rules:
     if (!job.result && !waitForResult) return false;
     if (!job.result) await job.promise;
     if (this.backgroundCompaction !== job) return false;
+    this.reportBackgroundCompactionFailure(job);
     this.backgroundCompaction = undefined;
     if (this.disposed || job.abort.signal.aborted) return false;
 
@@ -6639,11 +6685,6 @@ Delegation rules:
     const currentBudget = this.contextBudget(currentContext.messages);
     if (!result.ok) {
       if (currentBudget.tokens < currentBudget.hardLimit) {
-        this.emitCompactionFailure(
-          "threshold",
-          result.tokensBefore,
-          result.message,
-        );
         return false;
       }
       const recovered = await this.recoverCompactionFailure(
@@ -6888,7 +6929,7 @@ Delegation rules:
       this.backgroundCompaction &&
       !this.backgroundCompaction.result
     ) {
-      const reducedBudget = this.contextBudget(context.messages);
+      const reducedBudget = this.contextBudget(context.messages, "request");
       if (reducedBudget.tokens < reducedBudget.hardLimit) {
         return {
           context: this.withContextBudgetReminder(context, reducedBudget),
@@ -7186,7 +7227,9 @@ Delegation rules:
     throughMessageId: string,
     maxSummaryChars: number,
     retentionMode: CompactionRetentionMode,
+    failureMessage: string,
   ): ContextCompactionRecord {
+    const summaryFailure = classifyAgentError(failureMessage);
     const previousSummary = preparation.previousSummary
       ? boundedText(
           preparation.previousSummary,
@@ -7230,6 +7273,10 @@ Delegation rules:
         ...this.checkpointDetails(preparation),
         fallback: "retained_tail" satisfies ContextCompactionFallback,
         failureCode: "CONTEXT_COMPACTION_FAILED",
+        summaryFailure: {
+          code: summaryFailure.code,
+          retriable: summaryFailure.retriable,
+        },
         retainedTailMode: retentionMode,
         ...this.retainedReasoningForCheckpoint(preparation),
       },
@@ -7445,6 +7492,7 @@ Delegation rules:
         ),
       ),
       retentionMode,
+      failureMessage,
     );
     const persisted = await this.persistCheckpoint(
       checkpoint,
@@ -8010,7 +8058,14 @@ Delegation rules:
           // or user input under the ordinary contract. A provider failure
           // keeps it for the retried attempt.
           const exemptSilence = silence && this.allowSilentCompletion;
-          if (!failed && !aborted) this.allowSilentCompletion = false;
+          if (!failed && !aborted) {
+            this.allowSilentCompletion = false;
+            // Provider retries belong to this one request boundary. A tool-use
+            // response is a successful boundary too: its follow-up request must
+            // start at attempt 1 instead of inheriting failures accumulated by
+            // a long autonomous Goal.
+            this.resetProviderRetryStreak();
+          }
           const silentTurn = silence && !exemptSilence;
           if (silentTurn && !this.silentTurnRerunAttempted) {
             this.silentTurnRerunAttempted = true;
@@ -8627,7 +8682,7 @@ Delegation rules:
         const pendingBudget = this.contextBudget([
           ...reduced.messages,
           incomingUserMessage,
-        ]);
+        ], "request");
         if (pendingBudget.tokens < pendingBudget.hardLimit) {
           reducedPromptMessages = reduced.messages;
           this.requestContextDiagnostics = reduced.diagnostics;
@@ -8921,6 +8976,9 @@ Delegation rules:
 
   getStatus(): AgentStatus {
     const contextTokens = this.contextBudget(this.liveSessionContext().messages).tokens;
+    const contextGeneration = this.activeCompaction
+      ? checkpointGeneration(this.activeCompaction.details)
+      : 0;
     return {
       sessionId: this.sessionId,
       isRunning:
@@ -8932,6 +8990,7 @@ Delegation rules:
       modelId: this.provider.modelId,
       contextWindow: Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW),
       contextTokens,
+      contextGeneration,
       ...(this.requestContextDiagnostics
         ? {
             contextDiagnostics: {
@@ -8947,7 +9006,7 @@ Delegation rules:
       planningState: this.planningState,
       ...(this.pendingPlanId ? { pendingPlanId: this.pendingPlanId } : {}),
       ...(this.agentActivity ? { activity: this.agentActivity } : {}),
-    } as AgentStatus & { contextTokens: number };
+    } as AgentStatus & { contextTokens: number; contextGeneration: number };
   }
 
   async dispose(): Promise<void> {

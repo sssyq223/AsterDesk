@@ -20,11 +20,12 @@ requested path, and the external result remains absolute in the transcript.
 
 Decision source: **D003/D189/D190/D195 (ADR 0057)**.
 
-Plan and Goal keep this permission-mode control visible. Plan exposes the
-effective permission choice; Goal shows the same chip geometry with a fixed
-Auto label in the Composer and does not open a menu. Goal's approval card is
-the separate place to choose the execution permission for the approved run.
-They are contract intents, not strict read-only security profiles: a Bash
+Plan and Goal keep this permission-mode control visible and expose the
+session's effective permission choice. Changing it updates the durable session
+immediately, including during a running turn; switching to Auto also releases
+that session's currently queued permission requests. A Goal submitted under
+Auto is approved and queued atomically without opening the contract approval
+card. They are contract intents, not strict read-only security profiles: a Bash
 command can mutate workspace or scratch state under Auto. Write/Edit/plugin
 tools are denied by the host before a permission card, regardless of grants or
 Auto.
@@ -119,7 +120,7 @@ Session grants are unchanged and still per `toolName` per session: a delegate's
 ## 7. Composer interaction while pending
 
 - user may continue editing text
-- sending another prompt or changing active-session mode/provider/model/permission
+- sending another prompt or changing active-session mode/provider/model
   is blocked while a `pending` Plan or Goal approval exists
 - For a pending Plan or Goal proposal specifically, the existing draft is preserved and
   the prompt becomes read-only. Composer mode, thinking, permission, model, and
@@ -143,20 +144,25 @@ the permission runtime.
 
 ## 9. Plan and Goal contract approval card
 
-Plan and Goal approval are not generic tool permission cards. They are rendered
+Plan and Goal approval cards are not generic tool permission cards. They are rendered
 inline in the originating session after `SubmitPlan(...)` or `SubmitGoal(...)`
 causes host-core to preserve the exact Markdown bytes in a new immutable
 `.pi/plan/*.md` or `.pi/goal/*.md` artifact. The card sits in the transparent
 composer dock, so it paints `--ds-bg-composer` with `--ds-shadow-composer`
 rather than the in-flow `--ds-tile` wash.
 
+A Goal submitted while the effective permission mode is Auto skips this card:
+the host commits approval, preserves Auto, queues the execution, and emits the
+approved checkpoint in one flow. It must never downgrade the session to Ask.
+Plan submissions and Goal submissions under Ask or Accept edits use the card.
+
 The card shows only the structured title and an opener for the exact artifact
 path. It does not render the submitted question/description, status, or
 approval validity/deadline. It offers only:
 
 - **Approve** with an explicit target permission mode (`Ask`, `Accept edits`,
-  or `Auto`; the last selected mode is remembered on this device and is the
-  default for the next approval)
+  or `Auto`; the current session's effective mode is the initial selection, so
+  approval never silently changes its permission policy)
 - **Reject**, which stops the run and leaves the contract state active; a later
   turn must submit a new complete snapshot/artifact
 
@@ -164,12 +170,12 @@ The card has distinct `pending`, `resolving`, `approved`, `queued`, `running`,
 `rejected`, `expired`, and `interrupted` states. Approval is enabled only for a
 matching live proposal/session/turn/tool-call/version request and the deadline
 is exactly 30 minutes from creation. Renderer state retains the latest
-proposal/execution snapshot per session only for the current renderer lifetime,
-driven by live Host events; only `pending` is actionable or a Composer gate.
-Renderer reload may restore a still-pending row without resetting its deadline
-while the same Host remains alive, but does not rehydrate rejected, expired,
-approved/completed, or interrupted terminal cards. Such a card may remain
-visible and non-actionable only until reload. Startup interruption marks pending
+proposal/execution snapshot per session from live Host events; only `pending`
+is actionable or a Composer gate. Renderer reload restores a still-pending row
+without resetting its deadline and may restore the latest durable checkpoint.
+An approved queued/running Goal checkpoint drives its non-actionable status
+bar, while rejected, expired, approved/completed, or interrupted approval cards
+stay hidden. Startup interruption marks pending
 and queued/running work interrupted
 before RPC service, offers no stale action, and never replays it. Expiry uses
 `PLAN_APPROVAL_TIMEOUT`. An already-approved interrupted run keeps the session
@@ -187,9 +193,9 @@ after a full Host/app restart.
 6. concurrent session requests remain isolated and never take over the visible
    conversation or its work panel; post-approval artifacts remain assigned to
    the request's originating session
-7. Plan/Goal approval displays only the title and artifact opener, remembers the
-   selected permission mode for the next approval on this device, and sends that
-   mode only on approval; no question/description, validity/deadline, status,
+7. Plan/Goal approval displays only the title and artifact opener, initializes
+   from the session's current effective permission mode, and sends that mode on
+   approval; no question/description, validity/deadline, status,
    inline Markdown/hash/byte-size, or revision/feedback action is rendered
 8. reject, expiry, abort, crash, stale response, and persistence failure close
    pending Plan/Goal work in its contract state with no execution capability; a

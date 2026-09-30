@@ -288,11 +288,26 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   // value, so the host persists them without a record schema change.
   assert.match(runtime, /checkpointDetailsWithGeneration/);
   assert.match(runtime, /mark: contextCompactionMark\(checkpoint\)/);
+  assert.match(types, /contextGeneration\?: number/);
+  assert.match(runtime, /contextGeneration = this\.activeCompaction/);
   // Both the durable records and the live event feed the same per-session list.
   assert.match(store, /sessionCompactions: Record<string, ContextCompactionMark\[\]>/);
   assert.match(store, /rememberSessionCompactions\(id, detail\.session\)/);
-  assert.match(store, /event\.type === "compaction_end" && event\.ok && event\.mark/);
+  assert.match(store, /event\.type === "compaction_end"/);
+  assert.match(store, /event\.ok && event\.mark/);
   assert.match(store, /withCompactionMark\(/);
+  assert.match(
+    events,
+    /event\.type === "compaction_end" \|\|\s*advancesContextGeneration/,
+  );
+  assert.match(
+    events,
+    /const staleContext = incomingGeneration < previousGeneration/,
+  );
+  assert.match(events, /contextTokens: previous\.contextTokens/);
+  assert.match(events, /pendingCompactionStatuses/);
+  assert.match(events, /event\.ok && pendingStatus/);
+  assert.match(events, /isRunning: false/);
   assert.match(store, /withoutRecordKey\(state\.sessionCompactions, id\)/);
   // Compaction rows remain available to the inspector, while the active
   // assistant processing block stays intact across an automatic rollover.
@@ -316,6 +331,8 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   );
   assert.match(transcript, /setSummaryOpen\(true\)/);
   assert.match(transcript, /mark\.summary/);
+  assert.doesNotMatch(transcript, /!mark\.summary \|\| !mark\.summarized \|\| mark\.fallback/);
+  assert.match(transcript, /transcript-compaction-dialog-notice/);
   assert.match(transcript, /chat\.compactionRowNoSummary/);
   // A retained-tail recovery is labelled as a failed summary, never as a
   // summary of N tokens (#543).

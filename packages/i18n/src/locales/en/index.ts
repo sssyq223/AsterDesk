@@ -2156,6 +2156,8 @@ importConfirm: "Imported extensions run inside the agent process with the same a
     recovered:
       "Context summary failed; recent context was retained and the task is continuing",
     failed: "Context compaction failed",
+    failedRetrying:
+      "Context compaction failed; it will retry at a later message boundary",
     longThreadWarning:
       "Context compacted. Long threads lose earlier detail with each compaction — start a new session for unrelated work.",
   },

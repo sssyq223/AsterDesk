@@ -14,10 +14,9 @@ const readDesktop = (relativePath) =>
 const readPackage = (relativePath) =>
   readFile(new URL(`../../../packages/i18n/${relativePath}`, import.meta.url), "utf8");
 
-const [approvalBar, approvalPreferences, apiSource, storeSource, settingsPage, settingsSearch, styles, english, chinese, planStateSource, composerSource] =
+const [approvalBar, apiSource, storeSource, settingsPage, settingsSearch, styles, english, chinese, planStateSource, composerSource] =
   await Promise.all([
     readDesktop("src/components/PlanApprovalBar.tsx"),
-    readDesktop("src/lib/plan-approval-preferences.ts"),
     readDesktop("src/lib/api.ts"),
     readStoreSourceSync(),
     readSettingsSourceSync(),
@@ -30,7 +29,7 @@ const [approvalBar, approvalPreferences, apiSource, storeSource, settingsPage, s
   ]);
 const interactionSource = readStoreModuleSync("slices/interaction-slice.ts");
 
-test("plan approval exposes only the artifact and remembers the selected mode", () => {
+test("plan approval exposes only the artifact and preserves the session permission", () => {
   assert.match(approvalBar, /proposal\.title/);
   assert.match(
     approvalBar,
@@ -38,12 +37,9 @@ test("plan approval exposes only the artifact and remembers the selected mode", 
   );
   assert.match(approvalBar, /openWorkPanelTabForSession/);
   assert.match(approvalBar, /const isPending = proposal\.status === "pending"/);
-  assert.match(approvalBar, /PLAN_APPROVAL_DEFAULT_MODE/);
-  assert.match(approvalBar, /readPlanApprovalMode\(\)/);
-  assert.match(approvalBar, /rememberPlanApprovalMode\(selectedMode\)/);
-  assert.match(approvalPreferences, /PLAN_APPROVAL_MODE_STORAGE_KEY/);
-  assert.match(approvalPreferences, /store\.setItem\(PLAN_APPROVAL_MODE_STORAGE_KEY, mode\)/);
-  assert.match(approvalPreferences, /PLAN_APPROVAL_FALLBACK_MODE/);
+  assert.match(approvalBar, /permissionMode: GlobalPermissionMode/);
+  assert.match(approvalBar, /targetPermissionMode \?\? permissionMode/);
+  assert.doesNotMatch(approvalBar, /readPlanApprovalMode|rememberPlanApprovalMode/);
   assert.doesNotMatch(approvalBar, /proposal\.question|proposal\.expiresAt|autoWarning|expiresAt|statusText/);
   assert.doesNotMatch(approvalBar, /planApprovalPermissionMode|feedback|changes_requested/);
   assert.doesNotMatch(apiSource, /planApprovalPermissionMode/);
@@ -103,7 +99,7 @@ test("terminal execution snapshots are represented and do not gate a later promp
   assert.match(planStateSource, /status === "expired"/);
   assert.match(planStateSource, /return "interrupted"/);
   assert.match(composerSource, /const runActive = isRunning \|\| executionActive/);
-  assert.match(composerSource, /const sendBlocked = approvalPending \|\| pasting/);
+  assert.match(composerSource, /const sendBlocked = approvalPending \|\| nativeInputBlocked/);
   assert.match(composerSource, /planCheckpoint\?\.status === "pending"[\s\S]*<PlanApprovalBar/);
   assert.doesNotMatch(approvalBar, /request_changes|requestChanges/);
 });

@@ -343,7 +343,7 @@ export function Composer({
       ? (globalPermissionMode as Exclude<PermissionMode, "inherit">)
       : sessionPermissionMode;
   const composerPermissionMode: Exclude<PermissionMode, "inherit"> =
-    mode === "goal" ? "auto" : effectivePermissionMode;
+    effectivePermissionMode;
   const provider = providers.find(
     (candidate) =>
       candidate.id ===
@@ -527,7 +527,10 @@ export function Composer({
       <div className="composer-stack">
         <GoalStatusBar />
         {planCheckpoint?.status === "pending" ? (
-          <PlanApprovalBar proposal={planCheckpoint} />
+          <PlanApprovalBar
+            proposal={planCheckpoint}
+            permissionMode={effectivePermissionMode}
+          />
         ) : null}
         {pendingAsk ? (
           <AskToolCard request={pendingAsk} queued={queuedAsks} />

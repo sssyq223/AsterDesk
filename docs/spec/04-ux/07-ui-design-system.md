@@ -952,12 +952,13 @@ The composer renders only controls connected to the active pi session:
   chip owns model and reasoning changes; the top bar has no duplicate mode or
   model control. The combined Composer picker closes and is disabled while an active
   `pending` Plan or Goal approval exists;
-  terminal proposal snapshots do not disable it. The approval selector remembers
-  the last selected mode on this device and uses it for the next pending proposal.
+  terminal proposal snapshots do not disable it. The approval selector starts
+  from the session's current effective permission mode.
   Live Host events update the latest checkpoint or
   execution status retained for the current renderer lifetime. A renderer
-  reload rehydrates only a pending row through `plans.pending`; terminal cards
-  are not restored.
+  reload rehydrates the pending gate and latest durable checkpoint separately
+  through `plans.pending`; an approved active Goal restores its status bar
+  without becoming actionable approval UI again.
 
 ## 8.3 Global plugin launcher
 

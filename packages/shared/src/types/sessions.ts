@@ -160,6 +160,13 @@ export type AgentStatus = {
   contextWindow?: number;
   /** Estimated tokens currently held by the active runtime context. */
   contextTokens?: number;
+  /**
+   * Monotonic durable context generation. Generation 0 is the original
+   * window; every installed compaction checkpoint advances it once. The
+   * desktop uses this to keep a delayed pre-compaction status frame from
+   * replacing the newly installed window's occupancy.
+   */
+  contextGeneration?: number;
   /** Runtime diagnostics separating durable context from the next request copy. */
   contextDiagnostics?: AgentContextDiagnostics;
   /** Effective model output budget used by the active runtime. */

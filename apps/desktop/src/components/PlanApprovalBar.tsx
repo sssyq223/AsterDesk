@@ -8,11 +8,6 @@ import type {
 } from "@asterdesk/shared";
 import { useAppStore } from "../stores/app-store";
 import { preferredFileWorkPanelTab } from "../lib/work-panel-tabs";
-import { PLAN_APPROVAL_DEFAULT_MODE } from "../lib/plan-mode-state";
-import {
-  readPlanApprovalMode,
-  rememberPlanApprovalMode,
-} from "../lib/plan-approval-preferences";
 import {
   IconCheck,
   IconChevronDown,
@@ -52,7 +47,13 @@ function copyKey(kind: ProposalKind, name: string): string {
   return `${kind}.${name}`;
 }
 
-export function PlanApprovalBar({ proposal }: { proposal: PlanProposal }) {
+export function PlanApprovalBar({
+  proposal,
+  permissionMode,
+}: {
+  proposal: PlanProposal;
+  permissionMode: GlobalPermissionMode;
+}) {
   const { t } = useTranslation();
   const resolvePlan = useAppStore((state) => state.resolvePlan);
   const showToast = useAppStore((state) => state.showToast);
@@ -63,7 +64,7 @@ export function PlanApprovalBar({ proposal }: { proposal: PlanProposal }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [approvalMode, setApprovalMode] = useState<GlobalPermissionMode>(
-    readPlanApprovalMode(),
+    permissionMode,
   );
   const kind: ProposalKind = proposal.kind === "goal" ? "goal" : "plan";
   const copy = (name: string) => t(copyKey(kind, name));
@@ -72,9 +73,9 @@ export function PlanApprovalBar({ proposal }: { proposal: PlanProposal }) {
   const busy = resolving;
 
   useEffect(() => {
-    setApprovalMode(readPlanApprovalMode());
+    setApprovalMode(permissionMode);
     setMenuOpen(false);
-  }, [proposal.id]);
+  }, [permissionMode, proposal.id]);
 
   useEffect(() => {
     setResolving(false);
@@ -94,9 +95,8 @@ export function PlanApprovalBar({ proposal }: { proposal: PlanProposal }) {
     if (busy || !isPending) return;
     setMenuOpen(false);
     if (action === "approve") {
-      const selectedMode = targetPermissionMode ?? PLAN_APPROVAL_DEFAULT_MODE;
+      const selectedMode = targetPermissionMode ?? permissionMode;
       setApprovalMode(selectedMode);
-      rememberPlanApprovalMode(selectedMode);
     }
     setResolving(true);
     try {
@@ -113,7 +113,7 @@ export function PlanApprovalBar({ proposal }: { proposal: PlanProposal }) {
               ...identity,
               action,
               targetPermissionMode:
-                targetPermissionMode ?? PLAN_APPROVAL_DEFAULT_MODE,
+                targetPermissionMode ?? permissionMode,
             }
           : { ...identity, action },
       );

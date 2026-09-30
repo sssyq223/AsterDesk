@@ -46,6 +46,21 @@ export function latestMessageUsage(messages: UiMessage[]): MessageUsage | undefi
   return undefined;
 }
 
+/**
+ * A request-local history reduction may make a later provider usage much
+ * smaller even though the complete transcript still occupies the same durable
+ * context generation. Use the strongest request snapshot as the restore-time
+ * floor; an installed compaction resets the caller's message slice.
+ */
+export function durableMessageContextTokens(messages: UiMessage[]): number | undefined {
+  let strongest = 0;
+  for (const message of messages) {
+    if (!message.usage) continue;
+    strongest = Math.max(strongest, contextOccupancyTokens(message.usage));
+  }
+  return strongest > 0 ? strongest : undefined;
+}
+
 function modelContextWindow(model: ModelInfo | undefined): number | undefined {
   const value = positiveTokenCount(model?.contextWindow);
   return value > 0 ? value : undefined;
@@ -130,7 +145,8 @@ export function calculateContextUsage(
     : contextOccupancyTokens(usage);
   const usedRatio = Math.min(1, usedTokens / safeWindow);
   const remainingRatio = 1 - usedRatio;
-  const usedPercent = Math.round(usedRatio * 100);
+  const usedPercent =
+    usedTokens > 0 ? Math.max(1, Math.round(usedRatio * 100)) : 0;
 
   return {
     usedTokens,

@@ -5,6 +5,11 @@
 - Deciders: AsterDesk core
 - Related: D378, E2E-096, E2E-149, ADR 0091, ADR 0128, ADR 0196
 
+Amended 2026-09-30: both budgets are now twenty **consecutive failures per
+provider request**. A successful assistant response resets them before the next
+tool-result continuation request; exhaustion keeps the structured retriable
+error so the transcript offers manual Retry.
+
 ## Context
 
 AsterDesk already owns provider retries so request setup and mid-stream

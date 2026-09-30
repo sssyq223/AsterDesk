@@ -2117,6 +2117,7 @@ sklm: {
     "retrying": "Kontext komprimiert; Wiederholen der Modellanforderung",
     "recovered": "Kontextzusammenfassung fehlgeschlagen; Der aktuelle Kontext wurde beibehalten und die Aufgabe wird fortgesetzt.",
     "failed": "Kontextkomprimierung fehlgeschlagen.",
+    "failedRetrying": "Die Kontextkomprimierung ist fehlgeschlagen und wird an einer späteren Nachrichtengrenze erneut versucht.",
     "longThreadWarning": "Kontext komprimiert. Lange Threads verlieren mit jeder Komprimierung frühere Details. Starten Sie eine neue Sitzung für nicht zusammenhängende Arbeiten."
   },
   "notifications": {

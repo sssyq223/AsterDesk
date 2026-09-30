@@ -116,6 +116,9 @@ function assistantTurnPropsEqual(
         )
       );
     }
+    if (part.kind === "compaction" && nextPart.kind === "compaction") {
+      return compactionMarksEqual(part.mark, nextPart.mark);
+    }
     return false;
   });
 }
@@ -503,7 +506,9 @@ export const AssistantTurn = memo(function AssistantTurn({
     : undefined;
 
   const renderPart = (part: AssistantTurnPart, partIndex: number) =>
-    part.kind === "activity" &&
+    part.kind === "compaction" ? (
+      <CompactionRow key={part.mark.id} mark={part.mark} />
+    ) : part.kind === "activity" &&
       !hasRenderableActivity(part.items)
       ? null
       : part.kind === "activity" ? (
@@ -556,7 +561,9 @@ export const AssistantTurn = memo(function AssistantTurn({
               {(open) => process.map((part, index) => {
                 const key = part.kind === "message"
                   ? part.message.id
-                  : `activity-${part.items[0].message.id}-${index}`;
+                  : part.kind === "compaction"
+                    ? part.mark.id
+                    : `activity-${part.items[0].message.id}-${index}`;
                 const userMessage = part.kind === "message" && part.message.role === "user";
                 const partIndex = entry.parts.indexOf(part);
                 // Keep every already-rendered live process part mounted while
@@ -573,6 +580,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                       part.message.error,
                   );
                 const showStep = open ||
+                  part.kind === "compaction" ||
                   (isActive && (part.kind === "activity" || hasVisibleMessage));
                 return userMessage
                   ? renderPart(part, partIndex)
@@ -637,7 +645,7 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
       </span>
     </>
   );
-  if (!mark.summary || !mark.summarized || mark.fallback) {
+  if (!mark.summary) {
     return (
       <div
         className="transcript-compaction-row"
@@ -677,7 +685,12 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
               </button>
             </header>
             <div className="transcript-compaction-dialog-summary">
-              {mark.summary}
+              {mark.fallback ? (
+                <div className="transcript-compaction-dialog-notice">
+                  {detail}
+                </div>
+              ) : null}
+              <div>{mark.summary}</div>
             </div>
           </section>
         </div>,

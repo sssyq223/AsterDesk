@@ -26,7 +26,7 @@ export const PROVIDER_RATE_LIMIT_JITTER_FACTOR = 0.25;
 export const PROVIDER_RATE_LIMIT_MAX_DELAY_MS = 30_000;
 /**
  * Non-rate-limit transient failures wait 1s, 2s, 4s, then 8s. Later retries
- * stay at the capped 8-second wait so the ten-retry budget remains predictable.
+ * stay at the capped 8-second wait so the twenty-retry budget remains predictable.
  */
 export const PROVIDER_SETUP_RETRY_INITIAL_DELAY_MS = 1_000;
 export const PROVIDER_SETUP_MAX_RETRY_DELAY_MS = 8_000;

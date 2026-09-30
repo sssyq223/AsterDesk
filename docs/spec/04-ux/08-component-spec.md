@@ -1783,8 +1783,14 @@ message its checkpoint covers.
   summary was generated (the no-summary family).
 - `--ds-text-muted` at `--text-2xs` with tabular numerals; the detail segment
   steps up to `--ds-text-secondary`. Margins match the transcript's row rhythm.
-- `role="separator"`. No actions, no hover state, no selection, no disclosure.
-  Nothing about a checkpoint is editable, so the row is informational only.
+- `role="separator"` when no summary text exists. When a persisted summary is
+  available, the row is a button that opens the bounded summary in a dialog.
+  A retained-tail fallback stays labelled as a failed summary, but its carried
+  summary/recovery context remains inspectable under an explicit notice.
+- Context occupancy stays on the pre-checkpoint value while preparation runs
+  and changes together with this row after durable installation. Any non-empty
+  current generation renders at least 1%, avoiding a transient `0%` label for
+  a small but real checkpoint.
 
 ### 8.5 Accessibility
 
@@ -2458,14 +2464,16 @@ is rejected and resubmitted.
 | Rejected | no actions | run stops and session remains in its contract mode |
 | Expired / Interrupted | no actions | failed closed; a new contract must be submitted unless approval already committed, in which case session remains Agent |
 
-Approve opens the explicit Ask / Accept edits / Auto choice with the last selected
-mode remembered on this device. Reject carries no permission mode. The renderer keeps the latest proposal/execution snapshot per
-session only for the current renderer lifetime from live Host events, while only
-a pending snapshot has actions or gates the Composer. Renderer reload calls
-`plans.pending` and restores a still-pending row with its original deadline while
-the host remains alive. It does not rehydrate rejected, expired,
-approved/completed, or interrupted terminal cards; a terminal card may remain
-visible and non-actionable only until reload. Startup recovery interrupts
+Approve opens the explicit Ask / Accept edits / Auto choice initialized from
+the session's current effective mode. Reject carries no permission mode. A Goal
+submitted under Auto skips this card and is approved and queued atomically. The
+renderer keeps the latest proposal/execution snapshot per session from live
+Host events, while only a pending snapshot has actions or gates the Composer.
+Renderer reload calls `plans.pending`, restores a still-pending row with its
+original deadline, and separately restores the latest durable checkpoint. An
+approved queued/running Goal checkpoint drives its non-actionable status bar;
+rejected, expired, approved/completed, or interrupted approval cards stay
+hidden. Startup recovery interrupts
 pending/queued/running fields before serving RPC, restores no actionable stale
 approval, and never replays execution. Pending unapproved work remains Plan and
 already-approved interrupted execution remains Agent; the UI is not required to
@@ -2613,7 +2621,7 @@ reasoning-level control.
 | Permission pending | textarea disabled (per [03-permission-ux.md](03-permission-ux.md) §7) | Send disabled; Stop remains active whenever the running empty-draft condition is met |
 | Plan / Goal / planning | textarea active while idle; contract badge and permission chip visible; mode chip pulses while the live turn projects `planning` | inspect, send, or submit a contract |
 | Plan / Goal / awaiting approval | approval surface shows only the title and artifact opener for the exact `.pi/<kind>/*.md` approval; draft is preserved read-only and composer controls remain blocked for that session | approve or reject |
-| Plan / queued or running | Agent badge remains selected; queue/running state is visible; draft and next-turn controls remain editable | Stop; Send queues the next prompt; no replay control |
+| Plan / Goal / queued or running | Agent badge remains selected; queue/running state is visible, including the Goal status bar restored from its durable checkpoint; draft and next-turn controls remain editable | Stop; Send queues the next prompt; no replay control |
 | Plan / Goal / planning after rejected, expired, or interrupted proposal | contract chip remains visible and editable | send a later prompt; submit a new contract; no execution action |
 | No workspace | textarea active, warning banner "No project — tools limited" | Send enabled |
 
@@ -2718,11 +2726,14 @@ reasoning-level control.
   permission, and mode triggers in the Composer use compact line-height rather
   than `leading-none` under overflow. The Composer model label ellipsizes long
   IDs.
-- Mode, provider/model, thinking, and permission changes update the active
-  session immediately while idle. During a turn, the renderer applies the
-  latest selection optimistically as a next-turn choice and persists it only
-  after `agent_end` or `error`; the host never mutates the running turn's pinned
-  configuration. An optimistic model or thinking pin must not keep capability
+- Mode, provider/model, and thinking changes update the active session
+  immediately while idle. During a turn, the renderer applies those selections
+  optimistically as next-turn choices and persists them after `agent_end` or
+  `error`; the host never mutates the running turn's pinned model/runtime
+  configuration. Permission is different: every tool call reads the durable
+  session policy, so a permission change is persisted immediately even during
+  a turn. Switching to Auto also releases that session's queued permission
+  requests. An optimistic model or thinking pin must not keep capability
   fields computed for an unpinned or previous model. The Composer falls back to
   the selected model's catalog/binding levels whenever the session snapshot has
   no usable thinking menu (`supportsReasoning: false`, a missing level list, or
@@ -2792,14 +2803,13 @@ reasoning-level control.
 - The combined menu closes on outside mousedown or Escape. In a submenu,
   Up/Down moves the highlighted row, Enter selects from the model search/list,
   and Left returns to the root.
-- The permission chip remains visible beside the mode selector. Agent and Plan
-  show the effective Ask / Accept edits / Auto posture. Goal keeps the same
-  geometry but is fixed to the localized Auto label and cannot open a menu;
-  its approval card remains the separate place for choosing execution policy.
+- The permission chip remains visible beside the mode selector. Agent, Plan,
+  and Goal show and edit the effective Ask / Accept edits / Auto posture. An
+  Auto Goal queues directly; other Goal permission modes use the approval card.
   The control does not imply that Write/Edit/plugin tools are available.
 - Goal shares the Plan approval surface (D198). The bar reads its copy from the
   proposal's `kind`, so a goal contract shows the matching approval label and
-  artifact opener while the layout and remembered permission split-button stay
+  artifact opener while the layout and session-derived permission split-button stay
   identical. The bar sits in the transparent composer dock, so it paints
   `--ds-bg-composer` with `--ds-shadow-composer` like queued prompt rows rather
   than the in-flow `--ds-tile` wash.

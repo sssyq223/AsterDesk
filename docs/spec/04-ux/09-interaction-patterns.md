@@ -780,15 +780,34 @@ may be retained while exactly one workspace supplies the visible shell context.
 - If automatic summary generation fails but a retained-tail checkpoint is
   persisted, `compaction_end.fallback = "retained_tail"` shows one warning
   toast and the active run continues with reduced historical context.
-- Manual failure shows one error toast. Automatic hard/overflow failure does
-  not duplicate the assistant error with a toast; the terminal error remains
-  attached to the failed turn.
+- A failed background preparation shows one warning when it will retry at a
+  later message boundary. A terminal compaction failure shows one error toast;
+  the assistant error remains attached to the failed turn when the run stops.
 - Compaction never removes visible transcript messages. The checkpoint affects
   only future model context and survives session switching/restart.
 - Each compaction adds one divider row to the transcript, immediately after the
   last message it covers, reading how many times the session has compacted and
-  the summary's estimated token cost (or that no summary was generated). The row
-  has no actions and is not selectable.
+  the summary's estimated token cost (or that no summary was generated). When
+  the provider continues the same user request, the divider remains inside that
+  assistant turn: it does not create a second execution result, reset or move
+  the elapsed clock, or count as a processing step. Its vertical rhythm matches
+  adjacent prose/tool rows. A checkpoint after a terminal answer remains between
+  transcript turns.
+- A row with persisted summary text opens that text on click or keyboard. A
+  retained-tail recovery keeps the failed-summary label and adds a recovery
+  notice inside the viewer; it does not hide the carried summary.
+- The elapsed clock is created from the user-message send timestamp before the
+  runtime turn ID arrives. Hydrating the durable message, reconnecting the
+  provider, and replacing a completed turn ID with the next turn ID must retain
+  that timestamp; a newly sent prompt never inherits the preceding turn's clock.
+- A background checkpoint that finishes after the model turn has settled still
+  adds its divider at the covered message. Its post-checkpoint percentage is
+  protected by the checkpoint generation, so delayed usage from the old window
+  cannot make the indicator jump back. Within a generation the indicator uses
+  the durable high-water occupancy, so alternating full and request-reduced
+  provider calls cannot produce a `94% → 24% → 94%` loop. The advancing status
+  and divider commit together; a non-empty new generation starts at no less
+  than 1% and then grows normally.
 - The context usage inspector keeps one muted line for the newest checkpoint,
   shown while its panel is open — the count and summary cost sit below the
   compact model/tool usage summaries without adding explanatory copy.
@@ -889,14 +908,16 @@ Agent calls a permission-gated tool (including Plan/Goal Bash under Ask or Accep
 3. The Agent calls `SubmitPlan` or `SubmitGoal` alone in its tool batch.
    Host-core preserves the exact Markdown bytes in a new immutable
    `.pi/plan/*.md` or `.pi/goal/*.md` artifact, records its path/hash/size and structured
-   title/question, and the renderer displays the shared contract approval card with
-   only the title and artifact opener; the question remains host-side contract data.
+   title/question. A Goal under effective Full access is approved and queued
+   immediately, so no approval card appears and the session retains Full access.
+   Other Goals and every Plan display the shared contract approval card with only
+   the title and artifact opener; the question remains host-side contract data.
    The opener hands that path to the bundled file view when it is launchable and to
    the host file tab otherwise, so the artifact opens beside the conversation in the
    same view the user's other project files use (D452).
-4. Approve requires Ask / Accept edits / Auto selection. The renderer remembers
-   the last selected mode on this device and uses it as the next approval's
-   default. Host-core commits the approval, `mode = agent`, permission mode,
+4. Approve offers Ask / Accept edits / Auto selection. Its initial selection is
+   the current session's effective permission, so approval cannot silently
+   downgrade a Full access session. Host-core commits the approval, `mode = agent`, permission mode,
    and `queued` state atomically; the same Agent continues on a fresh turn with
    Agent tools.
 5. Reject stops the pending run and keeps the durable session in its contract
@@ -912,10 +933,14 @@ The approval card is session-scoped. Background sessions may retain a pending
 approval or queued/running execution state in `plan_approvals`, but opening
 another session never covers it or moves focus; returning to the originating
   session restores the renderer-lifetime snapshot; while the host remains alive,
-  `plans.pending` can rehydrate a still-pending row. The approval card does not
+  `plans.pending` rehydrates both a still-pending row and the latest durable
+  checkpoint, so an approved queued/running Goal restores its status bar after
+  a session switch or renderer reload. The approval card does not
   expose a validity/deadline concept.
-Mode/provider/model/permission/shell configuration and new prompts remain
-disabled while an active `pending` approval or turn exists. During pending
+Mode/provider/model/shell configuration and new prompts remain disabled while
+an active `pending` approval or turn exists. The permission chip remains live
+during an ordinary turn; choosing a mode applies immediately, and choosing Full
+access dismisses permission cards that are already blocking that session. During pending
 approval the existing draft remains in the textarea but is read-only; only
 Approve and Reject remain enabled on the approval surface. Reject, expiry, or
 interruption re-enables them; terminal proposal snapshots do not keep the gate

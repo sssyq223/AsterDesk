@@ -37,6 +37,7 @@ import {
 } from "../../lib/sidebar-preferences";
 import { api } from "../../lib/api";
 import { createRefreshCoordinator } from "../../lib/refresh-coordinator";
+import { clearSessionPermissions } from "../../lib/pending-permissions";
 import {
   applyOptimisticSessionConfiguration,
 } from "../../lib/session-thinking";
@@ -241,7 +242,8 @@ export function createSessionSlice({
         if (generation !== runtime.planSyncGeneration(sessionId)) return "unavailable";
         const existingCheckpoint = get().planCheckpoints[sessionId];
         const wasPending = existingCheckpoint?.status === "pending";
-        const proposal = latestPlanProposal(result.plans, sessionId);
+        const proposal =
+          result.checkpoint ?? latestPlanProposal(result.plans, sessionId);
         const durableMode = get().sessions.find(
           (session) => session.id === sessionId,
         )?.mode;
@@ -672,11 +674,45 @@ export function createSessionSlice({
         }));
         return;
       }
-      if (get().pendingPlans[sessionId]?.status === "pending") return;
+      if (
+        get().pendingPlans[sessionId]?.status === "pending" &&
+        config.permissionMode === undefined
+      ) return;
       if (
         get().runningSessions[sessionId] ||
         runtime.sessionConfigurationFlushes.has(sessionId)
       ) {
+        const currentSession = get().sessions.find((session) => session.id === sessionId);
+        if (config.permissionMode !== undefined && currentSession) {
+          const result = await api.configureSession(sessionId, {
+            mode: currentSession.mode,
+            permissionMode: config.permissionMode,
+          });
+          set((state) => ({
+            sessions: state.sessions.map((session) =>
+              session.id === sessionId
+                ? {
+                    ...result.session,
+                    pinned: sessionIsPinned(sessionId, state.sessionMeta),
+                    archived: sessionIsArchived(sessionId, state.sessionMeta),
+                  }
+                : session,
+            ),
+            pendingPermissions:
+              config.permissionMode === "auto"
+                ? clearSessionPermissions(state.pendingPermissions, sessionId)
+                : state.pendingPermissions,
+          }));
+          const changesBeyondPermission =
+            config.mode !== currentSession.mode ||
+            (config.providerId !== undefined &&
+              config.providerId !== currentSession.providerId) ||
+            (config.modelId !== undefined && config.modelId !== currentSession.modelId) ||
+            (config.thinkingLevel !== undefined &&
+              config.thinkingLevel !== currentSession.thinkingLevel);
+          if (!changesBeyondPermission) return;
+          config = { ...config, permissionMode: undefined };
+        }
         runtime.pendingSessionConfigurations.set(
           sessionId,
           runtime.mergeSessionConfiguration(

@@ -18,6 +18,7 @@ function derivedTurnEndedAt(
 ): number | undefined {
   const candidates: number[] = [];
   for (const part of parts) {
+    if (part.kind === "compaction") continue;
     if (part.kind === "activity") {
       const activityEnd = Date.parse(part.endedAt ?? "");
       if (Number.isFinite(activityEnd)) candidates.push(activityEnd);
@@ -60,6 +61,7 @@ function derivedTurnStartedAt(
   if (startedAt !== undefined && Number.isFinite(startedAt)) return startedAt;
   const candidates: number[] = [];
   for (const part of parts) {
+    if (part.kind === "compaction") continue;
     const messages = part.kind === "activity"
       ? part.items.map((item) => item.message)
       : [part.message];
@@ -157,6 +159,8 @@ export function TurnProcess({
     part.kind !== "message" || part.message.role !== "user",
   ), thinkingDisplayMode, isActive, responseStarted);
   const hasSteps = count > 0;
+  const hasPersistentRows = processParts.some((part) => part.kind === "compaction");
+  const hasBody = hasSteps || hasPersistentRows;
   const processOpen = hasSteps && disclosure.open;
   const status = turnProcessStatus(turnParts, isActive, runtime);
   const effectiveStartedAt = derivedTurnStartedAt(turnParts, startedAt);
@@ -172,10 +176,10 @@ export function TurnProcess({
         endedAt: derivedEndedAt,
       };
   return (
-    <section className={`turn-process${processOpen ? " open" : ""}${isActive ? " active" : ""}`}>
+    <section className={`turn-process${processOpen ? " open" : ""}${isActive ? " active" : ""}${hasPersistentRows ? " has-persistent-rows" : ""}`}>
       <button type="button" ref={disclosure.titleRef} className="tool-activity-header"
         aria-expanded={hasSteps ? processOpen : undefined}
-        aria-controls={hasSteps ? detailsId : undefined}
+        aria-controls={hasBody ? detailsId : undefined}
         disabled={!hasSteps}
         onClick={() => { if (hasSteps) disclosure.toggle(); }}>
         <TurnProcessLabel
@@ -188,7 +192,7 @@ export function TurnProcess({
         ) : null}
       </button>
       {/* Individual process chunks collapse, never interleaved user steering. */}
-      {hasSteps ? (
+      {hasBody ? (
         <div id={detailsId} className="turn-process-body">
           <TurnProcessDetailsContext.Provider value={true}>
             {children(processOpen)}

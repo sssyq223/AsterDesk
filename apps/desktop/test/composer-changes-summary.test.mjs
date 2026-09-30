@@ -214,8 +214,21 @@ test("SSR shows the running turn's first files, with real counts and truthful sc
   const outside = fixture({ messages: [external()], workspace: null }, true);
   const html = renderToStaticMarkup(React.createElement(outside.Component));
   assert.match(html, /Files changed: 1/);
-  assert.doesNotMatch(html, /Some line counts unavailable/);
+  assert.match(html, /Some line counts unavailable/);
   assert.doesNotMatch(html, /diff-count|composer-changes-review/);
+});
+
+test("an incomplete reconnect result keeps all known line counts visible", () => {
+  const f = fixture({ messages: [
+    external("known-a", "D:/other/a.ts", stats(12, 4)),
+    external("unknown", "D:/other/b.ts"),
+    external("known-b", "D:/other/c.ts", stats(7, 2)),
+  ] }, true);
+  const html = renderToStaticMarkup(React.createElement(f.Component));
+  assert.match(html, /Files changed: 3/);
+  assert.match(html, /\+19/);
+  assert.match(html, /−6/);
+  assert.match(html, /Some line counts unavailable/);
 });
 
 test("show more lists escaped paths, while review is only offered for workspace snapshots", () => {

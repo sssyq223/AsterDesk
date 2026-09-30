@@ -11,11 +11,12 @@ import test from "node:test";
 const readDesktop = (relativePath) =>
   readFile(new URL(`../${relativePath}`, import.meta.url), "utf8");
 
-const [store, planState, approvalBar, composer, packageJson] =
+const [store, planState, approvalBar, goalStatusBar, composer, packageJson] =
   await Promise.all([
     readStoreSourceSync(),
     readDesktop("src/lib/plan-mode-state.ts"),
     readDesktop("src/components/PlanApprovalBar.tsx"),
+    readDesktop("src/components/GoalStatusBar.tsx"),
     readComposerSourceSync(),
     readDesktop("package.json"),
   ]);
@@ -37,18 +38,26 @@ test("terminal proposals and execution states stay session-scoped and readable",
     assert.match(planState, new RegExp(`"${status}"`));
   }
   assert.match(store, /planCheckpoints: Record<string, PlanProposal>/);
-  assert.match(composer, /planCheckpoint\?\.status === "pending"[\s\S]*<PlanApprovalBar proposal=\{planCheckpoint\} \/>/);
+  assert.match(composer, /planCheckpoint\?\.status === "pending"[\s\S]*<PlanApprovalBar/);
   assert.match(approvalBar, /data-execution-state=\{proposal\.executionState \|\| ""\}/);
   assert.doesNotMatch(approvalBar, /changes_requested|request_changes|requestChanges|feedback/);
   assert.doesNotMatch(store, /planApprovalPermissionMode/);
 });
 
-test("each pending proposal restores the remembered approval choice", () => {
-  assert.match(approvalBar, /useState<GlobalPermissionMode>\(\s*readPlanApprovalMode\(\)/);
-  assert.match(approvalBar, /setApprovalMode\(readPlanApprovalMode\(\)\)/);
-  assert.match(approvalBar, /rememberPlanApprovalMode\(selectedMode\)/);
-  assert.match(approvalBar, /\}, \[proposal\.id\]\);/);
-  assert.doesNotMatch(approvalBar, /state\.settings|planApprovalPermissionMode/);
+test("each pending proposal inherits the session's current permission", () => {
+  assert.match(approvalBar, /permissionMode: GlobalPermissionMode/);
+  assert.match(approvalBar, /useState<GlobalPermissionMode>\(\s*permissionMode/);
+  assert.match(approvalBar, /setApprovalMode\(permissionMode\)/);
+  assert.match(approvalBar, /targetPermissionMode \?\? permissionMode/);
+  assert.doesNotMatch(approvalBar, /readPlanApprovalMode|rememberPlanApprovalMode/);
+});
+
+test("an approved running Goal stays visible after the session returns to Agent mode", () => {
+  assert.match(goalStatusBar, /checkpoint\?\.kind === "goal"/);
+  assert.match(goalStatusBar, /checkpoint\.status === "approved"/);
+  assert.match(goalStatusBar, /isActivePlanExecution\(checkpoint\)/);
+  assert.doesNotMatch(goalStatusBar, /session\?\.mode === "goal"/);
+  assert.match(store, /result\.checkpoint \?\? latestPlanProposal/);
 });
 
 test("pending input is retained but every composer/model mutation control is gated", () => {
@@ -57,7 +66,7 @@ test("pending input is retained but every composer/model mutation control is gat
   assert.match(composer, /enabled: !inputBlocked/);
   assert.match(composer, /disabled=\{controlsBlocked\}/);
   assert.match(composer, /const controlsBlocked = approvalPending \|\| nativeSession;/);
-  assert.match(composer, /const sendBlocked = approvalPending \|\| pasting \|\| nativeInputBlocked;/);
+  assert.match(composer, /const sendBlocked = approvalPending \|\| nativeInputBlocked;/);
   assert.match(store, /pendingPlans\[sessionId\]\?\.status === "pending"/);
   assert.match(store, /pendingPlans\[resolution\.sessionId\]/);
 });

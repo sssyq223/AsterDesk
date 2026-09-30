@@ -126,6 +126,8 @@ export type PlanningStateEvent = {
 
 export type PlansPendingResult = {
   plans: PlanProposal[];
+  /** Latest durable proposal, including an approved active execution. */
+  checkpoint?: PlanProposal;
   state?: PlanningState;
   /** Contract kind the session is currently negotiating, when any (D198). */
   kind?: ProposalKind;

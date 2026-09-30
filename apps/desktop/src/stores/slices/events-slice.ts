@@ -6,6 +6,7 @@ import {
 } from "../../lib/session-transcript";
 import type {
   AgentEventEnvelope,
+  AgentStatus,
   PlanningStateEvent,
   UiMessage,
 } from "@asterdesk/shared";
@@ -86,6 +87,12 @@ export function createEventsSlice({
   // events cannot repaint the newer turn or append an old error at the bottom.
   const latestEventTurnIds = new Map<string, string>();
   const settledEventTurnIds = new Map<string, string>();
+  // A checkpoint is one visible transaction. The runtime publishes its new
+  // generation status just before `compaction_end`; hold that frame so the
+  // percentage and transcript divider commit together instead of painting an
+  // intermediate post-checkpoint value first.
+  const compactingSessions = new Set<string>();
+  const pendingCompactionStatuses = new Map<string, AgentStatus>();
   const streamUpdates = createFrameBatcher<AgentEventEnvelope>((envelopes) => {
     flushingStreamUpdates = true;
     try {
@@ -182,10 +189,24 @@ export function createEventsSlice({
         latestEventTurnIds.set(envelope.sessionId, incomingTurnId);
         settledEventTurnIds.delete(envelope.sessionId);
       }
+      if (event.type === "compaction_start") {
+        compactingSessions.add(envelope.sessionId);
+      }
       const latestTurnId = latestEventTurnIds.get(envelope.sessionId);
       const settledTurnId = settledEventTurnIds.get(envelope.sessionId);
-      // The durable echo may legitimately arrive after the terminal event.
-      const allowAfterSettlement = event.type === "user_message_persisted";
+      const currentStatus = get().agentStatuses[envelope.sessionId];
+      const advancesContextGeneration =
+        event.type === "status" &&
+        (event.status.contextGeneration ?? 0) >
+          (currentStatus?.contextGeneration ?? 0);
+      // The durable echo and a background checkpoint may legitimately arrive
+      // after the terminal event. Only a status that advances the durable
+      // context generation crosses that boundary; ordinary late status frames
+      // from a settled request remain filtered.
+      const allowAfterSettlement =
+        event.type === "user_message_persisted" ||
+        event.type === "compaction_end" ||
+        advancesContextGeneration;
       if (
         !startsTurn &&
         !allowAfterSettlement &&
@@ -281,17 +302,76 @@ export function createEventsSlice({
         runtime.liveSessionTranscripts.add(envelope.sessionId);
       }
       if (event.type === "status") {
-        set((state) => ({
-          agentStatuses: {
-            ...state.agentStatuses,
-            [envelope.sessionId]: event.status,
-          },
-        }));
+        set((state) => {
+          const previous = state.agentStatuses[envelope.sessionId];
+          const incomingGeneration = event.status.contextGeneration ?? 0;
+          const previousGeneration = previous?.contextGeneration ?? 0;
+          const staleContext = incomingGeneration < previousGeneration;
+          const pendingGeneration =
+            pendingCompactionStatuses.get(envelope.sessionId)?.contextGeneration ??
+            -1;
+          const checkpointPending =
+            compactingSessions.has(envelope.sessionId) &&
+            (incomingGeneration > previousGeneration ||
+              incomingGeneration === pendingGeneration);
+          if (checkpointPending) {
+            pendingCompactionStatuses.set(envelope.sessionId, event.status);
+          }
+          const keepPreviousContext =
+            previous && (staleContext || checkpointPending);
+          const status = keepPreviousContext
+            ? {
+                ...event.status,
+                contextWindow: previous.contextWindow,
+                contextTokens: previous.contextTokens,
+                contextGeneration: previous.contextGeneration,
+                contextDiagnostics: previous.contextDiagnostics,
+              }
+            : event.status;
+          return {
+            agentStatuses: {
+              ...state.agentStatuses,
+              [envelope.sessionId]: status,
+            },
+          };
+        });
       }
-      if (event.type === "compaction_end" && event.ok) {
+      if (event.type === "compaction_end") {
+        const pendingStatus = pendingCompactionStatuses.get(envelope.sessionId);
+        pendingCompactionStatuses.delete(envelope.sessionId);
+        compactingSessions.delete(envelope.sessionId);
         set((state) => ({
-          queuePaused: withoutRecordKey(state.queuePaused, envelope.sessionId),
+          ...(event.ok
+            ? {
+                queuePaused: withoutRecordKey(
+                  state.queuePaused,
+                  envelope.sessionId,
+                ),
+              }
+            : {}),
+          ...(event.ok && event.mark
+            ? {
+                sessionCompactions: {
+                  ...state.sessionCompactions,
+                  [envelope.sessionId]: withCompactionMark(
+                    state.sessionCompactions[envelope.sessionId],
+                    event.mark,
+                  ),
+                },
+              }
+            : {}),
+          ...(event.ok && pendingStatus
+            ? {
+                agentStatuses: {
+                  ...state.agentStatuses,
+                  [envelope.sessionId]: pendingStatus,
+                },
+              }
+            : {}),
         }));
+        if (event.ok && event.mark) {
+          void flushPendingSessionConfiguration(envelope.sessionId);
+        }
       }
       if (
         event.type === "agent_start" ||
@@ -331,10 +411,19 @@ export function createEventsSlice({
           // durable context estimate. Retain it while idle so the composer
           // does not fall back to a different provider-usage number between a
           // prepared background checkpoint and its eventual installation.
-          agentStatuses:
-            event.type === "agent_end"
-              ? state.agentStatuses
-              : withoutRecordKey(state.agentStatuses, envelope.sessionId),
+          // A terminal provider edge does not invalidate the durable context
+          // ledger. Keeping it prevents the composer from falling back to a
+          // request-local usage snapshot and jumping from e.g. 94% to 24%.
+          agentStatuses: state.agentStatuses[envelope.sessionId]
+            ? {
+                ...state.agentStatuses,
+                [envelope.sessionId]: {
+                  ...state.agentStatuses[envelope.sessionId],
+                  isRunning: false,
+                  activity: undefined,
+                },
+              }
+            : state.agentStatuses,
           pendingPermissions: clearSessionPermissions(
             state.pendingPermissions,
             envelope.sessionId,
@@ -446,20 +535,6 @@ export function createEventsSlice({
         });
       }
 
-      if (event.type === "compaction_end" && event.ok && event.mark) {
-        const mark = event.mark;
-        set((state) => ({
-          sessionCompactions: {
-            ...state.sessionCompactions,
-            [envelope.sessionId]: withCompactionMark(
-              state.sessionCompactions[envelope.sessionId],
-              mark,
-            ),
-          },
-        }));
-        void flushPendingSessionConfiguration(envelope.sessionId);
-      }
-
       if (envelope.sessionId !== get().activeSessionId) {
         runtime.cacheBackgroundTranscriptEvent(envelope);
         if (event.type === "tool_end") {
@@ -517,10 +592,14 @@ export function createEventsSlice({
                 variant: "info",
               });
             }
-          } else if (event.reason === "manual") {
+          } else if (event.error?.code !== "TURN_ABORTED") {
             get().showToast(
-              event.error?.message || i18n.t("contextCompaction.failed"),
-              { variant: "error" },
+              i18n.t(
+                event.willRetry
+                  ? "contextCompaction.failedRetrying"
+                  : "contextCompaction.failed",
+              ),
+              { variant: event.willRetry ? "warning" : "error" },
             );
           }
           break;

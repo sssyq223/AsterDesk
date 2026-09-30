@@ -36,7 +36,7 @@ Let the agent get things done, but stay under control by default.
 | `EnterPlanMode` | low | Move the same Agent from Agent to Plan after host validation |
 | `SubmitPlan` | low | Preserve exact Markdown bytes in a new `.pi/plan/*.md` artifact and request approval |
 | `EnterGoalMode` | low | Move the same Agent from Agent to Goal after host validation |
-| `SubmitGoal` | low | Preserve exact Markdown bytes in a new `.pi/goal/*.md` artifact and request approval |
+| `SubmitGoal` | low | Preserve exact Markdown bytes in a new `.pi/goal/*.md` artifact; under effective `auto` approve and queue it atomically, otherwise request approval |
 | `Write` | high | Create/overwrite files; returns the post-write `tag` |
 | `Edit` | high | Modify files through line-anchored ops against a verified `tag` ([18](18-line-anchored-edit-contract.md)) |
 | `PatchEdit` | high | Fast-profile structured replace/insert/delete changes lowered atomically to the same host `Edit` contract |
@@ -231,9 +231,10 @@ as binary content.
   sessions A and B remain sandboxed to projects A and B respectively.
 - A Temporary/path-less session uses only its own scratch directory as its
   workspace root, even if another project is visible or recently active. It
-  never inherits that project. Plan and Goal still require a persisted project
-  root, so this binding does not expand contract-mode execution. High-risk
-  tools operate only inside the temporary session's scratch root.
+  never inherits that project. Plan and Goal store and verify their `.pi`
+  artifacts in that same scratch root. An explicit path outside the root still
+  follows the selected permission policy; Auto permits full-computer access,
+  while the other modes retain their approval gates.
 - Legacy calls that do not resolve to a durable session may use the selected
   host workspace only during the compatibility window.
 - A session lookup/storage error fails the tool request; it must never be
@@ -445,6 +446,10 @@ Rules:
   display the effective mode; choosing an item stores that explicit session
   override. Existing inherited sessions continue to resolve through the
   global setting until the user chooses a mode.
+- A permission-only `session.configure` change is committed during a live turn;
+  the next tool call reads the new durable value. Switching to `auto` also
+  releases permission requests already blocking that session. Mode, provider,
+  model, and thinking changes remain next-turn configuration.
 - Enforcement lives in host-core only; the sidecar/model is never told the
   mode and cannot influence it.
 
@@ -520,7 +525,11 @@ own once the hard budget is reached (see
 tool is available only in its own contract mode and must be the only tool call in its assistant batch. It preserves
 the exact Markdown bytes in a new unique artifact under the kind's directory
 (`.pi/plan/*.md` for `SubmitPlan`, `.pi/goal/*.md` for `SubmitGoal`)
-through host-core before creating one pending approval. `EnterPlanMode` and
+through host-core before creating an approval row. A Goal submitted while its
+effective permission mode is `auto` is approved with that same mode and queued
+in the same host transaction, so Full access never creates an approval card or
+downgrades the session. Other Goal submissions and every Plan submission remain
+pending until the user resolves them. `EnterPlanMode` and
 `EnterGoalMode` are available only in Agent, and each must be the only tool call
 in its batch. The host validates the durable mode, the proposal kind, and the
 active-turn/configuration boundary before any transition; the visible tool list

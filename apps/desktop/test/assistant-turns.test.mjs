@@ -374,7 +374,7 @@ test("completed compaction checkpoints remain visible in the transcript", () => 
   );
 });
 
-test("a compaction checkpoint interrupts an assistant turn at its boundary", () => {
+test("a compaction checkpoint stays inside its assistant turn at the boundary", () => {
   const { entries } = buildTranscriptEntries(
     [
       message("user", "user", "Work"),
@@ -387,16 +387,13 @@ test("a compaction checkpoint interrupts an assistant turn at its boundary", () 
 
   assert.deepEqual(
     entries.map((entry) => entry.kind),
-    ["message", "assistant-turn", "compaction", "assistant-turn"],
+    ["message", "assistant-turn"],
   );
   assert.deepEqual(
     entries[1].parts.map((part) => part.kind),
-    ["message", "activity"],
+    ["message", "activity", "compaction", "message"],
   );
-  assert.deepEqual(
-    entries[3].parts.map((part) => part.kind),
-    ["message"],
-  );
+  assert.equal(entries[1].requestId, "user");
 });
 
 test("compaction rows require a visible anchor message", () => {

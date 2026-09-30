@@ -461,10 +461,11 @@ renderer through the stable shared `IPC.event.plansChanged` channel
 (`asterdesk/plans/event/changed`). This is the Plan/Goal change event surface;
 the
 renderer does not receive contract approval transitions as AgentEvent variants.
-`plans.pending` returns only currently pending approval rows. Terminal
-`plan_approvals` rows remain durable Host records, but are not renderer
-hydration data; the renderer retains its latest contract snapshot only for the
-current renderer lifetime while live `plans.changed` events arrive.
+`plans.pending` keeps `plans` limited to currently pending approval rows and,
+when a `sessionId` is supplied, returns the latest durable proposal separately
+as `checkpoint`. The renderer uses that checkpoint to restore an approved
+queued/running Goal status after a session switch or renderer reload without
+treating it as another approval gate.
 
 For `approve`, host-core and Electron require an explicit
 `targetPermissionMode`; Electron never fills it from stored settings. The
@@ -691,7 +692,10 @@ retry events. `message_start` and `message_end` still carry a full
 in protocol v11 (D412).
 
 `status` events include an optional runtime-owned `activity` phase while a turn
-is active. `starting` is the prompt handoff; `waiting-model` is the interval
+is active and an optional monotonic `contextGeneration`. Generation zero is the
+original window; every installed checkpoint advances it once. The renderer may
+apply lifecycle fields from an older status frame, but it must not let that
+frame replace context occupancy from a newer generation. `starting` is the prompt handoff; `waiting-model` is the interval
 after a provider request is issued and before the first assistant event;
 `preparing` is the gap after a tool batch and before the next provider request;
 `compacting` is an in-progress context checkpoint (threshold, overflow, or
@@ -728,9 +732,20 @@ installed), `summaryTokens` (the summary's estimated context cost), and
 `summarized` (`false` when the window rolled over without asking the model for a
 summary), and `fallback` (`"retained_tail"` when summary generation failed and
 the checkpoint carries only a recovery notice plus a retained tail; the row
-labels it as a failed summary, never as a summary of N tokens). The record itself is not carried — its summary and retained tail are
-far larger than an event should be — and is instead read from
-`SessionDetail.compactions` on session open or fork.
+labels it as a failed summary, never as a summary of N tokens). The mark carries
+the bounded persisted summary needed by the row's on-demand viewer, including
+a carried-forward fallback summary; it never carries the retained tail. The
+complete record is read from `SessionDetail.compactions` on session open or
+fork.
+
+A background `compaction_end` and the status frame that advances its context
+generation remain valid if they arrive after `agent_end`: the checkpoint is a
+durable session boundary rather than a late provider frame. The renderer admits
+those two events so the divider and post-checkpoint occupancy appear together,
+while ordinary late status frames from the settled turn remain filtered. The
+renderer buffers the advancing-generation occupancy between `compaction_start`
+and `compaction_end`, then commits it with the divider in one state update.
+Terminal provider errors retain the last durable occupancy snapshot.
 
 Automatic summary failures may still produce a successful lifecycle event with
 `fallback: "retained_tail"`; this means a durable, aggressively bounded tail

@@ -44,6 +44,7 @@ export type SubagentRun = {
 
 export type AssistantTurnPart =
   | { kind: "message"; message: UiMessage }
+  | { kind: "compaction"; mark: ContextCompactionMark }
   | {
       kind: "activity";
       items: AssistantActivityItem[];
@@ -182,9 +183,9 @@ function chainLatestCalls(
  * boundary is not a separate conversational response.
  *
  * Compaction marks are retained by the session for context accounting and are
- * also visible boundaries in the transcript. A rollover is an interruption
- * in the current processing block, so the rows before and after it must not
- * be painted as one uninterrupted assistant turn.
+ * also visible boundaries in the transcript. A rollover is a checkpoint in
+ * the current processing block: it remains visible without creating a second
+ * user-level turn or replacing the request clock.
  */
 function assistantTurnHasCompletedAnswer(entry: AssistantTurnEntry): boolean {
   return entry.parts.some(
@@ -366,82 +367,50 @@ function entryContainsMessage(entry: TranscriptEntry, messageId: string): boolea
   return entry.parts.some((part) =>
     part.kind === "message"
       ? part.message.id === messageId
-      : part.items.some((item) => item.message.id === messageId),
+      : part.kind === "activity"
+        ? part.items.some((item) => item.message.id === messageId)
+        : false,
   );
 }
 
-function firstMessageId(parts: AssistantTurnPart[]): string | undefined {
-  for (const part of parts) {
-    if (part.kind === "message") return part.message.id;
-    if (part.items[0]) return part.items[0].message.id;
-  }
-  return undefined;
-}
-
-/** Split one processing block immediately after the checkpoint's message. */
-function splitAssistantTurn(
+/** Insert a checkpoint after its covered row without splitting the turn. */
+function insertCompactionPart(
   entry: AssistantTurnEntry,
   messageId: string,
-  markId: string,
-): [AssistantTurnEntry, AssistantTurnEntry] | undefined {
+  mark: ContextCompactionMark,
+): AssistantTurnEntry | undefined {
   for (let partIndex = 0; partIndex < entry.parts.length; partIndex += 1) {
     const part = entry.parts[partIndex];
     if (part.kind === "message") {
       if (part.message.id !== messageId) continue;
-      const beforeParts = entry.parts.slice(0, partIndex + 1);
-      const afterParts = entry.parts.slice(partIndex + 1);
-      if (afterParts.length === 0) return undefined;
-      return [
-        {
-          ...entry,
-          id: `${entry.id}:before:${markId}`,
-          parts: beforeParts,
-          anchorId: entry.anchorId,
-        },
-        {
-          ...entry,
-          id: `${entry.id}:after:${markId}`,
-          anchorId: firstMessageId(afterParts),
-          requestId: undefined,
-          parts: afterParts,
-        },
-      ];
+      // A checkpoint taken after a terminal answer belongs after the turn. Tool
+      // boundaries stay inside it because the provider may continue from that
+      // checkpoint without another user request.
+      if (partIndex === entry.parts.length - 1) return undefined;
+      const parts = entry.parts.slice();
+      parts.splice(partIndex + 1, 0, { kind: "compaction", mark });
+      return { ...entry, parts };
     }
+    if (part.kind !== "activity") continue;
     const itemIndex = part.items.findIndex((item) => item.message.id === messageId);
     if (itemIndex < 0) continue;
     const beforeItems = part.items.slice(0, itemIndex + 1);
     const afterItems = part.items.slice(itemIndex + 1);
-    if (afterItems.length === 0 && partIndex === entry.parts.length - 1) return undefined;
-    const beforeParts = entry.parts.slice(0, partIndex);
-    beforeParts.push({
+    const replacement: AssistantTurnPart[] = [{
       kind: "activity",
       items: beforeItems,
       ...(afterItems.length === 0 && part.endedAt ? { endedAt: part.endedAt } : {}),
-    });
-    const afterParts = entry.parts.slice(partIndex + 1);
+    }, { kind: "compaction", mark }];
     if (afterItems.length > 0) {
-      afterParts.unshift({
+      replacement.push({
         kind: "activity",
         items: afterItems,
         ...(part.endedAt ? { endedAt: part.endedAt } : {}),
       });
     }
-    if (afterParts.length === 0) return undefined;
-    return [
-      {
-        ...entry,
-        id: `${entry.id}:before:${markId}`,
-        anchorId: entry.anchorId,
-        parts: beforeParts,
-      },
-      {
-        ...entry,
-        id: `${entry.id}:after:${markId}`,
-        anchorId: firstMessageId(afterParts),
-        requestId: undefined,
-        parts: afterParts,
-      },
-    ];
+    const parts = entry.parts.slice();
+    parts.splice(partIndex, 1, ...replacement);
+    return { ...entry, parts };
   }
   return undefined;
 }
@@ -484,13 +453,13 @@ function insertCompactionRows(
       if (index < 0) continue;
       const segment = segments[index];
       if (segment.kind === "assistant-turn") {
-        const split = splitAssistantTurn(
+        const withCheckpoint = insertCompactionPart(
           segment,
           mark.throughMessageId,
-          mark.id,
+          mark,
         );
-        if (split) {
-          segments.splice(index, 1, split[0], { kind: "compaction", mark }, split[1]);
+        if (withCheckpoint) {
+          segments.splice(index, 1, withCheckpoint);
           continue;
         }
       }
@@ -575,6 +544,9 @@ function reuseTurnPart(
   if (!previous || previous.kind !== next.kind) return next;
   if (previous.kind === "message" && next.kind === "message") {
     return previous.message === next.message ? previous : next;
+  }
+  if (previous.kind === "compaction" && next.kind === "compaction") {
+    return previous.mark === next.mark ? previous : next;
   }
   if (previous.kind === "activity" && next.kind === "activity") {
     if (previous.endedAt !== next.endedAt) {

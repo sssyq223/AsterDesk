@@ -61,9 +61,11 @@ MVP passes when:
 ### M6. Plan checkpoint and shell execution
 - [x] One pi Agent owns Agent, planning, approval, and post-approval execution —
   auto:agent-runtime + `test:e2e:plan`/`test:e2e:plan-ui`
-- [x] Goal reuses the same host-owned approval pipeline, writes a distinct
-  `.pi/goal/*.md` artifact, and resumes in Agent mode to verify acceptance
-  criteria — auto:agent-runtime + desktop/runtime contract coverage
+- [x] Goal reuses the same host-owned contract pipeline and writes a distinct
+  `.pi/goal/*.md` artifact. Under Full access the host atomically approves and
+  queues it without a user gate; other permission modes show the approval
+  card. Execution resumes in Agent mode to verify acceptance criteria —
+  auto:agent-runtime + desktop/runtime contract coverage
 - [x] `EnterPlanMode` and UI/session Plan selection converge on the same state —
   auto:host-core CAS tests + `test:e2e:plan-ui`
 - [x] `SubmitPlan(title, markdown, question)` preserves exact Markdown bytes in
@@ -74,10 +76,12 @@ MVP passes when:
   E2E-106/E2E-117
 - [x] The approval deadline is an absolute 30 minutes and stale responses fail
   closed — auto:`test:e2e:plan` E2E-107 + host-core late-expiry test
-- [x] Renderer retains the latest Plan/Goal proposal/execution snapshot only for the
-  current renderer lifetime; `plans.pending` rehydrates only pending rows and
-  original deadlines after renderer reload, terminal cards are not rehydrated
-  after renderer reload, and Host restart restores no stale action —
+- [x] Renderer retains the latest Plan/Goal proposal/execution snapshot from
+  live events; `plans.pending.plans` rehydrates only pending rows and original
+  deadlines, while its separate durable `checkpoint` restores an approved
+  queued/running Goal status bar after renderer reload without restoring an
+  approval action. Terminal cards are not rehydrated, and Host restart restores
+  no stale action —
   auto:`test:e2e:plan-ui` same-Host PID/negative reload assertions +
   `test:e2e:plan` E2E-108/E2E-109
 - [x] Schema v7 first reaches v8 and then uses the guarded v8→v11 path; the

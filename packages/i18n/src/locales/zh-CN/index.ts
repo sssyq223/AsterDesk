@@ -2119,6 +2119,7 @@ sklm: {
     retrying: "上下文已压缩，正在重试模型请求",
     recovered: "上下文摘要失败，已保留近期上下文并继续任务",
     failed: "上下文压缩失败",
+    failedRetrying: "上下文压缩失败，将在后续消息边界自动重试",
     longThreadWarning: "上下文已压缩。每压缩一次都会丢掉更早的细节，无关的新任务建议开新会话。",
   },
   notifications: {

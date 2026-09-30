@@ -510,12 +510,12 @@ contract is being negotiated.
   that kind's mode with a compare-and-swap update and emits `plans.changed`
   carrying the `kind`. An unrecognized `kind` fails with `INVALID_PARAMS`
 - `plans.submit` — writes the host-owned artifact under the kind's directory and
-  creates a pending proposal whose `kind` is persisted on the row
-- `plans.pending` — returns only pending approval rows, the session planning
-  state, and the `kind` of the contract being negotiated (the pending row's kind,
-  falling back to the session's own contract mode); renderer reload does not
-  extend the absolute deadline while the host remains alive and does not restore
-  terminal cards
+  persists its `kind`; Plan and non-Auto Goal create a pending proposal, while an
+  Auto Goal is approved and queued atomically
+- `plans.pending` — returns pending approval rows in `plans`, the latest durable
+  proposal in the separate `checkpoint` field, the session planning state, and
+  the `kind` of the contract being negotiated; renderer reload does not extend
+  the absolute deadline or turn the checkpoint into an actionable approval
 - `plans.resolve` — validates one matching approve/reject response and, for
   approval, commits the selected permission mode and `execution_state = queued`
 - `plans.queuedExecutions` / `plans.claimExecution` /

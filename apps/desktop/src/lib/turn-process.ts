@@ -24,7 +24,7 @@ export function isTurnThinking(
   parts: readonly AssistantTurnPart[],
   active: boolean,
 ): boolean {
-  const latestPart = parts.at(-1);
+  const latestPart = parts.findLast((part) => part.kind === "activity");
   const latestActivity =
     latestPart?.kind === "activity" ? latestPart.items.at(-1) : undefined;
   return (
@@ -39,6 +39,7 @@ export function processContainsMessage(
 ): boolean {
   return parts.some((part) => {
     if (part.kind === "message") return part.message.id === messageId;
+    if (part.kind === "compaction") return false;
     return part.items.some((item) => {
       if (item.message.id === messageId) return true;
       return (
@@ -85,7 +86,8 @@ export function shouldAutoOpenTurnProcess(
  */
 export function projectTurnProcess(entry: AssistantTurnEntry) {
   const last = entry.parts.filter((part) =>
-    part.kind !== "message" || part.message.role !== "user",
+    part.kind !== "compaction" &&
+      (part.kind !== "message" || part.message.role !== "user"),
   ).at(-1);
   const answer =
     last?.kind === "message" && last.message.content.trim()
@@ -113,6 +115,7 @@ export function projectTurnProcess(entry: AssistantTurnEntry) {
  * whose expanded body is empty.
  */
 export function processPartHasVisibleContent(part: AssistantTurnPart): boolean {
+  if (part.kind === "compaction") return true;
   if (part.kind === "activity") {
     return part.items.some(
       (item) =>
@@ -135,6 +138,7 @@ export function visibleProcessSteps(
 ): number {
   let count = 0;
   for (const part of parts) {
+    if (part.kind === "compaction") continue;
     if (part.kind === "message") {
       if (part.message.content.trim()) count += 1;
       continue;
@@ -179,9 +183,16 @@ export function turnElapsedSeconds(timing: TurnTiming, active: boolean, now: num
 
 export function turnProcessStatus(parts: readonly AssistantTurnPart[], active: boolean, runtime?: RuntimeTurnTiming) {
   if (active) return "running";
-  const messages = parts.flatMap((part) => part.kind === "message" ? [part.message] : part.items.map((item) => item.message));
+  const messages = parts.flatMap((part) =>
+    part.kind === "message"
+      ? [part.message]
+      : part.kind === "activity"
+        ? part.items.map((item) => item.message)
+        : [],
+  );
   const lastNonUserPart = [...parts].reverse().find(
-    (part) => part.kind !== "message" || part.message.role !== "user",
+    (part) => part.kind !== "compaction" &&
+      (part.kind !== "message" || part.message.role !== "user"),
   );
   const finalMessage =
     lastNonUserPart?.kind === "message" && lastNonUserPart.message.role === "assistant"
@@ -237,12 +248,43 @@ export function projectRuntimeTurnTimings(
   result: { turnId: string; finishedAt: number; status: "completed" | "failed" } | undefined,
 ): ReadonlyMap<string, RuntimeTurnTiming> {
   let next = previous;
-  if (request && activeTurnId && previous.get(request.id)?.turnId !== activeTurnId) {
-    const existing = [...previous.values()].find((timing) => timing.turnId === activeTurnId);
-    next = new Map(next).set(request.id, existing ?? {
-      turnId: activeTurnId,
-      startedAt: turnProcessTiming([], { startedAt: Date.parse(request.createdAt) }).startedAt,
-    });
+  if (request) {
+    const requestStartedAt = turnProcessTiming([], {
+      startedAt: Date.parse(request.createdAt),
+    }).startedAt;
+    // Sending the next prompt can make the coarse running flag true one render
+    // before status replaces the previous turn id. Never attach that new prompt
+    // to a runtime turn which has already reported its terminal result.
+    const requestTurnId =
+      activeTurnId &&
+      result?.turnId === activeTurnId &&
+      requestStartedAt !== undefined &&
+      result.finishedAt <= requestStartedAt
+        ? undefined
+        : activeTurnId;
+    const requestTiming = previous.get(request.id);
+    const activeTiming = requestTurnId
+      ? [...previous.values()].find((timing) => timing.turnId === requestTurnId)
+      : undefined;
+    const pendingTiming = [...previous.values()].findLast(
+      (timing) => timing.turnId.startsWith("pending:") && timing.endedAt === undefined,
+    );
+    if (requestTurnId && requestTiming?.turnId !== requestTurnId) {
+      const source = activeTiming ?? requestTiming ?? pendingTiming;
+      next = new Map(next).set(request.id, source
+        ? source.turnId === requestTurnId
+          ? source
+          : { ...source, turnId: requestTurnId }
+        : {
+            turnId: requestTurnId,
+            startedAt: requestStartedAt,
+          });
+    } else if (!requestTurnId && !requestTiming) {
+      next = new Map(next).set(request.id, {
+        turnId: `pending:${request.id}`,
+        startedAt: requestStartedAt,
+      });
+    }
   }
   if (result) {
     for (const [id, timing] of next) {

@@ -7,6 +7,7 @@ import {
   calculateContextUsage,
   contextOccupancyTokens,
   contextUsageView,
+  durableMessageContextTokens,
   estimateResponseOutputTokens,
   estimateToolTokenUsage,
   resolveContextUsageDisplay,
@@ -15,6 +16,37 @@ import {
   usageTokenTotal,
   settleStoppedAssistantMetrics,
 } from "../src/lib/context-usage.ts";
+
+test("a non-empty checkpoint never renders as zero percent", () => {
+  const context = calculateContextUsage(
+    { inputTokens: 800, outputTokens: 200, totalTokens: 1_000 },
+    312_000,
+  );
+
+  assert.equal(context.usedPercent, 1);
+  assert.equal(context.remainingPercent, 99);
+});
+
+test("restore-time occupancy keeps the strongest request in one generation", () => {
+  const messages = [
+    {
+      id: "full",
+      role: "assistant",
+      content: "full request",
+      createdAt: new Date(1).toISOString(),
+      usage: { inputTokens: 288_415, outputTokens: 1, totalTokens: 288_416 },
+    },
+    {
+      id: "reduced",
+      role: "assistant",
+      content: "reduced request",
+      createdAt: new Date(2).toISOString(),
+      usage: { inputTokens: 73_678, outputTokens: 1, totalTokens: 73_679 },
+    },
+  ];
+
+  assert.equal(durableMessageContextTokens(messages), 288_416);
+});
 
 test("context usage exposes the remaining ring percentage", () => {
   const context = calculateContextUsage(

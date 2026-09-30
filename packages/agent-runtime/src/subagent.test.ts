@@ -512,7 +512,7 @@ describe("SubagentRun watchdogs", () => {
     const { run: fresh } = createRun();
     const freshClaim = (error: unknown, phase: string) =>
       (fresh as any).claimProviderRetry(error, phase);
-    // Rate limits keep their own separate ten-retry budget.
+    // Rate limits keep their own separate twenty-retry budget.
     const rateLimited = classifyAgentError("429: too many requests");
     expect(freshClaim(gateway502, "request")).toBe(1);
     for (let attempt = 1; attempt <= PROVIDER_RATE_LIMIT_MAX_RETRIES; attempt += 1) {

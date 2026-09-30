@@ -283,3 +283,59 @@ test("latest turn inspector exposes request-side reduction diagnostics", () => {
   assert.equal(inspector?.contextWindow, 256_000);
   assert.equal(inspector?.contextTokens, 7_200);
 });
+
+test("latest turn inspector does not let a reduced request lower durable occupancy", () => {
+  const inspector = latestTurnContextInspector(
+    [
+      message("u1", "user", "continue"),
+      message("a1", "assistant", "full request", {
+        providerId: "provider",
+        modelId: "catalog-model",
+        usage: { inputTokens: 288_415, outputTokens: 1, totalTokens: 288_416 },
+      }),
+      message("a2", "assistant", "reduced request", {
+        providerId: "provider",
+        modelId: "catalog-model",
+        usage: { inputTokens: 73_678, outputTokens: 1, totalTokens: 73_679 },
+      }),
+    ],
+    providerModels,
+    providers,
+  );
+
+  assert.equal(inspector?.usage.totalTokens, 73_679);
+  assert.equal(inspector?.contextTokens, 288_416);
+});
+
+test("a compaction boundary resets restore-time durable occupancy", () => {
+  const inspector = latestTurnContextInspector(
+    [
+      message("u1", "user", "old"),
+      message("a1", "assistant", "pre-compaction", {
+        providerId: "provider",
+        modelId: "catalog-model",
+        usage: { inputTokens: 288_415, outputTokens: 1, totalTokens: 288_416 },
+      }),
+      message("u2", "user", "continue"),
+      message("a2", "assistant", "post-compaction", {
+        providerId: "provider",
+        modelId: "catalog-model",
+        usage: { inputTokens: 9_749, outputTokens: 1, totalTokens: 9_750 },
+      }),
+    ],
+    providerModels,
+    providers,
+    [
+      {
+        id: "mark-1",
+        generation: 1,
+        summaryTokens: 1_019,
+        throughMessageId: "a1",
+        summarized: false,
+        fallback: "retained_tail",
+      },
+    ],
+  );
+
+  assert.equal(inspector?.contextTokens, 9_750);
+});

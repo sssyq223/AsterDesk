@@ -2153,6 +2153,8 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
     recovered:
       "Bağlam özeti başarısız; son bağlam tutuldu ve görev sürüyor",
     failed: "Bağlam sıkıştırılamadı",
+    failedRetrying:
+      "Bağlam sıkıştırma başarısız oldu; daha sonraki bir ileti sınırında yeniden denenecek",
     longThreadWarning:
       "Bağlam sıkıştırıldı. Uzun diziler her sıkıştırmada erken ayrıntıyı kaybeder — ilgisiz iş için yeni oturum açın.",
   },

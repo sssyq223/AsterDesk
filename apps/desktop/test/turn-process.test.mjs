@@ -266,6 +266,15 @@ test("turn elapsed time rounds positive fractions up instead of showing zero", (
   assert.equal(turnElapsedSeconds({ startedAt: 1_000, endedAt: 2_001 }, false, 9_000), 2);
 });
 
+test("a compaction checkpoint is visible without becoming a process step", () => {
+  const checkpoint = {
+    kind: "compaction",
+    mark: { id: "cp", throughMessageId: "tool", generation: 1 },
+  };
+  assert.equal(processPartHasVisibleContent(checkpoint), true);
+  assert.equal(visibleProcessSteps([checkpoint], "compact", true), 0);
+});
+
 test("runtime ID retains the clock across request hydration and rejects unrelated results", () => {
   const u = message("optimistic", "user", "request");
   const first = projectRuntimeTurnTimings(new Map(), u, "r1");
@@ -274,7 +283,32 @@ test("runtime ID retains the clock across request hydration and rejects unrelate
   assert.equal(second.get("persisted"), first.get("optimistic"));
   const unrelated = { turnId: "old", finishedAt: Date.parse(persisted.createdAt), status: "completed" };
   assert.equal(projectRuntimeTurnTimings(second, persisted, undefined, unrelated), second);
-  assert.equal(projectRuntimeTurnTimings(new Map(), persisted, undefined, unrelated).size, 0);
+  const provisional = projectRuntimeTurnTimings(new Map(), persisted, undefined, unrelated);
+  assert.equal(provisional.size, 1);
+  assert.equal(provisional.get("persisted").startedAt, Date.parse(persisted.createdAt));
+  const connected = projectRuntimeTurnTimings(provisional, persisted, "r2");
+  assert.equal(connected.get("persisted").startedAt, provisional.get("persisted").startedAt);
+  assert.equal(connected.get("persisted").turnId, "r2");
+});
+
+test("a new prompt does not inherit the previous settled runtime clock", () => {
+  const oldRequest = message("old-request", "user", "old", {
+    createdAt: "2026-09-17T00:00:00.000Z",
+  });
+  const nextRequest = message("next-request", "user", "next", {
+    createdAt: "2026-09-17T00:02:00.000Z",
+  });
+  const old = projectRuntimeTurnTimings(new Map(), oldRequest, "old-turn");
+  const duringSend = projectRuntimeTurnTimings(old, nextRequest, "old-turn", {
+    turnId: "old-turn",
+    finishedAt: Date.parse("2026-09-17T00:01:00.000Z"),
+    status: "completed",
+  });
+  assert.equal(duringSend.get("next-request").startedAt, Date.parse(nextRequest.createdAt));
+  assert.equal(duringSend.get("next-request").turnId, "pending:next-request");
+  const connected = projectRuntimeTurnTimings(duringSend, nextRequest, "next-turn");
+  assert.equal(connected.get("next-request").startedAt, Date.parse(nextRequest.createdAt));
+  assert.equal(connected.get("next-request").turnId, "next-turn");
 });
 
 test("steering is not included in copied assistant content or throughput statistics", async () => {

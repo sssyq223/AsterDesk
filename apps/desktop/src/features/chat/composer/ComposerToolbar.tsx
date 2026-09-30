@@ -120,7 +120,7 @@ export function ComposerToolbar({
         </div>
         <AnchoredMenu
           className="composer-permission"
-          open={permissionOpen && mode !== "goal"}
+          open={permissionOpen}
           onClose={() => setPermissionOpen(false)}
           menuClassName="composer-permission-menu"
           label={t("chat.permissionMode")}
@@ -133,22 +133,18 @@ export function ComposerToolbar({
               type="button"
               className={`icon-btn mode-chip ${permissionOpen ? "active" : ""}${composerPermissionMode === "auto" ? " is-full-access" : ""}`}
               tooltip={
-                mode === "goal"
-                  ? `${t("chat.permissionMode")} · ${t("goal.autoWarning")}`
-                  : mode === "plan" && composerPermissionMode === "auto"
+                mode === "plan" && composerPermissionMode === "auto"
                     ? `${t("chat.permissionMode")} · ${t("plan.autoWarning")}`
                     : t("chat.permissionMode")
               }
               ariaLabel={
-                mode === "goal"
-                  ? `${t("chat.permissionMode")} · ${t("goal.autoWarning")}`
-                  : mode === "plan" && composerPermissionMode === "auto"
+                mode === "plan" && composerPermissionMode === "auto"
                     ? `${t("chat.permissionMode")} · ${t("plan.autoWarning")}`
                     : t("chat.permissionMode")
               }
-              aria-haspopup={mode === "goal" ? undefined : "menu"}
-              aria-expanded={mode === "goal" ? false : permissionOpen}
-              disabled={controlsBlocked || mode === "goal"}
+              aria-haspopup="menu"
+              aria-expanded={permissionOpen}
+              disabled={controlsBlocked}
               onClick={() => {
                 modelMenu.setOpen(false);
                 setPermissionOpen((open) => !open);

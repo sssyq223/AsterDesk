@@ -158,7 +158,8 @@ test("plan approval sends exact identities and waits for host confirmation", () 
   assert.match(barSource, /data-testid="plan-approval-bar"/);
   assert.match(barSource, /role="menuitemradio"/);
   assert.match(barSource, /aria-checked=\{approvalMode === candidate\}/);
-  assert.match(barSource, /PLAN_APPROVAL_DEFAULT_MODE/);
+  assert.match(barSource, /permissionMode: GlobalPermissionMode/);
+  assert.match(barSource, /targetPermissionMode \?\? permissionMode/);
   assert.doesNotMatch(barSource, /planApprovalPermissionMode|feedback|changes_requested/);
   assert.match(barSource, /ArrowDown.*ArrowUp.*Home.*End/s);
   assert.match(transcriptSource, /const approvalPending = useAppStore/);
@@ -225,7 +226,7 @@ test("terminal Plan checkpoints stop rendering the approval bar", () => {
   assert.doesNotMatch(barSource, /planCheckpointStatus|plan-approval-status|plan-approval-expiry/);
   assert.match(
     composerSource,
-    /planCheckpoint\?\.status === "pending"[\s\S]*<PlanApprovalBar proposal=\{planCheckpoint\} \/>/,
+    /planCheckpoint\?\.status === "pending"[\s\S]*<PlanApprovalBar/,
   );
   assert.doesNotMatch(barSource, /feedback|changes_requested|request_changes|requestChanges/);
 });
@@ -245,8 +246,8 @@ test("pending approval keeps the draft while gating every composer control", () 
   assert.match(composerSource, /enabled: !inputBlocked/);
   assert.match(composerSource, /disabled=\{controlsBlocked\}/);
   assert.match(composerSource, /const controlsBlocked = approvalPending \|\| nativeSession;/);
-  assert.match(composerSource, /const sendBlocked = approvalPending \|\| pasting \|\| nativeInputBlocked;/);
-  assert.match(storeSource, /if \(get\(\)\.pendingPlans\[sessionId\]\?\.status === "pending"\) return/);
+  assert.match(composerSource, /const sendBlocked = approvalPending \|\| nativeInputBlocked;/);
+  assert.match(storeSource, /pendingPlans\[sessionId\]\?\.status === "pending"[\s\S]*config\.permissionMode === undefined/);
 });
 
 test("composer configuration is retained on the draft when no session is active", () => {
@@ -257,7 +258,7 @@ test("composer configuration is retained on the draft when no session is active"
   assert.match(composerSource, /disabled=\{controlsBlocked\}/);
 });
 
-test("Plan approval labels and remembered modes are locale-backed", () => {
+test("Plan approval labels and permission modes are locale-backed", () => {
   assert.match(englishSource, /modePlan: "Plan"/);
   assert.match(chineseSource, /modePlan: "规划"/);
   assert.match(englishSource, /modeGoal: "Goal"/);

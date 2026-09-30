@@ -2117,6 +2117,7 @@ sklm: {
     "retrying": "Contexte compacté ; nouvelle tentative de demande de modèle",
     "recovered": "Le résumé du contexte a échoué ; le contexte récent a été conservé et la tâche se poursuit",
     "failed": "Échec du compactage du contexte",
+    "failedRetrying": "Le compactage du contexte a échoué ; il sera réessayé à une limite de message ultérieure",
     "longThreadWarning": "Contexte compacté. Les threads longs perdent les détails antérieurs à chaque compactage : démarrez une nouvelle session pour un travail sans rapport."
   },
   "notifications": {

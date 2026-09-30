@@ -2117,6 +2117,7 @@ sklm: {
     "retrying": "Contexto compactado; al volver a intentar la solicitud del modelo",
     "recovered": "Error en el resumen de contexto; Se retuvo el contexto reciente y la tarea continúa.",
     "failed": "Error en la compactación del contexto.",
+    "failedRetrying": "La compactación del contexto falló; se volverá a intentar en un límite de mensaje posterior.",
     "longThreadWarning": "Contexto compactado. Los hilos largos pierden detalles anteriores con cada compactación: inicie una nueva sesión para trabajos no relacionados."
   },
   "notifications": {

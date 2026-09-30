@@ -456,6 +456,9 @@ function normalizePendingPlans(result: PlansPendingResult): PlansPendingResult {
   return {
     ...result,
     plans: result.plans.map(normalizePlanProposal),
+    checkpoint: result.checkpoint
+      ? normalizePlanProposal(result.checkpoint)
+      : undefined,
   };
 }
 
@@ -575,8 +578,8 @@ export const api = {
     invoke<SessionSummarizeTitleResponse>(IPC.invoke.sessionSummarizeTitle, req),
   configureSession: (
     id: string,
-    config: Pick<SessionSummary, "mode" | "providerId" | "modelId"> &
-      Partial<Pick<SessionSummary, "thinkingLevel" | "permissionMode">>,
+    config: Pick<SessionSummary, "mode"> &
+      Partial<Pick<SessionSummary, "providerId" | "modelId" | "thinkingLevel" | "permissionMode">>,
   ) =>
     invoke<{ session: SessionSummary }>(
       IPC.invoke.sessionConfigure,

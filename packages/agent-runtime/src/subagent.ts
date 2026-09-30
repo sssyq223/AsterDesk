@@ -586,6 +586,12 @@ export class SubagentRun {
               message: classifiedError.message,
             };
           }
+        } else if (stopReason !== "aborted") {
+          // A tool-use response completed this provider request. Its follow-up
+          // request gets a fresh consecutive-failure budget, matching the
+          // parent runtime instead of accumulating 429s across a long delegate.
+          this.providerTransientRetryAttempt = 0;
+          this.providerRateLimitRetryAttempt = 0;
         }
         const messageUsage = usageFromPi(message.usage);
         this.usage = addUsage(this.usage, messageUsage);

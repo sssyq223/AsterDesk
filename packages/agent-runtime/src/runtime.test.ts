@@ -2372,6 +2372,109 @@ describe("DesktopAgentRuntime plan transitions", () => {
     await runtime.dispose();
   });
 
+  it("accepts a Full access Goal that the host approved atomically", async () => {
+    const host = { call: vi.fn() };
+    const runtime = createRuntime({ host, turnId: "turn-1" });
+    const agent = (runtime as any).agent;
+
+    host.call.mockResolvedValueOnce({ ok: true, state: "planning" });
+    await agent.state.tools
+      .find((tool: any) => tool.name === "EnterGoalMode")
+      .execute("enter-goal-call", {});
+
+    const markdown = "# Goal\n\nShip it.\n\n## Acceptance criteria\n- tests pass\n";
+    const proposal = {
+      id: "proposal-goal-auto",
+      sessionId: "session-1",
+      turnId: "turn-1",
+      toolCallId: "submit-goal-call",
+      kind: "goal",
+      title: "Ship it",
+      markdown,
+      plan: markdown,
+      question: "Approve?",
+      artifact: {
+        relativePath: ".pi/goal/proposal-goal-auto.md",
+        sha256: "auto123",
+        sizeBytes: markdown.length,
+      },
+      version: 2,
+      status: "approved",
+      targetPermissionMode: "auto",
+      executionId: "execution-auto",
+      executionState: "queued",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    host.call.mockResolvedValueOnce({
+      status: "approved",
+      proposal,
+      execution: {
+        id: "execution-auto",
+        proposalId: proposal.id,
+        sessionId: proposal.sessionId,
+        kind: "goal",
+        plan: markdown,
+        title: proposal.title,
+        question: proposal.question,
+        artifact: proposal.artifact,
+        targetPermissionMode: "auto",
+        state: "queued",
+      },
+    });
+
+    const result = await agent.state.tools
+      .find((tool: any) => tool.name === "SubmitGoal")
+      .execute("submit-goal-call", {
+        title: proposal.title,
+        markdown,
+        question: proposal.question,
+      });
+
+    expect(result.terminate).toBe(true);
+    expect(result.content[0].text).toContain("Full access");
+    expect(runtime.getMode()).toBe("agent");
+    expect(runtime.getStatus().planningState).toBe("inactive");
+    expect(agent.state.tools.map((tool: any) => tool.name)).not.toContain("SubmitGoal");
+
+    await runtime.dispose();
+  });
+
+  it("keeps the model turn alive when a Goal submission fails", async () => {
+    const error = Object.assign(new Error("workspace unavailable"), {
+      data: { errorCode: "PLAN_WORKSPACE_REQUIRED" },
+    });
+    const host = { call: vi.fn() };
+    const runtime = createRuntime({ host, turnId: "turn-1" });
+    const agent = (runtime as any).agent;
+
+    host.call.mockResolvedValueOnce({ ok: true, state: "planning" });
+    const enterTool = agent.state.tools.find(
+      (tool: any) => tool.name === "EnterGoalMode",
+    );
+    await enterTool.execute("enter-goal-call", {});
+
+    host.call.mockRejectedValueOnce(error);
+    const submitTool = agent.state.tools.find(
+      (tool: any) => tool.name === "SubmitGoal",
+    );
+    const result = await submitTool.execute("submit-goal-call", {
+      title: "Ship it",
+      markdown: "# Goal\n\nShip it.\n\n## Acceptance criteria\n- tests pass",
+      question: "Approve this goal?",
+    });
+
+    expect(result).toMatchObject({
+      isError: true,
+      details: { errorCode: "PLAN_WORKSPACE_REQUIRED" },
+    });
+    expect(result.terminate).toBeUndefined();
+    expect(runtime.getMode()).toBe("goal");
+    expect(runtime.getStatus().planningState).toBe("planning");
+
+    await runtime.dispose();
+  });
+
   it("blocks a submit tool that does not belong to the active contract mode", async () => {
     const runtime = createRuntime({ mode: "goal" });
     const beforeToolCall = (runtime as any).agent.beforeToolCall as Function;
@@ -3975,8 +4078,8 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     expect(claim(gateway502, "stream")).toBe(2);
     expect(claim(gateway502, "request")).toBe(3);
     expect(claim(gateway502, "stream")).toBe(4);
-    // Ten retries after the initial attempt, then the failure is terminal.
-    expect(PROVIDER_TRANSIENT_MAX_RETRIES).toBe(10);
+    // Twenty consecutive retries after the initial attempt, then the failure is terminal.
+    expect(PROVIDER_TRANSIENT_MAX_RETRIES).toBe(20);
     for (let attempt = 5; attempt <= PROVIDER_TRANSIENT_MAX_RETRIES; attempt += 1) {
       expect(claim(gateway502, attempt % 2 === 1 ? "request" : "stream")).toBe(
         attempt,
@@ -3994,6 +4097,12 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     expect(claim(gateway502, "request")).toBe(1);
     expect(claim(rateLimited, "request")).toBe(1);
     expect(claim(rateLimited, "stream")).toBe(2);
+
+    // A successful provider response (including toolUse) starts the next model
+    // request at attempt 1 instead of accumulating failures across the Goal.
+    (runtime as any).resetProviderRetryStreak();
+    expect(claim(rateLimited, "request")).toBe(1);
+    expect(claim(gateway502, "stream")).toBe(1);
 
     (runtime as any).resetRunRecoveryState();
     // Permanent failures never claim a retry, whatever the phase.
@@ -4168,7 +4277,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     }
 
     const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
-    // Four retries after the initial attempt, then the failure is surfaced.
+    // The shared consecutive-failure budget is exhausted, then the failure is surfaced.
     expect(continues).toBe(PROVIDER_TRANSIENT_MAX_RETRIES);
     expect(events.filter((event) => event.type === "message_start")).toHaveLength(1);
     expect(events).toContainEqual(
@@ -4191,7 +4300,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     await runtime.dispose();
   });
 
-  it("surfaces repeated 429s only after exhausting the ten-retry budget", async () => {
+  it("surfaces repeated 429s only after twenty consecutive retries", async () => {
     const onEvent = vi.fn();
     const runtime = createRuntime({ onEvent });
     const agent = (runtime as any).agent;
@@ -6204,7 +6313,15 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     (runtime as any).maybeStartBackgroundCompaction("active_turn");
     const failedJob = (runtime as any).backgroundCompaction;
     await failedJob.promise;
+    const failureEventsAfterSettle = onEvent.mock.calls
+      .map(([envelope]) => (envelope as any).event)
+      .filter((event) => event.type === "compaction_end" && !event.ok);
+    expect(failureEventsAfterSettle).toHaveLength(1);
+    expect(failureEventsAfterSettle[0]).toEqual(
+      expect.objectContaining({ willRetry: true }),
+    );
     failedJob.completedAt = Date.now() - 60_000;
+    (runtime as any).backgroundCompactionRetryAfter = Date.now() - 1;
     (runtime as any).appendLiveEntry("new-output", {
       role: "assistant",
       content: [{ type: "text", text: "response kept growing" }],
@@ -6227,15 +6344,11 @@ describe("DesktopAgentRuntime inline context compaction", () => {
 
     expect(buildCheckpoint).toHaveBeenCalledTimes(2);
     expect((runtime as any).backgroundCompaction).not.toBe(failedJob);
-    expect(onEvent.mock.calls.map(([envelope]) => (envelope as any).event)).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          type: "compaction_end",
-          ok: false,
-          willRetry: true,
-        }),
-      ]),
-    );
+    expect(
+      onEvent.mock.calls
+        .map(([envelope]) => (envelope as any).event)
+        .filter((event) => event.type === "compaction_end" && !event.ok),
+    ).toHaveLength(1);
     await runtime.dispose();
   });
 
@@ -6256,7 +6369,9 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     );
     const compactedStatusIndex = events.findIndex(
       (event) =>
-        event.type === "status" && event.status.contextTokens === 40_000,
+        event.type === "status" &&
+        event.status.contextTokens === 40_000 &&
+        event.status.contextGeneration === 1,
     );
     expect(compactedStatusIndex).toBeGreaterThanOrEqual(0);
     expect(compactedStatusIndex).toBeLessThan(compactionEndIndex);

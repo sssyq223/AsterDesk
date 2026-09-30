@@ -27,7 +27,7 @@ test("Agent and Plan permission menus present only effective selectable modes", 
   assert.doesNotMatch(permissionControlSource, /\["inherit",/);
 });
 
-test("Goal keeps the permission chip visible but fixes it to Full access (auto)", () => {
+test("Goal shows and edits the session's effective permission mode", () => {
   const permissionControlSource = composerSource.slice(
     composerSource.indexOf('className="composer-permission"'),
     composerSource.indexOf('<div className="composer-right">'),
@@ -35,11 +35,12 @@ test("Goal keeps the permission chip visible but fixes it to Full access (auto)"
 
   assert.match(
     composerSource,
-    /const composerPermissionMode: Exclude<PermissionMode, "inherit"> =\s*\n\s*mode === "goal" \? "auto" : effectivePermissionMode;/,
+    /const composerPermissionMode: Exclude<PermissionMode, "inherit"> =\s*\n\s*effectivePermissionMode;/,
   );
-  assert.match(permissionControlSource, /mode === "goal" \? undefined : "menu"/);
-  assert.match(permissionControlSource, /disabled=\{controlsBlocked \|\| mode === "goal"\}/);
-  assert.match(permissionControlSource, /permissionOpen && mode !== "goal"/);
+  assert.match(permissionControlSource, /aria-haspopup="menu"/);
+  assert.match(permissionControlSource, /disabled=\{controlsBlocked\}/);
+  assert.match(permissionControlSource, /open=\{permissionOpen\}/);
+  assert.doesNotMatch(permissionControlSource, /mode === "goal" \? "auto"/);
 });
 
 test("permission tiers have descriptions and full-access styling without changing policy values", async () => {

@@ -16,7 +16,11 @@ import {
   buildTranscriptEntries,
   type AssistantTurnEntry,
 } from "./assistant-turns";
-import { latestMessageUsage, resolveContextWindow } from "./context-usage";
+import {
+  durableMessageContextTokens,
+  latestMessageUsage,
+  resolveContextWindow,
+} from "./context-usage";
 
 export type LatestTurnContextInspector = {
   usage: MessageUsage;
@@ -100,6 +104,7 @@ export function latestTurnContextInspector(
     activeRuntimeStatus.contextTokens >= 0
       ? Math.round(activeRuntimeStatus.contextTokens)
       : undefined;
+  const restoredContextTokens = durableMessageContextTokens(currentMessages);
 
   return {
     // Occupancy and provider cache/input/output use this last request.
@@ -115,7 +120,7 @@ export function latestTurnContextInspector(
         providerModels,
         providers,
       ),
-    contextTokens: runtimeContextTokens,
+    contextTokens: runtimeContextTokens ?? restoredContextTokens,
     contextDiagnostics: activeRuntimeStatus?.contextDiagnostics,
     tools: latestTurn ? assistantTurnTools(latestTurn) : [],
     responseDurationMs: latestTurn
