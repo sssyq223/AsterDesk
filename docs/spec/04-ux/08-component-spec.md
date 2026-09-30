@@ -1776,6 +1776,9 @@ message its checkpoint covers.
 - One centered label — how many times the session has compacted — with no
   hairline on either side (D297); the label and its vertical spacing alone
   mark the checkpoint.
+- Its context-bounds glyph keeps the row's 15px icon box but spans the same
+  visible width as the adjacent 14px activity icons, so its optical left edge
+  aligns with Search rows without moving the shared text column (D462).
 - A second muted segment states the summary's estimated token cost, or that no
   summary was generated (the no-summary family).
 - `--ds-text-muted` at `--text-2xs` with tabular numerals; the detail segment
@@ -2655,7 +2658,9 @@ reasoning-level control.
   different session's queue is not affected by switching sessions. Running with
   an empty draft changes this same submit slot to Stop. Clear the draft to
   expose the immediate-stop action.
-- Queued row: the text, then move up, move down, Send now, edit, and remove.
+- Queued row: the message text uses the same `--text-base` size and
+  `--leading-chat` rhythm as conversation body text, followed by move up, move
+  down, Send now, edit, and remove.
   Move up/down swaps the row with its adjacent waiting neighbour and mirrors the
   Host's durable `position`; at the waiting-block boundary it is a no-op and
   never crosses into the promoted block. Edit removes the row and returns its
@@ -3428,7 +3433,7 @@ responses cannot restore an earlier order. The default-model picker and Composer
 model groups follow the persisted order. Sorting changes neither the selected
 default nor provider configuration. OAuth accounts remain in their separate section.
 
-1. **Defaults card** — a compact settings row reusing the shared
+1. **Defaults card** — two compact settings rows reusing the shared
    14px/16px row geometry; the Default model label sits above the provider name
    and exact model ID, while a quiet Change action opens the picker without
    duplicating the current value. The floating listbox is anchored to that
@@ -3437,7 +3442,12 @@ default nor provider configuration. OAuth accounts remain in their separate sect
    groups model-level options by provider, marks the exact current entry, bounds
    its own height so many configured models scroll instead of stretching the
    card, flips above the trigger when there is no room below, and closes on
-   Escape, an outside press, or the trigger scrolling out of view;
+   Escape, an outside press, or the trigger scrolling out of view. A second row
+   exposes the selected model binding's default thinking level, constrained to
+   that binding's enabled levels (plus omit for reasoning models); changing it
+   updates `ModelBinding.defaultThinkingLevel`, so new sessions inherit it while
+   existing sessions keep their stored level. Non-reasoning models show the
+   single disabled Off value;
    global operating mode, command shell, and Enter-to-send live in the Settings
    AI destination
 2. **Vendor accounts** — section title + primary Add account action and one
@@ -3538,7 +3548,9 @@ default nor provider configuration. OAuth accounts remain in their separate sect
   through `providers.create` / `providers.update`; runtime callers continue to
   use the first configured model until multi-model conversation selection is
   implemented
-- Make default updates `defaultProviderId` / `defaultModelId` only
+- Make default model updates `defaultProviderId` / `defaultModelId` only; the
+  adjacent default-thinking control updates only the selected model binding's
+  `defaultThinkingLevel`
 
 ### 19.5 Accessibility
 - Segmented controls expose `aria-pressed`

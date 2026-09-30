@@ -58,8 +58,9 @@ function ChangesCard({ summary, onReview, canReview, compact }: {
         <div className="composer-changes-heading" aria-live="polite" aria-atomic="true">
           <span className="composer-changes-label">{label}</span>
           <span className="composer-changes-totals">
-            {summary.hasTextChanges ? <LineCounts additions={summary.additions} deletions={summary.deletions} /> : null}
-            {summary.countsIncomplete ? <span className="composer-changes-incomplete">{t("chat.composerChanges.incomplete")}</span> : null}
+            {summary.hasTextChanges && !summary.countsIncomplete ? (
+              <LineCounts additions={summary.additions} deletions={summary.deletions} />
+            ) : null}
           </span>
         </div>
         {canReview ? <button type="button" className="composer-changes-review" onClick={onReview}>

@@ -139,8 +139,9 @@ test("a completed change row ends at its counts, with no trailing marker", async
   assert.match(source, /<span className="transcript-completed-changes-scope">/);
   assert.match(source, /file\.root === "external"/);
   assert.match(source, /file\.binary/);
-  // The per-row incomplete marker (a bare `—` after the counts) is gone. The
-  // condition is still reported, but in words, in the header.
+  // Unknown historical counts suppress the aggregate instead of presenting a
+  // partial total followed by a warning that looks like a broken counter.
   assert.doesNotMatch(source, /file\.countsIncomplete/);
   assert.match(source, /summary\.countsIncomplete/);
+  assert.doesNotMatch(source, /chat\.composerChanges\.incomplete/);
 });

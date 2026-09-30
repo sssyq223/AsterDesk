@@ -2,7 +2,7 @@ export const PROTOCOL_VERSION = 11 as const;
 export const SCHEMA_VERSION = 16 as const;
 export const APP_ID = "net.aiuo.asterdesk";
 export const APP_NAME = "AsterDesk";
-export const APP_VERSION = "0.15.1-custom.5";
+export const APP_VERSION = "0.16.0";
 
 export const APP_MENU_COMMANDS = [
   "newTask",

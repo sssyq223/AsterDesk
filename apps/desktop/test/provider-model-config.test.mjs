@@ -208,7 +208,8 @@ test("default model selection saves the exact model and provider", () => {
 });
 
 test("default model picker shows account labels for duplicate vendor rows", () => {
-  assert.match(pageSource, /import \{ composerProviderDisplayName, composerProviderSearchText \} from/);
+  assert.match(pageSource, /composerProviderDisplayName,/);
+  assert.match(pageSource, /composerProviderSearchText,/);
   assert.match(pageSource, /composerProviderSearchText\(provider\)/);
   assert.match(pageSource, /composerProviderDisplayName\(defaultProvider\)/);
   assert.match(pageSource, /composerProviderDisplayName\(provider\)/);

@@ -11,6 +11,15 @@ export function isThinkingActive(message: UiMessage, active: boolean): boolean {
   return active && message.status === "streaming" && !message.content.trim();
 }
 
+/** Provider thinking is a live phase, not a durable process step. */
+export function isTransientThinkingVisible(
+  message: UiMessage,
+  active: boolean,
+  responseStarted = false,
+): boolean {
+  return !responseStarted && isThinkingActive(message, active);
+}
+
 export function isTurnThinking(
   parts: readonly AssistantTurnPart[],
   active: boolean,
@@ -95,10 +104,34 @@ export function projectTurnProcess(entry: AssistantTurnEntry) {
   return { process, responses };
 }
 
+/**
+ * Whether a process part can paint anything inside the disclosure.
+ *
+ * Providers sometimes emit an empty thinking frame before the answer. The
+ * activity renderer intentionally drops that frame, so the disclosure gate and
+ * its step count must drop it too; otherwise the header advertises one step
+ * whose expanded body is empty.
+ */
+export function processPartHasVisibleContent(part: AssistantTurnPart): boolean {
+  if (part.kind === "activity") {
+    return part.items.some(
+      (item) =>
+        item.kind !== "thinking" || Boolean(item.message.thinking?.trim()),
+    );
+  }
+  if (part.message.role === "user") return true;
+  return Boolean(
+    part.message.content.trim() ||
+      part.message.thinking?.trim() ||
+      part.message.error,
+  );
+}
+
 export function visibleProcessSteps(
   parts: readonly AssistantTurnPart[],
-  mode: ThinkingDisplayMode,
+  _mode: ThinkingDisplayMode,
   active: boolean,
+  responseStarted = false,
 ): number {
   let count = 0;
   for (const part of parts) {
@@ -107,11 +140,12 @@ export function visibleProcessSteps(
       continue;
     }
     for (const item of part.items) {
-      if (
-        item.kind === "tool" ||
-        mode === "detailed" ||
-        isThinkingActive(item.message, active)
-      ) {
+      if (item.kind === "thinking" && !item.message.thinking?.trim()) continue;
+      if (item.kind === "thinking") {
+        if (isTransientThinkingVisible(item.message, active, responseStarted)) {
+          count += 1;
+        }
+      } else {
         count += 1;
       }
     }

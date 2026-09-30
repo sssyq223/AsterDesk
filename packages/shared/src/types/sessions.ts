@@ -23,6 +23,18 @@ export type SessionCapabilities = {
   canRefresh: boolean;
 };
 
+/** Durable provenance for a one-shot SideAsk branch. Keeping this on the
+ * session row prevents background title generation or a renderer restart from
+ * turning the hidden child into a normal sidebar conversation. */
+export type SideAskParent = {
+  sessionId: string;
+  messageId: string;
+  question?: string;
+  displayQuestion?: string;
+  selectedText?: string;
+  title?: string;
+};
+
 export type SessionSummary = {
   id: string;
   /** Transcript authority. Omitted by older hosts and normalized to `desktop`. */
@@ -31,6 +43,7 @@ export type SessionSummary = {
   capabilities?: SessionCapabilities;
   /** Stable machine-readable reason why a native session cannot be continued. */
   readOnlyReason?: string;
+  sideAskParent?: SideAskParent;
   title: string;
   /** Number of messages in the current canonical transcript. */
   messageCount: number;

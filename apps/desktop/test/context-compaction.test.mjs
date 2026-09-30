@@ -26,6 +26,7 @@ const [
   hostSessions,
   hostTranscripts,
   transcript,
+  icons,
   inspector,
   turns,
   styles,
@@ -44,6 +45,7 @@ const [
   read("../../../crates/host-core/src/sessions.rs"),
   read("../../../crates/host-core/src/transcripts.rs"),
   readTranscriptSource(),
+  read("../src/components/icons.tsx"),
   read("../src/components/ContextUsageInspector.tsx"),
   read("../src/lib/assistant-turns.ts"),
   loadStyles(),
@@ -169,7 +171,8 @@ test("the no-summary rollover family stays an internal switch", () => {
 
 test("compaction prepares in the background and installs at a safe boundary", () => {
   assert.match(runtime, /maybeStartBackgroundCompaction/);
-  assert.match(runtime, /BACKGROUND_COMPACTION_RATIO/);
+  assert.match(runtime, /COMPACTION_AUTO_LIMIT_RATIO = 0\.9/);
+  assert.match(runtime, /BACKGROUND_COMPACTION_RATIO = 0\.95/);
   assert.match(runtime, /background: true/);
   assert.match(runtime, /private async installBackgroundCompactionIfReady\(/);
   assert.match(
@@ -297,10 +300,20 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   assert.doesNotMatch(turns, /anchored\.get\(message\.id\)/);
   assert.match(transcript, /function CompactionRow\(\{ mark \}/);
   assert.match(transcript, /chat\.compactionRow/);
+  assert.match(transcript, /<IconContextCompaction size=\{15\} \/>/);
+  assert.match(icons, /<path d="M8 4H3v16h5" \/>/);
+  assert.match(icons, /<path d="M16 4h5v16h-5" \/>/);
+  assert.match(icons, /<path d="M9 9h6" \/>/);
+  assert.match(icons, /<path d="M9 14h5" \/>/);
+  assert.doesNotMatch(transcript, /<IconArchive size=\{13\} \/>/);
   assert.match(transcript, /mark\.summarized/);
   assert.match(transcript, /className="transcript-compaction-row transcript-compaction-row-button"/);
   assert.match(transcript, /className="transcript-compaction-dialog-backdrop"/);
   assert.match(transcript, /className="transcript-compaction-dialog-summary"/);
+  assert.match(
+    styles,
+    /\.transcript-compaction-dialog-summary\s*\{[^}]*color:\s*var\(--ds-text-primary\)/,
+  );
   assert.match(transcript, /setSummaryOpen\(true\)/);
   assert.match(transcript, /mark\.summary/);
   assert.match(transcript, /chat\.compactionRowNoSummary/);

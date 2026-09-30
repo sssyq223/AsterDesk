@@ -117,8 +117,6 @@ export function AppShell() {
             />
           ) : null}
 
-          <SideAskPanel />
-
           {workPanelMaximized && (
             /* MainChat is absent; the panel header owns dragging while this
                pass-through row keeps the shell controls available. */
@@ -169,6 +167,7 @@ export function AppShell() {
                 )}
               </div>
             )}
+            <SideAskPanel />
             <UpdateBanner />
 
             {backendDown && (

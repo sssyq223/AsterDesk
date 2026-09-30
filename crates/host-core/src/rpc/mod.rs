@@ -2064,19 +2064,27 @@ async fn handle_request(
                 .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
             let title = params.get("title").and_then(|v| v.as_str());
             let through_message_id = params.get("throughMessageId").and_then(|v| v.as_str());
+            let side_ask_parent = params
+                .get("sideAskParent")
+                .filter(|value| value.is_object());
             let st = state.lock().await;
-            let session =
-                match sessions::fork_session_through(&st.db, session_id, title, through_message_id)
-                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
-                {
-                    sessions::ForkSessionResult::Created(session) => session,
-                    sessions::ForkSessionResult::NotFound => {
-                        return Err(rpc_err(1007, "session not found", "NOT_FOUND"))
-                    }
-                    sessions::ForkSessionResult::Busy => {
-                        return Err(rpc_err(1008, "session is running", "CONFLICT"))
-                    }
-                };
+            let session = match sessions::fork_session_through_with_side_ask(
+                &st.db,
+                session_id,
+                title,
+                through_message_id,
+                side_ask_parent,
+            )
+            .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            {
+                sessions::ForkSessionResult::Created(session) => session,
+                sessions::ForkSessionResult::NotFound => {
+                    return Err(rpc_err(1007, "session not found", "NOT_FOUND"))
+                }
+                sessions::ForkSessionResult::Busy => {
+                    return Err(rpc_err(1008, "session is running", "CONFLICT"))
+                }
+            };
             Ok(json!({ "session": session }))
         }
         "session.moveProject" => {
@@ -2613,7 +2621,9 @@ async fn handle_request(
                 .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
             let st = state.lock().await;
             // This private host-core RPC is called by trusted adapters, not RACP input.
-            let limit = params.get("maxPerSession").and_then(|v| v.as_i64())
+            let limit = params
+                .get("maxPerSession")
+                .and_then(|v| v.as_i64())
                 .unwrap_or(turn_queue::MAX_QUEUED_TURNS_PER_SESSION);
             if !(0..=100).contains(&limit) {
                 return Err(rpc_err(1002, "invalid queue capacity", "INVALID_PARAMS"));
@@ -2673,9 +2683,13 @@ async fn handle_request(
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
             if let Some(destination) = params.get("direction").filter(|v| v.is_object()) {
-                let session_id = destination.get("sessionId").and_then(|v| v.as_str())
+                let session_id = destination
+                    .get("sessionId")
+                    .and_then(|v| v.as_str())
                     .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
-                let target_id = destination.get("targetId").and_then(|v| v.as_str())
+                let target_id = destination
+                    .get("targetId")
+                    .and_then(|v| v.as_str())
                     .ok_or_else(|| rpc_err(1002, "targetId required", "INVALID_PARAMS"))?;
                 let after = match destination.get("placement").and_then(|v| v.as_str()) {
                     Some("before") => false,

@@ -153,6 +153,33 @@ export const IconBookOpen = icon(BookOpen);
 export const IconClipboard = icon(ClipboardPaste);
 export const IconArchive = icon(Archive);
 export const IconArchiveRestore = icon(ArchiveRestore);
+/** Context rollover: retained content compressed between the context bounds. */
+export function IconContextCompaction({
+  size = 16,
+  style,
+  strokeWidth = 1.75,
+  ...props
+}: IconProps) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+      style={withScaledIconStyle(size, style)}
+    >
+      <path d="M8 4H3v16h5" />
+      <path d="M16 4h5v16h-5" />
+      <path d="M9 9h6" />
+      <path d="M9 14h5" />
+    </svg>
+  );
+}
 export const IconActivity = icon(Activity);
 export const IconArrowUpDown = icon(ArrowUpDown);
 export const IconSearch = icon(Search);

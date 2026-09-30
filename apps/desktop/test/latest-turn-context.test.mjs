@@ -280,4 +280,6 @@ test("latest turn inspector exposes request-side reduction diagnostics", () => {
     toolResultsShortened: 3,
     thinkingBlocksRemoved: 2,
   });
+  assert.equal(inspector?.contextWindow, 256_000);
+  assert.equal(inspector?.contextTokens, 7_200);
 });

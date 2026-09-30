@@ -268,6 +268,10 @@
 }
 
 .thread-content {
+  /* The live elapsed row becomes the settled turn-process header in place.
+     Sharing this metric keeps its text baseline fixed across that handoff. */
+  --turn-process-header-height: 34px;
+  --runtime-status-gap: 4px;
   box-sizing: border-box;
   width: min(100%, var(--chat-content-max-width));
   margin: 0 auto;
@@ -276,7 +280,10 @@
   /* The docked composer has 20px side rails. Keep transcript prose on the
      same inner edge so tool rows and completion text do not sit wider than
      the input box. */
-  padding: 20px 20px calc(var(--composer-dock-height, 228px) + 16px);
+  padding: 20px 20px calc(
+    var(--composer-dock-height, 228px) + 16px +
+      var(--submitted-turn-runway, 0px)
+  );
 }
 
 
@@ -391,11 +398,14 @@
   padding: 2px 0 12px;
 }
 
-/* Runtime feedback is ordinary transcript flow. It grows below the current
- * reading position and never reserves a permanent tail slot that can lift the
- * messages above it when the turn starts or drop them when it settles. */
+/* Runtime feedback is ordinary transcript flow. A newly submitted turn is
+ * positioned above the composer with room for this status and the answer to
+ * grow below it; it never reserves a permanent tail slot. */
 .transcript-runtime-status {
-  --transcript-body-gap: var(--chat-transcript-gap, 8px);
+  /* This is space between two rows, not the transcript's one-line vertical
+     rhythm. Reusing --chat-transcript-gap here expanded it to a full 24.5px
+     line in readability mode. */
+  --transcript-body-gap: var(--runtime-status-gap, 4px);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -405,7 +415,18 @@
   position: relative;
   z-index: 10;
   height: auto;
-  min-height: 0;
+  /* Keep both tail rows reserved for the whole running turn. The timing row is
+   * always mounted; the phase row (waiting, planning, retrying, compacting)
+   * comes and goes as ownership moves between the runtime, tools, and streamed
+   * answer. Without this second-line reserve, pinned follow moves the existing
+   * transcript up when the phase appears and back down when it clears (issue
+   * #323). Use the same readable line metric as the rendered rows so font-scale
+   * changes cannot reintroduce a fractional height mismatch. */
+  min-height: calc(
+    var(--turn-process-header-height, 34px) +
+      var(--transcript-body-gap) +
+      var(--chat-transcript-line-height, 24.5px)
+  );
   max-height: none;
   overflow: visible;
 }
@@ -416,7 +437,8 @@
   display: flex;
   width: 100%;
   min-width: 0;
-  min-height: var(--chat-transcript-line-height, 24.5px);
+  height: var(--turn-process-header-height, 34px);
+  min-height: var(--turn-process-header-height, 34px);
   align-items: center;
   padding-inline: 0;
   border-bottom: 0;
@@ -464,6 +486,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The waiting clock belongs to its label, not to the far edge of the row.
+   Other phases keep their flexible label because retry controls may need the
+   remaining width. */
+.transcript-runtime-status
+  > .run-activity-indicator[data-phase="waiting-model"]
+  .working-indicator-label {
+  flex: 0 1 auto;
 }
 
 
@@ -756,18 +787,20 @@
 
 .sideask-marker::before {
   content: "";
-  width: 12px;
+  width: calc(var(--dash-w, 8px) * var(--magnify, 1));
   height: 2px;
   border-radius: var(--radius-full);
-  background: color-mix(in oklab, var(--ds-accent) 48%, transparent);
-  transition: width var(--motion-duration-fast) var(--motion-ease-out),
+  background: color-mix(in oklab, var(--ds-text-primary) 14%, transparent);
+  transition: width 90ms var(--motion-ease-out),
     background var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .sideask-marker:hover::before,
-.sideask-marker:focus-visible::before,
+.sideask-marker:focus-visible::before {
+  background: #8b5cf6;
+}
+
 .sideask-marker.active::before {
-  width: 20px;
   background: #8b5cf6;
 }
 
@@ -780,11 +813,15 @@
   pointer-events: none;
 }
 
+.sideask-popover-question-label {
+  margin-top: 10px;
+}
+
 .message-row.sideask-source-selected {
+  /* The exact selected range/inline host carries the highlight. Keep the row
+     marker class layout-neutral so a selected word never paints the whole
+     assistant reply. */
   position: relative;
-  border-radius: var(--radius-md);
-  background: transparent;
-  box-shadow: inset 2px 0 0 color-mix(in srgb, #8b5cf6 72%, transparent);
 }
 
 ::highlight(sideask-source-selected) {
@@ -832,7 +869,7 @@
   gap: 0;
   border: 0;
   border-radius: 0;
-  background: var(--ds-bg-primary);
+  background: transparent;
   color: color-mix(in oklab, var(--ds-text-primary) 55%, transparent);
   box-shadow: none;
   cursor: pointer;
@@ -840,10 +877,23 @@
     color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.sideask-panel-toggle:hover,
-.sideask-panel-toggle.active {
+/* Once the work dock is open, the main pane ends at the dock's left edge.
+   Keep SideAsk in that pane so its control and card cannot land inside the
+   dock or be mistaken for one of the dock controls. */
+.app-shell:has(> .work-panel) .main-pane > .sideask-panel-toggle {
+  position: absolute;
+  right: 14px;
+}
+
+.sideask-panel-toggle:hover {
   background: var(--ds-bg-hover);
-  color: var(--ds-accent);
+  color: var(--ds-text-primary);
+}
+
+.sideask-panel-toggle:active,
+.sideask-panel-toggle.active {
+  background: var(--ds-bg-active);
+  color: var(--ds-text-primary);
 }
 
 .sideask-panel-count {
@@ -873,12 +923,8 @@
 
 .sideask-panel-card {
   width: min(340px, 34vw);
-  max-height: calc(100% - var(--ds-toolbar-height) - 28px);
-}
-
-.app-shell.sideask-open .main-pane {
-  margin-right: min(368px, calc(34vw + 28px));
-  transition: margin-right var(--motion-duration-normal) var(--motion-ease-out);
+  min-height: min(420px, calc(100% - var(--ds-toolbar-height) - 14px));
+  max-height: calc(100% - var(--ds-toolbar-height) - 14px);
 }
 
 .sideask-panel-message-card {
@@ -1146,19 +1192,17 @@
  * specific selector. Reassert the overlay levels here so the trigger and
  * card stay above the main conversation surface instead of opening invisibly
  * underneath it. */
+.main-pane > .sideask-panel-toggle,
 .app-shell > .sideask-panel-toggle {
   z-index: 1201;
 }
 
+.main-pane > .sideask-panel,
 .app-shell > .sideask-panel {
   z-index: 1200;
 }
 
 @media (max-width: 720px) {
-  .app-shell.sideask-open .main-pane {
-    margin-right: min(300px, 42vw);
-  }
-
   .sideask-panel {
     right: 8px;
     width: min(300px, 42vw);

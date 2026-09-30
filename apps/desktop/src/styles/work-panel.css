@@ -275,6 +275,8 @@
    geometry and transparent seat from chrome.css, beside the subagent back
    control's own matching rule, so the group reads as quiet icon controls. */
 .work-panel-actions {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -319,7 +321,7 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-md);
+  border-radius: 0;
   background: transparent;
   color: var(--ds-text-secondary);
   transition:

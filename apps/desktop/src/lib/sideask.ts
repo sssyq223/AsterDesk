@@ -16,7 +16,7 @@ export function resolveSideAskSelection(
 ): string | undefined {
   const source = (sourceText || "").replace(/\s+/g, " ").trim();
   const candidate = selectedText?.replace(/\s+/g, " ").trim();
-  if (candidate && candidate.length <= 160 && source.includes(candidate)) {
+  if (candidate && candidate.length <= 600 && source.includes(candidate)) {
     return candidate;
   }
   if (!source || !question) return undefined;

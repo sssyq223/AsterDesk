@@ -88,7 +88,8 @@
   --ds-text-faint: color-mix(in oklab, var(--gray-0) 38%, transparent);
   --ds-activity-heading: var(--ds-text-primary);
   --ds-activity-ink: var(--ds-info);
-  --ds-sidebar-icon: var(--ds-text-muted);
+  /* One readable icon ink for both the conversation rail and Settings rail. */
+  --ds-sidebar-icon: var(--ds-text-secondary);
   --ds-border-default: color-mix(in oklab, var(--gray-0) 8%, transparent);
   --ds-border-subtle: color-mix(in oklab, var(--gray-0) 5%, transparent);
   --ds-border-strong: color-mix(in oklab, var(--gray-0) 14%, transparent);
@@ -108,6 +109,8 @@
   --ds-accent: var(--gray-0);
   --ds-accent-hover: var(--gray-100);
   --ds-accent-soft: var(--gray-300);
+  --ds-file-link: #78a9ff;
+  --ds-file-link-hover: #9bbfff;
   /* Focus rings / resize affordances. Tied to the accent so themes stay monochrome. */
   --ds-focus: var(--ds-accent);
   /* Settings fields and shared inset searches keep their built-in tones. */
@@ -183,9 +186,17 @@
     2 * var(--ds-work-panel-toggle-size) + 4px + 8px
   );
   /* Three renderer-drawn controls use the same 28px seat as the adjacent
-     SideAsk and work-panel controls, with one 4px gap between seats. */
-  --ds-window-controls-width: calc(
+     SideAsk and work-panel controls, with one 4px gap between seats. Keep a
+     small painted inset after Close so its hit target does not touch the
+     physical window edge. The total lane remains the single reservation used
+     by titlebars and neighbouring shell controls. */
+  --ds-window-controls-edge-inset: 4px;
+  --ds-window-controls-buttons-width: calc(
     3 * var(--ds-work-panel-toggle-size) + 2 * var(--ds-work-panel-control-gap)
+  );
+  --ds-window-controls-width: calc(
+    var(--ds-window-controls-buttons-width) +
+      var(--ds-window-controls-edge-inset)
   );
   /* macOS traffic lights sit at the window's top-left. Their footprint is
      native geometry, injected at boot from @asterdesk/shared (window-chrome.ts)
@@ -242,7 +253,7 @@
   /* MoldPilot light palette: dark slate headings, readable slate metadata. */
   --ds-activity-heading: #263342;
   --ds-activity-ink: var(--ds-info);
-  --ds-sidebar-icon: #526579;
+  --ds-sidebar-icon: var(--ds-text-secondary);
   --ds-border-default: #d5dde6;
   --ds-border-subtle: #e2e8ef;
   --ds-border-strong: #b9c4cf;
@@ -255,6 +266,8 @@
   --ds-accent: #172334;
   --ds-accent-hover: #243246;
   --ds-accent-soft: #52667b;
+  --ds-file-link: #285fa8;
+  --ds-file-link-hover: #1f4f90;
   --ds-focus: var(--ds-accent);
   --ds-settings-field-bg: #ffffff;
   --ds-settings-nav-active: #e1e7ed;

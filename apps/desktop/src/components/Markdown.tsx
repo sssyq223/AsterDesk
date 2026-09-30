@@ -32,6 +32,7 @@ import {
   IconCode,
   IconCopy,
   IconExternal,
+  IconFolderOpen,
   IconGlobe,
   IconImage,
   IconWorkflow,
@@ -51,7 +52,10 @@ import {
 } from "../lib/latex-math";
 import { useAppStore } from "../stores/app-store";
 import { useReferencedImageDataUrl } from "../lib/use-referenced-image-data-url";
-import { useOpenChatFileRef } from "../hooks/use-preview-target";
+import {
+  useOpenChatFileRef,
+  useRevealChatFileRef,
+} from "../hooks/use-preview-target";
 import {
   remarkChatFileLinks,
   resolvePreviewTarget,
@@ -74,6 +78,7 @@ import {
   type LineCache,
   type ThemeMode,
 } from "../lib/shiki";
+import { segmentStreamingText } from "../lib/streaming-text";
 
 /*
  * Streaming-optimized chat markdown renderer.
@@ -526,10 +531,21 @@ function Anchor({
   const root = useAppStore((s) => s.workspace?.path);
   const baseDir = useContext(MarkdownBaseDirContext);
   const openFileRef = useOpenChatFileRef();
+  const revealFileRef = useRevealChatFileRef();
   const openUrl = useAppStore((s) => s.openUrlInWorkPanel);
   const showToast = useAppStore((s) => s.showToast);
 
   const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
+  const localFileTarget =
+    href && !/^https?:\/\//i.test(href)
+      ? toWorkspaceRel(safeDecodeUri(href), root, baseDir)
+      : null;
+  const anchorClassName = [
+    rest.className,
+    localFileTarget ? "chat-markdown-file-link" : null,
+  ]
+    .filter(Boolean)
+    .join(" ") || undefined;
 
   /*
     Copying reports through the toast host: the menu closes the moment the item
@@ -557,7 +573,23 @@ function Anchor({
     link-specific.
   */
   const onContextMenu = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!href || !/^https?:\/\//i.test(href)) return;
+    if (!href) return;
+    if (!/^https?:\/\//i.test(href)) {
+      if (!localFileTarget) return;
+      openContextMenu(event, {
+        items: [
+          {
+            id: "reveal-file",
+            label: t("settings.linkContextMenuRevealFile", {
+              defaultValue: "Show in folder",
+            }),
+            icon: <IconFolderOpen size={14} />,
+            onSelect: () => revealFileRef(localFileTarget, baseDir ?? undefined),
+          },
+        ],
+      });
+      return;
+    }
     const target = href;
     openContextMenu(event, {
       items: [
@@ -601,16 +633,16 @@ function Anchor({
       openHttpUrl(href);
       return;
     }
-    const rel = toWorkspaceRel(safeDecodeUri(href), root, baseDir);
-    if (rel) {
+    if (localFileTarget) {
       e.preventDefault();
-      openFileRef(rel, baseDir);
+      openFileRef(localFileTarget, baseDir);
     }
   };
   return (
     <>
       <a
         {...rest}
+        className={anchorClassName}
         href={href}
         onClick={onClick}
         onContextMenu={onContextMenu}
@@ -768,7 +800,70 @@ const sanitizeSchema = {
   ],
 };
 
+type StreamingHastNode = {
+  type: string;
+  tagName?: string;
+  value?: string;
+  properties?: Record<string, unknown>;
+  children?: StreamingHastNode[];
+};
+
+const STREAMING_TEXT_SKIP_TAGS = new Set([
+  "code",
+  "kbd",
+  "math",
+  "pre",
+  "samp",
+  "script",
+  "style",
+  "svg",
+  "textarea",
+]);
+
+/** Wrap only live prose text in append-stable word spans. React keeps settled
+ * span nodes mounted as the tail grows, so their fade cannot restart. */
+function rehypeStreamingTextSegments() {
+  return (tree: StreamingHastNode) => {
+    const visit = (parent: StreamingHastNode, skipped: boolean) => {
+      if (!parent.children) return;
+      const nextChildren: StreamingHastNode[] = [];
+      for (const child of parent.children) {
+        const childSkipped =
+          skipped ||
+          (child.type === "element" &&
+            Boolean(child.tagName && STREAMING_TEXT_SKIP_TAGS.has(child.tagName)));
+        if (
+          !childSkipped &&
+          child.type === "text" &&
+          typeof child.value === "string" &&
+          !/^\s*$/u.test(child.value)
+        ) {
+          for (const segment of segmentStreamingText(child.value)) {
+            nextChildren.push({
+              type: "element",
+              tagName: "span",
+              properties: { className: ["streaming-fade-segment"] },
+              children: [{ type: "text", value: segment }],
+            });
+          }
+          continue;
+        }
+        visit(child, childSkipped);
+        nextChildren.push(child);
+      }
+      parent.children = nextChildren;
+    };
+    visit(tree, false);
+  };
+}
+
 const rehypePlugins = [rehypeRaw, [rehypeSanitize, sanitizeSchema], rehypeKatex] as Options["rehypePlugins"];
+const streamingRehypePlugins = [
+  rehypeRaw,
+  [rehypeSanitize, sanitizeSchema],
+  rehypeStreamingTextSegments,
+  rehypeKatex,
+] as Options["rehypePlugins"];
 
 /* ---------- block splitting ---------- */
 
@@ -834,6 +929,7 @@ const Block = memo(function MarkdownBlock({
   renderDiagrams,
   workspaceRoot,
   baseDir,
+  animateStreaming,
 }: {
   raw: string;
   originalRaw: string;
@@ -841,6 +937,7 @@ const Block = memo(function MarkdownBlock({
   renderDiagrams: boolean;
   workspaceRoot?: string | null;
   baseDir?: string;
+  animateStreaming: boolean;
 }) {
   const context = useMemo(
     () => ({
@@ -861,8 +958,11 @@ const Block = memo(function MarkdownBlock({
     [originalRaw, workspaceRoot, baseDir],
   );
   const positionedRehypePlugins = useMemo(
-    () => [...rehypePlugins!, [rehypeSourcePositions, { offset: sourceOffset }]] as Options["rehypePlugins"],
-    [sourceOffset],
+    () => [
+      ...(animateStreaming ? streamingRehypePlugins! : rehypePlugins!),
+      [rehypeSourcePositions, { offset: sourceOffset }],
+    ] as Options["rehypePlugins"],
+    [animateStreaming, sourceOffset],
   );
   return (
     <MarkdownBlockContext.Provider value={context}>
@@ -881,11 +981,14 @@ export const Markdown = memo(function Markdown({
   source,
   renderDiagrams = true,
   baseDir,
+  animateStreaming = false,
 }: {
   source: string;
   renderDiagrams?: boolean;
   /** Workspace-relative directory of the source file, for `./` / `../` links. */
   baseDir?: string;
+  /** Animate only newly mounted word runs in the live assistant tail. */
+  animateStreaming?: boolean;
 }) {
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
   // Normalize once at the source level: marked's block lexer runs on the raw
@@ -918,6 +1021,7 @@ export const Markdown = memo(function Markdown({
             renderDiagrams={renderDiagrams}
             workspaceRoot={workspaceRoot}
             baseDir={baseDir}
+            animateStreaming={animateStreaming}
           />
         );
       })}

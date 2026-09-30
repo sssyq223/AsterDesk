@@ -7,6 +7,7 @@ import {
   isHistoryRevealPosition,
   isRecentScrollGesture,
   reduceTranscriptScroll,
+  submittedTurnPlacement,
   transcriptHasLayout,
 } from "../src/lib/transcript-scroll.ts";
 
@@ -20,6 +21,29 @@ function update(overrides = {}) {
     ...overrides,
   });
 }
+
+test("a submitted turn adds enough runway to reach the upper reading band", () => {
+  assert.deepEqual(
+    submittedTurnPlacement({
+      rowTop: 1_050,
+      scrollHeight: 1_300,
+      clientHeight: 800,
+    }),
+    { runway: 406, targetTop: 906 },
+  );
+});
+
+test("a later submitted turn replaces the previous runway measurement", () => {
+  assert.deepEqual(
+    submittedTurnPlacement({
+      rowTop: 1_600,
+      scrollHeight: 2_000,
+      clientHeight: 800,
+      currentRunway: 400,
+    }),
+    { runway: 656, targetTop: 1_456 },
+  );
+});
 
 test("the first small upward scroll releases transcript follow", () => {
   const result = update({ scrollTop: 499 });

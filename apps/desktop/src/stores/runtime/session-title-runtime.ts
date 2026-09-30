@@ -46,6 +46,8 @@ export function createSessionTitleRuntime({
 }): SessionTitleRuntime {
   const manualSessionTitles = new Set<string>();
   const summarizedSessionIds = new Set<string>();
+  const summarizingSessionIds = new Set<string>();
+  const retryAfterInFlightSessionIds = new Set<string>();
   for (const [sessionId, meta] of Object.entries(initialSessionMeta)) {
     if (meta.manualTitle) manualSessionTitles.add(sessionId);
   }
@@ -54,10 +56,18 @@ export function createSessionTitleRuntime({
     if (!sessionId) return;
     if (manualSessionTitles.has(sessionId)) return;
     if (summarizedSessionIds.has(sessionId)) return;
+    if (summarizingSessionIds.has(sessionId)) {
+      retryAfterInFlightSessionIds.add(sessionId);
+      return;
+    }
 
     const state = get();
+    // SideAsk children are one-shot hidden branches. Their title is only a
+    // fallback label; auto-title must never erase the provenance prefix used
+    // by older hosts while the durable relation is being restored.
     const session = state.sessions.find((item) => item.id === sessionId);
     if (!session) return;
+    if (session.sideAskParent || state.sessionMeta[sessionId]?.sideAskParent) return;
     const messages =
       sessionId === state.activeSessionId
         ? state.messages
@@ -78,7 +88,7 @@ export function createSessionTitleRuntime({
         message.content.trim(),
     );
 
-    summarizedSessionIds.add(sessionId);
+    summarizingSessionIds.add(sessionId);
     try {
       const result = await api.summarizeSessionTitle({
         sessionId,
@@ -91,10 +101,18 @@ export function createSessionTitleRuntime({
       const nextTitle = result?.title?.trim();
       if (nextTitle && !manualSessionTitles.has(sessionId)) {
         await api.renameSession(sessionId, nextTitle);
+        summarizedSessionIds.add(sessionId);
         await get().refreshSessions();
       }
     } catch {
-      // Non-fatal: keep the current truncated prompt title as fallback.
+      // Non-fatal: keep the current truncated prompt title as fallback. The
+      // agent_end trigger may retry a failed submission-time request.
+    } finally {
+      summarizingSessionIds.delete(sessionId);
+      const shouldRetry = retryAfterInFlightSessionIds.delete(sessionId);
+      if (shouldRetry && !summarizedSessionIds.has(sessionId)) {
+        void triggerAutoTitleSummarization(sessionId);
+      }
     }
   }
 

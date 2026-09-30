@@ -1,10 +1,12 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type AnimationEventHandler as ReactAnimationEventHandler,
+  type CSSProperties,
   type DragEvent as ReactDragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
@@ -73,6 +75,7 @@ import {
   IconChat,
   IconNewSession,
   IconFolder,
+  IconFolderOpen,
   IconMore,
   IconNewProject,
   IconPlus,
@@ -87,6 +90,58 @@ import {
   IconTrash,
   IconX,
 } from "./icons";
+
+function ScrollingThreadTitle({ title }: { title: string }) {
+  const viewportRef = useRef<HTMLSpanElement | null>(null);
+  const movingTextRef = useRef<HTMLSpanElement | null>(null);
+  const [overflow, setOverflow] = useState(0);
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const movingText = movingTextRef.current;
+    if (!viewport || !movingText) return;
+
+    const measure = () => {
+      setOverflow(Math.max(0, Math.ceil(movingText.scrollWidth - viewport.clientWidth)));
+    };
+    measure();
+
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    observer.observe(movingText);
+    return () => observer.disconnect();
+  }, [title]);
+
+  const style = {
+    "--thread-title-shift": `${overflow}px`,
+    "--thread-title-scroll-duration": `${Math.min(
+      6000,
+      Math.max(1800, overflow * 35),
+    )}ms`,
+  } as CSSProperties;
+
+  return (
+    <span
+      ref={viewportRef}
+      className="thread-item-title"
+      data-overflow={overflow > 0 ? "true" : undefined}
+      style={style}
+    >
+      <span className="thread-item-title-label">{title}</span>
+      <span
+        ref={movingTextRef}
+        className="thread-item-title-marquee"
+        aria-hidden
+      >
+        {title}
+      </span>
+    </span>
+  );
+}
 
 type ProjectEntry = {
   path: string;
@@ -601,12 +656,24 @@ export function Sidebar({
         );
     // SideAsk branches are anchored in the source transcript and should not
     // become duplicate top-level conversations in the ordinary history.
-    const visible = candidates.filter((session) => !sessionMeta[session.id]?.sideAskParent);
+    // Older branches may have been created before sideAskParent was persisted,
+    // so keep a title-prefix fallback for those records after a restart.
+    const sideAskTitlePrefix = t("chat.sideAskTitle", { title: "" })
+      .replace(/\s+$/, "")
+      .toLocaleLowerCase();
+    const visible = candidates.filter((session) => {
+      if (session.sideAskParent || sessionMeta[session.id]?.sideAskParent) return false;
+      const title = (session.title || "").trim().toLocaleLowerCase();
+      return !(
+        (sideAskTitlePrefix && title.startsWith(sideAskTitlePrefix)) ||
+        /^(?:sideask|侧问)\s*[·:]/i.test(session.title || "")
+      );
+    });
     // Empty sessions are durable sidebar rows now. Their message count, not
     // their title, controls New Task reuse, so a manual rename never changes
     // the empty-slot behavior.
     return visible;
-  }, [sessions, showArchived, sessionMeta]);
+  }, [sessions, showArchived, sessionMeta, t]);
 
   const compareSessions = useCallback((a: SessionSummary, b: SessionSummary) => {
     const aMeta = sessionMeta[a.id] ?? {};
@@ -1626,7 +1693,7 @@ export function Sidebar({
             <span className="thread-item-source" title="Native Pi session">Pi</span>
           ) : null}
           <span className="thread-item-copy">
-            <span className="thread-item-title">{taskTitle(session.title)}</span>
+            <ScrollingThreadTitle title={taskTitle(session.title)} />
             {sideAskParent ? (
               <span
                 className="thread-item-sideask"
@@ -1771,7 +1838,7 @@ export function Sidebar({
                 aria-hidden
               />
             ) : (
-              <IconFolder size={14} aria-hidden />
+              <IconFolderOpen size={14} aria-hidden />
             )}
             <span>{entry.name}</span>
           </TooltipButton>
@@ -2234,7 +2301,7 @@ export function Sidebar({
             <section className="sidebar-session-group" aria-labelledby="sidebar-project-group-label">
               <div className="sidebar-session-group-header">
                 <button type="button" id="sidebar-project-group-label" className="sidebar-session-group-title" onClick={() => void openProjectPicker()}>
-                  <IconFolder size={13} />
+                  <IconFolderOpen size={13} />
                   <span>{t("project.open")}</span>
                 </button>
               </div>

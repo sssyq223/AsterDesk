@@ -3549,16 +3549,30 @@ mod tests {
         assert_eq!(edit.content["changeStats"]["deletions"], 1);
         let destination = outside.path().join("destination.txt");
         std::fs::write(&destination, "old\ntarget\n").unwrap();
-        let moved = tool_edit(Some(workspace.path()), None, &serde_json::json!({
-            "path": file.to_str().unwrap(), "tag": edit.content["tag"],
-            "ops": format!("MV {}", destination.display()),
-        }), true, None).unwrap();
+        let moved = tool_edit(
+            Some(workspace.path()),
+            None,
+            &serde_json::json!({
+                "path": file.to_str().unwrap(), "tag": edit.content["tag"],
+                "ops": format!("MV {}", destination.display()),
+            }),
+            true,
+            None,
+        )
+        .unwrap();
         assert_eq!(moved["fileChanges"][0]["changeStats"]["deletions"], 1);
         assert_eq!(moved["fileChanges"][1]["changeStats"]["additions"], 1);
         assert_eq!(moved["fileChanges"][1]["changeStats"]["deletions"], 2);
-        let deleted = tool_edit(Some(workspace.path()), None, &serde_json::json!({
-            "path": destination.to_str().unwrap(), "tag": moved["tag"], "ops": "REM",
-        }), true, None).unwrap();
+        let deleted = tool_edit(
+            Some(workspace.path()),
+            None,
+            &serde_json::json!({
+                "path": destination.to_str().unwrap(), "tag": moved["tag"], "ops": "REM",
+            }),
+            true,
+            None,
+        )
+        .unwrap();
         assert_eq!(deleted["changeStats"]["deletions"], 1);
         assert!(!destination.exists());
     }

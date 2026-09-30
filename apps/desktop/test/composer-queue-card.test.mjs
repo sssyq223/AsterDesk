@@ -184,7 +184,10 @@ test("queue CSS has one owner, compact shadowless rows and bounded scrolling abo
   assert.match(row, /border-radius: 0/);
   assert.match(row, /box-shadow: none/);
   assert.match(row, /background: transparent/);
-  assert.match(rules("composer-queued-prompt-text")[0][1], /min-width: 0;[\s\S]*text-overflow: ellipsis;[\s\S]*white-space: nowrap/);
+  const text = rules("composer-queued-prompt-text")[0][1];
+  assert.match(text, /min-width: 0;[\s\S]*text-overflow: ellipsis;[\s\S]*white-space: nowrap/);
+  assert.match(text, /font-size: var\(--text-base\)/);
+  assert.match(text, /line-height: var\(--leading-chat\)/);
   assert.match(rules("composer-queued-prompt-action")[0][1], /flex: 0 0 auto;[\s\S]*width: 28px/);
 });
 

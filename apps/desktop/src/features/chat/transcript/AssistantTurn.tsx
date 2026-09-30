@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import type {
   AgentActivity,
   ContextCompactionMark,
+  UiMessage,
 } from "@asterdesk/shared";
 import { formatCompactTokenCount } from "@asterdesk/shared";
 import {
@@ -32,13 +33,14 @@ import {
 } from "../../../lib/subagent-topology";
 import {
   projectTurnProcess,
+  processPartHasVisibleContent,
   resolveThinkingDisplayMode,
   shouldGroupTurnProcess,
 } from "../../../lib/turn-process";
 import { useAppStore } from "../../../stores/app-store";
 import { Markdown } from "../../../components/Markdown";
 import { ChatTimestamp } from "../../../components/ChatTimestamp";
-import { IconArchive, IconBranch, IconChat, IconClose, IconReview } from "../../../components/icons";
+import { IconBranch, IconChat, IconClose, IconContextCompaction, IconReview } from "../../../components/icons";
 import { TooltipButton } from "../../../components/ui";
 import {
   AssistantErrorMessage,
@@ -53,6 +55,7 @@ import {
   useTranscriptMenu,
 } from "./TranscriptMenu";
 import { TurnProcess } from "./TurnProcess";
+import { useStreamingText } from "../../../lib/streaming-text";
 
 type AssistantTurnProps = {
   entry: AssistantTurnEntry;
@@ -64,10 +67,24 @@ function selectedTextWithin(root: HTMLElement | null): string | undefined {
   if (!root || typeof window === "undefined") return undefined;
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return undefined;
-  const range = selection.getRangeAt(0);
-  if (!root.contains(range.commonAncestorContainer)) return undefined;
+  // Reading the anchor/focus nodes is more reliable than only checking the
+  // range ancestor: Chromium can promote a short selection to a higher
+  // ancestor while focus moves to the action button.
+  if (!root.contains(selection.anchorNode) || !root.contains(selection.focusNode)) {
+    return undefined;
+  }
   const text = selection.toString().trim();
   return text ? text.slice(0, 1000) : undefined;
+}
+
+let lastAssistantSelection: { root: HTMLElement; text: string } | null = null;
+
+function rememberAssistantSelection(root: HTMLElement | null): string | undefined {
+  const selected = selectedTextWithin(root);
+  if (selected && root) lastAssistantSelection = { root, text: selected };
+  return selected ?? (root && lastAssistantSelection?.root === root
+    ? lastAssistantSelection.text
+    : undefined);
 }
 
 function assistantTurnPropsEqual(
@@ -102,6 +119,38 @@ function assistantTurnPropsEqual(
     return false;
   });
 }
+
+const StreamingAssistantMessage = memo(function StreamingAssistantMessage({
+  message,
+  isActive,
+}: {
+  message: UiMessage;
+  isActive: boolean;
+}) {
+  const displayed = useStreamingText(
+    message.content || "",
+    isActive && message.status === "streaming",
+  );
+  const revealing =
+    (isActive && message.status === "streaming") ||
+    displayed !== (message.content || "");
+  return (
+    <div className="message-line assistant-turn-line" key={message.id}>
+      <div
+        className={`message-bubble assistant-turn-fragment${
+          isActive && message.status === "streaming" ? " streaming" : ""
+        }`}
+        data-message-id={message.id}
+      >
+        {displayed ? (
+          <div className={`prose-chat${revealing ? " prose-chat-streaming" : ""}`}>
+            <Markdown source={displayed} animateStreaming={revealing} />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+});
 
 export function compactionMarksEqual(
   previous: ContextCompactionMark,
@@ -270,11 +319,21 @@ export const AssistantTurn = memo(function AssistantTurn({
   const forkAssistantMessage = useAppStore((s) => s.forkAssistantMessage);
   const openSideAskPanel = useAppStore((s) => s.openSideAskPanel);
   const sideAskSelectionRef = useRef<string | undefined>(undefined);
+  const assistantRowRef = useRef<HTMLDivElement | null>(null);
   const messages = assistantTurnMessages(entry);
   const content = assistantTurnContent(entry);
   const actionMessage = [...messages]
     .reverse()
     .find((message) => (message.content || "").trim());
+
+  useEffect(() => {
+    const capture = () => {
+      const selected = rememberAssistantSelection(assistantRowRef.current);
+      if (selected) sideAskSelectionRef.current = selected;
+    };
+    document.addEventListener("selectionchange", capture);
+    return () => document.removeEventListener("selectionchange", capture);
+  }, []);
   const metaMessage = [...messages]
     .reverse()
     .find(
@@ -316,8 +375,15 @@ export const AssistantTurn = memo(function AssistantTurn({
             className="copy-btn icon"
             tooltip={t("chat.sideAsk")}
             ariaLabel={t("chat.sideAsk")}
+            onPointerDown={(event) => {
+              // PointerDown runs before the browser collapses the text
+              // selection; keep this as the earliest capture path.
+              sideAskSelectionRef.current = rememberAssistantSelection(
+                event.currentTarget.closest<HTMLElement>(".message-row"),
+              );
+            }}
             onMouseDown={(event) => {
-              sideAskSelectionRef.current = selectedTextWithin(
+              sideAskSelectionRef.current = rememberAssistantSelection(
                 event.currentTarget.closest<HTMLElement>(".message-row"),
               );
             }}
@@ -325,7 +391,7 @@ export const AssistantTurn = memo(function AssistantTurn({
               openSideAskPanel(actionMessage!.id, {
                 selectedText:
                   sideAskSelectionRef.current ??
-                  selectedTextWithin(event.currentTarget.closest<HTMLElement>(".message-row")),
+                  rememberAssistantSelection(event.currentTarget.closest<HTMLElement>(".message-row")),
               });
             }}
           >
@@ -351,6 +417,10 @@ export const AssistantTurn = memo(function AssistantTurn({
     owned by a single message part could not offer them honestly.
   */
   const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    // The native/context menu interaction clears the browser selection before
+    // its action item is clicked. Capture the selected phrase now, while the
+    // right-click event still carries the original range.
+    const contextSelectedText = rememberAssistantSelection(event.currentTarget);
     openTranscriptMenu(event, {
       label: t("chat.messageMenu"),
       items: assistantTurnMenuItems({
@@ -373,7 +443,10 @@ export const AssistantTurn = memo(function AssistantTurn({
         onSideAsk: () => {
           if (actionMessage) {
             openSideAskPanel(actionMessage.id, {
-              selectedText: selectedTextWithin(event.currentTarget),
+              selectedText:
+                contextSelectedText ??
+                sideAskSelectionRef.current ??
+                rememberAssistantSelection(event.currentTarget),
             });
           }
         },
@@ -413,24 +486,18 @@ export const AssistantTurn = memo(function AssistantTurn({
   );
   statusesRef.current = turnDelegationStatuses;
   timingsRef.current = turnDelegationTimings;
-  const groupProcess = useAppStore((state) =>
-    shouldGroupTurnProcess(
-      resolveThinkingDisplayMode(state.settings?.thinkingDisplayMode),
-    ),
+  const thinkingDisplayMode = useAppStore((state) =>
+    resolveThinkingDisplayMode(state.settings?.thinkingDisplayMode),
   );
+  const groupProcess = shouldGroupTurnProcess(thinkingDisplayMode);
   // Keep the trailing assistant answer outside the collapsible process for
   // both live and settled turns. Reconnect status changes must never move the
   // same text between a hidden process body and the answer lane.
   const { process, responses } = projectTurnProcess(entry);
-  const processHasVisibleWork = process.some((part) =>
-    part.kind === "activity" ||
-    part.message.role === "user" ||
-    Boolean(
-      (part.message.content || "").trim() ||
-        (part.message.thinking || "").trim() ||
-        part.message.error,
-    ),
+  const responseStarted = responses.some((part) =>
+    Boolean(part.message.content.trim()),
   );
+  const processHasVisibleWork = process.some(processPartHasVisibleContent);
   const activePart = isActive
     ? [...entry.parts].reverse().find((part) => part.kind === "activity")
     : undefined;
@@ -447,6 +514,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           endedAt={part.endedAt}
           isActive={part === activePart}
           turnActive={isActive}
+          responseStarted={responseStarted}
           turnDelegationStatuses={turnDelegationStatuses}
           turnDelegationTimings={turnDelegationTimings}
         />
@@ -454,32 +522,26 @@ export const AssistantTurn = memo(function AssistantTurn({
     ) : part.message.role === "user" ? (
       <MessageRow key={part.message.id} message={part.message} isRunning={isActive} />
     ) : (
-      <div
-        className="message-line assistant-turn-line"
+      <StreamingAssistantMessage
         key={part.message.id}
-      >
-        <div
-          className={`message-bubble assistant-turn-fragment${
-            isActive && part.message.status === "streaming"
-              ? " streaming"
-              : ""
-          }`}
-          data-message-id={part.message.id}
-        >
-          {part.message.content ? (
-            <div className="prose-chat">
-              <Markdown source={part.message.content} />
-            </div>
-          ) : null}
-        </div>
-      </div>
+        message={part.message}
+        isActive={isActive}
+      />
     );
 
   return (
     <div
       className={`message-row assistant assistant-turn${streaming ? " streaming" : ""}`}
+      ref={assistantRowRef}
       data-minimap-id={entry.anchorId}
       data-row-role="assistant"
+      onMouseUp={(event) => {
+        // Keep a snapshot before the user clicks the SideAsk action. Clicking
+        // a button can collapse the browser selection before its click handler
+        // runs, which previously made SideAsk fall back to the whole reply.
+        const selected = rememberAssistantSelection(event.currentTarget);
+        if (selected) sideAskSelectionRef.current = selected;
+      }}
       onContextMenu={onContextMenu}
       role="article"
       aria-label={t("chat.assistantMessage")}
@@ -489,7 +551,8 @@ export const AssistantTurn = memo(function AssistantTurn({
           <>
             <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
               turnKey={entry.requestId ? `request:${entry.requestId}` : `turn:${entry.id}`}
-              requestId={entry.requestId} startedAt={entry.startedAt}>
+              requestId={entry.requestId} startedAt={entry.startedAt}
+              thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted}>
               {(open) => process.map((part, index) => {
                 const key = part.kind === "message"
                   ? part.message.id
@@ -564,7 +627,7 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
   const rowContent = (
     <>
       <span className="transcript-compaction-icon" aria-hidden>
-        <IconArchive size={13} />
+        <IconContextCompaction size={15} />
       </span>
       <span className="transcript-compaction-copy transcript-compaction-label">
         {label}

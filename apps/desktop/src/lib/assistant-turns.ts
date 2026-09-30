@@ -181,10 +181,10 @@ function chainLatestCalls(
  * Providers end an assistant message before each tool call, but that transport
  * boundary is not a separate conversational response.
  *
- * Compaction marks are retained by the session for context accounting, but
- * they do not split the visible assistant turn. This keeps an automatic
- * context rollover in the same processing block while the runtime continues
- * the active request.
+ * Compaction marks are retained by the session for context accounting and are
+ * also visible boundaries in the transcript. A rollover is an interruption
+ * in the current processing block, so the rows before and after it must not
+ * be painted as one uninterrupted assistant turn.
  */
 function assistantTurnHasCompletedAnswer(entry: AssistantTurnEntry): boolean {
   return entry.parts.some(
@@ -370,6 +370,82 @@ function entryContainsMessage(entry: TranscriptEntry, messageId: string): boolea
   );
 }
 
+function firstMessageId(parts: AssistantTurnPart[]): string | undefined {
+  for (const part of parts) {
+    if (part.kind === "message") return part.message.id;
+    if (part.items[0]) return part.items[0].message.id;
+  }
+  return undefined;
+}
+
+/** Split one processing block immediately after the checkpoint's message. */
+function splitAssistantTurn(
+  entry: AssistantTurnEntry,
+  messageId: string,
+  markId: string,
+): [AssistantTurnEntry, AssistantTurnEntry] | undefined {
+  for (let partIndex = 0; partIndex < entry.parts.length; partIndex += 1) {
+    const part = entry.parts[partIndex];
+    if (part.kind === "message") {
+      if (part.message.id !== messageId) continue;
+      const beforeParts = entry.parts.slice(0, partIndex + 1);
+      const afterParts = entry.parts.slice(partIndex + 1);
+      if (afterParts.length === 0) return undefined;
+      return [
+        {
+          ...entry,
+          id: `${entry.id}:before:${markId}`,
+          parts: beforeParts,
+          anchorId: entry.anchorId,
+        },
+        {
+          ...entry,
+          id: `${entry.id}:after:${markId}`,
+          anchorId: firstMessageId(afterParts),
+          requestId: undefined,
+          parts: afterParts,
+        },
+      ];
+    }
+    const itemIndex = part.items.findIndex((item) => item.message.id === messageId);
+    if (itemIndex < 0) continue;
+    const beforeItems = part.items.slice(0, itemIndex + 1);
+    const afterItems = part.items.slice(itemIndex + 1);
+    if (afterItems.length === 0 && partIndex === entry.parts.length - 1) return undefined;
+    const beforeParts = entry.parts.slice(0, partIndex);
+    beforeParts.push({
+      kind: "activity",
+      items: beforeItems,
+      ...(afterItems.length === 0 && part.endedAt ? { endedAt: part.endedAt } : {}),
+    });
+    const afterParts = entry.parts.slice(partIndex + 1);
+    if (afterItems.length > 0) {
+      afterParts.unshift({
+        kind: "activity",
+        items: afterItems,
+        ...(part.endedAt ? { endedAt: part.endedAt } : {}),
+      });
+    }
+    if (afterParts.length === 0) return undefined;
+    return [
+      {
+        ...entry,
+        id: `${entry.id}:before:${markId}`,
+        anchorId: entry.anchorId,
+        parts: beforeParts,
+      },
+      {
+        ...entry,
+        id: `${entry.id}:after:${markId}`,
+        anchorId: firstMessageId(afterParts),
+        requestId: undefined,
+        parts: afterParts,
+      },
+    ];
+  }
+  return undefined;
+}
+
 /** Keep completed compactions visible at the point where their checkpoint ends. */
 function insertCompactionRows(
   entries: TranscriptEntry[],
@@ -397,12 +473,30 @@ function insertCompactionRows(
         result.push({ kind: "compaction", mark });
       }
     }
-    result.push(entry);
-    for (const mark of compactions) {
-      if (entryContainsMessage(entry, mark.throughMessageId)) {
-        result.push({ kind: "compaction", mark });
+    const anchoredMarks = compactions.filter((mark) =>
+      entryContainsMessage(entry, mark.throughMessageId),
+    );
+    let segments: TranscriptEntry[] = [entry];
+    for (const mark of anchoredMarks) {
+      const index = segments.findIndex((segment) =>
+        entryContainsMessage(segment, mark.throughMessageId),
+      );
+      if (index < 0) continue;
+      const segment = segments[index];
+      if (segment.kind === "assistant-turn") {
+        const split = splitAssistantTurn(
+          segment,
+          mark.throughMessageId,
+          mark.id,
+        );
+        if (split) {
+          segments.splice(index, 1, split[0], { kind: "compaction", mark }, split[1]);
+          continue;
+        }
       }
+      segments.splice(index, 1, segment, { kind: "compaction", mark });
     }
+    result.push(...segments);
   }
   return result;
 }

@@ -5,6 +5,8 @@ register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { buildTranscriptEntries } = await import("../src/lib/assistant-turns.ts");
 const {
   projectTurnProcess,
+  processPartHasVisibleContent,
+  isTransientThinkingVisible,
   visibleProcessSteps,
   resolveThinkingDisplayMode,
   shouldAutoOpenTurnProcess,
@@ -42,7 +44,7 @@ test("one turn groups thinking, tools and progress while retaining only the trai
     projected.responses.map((part) => part.message.id),
     ["final"],
   );
-  assert.equal(visibleProcessSteps(projected.process, "detailed", false), 5);
+  assert.equal(visibleProcessSteps(projected.process, "detailed", false), 4);
   assert.equal(visibleProcessSteps(projected.process, "compact", false), 4);
 });
 
@@ -127,6 +129,38 @@ test("compact thinking disappears after reasoning ends without removing stored d
     0,
   );
   assert.equal(thinking.thinking, "Private reasoning");
+});
+
+test("provider thinking stops being a step as soon as the answer starts", () => {
+  const thinking = message("think", "assistant", "", {
+    thinking: "Incorporating animation cleanup",
+    status: "streaming",
+  });
+  const process = projectTurnProcess(turn([
+    thinking,
+    message("answer", "assistant", "The answer is streaming", {
+      status: "streaming",
+    }),
+  ])).process;
+
+  assert.equal(isTransientThinkingVisible(thinking, true, false), true);
+  assert.equal(isTransientThinkingVisible(thinking, true, true), false);
+  assert.equal(visibleProcessSteps(process, "compact", true, false), 1);
+  assert.equal(visibleProcessSteps(process, "compact", true, true), 0);
+});
+
+test("an empty provider thinking frame cannot create a blank process step", () => {
+  const emptyThinking = message("empty-thought", "assistant", "", {
+    thinking: "",
+    status: "complete",
+  });
+  const emptyPart = {
+    kind: "activity",
+    items: [{ kind: "thinking", message: emptyThinking }],
+  };
+
+  assert.equal(processPartHasVisibleContent(emptyPart), false);
+  assert.equal(visibleProcessSteps([emptyPart], "detailed", false), 0);
 });
 
 test("missing and unknown display settings default to compact mode", () => {

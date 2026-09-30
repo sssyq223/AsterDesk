@@ -10,11 +10,12 @@ type SideAskMarker = {
   question: string;
   displayQuestion?: string;
   selectedText?: string;
+  sourceContent?: string;
   title?: string;
 };
 
 const MARKER_HEIGHT = 8;
-const POPOVER_HEIGHT = 132;
+const POPOVER_HEIGHT = 180;
 
 function findTextRange(root: HTMLElement, text: string): Range | null {
   const needle = text.trim();
@@ -70,6 +71,7 @@ export const SideAskMinimap = memo(function SideAskMinimap({
 }) {
   const { t } = useTranslation();
   const sessions = useAppStore((state) => state.sessions);
+  const messages = useAppStore((state) => state.messages);
   const sessionMeta = useAppStore((state) => state.sessionMeta);
   const openSideAskPanel = useAppStore((state) => state.openSideAskPanel);
   const target = useAppStore((state) => state.sideAskPanelTarget);
@@ -93,12 +95,13 @@ export const SideAskMinimap = memo(function SideAskMinimap({
           question: parent.question,
           displayQuestion: parent.displayQuestion,
           selectedText: parent.selectedText,
+          sourceContent: messages.find((message) => message.id === parent.messageId)?.content,
           title: parent.title,
         };
       })
       .filter((marker): marker is SideAskMarker => Boolean(marker))
       .sort((left, right) => left.childId.localeCompare(right.childId));
-  }, [sessionId, sessionMeta, sessions]);
+  }, [messages, sessionId, sessionMeta, sessions]);
 
   const markerKey = markers.map((marker) => `${marker.childId}:${marker.parentMessageId}`).join("\u0000");
 
@@ -107,16 +110,45 @@ export const SideAskMinimap = memo(function SideAskMinimap({
     if (!rail) return;
     const next: Record<string, number> = {};
     const railRect = rail.getBoundingClientRect();
+    // Several SideAsk questions can be attached to the same source response.
+    // Their anchors are therefore identical; spread each group around that
+    // anchor so the right rail never collapses multiple records into one line.
+    const groupCounts = new Map<string, number>();
     for (const marker of markers) {
+      groupCounts.set(
+        marker.parentMessageId,
+        (groupCounts.get(marker.parentMessageId) ?? 0) + 1,
+      );
+    }
+    const groupIndexes = new Map<string, number>();
+    for (const [index, marker] of markers.entries()) {
+      const fallbackTop = markers.length > 1
+        ? ((rail.clientHeight - MARKER_HEIGHT) * (index + 1)) / (markers.length + 1)
+        : 8;
       const source = Array.from(
         scrollRef.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [],
       ).find((node) => node.dataset.messageId === marker.parentMessageId);
-      if (!source) continue;
+      if (!source) {
+        // Transcript virtualization can temporarily remove a source row while
+        // its SideAsk record remains valid. Keep that marker visible instead
+        // of stacking it on another marker's fallback position.
+        next[marker.childId] = Math.max(
+          0,
+          Math.min(rail.clientHeight - MARKER_HEIGHT, fallbackTop),
+        );
+        continue;
+      }
       const row = source.closest<HTMLElement>(".message-row") ?? source;
       const rowRect = row.getBoundingClientRect();
+      const baseTop = rowRect.top - railRect.top + rowRect.height / 2;
+      const count = groupCounts.get(marker.parentMessageId) ?? 1;
+      const groupIndex = groupIndexes.get(marker.parentMessageId) ?? 0;
+      groupIndexes.set(marker.parentMessageId, groupIndex + 1);
+      const spread = MARKER_HEIGHT + 2;
+      const offset = (groupIndex - (count - 1) / 2) * spread;
       next[marker.childId] = Math.max(
         0,
-        Math.min(rail.clientHeight - MARKER_HEIGHT, rowRect.top - railRect.top + rowRect.height / 2),
+        Math.min(rail.clientHeight - MARKER_HEIGHT, baseTop + offset),
       );
     }
     setPositions((previous) => {
@@ -209,12 +241,17 @@ export const SideAskMinimap = memo(function SideAskMinimap({
   if (!markers.length) return null;
   return (
     <nav className="sideask-rail" ref={railRef} aria-label={t("chat.sideAsk")}>
-      {markers.map((marker) => (
+      {markers.map((marker, index) => (
         <button
           key={marker.childId}
           type="button"
           className={`sideask-marker ${selectedId === marker.childId ? "active" : ""}`}
-          style={{ top: `${positions[marker.childId] ?? 8}px` } as CSSProperties}
+          style={
+            {
+              top: `${positions[marker.childId] ?? 8}px`,
+              "--dash-w": `${index % 2 === 0 ? 13 : 8}px`,
+            } as CSSProperties
+          }
           aria-label={marker.question}
           aria-pressed={selectedId === marker.childId}
           onMouseEnter={(event) => {
@@ -275,7 +312,17 @@ export const SideAskMinimap = memo(function SideAskMinimap({
           style={{ top: `${hovered.top}px` }}
         >
           <div className="minimap-popover-role-row">
-            <div className="minimap-popover-role">{t("chat.userMessage")}</div>
+            <div className="minimap-popover-role">
+              {t("chat.sideAskReply", { defaultValue: "Source content" })}
+            </div>
+          </div>
+          <div className="minimap-popover-text">
+            {(hovered.marker.selectedText || hovered.marker.sourceContent || "").trim()}
+          </div>
+          <div className="minimap-popover-role-row sideask-popover-question-label">
+            <div className="minimap-popover-role">
+              {t("chat.sideAskQuestion", { defaultValue: "User question" })}
+            </div>
           </div>
           <div className="minimap-popover-text">
             {hovered.marker.displayQuestion || hovered.marker.question}

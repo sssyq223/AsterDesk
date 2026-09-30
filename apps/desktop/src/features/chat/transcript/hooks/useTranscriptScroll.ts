@@ -37,6 +37,7 @@ import {
   isScrollGestureInput,
   reduceTranscriptScroll,
   SCROLL_OWNER_ATTRIBUTE,
+  submittedTurnPlacement,
   transcriptHasLayout,
   TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX,
   type ScrollInputType,
@@ -96,6 +97,7 @@ export function useTranscriptScroll({
   const lastLaidOutScrollTopRef = useRef(0);
   const lastScrollGestureAtRef = useRef(-Infinity);
   const wasRunningRef = useRef(isRunning);
+  const submittedTurnRunwayRef = useRef(0);
   const followFrameRef = useRef(0);
   const prependHeightRef = useRef<number | null>(null);
   // Runtime rows can appear/disappear while a provider reconnects. Keep the
@@ -129,6 +131,45 @@ export function useTranscriptScroll({
       lastLaidOutScrollTopRef.current = el.scrollTop;
     }
   }, []);
+
+  // Codex leaves room for the answer below a newly submitted prompt. Keep the
+  // prompt near the top of the reading window instead of pinning the transcript
+  // to the composer; streamed output can then grow naturally underneath it.
+  const positionSubmittedTurn = useCallback(() => {
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+    const latestUser = [...messages].reverse().find((message) => message.role === "user");
+    // A queued/in-turn instruction is already part of the running canvas. Do
+    // not skip past it and accidentally re-anchor an older ordinary prompt.
+    if (
+      !scroller ||
+      !content ||
+      !latestUser ||
+      latestUser.steering ||
+      !transcriptHasLayout(scroller)
+    ) return false;
+    const row = content.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(latestUser.id)}"]`,
+    );
+    if (!row) return false;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const rowTop = row.getBoundingClientRect().top - scrollerRect.top + scroller.scrollTop;
+    const { runway, targetTop } = submittedTurnPlacement({
+      rowTop,
+      scrollHeight: scroller.scrollHeight,
+      clientHeight: scroller.clientHeight,
+      currentRunway: submittedTurnRunwayRef.current,
+    });
+    submittedTurnRunwayRef.current = runway;
+    content.style.setProperty("--submitted-turn-runway", `${runway}px`);
+    // Reading scrollHeight after changing the custom property flushes the new
+    // tail reserve, so this scroll is no longer clamped below the target.
+    void scroller.scrollHeight;
+    scroller.scrollTo({ top: targetTop, behavior: "auto" });
+    lastScrollTopRef.current = scroller.scrollTop;
+    lastLaidOutScrollTopRef.current = scroller.scrollTop;
+    return true;
+  }, [messages]);
 
   const cancelFollowScroll = useCallback(() => {
     cancelAnimationFrame(followFrameRef.current);
@@ -407,12 +448,9 @@ export function useTranscriptScroll({
     }
   }, [cancelFollowScroll, reachTop, readingWindow, scheduleFollowScroll]);
 
-  // A new turn releases bottom-follow for the stream. This is the Codex
-  // behavior: output grows below the reader's current viewport and never lifts
-  // older messages just because tokens or a tool row arrived. A short transcript
-  // may still be bottomed because that cannot move an existing row; an
-  // overflowing transcript waits for the reader to scroll down or use the
-  // jump-to-latest control.
+  // A new user turn gets a Codex-style reading window: the submitted bubble is
+  // near the top and the assistant can stream into the space below it. Queue
+  // guidance does not enter this branch because the turn is already running.
   useLayoutEffect(() => {
     const turnStarted = isRunning && !wasRunningRef.current;
     const turnEnded = !isRunning && wasRunningRef.current;
@@ -433,21 +471,21 @@ export function useTranscriptScroll({
     if (!turnStarted) return;
     releaseDisclosureAnchor();
     cancelFollowScroll();
-    const scroller = scrollRef.current;
-    if (
-      pinnedRef.current &&
-      scroller &&
-      scroller.scrollHeight <= scroller.clientHeight
-    ) {
-      scrollToBottom();
-    }
     pinnedRef.current = false;
+    // Treat the automatic anchor like a deliberate reading position so the
+    // completed turn does not snap back to the composer after streaming ends.
     userReleasedFollowRef.current = true;
     setShowJump(false);
+    if (!positionSubmittedTurn()) {
+      requestAnimationFrame(() => {
+        positionSubmittedTurn();
+      });
+    }
   }, [
     cancelFollowScroll,
     isRunning,
     paneVisible,
+    positionSubmittedTurn,
     releaseDisclosureAnchor,
     scrollToBottom,
   ]);
@@ -545,10 +583,10 @@ export function useTranscriptScroll({
   // Memoized so a re-render that changed no message (jump pill, loading row,
   // window growth) hands `TranscriptHistory` the same array, letting its
   // comparator bail on identity instead of walking every mounted row.
-  // A completed compaction is projected after the assistant turn it covers.
-  // While that turn is still receiving the resumed response, the compaction
-  // row is a marker after the live turn, not a new tail. Keeping the turn as
-  // the tail preserves its active clock, disclosure and model metadata.
+  // A completed compaction is projected at the checkpoint boundary. During
+  // the short window before the resumed response creates a new segment, the
+  // old turn stays the live tail and the compaction row follows it; once the
+  // resumed response arrives, it becomes the new tail after the boundary.
   const liveTailIndex = useMemo(() => {
     if (!isRunning) return entries.length - 1;
     for (let index = entries.length - 1; index >= 0; index -= 1) {

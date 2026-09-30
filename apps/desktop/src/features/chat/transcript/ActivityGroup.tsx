@@ -25,6 +25,7 @@ import {
   messageThinking as thinkingText,
   subagentRunsEqual,
 } from "../../../lib/assistant-turns";
+import { isTransientThinkingVisible } from "../../../lib/turn-process";
 import {
   delegationRoster,
   delegationRosterOutcome,
@@ -233,6 +234,8 @@ type ActivityGroupProps = {
   isActive: boolean;
   /** The containing assistant turn is still streaming. */
   turnActive?: boolean;
+  /** The visible answer has started, so provider thinking is no longer live. */
+  responseStarted?: boolean;
   runtimeActivity?: AgentActivity;
   endedAt?: string;
   /** Delegation statuses from the entire assistant turn (cross-activity-part). */
@@ -266,6 +269,7 @@ function activityGroupPropsEqual(
     previous.embedded !== next.embedded ||
     previous.isActive !== next.isActive ||
     previous.turnActive !== next.turnActive ||
+    previous.responseStarted !== next.responseStarted ||
     previous.endedAt !== next.endedAt ||
     previous.runtimeActivity !== next.runtimeActivity ||
     previous.items.length !== next.items.length
@@ -294,6 +298,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   runtimeActivity,
   isActive,
   turnActive = isActive,
+  responseStarted = false,
   endedAt,
   turnDelegationStatuses,
   turnDelegationTimings,
@@ -389,6 +394,14 @@ export const ActivityGroup = memo(function ActivityGroup({
   // the latest thought, while the completed process remains collapsed.
   const latestThinking = [...items].reverse().find((item) => item.kind === "thinking");
   const thinkingLiveDetail = latestThinking ? activityItemDetail(latestThinking) : "";
+  const thinkingActive = Boolean(
+    latestThinking &&
+      isTransientThinkingVisible(
+        latestThinking.message,
+        turnActive,
+        responseStarted,
+      ),
+  );
   const currentToolRunning = Boolean(
     lastItem?.kind === "tool" &&
       (lastItem.message.toolStatus === "running" ||
@@ -415,7 +428,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   } else if (showThinkingOnly) {
     // Show the provider's English thought while it is streaming; the whole group
     // disappears when the response settles instead of leaving a Thought row.
-    label = live ? thinkingLiveDetail : "";
+    label = thinkingActive ? thinkingLiveDetail : "";
   } else if (live && lastItem?.kind === "tool") {
     label = [
       t(TOOL_RUNNING_KEYS[getToolAction(lastItem.message.toolName)]),
@@ -475,12 +488,12 @@ export const ActivityGroup = memo(function ActivityGroup({
   }, [live, embedded, hasSubagentTopology]);
 
   if (!hasRenderableContent) return null;
-  if (showThinkingOnly && !live) return null;
+  if (showThinkingOnly && !thinkingActive) return null;
   if (showThinkingOnly) {
     return (
       <div
-        className={`tool-activity-thinking-inline${live ? " active" : ""}`}
-        aria-live={live ? "polite" : undefined}
+        className="tool-activity-thinking-inline active"
+        aria-live="polite"
       >
         {thinkingLiveDetail}
       </div>

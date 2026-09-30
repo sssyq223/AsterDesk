@@ -56,8 +56,16 @@ test("home and settings use the same material without animating the settings pla
   assert.match(styles, /\.route-surface,\s*\.settings-content-enter\s*\{[^}]*animation:\s*route-surface-in/);
   assert.doesNotMatch(styles, /\.route-surface,\s*\.settings-shell-full\s*\{/);
   assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, var\(--ds-bg-under\)\)/);
-  assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, #f3f3f3\)/);
+  assert.match(styles, /--ds-bg-sidebar:\s*var\(--ds-settings-rail-bg, #f1f4f7\)/);
   assert.match(styles, /--ds-settings-rail-bg:\s*var\(--ds-bg-under\)/);
-  assert.match(styles, /--ds-settings-rail-bg:\s*#f3f3f3/);
+  assert.match(styles, /--ds-settings-rail-bg:\s*#f1f4f7/);
   assert.doesNotMatch(styles, /--ds-settings-rail-bg:\s*var\(--ds-bg-sidebar/);
+  assert.match(
+    styles,
+    /\.settings-back\s*\{[^}]*font-size:\s*var\(--text-base\);[^}]*font-weight:\s*var\(--font-weight-normal\);[^}]*line-height:\s*var\(--leading-row\);/s,
+  );
+  assert.match(
+    styles,
+    /\.footer-settings\s*\{[^}]*font-size:\s*var\(--text-base\);[^}]*font-weight:\s*var\(--font-weight-normal\);[^}]*line-height:\s*var\(--leading-row\);/s,
+  );
 });

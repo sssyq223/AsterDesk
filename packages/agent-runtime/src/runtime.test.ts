@@ -3845,7 +3845,9 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     });
 
     const events = onEvent.mock.calls.map(([envelope]) => envelope as any);
-    expect(events.at(-2)?.event).toMatchObject({
+    expect(
+      [...events].reverse().find(({ event }) => event.type === "message_end")?.event,
+    ).toMatchObject({
       type: "message_end",
       message: {
         status: "error",
@@ -4772,14 +4774,38 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     newMessages: [assistant, toolResult],
   };
 
-  it("derives the hard limit from provider-request headroom", async () => {
+  it("uses Codex's 90% auto-compact limit for a normal model window", async () => {
     const runtime = createRuntime();
 
     expect((runtime as any).contextBudget([])).toMatchObject({
       tokens: 0,
-      hardLimit: 224_000,
-      requestHeadroom: 32_000,
-      keepRecentTokens: 44_800,
+      hardLimit: 230_400,
+      requestHeadroom: 25_600,
+      keepRecentTokens: 46_080,
+    });
+
+    await runtime.dispose();
+  });
+
+  it("derives compaction thresholds from the configured 315k window", async () => {
+    const runtime = createRuntime({
+      provider: {
+        ...provider,
+        modelConfig: {
+          ...provider.modelConfig!,
+          contextWindow: 315_000,
+          maxTokens: 128_000,
+        },
+      },
+    });
+
+    // A model's 128K maximum output is a capability ceiling, not a per-request
+    // reservation. Codex compacts at 90% of the actual model window.
+    expect((runtime as any).contextBudget([])).toMatchObject({
+      tokens: 0,
+      hardLimit: 283_500,
+      requestHeadroom: 31_500,
+      keepRecentTokens: 56_700,
     });
 
     await runtime.dispose();
@@ -5971,13 +5997,13 @@ describe("DesktopAgentRuntime inline context compaction", () => {
         type: "compaction_end",
         reason: "threshold",
         ok: true,
-        mark: {
+        mark: expect.objectContaining({
           id: expect.any(String),
           throughMessageId: "recent-user",
           generation: 1,
           summaryTokens: 7,
           summarized: true,
-        },
+        }),
       }),
     );
     await runtime.dispose();
@@ -6040,7 +6066,13 @@ describe("DesktopAgentRuntime inline context compaction", () => {
   it("prepares a threshold checkpoint in the background and keeps the live tail", async () => {
     const host = { call: vi.fn().mockResolvedValue(undefined) };
     const runtime = createRuntime({ host, history });
-    budgetSpy(runtime);
+    vi.spyOn(runtime as any, "contextBudget").mockImplementation(
+      ((messages: unknown) => ({
+        ...overBudget(
+          JSON.stringify(messages).includes(SUMMARY) ? 40_000 : 214_000,
+        ),
+      })) as never,
+    );
     let release: (value: unknown) => void = () => {};
     const generateCompaction = vi
       .spyOn(runtime as any, "generateCompaction")
@@ -6086,6 +6118,205 @@ describe("DesktopAgentRuntime inline context compaction", () => {
         expect.objectContaining({ role: "user", content: "message created while the checkpoint was preparing" }),
       ]),
     );
+    await runtime.dispose();
+  });
+
+  it("starts background preparation at 95% of the hard limit", async () => {
+    const runtime = createRuntime({ history });
+    const contextBudget = vi.spyOn(runtime as any, "contextBudget").mockReturnValue({
+      tokens: 212_799,
+      hardLimit: 224_000,
+      requestHeadroom: 32_000,
+      keepRecentTokens: 44_800,
+    });
+    const buildCheckpoint = vi
+      .spyOn(runtime as any, "buildCheckpoint")
+      .mockReturnValue(new Promise(() => {}));
+
+    (runtime as any).maybeStartBackgroundCompaction("active_turn");
+    expect(buildCheckpoint).not.toHaveBeenCalled();
+
+    contextBudget.mockReturnValue({
+      tokens: 212_800,
+      hardLimit: 224_000,
+      requestHeadroom: 32_000,
+      keepRecentTokens: 44_800,
+    });
+    (runtime as any).maybeStartBackgroundCompaction("active_turn");
+    expect(buildCheckpoint).toHaveBeenCalledOnce();
+
+    await runtime.dispose();
+  });
+
+  it("keeps a ready background checkpoint prepared until the hard boundary", async () => {
+    const host = { call: vi.fn().mockResolvedValue(undefined) };
+    const runtime = createRuntime({ host, history });
+    vi.spyOn(runtime as any, "contextBudget").mockReturnValue({
+      tokens: 214_000,
+      hardLimit: 224_000,
+      requestHeadroom: 32_000,
+      keepRecentTokens: 44_800,
+    });
+    vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue(
+      summaryResult(),
+    );
+
+    (runtime as any).maybeStartBackgroundCompaction("active_turn");
+    const job = (runtime as any).backgroundCompaction;
+    await job.promise;
+
+    await (runtime as any).prepareNextTurn(nextTurn);
+
+    expect(host.call).not.toHaveBeenCalledWith(
+      "session.appendCompaction",
+      expect.anything(),
+    );
+    expect((runtime as any).backgroundCompaction).toBe(job);
+    expect((runtime as any).activeCompaction).toBeUndefined();
+    await runtime.dispose();
+  });
+
+  it("restarts a failed background checkpoint after the transcript grows", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({
+      host: { call: vi.fn().mockResolvedValue(undefined) },
+      onEvent,
+      history,
+    });
+    vi.spyOn(runtime as any, "contextBudget").mockReturnValue({
+      tokens: 214_000,
+      hardLimit: 224_000,
+      requestHeadroom: 32_000,
+      keepRecentTokens: 44_800,
+    });
+    const buildCheckpoint = vi
+      .spyOn(runtime as any, "buildCheckpoint")
+      .mockResolvedValueOnce({
+        ok: false,
+        entries: [],
+        budget: overBudget(214_000),
+        tokensBefore: 214_000,
+        message: "Request timed out",
+        recoverable: true,
+      })
+      .mockReturnValueOnce(new Promise(() => {}));
+
+    (runtime as any).maybeStartBackgroundCompaction("active_turn");
+    const failedJob = (runtime as any).backgroundCompaction;
+    await failedJob.promise;
+    failedJob.completedAt = Date.now() - 60_000;
+    (runtime as any).appendLiveEntry("new-output", {
+      role: "assistant",
+      content: [{ type: "text", text: "response kept growing" }],
+      api: "openai-completions",
+      provider: "local",
+      model: "local-model",
+      usage: {
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: Date.now(),
+    });
+
+    (runtime as any).maybeStartBackgroundCompaction("completed_turn");
+
+    expect(buildCheckpoint).toHaveBeenCalledTimes(2);
+    expect((runtime as any).backgroundCompaction).not.toBe(failedJob);
+    expect(onEvent.mock.calls.map(([envelope]) => (envelope as any).event)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "compaction_end",
+          ok: false,
+          willRetry: true,
+        }),
+      ]),
+    );
+    await runtime.dispose();
+  });
+
+  it("publishes the compacted occupancy before the compaction mark", async () => {
+    const host = { call: vi.fn().mockResolvedValue(undefined) };
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ host, onEvent, history });
+    budgetSpy(runtime);
+    vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue(
+      summaryResult(),
+    );
+
+    await (runtime as any).prepareNextTurn(nextTurn);
+
+    const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
+    const compactionEndIndex = events.findIndex(
+      (event) => event.type === "compaction_end" && event.ok,
+    );
+    const compactedStatusIndex = events.findIndex(
+      (event) =>
+        event.type === "status" && event.status.contextTokens === 40_000,
+    );
+    expect(compactedStatusIndex).toBeGreaterThanOrEqual(0);
+    expect(compactedStatusIndex).toBeLessThan(compactionEndIndex);
+    await runtime.dispose();
+  });
+
+  it("includes output produced during background preparation in the one checkpoint update", async () => {
+    const host = { call: vi.fn().mockResolvedValue(undefined) };
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ host, onEvent, history });
+    vi.spyOn(runtime as any, "contextBudget").mockImplementation(
+      ((messages: unknown) => {
+        const serialized = JSON.stringify(messages);
+        const compacted = serialized.includes(SUMMARY);
+        const hasLiveTail = serialized.includes("new output during preparation");
+        return {
+          tokens: compacted ? (hasLiveTail ? 47_000 : 40_000) : 214_000,
+          hardLimit: 224_000,
+          requestHeadroom: 32_000,
+          keepRecentTokens: 44_800,
+        };
+      }) as never,
+    );
+    vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue(
+      summaryResult(),
+    );
+
+    (runtime as any).maybeStartBackgroundCompaction("active_turn");
+    const job = (runtime as any).backgroundCompaction;
+    await job.promise;
+    (runtime as any).appendLiveEntry("tail-assistant", {
+      role: "assistant",
+      content: [{ type: "text", text: "new output during preparation" }],
+      api: "openai-completions",
+      provider: "local",
+      model: "local-model",
+      usage: {
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: Date.now(),
+    });
+
+    await (runtime as any).installBackgroundCompactionIfReady(true);
+
+    const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
+    const compactionEndIndex = events.findIndex(
+      (event) => event.type === "compaction_end" && event.ok,
+    );
+    const statusesBeforeMark = events
+      .slice(0, compactionEndIndex)
+      .filter((event) => event.type === "status")
+      .map((event) => event.status.contextTokens);
+    expect(statusesBeforeMark.at(-1)).toBe(47_000);
+    expect(statusesBeforeMark).not.toContain(40_000);
     await runtime.dispose();
   });
 

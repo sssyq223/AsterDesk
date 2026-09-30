@@ -45,13 +45,8 @@ function CompletedChangesCard({ summary }: {
         <div className="transcript-completed-changes-heading" aria-live="polite" aria-atomic="true">
           <span className="transcript-completed-changes-label">{label}</span>
           <span className="transcript-completed-changes-totals">
-            {summary.hasTextChanges ? (
+            {summary.hasTextChanges && !summary.countsIncomplete ? (
               <LineCounts additions={summary.additions} deletions={summary.deletions} />
-            ) : null}
-            {summary.countsIncomplete ? (
-              <span className="composer-changes-incomplete">
-                {t("chat.composerChanges.incomplete")}
-              </span>
             ) : null}
           </span>
         </div>

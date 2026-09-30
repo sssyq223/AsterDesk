@@ -97,7 +97,7 @@ function fixture(extra = {}, realHooks = false) {
   let open = false;
   const calls = [];
   const state = {
-    messages: [message()], activeSessionId: "session-a", workspace: { path: "D:/fixture" },
+    messages: [message()], isRunning: true, activeSessionId: "session-a", workspace: { path: "D:/fixture" },
     openWorkPanelTabForSession: (...args) => calls.push(args), ...extra,
   };
   const useAppStore = Object.assign((selector) => selector(state), { getState: () => state });
@@ -196,27 +196,25 @@ test("multi-path moves count source and destination but not scratch targets", ()
   assert.equal(result.hasReview, false);
 });
 
-test("SSR always shows card and first files, with real counts and truthful scope", () => {
-  for (const isRunning of [true, false]) {
-    const f = fixture({ isRunning }, true);
-    const html = renderToStaticMarkup(React.createElement(f.Component));
-    assert.match(html, /Files changed: 1/);
-    assert.match(html, /\+4/);
-    assert.match(html, /−1/);
-    assert.match(html, /cumulative line counts, not a Git net diff/);
-    assert.match(html, /Unloaded history is not included/);
-    assert.match(html, /<ul/);
-    assert.match(html, /src\/a.ts/);
-  }
+test("SSR shows the running turn's first files, with real counts and truthful scope", () => {
+  const f = fixture({}, true);
+  const runningHtml = renderToStaticMarkup(React.createElement(f.Component));
+  assert.match(runningHtml, /Files changed: 1/);
+  assert.match(runningHtml, /\+4/);
+  assert.match(runningHtml, /−1/);
+  assert.match(runningHtml, /cumulative line counts, not a Git net diff/);
+  assert.match(runningHtml, /Unloaded history is not included/);
+  assert.match(runningHtml, /<ul/);
+  assert.match(runningHtml, /src\/a.ts/);
   for (const extra of [{ messages: [] }, { messages: [message({ state: "rolledBack" })] },
-    { activeSessionId: undefined }, { selectingSessionId: "session-b" }, { selectingSessionId: "session-a" }]) {
+    { isRunning: false }, { activeSessionId: undefined }, { selectingSessionId: "session-b" }, { selectingSessionId: "session-a" }]) {
     const hidden = fixture(extra, true);
     assert.equal(renderToStaticMarkup(React.createElement(hidden.Component)), "");
   }
   const outside = fixture({ messages: [external()], workspace: null }, true);
   const html = renderToStaticMarkup(React.createElement(outside.Component));
   assert.match(html, /Files changed: 1/);
-  assert.match(html, /Some line counts unavailable/);
+  assert.doesNotMatch(html, /Some line counts unavailable/);
   assert.doesNotMatch(html, /diff-count|composer-changes-review/);
 });
 
@@ -257,7 +255,8 @@ test("navigation guards stale Review callbacks and immutable tool completions up
 test("composer mounts the compact session changes card above the input", () => {
   const composer = read("../src/components/Composer.tsx");
   assert.match(composer, /<ComposerChangesSummary compact \/>/);
-  assert.doesNotMatch(source, /AnchoredMenu|isRunning/);
+  assert.doesNotMatch(source, /AnchoredMenu/);
+  assert.match(source, /isRunning/);
 });
 
 test("the file list is one grid with pinned columns, so every row lines its cells up", () => {

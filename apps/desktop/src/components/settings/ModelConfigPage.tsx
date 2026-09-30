@@ -10,9 +10,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   OAUTH_AUTH_KIND,
+  bindingDefaultThinkingMenuLevels,
   modelIdsMatch,
+  resolveBindingDefaultThinkingLevel,
   type ModelBinding,
   type ProviderPublic,
+  type SessionThinkingLevel,
 } from "@asterdesk/shared";
 import { useAppStore } from "../../stores/app-store";
 import { api } from "../../lib/api";
@@ -32,13 +35,20 @@ import {
 } from "../icons";
 import { AnchoredMenu } from "./AnchoredMenu";
 import {
+  defaultModelBinding,
   defaultModelIdOf,
   defaultModelOptions,
   displayedDefaultModelId,
+  withDefaultModelThinkingLevel,
 } from "./default-model";
 import { copyProviderConfiguration, type ProviderCopyDraft } from "./provider-copy";
-import { composerProviderDisplayName, composerProviderSearchText } from "../../lib/composer-models";
+import {
+  composerProviderDisplayName,
+  composerProviderSearchText,
+  thinkingLevelDisplayName,
+} from "../../lib/composer-models";
 import { ProviderSetupDialog } from "./ProviderSetupDialog";
+import { SettingsMenuSelect } from "./SettingsMenuSelect";
 import { useProviderReorder } from "./useProviderReorder";
 import { VendorAccountsSection } from "./VendorAccountsSection";
 
@@ -137,6 +147,17 @@ export function ModelConfigPage() {
   const editingProvider =
     setupFor ? providers.find((provider) => provider.id === setupFor) ?? null : null;
   const defaultProviderReady = defaultProvider !== null && providerReady(defaultProvider);
+  const selectedDefaultBinding = defaultProviderReady
+    ? defaultModelBinding(defaultProvider, settings.defaultModelId)
+    : undefined;
+  const defaultThinkingOptions = bindingDefaultThinkingMenuLevels(
+    selectedDefaultBinding?.thinkingLevels,
+  );
+  const selectedDefaultThinkingLevel =
+    resolveBindingDefaultThinkingLevel(
+      selectedDefaultBinding?.defaultThinkingLevel,
+      selectedDefaultBinding?.thinkingLevels,
+    ) ?? "off";
 
 
   const setDefaultModel = async (provider: ProviderPublic, modelId: string) => {
@@ -156,6 +177,29 @@ export function ModelConfigPage() {
     } finally {
       setBusyId(null);
       setPickingDefault(false);
+    }
+  };
+
+  const setDefaultThinkingLevel = async (level: SessionThinkingLevel) => {
+    if (!defaultProvider || !selectedDefaultBinding || defaultProvider.ownerPluginId) return;
+    setBusyId(defaultProvider.id);
+    try {
+      await api.updateProvider({
+        id: defaultProvider.id,
+        models: withDefaultModelThinkingLevel(
+          defaultProvider,
+          settings.defaultModelId,
+          level,
+        ),
+      });
+      await refreshProviders();
+      showToast(t("settings.defaultThinkingUpdated"), { variant: "success" });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), {
+        variant: "error",
+      });
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -416,6 +460,31 @@ export function ModelConfigPage() {
               </div>
             </AnchoredMenu>
           </div>
+          {defaultProviderReady && selectedDefaultBinding ? (
+            <div className="settings-row model-default-thinking-row">
+              <div className="settings-row-copy">
+                <div className="settings-row-title">
+                  {t("settings.defaultThinkingLevel")}
+                </div>
+              </div>
+              <div className="settings-row-control">
+                <SettingsMenuSelect
+                  className="model-default-thinking-select"
+                  value={selectedDefaultThinkingLevel}
+                  label={t("settings.defaultThinkingLevel")}
+                  disabled={
+                    defaultThinkingOptions.length <= 1 || !!defaultProvider.ownerPluginId
+                  }
+                  busy={busyId === defaultProvider.id}
+                  onChange={(id) => void setDefaultThinkingLevel(id as SessionThinkingLevel)}
+                  options={defaultThinkingOptions.map((level) => ({
+                    id: level,
+                    label: thinkingLevelDisplayName(level, t),
+                  }))}
+                />
+              </div>
+            </div>
+          ) : null}
         </div>
       </section>
 

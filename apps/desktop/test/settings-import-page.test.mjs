@@ -8,18 +8,16 @@
  * out, rows losing their tile/typography tokens, or a kind losing the scan that
  * belongs to it.
  */
-import { readSettingsSourceSync } from "./helpers/source-contracts.mjs";
 import { loadStylesSync } from "./helpers/styles.mjs";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const settings = readSettingsSourceSync();
+const page = readFileSync(
+  new URL("../src/features/settings/import-page.tsx", import.meta.url),
+  "utf8",
+);
 const styles = loadStylesSync();
-
-const start = settings.indexOf(" * Settings ▸ Import.");
-assert.ok(start > 0, "import page module missing from the settings domain");
-const end = settings.indexOf("\n/* features/settings/", start);
-const page = settings.slice(start, end === -1 ? undefined : end);
 
 function cssRule(selector) {
   const from = styles.indexOf(`\n${selector} {`);
@@ -65,7 +63,7 @@ test("every kind keeps its own scan and its state across a tab switch", () => {
   assert.match(cssRule(".import-view[hidden]"), /display:\s*none/);
 });
 
-test("import rows are tiles with token typography and quiet group labels", () => {
+test("import results separate project/source cards from their item rows", () => {
   assert.match(cssRule(".import-row"), /background:\s*var\(--ds-tile\)/);
   assert.match(cssRule(".import-row:hover"), /var\(--ds-tile-hover\)/);
   assert.match(
@@ -73,20 +71,27 @@ test("import rows are tiles with token typography and quiet group labels", () =>
     /var\(--ds-tile-deep\)/,
     "selection must stay tonal",
   );
-  assert.match(cssRule(".import-row-title"), /font-size:\s*var\(--text-md\)/);
+  assert.match(cssRule(".import-row-title"), /font-size:\s*var\(--text-base\)/);
+  assert.match(cssRule(".import-row-title"), /font-weight:\s*var\(--font-weight-normal\)/);
+  assert.match(cssRule(".import-row-title"), /line-height:\s*var\(--leading-row\)/);
   assert.match(cssRule(".import-row-meta"), /font-size:\s*var\(--text-2xs\)/);
 
-  // The group header is a quiet label line, not a tinted 13.5px band.
-  const label = cssRule(".import-group-name");
-  assert.match(label, /font-size:\s*var\(--text-2xs\)/);
-  assert.match(label, /text-transform:\s*uppercase/);
-  assert.doesNotMatch(cssRule(".import-group-header"), /background:/);
+  // The outer card and its filled header establish the project/source level.
+  assert.match(cssRule(".import-group"), /border:\s*1px solid var\(--ds-border-default\)/);
+  assert.match(cssRule(".import-group"), /background:\s*var\(--ds-bg-primary\)/);
+  assert.match(cssRule(".import-group-header"), /min-height:\s*42px/);
+  assert.match(cssRule(".import-group-header"), /background:\s*var\(--ds-bg-secondary\)/);
+  assert.match(cssRule(".import-group-body"), /padding:\s*8px/);
+  assert.match(cssRule(".import-group-name"), /font-size:\s*var\(--text-base\)/);
+  assert.match(cssRule(".import-group-name"), /font-weight:\s*var\(--font-weight-medium\)/);
+  assert.match(cssRule(".import-group-name"), /line-height:\s*var\(--leading-compact\)/);
+  assert.match(cssRule(".import-group-kind"), /color:\s*var\(--ds-accent\)/);
+  assert.match(cssRule(".import-row > .import-row-kind"), /border:\s*1px solid var\(--ds-border-default\)/);
+  assert.match(cssRule(".import-results"), /margin-top:\s*12px/);
+  assert.match(page, /groupBy === "path"[\s\S]*?t\("nav\.projects"\)/);
+  assert.match(page, /kindLabel=\{t\("nav\.sessions"\)\}/);
 
-  // Latin micro-style relaxes where CJK has no case and wide tracking.
-  assert.match(styles, /:lang\(zh-CN\) \.import-group-name/);
-  assert.match(styles, /:lang\(zh-TW\) \.import-group-name/);
-
-  // The list dissolves so each row is its own tile (D297).
+  // The result panel itself stays transparent; the group cards own the frame.
   const panel = cssRule(".settings-panel.import-panel");
   assert.match(panel, /background:\s*transparent/);
   assert.match(cssRule(".import-idle"), /background:\s*var\(--ds-tile\)/);

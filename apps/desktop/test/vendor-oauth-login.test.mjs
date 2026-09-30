@@ -473,6 +473,28 @@ test("the ChatGPT OAuth catalog includes GPT-6 Astra", async () => {
   assert.equal(model.api, "openai-codex-responses");
 });
 
+test("the ChatGPT OAuth catalog includes GPT-6.1 Sol", async () => {
+  const { OPENAI_CODEX_MODELS } = await import(
+    "@earendil-works/pi-ai/providers/openai-codex.models"
+  );
+  const model = OPENAI_CODEX_MODELS["gpt-6.1-sol"];
+  assert.ok(model, "openai-codex catalog must include gpt-6.1-sol");
+  assert.equal(model.id, "gpt-6.1-sol");
+  assert.equal(model.name, "GPT-6.1 Sol");
+  assert.equal(model.api, "openai-codex-responses");
+  assert.equal(model.contextWindow, 272_000);
+  assert.equal(model.maxTokens, 128_000);
+  assert.deepEqual(model.thinkingLevelMap, {
+    off: null,
+    minimal: "low",
+    low: "low",
+    medium: "medium",
+    high: "high",
+    xhigh: "xhigh",
+    max: "max",
+  });
+});
+
 test("credential writes for one account run one at a time", async () => {
   const { host, events, oauth, store } = harness();
   const { loginId } = await oauth.start("anthropic");

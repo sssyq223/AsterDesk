@@ -27,6 +27,7 @@ import {
   sessionIsArchived,
   sessionIsPinned,
 } from "../../lib/sidebar-preferences";
+import type { SessionMeta } from "../../lib/sidebar-preferences";
 import type { AppState, DraftSessionConfiguration } from "../app-state";
 import type { SessionRuntime } from "./session-runtime";
 import type { StoreAccess } from "../slices/types";
@@ -52,7 +53,11 @@ export type SessionCoordination = {
   ) => void;
   commitForkedSession: (
     session: SessionDetail,
-    options: { activate: boolean; clearError?: boolean },
+    options: {
+      activate: boolean;
+      clearError?: boolean;
+      sideAskParent?: SessionMeta["sideAskParent"];
+    },
   ) => void;
   persistSessionAndSelect: (
     options?: PersistSessionOptions,
@@ -154,7 +159,21 @@ export function createSessionCoordination({
     const records =
       session?.compactions ??
       (session?.compaction ? [session.compaction] : []);
-    const marks = records.map(contextCompactionMark);
+    const marks = records.reduce<ReturnType<typeof contextCompactionMark>[]>(
+      (result, record) => {
+        const mark = contextCompactionMark(record);
+        const duplicate = result.findIndex(
+          (existing) =>
+            existing.id === mark.id ||
+            (existing.throughMessageId === mark.throughMessageId &&
+              existing.generation === mark.generation),
+        );
+        if (duplicate >= 0) result.splice(duplicate, 1);
+        result.push(mark);
+        return result;
+      },
+      [],
+    );
     set((state) => ({
       sessionCompactions:
         marks.length > 0
@@ -165,7 +184,11 @@ export function createSessionCoordination({
 
   function commitForkedSession(
     session: SessionDetail,
-    options: { activate: boolean; clearError?: boolean },
+    options: {
+      activate: boolean;
+      clearError?: boolean;
+      sideAskParent?: SessionMeta["sideAskParent"];
+    },
   ): void {
     const { messages: _forkedMessages, ...summary } = session;
     const messages = forkedSessionMessages(session);
@@ -175,8 +198,18 @@ export function createSessionCoordination({
       const commit = commitForkedSessionState(current, summary, {
         activate: options.activate,
       });
+      const sessionMeta = options.sideAskParent
+        ? {
+            ...current.sessionMeta,
+            [summary.id]: {
+              ...(current.sessionMeta[summary.id] ?? {}),
+              sideAskParent: options.sideAskParent,
+            },
+          }
+        : current.sessionMeta;
       const shared: Partial<AppState> = {
-        sessions: decorateSessions(commit.sessions, current.sessionMeta),
+        sessionMeta,
+        sessions: decorateSessions(commit.sessions, sessionMeta),
         sessionHistory: {
           ...current.sessionHistory,
           [summary.id]: historyWindow,

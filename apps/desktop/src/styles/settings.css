@@ -166,8 +166,9 @@
   border-radius: var(--radius-sm);
   padding: 0 8px 0 4px;
   color: var(--ds-text-secondary);
-  font-size: var(--text-md);
-  line-height: var(--leading-tighter);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--leading-row);
   transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
@@ -227,7 +228,7 @@
 
 .settings-nav-group-label {
   padding: 0 10px 6px;
-  color: var(--ds-text-muted);
+  color: var(--ds-text-primary);
   font-size: var(--text-md);
   font-weight: var(--font-weight-medium);
   line-height: var(--leading-tight);
@@ -246,7 +247,7 @@
   gap: 10px;
   border-radius: var(--radius-sm);
   padding: 6px 10px;
-  color: var(--ds-text-secondary);
+  color: var(--ds-text-primary);
   font-size: var(--text-md);
   line-height: var(--leading-tight);
   text-align: left;
@@ -270,7 +271,7 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  opacity: 0.9;
+  color: var(--ds-text-primary);
 }
 
 .settings-nav-label {

@@ -1,4 +1,4 @@
-import type { ProjectWorkspace, SessionSummary, SessionSort } from "@asterdesk/shared";
+import type { ProjectWorkspace, SessionSummary, SessionSort, SideAskParent } from "@asterdesk/shared";
 export type { SessionSort } from "@asterdesk/shared";
 export { sortSessions, sessionIsPinned, sessionIsArchived } from "@asterdesk/shared";
 
@@ -23,15 +23,8 @@ export type SessionMeta = {
   order?: number;
   /** Survives renderer restarts so automatic titles never replace a manual one. */
   manualTitle?: boolean;
-  /** Renderer-owned relation for a SideAsk child branch. */
-  sideAskParent?: {
-    sessionId: string;
-    messageId: string;
-    question?: string;
-    displayQuestion?: string;
-    selectedText?: string;
-    title?: string;
-  };
+  /** Cached presentation copy of the host-owned SideAsk provenance. */
+  sideAskParent?: SideAskParent;
 };
 export const MAX_PROJECT_NAME_CHARS = 80;
 export type ProjectMeta = {

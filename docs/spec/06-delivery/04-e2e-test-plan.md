@@ -430,10 +430,12 @@ identify the platform validation still needed.
 
 ### Provider & Key
 
-#### E2E-169: Default model picker selects a configured model
+#### E2E-169: Default model and thinking pickers configure new sessions
 
 - **Preconditions**: Two runnable providers exist; one provider has at least two configured model bindings.
-- **Steps**: Open Settings → Model configuration → Change default model, then select the second model under the provider.
+- **Steps**: Open Settings → Model configuration → Change default model, select
+  the second model under the provider, then choose one of that model's enabled
+  levels from Default thinking level and create a new session.
 - **Expected**: The Defaults card presents a compact settings row with the
   provider name and exact model ID beneath the Default model label; its quiet
   Change action does not repeat the current value. The picker groups
@@ -443,7 +445,10 @@ identify the platform validation still needed.
   provider/model; only a new session or the unpersisted home draft follows the
   live default. Searching by provider or model filters locally, the result list
   scrolls without moving the settings card, and an unmatched query shows an empty
-  state.
+  state. The adjacent thinking picker lists only the selected binding's valid
+  default choices, persists the selection on that binding, and the new session
+  inherits it. Existing sessions retain their own stored level. A
+  non-reasoning default shows a disabled Off value.
 - **Specs linked**: `03-runtime/13-model-catalog-and-selection.md`
 - **Acceptance**: B (model selection)
 - **Milestone**: M6
@@ -1957,9 +1962,10 @@ identify the platform validation still needed.
   recent-activity ordering do not change, and historical notification title
   snapshots are unchanged. Empty and overlong values are rejected. A custom
   title is not replaced by first-prompt auto-title; a still-default session
-  continues to receive its automatic title. After its first turn, the default
-  session first shows the prompt fallback and then adopts the concise
-  background LLM summary when the provider returns one.
+  continues to receive its automatic title. The default session first shows
+  the prompt fallback, then adopts the concise background LLM summary while
+  the initial agent turn may still be running. A failed submission-time title
+  request retries after `agent_end` without issuing two concurrent requests.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `03-runtime/04-data-storage.md`, `03-runtime/06-host-rpc-protocol.md`,
   `04-ux/01-ui-ia.md`, `04-ux/08-component-spec.md`, ADR 0143
@@ -5010,6 +5016,9 @@ identify the platform validation still needed.
      `prompt is too long: N tokens > M maximum` once.
   8. Run a turn where the model calls `new_context` well below the hard budget.
   9. Invoke `/compact` manually while idle.
+  10. Configure a 315,000-token model with a 128,000 maximum-output capability;
+      observe background preparation, let output continue, and repeat once with
+      the background summary timing out.
 - **Expected**:
   - Each `turn_end` is evaluated before another provider request and never
     marks the overall task idle; composer/config controls remain blocked until
@@ -5033,6 +5042,12 @@ identify the platform validation still needed.
   - At the hard boundary a durable checkpoint is created before the next model
     request. The complete visible transcript is unchanged, and the continued
     task stays below the model-aware safe budget.
+  - The 315K model starts background preparation at 269,325 tokens (85.5% of
+    the raw window) and does not install before the 283,500-token (90%) hard
+    boundary. Its 128K output capability does not restore the former 236,250
+    (75%) boundary. During preparation, the usage indicator keeps increasing
+    from the old window; after durable install it switches once to the compacted
+    window including output produced during preparation.
   - After a checkpoint the next provider request contains no assistant or tool
     message from before the boundary — only the summary and, while an active
     turn continues, its latest user message, which may carry the
@@ -5058,6 +5073,10 @@ identify the platform validation still needed.
     once more with tool results cut to a short prefix rather than skipping the
     model. If fallback persistence or the safe budget guard fails,
     `CONTEXT_COMPACTION_FAILED` is emitted once.
+  - A background timeout does not disable later automatic compaction: after
+    the transcript grows, preparation retries after 5s and then 10s, at most
+    twice. If those courtesy retries fail, reaching the hard boundary still
+    runs the blocking/fallback path before another full provider request.
   - If the newest checkpoint is already the transcript leaf when a follow-up
     prompt crosses the hard budget, the runtime rebuilds a smaller tail from
     the full transcript and carries the existing summary forward instead of
@@ -7860,7 +7879,9 @@ This test plan spec is accepted when:
 ### US-UI-06 Session auto-title
 - Create a new task and send a first prompt such as "同步代码".
 - Expect its project or temporary session row to show the normalized prompt
-  fallback immediately, then adopt a concise LLM summary after the first turn.
+  fallback immediately, then adopt a concise LLM summary while the first turn
+  is still running. Force the first title request to fail and expect one retry
+  after `agent_end`; never observe two concurrent title requests.
 - Restart before/after the summary and confirm the current title is retained;
   rename a task from its session menu and send a first prompt if it was still
   using a default title. Expect the custom label to remain unchanged while the

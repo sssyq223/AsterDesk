@@ -90,7 +90,11 @@ pub fn push(db: &Database, input: QueuedTurnInput) -> Result<QueuedTurn> {
 }
 
 /// Trusted local adapter override. Remote adapters keep the default of eight.
-pub fn push_with_limit(db: &Database, input: QueuedTurnInput, max_per_session: i64) -> Result<QueuedTurn> {
+pub fn push_with_limit(
+    db: &Database,
+    input: QueuedTurnInput,
+    max_per_session: i64,
+) -> Result<QueuedTurn> {
     if !(0..=100).contains(&max_per_session) {
         return Err(anyhow!("invalid queue capacity"));
     }
@@ -311,22 +315,39 @@ pub fn reorder(db: &Database, id: &str, direction: ReorderDirection) -> Result<b
 
 /// Move directly before/after a stable target in one SQLite transaction.
 /// Session and priority checks happen inside the same transaction as the writes.
-pub fn reorder_to(db: &Database, session_id: &str, id: &str, target_id: &str, after: bool) -> Result<bool> {
-    if id == target_id { return Ok(false); }
+pub fn reorder_to(
+    db: &Database,
+    session_id: &str,
+    id: &str,
+    target_id: &str,
+    after: bool,
+) -> Result<bool> {
+    if id == target_id {
+        return Ok(false);
+    }
     let conn = db.conn();
     let tx = conn.unchecked_transaction()?;
     let mut ids = tx.prepare_cached(
         "SELECT id FROM turn_queue WHERE session_id = ?1 AND priority IS NULL ORDER BY position ASC"
     )?.query_map(params![session_id], |row| row.get::<_, String>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    let Some(source) = ids.iter().position(|value| value == id) else { return Ok(false); };
-    if !ids.iter().any(|value| value == target_id) { return Ok(false); }
+    let Some(source) = ids.iter().position(|value| value == id) else {
+        return Ok(false);
+    };
+    if !ids.iter().any(|value| value == target_id) {
+        return Ok(false);
+    }
     let moved = ids.remove(source);
     let target = ids.iter().position(|value| value == target_id).unwrap() + usize::from(after);
-    if source == target { return Ok(false); }
+    if source == target {
+        return Ok(false);
+    }
     ids.insert(target, moved);
     for (index, entry_id) in ids.iter().enumerate() {
-        tx.execute("UPDATE turn_queue SET position = ?1 WHERE id = ?2", params![index as i64 + 1, entry_id])?;
+        tx.execute(
+            "UPDATE turn_queue SET position = ?1 WHERE id = ?2",
+            params![index as i64 + 1, entry_id],
+        )?;
     }
     tx.commit()?;
     Ok(true)
@@ -373,7 +394,12 @@ mod tests {
         for index in 0..100 {
             push_with_limit(&db, input(&session_id, &index.to_string(), None), 100).unwrap();
         }
-        assert_eq!(push_with_limit(&db, input(&session_id, "overflow", None), 100).unwrap_err().to_string(), "QUEUE_FULL");
+        assert_eq!(
+            push_with_limit(&db, input(&session_id, "overflow", None), 100)
+                .unwrap_err()
+                .to_string(),
+            "QUEUE_FULL"
+        );
         assert!(push_with_limit(&db, input(&session_id, "unbounded", None), 101).is_err());
         assert_eq!(list(&db, Some(&session_id)).unwrap().len(), 100);
     }
@@ -397,11 +423,16 @@ mod tests {
         )).unwrap();
         assert!(reorder_to(&db, &session_id, &third.id, &second.id, true).is_err());
         assert_eq!(content_order(&db, &session_id), ["three", "one", "two"]);
-        db.conn().execute_batch("DROP TRIGGER fail_reorder").unwrap();
+        db.conn()
+            .execute_batch("DROP TRIGGER fail_reorder")
+            .unwrap();
         drop(db);
         let db = Database::open_in_dir(dir.path()).unwrap();
         assert_eq!(content_order(&db, &session_id), ["three", "one", "two"]);
-        assert_eq!(list(&db, Some(&session_id)).unwrap()[0].attachments, third.attachments);
+        assert_eq!(
+            list(&db, Some(&session_id)).unwrap()[0].attachments,
+            third.attachments
+        );
         assert!(reorder_to(&db, &session_id, &third.id, &second.id, true).unwrap());
         assert_eq!(content_order(&db, &session_id), ["one", "two", "three"]);
         prioritize(&db, &second.id).unwrap();

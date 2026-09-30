@@ -2,6 +2,20 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.16.0",
+    date: "2026-09-30",
+    highlights: [
+      "Während die Kontextkomprimierung im Hintergrund läuft, kann weitergearbeitet werden; neue Nachrichten bleiben sicher erhalten und Fehler können erneut versucht werden.",
+      "Aus einer abgeschlossenen Antwort lässt sich eine isolierte SideAsk-Verzweigung öffnen und anschließend zur Quellnachricht zurückkehren.",
+      "Codex-Unterhaltungen werden mit klarer Projektgruppierung importiert und lassen sich danach zuverlässig öffnen.",
+      "Neue Runden bleiben oben; Warte- und Laufzeitanzeigen springen nicht mehr, und Text wird flüssiger gestreamt.",
+      "Typografie, Symbole, Hover-Scrollen, Statusmarkierungen und Fenstersteuerung in Seitenleiste und Einstellungen sind vereinheitlicht.",
+      "Sitzungstitel werden knapp zusammengefasst; Warteschlangen-, Schritt- und Komprimierungsstatus bleiben korrekt.",
+      "Lokale Dateilinks lassen sich im Explorer öffnen; Modellkatalog und Standard-Reasoning-Stufe wurden ergänzt.",
+    ],
+  },
+
+  {
     "version": "0.15.1",
     "date": "2026-09-19",
     "highlights": [

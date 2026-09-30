@@ -39,13 +39,16 @@
 > context-recovery amendment in ADR 0049 adds a durable retained-tail
 > fallback for automatic compaction failures. D200 / ADR 0061 derives the
 > budgets from the model window instead of settings and removes the compaction
-> settings. D203 / ADR 0064 then rebuilds the mechanism to match Codex:
-> compaction is inline only, a checkpoint carries the summary plus the latest
+> settings. D203 / ADR 0064 then rebuilds the checkpoint shape to match Codex:
+> a checkpoint carries the summary plus the latest
 > active user message only while a turn continues; completed turns
 > carry no naked historical user messages. The model-facing `new_context` tool
 > and two budget reminders are
 > back, each compaction adds a transcript row and one warning, and a
-> no-summary rollover family exists behind an internal switch.
+> no-summary rollover family exists behind an internal switch. D459 aligns the
+> automatic hard boundary with Codex's 90%-of-window default and prepares the
+> summary in the background from 85.5% while delaying installation until the
+> hard boundary.
 > `0.4.12` standardizes home and thread-docked composer prompt rows without a
 > leading brand mark through D160 / ADR 0031 while preserving shell branding
 > elsewhere.
@@ -169,7 +172,8 @@
     while explicit absolute paths under registered group roots use host
     canonical containment**
 43. Context management: **pi-native checkpoint summaries in Codex's shape —
-     inline compaction at the deterministic pre-request hard guard, the summary
+     background preparation from 85.5% of large model windows and deterministic
+     installation at Codex's 90% pre-request hard guard, the summary
      plus only the latest active user message while a turn continues (and no
      naked historical user messages after a completed turn), durable host
      checkpoints, and one overflow retry. The model can request a new window through

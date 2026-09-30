@@ -397,7 +397,17 @@ function withCompactionMark(
   marks: ContextCompactionMark[] | undefined,
   mark: ContextCompactionMark,
 ): ContextCompactionMark[] {
-  return [...(marks ?? []).filter((existing) => existing.id !== mark.id), mark];
+  return [
+    ...(marks ?? []).filter(
+      (existing) =>
+        existing.id !== mark.id &&
+        !(
+          existing.throughMessageId === mark.throughMessageId &&
+          existing.generation === mark.generation
+        ),
+    ),
+    mark,
+  ];
 }
 
 let storeAccess: StoreAccess | null = null;
@@ -470,6 +480,7 @@ export const useAppStore = create<AppState>((set, get) => {
     promptFallbackSessionTitle,
     untitledTaskTitle,
     isDefaultSessionTitle,
+    triggerAutoTitleSummarization,
     viewingSessionIdForPrompt,
     messageErrorFromUnknown,
     assistantErrorMessage,

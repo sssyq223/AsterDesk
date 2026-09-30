@@ -49,10 +49,10 @@ export function latestTurnContextInspector(
   // Delegate rows carry their own usage; remaining capacity is a parent-session
   // number, so those snapshots must not steal the composer ring.
   const parentMessages = messages.filter((message) => !message.parentToolCallId);
-  // The visible transcript deliberately keeps an automatic compaction inside
-  // one processing block, but usage accounting must start a fresh turn after
-  // the checkpoint. Otherwise the inspector adds the pre-compaction request to
-  // the post-compaction request and reports a false growing total.
+  // The visible transcript places an automatic compaction between processing
+  // blocks, and usage accounting must start a fresh turn after the checkpoint.
+  // Otherwise the inspector adds the pre-compaction request to the post-
+  // compaction request and reports a false growing total.
   const latestCompaction = compactions.at(-1);
   const compactionIndex = latestCompaction
     ? parentMessages.findIndex(
@@ -80,17 +80,21 @@ export function latestTurnContextInspector(
     .reverse()
     .find((message) => message.usage) ??
     [...parentMessages].reverse().find((message) => message.usage);
-  // While a turn is active, the runtime's resolved model budget is authoritative.
-  // The selected session model may already be staged for the next turn.
-  const activeContextWindow =
-    activeRuntimeStatus?.isRunning &&
+  // A runtime snapshot stays authoritative after the turn settles too. This
+  // keeps one occupancy source while a background checkpoint is merely
+  // prepared; `persistCheckpoint` replaces it once, when the new window is
+  // actually installed. The selected session model may already be staged for
+  // the next turn, so switching back to catalog usage here would also mix two
+  // different window sizes.
+  const runtimeContextWindow =
+    activeRuntimeStatus &&
     typeof activeRuntimeStatus.contextWindow === "number" &&
     Number.isFinite(activeRuntimeStatus.contextWindow) &&
     activeRuntimeStatus.contextWindow > 0
       ? Math.round(activeRuntimeStatus.contextWindow)
       : undefined;
-  const activeContextTokens =
-    activeRuntimeStatus?.isRunning &&
+  const runtimeContextTokens =
+    activeRuntimeStatus &&
     typeof activeRuntimeStatus.contextTokens === "number" &&
     Number.isFinite(activeRuntimeStatus.contextTokens) &&
     activeRuntimeStatus.contextTokens >= 0
@@ -104,14 +108,14 @@ export function latestTurnContextInspector(
     turnUsage:
       (latestTurn ? assistantTurnUsage(latestTurn) : undefined) ?? latestUsage,
     contextWindow:
-      activeContextWindow ??
+      runtimeContextWindow ??
       resolveContextWindow(
         latestUsageMessage?.providerId,
         latestUsageMessage?.modelId,
         providerModels,
         providers,
       ),
-    contextTokens: activeContextTokens,
+    contextTokens: runtimeContextTokens,
     contextDiagnostics: activeRuntimeStatus?.contextDiagnostics,
     tools: latestTurn ? assistantTurnTools(latestTurn) : [],
     responseDurationMs: latestTurn

@@ -19,12 +19,30 @@ export function SideAskPanel() {
   const closeSideAskPanel = useAppStore((state) => state.closeSideAskPanel);
   const sideAskAssistantMessage = useAppStore((state) => state.sideAskAssistantMessage);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [panelMode, setPanelMode] = useState<"ask" | "history">("history");
   const [question, setQuestion] = useState("");
   const [historyQuery, setHistoryQuery] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [sideAskReply, setSideAskReply] = useState<string | null>(null);
   const [sideAskReplyLoading, setSideAskReplyLoading] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const pendingToolbarSelectionRef = useRef<{
+    messageId: string;
+    selectedText: string;
+  } | null>(null);
+
+  const captureToolbarSelection = () => {
+    if (typeof window === "undefined") return;
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+    const selectedText = selection.toString().trim().slice(0, 1000);
+    if (!selectedText) return;
+    const anchor = selection.anchorNode;
+    const anchorElement = anchor instanceof Element ? anchor : anchor?.parentElement;
+    const messageElement = anchorElement?.closest<HTMLElement>("[data-message-id]");
+    const messageId = messageElement?.dataset.messageId;
+    if (messageId) pendingToolbarSelectionRef.current = { messageId, selectedText };
+  };
 
   const sideAskSessions = useMemo(
     () => sessions
@@ -60,6 +78,7 @@ export function SideAskPanel() {
   useEffect(() => {
     if (!target) return;
     setPanelOpen(true);
+    setPanelMode("ask");
     // A historical marker is shown in the card above; keep the composer empty
     // so pressing Send cannot accidentally submit the same side question twice.
     setQuestion("");
@@ -123,7 +142,11 @@ export function SideAskPanel() {
       const prompt = defaultPrompt
         ? `${defaultPrompt}\n\n${t("chat.sideAskUserQuestion", { question: text })}`
         : text;
-      const accepted = await sideAskAssistantMessage(target.messageId, prompt, selectedText, text);
+      // SideAsk is deliberately one-shot. A new question creates a new branch
+      // at the selected source message; an answered card is read-only.
+      const accepted = target.childId
+        ? false
+        : await sideAskAssistantMessage(target.messageId, prompt, selectedText, text);
       if (accepted) setQuestion("");
     } finally {
       setSubmitting(false);
@@ -147,13 +170,28 @@ export function SideAskPanel() {
         tooltip={t("chat.sideAsk")}
         ariaLabel={t("chat.sideAsk")}
         aria-expanded={open}
+        onPointerDown={captureToolbarSelection}
         onClick={() => {
           if (open) {
-            closeSideAskPanel();
-            setPanelOpen(false);
+            if (target) {
+              closeSideAskPanel();
+              setPanelMode("history");
+            } else {
+              setPanelOpen(false);
+            }
           } else {
-            setPanelOpen(true);
-            requestAnimationFrame(() => inputRef.current?.focus());
+            const pendingSelection = pendingToolbarSelectionRef.current;
+            pendingToolbarSelectionRef.current = null;
+            if (pendingSelection) {
+              openSideAskPanel(pendingSelection.messageId, {
+                selectedText: pendingSelection.selectedText,
+              });
+              setPanelMode("ask");
+            } else {
+              setPanelOpen(true);
+              setPanelMode("history");
+              requestAnimationFrame(() => inputRef.current?.focus());
+            }
           }
         }}
       >
@@ -194,16 +232,14 @@ export function SideAskPanel() {
           </div>
           {target && !target.question ? (
             <div className="sideask-panel-compose">
-              {sourceMessage ? (
+              {sourceMessage && !target.question ? (
                 <div className="sideask-panel-source">
-                  {t("chat.sideAskReply", { defaultValue: "Selected reply" })}
-                  <span>{(sourceMessage.content || "").trim().slice(0, 180)}</span>
-                </div>
-              ) : null}
-              {selectedText ? (
-                <div className="sideask-panel-selected-question">
-                  <span>{t("chat.sideAskSelectedText", { defaultValue: "Selected text" })}</span>
-                  <strong>{selectedText}</strong>
+                  {selectedText
+                    ? t("chat.sideAskSelectedText", { defaultValue: "Selected text" })
+                    : t("chat.sideAskReply", { defaultValue: "Source content" })}
+                  <span>
+                    {selectedText || (sourceMessage.content || "").trim().slice(0, 180)}
+                  </span>
                 </div>
               ) : null}
               <textarea
@@ -212,7 +248,7 @@ export function SideAskPanel() {
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
                 placeholder={t("chat.sideAskPlaceholder", {
-                  defaultValue: "Ask about this reply without changing the original conversation…",
+                  defaultValue: "Ask about the selected word, sentence, or message without changing the original conversation…",
                 })}
                 rows={4}
                 disabled={submitting}
@@ -256,7 +292,7 @@ export function SideAskPanel() {
               </div>
             </div>
           ) : null}
-          {!target?.question && sideAskSessions.length > 0 ? (
+          {panelMode === "history" ? (
             <div className="sideask-panel-history">
               <div className="sideask-panel-section-label">{t("chat.sideAskHistory", { defaultValue: "Side questions" })}</div>
               <label className="sideask-panel-search">

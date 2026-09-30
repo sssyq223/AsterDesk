@@ -9,9 +9,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  defaultModelBinding,
   defaultModelIdOf,
   displayedDefaultModelId,
   providerOffersModel,
+  withDefaultModelThinkingLevel,
 } from "../src/components/settings/default-model.ts";
 
 /** Minimal provider row; only the fields these resolvers read. */
@@ -93,4 +95,45 @@ test("a provider with nothing configured resolves to undefined", () => {
   const p = provider({ models: [], defaultModelId: undefined });
   assert.equal(defaultModelIdOf(p), undefined);
   assert.equal(displayedDefaultModelId(p, "gpt-5"), undefined);
+});
+
+test("the selected default resolves its own model binding", () => {
+  const first = binding("gpt-5");
+  const second = {
+    ...binding("gpt-5-mini"),
+    thinkingLevels: ["off", "low", "high"],
+    defaultThinkingLevel: "low",
+  };
+  const p = provider({ models: [first, second] });
+  assert.equal(defaultModelBinding(p, "gpt-5-mini"), second);
+});
+
+test("changing the default thinking level updates only the selected model", () => {
+  const first = {
+    ...binding("gpt-5"),
+    thinkingLevels: ["off", "low", "high"],
+    defaultThinkingLevel: "low",
+  };
+  const second = {
+    ...binding("gpt-5-mini"),
+    thinkingLevels: ["off", "minimal"],
+    defaultThinkingLevel: "off",
+  };
+  const p = provider({ models: [first, second] });
+  const updated = withDefaultModelThinkingLevel(p, "gpt-5-mini", "minimal");
+
+  assert.equal(updated[0], first);
+  assert.notEqual(updated[1], second);
+  assert.equal(updated[1].defaultThinkingLevel, "minimal");
+});
+
+test("an unsupported requested default is clamped to the selected binding", () => {
+  const selected = {
+    ...binding("gpt-5"),
+    thinkingLevels: ["low", "high"],
+    defaultThinkingLevel: "high",
+  };
+  const p = provider({ models: [selected] });
+  const updated = withDefaultModelThinkingLevel(p, "gpt-5", "max");
+  assert.equal(updated[0].defaultThinkingLevel, "low");
 });

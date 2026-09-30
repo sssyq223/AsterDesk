@@ -48,14 +48,54 @@
 }
 
 .thread-item-title {
+  position: relative;
+  display: block;
+  min-width: 0;
+  width: 100%;
   overflow: hidden;
   font-family: var(--font-sans);
   font-size: var(--text-base); /* match the main conversation body */
   font-weight: var(--font-weight-normal);
   color: var(--ds-text-primary);
   line-height: var(--leading-row);
+  white-space: nowrap;
+}
+
+.thread-item-title-label {
+  display: block;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: opacity 100ms var(--motion-ease-out);
+}
+
+.thread-item-title-marquee {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: block;
+  width: max-content;
+  max-width: none;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(0);
+  transition:
+    opacity 100ms var(--motion-ease-out),
+    transform 180ms var(--motion-ease-out);
+  white-space: nowrap;
+}
+
+.thread-item:hover .thread-item-title[data-overflow="true"] .thread-item-title-label,
+.thread-item:focus-within .thread-item-title[data-overflow="true"] .thread-item-title-label {
+  opacity: 0;
+}
+
+.thread-item:hover .thread-item-title[data-overflow="true"] .thread-item-title-marquee,
+.thread-item:focus-within .thread-item-title[data-overflow="true"] .thread-item-title-marquee {
+  opacity: 1;
+  transform: translateX(calc(0px - var(--thread-title-shift)));
+  transition:
+    opacity 100ms var(--motion-ease-out),
+    transform var(--thread-title-scroll-duration) linear 420ms;
 }
 
 .thread-item-sideask {
@@ -65,6 +105,24 @@
   line-height: var(--leading-compact);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thread-item-title-label,
+  .thread-item-title-marquee {
+    transition: none;
+  }
+
+  .thread-item:hover .thread-item-title[data-overflow="true"] .thread-item-title-label,
+  .thread-item:focus-within .thread-item-title[data-overflow="true"] .thread-item-title-label {
+    opacity: 1;
+  }
+
+  .thread-item:hover .thread-item-title[data-overflow="true"] .thread-item-title-marquee,
+  .thread-item:focus-within .thread-item-title[data-overflow="true"] .thread-item-title-marquee {
+    opacity: 0;
+    transform: none;
+  }
 }
 
 .thread-item:hover,
@@ -344,9 +402,11 @@
   color: var(--ds-text-secondary);
 }
 .sidebar-session-group-body.standalone {
-  /* Five compact 24px rows plus the four 1px gaps between them, and the 2px
-     label inset, before the list starts scrolling internally. */
-  max-height: 126px;
+  /* The standalone list owns the remaining space between the project area and
+     the footer.  A fixed cap here made the session list stop halfway down the
+     sidebar and forced a second, small scrollbar even when the window had
+     plenty of room. */
+  flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
@@ -357,7 +417,8 @@
 
 .sidebar-standalone-sessions {
   min-width: 0;
-  flex: 0 0 auto;
+  min-height: 0;
+  flex: 1 1 auto;
 }
 
 .sidebar-session-empty {

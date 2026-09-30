@@ -47,6 +47,17 @@ test("the default summary stays compact and keeps its change action separate", a
   assert.doesNotMatch(source, /defaultModelDescription/);
 });
 
+test("the Defaults card edits the selected model's thinking default", async () => {
+  const source = await read("../src/components/settings/ModelConfigPage.tsx");
+
+  assert.match(source, /defaultModelBinding\(defaultProvider, settings\.defaultModelId\)/);
+  assert.match(source, /className="settings-row model-default-thinking-row"/);
+  assert.match(source, /<SettingsMenuSelect/);
+  assert.match(source, /withDefaultModelThinkingLevel\(/);
+  assert.match(source, /api\.updateProvider\(\{/);
+  assert.match(source, /defaultThinkingOptions\.length <= 1/);
+});
+
 /**
  * The picker used to expand inside the card, so the Defaults card grew taller
  * with every configured service. It is a bounded floating menu now.

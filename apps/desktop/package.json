@@ -1,6 +1,6 @@
 {
   "name": "@asterdesk/desktop",
-  "version": "0.15.1-custom.5",
+  "version": "0.16.0",
   "desktopName": "asterdesk.desktop",
   "private": true,
   "description": "AsterDesk Electron application",

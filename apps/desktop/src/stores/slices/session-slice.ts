@@ -86,7 +86,11 @@ export type SessionSliceDependencies = StoreAccess & {
   ) => void;
   commitForkedSession: (
     session: SessionDetail,
-    options: { activate: boolean; clearError?: boolean },
+    options: {
+      activate: boolean;
+      clearError?: boolean;
+      sideAskParent?: SessionMeta["sideAskParent"];
+    },
   ) => void;
   persistCurrentSidebar: () => void;
   persistSessionAndSelect: (options: {
@@ -143,35 +147,34 @@ export function createSessionSlice({
 
     try {
       const sourceTitle = source.title.trim() || i18n.t("chat.untitledTask");
+      const sideAskParent = sideAsk
+        ? {
+            sessionId,
+            messageId,
+            question: sideAskQuestion,
+            ...(displayQuestion ? { displayQuestion } : {}),
+            ...(selectedText ? { selectedText } : {}),
+            title: sourceTitle,
+          }
+        : undefined;
       const result = await api.forkSession(
         sessionId,
         sideAsk
           ? i18n.t("chat.sideAskTitle", { title: sourceTitle })
           : i18n.t("nav.branchTitle", { title: sourceTitle }),
         messageId,
+        sideAskParent,
       );
       commitForkedSession(result.session, {
         activate: sideAsk ? false : runtime.navigationIntentIsCurrent(intent),
         clearError: true,
+        sideAskParent,
       });
       if (!sideAsk) return true;
 
-      set((current) => ({
-        sessionMeta: {
-          ...current.sessionMeta,
-          [result.session.id]: {
-            ...(current.sessionMeta[result.session.id] ?? {}),
-            sideAskParent: {
-              sessionId,
-              messageId,
-              question: sideAskQuestion,
-              ...(displayQuestion ? { displayQuestion } : {}),
-              ...(selectedText ? { selectedText } : {}),
-              title: sourceTitle,
-            },
-          },
-        },
-      }));
+      // The child and its relation were committed atomically above. Persist
+      // after that state transition so a restart cannot restore it as a normal
+      // conversation.
       persistCurrentSidebar();
       const accepted = await get().sendPrompt(sideAskQuestion!, undefined, result.session.id);
       if (accepted) {
@@ -198,7 +201,24 @@ export function createSessionSlice({
 
   const refreshSessionList = createRefreshCoordinator(async () => {
     const result = await api.listSessions();
-    set({ sessions: decorateSessions(result.sessions, get().sessionMeta) });
+    let importedSideAskMeta = false;
+    set((state) => {
+      let sessionMeta = state.sessionMeta;
+      for (const session of result.sessions) {
+        if (!session.sideAskParent) continue;
+        if (sessionMeta === state.sessionMeta) sessionMeta = { ...state.sessionMeta };
+        sessionMeta[session.id] = {
+          ...(sessionMeta[session.id] ?? {}),
+          sideAskParent: session.sideAskParent,
+        };
+        importedSideAskMeta = true;
+      }
+      return {
+        sessionMeta,
+        sessions: decorateSessions(result.sessions, sessionMeta),
+      };
+    });
+    if (importedSideAskMeta) persistCurrentSidebar();
     return result;
   });
 

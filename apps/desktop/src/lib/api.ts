@@ -154,6 +154,15 @@ export interface ImportRunResult {
   failed: number;
 }
 
+export interface SessionImportRunResult extends ImportRunResult {
+  /** Successfully resolved selections, including idempotently skipped rows. */
+  sessions: Array<{
+    id: string;
+    projectPath: string | null;
+    imported: boolean;
+  }>;
+}
+
 // --- External skill / MCP scan-and-import ---------------------------------
 // Renderer-side mirrors of the electron-main scanner output so the panel does
 // not have to import from `electron/`. Keep the field names in sync with
@@ -520,11 +529,17 @@ export const api = {
     invoke<{ session: SessionSummary }>(IPC.invoke.sessionCreate, input ?? {}).then(
       (result) => ({ ...result, session: normalizeSession(result.session) }),
     ),
-  forkSession: (sessionId: string, title?: string, throughMessageId?: string) =>
+  forkSession: (
+    sessionId: string,
+    title?: string,
+    throughMessageId?: string,
+    sideAskParent?: SessionSummary["sideAskParent"],
+  ) =>
     invoke<{ session: SessionDetail }>(IPC.invoke.sessionFork, {
       sessionId,
       title,
       throughMessageId,
+      sideAskParent,
     }).then((result) => ({ ...result, session: normalizeSessionDetail(result.session)! })),
   searchSessions: (query: string, offset = 0) =>
     invoke<SessionSearchPage>(IPC.invoke.sessionSearch, { query, offset }),
@@ -575,7 +590,7 @@ export const api = {
     }>(IPC.invoke.sessionImportScan),
 
   runImportSessions: (items: ImportCandidate[]) =>
-    invoke<ImportRunResult>(IPC.invoke.sessionImportRun, items),
+    invoke<SessionImportRunResult>(IPC.invoke.sessionImportRun, items),
   scanImportModelConfigs: () =>
     invoke<{ providers: ModelConfigImportCandidate[] }>(
       IPC.invoke.modelConfigImportScan,

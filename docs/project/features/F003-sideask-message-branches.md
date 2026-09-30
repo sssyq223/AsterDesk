@@ -1,7 +1,7 @@
 # F003: SideAsk Message Branches
 
-Status: **In Progress**  
-Branch: `feat/async-context-compaction`  
+Status: **Review**
+Branch: `release/0.16.0`
 Depends on: F001 asynchronous context compaction and the existing session fork API
 
 ## Goal

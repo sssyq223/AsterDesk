@@ -2,6 +2,20 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.16.0",
+    date: "2026-09-30",
+    highlights: [
+      "Bağlam arka planda sıkıştırılırken çalışmaya devam edin; yeni iletiler güvenle korunur ve hata sonrası yeniden denenir.",
+      "Tamamlanmış bir yanıttan yalıtılmış bir SideAsk dalı açın ve ardından kaynak iletiye dönün.",
+      "Codex konuşmalarını açık proje gruplarıyla içe aktarın ve içe aktarılan oturumları güvenilir biçimde açın.",
+      "Yeni turları üstte tutun; bekleme ve geçen süre düzeni sıçramasın, akış metni daha yumuşak görünsün.",
+      "Kenar çubuğu ve Ayarlar yazılarını, simgelerini, üzerine gelince kaydırmayı, durum işaretlerini ve pencere denetimlerini hizalayın.",
+      "Kısa oturum başlıkları üretin; kuyruk, adım ve bağlam sıkıştırma durumlarını doğru gösterin.",
+      "Bağlı yerel dosyaları Gezgin’de açın, model kataloğunu yenileyin ve varsayılan akıl yürütme düzeyini ayarlayın.",
+    ],
+  },
+
+  {
     "version": "0.15.1",
     "date": "2026-09-19",
     "highlights": [

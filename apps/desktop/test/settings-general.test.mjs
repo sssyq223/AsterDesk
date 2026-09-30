@@ -331,11 +331,12 @@ test("settings nav icons map each destination to a semantic lucide glyph", () =>
   assert.doesNotMatch(settingsPageSource, /import: <IconSnapshot/);
 });
 
-test("settings nav keeps a flat searchable index with titled visual groups", () => {
+test("settings nav keeps the LAN layout with a flat searchable index", () => {
   assert.match(settingsPageSource, /filteredGroups\.map/);
   assert.match(settingsPageSource, /className="settings-nav-group"/);
   assert.match(settingsPageSource, /SETTINGS_NAV_GROUP_LABELS/);
   assert.match(settingsPageSource, /className="settings-nav-group-label"/);
+  assert.doesNotMatch(settingsPageSource, /className="settings-nav-group-items"/);
   assert.match(settingsSearchSource, /group: "preferences"/);
   assert.match(settingsSearchSource, /group: "agent"/);
   assert.match(settingsSearchSource, /group: "workspace"/);
@@ -380,6 +381,20 @@ test("settings nav keeps a flat searchable index with titled visual groups", () 
   assert.doesNotMatch(stylesSource, /\.token-usage-page/);
   assert.match(stylesSource, /\.settings-nav-item\s*\{/);
   assert.match(stylesSource, /\.settings-nav-group-label\s*\{/);
+  assert.match(
+    stylesSource,
+    /\.settings-nav-group\s*\{[^}]*gap:\s*1px;/s,
+  );
+  assert.doesNotMatch(stylesSource, /\.settings-nav-group-items\s*\{/);
+  assert.match(
+    stylesSource,
+    /\.settings-nav-group-label\s*\{[^}]*color:\s*var\(--ds-text-primary\);[^}]*font-size:\s*var\(--text-md\);[^}]*line-height:\s*var\(--leading-tight\);/s,
+  );
+  assert.match(
+    stylesSource,
+    /\.settings-nav-item\s*\{[^}]*gap:\s*10px;[^}]*padding:\s*6px 10px;[^}]*color:\s*var\(--ds-text-primary\);[^}]*font-size:\s*var\(--text-md\);[^}]*line-height:\s*var\(--leading-tight\);/s,
+  );
+  assert.match(stylesSource, /\.settings-nav-icon\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;[^}]*color:\s*var\(--ds-text-primary\);/s);
   assert.doesNotMatch(stylesSource, /\.settings-nav-group \+ \.settings-nav-group/);
   assert.doesNotMatch(stylesSource, /\.settings-nav-group-label[^}]*border/);
   assert.match(

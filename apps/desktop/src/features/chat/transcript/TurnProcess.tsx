@@ -122,7 +122,8 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
 
 
 export function TurnProcess({
-  processParts, turnParts, isActive, requestId, turnKey, startedAt, children,
+  processParts, turnParts, isActive, requestId, turnKey, startedAt,
+  thinkingDisplayMode, responseStarted, children,
 }: {
   processParts: readonly AssistantTurnPart[];
   turnParts: readonly AssistantTurnPart[];
@@ -130,6 +131,8 @@ export function TurnProcess({
   requestId?: string;
   turnKey: string;
   startedAt?: number;
+  thinkingDisplayMode: "detailed" | "compact";
+  responseStarted: boolean;
   children: (open: boolean) => ReactNode;
 }) {
   const search = useContext(TranscriptSearchContext);
@@ -149,11 +152,12 @@ export function TurnProcess({
   // Preserve an explicit reader/search disclosure while the turn continues;
   // forcing it closed on every reconnect hid already-visible tool details and
   // made the browser clamp the transcript downward.
-  const processOpen = disclosure.open;
   const detailsId = useId();
   const count = visibleProcessSteps(processParts.filter((part) =>
     part.kind !== "message" || part.message.role !== "user",
-  ), "detailed", isActive);
+  ), thinkingDisplayMode, isActive, responseStarted);
+  const hasSteps = count > 0;
+  const processOpen = hasSteps && disclosure.open;
   const status = turnProcessStatus(turnParts, isActive, runtime);
   const effectiveStartedAt = derivedTurnStartedAt(turnParts, startedAt);
   const derivedEndedAt = derivedTurnEndedAt(turnParts, effectiveStartedAt);
@@ -170,21 +174,27 @@ export function TurnProcess({
   return (
     <section className={`turn-process${processOpen ? " open" : ""}${isActive ? " active" : ""}`}>
       <button type="button" ref={disclosure.titleRef} className="tool-activity-header"
-        aria-expanded={processOpen} aria-controls={detailsId}
-        onClick={() => disclosure.toggle()}>
+        aria-expanded={hasSteps ? processOpen : undefined}
+        aria-controls={hasSteps ? detailsId : undefined}
+        disabled={!hasSteps}
+        onClick={() => { if (hasSteps) disclosure.toggle(); }}>
         <TurnProcessLabel
           timing={timing}
           status={status}
           count={count}
         />
-        <span className="tool-activity-caret" aria-hidden><IconChevronRight size={12} /></span>
+        {hasSteps ? (
+          <span className="tool-activity-caret" aria-hidden><IconChevronRight size={12} /></span>
+        ) : null}
       </button>
       {/* Individual process chunks collapse, never interleaved user steering. */}
-      <div id={detailsId} className="turn-process-body">
-        <TurnProcessDetailsContext.Provider value={true}>
-          {children(processOpen)}
-        </TurnProcessDetailsContext.Provider>
-      </div>
+      {hasSteps ? (
+        <div id={detailsId} className="turn-process-body">
+          <TurnProcessDetailsContext.Provider value={true}>
+            {children(processOpen)}
+          </TurnProcessDetailsContext.Provider>
+        </div>
+      ) : null}
     </section>
   );
 }

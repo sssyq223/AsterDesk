@@ -88,13 +88,15 @@ finalization. A steering failure must not terminate the active run.
 ### 4.1 Session title summarization
 
 The renderer applies a short first-prompt fallback immediately so sending a
-prompt never waits on title generation. After the first turn emits `agent_end`,
-Electron main resolves the session's effective provider/model and invokes the
-runtime's `summarizeSessionTitle` one-shot path with thinking disabled. The
-runtime supplies the initial user prompt and an optional assistant reply,
-returns only sanitized title text, and treats an empty/failing completion as a
-non-fatal result. The renderer persists a successful title through the existing
-`session.rename` path.
+prompt never waits on title generation. As soon as the initial prompt is
+accepted, the renderer starts `session/summarizeTitle` in parallel with the
+main turn. Electron main resolves the session's effective provider/model and
+invokes the runtime's `summarizeSessionTitle` one-shot path with thinking
+disabled. The runtime supplies the initial user prompt, returns only sanitized
+title text, and treats an empty/failing completion as a non-fatal result. The
+renderer persists a successful title through the existing `session.rename`
+path. An in-flight guard deduplicates the request; `agent_end` is a retry point
+if the submission-time request failed and may add the first assistant reply.
 
 The renderer also persists a `manualTitle` marker in its local session metadata.
 Automatic summarization is skipped for that marker and for any persisted title
@@ -372,10 +374,12 @@ entries. The desktop runtime owns when they run and how the result crosses the
 Rust storage boundary; OpenCode DCP is an AGPL-3.0 behavioral reference only,
 not a linked or copied dependency.
 
-Compaction follows Codex's mechanism (ADR 0064): it always happens inline at a
-turn boundary, the model can request it through `new_context`, every compaction
-adds a transcript row and raises one warning toast, and there is no
-pre-computation anywhere.
+Compaction follows Codex's window limits and rollover shape (ADR 0064, D459):
+the automatic hard boundary is 90% of the model context window, the model can
+request it through `new_context`, and every installed compaction adds a
+transcript row and raises one warning toast. AsterDesk additionally prepares
+the summary off the critical path after 95% of that hard budget (85.5% of a
+large raw window), but the prepared checkpoint is not installed early.
 
 pi 0.84.4+ invokes `prepareNextTurn` only when the loop will start another
 assistant turn in the same run — including between a completed tool batch and
@@ -389,14 +393,16 @@ For every pi loop turn:
 2. AsterDesk rebuilds the context from the full transcript plus the newest
    valid checkpoint and estimates the next request budget
 3. below the hard boundary, and with no pending model request, the next turn
-   proceeds unchanged
-4. at or above the hard boundary, or when the model called `new_context`,
-   compaction runs synchronously before the next provider request. In the
-   summary family, generation is mandatory; the runtime preflights the summary
-   input against the model window and skips a request that cannot fit. An
-   automatic summary failure first attempts a deterministic retained-tail
-   checkpoint, while manual compaction still reports
-   `CONTEXT_COMPACTION_FAILED`
+   proceeds unchanged; after the background-preparation boundary, one immutable
+   checkpoint snapshot may be summarized while later model output remains in
+   the live tail
+4. at or above the hard boundary, or when the model called `new_context`, a
+   ready background checkpoint is installed; if none is ready, compaction runs
+   synchronously before the next provider request. In the summary family,
+   generation is mandatory; the runtime preflights the summary input against
+   the model window and skips a request that cannot fit. An automatic summary
+   failure first attempts a deterministic retained-tail checkpoint, while
+   manual compaction still reports `CONTEXT_COMPACTION_FAILED`
 5. successful generation or deterministic recovery first appends the
    checkpoint through host-core, then installs its summary plus the applicable
    retained tail as the runtime context for the next provider request; a
@@ -408,7 +414,14 @@ Checkpoint generation and installation are separate operations.
 `buildCheckpoint` runs the preparation, budget preflight, and summary request
 without persisting anything or changing the active checkpoint; installation
 re-estimates, appends through host-core, updates the active checkpoint, and
-emits `compaction_end`. The blocking path composes the two back to back.
+emits `compaction_end`. The blocking path composes the two back to back. A
+background build that fails is retried only after the transcript grows, with
+5s then 10s backoff and at most two restarts; reaching the hard boundary still
+uses the deterministic recovery path, so a failed courtesy build cannot leave
+automatic protection disabled. While preparation runs, context usage continues
+to show the old window plus new output. Installation publishes one recomputed
+occupancy immediately before `compaction_end`, so the UI switches once rather
+than exposing the summary request's transient token count.
 
 **What survives a checkpoint.** The model context after a compaction is the
 summary plus, at most, one **user** message; assistant and tool messages are
@@ -463,11 +476,15 @@ installed: one when the remaining budget falls to
 one at 2,000 tokens remaining, telling it to write down whatever must survive.
 Neither reminder is persisted or shown in the transcript.
 
-The hard boundary is the model context window minus request headroom.
-Headroom is the maximum of a 16,384-token reserve floor, model maximum output
-capped at 25% of the context window, and a 5% safety margin. The reserve floor
-is itself capped at half the window. The cut-point target passed to pi is
-derived from the model window as 20% of the hard budget clamped to
+The hard boundary follows Codex's default automatic-compaction limit: 90% of
+the active model context window. A 16,384-token minimum headroom still applies
+to small windows because AsterDesk estimates message tokens before the provider
+serializes the fixed system/tool prompt; the floor is capped at half the
+window. A model's maximum output is a capability ceiling and does not lower the
+hard boundary. Background preparation starts at 95% of the hard boundary. For
+a 315,000-token model this means preparation at 269,325 and mandatory install
+at 283,500, regardless of a 128,000 maximum-output capability. The cut-point
+target passed to pi is derived from the model window as 20% of the hard budget clamped to
 8,000–64,000 tokens, then capped at half the hard budget; it decides where the
 boundary falls, not what survives it. The active-user retention limit is 20,000
 tokens, capped at half the hard budget so retention alone cannot fill a small

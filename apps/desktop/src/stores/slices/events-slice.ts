@@ -327,10 +327,14 @@ export function createEventsSlice({
             ...state.runningSessions,
             [envelope.sessionId]: false,
           },
-          agentStatuses: withoutRecordKey(
-            state.agentStatuses,
-            envelope.sessionId,
-          ),
+          // `agent_end` is preceded by a settled runtime status containing the
+          // durable context estimate. Retain it while idle so the composer
+          // does not fall back to a different provider-usage number between a
+          // prepared background checkpoint and its eventual installation.
+          agentStatuses:
+            event.type === "agent_end"
+              ? state.agentStatuses
+              : withoutRecordKey(state.agentStatuses, envelope.sessionId),
           pendingPermissions: clearSessionPermissions(
             state.pendingPermissions,
             envelope.sessionId,

@@ -116,7 +116,7 @@ test("starts a new assistant turn only after the next user message", () => {
   );
 });
 
-test("keeps late stream frames anchored to the original assistant turn after an error", () => {
+test("keeps late stream frames anchored to the original turn and clears its transient error", () => {
   const { entries } = buildTranscriptEntries([
     message("user", "user", "Inspect the project"),
     message("working", "assistant", "I am checking the files."),
@@ -129,10 +129,8 @@ test("keeps late stream frames anchored to the original assistant turn after an 
 
   assert.deepEqual(
     entries.map((entry) => entry.kind),
-    ["message", "assistant-turn", "assistant-error"],
+    ["message", "assistant-turn"],
   );
-  assert.equal(entries[2].kind, "assistant-error");
-  assert.equal(entries[2].message.id, "context-error");
   assert.equal(entries[1].kind, "assistant-turn");
   assert.match(assistantTurnContent(entries[1]), /A late stream update arrived\./);
 });
@@ -376,7 +374,7 @@ test("completed compaction checkpoints remain visible in the transcript", () => 
   );
 });
 
-test("a compaction checkpoint inside an assistant turn renders after that turn", () => {
+test("a compaction checkpoint interrupts an assistant turn at its boundary", () => {
   const { entries } = buildTranscriptEntries(
     [
       message("user", "user", "Work"),
@@ -389,11 +387,15 @@ test("a compaction checkpoint inside an assistant turn renders after that turn",
 
   assert.deepEqual(
     entries.map((entry) => entry.kind),
-    ["message", "assistant-turn", "compaction"],
+    ["message", "assistant-turn", "compaction", "assistant-turn"],
   );
   assert.deepEqual(
     entries[1].parts.map((part) => part.kind),
-    ["message", "activity", "message"],
+    ["message", "activity"],
+  );
+  assert.deepEqual(
+    entries[3].parts.map((part) => part.kind),
+    ["message"],
   );
 });
 
