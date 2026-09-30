@@ -122,6 +122,8 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     });
     assert.equal(fallbackHash, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     assert.match(page, /id="newSessionForm"/, "mobile page should expose the new-session form");
+    assert.match(page, /id="headerNewSession"/, "mobile conversation header should expose a new-session action");
+    assert.match(script, /\$\('#headerNewSession'\)\.onclick=showNewSessionForm/, "header new-session action should open the existing creation form");
     assert.match(page, /id="permission"/, "mobile page should expose the approval mode selector");
     assert.match(page, /id="context"/, "mobile page should expose context usage");
     assert.match(page, /让 AsterDesk 帮你做任何事/, "mobile composer should reuse the desktop prompt copy");
