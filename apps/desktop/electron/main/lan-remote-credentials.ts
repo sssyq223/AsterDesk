@@ -54,12 +54,12 @@ export class LanCredentialStore implements DeviceCredentialStore {
     const run = this.chain.then(async () => {
       const state = await this.load();
       result = operation(state);
-      const now = Date.now();
-      state.pairings = state.pairings.filter(
-        (pairing) =>
-          !pairing.consumedAt &&
-          (pairing.expiresAt === undefined || Date.parse(pairing.expiresAt) > now),
-      );
+      if (operation.name !== "consumePairing") {
+        const now = Date.now();
+        state.pairings = state.pairings.filter(
+          (pairing) => !pairing.consumedAt && (pairing.expiresAt === undefined || Date.parse(pairing.expiresAt) > now),
+        );
+      }
       await writeJsonAtomic(this.path, state);
     });
     this.chain = run.catch(() => undefined);
@@ -93,7 +93,7 @@ export class LanCredentialStore implements DeviceCredentialStore {
     await this.mutate((state) => { state.pairings = [...state.pairings.filter((pairing) => pairing.tokenHash !== record.tokenHash), record]; });
   }
   async consumePairing(tokenHash: string, consumedAt: string): Promise<boolean> {
-    return this.mutate((state) => {
+    return this.mutate(function consumePairing(state) {
       const pairing = state.pairings.find((candidate) => candidate.tokenHash === tokenHash);
       if (!pairing || pairing.consumedAt) return false;
       pairing.consumedAt = consumedAt;

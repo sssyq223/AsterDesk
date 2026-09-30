@@ -15,7 +15,7 @@ export type LanRemoteStatus = {
   host?: string;
   port?: number;
   addresses: string[];
-  pairing?: { token: string; expiresAt?: string; deviceExpiresAt?: string; url: string };
+  pairing?: { token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; roles?: RacpRole[] };
   devices: LanRemoteDeviceSummary[];
 };
 

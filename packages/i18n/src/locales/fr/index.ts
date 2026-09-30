@@ -1,4 +1,4 @@
-import type { EnglishCatalog } from "../en/index.js";
+import { en, type EnglishCatalog } from "../en/index.js";
 
 export const fr = {
   "app": {
@@ -716,6 +716,7 @@ sklm: {
       "import": "Importation",
       "projects": "Projets",
       "remoteHosts": "Hôtes distants",
+      "devices": en.settings.nav.devices,
       "info": "Informations"
     },
     "general": "Général",
@@ -959,6 +960,7 @@ sklm: {
       "transportSsh": "SSH",
       "experimental": "Expérimental"
     },
+    "devices": en.settings.devices,
     "importTitle": "Importer à partir d'autres outils",
     "importScan": "Scanner",
     "importScanning": "Analyse…",

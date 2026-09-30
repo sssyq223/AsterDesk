@@ -1,4 +1,4 @@
-import type { EnglishCatalog } from "../en/index.js";
+import { en, type EnglishCatalog } from "../en/index.js";
 
 export const zhTW = {
   app: {
@@ -714,6 +714,7 @@ sklm: {
       import: "匯入",
       projects: "封存聊天",
       remoteHosts: "遠端主機",
+      devices: en.settings.nav.devices,
       info: "資訊",
     },
     general: "常規",
@@ -956,6 +957,7 @@ sklm: {
       transportSsh: "SSH",
       experimental: "實驗性",
     },
+    devices: en.settings.devices,
     importTitle: "從其他工具匯入",
     importScan: "掃描",
     importScanning: "正在掃描…",

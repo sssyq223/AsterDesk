@@ -22,6 +22,11 @@ function durationMs(value: Duration): number | null {
   return value === "never" ? null : DURATION_MS[value];
 }
 
+function clientPairingUrl(rawUrl: string): string {
+  const url = new URL(rawUrl);
+  url.searchParams.set("pair", url.searchParams.get("pair") ?? "");
+  return url.toString();
+}
 function expiryText(value: string | undefined, t: (key: string) => string): string {
   return value ? new Date(value).toLocaleString() : t("settings.devices.never");
 }
@@ -31,20 +36,28 @@ export function RemoteDevicesPage() {
   const [status, setStatus] = useState<LanRemoteStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [access, setAccess] = useState<Access>("owner");
-  const [pairingLifetime, setPairingLifetime] = useState<Duration>("10m");
+  const [pairingLifetime, setPairingLifetime] = useState<Duration>("never");
   const [deviceLifetime, setDeviceLifetime] = useState<Duration>("never");
-  const [pairing, setPairing] = useState<{ url: string; token: string; expiresAt?: string; deviceExpiresAt?: string; qr?: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [pairing, setPairing] = useState<{ token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; roles?: RacpRole[]; qr?: string } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      setStatus(await api.lanRemoteStatus());
+      const nextStatus = await api.lanRemoteStatus();
+      setStatus(nextStatus);
+      if (nextStatus.pairing) {
+        const qr = await QRCode.toDataURL(clientPairingUrl(nextStatus.pairing.url), { width: 260, margin: 2, errorCorrectionLevel: "M" });
+        setPairing({ ...nextStatus.pairing, qr });
+        const currentRoles = (nextStatus.pairing as typeof nextStatus.pairing & { roles?: RacpRole[] }).roles ?? [];
+        setAccess(currentRoles.includes("owner") ? "owner" : currentRoles.includes("controller") ? "controller" : "viewer");
+      }
       setError(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
   }, []);
+
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     void refresh();
@@ -64,7 +77,7 @@ export function RemoteDevicesPage() {
         deviceLifetimeMs: durationMs(deviceLifetime),
         roles,
       });
-      const qr = await QRCode.toDataURL(next.url, { width: 260, margin: 2, errorCorrectionLevel: "M" });
+      const qr = await QRCode.toDataURL(clientPairingUrl(next.url), { width: 260, margin: 2, errorCorrectionLevel: "M" });
       setPairing({ ...next, qr });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -95,9 +108,9 @@ export function RemoteDevicesPage() {
         <div className="settings-devices-intro">
           <p>{t("settings.devices.allowConnectionsDesc")}</p>
           {status?.running ? (
-            <Badge tone="success">{t("settings.devices.running")}</Badge>
+            <Badge className="settings-devices-status" tone="success">{t("settings.devices.running")}</Badge>
           ) : (
-            <Badge tone="warning">{t("settings.devices.notRunning")}</Badge>
+            <Badge className="settings-devices-status" tone="warning">{t("settings.devices.notRunning")}</Badge>
           )}
         </div>
         {!status?.running ? <p className="settings-devices-hint">{t("settings.devices.enableHint")}</p> : null}

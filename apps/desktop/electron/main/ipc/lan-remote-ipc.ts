@@ -26,6 +26,7 @@ export function registerLanRemoteIpc({ registrar, getLanRemote }: LanRemoteIpcDe
       port: server.address.port,
       addresses: server.addresses,
       devices: await server.listDevices(),
+      pairing: server.pairing.url ? server.pairing : undefined,
     };
   });
 

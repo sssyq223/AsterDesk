@@ -1,4 +1,4 @@
-import type { EnglishCatalog } from "../en/index.js";
+import { en, type EnglishCatalog } from "../en/index.js";
 
 export const ko = {
   app: {
@@ -724,6 +724,7 @@ sklm: {
       import: "가져오기",
       projects: "프로젝트",
       remoteHosts: "원격 호스트",
+      devices: en.settings.nav.devices,
       info: "정보",
     },
     general: "일반",
@@ -967,6 +968,7 @@ sklm: {
       transportSsh: "SSH",
       experimental: "실험적",
     },
+    devices: en.settings.devices,
     importTitle: "다른 도구에서 가져오기",
     importScan: "스캔",
     importScanning: "스캔 중…",

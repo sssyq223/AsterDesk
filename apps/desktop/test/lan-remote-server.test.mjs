@@ -6,6 +6,7 @@ import { register } from "node:module";
 import { dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
+import { Script } from "node:vm";
 import { WebSocket } from "ws";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -40,10 +41,24 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
   process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
   const app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });
   try {
+    const pageResponse = await fetch(`http://127.0.0.1:${app.address.port}/`);
+    assert.equal(pageResponse.status, 200);
+    const page = await pageResponse.text();
+    const script = page.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    assert.ok(script, "mobile page should contain its client script");
+    assert.doesNotThrow(() => new Script(script), "mobile client script should parse in a browser");
+
+    const directPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
+    const directResponse = await fetch(`http://127.0.0.1:${app.address.port}/?pair=${encodeURIComponent(directPairing.token)}`);
+    assert.equal(directResponse.status, 200);
+    assert.match(directResponse.headers.get("set-cookie") ?? "", /asterdesk_device=/);
+    assert.match(await directResponse.text(), /AsterDesk/);
+
+    const manualPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
     const response = await fetch(`http://127.0.0.1:${app.address.port}/pair`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ token: app.pairing.token, label: "test phone" }),
+      body: JSON.stringify({ token: manualPairing.token, label: "test phone" }),
     });
     assert.equal(response.status, 200);
     const cookie = response.headers.get("set-cookie");
