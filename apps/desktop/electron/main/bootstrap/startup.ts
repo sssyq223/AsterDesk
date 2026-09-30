@@ -267,7 +267,10 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
         });
       });
     }
-    if (!bootError && state.agentHostBridge && process.env.ASTERDESK_LAN_REMOTE === "1") {
+    // The LAN companion is part of the packaged desktop experience. Start it
+    // by default so launching the executable directly also enables mobile
+    // access; deployments can still disable it explicitly.
+    if (!bootError && state.agentHostBridge && process.env.ASTERDESK_LAN_REMOTE !== "0") {
       try {
         state.lanRemote = await startLanRemoteServer({
           dataDir,

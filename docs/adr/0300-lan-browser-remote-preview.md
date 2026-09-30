@@ -19,7 +19,7 @@ its relay and protocol are outside AsterDesk's scope.
 Electron Main remains the Host and reuses the existing `AgentHost`, RACP
 operation catalog, event cursor, queue, approval, and permission semantics. A
 same-origin mobile page is served by the desktop only when
-`ASTERDESK_LAN_REMOTE=1`. The page pairs once with a Host-issued single-use
+by default when the desktop starts; `ASTERDESK_LAN_REMOTE=0` disables it. The page pairs once with a Host-issued single-use
 pairing invite through `POST /pair`; Settings can choose separate QR and device
 lifetimes, including 7-day or permanent personal access and short-lived shares.
 The QR may encode the invite URL, but the resulting device token is stored in an

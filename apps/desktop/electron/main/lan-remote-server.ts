@@ -25,6 +25,7 @@ import { listReadyPluginModels } from "./plugin-agent-complete";
 const COOKIE_NAME = "asterdesk_device";
 const PAIRING_LIFETIME_MS = 10 * 60 * 1000;
 const MOBILE_CLIENT = mobileClientHtml({ appVersion: APP_VERSION, subprotocol: RACP_WS_SUBPROTOCOL });
+const MOBILE_FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M11.5 29.5C1.4 42.8 5.7 52.6 19 54.6c14.4 2.2 35.5-8.4 39.6-20.8 3-9.1-2.5-15.7-10.5-15.5-7.6.2-17.5 4-25.3 9.1" fill="none" stroke="#171717" stroke-width="2.8" stroke-linecap="round"/><path d="M32 5c4.2 0 5.1 14.5 10.1 19.5S61 30.1 61 32s-13.9 2.5-18.9 7.5S36.2 59 32 59s-5.1-14.5-10.1-19.5S3 33.9 3 32s13.9-2.5 18.9-7.5S27.8 5 32 5Z" fill="#171717"/><circle cx="51.5" cy="18.9" r="4.4" fill="#171717"/></svg>`;
 
 type Log = (level: "info" | "warn" | "error", message: string, data?: Record<string, unknown>) => void;
 
@@ -79,6 +80,7 @@ async function binaryBody(request: IncomingMessage, maxBytes: number): Promise<U
 type ListedProvider = {
   id: string;
   name: string;
+  oauthAccountLabel?: string;
   enabled?: boolean;
   hasSecret?: boolean;
   hasOauth?: boolean;
@@ -103,7 +105,7 @@ async function listRemoteModels(bridge: AgentHostBridge): Promise<RacpModelSumma
     const binding = provider?.models?.find((item) => item.id === model.modelId);
     return {
       providerId: model.providerId,
-      providerName: model.providerName,
+      providerName: provider?.oauthAccountLabel?.trim() || model.providerName,
       modelId: model.modelId,
       label: binding?.alias?.trim() || model.modelId,
       contextWindow: binding?.contextWindow || provider?.contextWindow || 128_000,
@@ -238,6 +240,13 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
       }
       if (request.method === "GET" && url.pathname === "/health") {
         json(response, 200, { ok: true, hostId });
+        return true;
+      }
+      if (request.method === "GET" && url.pathname === "/favicon.ico") {
+        response.statusCode = 200;
+        response.setHeader("content-type", "image/svg+xml; charset=utf-8");
+        response.setHeader("cache-control", "public, max-age=86400");
+        response.end(MOBILE_FAVICON);
         return true;
       }
       if (request.method === "GET" && url.pathname === "/manifest.webmanifest") {

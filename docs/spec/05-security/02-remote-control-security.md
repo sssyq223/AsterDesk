@@ -558,7 +558,7 @@ and `PubkeyAuthentication=no`, and keeps a key or agent as the default path.
 
 The R-LAN-PREVIEW desktop slice is a deliberately explicit development
 exception to the production rules above. It starts only with
-`ASTERDESK_LAN_REMOTE=1` and the binding's non-loopback/insecure opt-ins, is
+the default-enabled LAN remote service and the binding's non-loopback/insecure opt-ins, is
 intended for a trusted private LAN, and uses the same-origin page plus an
 HttpOnly `SameSite=Strict` device cookie. It MUST NOT be enabled on an
 untrusted network or treated as production deployment. Before production LAN
