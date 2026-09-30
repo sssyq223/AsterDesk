@@ -211,7 +211,7 @@ inbound listener.
 Exit criteria: E2E-232 passes; payloads contain summaries and ids only;
 commands from an unlinked chat have no effect; the Host has no new listener.
 
-### R-LAN-PREVIEW — Opt-in desktop browser companion
+### R-LAN-PREVIEW — Bundled desktop browser companion
 
 Deliver a trusted-LAN development slice hosted by Electron Main:
 
@@ -226,9 +226,10 @@ Deliver a trusted-LAN development slice hosted by Electron Main:
 - the browser uses the existing RACP-WS operations and event stream; and
 - shutdown closes the listener before host-core disposal.
 
-This preview deliberately uses plain HTTP/WS only behind the explicit feature
-flag and binding opt-ins so a LAN can be validated without a certificate
-provisioning workflow. It is not a production security profile; production
+This preview deliberately uses plain HTTP/WS with explicit binding opt-ins in
+its dedicated server bootstrap so a trusted LAN can be validated without a
+certificate provisioning workflow. The desktop starts it by default and
+`ASTERDESK_LAN_REMOTE=0` disables it. It is not a production security profile; production
 LAN use remains subject to TLS/WSS, Origin, CSRF, and cookie checks in
 `05-security/02-remote-control-security.md`.
 

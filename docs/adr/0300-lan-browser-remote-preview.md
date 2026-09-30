@@ -1,9 +1,9 @@
-# ADR 0300: Opt-in LAN browser remote preview
+# ADR 0300: Bundled LAN browser companion preview
 
 - Status: Accepted
 - Date: 2026-09-29
-- Decision: The desktop may expose an opt-in LAN browser client for local
-  development and validation.
+- Decision: The desktop starts a paired LAN browser companion by default for
+  trusted-network use; deployments may disable it explicitly.
 
 ## Context
 
@@ -18,8 +18,8 @@ its relay and protocol are outside AsterDesk's scope.
 
 Electron Main remains the Host and reuses the existing `AgentHost`, RACP
 operation catalog, event cursor, queue, approval, and permission semantics. A
-same-origin mobile page is served by the desktop only when
-by default when the desktop starts; `ASTERDESK_LAN_REMOTE=0` disables it. The page pairs once with a Host-issued single-use
+same-origin mobile page is served by the desktop when it starts;
+`ASTERDESK_LAN_REMOTE=0` disables it. The page pairs once with a Host-issued single-use
 pairing invite through `POST /pair`; Settings can choose separate QR and device
 lifetimes, including 7-day or permanent personal access and short-lived shares.
 The QR may encode the invite URL, but the resulting device token is stored in an
@@ -28,15 +28,16 @@ upgrade accepts that cookie and keeps the normal `connection/initialize`
 handshake.
 
 The preview binds to the configured LAN address and uses plain HTTP/WS only
-with the explicit feature flag and binding opt-ins. It is for a trusted LAN
+with explicit non-loopback and insecure-binding opt-ins inside the dedicated
+server bootstrap. It is for a trusted LAN
 development run; production exposure still requires TLS/WSS, origin policy,
 and the security gates in the remote-control security specification. There is
 no relay, Gateway, cloud account, or EnsoCode protocol dependency.
 
 ## Consequences
 
-- Existing local IPC, SSH remote hosts, and default startup behavior are
-  unchanged.
+- Existing local IPC and SSH remote hosts are unchanged; desktop startup now
+  also opens the authenticated LAN companion listener unless explicitly disabled.
 - Pairing credentials and the stable LAN Host identity are persisted under
   `<dataDir>/lan-remote/`; only token hashes are written to disk.
 - The phone surface presents the Host project catalog as a collapsed accordion:
@@ -59,5 +60,5 @@ no relay, Gateway, cloud account, or EnsoCode protocol dependency.
   handling, and basic approval/input prompts continue to use RACP; richer
   browser dialogs can replace the current prompts without changing the
   protocol.
-- Enabling the preview on an untrusted network is unsafe until TLS/WSS is
-  configured; the default remains disabled.
+- Running the preview on an untrusted network is unsafe until TLS/WSS is
+  configured; set `ASTERDESK_LAN_REMOTE=0` outside a trusted LAN.

@@ -147,7 +147,7 @@ function preferredLanAddress(candidates: LanAddressCandidate[], fallback: string
   return ethernet?.address ?? usable[0]?.address ?? candidates.find((candidate) => isPrivateIpv4(candidate.address))?.address ?? candidates[0]?.address ?? fallback;
 }
 
-/** Start the opt-in LAN browser profile on the desktop's existing AgentHost. */
+/** Start the bundled LAN browser profile on the desktop's existing AgentHost. */
 export async function startLanRemoteServer(options: { dataDir: string; bridge: AgentHostBridge; log: Log }): Promise<LanRemoteServer> {
   const store = new LanCredentialStore(options.dataDir);
   const authenticator = new DeviceTokenAuthenticator(store);
