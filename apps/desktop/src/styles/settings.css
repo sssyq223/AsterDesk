@@ -3482,54 +3482,61 @@
 }
 .settings-ai > .settings-card-block { margin-bottom: 0; }
 
-.settings-devices-intro { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.settings-devices-intro p, .settings-devices-hint, .settings-devices-error { margin: 0; color: var(--ds-text-secondary); font-size: var(--text-sm); }
-.settings-devices > .settings-card-block:first-child > .settings-panel {
-  min-height: 84px;
-}
-
-.settings-devices > .settings-card-block:first-child .settings-devices-intro {
-  min-height: 52px;
-}
-
-.settings-devices > .settings-card-block:first-child .settings-devices-status {
-  min-height: 30px;
-  display: inline-flex;
-  align-items: center;
-}
-
-/* LAN remote controls use compact rounded rectangles instead of capsules. */
-.settings-devices .settings-devices-status {
-  border-radius: 3px !important;
-  padding-inline: 9px;
-}
-
-.settings-devices .settings-segment {
-  border-radius: 5px !important;
-}
-
-.settings-devices .settings-segment-item {
-  border-radius: 3px !important;
-}
-
-.settings-devices .settings-row-control .field-select {
-  border-radius: 5px !important;
+.settings-devices {
+  --settings-devices-row-height: 68px;
+  --settings-devices-control-height: 32px;
+  width: 100%;
+  min-width: 0;
+  gap: 18px;
 }
 .settings-devices > .settings-card-block {
-  border-radius: 5px !important;
+  width: 100%;
+  margin-bottom: 0;
 }
-
+.settings-devices .settings-card-heading { margin-bottom: 10px; }
+.settings-devices-intro { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-devices-intro p, .settings-devices-hint, .settings-devices-error { margin: 0; color: var(--ds-text-secondary); font-size: var(--text-sm); }
 .settings-devices > .settings-card-block > .settings-panel,
-.settings-devices > .settings-card-block > .settings-panel:has(> .settings-row) {
-  border-radius: 5px !important;
-}
-
+.settings-devices > .settings-card-block > .settings-panel:has(> .settings-row),
 .settings-devices > .settings-card-block .settings-row {
-  border-radius: 3px !important;
+  width: 100%;
+  border-radius: var(--radius-md-plus);
 }
+.settings-devices > .settings-card-block:first-child > .settings-panel {
+  min-height: var(--settings-devices-row-height);
+  justify-content: center;
+  padding: 12px 16px;
+}
+.settings-devices > .settings-card-block:last-child > .settings-panel:has(> .settings-devices-hint) {
+  min-height: var(--settings-devices-row-height);
+  justify-content: center;
+  padding: 12px 16px;
+}
+.settings-devices > .settings-card-block .settings-row,
+.settings-devices .settings-device-row {
+  min-height: var(--settings-devices-row-height);
+}
+.settings-devices .settings-devices-status,
+.settings-devices .settings-segment,
+.settings-devices .settings-row-control .field-select,
+.settings-devices .settings-panel-actions .btn {
+  min-height: var(--settings-devices-control-height);
+  border-radius: var(--radius-sm);
+}
+.settings-devices .settings-devices-status {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 10px;
+}
+.settings-devices .settings-segment { padding: 2px; }
+.settings-devices .settings-segment-item {
+  min-height: calc(var(--settings-devices-control-height) - 4px);
+  border-radius: var(--radius-xs);
+}
+.settings-devices .settings-panel-actions { padding-top: 8px; }
 .settings-devices-error { color: var(--ds-accent); margin-top: 10px; overflow-wrap: anywhere; }
-.settings-devices-qr-card { display: grid; justify-items: center; gap: 8px; padding: 18px; border: 1px dashed var(--ds-border-default); border-radius: 12px; margin-top: 12px; }
-.settings-devices-qr { width: 260px; max-width: 100%; background: #fff; border-radius: 8px; image-rendering: pixelated; }
+.settings-devices-qr-card { display: grid; justify-items: center; gap: 8px; padding: 18px; border: 1px dashed var(--ds-border-default); border-radius: var(--radius-md-plus); margin-top: 12px; }
+.settings-devices-qr { width: 260px; max-width: 100%; background: #fff; border-radius: var(--radius-xs); image-rendering: pixelated; }
 .settings-devices-qr-meta { margin: 0; color: var(--ds-text-secondary); font-size: var(--text-sm); }
 .settings-devices-url { display: flex; align-items: center; gap: 8px; width: 100%; }
 .settings-devices-url code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ds-text-secondary); }

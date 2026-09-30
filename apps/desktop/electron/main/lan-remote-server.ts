@@ -132,6 +132,15 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
     serverVersion: APP_VERSION,
     log: options.log,
   });
+  const pairBrowser = async (request: IncomingMessage, tokenHash: string, label: string) => {
+    const priorToken = cookieToken(request.headers.cookie, COOKIE_NAME);
+    const priorAuth = await authenticator.authenticateToken(priorToken, "pairing-http-existing-device");
+    const paired = await authenticator.pair(tokenHash, label);
+    if (priorAuth?.kind === "device" && priorAuth.device.deviceId !== paired.deviceId) {
+      await store.revokeDevice(priorAuth.device.deviceId, new Date().toISOString());
+    }
+    return paired;
+  };
   let currentPairing: LanRemoteServer["pairing"] = { token: "", url: "", roles: ["owner"] };
   const host = process.env.ASTERDESK_LAN_REMOTE_HOST?.trim() || "0.0.0.0";
   const portValue = process.env.ASTERDESK_LAN_REMOTE_PORT?.trim();
@@ -169,7 +178,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
               response.end("invalid or expired pairing token");
               return true;
             }
-            const paired = await authenticator.pair(auth.tokenHash, "mobile");
+            const paired = await pairBrowser(request, auth.tokenHash, "mobile");
             await new Promise<void>((resolve) => setImmediate(resolve));
             response.setHeader("set-cookie", `${COOKIE_NAME}=${encodeURIComponent(paired.token)}; Path=/; HttpOnly; SameSite=Lax`);
             response.statusCode = 200;
@@ -209,7 +218,11 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
             json(response, 401, { error: "invalid or expired pairing token" });
             return true;
           }
-          const paired = await authenticator.pair(auth.tokenHash, typeof input.label === "string" ? input.label.trim() || "mobile" : "mobile");
+          const paired = await pairBrowser(
+            request,
+            auth.tokenHash,
+            typeof input.label === "string" ? input.label.trim() || "mobile" : "mobile",
+          );
           response.setHeader("set-cookie", `${COOKIE_NAME}=${encodeURIComponent(paired.token)}; Path=/; HttpOnly; SameSite=Strict`);
           json(response, 200, { deviceId: paired.deviceId });
         } catch (error) {
@@ -246,7 +259,7 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
     addresses,
     get pairing() { return currentPairing; },
     issuePairing: issuePairing as LanRemoteServer["issuePairing"],
-    listDevices: () => store.listDevices(),
+    listDevices: () => store.listActiveDevices(),
     revokeDevice: (deviceId) => store.revokeDevice(deviceId, new Date().toISOString()),
     stop: async () => { server.close(); await binding.close(); },
   };

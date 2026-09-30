@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { register } from "node:module";
@@ -51,13 +51,14 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     const directPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
     const directResponse = await fetch(`http://127.0.0.1:${app.address.port}/?pair=${encodeURIComponent(directPairing.token)}`);
     assert.equal(directResponse.status, 200);
-    assert.match(directResponse.headers.get("set-cookie") ?? "", /asterdesk_device=/);
+    const directCookie = directResponse.headers.get("set-cookie");
+    assert.match(directCookie ?? "", /asterdesk_device=/);
     assert.match(await directResponse.text(), /AsterDesk/);
 
     const manualPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
     const response = await fetch(`http://127.0.0.1:${app.address.port}/pair`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", Cookie: directCookie.split(";")[0] },
       body: JSON.stringify({ token: manualPairing.token, label: "test phone" }),
     });
     assert.equal(response.status, 200);
@@ -71,6 +72,34 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 1)) { clearInterval(timer); resolve(); } }, 5); });
     assert.equal(messages.find((m) => m.id === 1)?.result?.server?.name, "asterdesk-desktop-lan");
     socket.terminate();
+
+    const firstDevice = (await app.listDevices()).find((device) => device.label === "test phone");
+    assert.ok(firstDevice?.lastSeenAt, "a connected device should persist its last-seen time");
+    const storedCredentials = JSON.parse(await readFile(join(dataDir, "lan-remote", "credentials.json"), "utf8"));
+    assert.ok(
+      storedCredentials.devices.find((device) => device.deviceId === firstDevice.deviceId)?.lastSeenAt,
+      "last-seen time should survive a process restart",
+    );
+
+    const replacementPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
+    const replacementResponse = await fetch(`http://127.0.0.1:${app.address.port}/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json", Cookie: cookie.split(";")[0] },
+      body: JSON.stringify({ token: replacementPairing.token, label: "renamed phone" }),
+    });
+    assert.equal(replacementResponse.status, 200);
+    const replacementCookie = replacementResponse.headers.get("set-cookie");
+    assert.match(replacementCookie ?? "", /asterdesk_device=/);
+    const replacementSocket = new WebSocket(`ws://127.0.0.1:${app.address.port}/v1/racp/ws`, [RACP_WS_SUBPROTOCOL], {
+      headers: { Cookie: replacementCookie.split(";")[0] },
+    });
+    await new Promise((resolve, reject) => {
+      replacementSocket.once("open", resolve);
+      replacementSocket.once("error", reject);
+    });
+    const activeDevices = await app.listDevices();
+    assert.deepEqual(activeDevices.map((device) => device.label), ["renamed phone"]);
+    replacementSocket.terminate();
   } finally {
     await app.stop();
     await rm(dataDir, { recursive: true, force: true });

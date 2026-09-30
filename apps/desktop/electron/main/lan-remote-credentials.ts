@@ -74,8 +74,10 @@ export class LanCredentialStore implements DeviceCredentialStore {
     await this.mutate((state) => { state.devices = [...state.devices.filter((device) => device.deviceId !== record.deviceId), record]; });
   }
   async touchDevice(deviceId: string, seenAt: string): Promise<void> {
-    const device = (await this.load()).devices.find((candidate) => candidate.deviceId === deviceId);
-    if (device) device.lastSeenAt = seenAt;
+    await this.mutate((state) => {
+      const device = state.devices.find((candidate) => candidate.deviceId === deviceId);
+      if (device) device.lastSeenAt = seenAt;
+    });
   }
   async revokeDevice(deviceId: string, revokedAt: string): Promise<boolean> {
     return this.mutate((state) => {
@@ -86,6 +88,18 @@ export class LanCredentialStore implements DeviceCredentialStore {
     });
   }
   async listDevices(): Promise<DeviceRecord[]> { return [...(await this.load()).devices]; }
+  async listActiveDevices(now = Date.now()): Promise<DeviceRecord[]> {
+    const pendingCutoff = now - 5 * 60 * 1000;
+    return (await this.load()).devices
+      .filter((device) =>
+        !device.revokedAt &&
+        (device.expiresAt === undefined || Date.parse(device.expiresAt) > now) &&
+        (device.lastSeenAt !== undefined || Date.parse(device.createdAt) > pendingCutoff),
+      )
+      .sort((left, right) =>
+        Date.parse(right.lastSeenAt ?? right.createdAt) - Date.parse(left.lastSeenAt ?? left.createdAt),
+      );
+  }
   async findPairing(tokenHash: string): Promise<PairingRecord | null> {
     return (await this.load()).pairings.find((pairing) => pairing.tokenHash === tokenHash) ?? null;
   }
