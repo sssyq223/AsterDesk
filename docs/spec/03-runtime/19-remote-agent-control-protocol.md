@@ -601,6 +601,7 @@ session root as working directory and stream through `terminal.output`.
 | `terminal/close` | controller | Close a terminal; idempotent |
 | `connection/pair` | authenticated | Exchange the single-use pairing token presented on the upgrade for a device credential (security §3.4); only valid on a pairing connection (D448) |
 | `project/register` | owner | Register a Host directory as a project: the Host canonicalizes and validates the path and returns the project id (D448) |
+| `project/delete` | owner | Remove a project record and its associated sessions without deleting files in the project directory |
 | `project/browse` | owner | List directories under a Host path, bounded, for the remote folder picker (D448) |
 
 ### 6.3 Deferred operations
@@ -838,6 +839,11 @@ returns a single complete item when a truncated event points at it.
 Host connection returns `METHOD_NOT_FOUND`. `project/list` returns
 `ProjectSummary[]` for the projects the principal may create sessions under,
 so `session/create` never needs a path.
+
+`project/delete` accepts `{ projectId }` from an owner and returns
+`{ removed, sessionsRemoved }`. It removes the Host project record and its
+associated session records. Implementations MUST NOT remove or modify files in
+the project's directory.
 
 ## 8. Event replay and backpressure
 

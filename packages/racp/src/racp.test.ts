@@ -51,6 +51,7 @@ describe("RACP-WS handshake and authentication", () => {
     const viewer = await h.connect(VIEWER_TOKEN);
     await expect(viewer.client.request("turn/start", { sessionId: "s1", input: { text: "x" }, context: context("r1") })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(viewer.client.request("project/register", { path: "/x" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(viewer.client.request("project/delete", { projectId: "proj" })).rejects.toMatchObject({ code: "FORBIDDEN" });
     const list = await viewer.client.request<{ sessions: unknown[] }>("session/list");
     expect(list.sessions).toHaveLength(1);
     await expect(h.connect(OWNER_TOKEN)).rejects.toMatchObject({ code: "REMOTE_CONNECTION_FAILED" });
@@ -372,6 +373,9 @@ describe("RACP-WS remote-host profile", () => {
     expect(projects.projects[0]?.id).toBe("proj");
     const registered = await client.request<{ project: { id: string; label: string } }>("project/register", { path: "/srv/app" });
     expect(registered.project).toMatchObject({ id: "proj-2", label: "app" });
+    const removed = await client.request<{ removed: boolean; sessionsRemoved: number }>("project/delete", { projectId: "proj" });
+    expect(removed).toEqual({ removed: true, sessionsRemoved: 1 });
+    await expect(client.request("project/delete", { projectId: "missing" })).rejects.toMatchObject({ code: "NOT_FOUND" });
     await expect(client.request("project/register", { path: "/srv/missing" })).rejects.toMatchObject({ code: "REMOTE_PATH_NOT_FOUND" });
     const browsed = await client.request<{ entries: unknown[] }>("project/browse", {});
     expect(browsed.entries).toHaveLength(1);

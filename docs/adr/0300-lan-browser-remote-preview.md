@@ -41,7 +41,11 @@ no relay, Gateway, cloud account, or EnsoCode protocol dependency.
   `<dataDir>/lan-remote/`; only token hashes are written to disk.
 - The phone surface presents the Host project catalog as a collapsed accordion:
   tapping a project reveals its sessions, and tapping a session enters it. It
-  can also create a session under a selected project. Its timeline groups each
+  can also create a session under a selected project. Project and session rows
+  reveal a full-height delete action on a deliberate horizontal left swipe;
+  vertical movement remains drawer scrolling, only one row stays open, and the
+  destructive action requires a confirmation. Project removal deletes the Host
+  record and its associated sessions but never the workspace directory. Its timeline groups each
   user request with the assistant, tool, and process rows that follow, retains
   a live turn clock, omits internal system/instruction rows, and renders common
   Markdown blocks and inline formatting through DOM nodes without accepting

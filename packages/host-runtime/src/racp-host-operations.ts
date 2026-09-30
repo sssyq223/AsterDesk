@@ -37,6 +37,8 @@ export type HostOperationsDeps = {
   /** `pi-host` boots the sidecar's session cleanup on delete; the runtime link is optional at boot. */
   disposeSession?: (sessionId: string) => Promise<void>;
   revokeDevice?: (deviceId: string) => Promise<boolean>;
+  /** Desktop may route project removal through IPC to clear an active workspace. */
+  removeProjectPath?: (path: string) => Promise<{ removed?: boolean; sessionsRemoved?: number }>;
   /** Root the folder picker may not leave; defaults to the user's home directory. */
   browseRoot?: string;
 };
@@ -182,6 +184,17 @@ export function createProjectCatalog(deps: HostOperationsDeps): RacpProjectCatal
       const result = await host.call<{ project?: ProjectRow | null }>("projects.create", { path: real }).catch(hostError);
       if (!result.project) throw new RacpError("INTERNAL", "projects.create returned no project");
       return { ...projectSummary(result.project), path: result.project.path };
+    },
+    async remove(projectId) {
+      const host = requireHost(getHost);
+      const listed = await host.call<{ projects: ProjectRow[] }>("projects.list", {}).catch(hostError);
+      const project = (listed.projects ?? []).find((row) => String(row.id) === projectId);
+      if (!project) throw new RacpError("NOT_FOUND", `project ${projectId} is unknown`);
+      const result = await (deps.removeProjectPath
+        ? deps.removeProjectPath(project.path)
+        : host.call<{ removed?: boolean; sessionsRemoved?: number }>("projects.remove", { path: project.path }))
+        .catch(hostError);
+      return { removed: Boolean(result?.removed), sessionsRemoved: Number(result?.sessionsRemoved ?? 0) };
     },
     async browse(path) {
       const target = path ? await canonicalDirectory(path) : browseRoot;

@@ -173,6 +173,10 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     const project = await context.operations.projects.register(input.path);
     return { project };
   });
+  handlers.set("project/delete", async (context, params) => {
+    const input = check(Type.Object({ projectId: Type.String({ minLength: 1 }) }), params);
+    return context.operations.projects.remove(input.projectId);
+  });
   handlers.set("project/browse", async (context, params) => {
     const input = check(Type.Object({ path: Type.Optional(Type.String()) }), params);
     return context.operations.projects.browse(input.path);

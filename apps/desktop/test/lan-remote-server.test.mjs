@@ -64,6 +64,11 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
         if (current) Object.assign(current, params);
         return { session: current };
       }
+      if (method === "session.delete") {
+        const index = sessions.findIndex((item) => item.id === params.id);
+        if (index >= 0) sessions.splice(index, 1);
+        return { ok: true };
+      }
       if (method.startsWith("session.queue")) return { entries: [] };
       if (method === "permissions.pending") return { requests: [] };
       throw new Error(`unexpected host call: ${method}`);
@@ -78,6 +83,17 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
       if (channel === IPC.invoke.agentPrompt) {
         prompts.push(args[0]);
         return { accepted: true, turnId: "rt_1" };
+      }
+      if (channel === IPC.invoke.projectRemove) {
+        const path = args[0]?.path;
+        const projectIndex = projects.findIndex((item) => item.path === path);
+        if (projectIndex < 0) return { removed: false, sessionsRemoved: 0 };
+        projects.splice(projectIndex, 1);
+        const before = sessions.length;
+        for (let index = sessions.length - 1; index >= 0; index -= 1) {
+          if (sessions[index].projectPath === path) sessions.splice(index, 1);
+        }
+        return { removed: true, sessionsRemoved: before - sessions.length };
       }
       return {};
     },
@@ -103,6 +119,20 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /call\('session\/create'/, "mobile client should create sessions through RACP");
     assert.match(script, /openProjects/, "mobile client should keep project accordion state");
     assert.match(script, /aria-expanded/, "mobile project rows should expose their expanded state");
+    assert.match(script, /M7\.5 5\.5L12 10l-4\.5 4\.5/, "mobile project and session rows should use centered SVG chevrons");
+    assert.match(script, /function bindSwipe\(row,content\)/, "mobile project and session rows should support horizontal swipe gestures");
+    assert.match(script, /call\('session\/delete'/, "mobile session deletion should use RACP");
+    assert.match(script, /call\('project\/delete'/, "mobile project deletion should use RACP");
+    assert.match(page, /touch-action:pan-y/, "swipe rows should preserve vertical drawer scrolling");
+    assert.match(page, /\.swipe-row\{[^}]*background:transparent/, "closed swipe rows should not leak the red delete layer");
+    assert.match(page, /\.swipe-row>\.swipe-content\{background:var\(--surface\)/, "swipe row content should stay opaque while moving");
+    assert.match(page, /\.swipe-actions\{[^}]*opacity:0/, "the delete layer should be fully hidden while a row is closed");
+    assert.match(page, /\.swipe-row\.dragging \.swipe-actions\{opacity:1\}/, "the delete layer should appear during a horizontal gesture");
+    const swipeHelperStart = script.indexOf("function swipeShouldOpen(wasOpen,dx)");
+    const swipeHelperEnd = script.indexOf("\nfunction bindSwipe", swipeHelperStart);
+    assert.ok(swipeHelperStart >= 0 && swipeHelperEnd > swipeHelperStart, "mobile page should expose a deterministic swipe threshold");
+    const swipeThresholds = new Script(`${script.slice(swipeHelperStart, swipeHelperEnd)};[swipeShouldOpen(false,-39),swipeShouldOpen(false,-37),swipeShouldOpen(true,37),swipeShouldOpen(true,39)]`).runInNewContext();
+    assert.deepEqual([...swipeThresholds], [true, false, true, false]);
     assert.match(script, /groupTranscriptTurns/, "mobile transcript should group each request with its response activity");
     assert.match(script, /INTERNAL_MARKERS/, "mobile client should hide internal instruction rows");
     assert.doesNotMatch(script, /function roleLabel/, "mobile transcript should not prefix messages with speaker labels");
@@ -132,6 +162,8 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(page, /让 AsterDesk 帮你做任何事/, "mobile composer should reuse the desktop prompt copy");
     assert.match(page, /请求批准/, "mobile composer should reuse the desktop permission labels");
     assert.match(script, /button\.dataset\.action=stopping\?'stop':'send'/, "mobile composer should switch one submit control between send and stop");
+    assert.match(page, /class="send-glyph"/, "mobile submit control should use the desktop-style SVG arrow");
+    assert.match(page, /class="stop-glyph"/, "mobile submit control should keep the stop state in the same button");
     assert.doesNotMatch(page, /id="stop"/, "mobile composer should not render a second stop button");
 
     const directPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
@@ -207,6 +239,14 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.equal(messages.find((m) => m.id === 8)?.error, undefined);
     assert.equal(prompts[0]?.attachments?.[0]?.name, "note.txt");
     assert.match(prompts[0]?.attachments?.[0]?.path ?? "", /scratch[\\/]s1[\\/]pasted/);
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id: 9, method: "session/delete", params: { sessionId: "created-1" } }));
+    await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 9)) { clearInterval(timer); resolve(); } }, 5); });
+    assert.equal(messages.find((m) => m.id === 9)?.result?.ok, true);
+    assert.equal(sessions.some((item) => item.id === "created-1"), false);
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id: 10, method: "project/delete", params: { projectId: "1" } }));
+    await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 10)) { clearInterval(timer); resolve(); } }, 5); });
+    assert.equal(messages.find((m) => m.id === 10)?.result?.removed, true);
+    assert.equal(projects.length, 0);
     socket.terminate();
 
     const firstDevice = (await app.listDevices()).find((device) => device.label === "test phone");

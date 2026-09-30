@@ -578,6 +578,8 @@ export const RACP_OPERATIONS = {
   "connection/pair": { role: "authenticated", profile: "remote-host", mutation: true },
   /** Register a Host directory as a project; the Host canonicalizes and validates the path. */
   "project/register": { role: "owner", profile: "remote-host", mutation: true },
+  /** Remove a Host project record and its associated sessions; never delete workspace files. */
+  "project/delete": { role: "owner", profile: "remote-host", mutation: true },
   /** List directories under a Host path, for the remote folder picker; bounded and owner-only. */
   "project/browse": { role: "owner", profile: "remote-host", mutation: false },
 } as const satisfies Record<string, RacpOperationSpec>;

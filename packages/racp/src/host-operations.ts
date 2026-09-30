@@ -50,6 +50,8 @@ export interface RacpProjectCatalog {
   list(): Promise<RacpProjectSummary[]>;
   /** Canonicalize and validate a Host directory, register it, return its id. */
   register(path: string): Promise<RacpProjectSummary & { path: string }>;
+  /** Remove the project record and its sessions without touching workspace files. */
+  remove(projectId: string): Promise<{ removed: boolean; sessionsRemoved: number }>;
   /** Directories under `path` (or the user's home when omitted), bounded. */
   browse(path?: string): Promise<{ path: string; parent?: string; entries: ProjectBrowseEntry[] }>;
 }

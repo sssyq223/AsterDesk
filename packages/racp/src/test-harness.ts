@@ -171,6 +171,13 @@ export function fakeOperations(sessions: Map<string, SessionSummary>): RacpHostO
         if (path.includes("missing")) throw new RacpError("REMOTE_PATH_NOT_FOUND", "no such directory");
         return { id: "proj-2", label: path.split("/").pop() ?? path, archived: false, path };
       },
+      async remove(projectId) {
+        if (projectId !== "proj") throw new RacpError("NOT_FOUND", "project");
+        for (const [sessionId, session] of sessions) {
+          if (session.projectId === projectId) sessions.delete(sessionId);
+        }
+        return { removed: true, sessionsRemoved: 1 };
+      },
       async browse(path) {
         return { path: path ?? "/home/user", entries: [{ name: "work", path: `${path ?? "/home/user"}/work` }] };
       },

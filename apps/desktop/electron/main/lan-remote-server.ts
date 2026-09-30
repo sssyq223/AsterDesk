@@ -120,6 +120,7 @@ function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceId: stri
       isBusy: bridge.isSessionBusy ?? (() => false),
       compact: (sessionId) => bridge.invoke(bridge.channels.agentCompact, [{ sessionId }]) as Promise<{ accepted: boolean }>,
     },
+    removeProjectPath: (path) => bridge.invoke(bridge.channels.projectRemove, [{ path }]) as Promise<{ removed?: boolean; sessionsRemoved?: number }>,
     revokeDevice,
   });
 }

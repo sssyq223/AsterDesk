@@ -63,6 +63,11 @@ const host = {
       if (current) Object.assign(current, params);
       return { session: current };
     }
+    if (method === "session.delete") {
+      const index = sessions.findIndex((item) => item.id === params.id);
+      if (index >= 0) sessions.splice(index, 1);
+      return { ok: true };
+    }
     if (method.startsWith("session.queue")) return { entries: [] };
     if (method === "permissions.pending") return { requests: [] };
     throw new Error(`unexpected host call: ${method}`);
@@ -76,6 +81,17 @@ bridge = createAgentHostBridge({
   log: () => undefined,
   invoke: async (channel, args) => {
     if (channel === IPC.invoke.agentCompact) return { accepted: true };
+    if (channel === IPC.invoke.projectRemove) {
+      const path = args[0]?.path;
+      const projectIndex = projects.findIndex((item) => item.path === path);
+      if (projectIndex < 0) return { removed: false, sessionsRemoved: 0 };
+      projects.splice(projectIndex, 1);
+      const before = sessions.length;
+      for (let index = sessions.length - 1; index >= 0; index -= 1) {
+        if (sessions[index].projectPath === path) sessions.splice(index, 1);
+      }
+      return { removed: true, sessionsRemoved: before - sessions.length };
+    }
     if (channel !== IPC.invoke.agentPrompt) return {};
     const sessionId = args[0].sessionId;
     const turnId = "rt_browser";
