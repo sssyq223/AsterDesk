@@ -43,9 +43,15 @@ no relay, Gateway, cloud account, or EnsoCode protocol dependency.
   tapping a project reveals its sessions, and tapping a session enters it. It
   can also create a session under a selected project. Its timeline groups each
   user request with the assistant, tool, and process rows that follow, retains
-  a live turn clock, and omits internal system/instruction rows. Queued prompt submission,
-  reconnect handling, and basic approval/input prompts continue to use RACP;
-  richer browser dialogs can replace the current prompts without changing the
+  a live turn clock, and omits internal system/instruction rows. The bottom
+  composer exposes the Host's non-secret model catalog, thinking level,
+  durable permission mode, latest-request context occupancy, manual context
+  compaction, and authenticated attachment upload. Attachment bytes are bound
+  to the paired device and session, checked against the reserved size and
+  SHA-256, and materialized only in session scratch before `turn/start`
+  receives the opaque attachment id. Queued prompt submission, reconnect
+  handling, and basic approval/input prompts continue to use RACP; richer
+  browser dialogs can replace the current prompts without changing the
   protocol.
 - Enabling the preview on an untrusted network is unsafe until TLS/WSS is
   configured; the default remains disabled.

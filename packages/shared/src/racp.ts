@@ -112,6 +112,9 @@ export const RacpSessionSchema = Type.Object({
   title: Type.String(),
   projectId: Type.Optional(Type.String()),
   workspaceLabel: Type.Optional(Type.String()),
+  providerId: Type.Optional(Type.String()),
+  modelId: Type.Optional(Type.String()),
+  thinkingLevel: Type.Optional(Type.String()),
   mode: RacpSessionModeSchema,
   status: RacpSessionStatusSchema,
   planningState: RacpPlanningStateSchema,
@@ -374,6 +377,19 @@ export const RacpProjectSummarySchema = Type.Object({
 });
 export type RacpProjectSummary = Static<typeof RacpProjectSummarySchema>;
 
+export const RacpModelSummarySchema = Type.Object({
+  providerId: Type.String({ minLength: 1 }),
+  providerName: Type.String(),
+  modelId: Type.String({ minLength: 1 }),
+  label: Type.String(),
+  contextWindow: Type.Integer({ minimum: 1 }),
+  supportsVision: Type.Boolean(),
+  supportsReasoning: Type.Boolean(),
+  thinkingLevels: Type.Array(Type.String()),
+  isDefault: Type.Boolean(),
+});
+export type RacpModelSummary = Static<typeof RacpModelSummarySchema>;
+
 export const RacpSessionSnapshotSchema = Type.Object({
   session: RacpSessionSchema,
   activeTurn: Type.Optional(RacpTurnSchema),
@@ -524,6 +540,7 @@ export const RACP_OPERATIONS = {
   "connection/ping": { role: "authenticated", profile: "v1", mutation: false },
   "host/list": { role: "authenticated", profile: "v1", mutation: false },
   "project/list": { role: "viewer", profile: "v1", mutation: false },
+  "model/list": { role: "viewer", profile: "remote-host", mutation: false },
   "session/list": { role: "viewer", profile: "v1", mutation: false },
   "session/get": { role: "viewer", profile: "v1", mutation: false },
   "session/create": { role: "controller", profile: "v1", mutation: true },
@@ -843,6 +860,7 @@ export const RACP_SCHEMAS = {
   Attachment: RacpAttachmentSchema,
   HostSummary: RacpHostSummarySchema,
   ProjectSummary: RacpProjectSummarySchema,
+  ModelSummary: RacpModelSummarySchema,
   InitializeParams: RacpInitializeParamsSchema,
   InitializeResult: RacpInitializeResultSchema,
   RemoteError: RacpRemoteErrorSchema,

@@ -23,13 +23,16 @@ const sessions = [
     projectPath: projects[0].path,
     mode: "agent",
     permissionMode: "ask",
+    providerId: "openai",
+    modelId: "gpt-test",
+    thinkingLevel: "medium",
     createdAt: new Date(0).toISOString(),
     updatedAt: new Date(3).toISOString(),
     messages: [
       { id: "u1", role: "user", content: "帮我检查一下今天的项目进度。", createdAt: new Date(0).toISOString(), status: "complete" },
       { id: "internal", role: "assistant", content: "<multi_agent_mode>internal instruction</multi_agent_mode>", createdAt: new Date(1).toISOString(), status: "complete" },
       { id: "tool1", role: "tool", content: "读取完成", toolName: "Read", toolCallId: "tool1", toolStatus: "success", toolArgs: { path: "README.md" }, toolResult: "42 lines", createdAt: new Date(2).toISOString(), status: "complete" },
-      { id: "a1", role: "assistant", content: "已完成局域网配对、设备去重和数据库兼容修复。手机端页面正在优化中。", createdAt: new Date(3).toISOString(), status: "complete" },
+      { id: "a1", role: "assistant", content: "已完成局域网配对、设备去重和数据库兼容修复。手机端页面正在优化中。", providerId: "openai", modelId: "gpt-test", usage: { inputTokens: 22000, outputTokens: 1800, cacheReadTokens: 4000, cacheWriteTokens: 0, reasoningTokens: 1200, totalTokens: 29000 }, createdAt: new Date(3).toISOString(), status: "complete" },
     ],
   },
   {
@@ -45,6 +48,8 @@ const sessions = [
 ];
 const host = {
   async call(method, params = {}) {
+    if (method === "providers.list") return { providers: [{ id: "openai", name: "OpenAI", enabled: true, authKind: "none", defaultModelId: "gpt-test", supportsReasoning: true, supportsVision: true, supportedThinkingLevels: ["off", "medium", "high"], models: [{ id: "gpt-test", alias: "GPT Test", contextWindow: 128000, maxTokens: 4096, thinkingLevels: ["off", "medium", "high"], defaultThinkingLevel: "medium", supportsImages: true }] }] };
+    if (method === "settings.get") return { defaultProviderId: "openai", defaultModelId: "gpt-test" };
     if (method === "session.list") return { sessions };
     if (method === "projects.list") return { projects };
     if (method === "session.get") return { session: sessions.find((item) => item.id === params.id) ?? null };
@@ -70,6 +75,7 @@ bridge = createAgentHostBridge({
   isSessionBusy: () => false,
   log: () => undefined,
   invoke: async (channel, args) => {
+    if (channel === IPC.invoke.agentCompact) return { accepted: true };
     if (channel !== IPC.invoke.agentPrompt) return {};
     const sessionId = args[0].sessionId;
     const turnId = "rt_browser";
@@ -82,7 +88,7 @@ bridge = createAgentHostBridge({
       { delay: 1_100, event: { type: "tool_update", toolCallId: "live-tool", partialResult: "读取中…" } },
       { delay: 1_420, event: { type: "tool_end", toolCallId: "live-tool", result: "读取完成" } },
       { delay: 1_680, event: { type: "message_update", message: assistant, deltaText: "已经读取关键配置。", stream: "delta" } },
-      { delay: 1_940, event: { type: "message_end", message: { ...assistant, content: "正在分析项目，已经读取关键配置。", status: "complete", responseDurationMs: 1_820 } } },
+      { delay: 1_940, event: { type: "message_end", message: { ...assistant, content: "正在分析项目，已经读取关键配置。", providerId: "openai", modelId: "gpt-test", usage: { inputTokens: 24000, outputTokens: 1400, cacheReadTokens: 3000, cacheWriteTokens: 0, reasoningTokens: 600, totalTokens: 29000 }, status: "complete", responseDurationMs: 1_820 } } },
       { delay: 2_050, event: { type: "agent_end", messageIds: [assistant.id] } },
     ];
     for (const item of events) {

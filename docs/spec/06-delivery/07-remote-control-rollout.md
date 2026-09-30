@@ -219,7 +219,8 @@ Deliver a trusted-LAN development slice hosted by Electron Main:
 - `GET /` serves a mobile-first project accordion whose collapsed project rows
   reveal their sessions on demand, project-scoped session creation, a streaming
   timeline grouped by user turn with tool rows and live timing, and a bottom
-  composer;
+  composer with model and thinking selection, durable approval mode, context
+  occupancy and manual compaction, and authenticated attachment upload;
 - `POST /pair` exchanges a short-lived pairing code for an HttpOnly device
   cookie, with no token in a URL;
 - the browser uses the existing RACP-WS operations and event stream; and
@@ -234,7 +235,8 @@ LAN use remains subject to TLS/WSS, Origin, CSRF, and cookie checks in
 Exit criteria: E2E-LAN-browser-preview passes for pairing, cookie-authenticated
 WebSocket initialization, project/session listing, project-scoped session
 creation, event subscription and stream projection, prompt submission,
-reconnect, and clean shutdown.
+model/session configuration, context compaction, attachment integrity and
+prompt delivery, reconnect, and clean shutdown.
 
 ### Unscheduled — Gateway and Host link (formerly R3)
 

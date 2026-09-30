@@ -115,6 +115,9 @@ export type SessionSummary = {
   title: string;
   projectId?: string;
   workspaceLabel?: string;
+  providerId?: string;
+  modelId?: string;
+  thinkingLevel?: string;
   mode: "agent" | "plan" | "goal";
   permissionMode: RacpPermissionMode;
   planningState?: RacpPlanningState;

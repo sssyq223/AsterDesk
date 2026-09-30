@@ -5,10 +5,20 @@ import { join } from "node:path";
 
 import { createHostOperations, type HostRpc } from "@asterdesk/host-runtime";
 import { DeviceTokenAuthenticator, RacpServer, bindRacpWebSocket, cookieToken, type WsBinding } from "@asterdesk/racp";
-import { APP_VERSION, RACP_WS_SUBPROTOCOL, type RacpRole } from "@asterdesk/shared";
+import {
+  APP_VERSION,
+  RACP_DEFAULT_LIMITS,
+  RACP_WS_SUBPROTOCOL,
+  type AppSettings,
+  type ModelBinding,
+  type RacpModelSummary,
+  type RacpRole,
+} from "@asterdesk/shared";
 import type { AgentHostBridge } from "./agent-host-bridge";
 import { LanCredentialStore, loadOrCreateLanHostId } from "./lan-remote-credentials";
+import { LanRemoteAttachmentStore } from "./lan-remote-attachments";
 import { mobileClientHtml } from "./lan-remote-mobile-client";
+import { listReadyPluginModels } from "./plugin-agent-complete";
 
 const COOKIE_NAME = "asterdesk_device";
 const PAIRING_LIFETIME_MS = 10 * 60 * 1000;
@@ -50,6 +60,59 @@ async function body(request: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+async function binaryBody(request: IncomingMessage, maxBytes: number): Promise<Uint8Array> {
+  const declared = Number(request.headers["content-length"] ?? 0);
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error("request body too large");
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += part.length;
+    if (size > maxBytes) throw new Error("request body too large");
+    chunks.push(part);
+  }
+  return Buffer.concat(chunks);
+}
+
+type ListedProvider = {
+  id: string;
+  name: string;
+  enabled?: boolean;
+  hasSecret?: boolean;
+  hasOauth?: boolean;
+  authKind?: string;
+  supportsReasoning?: boolean;
+  supportsVision?: boolean;
+  supportedThinkingLevels?: ModelBinding["thinkingLevels"];
+  defaultModelId?: string;
+  contextWindow?: number;
+  models?: ModelBinding[];
+};
+
+async function listRemoteModels(bridge: AgentHostBridge): Promise<RacpModelSummary[]> {
+  const host = bridge.getHost();
+  if (!host) return [];
+  const [{ providers = [] }, settings] = await Promise.all([
+    host.call<{ providers: ListedProvider[] }>("providers.list", { includeDisabled: false }),
+    host.call<AppSettings>("settings.get"),
+  ]);
+  return listReadyPluginModels(providers, settings).map((model) => {
+    const provider = providers.find((item) => item.id === model.providerId);
+    const binding = provider?.models?.find((item) => item.id === model.modelId);
+    return {
+      providerId: model.providerId,
+      providerName: model.providerName,
+      modelId: model.modelId,
+      label: binding?.alias?.trim() || model.modelId,
+      contextWindow: binding?.contextWindow || provider?.contextWindow || 128_000,
+      supportsVision: binding?.supportsImages ?? provider?.supportsVision ?? false,
+      supportsReasoning: model.supportsReasoning,
+      thinkingLevels: [...model.thinkingLevels],
+      isDefault: model.isDefault === true,
+    };
+  });
+}
+
 function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceId: string) => Promise<boolean>) {
   return createHostOperations({
     getHost: bridge.getHost as () => HostRpc | null,
@@ -84,9 +147,15 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
   const store = new LanCredentialStore(options.dataDir);
   const authenticator = new DeviceTokenAuthenticator(store);
   const hostId = await loadOrCreateLanHostId(options.dataDir);
+  const attachments = new LanRemoteAttachmentStore(options.dataDir, RACP_DEFAULT_LIMITS.maxAttachmentBytes);
+  const operations = {
+    ...bridgeOperations(options.bridge, (deviceId) => store.revokeDevice(deviceId, new Date().toISOString())),
+    models: { list: () => listRemoteModels(options.bridge) },
+    attachments,
+  };
   const server = new RacpServer({
     agentHost: options.bridge.agentHost,
-    operations: bridgeOperations(options.bridge, (deviceId) => store.revokeDevice(deviceId, new Date().toISOString())),
+    operations,
     authenticator,
     hostId,
     serverName: "asterdesk-desktop-lan",
@@ -170,6 +239,24 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
         response.end(JSON.stringify({ name: "AsterDesk LAN Remote", short_name: "AsterDesk", start_url: "/", display: "standalone", theme_color: "#0d0d0d", background_color: "#0d0d0d" }));
         return true;
       }
+      const attachmentMatch = /^\/v1\/attachments\/([^/]+)$/.exec(url.pathname);
+      if (request.method === "PUT" && attachmentMatch) {
+        try {
+          const token = cookieToken(request.headers.cookie, COOKIE_NAME);
+          const auth = await authenticator.authenticateToken(token, "attachment-http");
+          if (!auth || auth.kind !== "device") {
+            json(response, 401, { error: "device authentication required" });
+            return true;
+          }
+          const bytes = await binaryBody(request, RACP_DEFAULT_LIMITS.maxAttachmentBytes);
+          await attachments.upload(auth.principal, decodeURIComponent(attachmentMatch[1]!), bytes);
+          json(response, 200, { ok: true });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          json(response, /too large/.test(message) ? 413 : 400, { error: message });
+        }
+        return true;
+      }
       if (request.method === "POST" && url.pathname === "/pair") {
         try {
           const input = JSON.parse(await body(request)) as { token?: unknown; label?: unknown };
@@ -222,6 +309,6 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
     issuePairing: issuePairing as LanRemoteServer["issuePairing"],
     listDevices: () => store.listActiveDevices(),
     revokeDevice: (deviceId) => store.revokeDevice(deviceId, new Date().toISOString()),
-    stop: async () => { server.close(); await binding.close(); },
+    stop: async () => { server.close(); await binding.close(); await attachments.dispose(); },
   };
 }

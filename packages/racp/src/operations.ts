@@ -99,6 +99,18 @@ const TerminalResizeParams = Type.Object({
 });
 const TerminalIdParams = Type.Object({ terminalId: Type.String({ minLength: 1 }) });
 const PairParams = Type.Object({ deviceLabel: Type.Optional(Type.String()) });
+const AttachmentCreateParams = Type.Object({
+  sessionId: Type.String({ minLength: 1 }),
+  name: Type.String({ minLength: 1, maxLength: 255 }),
+  mimeType: Type.String({ minLength: 1, maxLength: 255 }),
+  sizeBytes: Type.Integer({ minimum: 0 }),
+  sha256: Type.String({ pattern: "^[0-9a-fA-F]{64}$" }),
+});
+const AttachmentCompleteParams = Type.Object({
+  attachmentId: Type.String({ minLength: 1 }),
+  sizeBytes: Type.Integer({ minimum: 0 }),
+  sha256: Type.String({ pattern: "^[0-9a-fA-F]{64}$" }),
+});
 
 function check<T extends Type.TSchema>(schema: T, params: unknown): Type.Static<T> {
   if (!Value.Check(schema, params)) {
@@ -155,6 +167,7 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
   });
 
   handlers.set("project/list", async (context) => ({ projects: await context.operations.projects.list() }));
+  handlers.set("model/list", async (context) => ({ models: await context.operations.models?.list() ?? [] }));
   handlers.set("project/register", async (context, params) => {
     const input = check(Type.Object({ path: Type.String({ minLength: 1 }) }), params);
     const project = await context.operations.projects.register(input.path);
@@ -236,9 +249,19 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     if (Buffer.byteLength(input.input.text, "utf8") > context.limits.maxPromptBytes) {
       throw new RacpError("PAYLOAD_TOO_LARGE", "prompt exceeds maxPromptBytes");
     }
-    if (input.input.attachments?.length) {
+    if (input.input.attachments?.length && !context.operations.attachments) {
       throw new RacpError("CAPABILITY_UNAVAILABLE", "attachments are not offered by this Host");
     }
+    const attachmentIds = (input.input.attachments ?? []).map((attachment) => {
+      const id = (attachment as { id?: unknown })?.id;
+      if (typeof id !== "string" || !id) {
+        throw new RacpError("INVALID_ARGUMENT", "turn attachments must reference a ready attachment id");
+      }
+      return id;
+    });
+    const attachments = attachmentIds.length
+      ? await context.operations.attachments!.resolve(context.principal, input.sessionId, attachmentIds)
+      : [];
     return context.agentHost.startTurn(context.principal, {
       sessionId: input.sessionId,
       ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
@@ -247,6 +270,7 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
         text: input.input.text,
         ...(input.input.sessionMessageId ? { sessionMessageId: input.input.sessionMessageId } : {}),
         ...(input.input.messageId ? { userMessageId: input.input.messageId } : {}),
+        ...(attachments.length ? { attachments } : {}),
       },
       context: input.context,
     });
@@ -272,8 +296,22 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
     context.agentHost.respondInput(context.principal, check(RacpInputResponseSchema, params)),
   );
 
-  handlers.set("attachment/create", unavailable("attachments"));
-  handlers.set("attachment/complete", unavailable("attachments"));
+  handlers.set("attachment/create", async (context, params) => {
+    if (!context.operations.attachments) throw new RacpError("CAPABILITY_UNAVAILABLE", "attachments are not offered by this Host");
+    const input = check(AttachmentCreateParams, params);
+    if (input.sizeBytes > context.limits.maxAttachmentBytes) {
+      throw new RacpError("PAYLOAD_TOO_LARGE", "attachment exceeds maxAttachmentBytes");
+    }
+    return context.operations.attachments.create(context.principal, input);
+  });
+  handlers.set("attachment/complete", async (context, params) => {
+    if (!context.operations.attachments) throw new RacpError("CAPABILITY_UNAVAILABLE", "attachments are not offered by this Host");
+    const input = check(AttachmentCompleteParams, params);
+    if (input.sizeBytes > context.limits.maxAttachmentBytes) {
+      throw new RacpError("PAYLOAD_TOO_LARGE", "attachment exceeds maxAttachmentBytes");
+    }
+    return context.operations.attachments.complete(context.principal, input);
+  });
   handlers.set("tools/advertise", unavailable("tool relay"));
 
   handlers.set("session/revoke", async (context, params) => {

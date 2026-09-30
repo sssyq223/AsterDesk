@@ -304,6 +304,47 @@ describe("RACP-WS reconnect", () => {
 });
 
 describe("RACP-WS remote-host profile", () => {
+  it("lists safe model metadata and resolves ready attachment ids into prompts", async () => {
+    const attachment = {
+      id: "att_1",
+      sessionId: "s1",
+      name: "note.txt",
+      mimeType: "text/plain",
+      sizeBytes: 4,
+      sha256: "a".repeat(64),
+      status: "ready" as const,
+      expiresAt: "2026-09-18T00:10:00.000Z",
+    };
+    const h = await harness({
+      operations: {
+        models: {
+          async list() {
+            return [{ providerId: "p1", providerName: "Provider", modelId: "m1", label: "Model", contextWindow: 128_000, supportsVision: false, supportsReasoning: true, thinkingLevels: ["off", "high"], isDefault: true }];
+          },
+        },
+        attachments: {
+          async create() {
+            return { attachment: { ...attachment, status: "pending" as const }, uploadTarget: "/upload/att_1" };
+          },
+          async complete() {
+            return { attachment };
+          },
+          async resolve(_principal, sessionId, ids) {
+            expect(sessionId).toBe("s1");
+            expect(ids).toEqual(["att_1"]);
+            return [{ path: "/scratch/s1/note.txt", name: "note.txt", kind: "file", mimeType: "text/plain", size: 4 }];
+          },
+        },
+      },
+    });
+    const { client } = await h.connect(OWNER_TOKEN);
+    const catalog = await client.request<{ models: Array<{ modelId: string; contextWindow: number }> }>("model/list");
+    expect(catalog.models).toEqual([expect.objectContaining({ modelId: "m1", contextWindow: 128_000 })]);
+    await client.request("session/attach", { sessionId: "s1" });
+    await client.request("turn/start", { sessionId: "s1", input: { text: "read", attachments: [{ id: "att_1" }] }, context: context("attachment-turn") });
+    expect(h.runtime.prompts[0]?.attachments).toEqual([expect.objectContaining({ name: "note.txt", path: "/scratch/s1/note.txt" })]);
+  });
+
   it("creates, configures, forks, renames, and deletes sessions and publishes host events", async () => {
     const h = await harness();
     const { client, events } = await h.connect(OWNER_TOKEN);

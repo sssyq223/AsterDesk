@@ -214,6 +214,9 @@ type Session = {
   title: string
   projectId?: string
   workspaceLabel?: string
+  providerId?: string
+  modelId?: string
+  thinkingLevel?: string
   mode: "agent" | "plan" | "goal"
   status: "idle" | "running" | "waiting_permission" | "aborted" | "error"
   planningState: "inactive" | "planning" | "awaiting_approval"
@@ -232,6 +235,10 @@ projection and `awaiting_approval` means a pending contract approval exists
 even though no turn is running. An absolute workspace path MUST NOT be
 included unless the principal has an explicit path-disclosure scope. A
 `workspaceLabel` is display-only.
+
+`providerId`, `modelId`, and `thinkingLevel` are non-secret session metadata.
+They let a remote composer render and update the same durable configuration as
+the desktop without exposing provider credentials.
 
 ### 5.2 Turn
 
@@ -584,6 +591,7 @@ session root as working directory and stream through `terminal.output`.
 | `session/rename` | controller | Rename a session |
 | `session/delete` | owner | Delete a session and its transcript on the Host |
 | `session/compact` | controller | Run a manual context checkpoint on the active session |
+| `model/list` | viewer | List configured, ready models and their non-secret labels, context windows, vision/reasoning flags, supported thinking levels, and default marker |
 | `workspace/list` | viewer | List entries under the session root, bounded, honoring the Host ignore rules |
 | `workspace/read` | viewer | Read one bounded file under the session root; images as data URLs |
 | `workspace/diff` | viewer | Return the working-tree diff of the session root |
@@ -605,6 +613,9 @@ no binding invents a substitute.
 |---|---|---|
 | per-turn model or thinking override | composer next-turn configuration | `session/configure` covers the idle case; per-turn overrides need their own policy review |
 | provider, secret, and vendor account management | settings and secrets IPC | Explicitly out of scope; remote Host providers are configured over the SSH bootstrap channel |
+
+`model/list` is discovery only. It MUST NOT expose API keys, OAuth tokens,
+custom authorization headers, or secret-bearing provider settings.
 
 ## 7. Core operation shapes
 
@@ -966,7 +977,7 @@ confirmation rules and responds with `{ result, isError }` bounded by
 ## 10. Attachments
 
 Small text and image inputs MAY be embedded in `turn/start` when their encoded
-request remains below `maxPromptBytes`. Larger inputs use this flow:
+request remains below `maxPromptBytes`. Browser clients use this flow:
 
 1. `attachment/create` returns an opaque attachment id and an upload target.
 2. The client uploads bytes over an authenticated HTTPS request.
@@ -978,6 +989,12 @@ request remains below `maxPromptBytes`. Larger inputs use this flow:
 Upload targets MUST be single-purpose, size-bounded, short-lived, and scoped to
 one principal and session. A remote path, `file://` URL, or arbitrary URL MUST
 not be accepted as a substitute for an upload.
+
+The opt-in trusted-LAN preview serves the upload target from the same desktop
+origin and authenticates it with the paired-device HttpOnly cookie. It verifies
+the declared length and SHA-256 before completion and stores the file under the
+session scratch root. This development exception follows the preview's explicit
+plain HTTP opt-in; a production browser profile still requires HTTPS.
 
 Behind a Gateway the Host has no inbound port, so the upload target is served
 by the Gateway and the bytes cross the Host link in bounded chunks (§11.4).
@@ -1282,4 +1299,3 @@ D375 (2026-09-10) re-sequenced the deployments and extended the catalog:
 - queued turns persisted by host-core and held after a restart, the
   30-minute default approval lifetime for remote subscribers, and the
   `applyCeilingToPairedDevices` policy.
-

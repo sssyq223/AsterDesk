@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +25,9 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     projectPath: "C:\\work\\asterdesk",
     mode: "agent",
     permissionMode: "ask",
+    providerId: "openai",
+    modelId: "gpt-test",
+    thinkingLevel: "medium",
     createdAt: new Date(0).toISOString(),
     updatedAt: new Date(0).toISOString(),
     messages: [
@@ -33,8 +37,11 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
   };
   const sessions = [session];
   const projects = [{ id: 1, path: "C:\\work\\asterdesk", name: "AsterDesk" }];
+  const prompts = [];
   const host = {
     async call(method, params = {}) {
+      if (method === "providers.list") return { providers: [{ id: "openai", name: "OpenAI", enabled: true, authKind: "none", defaultModelId: "gpt-test", supportsReasoning: true, supportsVision: true, supportedThinkingLevels: ["off", "medium", "high"], models: [{ id: "gpt-test", alias: "GPT Test", contextWindow: 128000, maxTokens: 4096, thinkingLevels: ["off", "medium", "high"], defaultThinkingLevel: "medium", supportsImages: true }] }] };
+      if (method === "settings.get") return { defaultProviderId: "openai", defaultModelId: "gpt-test" };
       if (method === "session.list") return { sessions };
       if (method === "projects.list") return { projects };
       if (method === "session.get") return { session: sessions.find((item) => item.id === params.id) ?? null };
@@ -67,7 +74,13 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     getHost: () => host,
     isSessionBusy: () => false,
     log: () => undefined,
-    invoke: async (channel) => channel === IPC.invoke.agentPrompt ? { accepted: true, turnId: "rt_1" } : {},
+    invoke: async (channel, args) => {
+      if (channel === IPC.invoke.agentPrompt) {
+        prompts.push(args[0]);
+        return { accepted: true, turnId: "rt_1" };
+      }
+      return {};
+    },
   });
   const oldHost = process.env.ASTERDESK_LAN_REMOTE_HOST;
   const oldPort = process.env.ASTERDESK_LAN_REMOTE_PORT;
@@ -92,7 +105,28 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /aria-expanded/, "mobile project rows should expose their expanded state");
     assert.match(script, /groupTranscriptTurns/, "mobile transcript should group each request with its response activity");
     assert.match(script, /INTERNAL_MARKERS/, "mobile client should hide internal instruction rows");
+    assert.match(script, /call\('model\/list'\)/, "mobile client should load the non-secret model catalog");
+    assert.match(script, /call\('session\/configure'/, "mobile composer should configure its active session");
+    assert.match(script, /call\('session\/compact'/, "mobile composer should compact context through RACP");
+    assert.match(script, /call\('attachment\/create'/, "mobile composer should upload attachments through RACP");
+    assert.match(script, /globalThis\.crypto\?\.subtle/, "mobile attachment hashing should use Web Crypto when available");
+    const hashHelperStart = script.indexOf("function sha256Bytes(bytes)");
+    const hashHelperEnd = script.indexOf("\nasync function sha256(file)", hashHelperStart);
+    assert.ok(hashHelperStart >= 0 && hashHelperEnd > hashHelperStart, "mobile page should include its HTTP-safe SHA-256 fallback");
+    const fallbackHash = new Script(`${script.slice(hashHelperStart, hashHelperEnd)};sha256Bytes(new Uint8Array([97,98,99]))`).runInNewContext({
+      DataView,
+      Math,
+      Uint8Array,
+      Uint32Array,
+    });
+    assert.equal(fallbackHash, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     assert.match(page, /id="newSessionForm"/, "mobile page should expose the new-session form");
+    assert.match(page, /id="permission"/, "mobile page should expose the approval mode selector");
+    assert.match(page, /id="context"/, "mobile page should expose context usage");
+    assert.match(page, /让 AsterDesk 帮你做任何事/, "mobile composer should reuse the desktop prompt copy");
+    assert.match(page, /请求批准/, "mobile composer should reuse the desktop permission labels");
+    assert.match(script, /button\.dataset\.action=stopping\?'stop':'send'/, "mobile composer should switch one submit control between send and stop");
+    assert.doesNotMatch(page, /id="stop"/, "mobile composer should not render a second stop button");
 
     const directPairing = await app.issuePairing({ pairingLifetimeMs: 60_000, deviceLifetimeMs: 60_000 });
     const directResponse = await fetch(`http://127.0.0.1:${app.address.port}/?pair=${encodeURIComponent(directPairing.token)}`);
@@ -117,6 +151,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     socket.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "connection/initialize", params: { protocolVersion: "1.0", client: { name: "test", version: "1" }, bindings: ["RACP-WS"], capabilities: { eventReplay: true, history: true } } }));
     await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 1)) { clearInterval(timer); resolve(); } }, 5); });
     assert.equal(messages.find((m) => m.id === 1)?.result?.server?.name, "asterdesk-desktop-lan");
+    assert.equal(messages.find((m) => m.id === 1)?.result?.capabilities?.attachments, true);
     socket.send(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
     socket.send(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "session/attach", params: { sessionId: "s1", includeSnapshot: true } }));
     await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 2)) { clearInterval(timer); resolve(); } }, 5); });
@@ -133,6 +168,39 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 4)) { clearInterval(timer); resolve(); } }, 5); });
     assert.equal(messages.find((m) => m.id === 4)?.result?.session?.title, "手机新会话");
     assert.equal(messages.find((m) => m.id === 4)?.result?.session?.projectId, "1");
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id: 5, method: "model/list", params: {} }));
+    await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 5)) { clearInterval(timer); resolve(); } }, 5); });
+    assert.deepEqual(messages.find((m) => m.id === 5)?.result?.models?.[0], {
+      providerId: "openai",
+      providerName: "OpenAI",
+      modelId: "gpt-test",
+      label: "GPT Test",
+      contextWindow: 128000,
+      supportsVision: true,
+      supportsReasoning: true,
+      thinkingLevels: ["off", "medium", "high"],
+      isDefault: true,
+    });
+    const attachmentBytes = Buffer.from("LAN attachment test", "utf8");
+    const attachmentHash = createHash("sha256").update(attachmentBytes).digest("hex");
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id: 6, method: "attachment/create", params: { sessionId: "s1", name: "note.txt", mimeType: "text/plain", sizeBytes: attachmentBytes.length, sha256: attachmentHash } }));
+    await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 6)) { clearInterval(timer); resolve(); } }, 5); });
+    const reserved = messages.find((m) => m.id === 6)?.result;
+    assert.match(reserved?.attachment?.id ?? "", /^att_/);
+    const unauthenticatedUpload = await fetch(`http://127.0.0.1:${app.address.port}${reserved.uploadTarget}`, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: attachmentBytes });
+    assert.equal(unauthenticatedUpload.status, 401);
+    const corruptUpload = await fetch(`http://127.0.0.1:${app.address.port}${reserved.uploadTarget}`, { method: "PUT", headers: { Cookie: cookie.split(";")[0], "content-type": "application/octet-stream" }, body: Buffer.alloc(attachmentBytes.length, 0) });
+    assert.equal(corruptUpload.status, 400);
+    const upload = await fetch(`http://127.0.0.1:${app.address.port}${reserved.uploadTarget}`, { method: "PUT", headers: { Cookie: cookie.split(";")[0], "content-type": "application/octet-stream" }, body: attachmentBytes });
+    assert.equal(upload.status, 200);
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id: 7, method: "attachment/complete", params: { attachmentId: reserved.attachment.id, sizeBytes: attachmentBytes.length, sha256: attachmentHash } }));
+    await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 7)) { clearInterval(timer); resolve(); } }, 5); });
+    assert.equal(messages.find((m) => m.id === 7)?.result?.attachment?.status, "ready");
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id: 8, method: "turn/start", params: { sessionId: "s1", input: { text: "读取附件", attachments: [{ id: reserved.attachment.id }] }, context: { requestId: "attachment-turn" } } }));
+    await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 8)) { clearInterval(timer); resolve(); } }, 5); });
+    assert.equal(messages.find((m) => m.id === 8)?.error, undefined);
+    assert.equal(prompts[0]?.attachments?.[0]?.name, "note.txt");
+    assert.match(prompts[0]?.attachments?.[0]?.path ?? "", /scratch[\\/]s1[\\/]pasted/);
     socket.terminate();
 
     const firstDevice = (await app.listDevices()).find((device) => device.label === "test phone");

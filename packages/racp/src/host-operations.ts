@@ -1,7 +1,10 @@
 import type { Principal, SessionSummary } from "@asterdesk/agent-host";
 import type {
+  AgentPromptAttachment,
   FsEntry,
   FsReadResult,
+  RacpAttachment,
+  RacpModelSummary,
   RacpProjectSummary,
   WorkspaceDiff,
 } from "@asterdesk/shared";
@@ -51,6 +54,26 @@ export interface RacpProjectCatalog {
   browse(path?: string): Promise<{ path: string; parent?: string; entries: ProjectBrowseEntry[] }>;
 }
 
+export interface RacpModelCatalog {
+  list(): Promise<RacpModelSummary[]>;
+}
+
+export interface RacpAttachmentAccess {
+  create(
+    principal: Principal,
+    input: { sessionId: string; name: string; mimeType: string; sizeBytes: number; sha256: string },
+  ): Promise<{ attachment: RacpAttachment; uploadTarget: string }>;
+  complete(
+    principal: Principal,
+    input: { attachmentId: string; sizeBytes: number; sha256: string },
+  ): Promise<{ attachment: RacpAttachment }>;
+  resolve(
+    principal: Principal,
+    sessionId: string,
+    attachmentIds: string[],
+  ): Promise<AgentPromptAttachment[]>;
+}
+
 export interface RacpWorkspaceAccess {
   list(sessionId: string, path: string): Promise<{ entries: FsEntry[] }>;
   read(sessionId: string, path: string): Promise<FsReadResult>;
@@ -82,6 +105,8 @@ export interface RacpTerminalAccess {
 export type RacpHostOperations = {
   sessions: RacpSessionCatalog;
   projects: RacpProjectCatalog;
+  models?: RacpModelCatalog;
+  attachments?: RacpAttachmentAccess;
   workspace: RacpWorkspaceAccess;
   terminal?: RacpTerminalAccess;
   /** Owner-only: revoke a paired device (spec `session/revoke`). */
