@@ -36,6 +36,21 @@ export type OperationContext = {
 export type OperationHandler = (context: OperationContext, params: Record<string, unknown>) => Promise<unknown>;
 
 const SessionIdParams = Type.Object({ sessionId: Type.String({ minLength: 1 }) });
+const PromptEnhanceParams = Type.Object({
+  sessionId: Type.Optional(Type.String({ minLength: 1 })),
+  draft: Type.String({ minLength: 1 }),
+  providerId: Type.Optional(Type.String({ minLength: 1 })),
+  modelId: Type.Optional(Type.String({ minLength: 1 })),
+  thinkingLevel: Type.Optional(Type.Union([
+    Type.Literal("off"),
+    Type.Literal("minimal"),
+    Type.Literal("low"),
+    Type.Literal("medium"),
+    Type.Literal("high"),
+    Type.Literal("xhigh"),
+    Type.Literal("max"),
+  ])),
+});
 const TurnIdParams = Type.Object({ turnId: Type.String({ minLength: 1 }) });
 const AttachParams = Type.Object({
   sessionId: Type.String({ minLength: 1 }),
@@ -292,6 +307,11 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
   handlers.set("turn/prioritize", async (context, params) => ({
     turn: await context.agentHost.prioritizeTurn(context.principal, check(TurnIdParams, params).turnId),
   }));
+
+  handlers.set("prompt/enhance", async (context, params) => {
+    if (!context.operations.prompts) throw new RacpError("CAPABILITY_UNAVAILABLE", "prompt enhancement is not offered by this Host");
+    return context.operations.prompts.enhance(check(PromptEnhanceParams, params));
+  });
 
   handlers.set("approval/respond", async (context, params) =>
     context.agentHost.respondApproval(context.principal, check(RacpApprovalResponseSchema, params)),

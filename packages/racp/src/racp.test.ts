@@ -52,6 +52,7 @@ describe("RACP-WS handshake and authentication", () => {
     await expect(viewer.client.request("turn/start", { sessionId: "s1", input: { text: "x" }, context: context("r1") })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(viewer.client.request("project/register", { path: "/x" })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(viewer.client.request("project/delete", { projectId: "proj" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(viewer.client.request("prompt/enhance", { draft: "hello" })).rejects.toMatchObject({ code: "FORBIDDEN" });
     const list = await viewer.client.request<{ sessions: unknown[] }>("session/list");
     expect(list.sessions).toHaveLength(1);
     await expect(h.connect(OWNER_TOKEN)).rejects.toMatchObject({ code: "REMOTE_CONNECTION_FAILED" });
@@ -341,6 +342,8 @@ describe("RACP-WS remote-host profile", () => {
     const { client } = await h.connect(OWNER_TOKEN);
     const catalog = await client.request<{ models: Array<{ modelId: string; contextWindow: number }> }>("model/list");
     expect(catalog.models).toEqual([expect.objectContaining({ modelId: "m1", contextWindow: 128_000 })]);
+    const enhanced = await client.request<{ enhancedDraft: string }>("prompt/enhance", { sessionId: "s1", draft: "make it clear" });
+    expect(enhanced.enhancedDraft).toBe("Enhanced: make it clear");
     await client.request("session/attach", { sessionId: "s1" });
     await client.request("turn/start", { sessionId: "s1", input: { text: "read", attachments: [{ id: "att_1" }] }, context: context("attachment-turn") });
     expect(h.runtime.prompts[0]?.attachments).toEqual([expect.objectContaining({ name: "note.txt", path: "/scratch/s1/note.txt" })]);

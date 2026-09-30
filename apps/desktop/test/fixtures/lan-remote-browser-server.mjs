@@ -81,6 +81,7 @@ bridge = createAgentHostBridge({
   log: () => undefined,
   invoke: async (channel, args) => {
     if (channel === IPC.invoke.agentCompact) return { accepted: true };
+    if (channel === IPC.invoke.promptEnhance) return { enhancedDraft: `请清晰、具体地完成以下任务：${args[0]?.draft ?? ""}` };
     if (channel === IPC.invoke.projectRemove) {
       const path = args[0]?.path;
       const projectIndex = projects.findIndex((item) => item.path === path);

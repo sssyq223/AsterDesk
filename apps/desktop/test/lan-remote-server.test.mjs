@@ -80,6 +80,9 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     isSessionBusy: () => false,
     log: () => undefined,
     invoke: async (channel, args) => {
+      if (channel === IPC.invoke.promptEnhance) {
+        return { enhancedDraft: `增强：${args[0]?.draft ?? ""}` };
+      }
       if (channel === IPC.invoke.agentPrompt) {
         prompts.push(args[0]);
         return { accepted: true, turnId: "rt_1" };
@@ -141,6 +144,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(script, /document\.createElement\('pre'\)/, "mobile Markdown should render fenced code blocks");
     assert.match(script, /call\('model\/list'\)/, "mobile client should load the non-secret model catalog");
     assert.match(script, /call\('session\/configure'/, "mobile composer should configure its active session");
+    assert.match(script, /call\('prompt\/enhance'/, "mobile composer should enhance a draft through RACP");
     assert.match(script, /call\('session\/compact'/, "mobile composer should compact context through RACP");
     assert.match(script, /call\('attachment\/create'/, "mobile composer should upload attachments through RACP");
     assert.match(script, /globalThis\.crypto\?\.subtle/, "mobile attachment hashing should use Web Crypto when available");
@@ -158,6 +162,9 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(page, /id="headerNewSession"/, "mobile conversation header should expose a new-session action");
     assert.match(script, /\$\('#headerNewSession'\)\.onclick=showNewSessionForm/, "header new-session action should open the existing creation form");
     assert.match(page, /id="permission"/, "mobile page should expose the approval mode selector");
+    assert.match(page, /id="permissionMenu"/, "mobile approval mode should use a touch-friendly custom menu");
+    assert.match(page, /id="modelThinkingMenu"/, "mobile model controls should use a touch-friendly custom menu");
+    assert.match(page, /class="menu-chevron"/, "mobile model menu should use a centered SVG chevron");
     assert.match(page, /id="context"/, "mobile page should expose context usage");
     assert.match(page, /让 AsterDesk 帮你做任何事/, "mobile composer should reuse the desktop prompt copy");
     assert.match(page, /请求批准/, "mobile composer should reuse the desktop permission labels");
@@ -219,6 +226,10 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
       thinkingLevels: ["off", "medium", "high"],
       isDefault: true,
     });
+    socket.send(JSON.stringify({ jsonrpc: "2.0", id: 11, method: "prompt/enhance", params: { sessionId: "s1", draft: "原始提示词", providerId: "openai", modelId: "gpt-test", thinkingLevel: "medium" } }));
+    await new Promise((resolve) => { const timer = setInterval(() => { if (messages.some((m) => m.id === 11)) { clearInterval(timer); resolve(); } }, 5); });
+    assert.equal(messages.find((m) => m.id === 11)?.error, undefined, JSON.stringify(messages.find((m) => m.id === 11)?.error));
+    assert.equal(messages.find((m) => m.id === 11)?.result?.enhancedDraft, "增强：原始提示词");
     const attachmentBytes = Buffer.from("LAN attachment test", "utf8");
     const attachmentHash = createHash("sha256").update(attachmentBytes).digest("hex");
     socket.send(JSON.stringify({ jsonrpc: "2.0", id: 6, method: "attachment/create", params: { sessionId: "s1", name: "note.txt", mimeType: "text/plain", sizeBytes: attachmentBytes.length, sha256: attachmentHash } }));

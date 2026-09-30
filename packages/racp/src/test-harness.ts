@@ -128,6 +128,11 @@ export function buildHost(limits: Partial<import("@asterdesk/shared").RacpLimits
 export function fakeOperations(sessions: Map<string, SessionSummary>): RacpHostOperations {
   let counter = 0;
   return {
+    prompts: {
+      async enhance(input) {
+        return { enhancedDraft: `Enhanced: ${input.draft}` };
+      },
+    },
     sessions: {
       async list() {
         return [...sessions.values()];

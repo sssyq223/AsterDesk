@@ -541,6 +541,7 @@ export const RACP_OPERATIONS = {
   "host/list": { role: "authenticated", profile: "v1", mutation: false },
   "project/list": { role: "viewer", profile: "v1", mutation: false },
   "model/list": { role: "viewer", profile: "remote-host", mutation: false },
+  "prompt/enhance": { role: "controller", profile: "remote-host", mutation: true },
   "session/list": { role: "viewer", profile: "v1", mutation: false },
   "session/get": { role: "viewer", profile: "v1", mutation: false },
   "session/create": { role: "controller", profile: "v1", mutation: true },

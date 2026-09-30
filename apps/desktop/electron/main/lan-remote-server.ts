@@ -11,6 +11,8 @@ import {
   RACP_WS_SUBPROTOCOL,
   type AppSettings,
   type ModelBinding,
+  type PromptEnhancementRequest,
+  type PromptEnhancementResponse,
   type RacpModelSummary,
   type RacpRole,
 } from "@asterdesk/shared";
@@ -152,6 +154,10 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
   const operations = {
     ...bridgeOperations(options.bridge, (deviceId) => store.revokeDevice(deviceId, new Date().toISOString())),
     models: { list: () => listRemoteModels(options.bridge) },
+    prompts: {
+      enhance: (request: PromptEnhancementRequest) =>
+        options.bridge.invoke(options.bridge.channels.promptEnhance, [request]) as Promise<PromptEnhancementResponse>,
+    },
     attachments,
   };
   const server = new RacpServer({

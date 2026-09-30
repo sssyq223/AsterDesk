@@ -6,6 +6,8 @@ import type {
   RacpAttachment,
   RacpModelSummary,
   RacpProjectSummary,
+  PromptEnhancementRequest,
+  PromptEnhancementResponse,
   WorkspaceDiff,
 } from "@asterdesk/shared";
 
@@ -60,6 +62,10 @@ export interface RacpModelCatalog {
   list(): Promise<RacpModelSummary[]>;
 }
 
+export interface RacpPromptAccess {
+  enhance(input: PromptEnhancementRequest): Promise<PromptEnhancementResponse>;
+}
+
 export interface RacpAttachmentAccess {
   create(
     principal: Principal,
@@ -108,6 +114,7 @@ export type RacpHostOperations = {
   sessions: RacpSessionCatalog;
   projects: RacpProjectCatalog;
   models?: RacpModelCatalog;
+  prompts?: RacpPromptAccess;
   attachments?: RacpAttachmentAccess;
   workspace: RacpWorkspaceAccess;
   terminal?: RacpTerminalAccess;
