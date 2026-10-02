@@ -64,6 +64,41 @@ export function hasFailedProcessTool(parts: readonly AssistantTurnPart[]): boole
   );
 }
 
+function toolResultCode(message: UiMessage): string | undefined {
+  const result = message.toolResult;
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    return undefined;
+  }
+  const directCode = (result as { code?: unknown }).code;
+  if (typeof directCode === "string") return directCode;
+  const details = (result as { details?: unknown }).details;
+  if (!details || typeof details !== "object" || Array.isArray(details)) {
+    return undefined;
+  }
+  const detailsCode = (details as { code?: unknown }).code;
+  return typeof detailsCode === "string" ? detailsCode : undefined;
+}
+
+/** A user stop can be persisted as an errored tool result rather than an
+ * aborted message. Keep that distinct from an ordinary tool failure so the
+ * transcript preserves the process that was visible immediately before Stop. */
+export function hasInterruptedTurnProcess(
+  parts: readonly AssistantTurnPart[],
+): boolean {
+  return parts.some((part) => {
+    if (part.kind === "compaction") return false;
+    const messages = part.kind === "activity"
+      ? part.items.map((item) => item.message)
+      : [part.message];
+    return messages.some(
+      (message) =>
+        message.status === "aborted" ||
+        message.error?.code === "TURN_ABORTED" ||
+        toolResultCode(message) === "TOOL_ABORTED",
+    );
+  });
+}
+
 /** Both display modes share the whole-turn disclosure. */
 export function shouldGroupTurnProcess(_mode: ThinkingDisplayMode): boolean {
   return true;
@@ -219,7 +254,7 @@ export function turnProcessStatus(parts: readonly AssistantTurnPart[], active: b
           item.message.toolStatus !== "running",
       ),
   );
-  if (messages.some((message) => message.status === "aborted" || message.error?.code === "TURN_ABORTED")) return "aborted";
+  if (hasInterruptedTurnProcess(parts)) return "aborted";
   if (hasFailedProcessTool(parts)) return "failed";
   // A provider/context error can terminate the next model request after all
   // tools have settled. The error card describes that request; it must not

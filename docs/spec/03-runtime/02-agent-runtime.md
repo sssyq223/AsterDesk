@@ -403,9 +403,10 @@ For every pi loop turn:
    ready background checkpoint is installed; if none is ready, compaction runs
    synchronously before the next provider request. In the summary family,
    generation is mandatory; the runtime preflights the summary input against
-   the model window and skips a request that cannot fit. An automatic summary
-   failure first attempts a deterministic retained-tail checkpoint, while
-   manual compaction still reports `CONTEXT_COMPACTION_FAILED`
+   the model window and splits an oversized range into bounded rolling summary
+   requests. An automatic summary failure first attempts a deterministic
+   retained-window checkpoint, while manual compaction still reports
+   `CONTEXT_COMPACTION_FAILED`
 5. successful generation or deterministic recovery first appends the
    checkpoint through host-core, then installs its summary plus the applicable
    retained tail as the runtime context for the next provider request; a
@@ -435,36 +436,36 @@ reduction may lower the next wire request, but its smaller usage snapshot never
 lowers the durable ledger or feeds the following reduction decision. Installing
 a checkpoint removes the covered messages and therefore starts a fresh ledger.
 
-**What survives a checkpoint.** The model context after a compaction is the
-summary plus, at most, one **user** message; assistant and tool messages are
-dropped from model context and remain in the visible transcript. pi's
-`prepareCompaction` still chooses the cut point, so its turn-boundary and
-split-turn handling are preserved, but the runtime then folds the split-turn
-prefix and the recent tail back into the summary input, so the summary covers
-the whole compacted range and nothing crosses the boundary uncovered.
+**What survives a checkpoint.** The default summary family combines native
+PI-Agent's rolling summary with a bounded continuous recent window. Older
+history is summarized; recent user, assistant, tool-call, and matching
+tool-result messages remain first-class model context. The window is validated
+before persistence: errored or aborted assistant messages and orphan tool
+results are dropped, and a single oversized message is visibly truncated
+without deleting its provider identity or matching tool structure.
 
 The retention mode is selected from the lifecycle that requested compaction:
 
 - An `active_turn` checkpoint is created while the provider must continue the
-  current task after a tool result, a `toolUse` turn, or overflow recovery. It
-  carries only the latest user message from the compacted range, up to the
-  retention limit below; if that message crosses the limit it is truncated
-  rather than dropped (`[checkpoint truncated: this message crossed the
-  retained context budget]`).
+  current task after a tool result, a `toolUse` turn, or overflow recovery. Its
+  recent window guarantees that the latest user goal survives even when one
+  large result otherwise consumes the window.
 - A `completed_turn` checkpoint is created at a terminal turn boundary, before
-  a new user prompt, or for manual compaction. It carries no naked historical
-  user messages. The summary is authoritative for completed work, and the next
-  user prompt is the only new task after the checkpoint.
+  a new user prompt, or for manual compaction. It keeps coherent completed
+  exchanges, including assistant outcomes, so retained historical requests do
+  not appear as naked executable instructions. The next user prompt remains the
+  only new task after the checkpoint.
 - The `fresh_window` family remains the deliberate no-summary exception from
   ADR 0064 and always carries an empty tail.
 
-The retained-tail mode is stored in the checkpoint's opaque `details` field so
-restart preserves the same task boundary. Checkpoints written before this
-field existed are normalized to their latest user message only. Dropping an
-assistant message also drops its tool calls, so no orphaned tool call can reach
-the provider. The retained tail is re-estimated with the summary before
-persistence and before continuation, so an oversized request still cannot pass
-the guard.
+The retained-tail mode and `retainedTailShape: "recent_window"` are stored in
+the checkpoint's opaque `details` field so restart and model switching replay
+the same validated window. Checkpoints written before the shape marker retain
+ADR 0136's conservative latest-user normalization. The window and summary are
+re-estimated before persistence and continuation, so an oversized request still
+cannot pass the guard. If one reduced summary request cannot fit, the range is
+summarized in at most 16 contiguous rolling chunks before recovery falls back
+to a carried summary plus recent window.
 
 **Two compaction families.** Both run the same lifecycle — budget
 re-estimation, host-core append, `compaction_end`, transcript row, warning:

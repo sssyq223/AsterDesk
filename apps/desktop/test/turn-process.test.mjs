@@ -5,6 +5,7 @@ register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { buildTranscriptEntries } = await import("../src/lib/assistant-turns.ts");
 const {
   projectTurnProcess,
+  hasInterruptedTurnProcess,
   processPartHasVisibleContent,
   isTransientThinkingVisible,
   visibleProcessSteps,
@@ -87,6 +88,28 @@ test("errors and aborted partial replies remain outside the process", () => {
     projected.responses.map((part) => part.message.id),
     ["partial"],
   );
+});
+
+test("an aborted tool keeps the interrupted process distinguishable from an ordinary failure", () => {
+  const entry = turn([
+    message("user", "user", "Build the package"),
+    message("progress", "assistant", "The build has started", {
+      status: "complete",
+    }),
+    message("build", "tool", "bash aborted", {
+      toolName: "Bash",
+      toolStatus: "error",
+      isError: true,
+      toolResult: {
+        details: { code: "TOOL_ABORTED", error: "bash aborted" },
+        isError: true,
+      },
+      status: "complete",
+    }),
+  ]);
+
+  assert.equal(hasInterruptedTurnProcess(entry.parts), true);
+  assert.equal(turnProcessStatus(entry.parts, false), "aborted");
 });
 
 test("a transient provider error is hidden when the same turn later has a completed answer", () => {

@@ -704,7 +704,13 @@ may be retained while exactly one workspace supplies the visible shell context.
 5. If a reply has begun, preserve the user turn and partial assistant/tool rows
    with aborted status and restore no draft. Preserve the measured stream
    duration and use provider output usage when available; otherwise store a
-   visibly estimated output count so the conversation still shows throughput
+   visibly estimated output count so the conversation still shows throughput.
+   A persisted `TOOL_ABORTED` result is an aborted turn, not an ordinary tool
+   failure. Its header retains the ordinary elapsed-time and step-count format.
+   Until a completed final answer exists, process rows that were visible before
+   Stop remain visible after the turn settles. Only a completed conclusion
+   collapses the preceding process, so interruption cannot jump the viewport to
+   an earlier request or make the unfinished work disappear.
 6. Composer re-activates (unblocked)
 7. Abort is idempotent — pressing abort when already aborting does nothing
 
