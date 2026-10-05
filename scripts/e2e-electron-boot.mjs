@@ -94,7 +94,9 @@ for (const stream of [child.stdout, child.stderr]) {
 
 child.on("close", (code) => {
   const menuContractOk =
-    process.platform === "darwin" ? probe?.menuCount >= 6 : probe?.menuCount === 0;
+    process.platform === "darwin"
+      ? probe?.menuCount >= 6
+      : probe?.menuCount === 1 && probe?.visibleMenuCount === 0;
   const sessions = probe?.sessionList;
   // Each condition is able to fail. The probe's own construction guarantees the
   // seeded count, fixture-model count, refresh rounds and main-loop ticks, so

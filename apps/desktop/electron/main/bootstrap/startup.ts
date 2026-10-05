@@ -389,7 +389,10 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
              })()`,
             );
             probe.appName = app.getName();
-            probe.menuCount = Menu.getApplicationMenu()?.items.length ?? 0;
+            const applicationMenu = Menu.getApplicationMenu();
+            probe.menuCount = applicationMenu?.items.length ?? 0;
+            probe.visibleMenuCount =
+              applicationMenu?.items.filter((item) => item.visible).length ?? 0;
             if (!host || !window) throw new Error("session-list probe requires a healthy desktop");
             probe.sessionList = await runSessionListProbe({
               dataDir,
