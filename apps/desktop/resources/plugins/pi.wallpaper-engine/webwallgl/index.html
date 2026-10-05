@@ -1,0 +1,76 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      移动端 WebView（安卓壁纸宿主）默认按 980px 宽的桌面视口排版，再整体缩放到
+      屏宽。壁纸画布是 position:fixed;inset:0，在那个虚拟视口下会被撑成 980×N，
+      缩放后画面按桌面宽高比 letterbox 居中，竖屏上下留出大片空白。
+      锁定 viewport 到设备宽度，画布才等于真实屏幕，cover 裁切才按真实比例算。
+      桌面宿主没有 viewport 概念，这个标签对它无副作用。
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <title>WebWallGL Renderer</title>
+    <style>
+      /* 壁纸页没有文档流内容。去掉默认边距，并关掉移动端的滚动回弹、
+         长按选择与点击高亮 —— 否则触摸交互会被 WebView 自己的手势吃掉。 */
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+        overscroll-behavior: none;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+      }
+    </style>
+    <script type="module" crossorigin src="/wallpaper-engine/scene-live/assets/renderer-BifCNiFP.js"></script>
+    <link rel="modulepreload" crossorigin href="/wallpaper-engine/scene-live/assets/modulepreload-polyfill-B5Qt9EMX.js">
+    <script>
+      (() => {
+        const notify = (status) => window.parent.postMessage({
+          type: "asterdesk-wallpaper-runtime",
+          status,
+        }, "*");
+        const timer = window.setInterval(() => {
+          try {
+            if (window.__wpStats?.frame?.().running) {
+              window.clearInterval(timer);
+              notify("ready");
+            }
+          } catch {}
+        }, 100);
+        window.addEventListener("pagehide", () => window.clearInterval(timer), { once: true });
+        window.addEventListener("error", () => notify("failed"), { once: true });
+        window.addEventListener("unhandledrejection", () => notify("failed"), { once: true });
+        window.addEventListener("message", (event) => {
+          if (event.source !== window.parent) return;
+          const data = event.data;
+          if (data?.type !== "asterdesk-wallpaper-pointer") return;
+          if (data.action === "move") {
+            const u = Number(data.u);
+            const v = Number(data.v);
+            if (!Number.isFinite(u) || !Number.isFinite(v)) return;
+            window.__wp?.pushPointer?.(
+              Math.max(0, Math.min(1, u)),
+              Math.max(0, Math.min(1, v)),
+              Number(data.buttons) || 0,
+              Number(data.mods) || 0,
+            );
+          } else if (data.action === "leave") {
+            window.__wp?.pointerLeave?.();
+          }
+        });
+      })();
+    </script>
+  </head>
+  <body>
+  </body>
+</html>

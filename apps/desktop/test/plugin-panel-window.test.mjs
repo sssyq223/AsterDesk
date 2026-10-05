@@ -65,6 +65,14 @@ test("plugin panel window controls stay private, bounded, and accessible", () =>
   assert.match(preloadSource, /pageColor\("backgroundColor"/);
   assert.match(preloadSource, /--pi-plugin-panel-page-background/);
   assert.match(preloadSource, /cursor: pointer/);
+  assert.match(
+    preloadSource,
+    /\.control-close \{[\s\S]*background: color-mix\(in oklab, #d22b33 16%, transparent\);[\s\S]*color: color-mix\(in oklab, #d22b33 76%, var\(--pi-plugin-panel-page-foreground\)\);/,
+  );
+  assert.match(
+    preloadSource,
+    /\.glyph-close::before,[\s\S]*\.glyph-close::after \{[\s\S]*border-top: 1\.5px solid currentColor;/,
+  );
   const publicBridgeSource = preloadSource.slice(
     preloadSource.indexOf("const bridge ="),
     preloadSource.indexOf('contextBridge.exposeInMainWorld("pluginBridge"'),

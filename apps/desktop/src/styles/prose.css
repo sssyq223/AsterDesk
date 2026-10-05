@@ -568,6 +568,24 @@
   background-color: transparent;
 }
 
+/* Code remains a normal opaque editor surface over wallpaper. Translucent
+ * palette mixing makes syntax and copy controls depend on the image below. */
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .prose-chat
+  pre {
+  background: var(--wallpaper-solid-inset);
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .code-block {
+  background: var(--code-block-bg);
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .code-block-head {
+  background: var(--ds-code-head-bg);
+}
+
 /* Mermaid diagrams keep code-card density while using a paper-like canvas. */
 .mermaid-block {
   margin: 0.85em 0;

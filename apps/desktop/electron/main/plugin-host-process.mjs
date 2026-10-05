@@ -180,6 +180,12 @@ function buildApi() {
       setSettings: (partial) => call("plugin.setSettings", [partial]),
       getDataPath: () => call("plugin.getDataPath"),
     },
+    wallpapers: {
+      register: (catalog) => call("wallpapers.register", [catalog]),
+      list: () => call("wallpapers.list"),
+      select: (id) => call("wallpapers.select", [id]),
+      clear: () => call("wallpapers.clear"),
+    },
     commands: {
       register: async (command) => {
         if (!command || typeof command.id !== "string" || !command.id) {

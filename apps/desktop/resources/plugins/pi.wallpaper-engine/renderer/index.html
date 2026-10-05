@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="pi-plugin-chrome" content="v3" />
+  <title>Wallpaper Engine</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font: 14px system-ui, sans-serif;
+      --background: #111827;
+      --surface: #1f2937;
+      --surface-hover: #24344d;
+      --preview: #0b1020;
+      --border: #374151;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --path: #cbd5e1;
+      --accent: #60a5fa;
+      --kind: #93c5fd;
+      background: var(--background);
+      color: var(--text);
+    }
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --background: #f7f8fa;
+      --surface: #ffffff;
+      --surface-hover: #f1f5f9;
+      --preview: #e5e7eb;
+      --border: #d7dce3;
+      --text: #202124;
+      --muted: #667085;
+      --path: #475467;
+      --accent: #2563eb;
+      --kind: #1d4ed8;
+    }
+    /* v3 lets the page paint through the titlebar; the host preserves empty
+       space as drag regions and keeps its control capsule at the right. */
+    body { margin: 0; min-height: 100vh; padding: 12px 20px 20px; background: var(--background); }
+    h1 { font-size: 18px; margin: 0 0 14px; }
+    #status { color: var(--muted); margin-bottom: 12px; }
+    #path { color: var(--path); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 10px; }
+    #actions { display: flex; gap: 8px; margin-bottom: 14px; }
+    #actions button { width: auto; display: inline-block; padding: 7px 10px; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; cursor: pointer; }
+    #actions button:hover { border-color: var(--accent); background: var(--surface-hover); }
+    #fit-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; color: var(--muted); }
+    #fit-controls { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+    .fit-option { border: 1px solid var(--border); border-radius: 7px; padding: 5px 9px; color: var(--muted); background: var(--surface); cursor: pointer; }
+    .fit-option:hover, .fit-option[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--surface-hover); }
+    #filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+    .filter { border: 1px solid var(--border); border-radius: 999px; padding: 5px 10px; color: var(--muted); background: var(--surface); cursor: pointer; }
+    .filter:hover, .filter[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: var(--surface-hover); }
+    .filter-count { margin-left: 5px; color: var(--kind); font-variant-numeric: tabular-nums; }
+    #items { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); align-items: start; gap: 12px; }
+    .wallpaper { box-sizing: border-box; width: 100%; min-width: 0; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; align-self: start; text-align: left; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px; cursor: pointer; }
+    .wallpaper:hover, .wallpaper[aria-pressed="true"] { border-color: var(--accent); background: var(--surface-hover); }
+    .preview-frame { position: relative; min-width: 0; height: 128px; overflow: hidden; border-radius: 6px; background: var(--preview); }
+    .preview-frame img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .wallpaper-copy { min-width: 0; overflow: hidden; }
+    .wallpaper-title { display: -webkit-box; min-width: 0; min-height: 2.7em; overflow: hidden; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    .kind { position: absolute; bottom: 7px; left: 7px; max-width: calc(100% - 14px); overflow: hidden; border: 1px solid rgb(255 255 255 / 18%); border-radius: 999px; background: rgb(5 10 20 / 72%); padding: 2px 7px; color: #ffffff; font-size: 11px; line-height: 1.35; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; backdrop-filter: blur(6px); }
+    .empty { color: var(--muted); padding: 20px 0; }
+  </style>
+</head>
+<body>
+  <h1>Wallpaper Engine</h1>
+  <div id="path">未选择路径</div>
+  <div id="actions">
+    <button id="choose" type="button">选择 Steam / Wallpaper Engine 路径</button>
+    <button id="refresh" type="button">刷新</button>
+  </div>
+  <div id="fit-row">
+    <span>画面适配</span>
+    <div id="fit-controls" role="group" aria-label="画面适配方式"></div>
+  </div>
+  <div id="filters" role="toolbar" aria-label="壁纸分类"></div>
+  <div id="status">正在读取…</div>
+  <div id="items"></div>
+  <script type="module">
+    import { countWallpaperKinds, filterWallpapers, normalizeWallpaperFit, wallpaperFitLabels, wallpaperFits, wallpaperKindLabels, wallpaperKinds } from "./catalog.mjs";
+
+    const status = document.getElementById("status");
+    const pathLabel = document.getElementById("path");
+    const fitControls = document.getElementById("fit-controls");
+    const filters = document.getElementById("filters");
+    const items = document.getElementById("items");
+    const bridge = window.pluginBridge;
+    let catalogEntries = [];
+    let activeKind = "all";
+    let activeFit = "contain";
+    function applyAppearance(appearance) {
+      const base = appearance?.base;
+      document.documentElement.dataset.theme = base === "light" || base === "dark"
+        ? base
+        : window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    }
+    async function load() {
+      try {
+        const settings = await bridge.invoke("plugin.getSettings");
+        pathLabel.textContent = settings?.steamPath || "未选择路径（将尝试自动发现）";
+        activeFit = normalizeWallpaperFit(settings?.wallpaperFit);
+        const catalog = await bridge.invoke("wallpapers.list");
+        catalogEntries = Array.isArray(catalog) ? catalog : catalog?.items || [];
+        render();
+      } catch (error) {
+        status.textContent = `Wallpaper Engine unavailable: ${error.message || error}`;
+      }
+    }
+    function renderFitControls() {
+      fitControls.replaceChildren();
+      for (const fit of wallpaperFits) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "fit-option";
+        button.textContent = wallpaperFitLabels[fit];
+        button.title = fit === "contain" ? "完整显示，不裁剪、不变形"
+          : fit === "cover" ? "保持比例铺满，边缘可能裁剪"
+            : fit === "center" ? "按原始像素居中显示"
+              : "强制铺满，画面可能变形";
+        button.setAttribute("aria-pressed", activeFit === fit ? "true" : "false");
+        button.addEventListener("click", async () => {
+          if (activeFit === fit) return;
+          await bridge.invoke("wallpapers.setFit", { fit });
+          activeFit = fit;
+          renderFitControls();
+        });
+        fitControls.append(button);
+      }
+    }
+    function renderFilters() {
+      const counts = countWallpaperKinds(catalogEntries);
+      filters.replaceChildren();
+      for (const kind of ["all", ...wallpaperKinds]) {
+        const count = kind === "all" ? catalogEntries.length : counts[kind];
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "filter";
+        button.setAttribute("aria-pressed", activeKind === kind ? "true" : "false");
+        const label = document.createElement("span");
+        label.textContent = wallpaperKindLabels[kind];
+        const value = document.createElement("span");
+        value.className = "filter-count";
+        value.textContent = String(count);
+        button.append(label, value);
+        button.addEventListener("click", () => {
+          activeKind = kind;
+          render();
+        });
+        filters.append(button);
+      }
+    }
+    function render() {
+      const entries = filterWallpapers(catalogEntries, activeKind);
+      status.textContent = catalogEntries.length
+        ? activeKind === "all" ? `共 ${catalogEntries.length} 个壁纸` : `${wallpaperKindLabels[activeKind]}：${entries.length} 个`
+        : "未找到支持的 Workshop 壁纸";
+      renderFilters();
+      renderFitControls();
+      items.replaceChildren();
+      if (!catalogEntries.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "请选择 Steam 根目录、Wallpaper Engine 安装目录，或 Workshop 文件夹。";
+        items.append(empty);
+        return;
+      }
+      if (!entries.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = `没有${wallpaperKindLabels[activeKind]}壁纸。`;
+        items.append(empty);
+        return;
+      }
+      for (const entry of entries) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "wallpaper";
+        button.setAttribute("aria-pressed", entry.selected ? "true" : "false");
+        const preview = document.createElement("span");
+        preview.className = "preview-frame";
+        const image = document.createElement("img");
+        if (entry.previewUrl) image.src = entry.previewUrl;
+        const kind = document.createElement("span");
+        kind.className = "kind";
+        kind.textContent = entry.kind;
+        preview.append(image, kind);
+        const text = document.createElement("span");
+        text.className = "wallpaper-copy";
+        const title = document.createElement("strong");
+        title.className = "wallpaper-title";
+        title.textContent = entry.title;
+        title.title = entry.title;
+        text.append(title);
+        button.append(preview, text);
+        button.addEventListener("click", async () => {
+          await bridge.invoke("wallpapers.select", { id: entry.id });
+          document.querySelectorAll(".wallpaper").forEach((node) => node.setAttribute("aria-pressed", "false"));
+          button.setAttribute("aria-pressed", "true");
+        });
+        items.append(button);
+      }
+    }
+    document.getElementById("choose").addEventListener("click", async () => {
+      status.textContent = "请选择文件夹…";
+      try { await bridge.invoke("wallpapers.choosePath"); await load(); }
+      catch (error) { status.textContent = `选择路径失败: ${error.message || error}`; }
+    });
+    document.getElementById("refresh").addEventListener("click", async () => {
+      try { await bridge.invoke("wallpapers.refresh"); await load(); }
+      catch (error) { status.textContent = `刷新失败: ${error.message || error}`; }
+    });
+    bridge.on("appearance:changed", applyAppearance);
+    bridge.invoke("app.getAppearance").then(applyAppearance).catch(() => applyAppearance(null));
+    load();
+  </script>
+</body>
+</html>

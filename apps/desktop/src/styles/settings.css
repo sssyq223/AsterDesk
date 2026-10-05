@@ -37,6 +37,48 @@
   background: color-mix(in oklab, var(--ds-bg-elevated) 72%, transparent);
 }
 
+/* A host-rendered wallpaper uses the same compositing contract as a scenic
+ * theme: settings remains usable, but its full-window paint cannot hide the
+ * single background surface mounted by AppShell. */
+.app-shell:has(> .app-scenic-backdrop[data-active="true"]).settings-mode,
+.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-shell,
+.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-shell-full,
+.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-content,
+.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-content-inner,
+.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-titlebar {
+  background: transparent;
+}
+
+.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .settings-shell-full .settings-nav.sidebar-surface {
+  background: var(--wallpaper-nav-background);
+  border-right: 1px solid var(--wallpaper-glass-border);
+  backdrop-filter: blur(10px) saturate(110%);
+}
+
+.app-shell:has(> .app-scenic-backdrop[data-active="true"])
+  :is(.settings-row, .settings-panel:not(:has(> .settings-row))) {
+  background: var(--wallpaper-solid-surface);
+  border-color: var(--ds-border-subtle);
+  box-shadow: none;
+}
+
+.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .plugins-page {
+  --plugins-tile: var(--wallpaper-solid-surface);
+  --plugins-tile-hover: var(--ds-raised);
+  --plugins-raised: var(--ds-raised);
+  --plugins-tile-deep: var(--wallpaper-solid-inset);
+}
+
+.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .plugins-alert {
+  background: var(--wallpaper-solid-surface);
+  box-shadow: inset 3px 0 0 var(--ds-success);
+}
+
+.app-shell:has(> .app-scenic-backdrop[data-active="true"]) .plugins-alert-icon {
+  background: var(--ds-success);
+  color: #fff;
+}
+
 .settings-shell,
 .settings-shell-full {
   position: relative;

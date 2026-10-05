@@ -148,6 +148,7 @@ import { createScheduledRuntime } from "./runtime/scheduled";
 import { createDesktopServices } from "./services/desktop-services";
 import { createPluginServices } from "./services/plugin-services";
 import { wirePluginThemeRuntimeServices } from "./plugin-theme-services";
+import { WallpaperEngineService } from "./wallpaper-engine";
 import { createSessionCollaborationService } from "./services/session-collaboration";
 import {
   createApplicationLifecycle,
@@ -648,6 +649,9 @@ const vendorOAuth = new VendorOAuth({
   },
 });
 
+const wallpaperEngine = new WallpaperEngineService(() => {
+  sendToRenderer(IPC.event.pluginChanged, { reason: "wallpaper" });
+});
 let sessionLaunchRuntime: ReturnType<typeof createSessionLaunchRuntime> | null = null;
 const pluginServices = createPluginServices({
   dataDir,
@@ -683,6 +687,7 @@ const pluginServices = createPluginServices({
   },
   vendorOAuth,
   agentExtensions,
+  wallpaperEngine,
 });
 const {
   plugins,
@@ -1312,6 +1317,7 @@ function registerIpc() {
     activeTurns,
     isTurnDispatchable,
     sessionProjects,
+    wallpaperEngine,
     persistenceOutbox,
     logger,
     plugins,
@@ -1447,6 +1453,7 @@ registerApplicationStartup({
   activeTurns,
   isSessionBusy,
   getHost: () => host,
+  wallpaperEngine,
   getMainWindow: () => mainWindow,
   sendToRenderer,
   applyDevelopmentBranding,
@@ -1533,6 +1540,7 @@ registerShutdownHandlers({
   getLanRemote: () => lanRemote,
   activeTurns,
   persistenceOutbox,
+  wallpaperEngine,
   inflightCheckpointer,
   pluginPanels,
   plugins,

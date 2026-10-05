@@ -1251,6 +1251,7 @@ export const PLUGIN_PERMISSIONS = [
   "ui.theme",
   "ui.settings",
   "ui.window.appearance",
+  "ui.wallpaper",
   "clipboard.read",
   "clipboard.write",
   "notify",
