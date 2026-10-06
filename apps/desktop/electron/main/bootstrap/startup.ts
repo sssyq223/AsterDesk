@@ -34,6 +34,7 @@ import type { Logger } from "../logger";
 import type { PluginRuntime } from "../plugin-runtime";
 import { runSessionListProbe } from "../session-list-probe";
 import { startLanRemoteServer, type LanRemoteServer } from "../lan-remote-server";
+import { startRelayRemoteService, type RelayRemoteService } from "../relay-remote-service";
 import type { WallpaperEngineService } from "../wallpaper-engine";
 
 type IpcInvoker = (
@@ -63,6 +64,7 @@ export type StartupState = {
   closeBehavior: CloseBehavior;
   agentHostBridge: AgentHostBridge | null;
   lanRemote: LanRemoteServer | null;
+  relayRemote: RelayRemoteService | null;
   backendRouter: BackendRouter | null;
   desktopControl: McpControlController | null;
   mcpControl: McpControlServer | null;
@@ -285,6 +287,23 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
       } catch (error) {
         logger.app("runtime", "warn", "LAN remote control server failed to start", { data: String(error) });
         state.lanRemote = null;
+      }
+    }
+    if (!bootError && state.agentHostBridge) {
+      try {
+        state.relayRemote = await startRelayRemoteService({
+          dataDir,
+          bridge: state.agentHostBridge,
+          encryption: {
+            isAvailable: () => safeStorage.isEncryptionAvailable(),
+            encryptString: (plain) => safeStorage.encryptString(plain),
+            decryptString: (buffer) => safeStorage.decryptString(buffer),
+          },
+          log: (level, message, data) => logger.app("runtime", level, message, { data }),
+        });
+      } catch (error) {
+        logger.app("runtime", "warn", "public relay service failed to start", { data: String(error) });
+        state.relayRemote = null;
       }
     }
     const host = getHost();

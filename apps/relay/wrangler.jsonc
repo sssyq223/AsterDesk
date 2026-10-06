@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "asterdesk-relay",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-06",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PAIR_ROOMS",
+        "class_name": "PairRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["PairRoom"]
+    }
+  ],
+  "observability": {
+    "enabled": true
+  }
+}

@@ -2,9 +2,20 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.16.4",
+    date: "2026-10-06",
+    highlights: [
+      "El acompañante móvil alinea los mensajes con el escritorio y añade herramientas plegadas, tiempo y pasos, estado de compactación, metadatos, copia de selección y Side Ask.",
+      "La configuración de dispositivos alterna entre LAN y relé público, con tarjetas QR adaptables, controles localizados y estados de conexión más claros.",
+      "Al repetir el emparejamiento por relé se sustituyen las credenciales antiguas y se conserva un único registro estable del teléfono.",
+      "El relé permite configurar el nivel de acceso, la validez del QR y la autorización del dispositivo; las credenciales caducadas se revocan automáticamente.",
+    ],
+  },
+  {
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [
+      "Accede a AsterDesk fuera de la red local mediante un Relay de Cloudflare autohospedado con mensajes cifrados de extremo a extremo.",
       "Explora y aplica proyectos de Wallpaper Engine de Steam Workshop desde el complemento integrado, con búsqueda, categorías, cuadrícula de vistas previas y ajuste persistente.",
       "Reproduce fondos de imagen, vídeo, web y escena en una superficie administrada por el host, con vídeo por rangos, WebWallGL aislado e interacción del puntero.",
       "Las superficies diurnas y nocturnas teñidas por el fondo mantienen legibles las conversaciones, los ajustes, el código, el compositor y la barra lateral; sin fondo, la interfaz estándar no cambia.",

@@ -1094,7 +1094,12 @@ and one browser profile; the Host link (§11.4) uses `RACP-WS` framing.
 
 ### 11.4 Host link relay profile
 
-The Host link belongs to the unscheduled Gateway milestone (D375). It is
+The multiplexed Host link belongs to the unscheduled full Gateway milestone
+(D375). ADR 0302 ships a smaller single-pair relay profile: each RACP JSON frame
+is wrapped in `{relay:"asterdesk.e2ee.v1",iv,data}`, where `iv` and `data` are
+base64url values and `data` contains AES-256-GCM ciphertext plus its 16-byte
+authentication tag. The Worker forwards the envelope unchanged and cannot
+inspect or synthesize RACP messages. The full Host link is
 specified here so the contract does not drift; the SSH-tunnel topology does
 not use it.
 

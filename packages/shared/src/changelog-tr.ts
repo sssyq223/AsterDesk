@@ -2,9 +2,20 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.16.4",
+    date: "2026-10-06",
+    highlights: [
+      "Mobil yardımcıdaki iletiler masaüstüyle hizalandı; araç katlama, geçen süre ve adımlar, bağlam sıkıştırma durumu, ileti meta verileri, seçim kopyalama ve Side Ask eklendi.",
+      "Cihaz ayarlarında LAN ile genel aktarıcı arasında geçiş yapılabilir; duyarlı QR kartları, yerelleştirilmiş denetimler ve bağlantı durumları birleştirildi.",
+      "Aynı telefonu yeniden aktarıcıyla eşlemek yinelenen cihaz eklemek yerine eski kimlik bilgilerini değiştirir ve tek bir kararlı kayıt tutar.",
+      "Aktarıcı erişim düzeyi, QR geçerliliği ve cihaz yetkilendirme süresi ayarlanabilir; süresi dolan kimlik bilgileri otomatik olarak iptal edilir.",
+    ],
+  },
+  {
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [
+      "Uçtan uca şifreli iletilerle kendi barındırdığınız Cloudflare Relay üzerinden yerel ağ dışından AsterDesk’e erişin.",
       "Yerleşik eklentiden Steam Workshop Wallpaper Engine projelerini arayın, kategorilere ayırın, çoklu önizlemelerle seçin ve yerleşim tercihini koruyun.",
       "Görüntü, video, web ve sahne duvar kâğıtlarını ana makinenin yönettiği zeminde; bayt aralıklı video akışı, yalıtılmış WebWallGL işleme ve işaretçi etkileşimiyle oynatın.",
       "Duvar kâğıdı renkleriyle uyumlu gündüz ve gece yüzeyleri konuşmaları, ayarları, kod bloklarını, giriş alanını ve kenar çubuğunu okunaklı tutar; duvar kâğıdı kapalıyken standart arayüz değişmez.",

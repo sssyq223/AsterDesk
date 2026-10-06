@@ -109,6 +109,7 @@ import { createPlanUiProbe } from "./plan-ui-probe";
 import type { McpControlController, McpControlServer } from "./mcp-control";
 import type { AgentHostBridge } from "./agent-host-bridge";
 import type { LanRemoteServer } from "./lan-remote-server";
+import type { RelayRemoteService } from "./relay-remote-service";
 import { registerAppIpc } from "./ipc/app-ipc";
 import { registerNotificationIpc } from "./ipc/notification-ipc";
 import { registerSessionIpc } from "./ipc/session-ipc";
@@ -276,6 +277,7 @@ let sidecar: AgentSidecar | null = null;
 let mcpControl: McpControlServer | null = null;
 let agentHostBridge: AgentHostBridge | null = null;
 let lanRemote: LanRemoteServer | null = null;
+let relayRemote: RelayRemoteService | null = null;
 let desktopControl: McpControlController | null = null;
 let quitting = false;
 let shutdownComplete = false;
@@ -1228,6 +1230,7 @@ function registerIpc() {
     getSidecar: () => sidecar,
     getAgentHostBridge: () => agentHostBridge,
     getLanRemote: () => lanRemote,
+    getRelayRemote: () => relayRemote,
     getBackendRouter: () => startupState.backendRouter,
     getNotificationViewingSessionId: () => notificationViewingSessionId,
     setNotificationViewingSessionId: (sessionId: string | null) => {
@@ -1351,6 +1354,12 @@ const startupState: StartupState = {
   set lanRemote(value) {
     lanRemote = value;
   },
+  get relayRemote() {
+    return relayRemote;
+  },
+  set relayRemote(value) {
+    relayRemote = value;
+  },
   backendRouter: null,
   get desktopControl() {
     return desktopControl;
@@ -1462,6 +1471,7 @@ registerShutdownHandlers({
   getSidecar: () => sidecar,
   getMcpControl: () => mcpControl,
   getLanRemote: () => lanRemote,
+  getRelayRemote: () => relayRemote,
   activeTurns,
   persistenceOutbox,
   wallpaperEngine,

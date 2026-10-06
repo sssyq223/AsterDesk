@@ -119,6 +119,10 @@ import type {
   LanRemoteIssuePairingRequest,
   LanRemotePairing,
   LanRemoteDeviceSummary,
+  RelayRemoteStatus,
+  RelayRemotePairing,
+  RelayRemoteIssuePairingRequest,
+  RacpRole,
 } from "@asterdesk/shared";
 import {
   defaultCommandShellForPlatform,
@@ -616,6 +620,12 @@ export const api = {
     invoke<{ devices: LanRemoteDeviceSummary[] }>(IPC.invoke.lanRemoteDevices),
   lanRemoteRevokeDevice: (deviceId: string) =>
     invoke<{ ok: boolean }>(IPC.invoke.lanRemoteRevokeDevice, { deviceId }),
+  relayRemoteStatus: () => invoke<RelayRemoteStatus>(IPC.invoke.relayRemoteStatus),
+  relayRemoteConfigure: (relayUrl: string) => invoke<RelayRemoteStatus>(IPC.invoke.relayRemoteConfigure, { relayUrl }),
+  relayRemoteIssuePairing: (input: RelayRemoteIssuePairingRequest) =>
+    invoke<RelayRemotePairing>(IPC.invoke.relayRemoteIssuePairing, input),
+  relayRemoteRevokeDevice: (deviceId: string) =>
+    invoke<{ ok: boolean }>(IPC.invoke.relayRemoteRevokeDevice, { deviceId }),
   testNetworkProxy: (settings: unknown) =>
     invoke<{ ok: boolean; error?: string }>(IPC.invoke.networkProxyTest, settings),
   /** Installed system font families (Electron main, cached briefly). */

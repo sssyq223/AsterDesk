@@ -3,24 +3,18 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 
-import { createHostOperations, type HostRpc } from "@asterdesk/host-runtime";
 import { DeviceTokenAuthenticator, RacpServer, bindRacpWebSocket, cookieToken, type WsBinding } from "@asterdesk/racp";
+import { mobileClientHtml } from "@asterdesk/remote-web";
 import {
   APP_VERSION,
   RACP_DEFAULT_LIMITS,
   RACP_WS_SUBPROTOCOL,
-  type AppSettings,
-  type ModelBinding,
-  type PromptEnhancementRequest,
-  type PromptEnhancementResponse,
-  type RacpModelSummary,
   type RacpRole,
 } from "@asterdesk/shared";
 import type { AgentHostBridge } from "./agent-host-bridge";
 import { LanCredentialStore, loadOrCreateLanHostId } from "./lan-remote-credentials";
 import { LanRemoteAttachmentStore } from "./lan-remote-attachments";
-import { mobileClientHtml } from "./lan-remote-mobile-client";
-import { listReadyPluginModels } from "./plugin-agent-complete";
+import { bridgeOperations } from "./remote-racp-host";
 
 const COOKIE_NAME = "asterdesk_device";
 const PAIRING_LIFETIME_MS = 10 * 60 * 1000;
@@ -77,58 +71,6 @@ async function binaryBody(request: IncomingMessage, maxBytes: number): Promise<U
   return Buffer.concat(chunks);
 }
 
-type ListedProvider = {
-  id: string;
-  name: string;
-  oauthAccountLabel?: string;
-  enabled?: boolean;
-  hasSecret?: boolean;
-  hasOauth?: boolean;
-  authKind?: string;
-  supportsReasoning?: boolean;
-  supportsVision?: boolean;
-  supportedThinkingLevels?: ModelBinding["thinkingLevels"];
-  defaultModelId?: string;
-  contextWindow?: number;
-  models?: ModelBinding[];
-};
-
-async function listRemoteModels(bridge: AgentHostBridge): Promise<RacpModelSummary[]> {
-  const host = bridge.getHost();
-  if (!host) return [];
-  const [{ providers = [] }, settings] = await Promise.all([
-    host.call<{ providers: ListedProvider[] }>("providers.list", { includeDisabled: false }),
-    host.call<AppSettings>("settings.get"),
-  ]);
-  return listReadyPluginModels(providers, settings).map((model) => {
-    const provider = providers.find((item) => item.id === model.providerId);
-    const binding = provider?.models?.find((item) => item.id === model.modelId);
-    return {
-      providerId: model.providerId,
-      providerName: provider?.oauthAccountLabel?.trim() || model.providerName,
-      modelId: model.modelId,
-      label: binding?.alias?.trim() || model.modelId,
-      contextWindow: binding?.contextWindow || provider?.contextWindow || 128_000,
-      supportsVision: binding?.supportsImages ?? provider?.supportsVision ?? false,
-      supportsReasoning: model.supportsReasoning,
-      thinkingLevels: [...model.thinkingLevels],
-      isDefault: model.isDefault === true,
-    };
-  });
-}
-
-function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceId: string) => Promise<boolean>) {
-  return createHostOperations({
-    getHost: bridge.getHost as () => HostRpc | null,
-    runtime: {
-      isBusy: bridge.isSessionBusy ?? (() => false),
-      compact: (sessionId) => bridge.invoke(bridge.channels.agentCompact, [{ sessionId }]) as Promise<{ accepted: boolean }>,
-    },
-    removeProjectPath: (path) => bridge.invoke(bridge.channels.projectRemove, [{ path }]) as Promise<{ removed?: boolean; sessionsRemoved?: number }>,
-    revokeDevice,
-  });
-}
-
 type LanAddressCandidate = { interfaceName: string; address: string };
 
 const VIRTUAL_INTERFACE_PATTERN = /(wsl|hyper-v|vethernet|vmware|virtualbox|vbox|meta|wintun|tunnel|vpn|loopback|wi-fi direct|本地连接\*|蓝牙)/i;
@@ -155,11 +97,6 @@ export async function startLanRemoteServer(options: { dataDir: string; bridge: A
   const attachments = new LanRemoteAttachmentStore(options.dataDir, RACP_DEFAULT_LIMITS.maxAttachmentBytes);
   const operations = {
     ...bridgeOperations(options.bridge, (deviceId) => store.revokeDevice(deviceId, new Date().toISOString())),
-    models: { list: () => listRemoteModels(options.bridge) },
-    prompts: {
-      enhance: (request: PromptEnhancementRequest) =>
-        options.bridge.invoke(options.bridge.channels.promptEnhance, [request]) as Promise<PromptEnhancementResponse>,
-    },
     attachments,
   };
   const server = new RacpServer({

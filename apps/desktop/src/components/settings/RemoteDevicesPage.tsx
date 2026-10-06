@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { useTranslation } from "react-i18next";
-import type { LanRemoteDeviceSummary, LanRemoteStatus, RacpRole } from "@asterdesk/shared";
+import type { LanRemoteDeviceSummary, LanRemoteStatus, RacpRole, RelayRemoteStatus } from "@asterdesk/shared";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
 import { Badge, Button, cx } from "../ui";
 import { SettingsCard, SettingsRow } from "../../features/settings/primitives";
 
 type Duration = "10m" | "30m" | "1h" | "1d" | "7d" | "30d" | "never";
+type RelayPairingDuration = "10m" | "30m" | "1h";
+type RelayDeviceDuration = "1d" | "7d" | "30d" | "never";
 type Access = "owner" | "controller" | "viewer";
 
 const DURATION_MS: Record<Exclude<Duration, "never">, number> = {
@@ -36,10 +38,18 @@ export function RemoteDevicesPage() {
   const { t } = useTranslation();
   const showToast = useAppStore((state) => state.showToast);
   const [status, setStatus] = useState<LanRemoteStatus | null>(null);
+  const [relayStatus, setRelayStatus] = useState<RelayRemoteStatus | null>(null);
+  const [relayUrl, setRelayUrl] = useState("");
+  const [relayQr, setRelayQr] = useState<string | null>(null);
+  const [relayBusy, setRelayBusy] = useState(false);
+  const [connectionType, setConnectionType] = useState<"lan" | "relay">("lan");
   const [error, setError] = useState<string | null>(null);
   const [access, setAccess] = useState<Access>("owner");
   const [pairingLifetime, setPairingLifetime] = useState<Duration>("never");
   const [deviceLifetime, setDeviceLifetime] = useState<Duration>("never");
+  const [relayAccess, setRelayAccess] = useState<Access>("owner");
+  const [relayPairingLifetime, setRelayPairingLifetime] = useState<RelayPairingDuration>("10m");
+  const [relayDeviceLifetime, setRelayDeviceLifetime] = useState<RelayDeviceDuration>("30d");
   const [pairing, setPairing] = useState<{ token: string; expiresAt?: string; deviceExpiresAt?: string; url: string; roles?: RacpRole[]; qr?: string } | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -47,8 +57,15 @@ export function RemoteDevicesPage() {
 
   const refresh = useCallback(async () => {
     try {
-      const nextStatus = await api.lanRemoteStatus();
+      const [nextStatus, nextRelayStatus] = await Promise.all([api.lanRemoteStatus(), api.relayRemoteStatus()]);
       setStatus(nextStatus);
+      setRelayStatus(nextRelayStatus);
+      setRelayUrl(nextRelayStatus.relayUrl ?? "");
+      if (nextRelayStatus.pairing) {
+        setRelayQr(await QRCode.toDataURL(nextRelayStatus.pairing.url, { width: 260, margin: 2, errorCorrectionLevel: "M" }));
+        const currentRoles = nextRelayStatus.pairing.roles;
+        setRelayAccess(currentRoles.includes("owner") ? "owner" : currentRoles.includes("controller") ? "controller" : "viewer");
+      }
       if (nextStatus.pairing) {
         const qr = await QRCode.toDataURL(clientPairingUrl(nextStatus.pairing.url), { width: 260, margin: 2, errorCorrectionLevel: "M" });
         setPairing({ ...nextStatus.pairing, qr });
@@ -72,6 +89,10 @@ export function RemoteDevicesPage() {
   const roles = useMemo<RacpRole[]>(
     () => (access === "owner" ? ["owner"] : access === "controller" ? ["controller"] : ["viewer"]),
     [access],
+  );
+  const relayRoles = useMemo<RacpRole[]>(
+    () => (relayAccess === "owner" ? ["owner"] : relayAccess === "controller" ? ["controller"] : ["viewer"]),
+    [relayAccess],
   );
 
   const issue = useCallback(async () => {
@@ -117,62 +138,184 @@ export function RemoteDevicesPage() {
     }
   }, [showToast, t]);
 
+  const configureRelay = useCallback(async () => {
+    setRelayBusy(true);
+    try {
+      const next = await api.relayRemoteConfigure(relayUrl);
+      setRelayStatus(next);
+      setError(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setRelayBusy(false);
+    }
+  }, [relayUrl]);
+
+  const issueRelay = useCallback(async () => {
+    setRelayBusy(true);
+    try {
+      const next = await api.relayRemoteIssuePairing({
+        pairingLifetimeMs: DURATION_MS[relayPairingLifetime],
+        deviceLifetimeMs: durationMs(relayDeviceLifetime),
+        roles: relayRoles,
+      });
+      setRelayQr(await QRCode.toDataURL(next.url, { width: 260, margin: 2, errorCorrectionLevel: "M" }));
+      setRelayStatus((current) => current ? { ...current, pairing: next } : current);
+      setError(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setRelayBusy(false);
+    }
+  }, [relayDeviceLifetime, relayPairingLifetime, relayRoles]);
+
+  const revokeRelay = useCallback(async (deviceId: string) => {
+    setRemoving(deviceId);
+    try {
+      await api.relayRemoteRevokeDevice(deviceId);
+      await refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setRemoving(null);
+    }
+  }, [refresh]);
+
   return (
     <div className="settings-stack settings-devices">
-      <SettingsCard title={t("settings.devices.allowConnections")}>
-        <div className="settings-devices-intro">
-          <p>{t("settings.devices.allowConnectionsDesc")}</p>
-          {status?.running ? (
-            <Badge className="settings-devices-status" tone="success">{t("settings.devices.running")}</Badge>
-          ) : (
-            <Badge className="settings-devices-status" tone="warning">{t("settings.devices.notRunning")}</Badge>
-          )}
+      <div className="settings-devices-toolbar">
+        <div className="settings-devices-tabs" role="tablist" aria-label={t("settings.devices.connectionType")}>
+          {(["lan", "relay"] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={connectionType === value}
+              className={cx("settings-devices-tab", connectionType === value && "active")}
+              onClick={() => setConnectionType(value)}
+            >
+              {t(value === "lan" ? "settings.devices.lanTab" : "settings.devices.relayTab")}
+            </button>
+          ))}
         </div>
-        {!status?.running ? <p className="settings-devices-hint">{t("settings.devices.enableHint")}</p> : null}
-        {error ? <p className="settings-devices-error" role="alert">{error}</p> : null}
-      </SettingsCard>
+        <Button
+          type="button"
+          disabled={connectionType === "lan" ? !status?.running || busy : relayBusy || !relayStatus?.configured}
+          onClick={() => void (connectionType === "lan" ? issue() : issueRelay())}
+        >
+          {connectionType === "lan"
+            ? (busy ? t("settings.devices.generating") : t("settings.devices.generateQr"))
+            : (relayBusy ? t("settings.devices.generating") : t("settings.devices.generateInternetQr"))}
+        </Button>
+      </div>
+      {error ? <p className="settings-devices-error" role="alert">{error}</p> : null}
 
-      <SettingsCard title={t("settings.devices.generateQr")}>
-        <SettingsRow title={t("settings.devices.access")} description={t("settings.devices.accessDesc")}>
-          <div className="settings-segment" role="group" aria-label={t("settings.devices.access")}>
-            {(["owner", "controller", "viewer"] as const).map((value) => (
-              <button key={value} type="button" className={cx("settings-segment-item", access === value && "active")} aria-pressed={access === value} onClick={() => setAccess(value)}>
-                {t(`settings.devices.access${value[0].toUpperCase()}${value.slice(1)}`)}
-              </button>
+      {connectionType === "lan" ? (
+        <>
+          <SettingsCard title={t("settings.devices.allowConnections")}>
+            <div className="settings-devices-intro">
+              <p>{t("settings.devices.allowConnectionsDesc")}</p>
+              {status?.running ? (
+                <Badge className="settings-devices-status" tone="success">{t("settings.devices.running")}</Badge>
+              ) : (
+                <Badge className="settings-devices-status" tone="warning">{t("settings.devices.notRunning")}</Badge>
+              )}
+            </div>
+            {!status?.running ? <p className="settings-devices-hint">{t("settings.devices.enableHint")}</p> : null}
+          </SettingsCard>
+
+          <SettingsCard title={t("settings.devices.generateQr")}>
+            <SettingsRow title={t("settings.devices.access")} description={t("settings.devices.accessDesc")}>
+              <div className="settings-segment" role="group" aria-label={t("settings.devices.access")}>
+                {(["owner", "controller", "viewer"] as const).map((value) => (
+                  <button key={value} type="button" className={cx("settings-segment-item", access === value && "active")} aria-pressed={access === value} onClick={() => setAccess(value)}>
+                    {t(`settings.devices.access${value[0].toUpperCase()}${value.slice(1)}`)}
+                  </button>
+                ))}
+              </div>
+            </SettingsRow>
+            <SettingsRow title={t("settings.devices.pairingLifetime")} description={t("settings.devices.pairingLifetimeDesc")}>
+              <select className="field-select" value={pairingLifetime} onChange={(event) => setPairingLifetime(event.target.value as Duration)}>
+                {(["10m", "30m", "1h", "1d", "7d", "30d", "never"] as const).map((value) => <option key={value} value={value}>{t(`settings.devices.duration${value}`)}</option>)}
+              </select>
+            </SettingsRow>
+            <SettingsRow title={t("settings.devices.deviceLifetime")} description={t("settings.devices.deviceLifetimeDesc")}>
+              <select className="field-select" value={deviceLifetime} onChange={(event) => setDeviceLifetime(event.target.value as Duration)}>
+                {(["10m", "30m", "1h", "1d", "7d", "30d", "never"] as const).map((value) => <option key={value} value={value}>{t(`settings.devices.duration${value}`)}</option>)}
+              </select>
+            </SettingsRow>
+            {pairing ? (
+              <div className="settings-devices-qr-card">
+                {pairing.qr ? <img className="settings-devices-qr" src={pairing.qr} alt={t("settings.devices.qrAlt")} /> : null}
+                <p className="settings-devices-qr-meta">{t("settings.devices.qrExpiry", { expiry: expiryText(pairing.expiresAt, t) })}</p>
+                <p className="settings-devices-qr-meta">{t("settings.devices.deviceExpiry", { expiry: expiryText(pairing.deviceExpiresAt, t) })}</p>
+                <div className="settings-devices-url"><code>{pairing.url}</code><Button variant="secondary" type="button" onClick={() => void copy(pairing.url)}>{copied ? t("chat.copied") : t("chat.copy")}</Button></div>
+              </div>
+            ) : null}
+          </SettingsCard>
+
+          <SettingsCard title={t("settings.devices.pairedDevices")}>
+            {(status?.devices ?? []).length === 0 ? <p className="settings-devices-hint">{t("settings.devices.noDevices")}</p> : (status?.devices ?? []).map((device) => (
+              <div className="settings-device-row" key={device.deviceId}>
+                <div><strong>{device.label}</strong><span>{device.roles.join(", ")} · {t("settings.devices.expires", { expiry: expiryText(device.expiresAt, t) })}</span></div>
+                <Button variant="ghost" type="button" disabled={removing === device.deviceId} onClick={() => void revoke(device)}>{removing === device.deviceId ? t("settings.devices.revoking") : t("settings.devices.revoke")}</Button>
+              </div>
             ))}
-          </div>
-        </SettingsRow>
-        <SettingsRow title={t("settings.devices.pairingLifetime")} description={t("settings.devices.pairingLifetimeDesc")}>
-          <select className="field-select" value={pairingLifetime} onChange={(event) => setPairingLifetime(event.target.value as Duration)}>
-            {(["10m", "30m", "1h", "1d", "7d", "30d", "never"] as const).map((value) => <option key={value} value={value}>{t(`settings.devices.duration${value}`)}</option>)}
-          </select>
-        </SettingsRow>
-        <SettingsRow title={t("settings.devices.deviceLifetime")} description={t("settings.devices.deviceLifetimeDesc")}>
-          <select className="field-select" value={deviceLifetime} onChange={(event) => setDeviceLifetime(event.target.value as Duration)}>
-            {(["10m", "30m", "1h", "1d", "7d", "30d", "never"] as const).map((value) => <option key={value} value={value}>{t(`settings.devices.duration${value}`)}</option>)}
-          </select>
-        </SettingsRow>
-        <div className="settings-panel-actions">
-          <Button type="button" disabled={!status?.running || busy} onClick={() => void issue()}>{busy ? t("settings.devices.generating") : t("settings.devices.generateQr")}</Button>
-        </div>
-        {pairing ? (
-          <div className="settings-devices-qr-card">
-            {pairing.qr ? <img className="settings-devices-qr" src={pairing.qr} alt={t("settings.devices.qrAlt")} /> : null}
-            <p className="settings-devices-qr-meta">{t("settings.devices.qrExpiry", { expiry: expiryText(pairing.expiresAt, t) })}</p>
-            <p className="settings-devices-qr-meta">{t("settings.devices.deviceExpiry", { expiry: expiryText(pairing.deviceExpiresAt, t) })}</p>
-            <div className="settings-devices-url"><code>{pairing.url}</code><Button variant="secondary" type="button" onClick={() => void copy(pairing.url)}>{copied ? t("chat.copied") : t("chat.copy")}</Button></div>
-          </div>
-        ) : null}
-      </SettingsCard>
+          </SettingsCard>
+        </>
+      ) : (
+        <>
+          <SettingsCard className="settings-devices-relay-card" title={(
+            <span className="settings-devices-relay-heading">
+              <span>{t("settings.devices.publicRelay")}</span>
+              <small>{t("settings.devices.publicRelayDesc")}</small>
+            </span>
+          )}>
+            <SettingsRow title={t("settings.devices.relayUrl")} description={t("settings.devices.relayUrlDesc")}>
+              <input className="field-input" type="url" value={relayUrl} placeholder="https://asterdesk-relay.example.workers.dev" onChange={(event) => setRelayUrl(event.target.value)} />
+            </SettingsRow>
+            <SettingsRow title={t("settings.devices.access")} description={t("settings.devices.accessDesc")}>
+              <div className="settings-segment" role="group" aria-label={t("settings.devices.access")}>
+                {(["owner", "controller", "viewer"] as const).map((value) => (
+                  <button key={value} type="button" className={cx("settings-segment-item", relayAccess === value && "active")} aria-pressed={relayAccess === value} onClick={() => setRelayAccess(value)}>
+                    {t(`settings.devices.access${value[0].toUpperCase()}${value.slice(1)}`)}
+                  </button>
+                ))}
+              </div>
+            </SettingsRow>
+            <SettingsRow title={t("settings.devices.pairingLifetime")} description={t("settings.devices.pairingLifetimeDesc")}>
+              <select className="field-select" value={relayPairingLifetime} onChange={(event) => setRelayPairingLifetime(event.target.value as RelayPairingDuration)}>
+                {(["10m", "30m", "1h"] as const).map((value) => <option key={value} value={value}>{t(`settings.devices.duration${value}`)}</option>)}
+              </select>
+            </SettingsRow>
+            <SettingsRow title={t("settings.devices.deviceLifetime")} description={t("settings.devices.deviceLifetimeDesc")}>
+              <select className="field-select" value={relayDeviceLifetime} onChange={(event) => setRelayDeviceLifetime(event.target.value as RelayDeviceDuration)}>
+                {(["1d", "7d", "30d", "never"] as const).map((value) => <option key={value} value={value}>{t(`settings.devices.duration${value}`)}</option>)}
+              </select>
+            </SettingsRow>
+            <div className="settings-panel-actions settings-devices-relay-actions">
+              <Button variant="secondary" type="button" disabled={relayBusy || !relayUrl.trim()} onClick={() => void configureRelay()}>{t("settings.devices.applyRelayUrl")}</Button>
+            </div>
+            {relayStatus?.pairing && relayQr ? (
+              <div className="settings-devices-qr-card">
+                <img className="settings-devices-qr" src={relayQr} alt={t("settings.devices.qrAlt")} />
+                <p className="settings-devices-qr-meta">{t("settings.devices.qrExpiry", { expiry: expiryText(relayStatus.pairing.expiresAt, t) })}</p>
+                <p className="settings-devices-qr-meta">{t("settings.devices.deviceExpiry", { expiry: expiryText(relayStatus.pairing.deviceExpiresAt, t) })}</p>
+                <div className="settings-devices-url"><code>{relayStatus.pairing.url}</code><Button variant="secondary" type="button" onClick={() => void copy(relayStatus.pairing!.url)}>{copied ? t("chat.copied") : t("chat.copy")}</Button></div>
+              </div>
+            ) : null}
+          </SettingsCard>
 
-      <SettingsCard title={t("settings.devices.pairedDevices")}>
-        {(status?.devices ?? []).length === 0 ? <p className="settings-devices-hint">{t("settings.devices.noDevices")}</p> : (status?.devices ?? []).map((device) => (
-          <div className="settings-device-row" key={device.deviceId}>
-            <div><strong>{device.label}</strong><span>{device.roles.join(", ")} · {t("settings.devices.expires", { expiry: expiryText(device.expiresAt, t) })}</span></div>
-            <Button variant="ghost" type="button" disabled={removing === device.deviceId} onClick={() => void revoke(device)}>{removing === device.deviceId ? t("settings.devices.revoking") : t("settings.devices.revoke")}</Button>
-          </div>
-        ))}
-      </SettingsCard>
+          <SettingsCard title={t("settings.devices.pairedDevices")}>
+            {(relayStatus?.devices ?? []).length === 0 ? <p className="settings-devices-hint">{t("settings.devices.noDevices")}</p> : (relayStatus?.devices ?? []).map((device) => (
+              <div className="settings-device-row" key={device.deviceId}>
+                <div><strong>{device.label}</strong><span>{device.roles.join(", ")} · {t("settings.devices.expires", { expiry: expiryText(device.expiresAt, t) })}</span></div>
+                <Button variant="ghost" type="button" disabled={removing === device.deviceId} onClick={() => void revokeRelay(device.deviceId)}>{removing === device.deviceId ? t("settings.devices.revoking") : t("settings.devices.revoke")}</Button>
+              </div>
+            ))}
+          </SettingsCard>
+        </>
+      )}
     </div>
   );
 }

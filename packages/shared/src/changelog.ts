@@ -29,9 +29,20 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.16.4",
+    date: "2026-10-06",
+    highlights: [
+      "Use the phone companion with desktop-aligned messages, folded tool runs, elapsed steps and compaction status, message metadata, selection copy, and Side Ask.",
+      "Switch Device settings between LAN and public relay tabs, with responsive QR cards, localized controls, and clearer connection states.",
+      "Keep repeat relay pairing to one stable phone record, replacing stale credentials instead of accumulating duplicate devices.",
+      "Set relay access level, QR validity, and device authorization lifetime; expired credentials are revoked automatically.",
+    ],
+  },
+  {
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [
+      "Access AsterDesk outside the local network through a self-hosted Cloudflare Relay with end-to-end encrypted messages.",
       "Browse and apply Steam Workshop Wallpaper Engine projects from a bundled plugin with search, category filters, multi-card previews, and persistent fit choices.",
       "Play image, video, web, and scene wallpapers through a host-owned background surface with byte-range video streaming, isolated WebWallGL rendering, and pointer interaction.",
       "Keep conversations, settings, code blocks, the composer, and the sidebar legible with wallpaper-tinted day and night surfaces, without changing the standard interface when wallpaper mode is off.",
@@ -854,9 +865,20 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.16.4",
+    date: "2026-10-06",
+    highlights: [
+      "手机伴侣与桌面端对齐消息显示，支持工具折叠、用时与步骤、上下文压缩状态、消息元数据、选中复制和 Side Ask。",
+      "设备设置可在局域网与公网中继之间切换，并统一响应式二维码卡片、中文控件和连接状态。",
+      "同一手机重复进行公网配对时会替换旧凭据并保留一条稳定记录，不再累积重复设备。",
+      "公网中继支持设置访问级别、二维码有效期和设备授权有效期，凭据到期后自动撤销。",
+    ],
+  },
+  {
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [
+      "通过自托管的 Cloudflare Relay 在局域网外访问 AsterDesk，所有会话消息均保持端到端加密。",
       "通过内置 Wallpaper Engine 插件浏览并应用 Steam 创意工坊项目，支持搜索、分类筛选、多卡片预览和记忆铺放方式。",
       "在宿主拥有的背景层中播放图片、视频、网页与场景壁纸，支持视频分段传输、隔离的 WebWallGL 渲染和鼠标交互。",
       "通过壁纸色彩渗透的日间与夜间表面保持会话、设置、代码块、输入框和侧边栏清晰；未启用壁纸时标准界面保持不变。",
@@ -1679,9 +1701,20 @@ const zhCNEntries: ChangelogEntry[] = [
 
 const zhTWEntries: ChangelogEntry[] = [
   {
+    version: "0.16.4",
+    date: "2026-10-06",
+    highlights: [
+      "手機夥伴與桌面端對齊訊息顯示，支援工具摺疊、耗時與步驟、上下文壓縮狀態、訊息中繼資料、選取複製和 Side Ask。",
+      "裝置設定可在區域網路與公網中繼之間切換，並統一響應式 QR Code 卡片、中文控制項和連線狀態。",
+      "同一手機重複進行公網配對時會取代舊憑證並保留一筆穩定記錄，不再累積重複裝置。",
+      "公網中繼支援設定存取層級、QR Code 有效期和裝置授權有效期，憑證到期後自動撤銷。",
+    ],
+  },
+  {
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [
+      "透過自架的 Cloudflare Relay 從區域網路外存取 AsterDesk，所有對話訊息均保持端對端加密。",
       "透過內建 Wallpaper Engine 外掛瀏覽並套用 Steam 工作坊專案，支援搜尋、分類篩選、多卡片預覽與記住鋪放方式。",
       "在宿主擁有的背景層中播放圖片、影片、網頁與場景桌布，支援影片分段傳輸、隔離的 WebWallGL 渲染與滑鼠互動。",
       "以桌布色彩滲透的日間與夜間表面維持工作階段、設定、程式碼區塊、輸入框和側邊欄清晰；未啟用桌布時標準介面維持不變。",
