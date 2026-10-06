@@ -178,14 +178,14 @@ export function RemoteDevicesPage() {
         {error ? <p className="settings-devices-error" role="alert">{error}</p> : null}
       </SettingsCard>
 
-      <SettingsCard title={t("settings.devices.publicRelay", { defaultValue: "Public relay" })}>
-        <p className="settings-devices-hint">{t("settings.devices.publicRelayDesc", { defaultValue: "Use your Cloudflare Worker to reach this desktop securely outside the local network. Messages stay end-to-end encrypted." })}</p>
-        <SettingsRow title={t("settings.devices.relayUrl", { defaultValue: "Relay URL" })} description={t("settings.devices.relayUrlDesc", { defaultValue: "The HTTPS workers.dev or custom-domain address you deployed." })}>
+      <SettingsCard title={t("settings.devices.publicRelay")}>
+        <p className="settings-devices-hint">{t("settings.devices.publicRelayDesc")}</p>
+        <SettingsRow title={t("settings.devices.relayUrl")} description={t("settings.devices.relayUrlDesc")}>
           <input className="field-input" type="url" value={relayUrl} placeholder="https://asterdesk-relay.example.workers.dev" onChange={(event) => setRelayUrl(event.target.value)} />
         </SettingsRow>
         <div className="settings-panel-actions">
-          <Button variant="secondary" type="button" disabled={relayBusy || !relayUrl.trim()} onClick={() => void configureRelay()}>{t("common.save", { defaultValue: "Save" })}</Button>
-          <Button type="button" disabled={relayBusy || !relayStatus?.configured} onClick={() => void issueRelay()}>{relayBusy ? t("settings.devices.generating") : t("settings.devices.generateInternetQr", { defaultValue: "Generate internet QR code" })}</Button>
+          <Button variant="secondary" type="button" disabled={relayBusy || !relayUrl.trim()} onClick={() => void configureRelay()}>{t("common.save")}</Button>
+          <Button type="button" disabled={relayBusy || !relayStatus?.configured} onClick={() => void issueRelay()}>{relayBusy ? t("settings.devices.generating") : t("settings.devices.generateInternetQr")}</Button>
         </div>
         {relayStatus?.pairing && relayQr ? (
           <div className="settings-devices-qr-card">
@@ -196,7 +196,7 @@ export function RemoteDevicesPage() {
         ) : null}
         {(relayStatus?.devices ?? []).map((device) => (
           <div className="settings-device-row" key={device.deviceId}>
-            <div><strong>{device.label}</strong><span>{device.roles.join(", ")} · {relayStatus?.connected ? t("settings.devices.connected", { defaultValue: "Connected" }) : t("settings.devices.offline", { defaultValue: "Offline" })}</span></div>
+            <div><strong>{device.label}</strong><span>{device.roles.join(", ")} · {relayStatus?.connected ? t("settings.devices.connected") : t("settings.devices.offline")}</span></div>
             <Button variant="ghost" type="button" disabled={removing === device.deviceId} onClick={() => void revokeRelay(device.deviceId)}>{removing === device.deviceId ? t("settings.devices.revoking") : t("settings.devices.revoke")}</Button>
           </div>
         ))}
