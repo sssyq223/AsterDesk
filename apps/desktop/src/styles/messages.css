@@ -800,7 +800,7 @@
 }
 
 .review-change-diff .diff-inline-change {
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
   padding-inline: 1px;
   color: inherit;
 }
@@ -4035,10 +4035,10 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
   margin: 0;
   padding: 2px 0;
   font-size: var(--text-md);
-  line-height: 1.25;
+  line-height: var(--leading-tight);
 }
 .turn-process-compaction-status .working-indicator-label,
 .turn-process-compaction-status .working-elapsed {
-  line-height: 1.25;
+  line-height: var(--leading-tight);
 }
 .turn-process-body { gap: 8px; }

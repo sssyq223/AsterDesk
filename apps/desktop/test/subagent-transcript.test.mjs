@@ -103,7 +103,7 @@ test("a lifecycle row summarizes by agent name, never by delegation id", () => {
   // A lifecycle row is presented as a subagent row, not as "Delegated".
   assert.match(transcriptSource, /LIFECYCLE_RUNNING_KEYS\s*\n?\s*: LIFECYCLE_LABEL_KEYS\)\[lifecycle\]/);
   // It never falls back to its own arguments, so a pending wait shows no ids.
-  assert.match(transcriptSource, /const summary = lifecycle \? rosterSummary : argSummary;/);
+  assert.match(transcriptSource, /const summary = lifecycle \? rosterSummary : runHead \? command : argSummary;/);
   // ...and it is still not a topology node.
   assert.match(topologySource, /if \(isDelegationActivityItem\(item\)\) continue;/);
 });
@@ -234,7 +234,7 @@ test("the nested run is visibly one level inside the call", () => {
   assert.match(messagesCss, /\.subagent-run \{[^}]*background: var\(--ds-tile\)/);
   assert.match(
     messagesCss,
-    /\.disclosure-collapse-rail::before \{[^}]*background: transparent/,
+    /\.disclosure-collapse-rail \{[^}]*inset-inline-start: -20px;[^}]*width: 16px/,
   );
   assert.doesNotMatch(messagesCss, /\.subagent-run > \.disclosure-collapse-rail::before/);
   assert.match(messagesCss, /\.subagent-run \{[^}]*margin: 2px 0 8px 24px/);

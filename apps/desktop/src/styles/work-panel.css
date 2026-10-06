@@ -948,7 +948,7 @@
  * instead of `.diff-inline-change` — which silently reordered these against the
  * equal-specificity copies in messages.css. Keep them top-level. */
 .diff-inline-change {
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
   padding-inline: 1px;
   color: inherit;
 }

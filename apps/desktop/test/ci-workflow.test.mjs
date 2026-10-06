@@ -409,7 +409,7 @@ test("GitHub releases trigger the CNB mirror pipeline with a JSON payload", () =
   );
   assert.match(
     mirrorToCnbWorkflowSource,
-    /if: github\.repository == 'vastsa\/AsterDesk'/,
+    /if: github\.repository == 'sssyq223\/AsterDesk'/,
   );
   assert.match(
     mirrorToCnbWorkflowSource,

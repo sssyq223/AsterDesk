@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.16.3",
+    date: "2026-10-06",
+    highlights: [
+      "Yerleşik eklentiden Steam Workshop Wallpaper Engine projelerini arayın, kategorilere ayırın, çoklu önizlemelerle seçin ve yerleşim tercihini koruyun.",
+      "Görüntü, video, web ve sahne duvar kâğıtlarını ana makinenin yönettiği zeminde; bayt aralıklı video akışı, yalıtılmış WebWallGL işleme ve işaretçi etkileşimiyle oynatın.",
+      "Duvar kâğıdı renkleriyle uyumlu gündüz ve gece yüzeyleri konuşmaları, ayarları, kod bloklarını, giriş alanını ve kenar çubuğunu okunaklı tutar; duvar kâğıdı kapalıyken standart arayüz değişmez.",
+    ],
+  },
+  {
     version: "0.16.2",
     date: "2026-09-30",
     highlights: [

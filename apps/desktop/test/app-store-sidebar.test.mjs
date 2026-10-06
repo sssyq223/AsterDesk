@@ -83,7 +83,7 @@ test("project title toggles its conversation group without forcing it open", () 
   )?.[0] ?? "";
   assert.match(projectTitleBlock, /aria-expanded=\{!collapsedProject\}/);
   assert.match(projectTitleBlock, /data-action="toggle-project-collapse"/);
-  assert.match(projectTitleBlock, /sidebar-disclosure-icon/);
+  assert.doesNotMatch(projectTitleBlock, /sidebar-disclosure-icon/);
   assert.match(projectTitleBlock, /setCollapsed\(entry\.path, !collapsedProject\)/);
   assert.doesNotMatch(projectTitleBlock, /setCollapsed\(entry\.path, false\)/);
   assert.doesNotMatch(sidebarSource, /className="project-collapse-toggle"/);

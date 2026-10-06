@@ -189,10 +189,19 @@ import {
 } from "./opencode-session-headers.js";
 import { withCompactionRequestHeaders } from "./compaction-request.js";
 import {
+  addSummaryUsage,
+  compactionSummaryInputLimit,
+  compactionSummaryOutputBudget,
   COMPACTION_SUMMARY_RETRY_POLICY,
   estimateSummaryPromptTokens,
+  planSummaryChunks,
   reduceSummaryInput,
 } from "./compaction-summary-input.js";
+import {
+  COMPACTION_RETAINED_TAIL_SHAPE,
+  replayRetainedTail,
+  selectRecentTail,
+} from "./compaction-tail.js";
 import {
   estimateDurableContextTokens,
   reduceRequestContext,
@@ -778,15 +787,9 @@ const COMPACTION_AUTO_LIMIT_RATIO = 0.9;
 const COMPACTION_KEEP_RECENT_RATIO = 0.2;
 const COMPACTION_MIN_KEEP_RECENT_TOKENS = 8_000;
 const COMPACTION_MAX_KEEP_RECENT_TOKENS = 64_000;
-/**
- * Cap on the user messages carried across a compaction boundary, matching
- * Codex's `COMPACT_USER_MESSAGE_MAX_TOKENS`. Clamped against the safe budget so
- * a small model window is not filled by retention alone.
- */
-const COMPACTION_RETAINED_USER_MESSAGE_MAX_TOKENS = 20_000;
 const COMPACTION_FALLBACK_KEEP_RECENT_RATIO = 0.25;
 const COMPACTION_FALLBACK_MAX_SUMMARY_CHARS = 12_000;
-const COMPACTION_SUMMARY_PROMPT_SAFETY_TOKENS = 2_048;
+const COMPACTION_FALLBACK_NOTICE_TOKENS = 512;
 /** Keep iterative summaries bounded so every generation does not inherit an
  * ever-growing copy of the previous summary. */
 const COMPACTION_SUMMARY_MAX_CHARS = 16_000;
@@ -798,6 +801,10 @@ export const COMPACTION_FALLBACK_MARKER =
 /** Stored in place of a carried-forward summary when a fallback had none. */
 const COMPACTION_FALLBACK_NO_SUMMARY =
   "No previous context checkpoint is available.";
+
+function emptyFileOps(): CompactionPreparation["fileOps"] {
+  return { read: new Set(), written: new Set(), edited: new Set() };
+}
 
 /**
  * A retained-tail fallback stores any carried-forward summary ahead of the
@@ -922,8 +929,6 @@ function pathInstructionScope(path: string): string {
   return slash >= 0 ? normalized.slice(0, slash) || "/" : ".";
 }
 
-const CHECKPOINT_TRUNCATION_MARKER =
-  "\n\n[checkpoint truncated: this message crossed the retained context budget]\n\n";
 /**
  * Appended for one automatic re-run after a turn that produced nothing the
  * user can see. Two shapes were observed: a wholly empty response, and a
@@ -1330,6 +1335,12 @@ function retainedTailForContext(
   value: unknown,
   details?: unknown,
 ): AgentMessage[] | undefined {
+  if (
+    isRecord(details) &&
+    details.retainedTailShape === COMPACTION_RETAINED_TAIL_SHAPE
+  ) {
+    return replayRetainedTail(value);
+  }
   if (!Array.isArray(value)) return undefined;
   const messages = value
     .filter(isRecord)
@@ -1691,74 +1702,6 @@ function appendToolProgress(current: string, chunk: string): string {
   return `${codePoints.slice(0, head).join("")}${TOOL_PROGRESS_TRUNCATION_MARKER}${
     tail > 0 ? codePoints.slice(-tail).join("") : ""
   }`;
-}
-
-function truncateTextForCheckpoint(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text;
-  if (maxChars <= CHECKPOINT_TRUNCATION_MARKER.length) {
-    return CHECKPOINT_TRUNCATION_MARKER.trim().slice(0, maxChars);
-  }
-  const retainedChars = maxChars - CHECKPOINT_TRUNCATION_MARKER.length;
-  const headChars = Math.ceil(retainedChars * 0.75);
-  const tailChars = retainedChars - headChars;
-  return `${text.slice(0, headChars)}${CHECKPOINT_TRUNCATION_MARKER}${
-    tailChars > 0 ? text.slice(-tailChars) : ""
-  }`;
-}
-
-/**
- * Flatten a user message to plain text so it can be truncated at a token
- * budget. Images and other non-text blocks are named rather than kept: a
- * checkpoint that carried them would spend its whole budget on one of them.
- */
-function userMessageTextForCheckpoint(message: UserMessage): string {
-  if (typeof message.content === "string") return message.content;
-  return message.content
-    .map((block) =>
-      block.type === "text"
-        ? block.text
-        : `[${block.type} content omitted from checkpoint]`,
-    )
-    .join("\n");
-}
-
-function truncateUserMessageForCheckpoint(
-  message: UserMessage,
-  tokenBudget: number,
-): UserMessage {
-  return {
-    ...message,
-    content: truncateTextForCheckpoint(
-      userMessageTextForCheckpoint(message),
-      Math.max(1, tokenBudget) * 4,
-    ),
-  };
-}
-
-/**
- * Choose the user messages that survive a compaction boundary: newest first up
- * to `maxTokens`, truncating the one that crosses the budget instead of
- * dropping it, then restored to chronological order. This is Codex's
- * `build_compacted_history_with_limit` selection.
- */
-function selectRetainedUserMessages(
-  candidates: UserMessage[],
-  maxTokens: number,
-): UserMessage[] {
-  const selected: UserMessage[] = [];
-  let remaining = Math.max(0, maxTokens);
-  for (let index = candidates.length - 1; index >= 0 && remaining > 0; index -= 1) {
-    const message = candidates[index];
-    const tokens = estimateTokens(message);
-    if (tokens <= remaining) {
-      selected.push(message);
-      remaining -= tokens;
-      continue;
-    }
-    selected.push(truncateUserMessageForCheckpoint(message, remaining));
-    break;
-  }
-  return selected.reverse();
 }
 
 /** Rebuild a pi-ai tool result from a persisted tool row. Rows that never
@@ -6734,32 +6677,22 @@ Delegation rules:
     this.backgroundCompaction = undefined;
   }
 
-  /**
- * Cap on the active user message a checkpoint carries forward. Codex uses a
- * flat 20k; the clamp keeps a small model window from being filled by
- * retention alone, which would leave the summary no room.
-   */
+  /** Bound the native PI recent window so it cannot consume a small model. */
   private retainedUserMessageBudget(budget: ContextBudget): number {
     return Math.max(
       1,
       Math.min(
-        COMPACTION_RETAINED_USER_MESSAGE_MAX_TOKENS,
+        budget.keepRecentTokens,
         Math.floor(budget.hardLimit * 0.5),
       ),
     );
   }
 
   /**
-   * Prepare a checkpoint in Codex's shape: the summary covers every message
-   * since the previous boundary, and the only messages carried past the
-   * boundary are the latest user message only when the provider is still
-   * continuing the same turn. A completed turn carries no naked historical
-   * user messages into the next task.
-   *
-   * pi's cut point is still what marks the boundary, but the split it produces
-   * is folded back together (see `codexShapedPreparation`), so
-   * `budget.keepRecentTokens` no longer decides what survives — it only decides
-   * which messages pi attributes file operations to.
+   * Keep native PI's rolling-summary split: old history is summarized and a
+   * bounded, coherent recent window remains as real user/assistant/tool
+   * messages. This avoids relying on a lossy summary for the current coding
+   * evidence while retaining AsterDesk's asynchronous checkpoint lifecycle.
    */
   private prepareCompactionInput(
     entries: Entry[],
@@ -6771,7 +6704,7 @@ Delegation rules:
     const prepared = prepareCompaction(entries, {
       enabled: this.compactionEnabled,
       reserveTokens: budget.requestHeadroom,
-      keepRecentTokens: budget.keepRecentTokens,
+      keepRecentTokens: retainedUserTokens,
     } satisfies CompactionSettings);
     if (!prepared.ok || !prepared.value) return prepared;
     // pi picks `previousSummary` straight from the previous compaction entry.
@@ -6788,7 +6721,7 @@ Delegation rules:
       : undefined;
     return {
       ok: true as const,
-      value: this.codexShapedPreparation(
+      value: this.piWindowPreparation(
         {
           ...prepared.value,
           ...(boundedPreviousSummary === prepared.value.previousSummary
@@ -6803,51 +6736,45 @@ Delegation rules:
   }
 
   /**
-   * Reshape a pi preparation the way Codex compacts:
-   *
-   * - Everything pi would have split across `messagesToSummarize`,
-   *   `turnPrefixMessages` and `retainedTail` is summarized as one range. The
-   *   three are contiguous and ordered, so concatenating them loses nothing —
-   *   and it is what makes dropping the tail safe: no message leaves the model
-   *   context without the summary covering it.
-   * - The retained tail is rebuilt from the latest user message only when the
-   *   turn is still active. Completed turns retain no user messages: their
-   *   summary is authoritative, and the next prompt becomes the sole new
-   *   instruction after the checkpoint. Dropping assistant messages also drops
-   *   their `toolCall` blocks, and their results go with them in the same pass,
-   *   so no orphaned tool call can reach a provider.
-   * - `firstKeptEntryId` points at the anchor the checkpoint is filed against.
-   *   It is ours, not pi's (see `ShapedPreparation`): pi 0.84 takes its own
-   *   boundary from the compaction entry, so this only feeds the persisted
-   *   record and the `compaction_end` event.
+   * Validate and bound PI's recent window. The selector keeps matching tool
+   * calls/results together and guarantees that an active turn retains its
+   * latest user goal even when one large result fills the window.
    */
-  private codexShapedPreparation(
+  private piWindowPreparation(
     preparation: CompactionPreparation,
-    retainedUserTokens: number,
+    retainedWindowTokens: number,
     retentionMode: CompactionRetentionMode,
     boundaryEntryId?: string,
   ): ShapedPreparation {
-    // pi 0.84 replays a previous checkpoint's `retainedTail` as virtual entries
-    // at the head of the compactable range, so those messages already arrive in
-    // `preparation` — prepending them again (which is what this had to do while
-    // pi walked back to `firstKeptEntryId` instead) would duplicate every one.
-    const messagesToSummarize = [
+    // PI keeps turns atomic and may therefore put one very large parallel tool
+    // batch wholly in `retainedTail`. Re-cut the complete ordered range under
+    // AsterDesk's model-derived budget, then summarize every original message
+    // before that cut. This combines PI's coherent window with PI-Desktop's
+    // hard-budget protection instead of letting an atomic batch bypass it.
+    const completeRange = [
       ...preparation.messagesToSummarize,
       ...preparation.turnPrefixMessages,
       ...preparation.retainedTail,
     ];
-    const latestUser = messagesToSummarize
-      .filter((message): message is UserMessage => message.role === "user")
-      .at(-1);
-    const candidates =
-      retentionMode === "active_turn" && latestUser ? [latestUser] : [];
+    const baseTail = selectRecentTail(completeRange, retainedWindowTokens);
+    const firstOriginalTailIndex = baseTail.reduce((first, message) => {
+      const index = completeRange.indexOf(message);
+      return index >= 0 ? Math.min(first, index) : first;
+    }, completeRange.length);
+    const retainedTail =
+      retentionMode === "active_turn" &&
+      !baseTail.some((message) => message.role === "user")
+        ? selectRecentTail(completeRange, retainedWindowTokens, {
+            latestUserGoal: true,
+          })
+        : baseTail;
     return {
       ...preparation,
       firstKeptEntryId: boundaryEntryId ?? this.fullEntries.at(-1)?.id,
-      messagesToSummarize,
+      messagesToSummarize: completeRange.slice(0, firstOriginalTailIndex),
       turnPrefixMessages: [],
       isSplitTurn: false,
-      retainedTail: selectRetainedUserMessages(candidates, retainedUserTokens),
+      retainedTail,
     };
   }
 
@@ -7227,6 +7154,7 @@ Delegation rules:
     throughMessageId: string,
     maxSummaryChars: number,
     retentionMode: CompactionRetentionMode,
+    budget: ContextBudget,
     failureMessage: string,
   ): ContextCompactionRecord {
     const summaryFailure = classifyAgentError(failureMessage);
@@ -7238,29 +7166,35 @@ Delegation rules:
       : COMPACTION_FALLBACK_NO_SUMMARY;
     const continuation =
       retentionMode === "active_turn"
-        ? "The provider is continuing the active turn. Use the one retained latest user request as the source of truth for that continuation."
-        : "The previous turn is complete. Treat this summary as historical context; the next user message is the only new task to execute.";
+        ? "The provider is continuing the active turn. The recent messages below are the tail of that turn; continue the work they describe."
+        : "The previous turn is complete. Treat this summary and the recent messages below as historical context; the next user message is the only new task to execute.";
     const summary = [
       previousSummary,
       COMPACTION_FALLBACK_MARKER,
       "The automatic summary request did not complete. Older messages before this checkpoint are omitted from the next model request.",
       `The complete transcript remains available in the session. ${continuation}`,
     ].join("\n\n");
-    // A completed-turn checkpoint normally retains no naked user messages, but
-    // an empty tail plus a carried-forward (or absent) summary leaves the next
-    // model request with nothing before the boundary: after a runtime rebuild
-    // — model switch, restart — the session restores as if it had just started.
-    // Fall back to the newest user messages under the same budget so the
-    // failure path still restores a bounded, non-empty context (#224).
-    const retainedTail =
-      preparation.retainedTail.length > 0
-        ? preparation.retainedTail
-        : selectRetainedUserMessages(
-            preparation.messagesToSummarize.filter(
-              (message): message is UserMessage => message.role === "user",
-            ),
-            preparation.settings.keepRecentTokens,
-          );
+    const summaryTokens = Math.ceil(maxSummaryChars / 4);
+    const available = Math.max(
+      1,
+      budget.hardLimit - summaryTokens - COMPACTION_FALLBACK_NOTICE_TOKENS,
+    );
+    const target = Math.max(
+      1,
+      Math.min(
+        budget.keepRecentTokens,
+        Math.floor(budget.hardLimit * COMPACTION_FALLBACK_KEEP_RECENT_RATIO),
+      ),
+    );
+    const retainedTail = selectRecentTail(
+      [
+        ...preparation.messagesToSummarize,
+        ...preparation.turnPrefixMessages,
+        ...preparation.retainedTail,
+      ],
+      Math.min(target, available),
+      { latestUserGoal: retentionMode === "active_turn" },
+    );
     return this.createCheckpoint(
       {
         ...preparation,
@@ -7278,6 +7212,8 @@ Delegation rules:
           retriable: summaryFailure.retriable,
         },
         retainedTailMode: retentionMode,
+        retainedTailShape: COMPACTION_RETAINED_TAIL_SHAPE,
+        retainedTailCount: retainedTail.length,
         ...this.retainedReasoningForCheckpoint(preparation),
       },
     );
@@ -7307,29 +7243,22 @@ Delegation rules:
     );
   }
 
+  private summaryInputLimit(budget: {
+    hardLimit: number;
+    requestHeadroom: number;
+  }): number {
+    return compactionSummaryInputLimit({
+      hardLimit: budget.hardLimit,
+      requestHeadroom: budget.requestHeadroom,
+      modelMaxTokens: this.model.maxTokens,
+    });
+  }
+
   private compactionSummaryWouldExceedBudget(
     preparation: ShapedPreparation,
     budget: { hardLimit: number; requestHeadroom: number },
   ): boolean {
-    const contextWindow = budget.hardLimit + budget.requestHeadroom;
-    const modelOutputBudget = Math.min(
-      Math.floor(budget.requestHeadroom * 0.8),
-      Math.max(1, Math.round(this.model.maxTokens || DEFAULT_MAX_TOKENS)),
-    );
-    const summaryInputLimit = Math.max(
-      1,
-      contextWindow -
-        modelOutputBudget -
-        COMPACTION_SUMMARY_PROMPT_SAFETY_TOKENS,
-    );
-    // The summary now covers the whole boundary range, so its input is the
-    // context that tripped the hard limit. On a window whose headroom leaves
-    // less room for the summary request than the hard limit allows, this is the
-    // guard that routes the turn to retained-tail recovery instead. It sizes
-    // the prompt the way pi serializes it — tool results already capped —
-    // rather than the raw messages, which overstated tool-heavy sessions by
-    // several times and skipped summaries that would have fit (#543).
-    return estimateSummaryPromptTokens(preparation) >= summaryInputLimit;
+    return estimateSummaryPromptTokens(preparation) >= this.summaryInputLimit(budget);
   }
 
   /**
@@ -7351,6 +7280,24 @@ Delegation rules:
       return undefined;
     }
     return reduced;
+  }
+
+  private planSummaryRequests(
+    preparation: ShapedPreparation,
+    budget: { hardLimit: number; requestHeadroom: number },
+  ): AgentMessage[][] | undefined {
+    const reduced = reduceSummaryInput(preparation) ?? preparation;
+    const reserveTokens = Math.max(
+      Math.ceil((preparation.previousSummary?.length ?? 0) / 4),
+      compactionSummaryOutputBudget({
+        requestHeadroom: budget.requestHeadroom,
+        modelMaxTokens: this.model.maxTokens,
+      }),
+    );
+    return planSummaryChunks(reduced, {
+      summaryInputLimit: this.summaryInputLimit(budget),
+      reserveTokens,
+    });
   }
 
   private async persistCheckpoint(
@@ -7492,6 +7439,7 @@ Delegation rules:
         ),
       ),
       retentionMode,
+      budget,
       failureMessage,
     );
     const persisted = await this.persistCheckpoint(
@@ -7535,6 +7483,49 @@ Delegation rules:
       undefined,
       withAbortSignal(signal, BACKGROUND_CONTEXT),
     );
+  }
+
+  /**
+   * Summarize an oversized range as a rolling chain. Every chunk updates the
+   * preceding summary, so the final checkpoint still covers the complete old
+   * range without dropping messages merely to satisfy one request limit.
+   */
+  private async generateChunkedCompaction(
+    preparation: ShapedPreparation,
+    chunks: AgentMessage[][],
+    signal: AbortSignal,
+  ): Promise<Awaited<ReturnType<typeof compact>>> {
+    let summary = preparation.previousSummary;
+    let usage: Usage | undefined;
+    let details: unknown;
+    for (const [index, messages] of chunks.entries()) {
+      const last = index === chunks.length - 1;
+      const step = await this.generateCompaction(
+        {
+          ...preparation,
+          messagesToSummarize: messages,
+          turnPrefixMessages: [],
+          isSplitTurn: false,
+          previousSummary: summary,
+          fileOps: last ? preparation.fileOps : emptyFileOps(),
+        },
+        signal,
+      );
+      if (!step.ok) return step;
+      summary = step.value.summary;
+      usage = addSummaryUsage(usage, step.value.usage);
+      if (last) details = step.value.details;
+    }
+    return {
+      ok: true,
+      value: {
+        summary: summary ?? "",
+        tokensBefore: preparation.tokensBefore,
+        usage,
+        retainedTail: preparation.retainedTail,
+        details: toJsonValue(details),
+      },
+    };
   }
 
   /**
@@ -7582,7 +7573,10 @@ Delegation rules:
     }
 
     const summaryInput = this.fitSummaryInputToBudget(preparation.value, budget);
-    if (!summaryInput) {
+    const chunks = summaryInput
+      ? undefined
+      : this.planSummaryRequests(preparation.value, budget);
+    if (!summaryInput && !chunks) {
       return {
         ok: false,
         entries,
@@ -7596,7 +7590,13 @@ Delegation rules:
 
     let result: Awaited<ReturnType<typeof compact>>;
     try {
-      result = await this.generateCompaction(summaryInput, signal);
+      result = summaryInput
+        ? await this.generateCompaction(summaryInput, signal)
+        : await this.generateChunkedCompaction(
+            preparation.value,
+            chunks!,
+            signal,
+          );
     } catch (error) {
       return {
         ok: false,
@@ -7649,6 +7649,8 @@ Delegation rules:
           summaryOriginalChars: result.value.summary.length,
           summaryStoredChars: summary.length,
           retainedTailMode: retentionMode,
+          retainedTailShape: COMPACTION_RETAINED_TAIL_SHAPE,
+          retainedTailCount: preparation.value.retainedTail.length,
           ...this.retainedReasoningForCheckpoint(preparation.value),
         },
       ),

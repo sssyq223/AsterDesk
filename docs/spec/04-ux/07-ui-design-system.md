@@ -84,7 +84,9 @@ a transparent 46px drag band and renders only a minimal page-adaptive capsule
 with three window controls at the fixed top-right corner. The capsule stays
 inside that band, uses the panel page's computed surface/text colors with the
 active theme as a transparent-page fallback, and must not force a black surface
-on a light plugin page. The band is not clickable outside the capsule;
+on a light plugin page. The close control keeps a restrained red tint and a
+stronger cross in its resting state so it remains discoverable over either
+palette instead of relying on hover. The band is not clickable outside the capsule;
 development panels expose a localized reminder. The plugin owns its title,
 toolbar, and every other visible panel surface.
 

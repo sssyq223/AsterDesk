@@ -20,6 +20,7 @@ const [
   store,
   events,
   runtime,
+  compactionTail,
   commands,
   hostRpc,
   hostPermissions,
@@ -39,6 +40,7 @@ const [
   readStoreSource(),
   readStoreModule("slices/events-slice.ts"),
   read("../../../packages/agent-runtime/src/runtime.ts"),
+  read("../../../packages/agent-runtime/src/compaction-tail.ts"),
   read("../electron/main/builtin-commands.ts"),
   read("../../../crates/host-core/src/rpc/mod.rs"),
   read("../../../crates/host-core/src/permissions.rs"),
@@ -87,7 +89,10 @@ test("the hard boundary is enforced by the host, with a model-side escape hatch"
   assert.match(runtime, /prepareNextTurnWithContext/);
   assert.match(runtime, /budget\.tokens >= budget\.hardLimit/);
   assert.match(runtime, /CONTEXT_COMPACTION_FAILED: unable to create a checkpoint/);
-  assert.match(runtime, /checkpoint truncated: this message crossed the retained context budget/);
+  assert.match(
+    compactionTail,
+    /checkpoint truncated: this message crossed the retained context budget/,
+  );
   assert.match(runtime, /pendingOverflow/);
   assert.match(runtime, /runCompaction\(\s*"overflow",\s*true,\s*"active_turn",?\s*\)/);
   assert.match(runtime, /fallback: "retained_tail"/);
@@ -129,31 +134,25 @@ test("every checkpoint is durable, not just the newest one", () => {
   );
 });
 
-test("a checkpoint carries only the active user message past the boundary", () => {
-  // The summary covers the whole boundary range. An in-progress turn carries
-  // only its latest user message, while a completed turn carries no naked
-  // historical user messages into the next task.
-  assert.match(runtime, /COMPACTION_RETAINED_USER_MESSAGE_MAX_TOKENS = 20_000/);
+test("a checkpoint carries a bounded provider-valid recent window", () => {
+  // PI's rolling summary is paired with a bounded recent window containing
+  // replayable user, assistant and matched tool messages. Active turns also
+  // keep their latest user goal when a large result fills that window.
   assert.match(runtime, /type CompactionRetentionMode = "active_turn" \| "completed_turn"/);
   assert.match(runtime, /retainedTailMode: retentionMode/);
-  assert.match(runtime, /private codexShapedPreparation\(/);
+  assert.match(runtime, /private piWindowPreparation\(/);
   assert.match(
     runtime,
-    /const messagesToSummarize = \[\s*\.\.\.preparation\.messagesToSummarize,\s*\.\.\.preparation\.turnPrefixMessages,\s*\.\.\.preparation\.retainedTail,\s*\]/,
+    /const completeRange = \[\s*\.\.\.preparation\.messagesToSummarize,\s*\.\.\.preparation\.turnPrefixMessages,\s*\.\.\.preparation\.retainedTail,\s*\]/,
   );
+  assert.match(runtime, /const baseTail = selectRecentTail\(completeRange, retainedWindowTokens\)/);
+  assert.match(runtime, /latestUserGoal: true/);
   assert.match(runtime, /turnPrefixMessages: \[\],\s*isSplitTurn: false/);
-  assert.match(runtime, /const latestUser = messagesToSummarize[\s\S]*?\.at\(-1\)/);
-  assert.match(
-    runtime,
-    /retentionMode === "active_turn" && latestUser \? \[latestUser\] : \[\]/,
-  );
-  // Newest-first selection with the boundary message truncated, not dropped.
-  assert.match(runtime, /function selectRetainedUserMessages\(/);
-  assert.match(runtime, /truncateUserMessageForCheckpoint\(message, remaining\)/);
-  assert.match(runtime, /return selected\.reverse\(\)/);
-  // Full tool-result batches are no longer retained, so nothing bounds them.
-  assert.doesNotMatch(runtime, /fairToolResultTokenBudgets/);
-  assert.doesNotMatch(runtime, /CHECKPOINT_TAIL_SAFETY_TOKENS/);
+  assert.match(compactionTail, /export function selectRecentTail\(/);
+  assert.match(compactionTail, /function pruneOrphanToolResults\(/);
+  assert.match(compactionTail, /export function truncateMessageToTail\(/);
+  assert.match(compactionTail, /const RETAINED_TAIL_ROLES = new Set\(\["user", "assistant", "toolResult"\]\)/);
+  assert.match(runtime, /retainedTailShape: COMPACTION_RETAINED_TAIL_SHAPE/);
 });
 
 test("the no-summary rollover family stays an internal switch", () => {
@@ -250,18 +249,21 @@ test("every compaction announces itself once, on top of the specific toasts", ()
 });
 
 test("a failed compaction checkpoint still restores a non-empty context", () => {
-  // A retained-tail fallback must not persist an empty tail on a completed
-  // turn: with no real summary to carry the boundary, an empty tail restores
-  // as an empty context after a runtime rebuild (model switch / restart) —
-  // the session reads as if it had just started (#224).
+  // A retained-tail fallback selects from the complete ordered range and the
+  // selector keeps one provider-valid message even when pruning orphan tool
+  // results would otherwise empty the window (#224).
   assert.match(
     runtime,
-    /const retainedTail =\s*preparation\.retainedTail\.length > 0\s*\? preparation\.retainedTail\s*: selectRetainedUserMessages\(/,
+    /const retainedTail = selectRecentTail\(\s*\[\s*\.\.\.preparation\.messagesToSummarize,\s*\.\.\.preparation\.turnPrefixMessages,\s*\.\.\.preparation\.retainedTail,\s*\]/,
   );
+  assert.match(compactionTail, /if \(tail\.length > 0\) return tail/);
+  assert.match(compactionTail, /const solo = soleReplayableMessage\(messages, options\)/);
+  assert.match(compactionTail, /return solo \? \[truncateMessageToTail\(solo, budget\)\] : \[\]/);
   assert.match(
     runtime,
     /fallback: "retained_tail" satisfies ContextCompactionFallback,/,
   );
+  assert.match(runtime, /retainedTailShape: COMPACTION_RETAINED_TAIL_SHAPE/);
 });
 
 test("a fallback notice is stripped without discarding its carried summary", () => {

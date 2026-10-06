@@ -155,7 +155,12 @@ function fixture() {
 // Browser globals are deliberately inert/in-memory. This is handler/store
 // coverage, not a claim about native Chromium hit testing or GUI validation.
 globalThis.window = { setTimeout, clearTimeout, innerWidth: 1200, innerHeight: 800 };
-globalThis.document = { body: {}, querySelector: () => null, hasFocus: () => true };
+globalThis.document = {
+  body: {},
+  documentElement: { dataset: { theme: "light" } },
+  querySelector: () => null,
+  hasFocus: () => true,
+};
 globalThis.requestAnimationFrame = (fn) => { fn(); return 1; };
 const clickEvent = (control = false) => ({
   target: { closest: () => control ? {} : null },

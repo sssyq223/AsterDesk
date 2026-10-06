@@ -30,15 +30,15 @@ test("design accent tokens are neutral gray, not blue", () => {
   );
   assert.match(
     stylesSource,
-    /:root\[data-theme="light"\][\s\S]*?--ds-accent:\s*#1a1c1f/,
+    /:root\[data-theme="light"\][\s\S]*?--ds-accent:\s*#172334/,
   );
   assert.match(
     stylesSource,
-    /:root\[data-theme="light"\][\s\S]*?--ds-accent-hover:\s*#303030/,
+    /:root\[data-theme="light"\][\s\S]*?--ds-accent-hover:\s*#243246/,
   );
   assert.match(
     stylesSource,
-    /:root\[data-theme="light"\][\s\S]*?--ds-accent-soft:\s*#5d5d5d/,
+    /:root\[data-theme="light"\][\s\S]*?--ds-accent-soft:\s*#52667b/,
   );
 });
 

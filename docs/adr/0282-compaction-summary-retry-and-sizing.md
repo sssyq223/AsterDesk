@@ -9,6 +9,8 @@
   [03-runtime/02-agent-runtime](../spec/03-runtime/02-agent-runtime.md) ·
   [03-runtime/01-ipc-protocol](../spec/03-runtime/01-ipc-protocol.md) ·
   E2E-084
+- Amended by: ADR 0301 (oversized reduced inputs are summarized in bounded
+  rolling chunks before retained-window recovery)
 
 ## Context
 

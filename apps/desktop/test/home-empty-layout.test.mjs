@@ -107,7 +107,7 @@ test("home and docked composers share one width envelope", () => {
     styles.match(/\.composer-dock-home \.composer-stack\s*\{[^}]*\}/)?.[0] ?? "";
   assert.match(homeComposer, /width:\s*100%/);
   assert.match(homeComposer, /padding:\s*0 24px 16px/);
-  assert.match(dockedComposer, /padding:\s*0 24px 16px/);
+  assert.match(dockedComposer, /padding:\s*0 20px 16px/);
   assert.match(
     homeStack,
     /width:\s*min\(100%,\s*var\(--chat-composer-max-width,\s*768px\)\)/,

@@ -33,6 +33,7 @@ const [
 const eventsSource = readStoreModuleSync("slices/events-slice.ts");
 const notificationIpcSource = readMainModuleSync("ipc/notification-ipc.ts");
 const desktopServicesSource = readMainModuleSync("services/desktop-services.ts");
+const taskbarBadgeSource = readMainModuleSync("taskbar-badge.ts");
 
 test("notification IPC stays behind the shared preload allowlist", () => {
   assert.match(protocolSource, /PROTOCOL_VERSION = 11/);
@@ -74,6 +75,8 @@ test("durable completion records feed the taskbar badge while native popups stay
   assert.match(mainSource, /shouldCreateTaskNotification/);
   assert.match(mainSource, /createNotification,/);
   assert.match(mainSource, /refreshTaskbarBadge/);
+  assert.match(taskbarBadgeSource, /notification\.list/);
+  assert.match(taskbarBadgeSource, /setTaskbarBadge\(window, unreadCount\)/);
   assert.match(mainSource, /IPC\.event\.notificationChanged/);
   assert.match(appSource, /api\.onNotificationChanged/);
   assert.match(appSource, /setNotificationViewingSession\(viewingSessionId\)/);

@@ -501,6 +501,18 @@ export const AssistantTurn = memo(function AssistantTurn({
     Boolean(part.message.content.trim()),
   );
   const processHasVisibleWork = process.some(processPartHasVisibleContent);
+  const hasCompletedResponse = responses.some(
+    (part) =>
+      Boolean(part.message.content.trim()) &&
+      part.message.status !== "streaming" &&
+      part.message.status !== "aborted" &&
+      part.message.status !== "error" &&
+      !part.message.error,
+  );
+  // Stopping or failing before a final answer must not make the work the user
+  // was just reading disappear. Only a completed conclusion earns the normal
+  // settled-process collapse.
+  const preserveUnfinishedProcess = !isActive && !hasCompletedResponse;
   const activePart = isActive
     ? [...entry.parts].reverse().find((part) => part.kind === "activity")
     : undefined;
@@ -581,7 +593,8 @@ export const AssistantTurn = memo(function AssistantTurn({
                   );
                 const showStep = open ||
                   part.kind === "compaction" ||
-                  (isActive && (part.kind === "activity" || hasVisibleMessage));
+                  ((isActive || preserveUnfinishedProcess) &&
+                    (part.kind === "activity" || hasVisibleMessage));
                 return userMessage
                   ? renderPart(part, partIndex)
                   : <div className="turn-process-step" key={key} hidden={!showStep} inert={!showStep}>{renderPart(part, partIndex)}</div>;

@@ -44,7 +44,7 @@ test("chat configuration errors still navigate to agent settings", () => {
 test("secondary destinations stay outside the initial shell bundle", () => {
   assert.match(appShell, /const SettingsPage = lazy/);
   assert.match(appShell, /import\("\.\.\/\.\.\/pages\/SettingsPage"\)/);
-  assert.match(appShell, /import\("\.\.\/\.\.\/pages\/PluginsPage"\)/);
+  assert.doesNotMatch(appShell, /import\("\.\.\/\.\.\/pages\/PluginsPage"\)/);
   assert.match(appShell, /<Suspense fallback=\{<RoutePending \/>\}>/);
 });
 
@@ -85,7 +85,7 @@ test("stream rendering avoids duplicate frame state and coalesces following", ()
   // instead of deep-walking every mounted row (D261).
   assert.match(
     transcript,
-    /const allHistoryEntries = useMemo\(\(\) => entries\.slice\(0, -1\), \[entries\]\)/,
+    /const allHistoryEntries = useMemo\([\s\S]*?entries\.slice\(0, Math\.max\(0, liveTailIndex\)\)/,
   );
   assert.match(transcript, /<TranscriptHistory entries=\{historyEntries\}/);
   assert.match(transcript, /<TranscriptTail[\s\S]*?entry=\{tailEntry\}/);
@@ -388,7 +388,7 @@ test("motion feedback is composited, bounded, and accessible", () => {
   assert.match(styles, /@keyframes work-panel-out/);
   assert.match(styles, /translateX\(8px\)/);
   assert.match(styles, /\.composer-shell:focus-within/);
-  assert.doesNotMatch(styles, /backdrop-filter:\s*blur/);
+  assert.match(styles, /\.app-shell:has\(\.app-scenic-backdrop\[data-active="true"\]\)[\s\S]*?backdrop-filter:\s*blur/);
   assert.match(styles, /\.chat-error-notice > span[\s\S]*?overflow-wrap:\s*anywhere/);
   assert.match(
     styles,

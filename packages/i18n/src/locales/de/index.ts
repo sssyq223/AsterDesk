@@ -1,4 +1,4 @@
-import { en, type EnglishCatalog } from "../en/index.js";
+import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const de = {
   "app": {
@@ -122,6 +122,8 @@ export const de = {
     "search": "Suche",
     "temporarySessions": "Temporäre Chats",
     "newTemporarySession": "Neuer temporärer Chat",
+    "sessionId": "Sitzungs-ID",
+    "sessionFile": "Transkriptdatei",
     "noProjectSessions": "Nr Chats in diesem Projekt bisher",
     "noTemporarySessions": "Noch keine temporären Chats",
     "newChat": "Neuer Chat",
@@ -501,7 +503,7 @@ export const de = {
     "compactingContext": "Kontext wird verdichtet…",
     "modelResponseSlow": "Die Modellantwort dauert länger; Verbindung wird geprüft…",
     "recoveringTurn": "Leere Antwort wird nachgeholt…",
-    "retryingModel": "Erneuter Versuch in {{delaySeconds}} s · Versuch {{attempt}}/{{maxAttempts}}",
+    "retryingModel": "Aktueller Schritt wird fortgesetzt · Versuch {{attempt}}/{{maxAttempts}}",
     "retryingElapsed": "Wartezeit {{elapsed}}",
     "retryExhausted": "Modellanforderungen erschöpft ({{attempts}} Versuche)",
     "retryNow": "Jetzt erneut versuchen",
@@ -557,7 +559,15 @@ export const de = {
     "webSearchMore_other": "+{{count}} weitere Quellen",
     "thinkingShow": "Denken anzeigen",
     "thinkingHide": "Denken ausblenden",
-    "untitledTask": "Neue Aufgabe"
+    "untitledTask": "Neue Aufgabe",
+    "searchArchived": "Archivierte Chats durchsuchen",
+    "archiveType": "Chattyp",
+    "allArchivedChats": "Alle Chats",
+    "archiveProject": "Projekt",
+    "archivedCount_one": "1 Chat",
+    "archivedCount_other": "{{count}} Chats",
+    "noArchivedChats": "Keine archivierten Chats",
+    "unarchive": "Archivierung aufheben"
   },
   "session": {
     "renameTitle": "Aufgabe umbenennen",
@@ -602,6 +612,12 @@ export const de = {
     "reject": "Ablehnen",
     "untitled": "Ziel ohne Titel",
     "openArtifact": "Ziel öffnen",
+    "synced": "Ziel mit dem Agenten synchronisiert",
+    "editing": "Ziel bearbeiten",
+    "syncHint": "Die Synchronisierung unterbricht die aktuelle Arbeit nicht",
+    "inProgress": "Laufendes Ziel",
+    "pause": "Ziel pausieren",
+    "close": "Zielstatus schließen",
   },
   "onboarding": {
     "title": "Erste Schritte",
@@ -715,7 +731,7 @@ sklm: {
       "mcp": "MCP",
       "subagents": "Subagenten",
       "import": "Importieren Sie",
-      "projects": "Projekte",
+      "projects": "Archivierte Chats",
       "remoteHosts": "Remote-Hosts",
       "devices": en.settings.nav.devices,
       "info": "Informationen"
@@ -1323,6 +1339,8 @@ sklm: {
     "open": "Projekt öffnen",
     "openFolder": "Ordner öffnen",
     "none": "Kein Projekt",
+    "noProject": "Kein Projekt",
+    "allProjects": "Alle Projekte",
     "clear": "Projekt löschen",
     "title": "Projekte",
     "add": "Projekt hinzufügen",
@@ -1514,6 +1532,7 @@ sklm: {
     "resize": "Größe des Arbeitsfensters ändern",
     "maximize": "Expand work panel",
     "restore": "Restore work panel",
+    "collapse": "Arbeitsfenster einklappen",
     "toolsAndPanels": "Werkzeuge & Panels",
     "tabsLabel": "Seitenpanel-Tabs",
     "new": {
@@ -2120,6 +2139,8 @@ sklm: {
     "recovered": "Kontextzusammenfassung fehlgeschlagen; Der aktuelle Kontext wurde beibehalten und die Aufgabe wird fortgesetzt.",
     "failed": "Kontextkomprimierung fehlgeschlagen.",
     "failedRetrying": "Die Kontextkomprimierung ist fehlgeschlagen und wird an einer späteren Nachrichtengrenze erneut versucht.",
+    "queuePaused": "Die Warteschlange wurde nach einem Kontextfehler pausiert; ausstehende Entwürfe bleiben erhalten.",
+    "compactAndResume": "Kontext komprimieren und fortfahren",
     "longThreadWarning": "Kontext komprimiert. Lange Threads verlieren mit jeder Komprimierung frühere Details. Starten Sie eine neue Sitzung für nicht zusammenhängende Arbeiten."
   },
   "notifications": {

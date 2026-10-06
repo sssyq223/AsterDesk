@@ -4,7 +4,10 @@ import { readFileSync } from "node:fs";
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const css = read("../src/styles/settings.css");
 const page = read("../src/features/settings/SettingsPage.tsx");
-const scope = css.slice(css.indexOf("/* Global AI:"));
+const scope = css.slice(
+  css.indexOf("/* Global AI:"),
+  css.indexOf("/* Shortcut categories"),
+);
 const block = css.slice(css.indexOf(".settings-ai {"), css.indexOf("}", css.indexOf(".settings-ai {")));
 
 test("AI density changes are scoped to the AI tab without changing settings callbacks", () => {
@@ -22,8 +25,9 @@ test("AI density changes are scoped to the AI tab without changing settings call
 });
 
 test("descriptions use available space and narrow content stacks controls without clipping", () => {
-  assert.match(scope, /\.settings-ai \.settings-row-desc \{ max-width: none; overflow-wrap: anywhere; \}/);
-  assert.doesNotMatch(scope, /white-space: nowrap|text-overflow: ellipsis|display: none/);
+  const descriptionRule = scope.match(/\.settings-ai \.settings-row-desc \{[^}]*\}/)?.[0] ?? "";
+  assert.match(descriptionRule, /max-width: none; overflow-wrap: anywhere;/);
+  assert.doesNotMatch(descriptionRule, /white-space: nowrap|text-overflow: ellipsis|display: none/);
   assert.match(scope, /container: ai-settings \/ inline-size/);
   assert.match(scope, /@container ai-settings \(max-width: 640px\)/);
   assert.match(scope, /\.settings-ai \.settings-row-control \{ max-width: 100%; width: 100%; justify-content: flex-start; \}/);

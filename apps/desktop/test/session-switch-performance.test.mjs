@@ -108,7 +108,7 @@ test("sidebar owns feedback and prefetch while store owns workspace alignment", 
   assert.match(sidebar, /onPointerEnter=\{\(\) => scheduleSessionPrefetch\(session\.id\)\}/);
   assert.match(sidebar, /onFocus=\{\(\) => void prefetchSession\(session\.id\)/);
   const projectSelection = sidebar.match(
-    /const selectProjectSession[\s\S]*?\n  const selectTemporarySession/,
+    /const selectSessionRow[\s\S]*?\n  const selectProjectSession/,
   )?.[0] ?? "";
   assert.match(projectSelection, /await selectSession\(session\.id\)/);
   assert.doesNotMatch(projectSelection, /await selectProject\(|activateProject\(/);
@@ -178,7 +178,10 @@ test("reopening a running session never lets durable detail erase its live tail"
   // A warm pane must not reveal one deferred frame from before the stream was
   // captured; its first visible render uses the selected live snapshot.
   assert.match(transcript, /const paneRevealed = paneVisible && !wasPaneVisibleRef\.current/);
-  assert.match(transcript, /firstCommit \|\| paneRevealed \|\| isRunning \? messages : deferredMessages/);
+  assert.match(
+    transcript,
+    /firstCommit \|\|\s*paneRevealed \|\|\s*isRunning \|\|\s*transcriptTailChanged[\s\S]*?\? messages\s*: deferredMessages/,
+  );
 });
 
 test("reopening an idle session keeps a completed live tail until the durable page has it (D324)", () => {

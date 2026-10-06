@@ -74,7 +74,6 @@ export function ComposerModelPicker({
     thinkingListRef,
     modelGroups,
     toggleModelGroup,
-    flatModels,
     thinkingMenuLevels,
     showView,
     selectModel,

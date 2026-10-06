@@ -1007,15 +1007,24 @@ identify the platform validation still needed.
 
 #### E2E-010: Abort generation
 
-- **Preconditions**: A session can produce both a deliberately delayed first
-  token and a streaming response.
+- **Preconditions**: A session can produce a deliberately delayed first token,
+  a streaming response, and a long-running tool after intermediate assistant
+  text.
 - **Steps**: 1) Send ordinary text and stop before assistant text, thinking, or
   a tool row begins. 2) Confirm the user row is undone and the text returns to
   the composer. 3) Send again, wait for partial output, then stop during the
-  stream. 4) Observe the transcript and composer.
+  stream. 4) Start the long-running tool, wait until the intermediate text and
+  tool process are visible, then stop the turn. 5) Observe the transcript and
+  composer.
 - **Expected**: The unanswered send is undone and its draft restored. The
   streaming send stops with its partial response preserved and no draft
-  restoration or duplicate user turn. The session remains usable.
+  restoration or duplicate user turn. A `TOOL_ABORTED` result is shown as an
+  aborted turn internally, while the process header continues to show elapsed
+  time and step count without an execution-failure label. The already-visible
+  intermediate text and process remain in place while no completed final answer
+  exists, and the viewport does not jump to an earlier request. After a completed
+  final answer arrives, the preceding process uses the normal collapsed state.
+  The session remains usable.
 - **Specs linked**: `03-runtime/02-agent-runtime.md`
 - **Acceptance**: C (abort)
 - **Milestone**: M2
@@ -2430,7 +2439,7 @@ identify the platform validation still needed.
 
 - **Preconditions**: Plugin with `ui.panel` enabled.
 - **Steps**: 1) Set the app language to English and open a panel whose manifest declares localized `ui.title.en` and `ui.title.zh-CN`; confirm the native window/launcher identity remains available without a host-rendered title. 2) Set the app language to Simplified Chinese and reopen the panel; confirm the panel content remains plugin-owned. 3) While the panel stays open, switch the app language to Korean and confirm the live `appearance:changed` event updates the panel controls, safe-area reminder, and accessible labels without reopening it. 4) Open the panel on macOS, Windows, and Linux; confirm the same frameless 46px drag band, fixed top-right capsule fully contained inside that band, and exactly three accessible controls. 5) Exercise minimize, maximize, restore, close, keyboard focus, light/dark themes, page-defined light/dark backgrounds, and reduced motion on every platform. 6) Render a plugin-owned titlebar/toolbar; verify fixed/sticky UI uses `--pi-plugin-titlebar-height`, its interactive controls use `no-drag`, and clicks outside the capsule in the top 46px are treated as window dragging. 7) On Windows with classic scrollbars, scroll a panel with content overflow and inspect the right edge. 8) Open a development plugin and confirm the localized reminder explains that the top 46px is not clickable outside the capsule. 9) Reopen a minimized panel. 10) Invoke panel bridge APIs (`ui.showToast`, optional fs/net with grants). 11) Close the panel from the capsule and by disabling or uninstalling the plugin.
-- **Expected**: Panel runs in its sandboxed window/partition; all three platforms use one host-owned frameless chrome contract with no native traffic lights, host-rendered title, or application menu; the top drag band is exactly 46px, and the minimal capsule stays fixed at the top-right without exceeding it. The capsule contains minimize/maximize-or-restore/close, follows the plugin page's surface/text colors, and never forces a black surface onto a light page. A v2 page marked `pi-plugin-chrome` uses `--pi-plugin-titlebar-height` and starts its own content directly below the 46px band without an additive duplicate spacer; a legacy page keeps the compatibility offset. A panel's stable scrollbar gutter is scoped to its actual content scroller; Windows does not show a second root-level empty side rail outside the page surface. The plugin owns its title and toolbar; the host drag strip remains usable, blocks clicks outside the capsule, and development panels alone show the reminder. Reopening restores the existing panel; switching to Korean while the panel remains open updates the host capsule, reminder, and accessible labels in place; bridge calls remain permission-checked and the host remains stable on panel close. Closing a panel must not throw a main-process `TypeError: Object has been destroyed` or show an uncaught-exception dialog.
+- **Expected**: Panel runs in its sandboxed window/partition; all three platforms use one host-owned frameless chrome contract with no native traffic lights, host-rendered title, or application menu; the top drag band is exactly 46px, and the minimal capsule stays fixed at the top-right without exceeding it. The capsule contains minimize/maximize-or-restore/close, follows the plugin page's surface/text colors, never forces a black surface onto a light page, and keeps the close control visibly distinct before hover. A v2 page marked `pi-plugin-chrome` uses `--pi-plugin-titlebar-height` and starts its own content directly below the 46px band without an additive duplicate spacer; a legacy page keeps the compatibility offset. A panel's stable scrollbar gutter is scoped to its actual content scroller; Windows does not show a second root-level empty side rail outside the page surface. The plugin owns its title and toolbar; the host drag strip remains usable, blocks clicks outside the capsule, and development panels alone show the reminder. Reopening restores the existing panel; switching to Korean while the panel remains open updates the host capsule, reminder, and accessible labels in place; bridge calls remain permission-checked and the host remains stable on panel close. Closing a panel must not throw a main-process `TypeError: Object has been destroyed` or show an uncaught-exception dialog.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`, `04-ux/07-ui-design-system.md`, `07-plugins/01-plugin-system.md`, `07-plugins/03-plugin-api.md`, `07-plugins/04-plugin-security.md`, `07-plugins/12-plugin-ipc-and-host-services.md`, ADR 0081, ADR 0082, ADR 0092, ADR 0093
 - **Acceptance**: G (isolated panel)
 - **Status**: Documented
@@ -7713,6 +7722,74 @@ identify the platform validation still needed.
   because the host has no device backend yet, so this scenario stays Draft until
   audio lands.
 
+### E2E-PLUGIN-wallpaper-fills-shell-and-panel-follows-theme
+
+- **Preconditions:** A built desktop with the bundled Wallpaper Engine plugin,
+  an isolated profile, and local image/video Workshop fixtures with portrait,
+  landscape, and long-title entries. No Steam or network access is required.
+- **Steps:** Open the plugin panel in light theme, verify the All, Scene, Video,
+  Image, and Web category counts, filter the catalog, resize it through one-,
+  two-, and three-column widths, and confirm one-line and two-line cards remain
+  equal height. Select a long-title image and switch through Complete, Fill,
+  Center, and Stretch display modes. Resize the main
+  window and visit both a conversation and Settings. On one wallpaper whose
+  local subject region differs from the dominant perimeter colour, switch
+  between light and dark themes and inspect transcript, composer placeholder,
+  project labels, and chat labels. Reopen the panel in dark theme, select a
+  video, seek it and wait through a loop, then
+  disable the plugin.
+- **Expected:** Cards never cross their borders, short cards do not stretch to
+  arbitrary grid-track heights, and titles reserve exactly two lines with
+  the full value available as native hover text. The wallpaper kind is a compact
+  pill at the preview's lower-left corner rather than a separate text row.
+  The panel title shares the host titlebar row without colliding with the
+  window-control capsule or leaving a second 46px blank band above it.
+  Project-declared media files are preferred over unrelated folder assets;
+  static and animated GIF previews load instead of showing empty frames. Empty
+  categories show a local empty state without losing the complete catalog.
+  Complete mode preserves the whole frame and aspect ratio; its uncovered area
+  uses the preview's dominant perimeter color, with the active theme surface as
+  fallback, rather than a black or blurred duplicate strip. Fill preserves
+  aspect ratio and may crop; Center uses native pixels; Stretch is the only mode allowed to distort. The selected mode
+  persists after closing and reopening the panel. Scene entries use their
+  preview only while the isolated WebWallGL 2.1 runtime loads, then replace it with
+  a live frame at the client-area resolution; low-resolution Workshop previews
+  never remain as the final full-window background.
+  The selected video starts, seeks, and loops through valid `206 Partial
+  Content` responses. The panel and
+  host capsule stay readable in both palettes. The selected image/video fills
+  the complete client area without cropping or blurred side fills. Only the
+  complete main pane remains sharp and unblurred. The left navigation rail is
+  primarily tinted by the sampled wallpaper color and uses only a light blur.
+  The sampled artwork colour tints the wallpaper surfaces but never overrides
+  the selected application theme. Light theme gives transcript, composer,
+  project, and chat labels the daytime dark-text palette; dark theme switches
+  all of them to the night light-text palette. The switch remains a reliable
+  manual contrast override when dominant-colour sampling does not represent the
+  area behind text. Assistant content fragments, process headers, message metadata, and
+  context compaction checkpoints remain transparent and borderless, using the
+  selected text palette directly over the artwork. Only the composer keeps its
+  independent wallpaper-tinted glass layer. A turn containing multiple replies,
+  tool runs, and steering messages never becomes one oversized panel; process
+  summaries and metadata remain compact independent rows.
+  Scrolling never paints a message into the translucent conversation toolbar.
+  Settings rows and code blocks inherit a stronger non-blurred tint sampled
+  from the wallpaper instead of turning into opaque light-theme slabs.
+  Disabling the plugin removes both the
+  background and every wallpaper-only surface override, restoring the ordinary
+  transcript surfaces.
+- **Automation:** `apps/desktop/test/wallpaper-engine-plugin.test.mjs` covers
+  discovery, project-declared media selection, declared case-insensitive GIF
+  previews, byte-range parsing and response wiring, category counts/filtering,
+  renderer resource policy, full-window sizing, responsive cards, title
+  containment, and panel theme wiring. Native resize/playback and the visual
+  blur boundary remain manual candidate checks.
+- **Specs:** `04-ux/08-component-spec.md`, `07-plugins/03-plugin-api.md`.
+- **Acceptance:** G (plugins), Quality.
+- **Milestone:** M6+.
+- **Status:** Partially automated; run the targeted contract test and manual
+  candidate check against the packaged executable.
+
 ## 8. Traceability Matrix
 
 | Acceptance | Scenarios |
@@ -7772,6 +7849,7 @@ identify the platform validation still needed.
 | E — Tools & permissions (capability level move) | E2E-CAPABILITY-move-across-levels |
 | F — Persistence (capability level move) | E2E-CAPABILITY-move-across-levels |
 | Quality (capability level move) | E2E-CAPABILITY-move-across-levels |
+| G / Quality — Wallpaper Engine | E2E-PLUGIN-wallpaper-fills-shell-and-panel-follows-theme |
 
 | Milestone | Scenarios |
 |---|---|
@@ -7804,6 +7882,7 @@ identify the platform validation still needed.
 | Quality (legacy subagent turn limit) | E2E-SUBAGENT-legacy-turn-limit-frontmatter-is-ignored |
 | M6+ (disclosure reading position) | E2E-CHAT-disclosure-toggle-keeps-reading-position |
 | M6+ (capability level move) | E2E-CAPABILITY-move-across-levels |
+| M6+ (Wallpaper Engine) | E2E-PLUGIN-wallpaper-fills-shell-and-panel-follows-theme |
 | E — Tools & permissions (builtin subagent defaults) | E2E-SUBAGENT-settings-lists-builtin-defaults |
 | Quality (builtin subagent defaults) | E2E-SUBAGENT-settings-lists-builtin-defaults |
 | C — Conversation & stream (opaque floating surfaces) | E2E-CHAT-opaque-floating-decision-and-retry-surfaces |
@@ -10203,18 +10282,21 @@ This test plan spec is accepted when:
   3. Trigger compaction while task D still has tool results or `toolUse`
      pending, and capture the next provider request.
   4. Restart and reopen the session, then send another prompt.
-- **Expected**: A completed-turn checkpoint has an empty retained tail; the next
-  request contains its summary plus task C and no bare A/B prompts. An active
-  checkpoint retains exactly the latest active user prompt, with no older user
-  prompts or pre-boundary assistant/tool messages. Restart honors
-  `retainedTailMode`, and legacy multi-user tails normalize to the latest user
-  message. If automatic summary generation fails, the fallback retains a
-  bounded recent user tail even after a completed turn, and a later retry
-  removes only the synthetic recovery notice while preserving any carried
-  summary. The visible transcript remains complete and checkpoint rows remain.
+- **Expected**: A completed-turn checkpoint carries a bounded coherent recent
+  window in which any retained A/B prompts are accompanied by their assistant
+  outcomes; task C is the sole new instruction. An active checkpoint retains
+  the latest user goal plus the newest provider-valid assistant/tool-call/tool-
+  result sequence under the window budget, with no orphan tool result. Restart
+  honors `retainedTailShape: "recent_window"`; legacy tails still normalize to
+  the latest user message. If automatic summary generation fails, the fallback
+  carries the previous summary plus the same bounded recent window. A later
+  retry removes only the synthetic recovery notice while preserving the carried
+  summary. A summary range too large for one request is processed in bounded
+  contiguous chunks. The visible transcript remains complete and checkpoint
+  rows remain.
 - **Specs linked**: `03-runtime/02-agent-runtime.md`,
   `03-runtime/04-data-storage.md`, `03-runtime/16-tool-result-limits.md`,
-  `08-meta/decisions-log.md` (D275), ADR 0136
+  `08-meta/decisions-log.md` (D275), ADR 0136, ADR 0301
 - **Acceptance**: C (chat/stream), F (persistence), Quality
 - **Milestone**: M5
 - **Status**: Unit-covered (`packages/agent-runtime/src/runtime.test.ts`,
@@ -11216,13 +11298,18 @@ are withdrawn with ADR 0165.
   portable exe without running the NSIS installer. 3) Confirm the process
   environment includes `PORTABLE_EXECUTABLE_FILE`. 4) Invoke Check for Updates.
   5) Confirm Settings → Info offers the releases page rather than Restart to
-  update. 6) Quit and relaunch the same portable file.
+  update. 6) While the first portable instance remains open, launch the same
+  portable file again and confirm the existing window remains usable, still
+  has its taskbar icon, and records no renderer or agent-sidecar resource
+  failure. 7) Quit and relaunch the same portable file.
 - **Expected**: Both Windows artifacts are space-free and uploaded. `latest.yml`
   points at the NSIS installer only. The portable exe starts without a setup
   wizard or administrator prompt, uses the existing application data directory,
   and reports update mode `manual`. An available update does not download or
-  run `AsterDesk-Setup-<version>.exe`. Relaunch restores sessions from that
-  same profile.
+  run `AsterDesk-Setup-<version>.exe`. Concurrent launches use separate temp
+  extraction directories, so the rejected second instance cannot remove the
+  running instance's renderer, sidecar, or icon files. Relaunch restores
+  sessions from that same profile.
 - **Specs linked**: `01-product/01-product-scope.md`,
   `06-delivery/06-release-runbook.md`, `03-runtime/07-process-model.md`,
   ADR 0197 / D364

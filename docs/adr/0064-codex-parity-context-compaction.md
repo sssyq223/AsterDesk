@@ -3,7 +3,8 @@
 - Status: Accepted
 - Date: 2026-08-06
 - Deciders: AsterDesk core
-- Amends: ADR 0061 / ADR 0030 / D158 / D200; amended by ADR 0136 and D459
+- Amends: ADR 0061 / ADR 0030 / D158 / D200; amended by ADR 0136, D459, and
+  ADR 0301 (summary-family retention now follows native PI's recent window)
 
 ## Context
 

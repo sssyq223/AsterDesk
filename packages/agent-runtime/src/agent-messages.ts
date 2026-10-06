@@ -5,7 +5,10 @@
  * shape, so the conversions live here instead of being duplicated per loop.
  */
 
-import type { JsonValue } from "@earendil-works/pi-agent-core";
+import type {
+  AgentMessage,
+  JsonValue,
+} from "@earendil-works/pi-agent-core";
 import type { Usage } from "@earendil-works/pi-ai";
 import type { MessageUsage } from "@asterdesk/shared";
 
@@ -135,4 +138,60 @@ export function assistantContent(content: unknown): AssistantContent {
   // only the newest section instead of painting `firstPlanning...` on one row.
   const thinking = thinkingBlocks.join("\n\n");
   return { text, thinking, hasText, hasThinking };
+}
+
+/**
+ * Bound text while keeping both its beginning and end. Compaction uses this
+ * when one message alone cannot fit a retained-window or summary chunk.
+ */
+export function truncateTextWithMarker(
+  text: string,
+  maxChars: number,
+  marker: string,
+): string {
+  if (text.length <= maxChars) return text;
+  if (maxChars <= marker.length) return marker.trim().slice(0, maxChars);
+  const retainedChars = maxChars - marker.length;
+  const headChars = Math.ceil(retainedChars * 0.75);
+  const tailChars = retainedChars - headChars;
+  return `${text.slice(0, headChars)}${marker}${
+    tailChars > 0 ? text.slice(-tailChars) : ""
+  }`;
+}
+
+/**
+ * Bound the text blocks of one model message without removing tool-call or
+ * image blocks, keeping the result structurally replayable by the provider.
+ */
+export function truncateMessageText(
+  message: AgentMessage,
+  maxChars: number,
+  marker: string,
+): AgentMessage {
+  const content: unknown = (message as { content?: unknown }).content;
+  if (typeof content === "string") {
+    const text = truncateTextWithMarker(content, maxChars, marker);
+    return text === content
+      ? message
+      : ({ ...message, content: text } as AgentMessage);
+  }
+  if (!Array.isArray(content)) return message;
+  let remaining = maxChars;
+  let changed = false;
+  const blocks = content.map((block) => {
+    if (!isRecord(block) || typeof block.text !== "string") return block;
+    if (block.text.length <= remaining) {
+      remaining -= block.text.length;
+      return block;
+    }
+    changed = true;
+    const text = truncateTextWithMarker(
+      block.text,
+      Math.max(1, remaining),
+      marker,
+    );
+    remaining = 0;
+    return { ...block, text };
+  });
+  return changed ? ({ ...message, content: blocks } as AgentMessage) : message;
 }

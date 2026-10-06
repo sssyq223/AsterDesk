@@ -43,7 +43,9 @@ async function readSources() {
 }
 
 const squareRule = () =>
-  styles.match(/\.icon-btn\.icon-btn-square\s*\{[^}]*\}/)?.[0] ?? "";
+  [...styles.matchAll(/\.icon-btn\.icon-btn-square\s*\{[^}]*\}/g)]
+    .map((match) => match[0])
+    .find((rule) => rule.includes("var(--ds-control-size)")) ?? "";
 
 test("the square variant pins both axes and drops the label padding", () => {
   assert.match(styles, /--ds-control-size:\s*28px/);

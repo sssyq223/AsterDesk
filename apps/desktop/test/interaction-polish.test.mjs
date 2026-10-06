@@ -55,9 +55,9 @@ test("scrollbars are transparent at rest and reveal on hover, focus, or scrollin
   );
 });
 
-test("no partial sets scrollbar-width or scrollbar-color (they disable the pseudo-elements)", () => {
+test("specialized hidden scrollers do not install a competing scrollbar color", () => {
   const declarations = styles.replace(/\/\*[\s\S]*?\*\//g, "");
-  assert.doesNotMatch(declarations, /scrollbar-width\s*:/);
+  assert.match(declarations, /scrollbar-width:\s*none/);
   assert.doesNotMatch(declarations, /scrollbar-color\s*:/);
 });
 
@@ -67,8 +67,8 @@ test("the renderer entry installs the scroll-reveal mark", async () => {
   assert.match(main, /installScrollbarReveal\(document\);/);
 });
 
-test("all renderer scrollbars share the compact reveal contract", () => {
-  assert.doesNotMatch(styles, /\.sidebar-session-groups[^{}]*::-webkit-scrollbar/);
+test("visible renderer scrollbars share the compact reveal contract", () => {
+  assert.match(styles, /\.sidebar-session-groups::-webkit-scrollbar\s*\{[^}]*width:\s*0;[^}]*height:\s*0/);
   assert.doesNotMatch(styles, /--sidebar-scrollbar-thumb-hover/);
   assert.match(styles, /:focus-within::-webkit-scrollbar-thumb/);
 });

@@ -46,6 +46,7 @@ Outer frame that positions Topbar, Sidebar, MainChat, and WorkPanel. Owns resize
 | Work panel open in a fixed client area | Work panel keeps its committed width while MainChat keeps its 450px hard floor; the expanded sidebar yields first when the budget is exhausted |
 | Preview (maximize) | MainChat is unmounted and the work panel fills the client area beside the sidebar; a window-level chrome row keeps shell actions and native window controls available |
 | Fullscreen | Topbar remains; sidebar toggle and artifact-driven panel stay available |
+| Host wallpaper active | One image/video surface or live WebWallGL scene fills the background layer according to the persisted display mode. A scene preview may appear only while its first live frame loads. Contain is the proportional, uncropped default; Cover, Center, and Stretch expose the other unavoidable framing trade-offs. The main pane stays transparent and unblurred; only the left navigation rail and bounded interactive surfaces use glass. Normal non-wallpaper mode keeps its original surfaces. |
 
 ### 1.4 Interactions
 
@@ -84,6 +85,46 @@ Outer frame that positions Topbar, Sidebar, MainChat, and WorkPanel. Owns resize
 - Window resize: native edges and corners resize the fixed application window;
   they never resize or reserve the work panel. Responsive layout follows
   [07-ui-design-system.md](07-ui-design-system.md) §10.1
+- Host wallpaper: the renderer owns one non-interactive background media
+  surface below shell content. It follows every client-area resize directly;
+  shell chrome must not synthesize blurred side fills or apply a white tint.
+  Contain preserves the full source aspect ratio and fills uncovered space with
+  the dominant perimeter color sampled from the current preview (falling back
+  to the active theme surface), Cover preserves aspect ratio while cropping,
+  Center uses native pixels, and Stretch is the only mode that may distort. The
+  selector persists the choice globally and defaults unknown or absent values
+  to Contain.
+  Scene wallpapers load inside an isolated host-owned WebWallGL 2.1 frame. Their
+  Workshop preview is a temporary loading placeholder only; after WebWallGL
+  reports a rendered frame, the live canvas replaces it. A runtime that cannot
+  produce a frame within the watchdog window is removed instead of leaving a
+  low-resolution preview enlarged across the application. The host requests
+  native scene texture resources so proportional Cover cropping never enlarges
+  a policy-downscaled intermediate texture and softens the visible crop.
+  Wallpaper mode uses independent DSH-style readability layers instead of one
+  full-window blur. The image remains sharp across the main pane. The left
+  navigation rail uses a wallpaper-color-dominant translucent surface with only
+  a light blur (8px in the main shell and 10px in settings). Sampling supplies
+  the wallpaper colour tint and letterbox fill, while the selected application
+  theme controls contrast: Day uses dark text and light tinted surfaces; Night
+  uses light text and dark tinted surfaces. Switching theme therefore remains
+  a manual readability override when a busy local region does not match the
+    sampled dominant colour. Composer placeholder text follows that palette;
+    sidebar section labels, project/chat titles, and icons use one uniform dark
+    foreground in Day and one uniform light foreground in Night. Assistant prose, process headers,
+  message metadata, and context compaction checkpoints remain borderless and transparent like the ordinary
+  night transcript, using the selected text palette directly over the artwork.
+  The composer retains its separately tuned wallpaper-matched glass surface.
+  Settings rows, extension tiles,
+  update notices, and code blocks use stronger non-blurred versions of that
+  floor. This preserves the wallpaper's palette without allowing a bright or
+  busy frame to erase text contrast. None of these overrides apply when the
+  wallpaper host is inactive. A multi-part assistant turn never becomes one
+  oversized panel: prose fragments, process summaries, and metadata remain
+  transparent transcript rows. The transcript viewport starts below the
+  translucent conversation toolbar, so scrolled messages never paint into the
+  titlebar band. These overrides are conditional on an active host wallpaper
+  and never affect the default shell.
 
 ### 1.5 Accessibility
 
@@ -819,7 +860,14 @@ error presentation. The compact header shows elapsed time and the visible
 process step count. Its thinking label applies only while the latest activity
 is streaming reasoning without answer text; streamed answers use the
 processing label. Delegation cards and individual tool details remain
-available inside the compact process.
+available inside the compact process. A settled turn collapses its process only
+after it has a completed final answer. If Stop, a tool failure, or a transport
+edge ends the turn before that conclusion, the process rows that were visible
+while running remain mounted. A persisted `TOOL_ABORTED` result labels that
+turn as aborted internally, while its process header continues to show the
+normal elapsed time and step count rather than an execution-failure label. This
+preserves the unfinished content and viewport instead of collapsing the
+transcript back to the turn's earlier user request.
 
 `thinkingDisplayMode` defaults to `detailed`. In `compact`, reasoning text and
 excerpts are absent, active reasoning has a status indicator, and completed

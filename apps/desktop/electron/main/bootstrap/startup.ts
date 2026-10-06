@@ -14,6 +14,7 @@ import {
   installPluginAssetProtocol,
   registerPluginAssetScheme,
 } from "../plugin-asset-protocol";
+import { installWallpaperEngineProtocol, registerWallpaperEngineScheme } from "../wallpaper-engine";
 import { applyNetworkProxyFromAppSettings } from "../network-proxy";
 import { readCloseBehavior } from "../window-preferences";
 import { createAgentHostBridge, type AgentHostBridge } from "../agent-host-bridge";
@@ -33,6 +34,7 @@ import type { Logger } from "../logger";
 import type { PluginRuntime } from "../plugin-runtime";
 import { runSessionListProbe } from "../session-list-probe";
 import { startLanRemoteServer, type LanRemoteServer } from "../lan-remote-server";
+import type { WallpaperEngineService } from "../wallpaper-engine";
 
 type IpcInvoker = (
   channel: string,
@@ -75,6 +77,7 @@ export type StartupDependencies = {
   modelsDevCatalog: ModelsDevCatalog;
   plugins: PluginRuntime;
   activeTurns: Map<string, string>;
+  wallpaperEngine: WallpaperEngineService;
   /**
    * Shared busy check from `runtime/session-coordination.ts`. The queue must
    * stay held while a turn's announcement is still running, so this cannot be
@@ -120,6 +123,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
   // Electron only accepts scheme privileges before the app is ready, and this
   // runs from the composition root, before the `whenReady` promise can settle.
   registerPluginAssetScheme();
+  registerWallpaperEngineScheme();
   void app.whenReady().then(async () => {
     const {
       hasSingleInstanceLock,
@@ -161,6 +165,7 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
     installPluginAssetProtocol((pluginId, assetPath) =>
       plugins.resolveThemeAsset(pluginId, assetPath),
     );
+    installWallpaperEngineProtocol(deps.wallpaperEngine);
     // Load the close-behavior preference before the first window exists: the
     // close handler reads `closeBehavior` synchronously, and a window created
     // while it still held the "ask" default would prompt a user who already
@@ -384,7 +389,10 @@ export function registerApplicationStartup(deps: StartupDependencies): void {
              })()`,
             );
             probe.appName = app.getName();
-            probe.menuCount = Menu.getApplicationMenu()?.items.length ?? 0;
+            const applicationMenu = Menu.getApplicationMenu();
+            probe.menuCount = applicationMenu?.items.length ?? 0;
+            probe.visibleMenuCount =
+              applicationMenu?.items.filter((item) => item.visible).length ?? 0;
             if (!host || !window) throw new Error("session-list probe requires a healthy desktop");
             probe.sessionList = await runSessionListProbe({
               dataDir,

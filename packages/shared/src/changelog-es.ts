@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.16.3",
+    date: "2026-10-06",
+    highlights: [
+      "Explora y aplica proyectos de Wallpaper Engine de Steam Workshop desde el complemento integrado, con búsqueda, categorías, cuadrícula de vistas previas y ajuste persistente.",
+      "Reproduce fondos de imagen, vídeo, web y escena en una superficie administrada por el host, con vídeo por rangos, WebWallGL aislado e interacción del puntero.",
+      "Las superficies diurnas y nocturnas teñidas por el fondo mantienen legibles las conversaciones, los ajustes, el código, el compositor y la barra lateral; sin fondo, la interfaz estándar no cambia.",
+    ],
+  },
+  {
     version: "0.16.2",
     date: "2026-09-30",
     highlights: [

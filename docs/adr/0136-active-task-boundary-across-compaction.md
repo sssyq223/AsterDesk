@@ -4,6 +4,8 @@
 - Date: 2026-08-31
 - Deciders: AsterDesk core
 - Amends: ADR 0064 / D203
+- Amended by: ADR 0301 (new checkpoints retain a coherent PI recent window;
+  legacy checkpoints keep this ADR's conservative latest-user normalization)
 
 ## Context
 

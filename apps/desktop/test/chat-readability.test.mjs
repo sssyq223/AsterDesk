@@ -15,7 +15,7 @@ test('chat readability uses scalable sizes and keeps transcript English typograp
   assert.doesNotMatch(css, /\.tool-row-head\.is-run \.tool-row-summary[\s\S]*?font-family:\s*var\(--font-mono\)/);
   assert.doesNotMatch(css, /font-size:\s*\d+px/);
   assert.match(css, /--chat-tool-ink: var\(--ds-info\)/);
-  assert.match(css, /--chat-tool-heading: var\(--ds-activity-heading\)/);
+  assert.match(css, /--chat-tool-heading: var\(--ds-info\)/);
   assert.match(css, /\.thread-content :is\(\.tool-row-name, \.tool-activity-label\)\s*\{[\s\S]*?color: var\(--chat-tool-ink\);[\s\S]*?font-weight: var\(--font-weight-normal\)/);
   assert.match(css, /\.thread-content \.tool-activity-label\s*\{[\s\S]*?font-weight: var\(--font-weight-normal\)/);
   assert.match(css, /\.tool-row-content\.is-error[\s\S]*color: var\(--ds-error\)/);
@@ -30,11 +30,11 @@ test('runtime phase colors and Markdown code sizes survive readability overrides
   assert.match(css, /\.thread-content \.prose-chat \.code-block pre code\s*\{\s*font-size: var\(--text-sm\);/);
 });
 
-test('chat typography uses 14px prose, 13px tool text, and 12px code/output text', () => {
+test('chat typography keeps prose and activity rows aligned while code remains compact', () => {
   const tokens = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8');
   assert.match(css, /\.thread-content \.prose-chat:not\(\.thinking-prose\)\s*\{[^}]*font-size: var\(--text-base\)/);
   assert.match(css, /\.thread-content \.thinking-prose\s*\{[^}]*font-size: var\(--text-md\)/);
-  assert.match(css, /\.subagent-topology-node-summary\)\s*\{[^}]*font-size: var\(--text-md\)/);
+  assert.match(css, /\.subagent-topology-node-summary\)\s*\{[^}]*font-size: var\(--text-base\)/);
   for (const [name, pixels] of [['base', 14], ['md', 13], ['sm', 12]]) {
     assert.ok(tokens.includes(`--text-${name}: calc(${pixels}px * var(--font-scale))`));
   }

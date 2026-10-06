@@ -81,7 +81,7 @@ test("an image-only user message still offers copy", () => {
   const items = userMessageMenuItems({
     t,
     text: "",
-    selectTarget: { querySelector: () => ({}) },
+    selectTarget: { matches: () => false, querySelector: () => ({}) },
     editable: false,
     running: false,
     revision: null,

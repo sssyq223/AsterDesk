@@ -62,6 +62,8 @@ import type {
   PluginViewMeta,
   PluginScenicThemesDestinationMeta,
   PluginTheme,
+  WallpaperItem,
+  WallpaperScanResult,
   MarketPluginSummary,
   MarketPluginDetail,
   PluginInstallResult,
@@ -1134,6 +1136,9 @@ export const api = {
   listPluginScenicThemesDestinations: () => invoke<PluginScenicThemesDestinationMeta[]>(IPC.invoke.pluginScenicThemesDestinations),
   setPluginScenicThemeBlur: (pluginId: string, themeId: string, blur: number) => invoke(IPC.invoke.pluginScenicThemesSetBlur, { pluginId, themeId, blur }),
   listPluginServices: () => invoke<PluginServiceStatus[]>(IPC.invoke.pluginServices),
+  listWallpapers: () => invoke<WallpaperScanResult>(IPC.invoke.wallpaperList),
+  selectWallpaper: (id: string | null) => invoke<WallpaperItem | null>(IPC.invoke.wallpaperSelect, id),
+  clearWallpaper: () => invoke<{ ok: true }>(IPC.invoke.wallpaperClear),
   /**
    * Work panel views, already filtered by permission, activation scope, and
    * entry existence, with titles resolved for the active locale (ADR 0104).
