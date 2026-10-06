@@ -471,6 +471,13 @@ test("device pairing link reports clipboard success and failure", async () => {
   assert.match(source, /copied \? t\("chat\.copied"\) : t\("chat\.copy"\)/);
 });
 
+test("relay URL application reports validation progress and its outcome", async () => {
+  const source = await readFile(join(here, "..", "src", "components", "settings", "RemoteDevicesPage.tsx"), "utf8");
+  assert.match(source, /relayBusy \? t\("settings\.devices\.applyingRelayUrl"\) : t\("settings\.devices\.applyRelayUrl"\)/);
+  assert.match(source, /showToast\(t\("settings\.devices\.relayUrlApplied"\), \{ variant: "success" \}\)/);
+  assert.match(source, /showToast\(t\("settings\.devices\.relayUrlApplyFailed", \{ error: message \}\), \{ variant: "error" \}\)/);
+});
+
 test("desktop starts LAN remote control by default with an explicit opt-out", async () => {
   const source = await readFile(join(here, "..", "electron", "main", "bootstrap", "startup.ts"), "utf8");
   assert.match(source, /process\.env\.ASTERDESK_LAN_REMOTE !== "0"/);

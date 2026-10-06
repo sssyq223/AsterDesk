@@ -140,16 +140,20 @@ export function RemoteDevicesPage() {
 
   const configureRelay = useCallback(async () => {
     setRelayBusy(true);
+    setError(null);
     try {
       const next = await api.relayRemoteConfigure(relayUrl);
       setRelayStatus(next);
-      setError(null);
+      setRelayUrl(next.relayUrl ?? "");
+      showToast(t("settings.devices.relayUrlApplied"), { variant: "success" });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
+      const message = caught instanceof Error ? caught.message : String(caught);
+      setError(message);
+      showToast(t("settings.devices.relayUrlApplyFailed", { error: message }), { variant: "error" });
     } finally {
       setRelayBusy(false);
     }
-  }, [relayUrl]);
+  }, [relayUrl, showToast, t]);
 
   const issueRelay = useCallback(async () => {
     setRelayBusy(true);
@@ -294,7 +298,9 @@ export function RemoteDevicesPage() {
               </select>
             </SettingsRow>
             <div className="settings-panel-actions settings-devices-relay-actions">
-              <Button variant="secondary" type="button" disabled={relayBusy || !relayUrl.trim()} onClick={() => void configureRelay()}>{t("settings.devices.applyRelayUrl")}</Button>
+              <Button variant="secondary" type="button" disabled={relayBusy || !relayUrl.trim()} onClick={() => void configureRelay()}>
+                {relayBusy ? t("settings.devices.applyingRelayUrl") : t("settings.devices.applyRelayUrl")}
+              </Button>
             </div>
             {relayStatus?.pairing && relayQr ? (
               <div className="settings-devices-qr-card">
