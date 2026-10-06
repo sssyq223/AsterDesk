@@ -196,7 +196,7 @@
 }
 
 :root[data-theme="light"] .prose-chat li::marker {
-  color: #202124;
+  color: var(--ds-text-primary);
 }
 
 .prose-chat li > p {

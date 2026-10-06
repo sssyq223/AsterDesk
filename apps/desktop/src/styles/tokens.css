@@ -147,6 +147,27 @@
   --ds-send-disabled-bg: color-mix(in oklab, var(--ds-text-primary) 18%, transparent);
   --ds-send-disabled-fg: color-mix(in oklab, var(--gray-900) 70%, transparent);
   --ds-placeholder-ink: color-mix(in oklab, var(--gray-0) 42%, transparent);
+  /* Wallpaper mode keeps artwork colour and contrast policy separate. The
+     renderer supplies --wallpaper-source-color; theme roots own the readable
+     day/night floors so component selectors never shadow theme tokens. */
+  --ds-wallpaper-surface-floor: color-mix(in oklab, #181818 78%, var(--wallpaper-source-color));
+  --ds-wallpaper-inset-floor: color-mix(in oklab, #212121 82%, var(--wallpaper-source-color));
+  --ds-wallpaper-nav-tint: color-mix(in oklab, #181818 30%, var(--wallpaper-source-color));
+  --ds-wallpaper-composer-tint: color-mix(in oklab, #212121 76%, var(--wallpaper-source-color));
+  --ds-wallpaper-text-primary: #f7f8fa;
+  --ds-wallpaper-text-secondary: #d7dce4;
+  --ds-wallpaper-text-muted: #abb4c0;
+  --ds-wallpaper-text-faint: #818b98;
+  --ds-wallpaper-hover: rgb(255 255 255 / 10%);
+  --ds-wallpaper-active: rgb(255 255 255 / 16%);
+  --ds-wallpaper-border-strong: rgb(255 255 255 / 24%);
+  --ds-wallpaper-border-subtle: rgb(255 255 255 / 14%);
+  --ds-wallpaper-raised: #212121;
+  --ds-wallpaper-tile: rgb(255 255 255 / 5%);
+  --ds-wallpaper-tile-deep: rgb(255 255 255 / 10%);
+  --ds-wallpaper-chip: rgb(255 255 255 / 8%);
+  --ds-wallpaper-desktop-shadow: 0 1px 2px rgb(0 0 0 / 92%), 0 0 4px rgb(0 0 0 / 72%);
+  --ds-wallpaper-icon-shadow: 0 1px 1px rgb(0 0 0 / 92%);
   --ds-success: #40c977;
   --ds-warning: #ff8549;
   --ds-error: #ff6764;
@@ -285,6 +306,24 @@
   --ds-send-disabled-bg: #8e8e90; /* gold disabled send chip */
   --ds-send-disabled-fg: #ffffff;
   --ds-placeholder-ink: #4a4c4f;
+  --ds-wallpaper-surface-floor: color-mix(in oklab, #f7f9fb 88%, var(--wallpaper-source-color));
+  --ds-wallpaper-inset-floor: color-mix(in oklab, #e9eef3 90%, var(--wallpaper-source-color));
+  --ds-wallpaper-nav-tint: color-mix(in oklab, #f1f4f7 55%, var(--wallpaper-source-color));
+  --ds-wallpaper-composer-tint: color-mix(in oklab, #ffffff 88%, var(--wallpaper-source-color));
+  --ds-wallpaper-text-primary: #202124;
+  --ds-wallpaper-text-secondary: #4b5d71;
+  --ds-wallpaper-text-muted: #657386;
+  --ds-wallpaper-text-faint: #8f9baa;
+  --ds-wallpaper-hover: #edf2f6;
+  --ds-wallpaper-active: #e1e7ed;
+  --ds-wallpaper-border-strong: #b9c4cf;
+  --ds-wallpaper-border-subtle: #e2e8ef;
+  --ds-wallpaper-raised: #ffffff;
+  --ds-wallpaper-tile: #f7f9fb;
+  --ds-wallpaper-tile-deep: #e1e7ed;
+  --ds-wallpaper-chip: #eef2f6;
+  --ds-wallpaper-desktop-shadow: 0 1px 2px rgb(255 255 255 / 92%), 0 0 4px rgb(255 255 255 / 72%);
+  --ds-wallpaper-icon-shadow: 0 1px 1px rgb(255 255 255 / 92%);
   --ds-field-inset-focus-bg: #ffffff;
   /* Off knob stays white on the pale track; on knob keeps white on near-black. */
   --ds-switch-track-off: #d8e0e8;
@@ -343,6 +382,7 @@
     tokens below. The regular two-pixel rhythm keeps adjacent levels legible
     and makes concentric nesting predictable.
   */
+  --radius-hairline: 2px;
   --radius-3xs: 4px;
   --radius-2xs: 6px;
   --radius-xs: 8px;

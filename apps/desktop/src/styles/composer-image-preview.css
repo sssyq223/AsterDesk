@@ -68,7 +68,7 @@
   margin: auto;
   padding: 18px 24px;
   border: 1px solid var(--gray-700);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--gray-1000);
   color: var(--gray-0);
   overflow: hidden;

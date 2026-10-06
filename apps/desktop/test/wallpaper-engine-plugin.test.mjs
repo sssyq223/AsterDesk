@@ -13,6 +13,7 @@ const require = createRequire(import.meta.url);
 const scanner = require("../resources/plugins/pi.wallpaper-engine/scanner.cjs");
 const wallpaperComponent = require("node:fs").readFileSync(new URL("../src/components/WallpaperBackground.tsx", import.meta.url), "utf8");
 const baseStyles = require("node:fs").readFileSync(new URL("../src/styles/base.css", import.meta.url), "utf8");
+const tokenStyles = require("node:fs").readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
 const settingsStyles = require("node:fs").readFileSync(new URL("../src/styles/settings.css", import.meta.url), "utf8");
 const chatReadabilityStyles = require("node:fs").readFileSync(new URL("../src/styles/chat-readability.css", import.meta.url), "utf8");
 const messagesStyles = require("node:fs").readFileSync(new URL("../src/styles/messages.css", import.meta.url), "utf8");
@@ -244,12 +245,14 @@ test("offers proportional wallpaper fits and keeps navigation glass scoped", () 
 });
 
 test("keeps wallpaper content clear while painting interactive surfaces", () => {
-  assert.match(baseStyles, /--wallpaper-surface-floor:[^;]*#f7f9fb 88%[^;]*var\(--wallpaper-source-color\)/);
-  assert.match(baseStyles, /--wallpaper-nav-tint:[^;]*#f1f4f7 55%[^;]*var\(--wallpaper-source-color\)/);
+  assert.match(baseStyles, /--wallpaper-surface-floor:\s*var\(--ds-wallpaper-surface-floor\);/);
+  assert.match(baseStyles, /--wallpaper-nav-tint:\s*var\(--ds-wallpaper-nav-tint\);/);
+  assert.match(tokenStyles, /--ds-wallpaper-surface-floor:[^;]*#f7f9fb 88%[^;]*var\(--wallpaper-source-color\)/);
+  assert.match(tokenStyles, /--ds-wallpaper-nav-tint:[^;]*#f1f4f7 55%[^;]*var\(--wallpaper-source-color\)/);
   assert.match(baseStyles, /--wallpaper-nav-background:[^;]*var\(--wallpaper-nav-tint\) 72%[^;]*transparent/);
   assert.match(baseStyles, /--wallpaper-solid-surface:\s*var\(--wallpaper-surface-floor\);/);
   assert.match(baseStyles, /\.main-pane\s*\{\s*background:\s*transparent;/s);
-  assert.match(baseStyles, /--wallpaper-desktop-shadow:[^;]*rgb\(0 0 0 \/ 92%\)/);
+  assert.match(tokenStyles, /--ds-wallpaper-desktop-shadow:[^;]*rgb\(0 0 0 \/ 92%\)/);
   assert.match(composerStyles, /\.composer-dock-docked\s*\{\s*background:\s*transparent;/s);
   assert.match(composerStyles, /\.composer-shell\s*\{[^}]*background:\s*var\(--wallpaper-composer-surface\);[^}]*backdrop-filter:\s*blur\(12px\) saturate\(112%\);/s);
   assert.match(proseStyles, /\.code-block\s*\{\s*background:\s*var\(--code-block-bg\);/s);
@@ -306,14 +309,14 @@ test("uses independently tuned DSH-style readability layers in wallpaper mode", 
 });
 
 test("lets wallpaper color dominate the sidebar glass without losing night-theme contrast", () => {
-  assert.match(baseStyles, /data-theme="dark"[^}]*--wallpaper-nav-tint:[^;]*#181818 30%[^;]*var\(--wallpaper-source-color\)/s);
-  assert.match(baseStyles, /data-theme="dark"[^}]*--wallpaper-text-primary:\s*#f7f8fa;[^}]*--wallpaper-active:\s*rgb\(255 255 255 \/ 16%\);/s);
+  assert.match(tokenStyles, /--ds-wallpaper-nav-tint:[^;]*#181818 30%[^;]*var\(--wallpaper-source-color\)/);
+  assert.match(tokenStyles, /--ds-wallpaper-text-primary:\s*#f7f8fa;[^}]*--ds-wallpaper-active:\s*rgb\(255 255 255 \/ 16%\);/s);
   assert.match(settingsStyles, /settings-nav\.sidebar-surface\s*\{[^}]*backdrop-filter:\s*blur\(10px\) saturate\(110%\);/s);
 });
 
 test("switches all wallpaper text and surfaces from the user's day or night theme", () => {
-  assert.match(baseStyles, /--wallpaper-text-primary:\s*#202124;/);
-  assert.match(baseStyles, /data-theme="dark"[^}]*--wallpaper-surface-floor:[^;]*#181818 78%[^}]*--wallpaper-text-primary:\s*#f7f8fa;/s);
+  assert.match(tokenStyles, /:root\[data-theme="light"\][^}]*--ds-wallpaper-text-primary:\s*#202124;/s);
+  assert.match(tokenStyles, /--ds-wallpaper-surface-floor:[^;]*#181818 78%[^}]*--ds-wallpaper-text-primary:\s*#f7f8fa;/s);
   assert.doesNotMatch(baseStyles, /data-wallpaper-tone/);
   assert.match(baseStyles, /:is\(\.main-pane, \.sidebar, \.settings-shell-full, \.settings-nav\.sidebar-surface\)\s*\{[^}]*--ds-text-primary:\s*var\(--wallpaper-text-primary\);[^}]*--ds-text-muted:\s*var\(--wallpaper-text-muted\);[^}]*--ds-placeholder-ink:\s*var\(--wallpaper-text-muted\);[^}]*--ds-activity-ink:\s*var\(--wallpaper-text-secondary\);[^}]*--ds-activity-heading:\s*var\(--wallpaper-text-primary\);/s);
   assert.match(baseStyles, /\.sidebar\s*\{[^}]*--ds-text-secondary:\s*var\(--wallpaper-text-primary\);[^}]*--ds-text-muted:\s*var\(--wallpaper-text-primary\);[^}]*--ds-activity-ink:\s*var\(--wallpaper-text-primary\);[^}]*--ds-sidebar-icon:\s*var\(--wallpaper-text-primary\);/s);

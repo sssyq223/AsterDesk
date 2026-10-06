@@ -196,57 +196,32 @@ input[type="number"]::-webkit-inner-spin-button {
 
 .app-shell:has(.app-scenic-backdrop[data-active="true"]) {
   --wallpaper-source-color: var(--wallpaper-dominant-color, var(--ds-bg-primary));
-  --wallpaper-surface-floor: color-mix(in oklab, #f7f9fb 88%, var(--wallpaper-source-color));
-  --wallpaper-inset-floor: color-mix(in oklab, #e9eef3 90%, var(--wallpaper-source-color));
-  --wallpaper-nav-tint: color-mix(in oklab, #f1f4f7 55%, var(--wallpaper-source-color));
+  --wallpaper-surface-floor: var(--ds-wallpaper-surface-floor);
+  --wallpaper-inset-floor: var(--ds-wallpaper-inset-floor);
+  --wallpaper-nav-tint: var(--ds-wallpaper-nav-tint);
   --wallpaper-nav-background: color-mix(in oklab, var(--wallpaper-nav-tint) 72%, transparent);
-  --wallpaper-composer-tint: color-mix(in oklab, #ffffff 88%, var(--wallpaper-source-color));
+  --wallpaper-composer-tint: var(--ds-wallpaper-composer-tint);
   --wallpaper-composer-surface: color-mix(in oklab, var(--wallpaper-composer-tint) 92%, transparent);
   --wallpaper-solid-surface: var(--wallpaper-surface-floor);
   --wallpaper-solid-inset: var(--wallpaper-inset-floor);
-  --wallpaper-text-primary: #202124;
-  --wallpaper-text-secondary: #4b5d71;
-  --wallpaper-text-muted: #657386;
-  --wallpaper-text-faint: #8f9baa;
-  --wallpaper-hover: #edf2f6;
-  --wallpaper-active: #e1e7ed;
-  --wallpaper-border-strong: #b9c4cf;
-  --wallpaper-border-subtle: #e2e8ef;
-  --wallpaper-raised: #ffffff;
-  --wallpaper-tile: #f7f9fb;
-  --wallpaper-tile-deep: #e1e7ed;
-  --wallpaper-chip: #eef2f6;
+  --wallpaper-text-primary: var(--ds-wallpaper-text-primary);
+  --wallpaper-text-secondary: var(--ds-wallpaper-text-secondary);
+  --wallpaper-text-muted: var(--ds-wallpaper-text-muted);
+  --wallpaper-text-faint: var(--ds-wallpaper-text-faint);
+  --wallpaper-hover: var(--ds-wallpaper-hover);
+  --wallpaper-active: var(--ds-wallpaper-active);
+  --wallpaper-border-strong: var(--ds-wallpaper-border-strong);
+  --wallpaper-border-subtle: var(--ds-wallpaper-border-subtle);
+  --wallpaper-raised: var(--ds-wallpaper-raised);
+  --wallpaper-tile: var(--ds-wallpaper-tile);
+  --wallpaper-tile-deep: var(--ds-wallpaper-tile-deep);
+  --wallpaper-chip: var(--ds-wallpaper-chip);
   --wallpaper-desktop-foreground: var(--wallpaper-text-primary);
-  --wallpaper-desktop-shadow: 0 1px 2px rgb(255 255 255 / 92%), 0 0 4px rgb(255 255 255 / 72%);
-  --wallpaper-icon-shadow: 0 1px 1px rgb(255 255 255 / 92%);
+  --wallpaper-desktop-shadow: var(--ds-wallpaper-desktop-shadow);
+  --wallpaper-icon-shadow: var(--ds-wallpaper-icon-shadow);
   --wallpaper-glass-border: color-mix(in oklab, var(--wallpaper-border-strong) 72%, transparent);
   --wallpaper-glass-shadow: 0 10px 28px rgb(0 0 0 / 14%), inset 0 1px 0 color-mix(in oklab, var(--wallpaper-text-primary) 7%, transparent);
   background: transparent;
-}
-
-/* Wallpaper colour sampling tints the surfaces, but the user's explicit
- * day/night choice owns contrast. This gives a reliable manual override when
- * one busy region differs from the dominant colour sampled from the artwork. */
-:root[data-theme="dark"]
-  .app-shell:has(.app-scenic-backdrop[data-active="true"]) {
-  --wallpaper-surface-floor: color-mix(in oklab, #181818 78%, var(--wallpaper-source-color));
-  --wallpaper-inset-floor: color-mix(in oklab, #212121 82%, var(--wallpaper-source-color));
-  --wallpaper-nav-tint: color-mix(in oklab, #181818 30%, var(--wallpaper-source-color));
-  --wallpaper-composer-tint: color-mix(in oklab, #212121 76%, var(--wallpaper-source-color));
-  --wallpaper-text-primary: #f7f8fa;
-  --wallpaper-text-secondary: #d7dce4;
-  --wallpaper-text-muted: #abb4c0;
-  --wallpaper-text-faint: #818b98;
-  --wallpaper-hover: rgb(255 255 255 / 10%);
-  --wallpaper-active: rgb(255 255 255 / 16%);
-  --wallpaper-border-strong: rgb(255 255 255 / 24%);
-  --wallpaper-border-subtle: rgb(255 255 255 / 14%);
-  --wallpaper-raised: #212121;
-  --wallpaper-tile: rgb(255 255 255 / 5%);
-  --wallpaper-tile-deep: rgb(255 255 255 / 10%);
-  --wallpaper-chip: rgb(255 255 255 / 8%);
-  --wallpaper-desktop-shadow: 0 1px 2px rgb(0 0 0 / 92%), 0 0 4px rgb(0 0 0 / 72%);
-  --wallpaper-icon-shadow: 0 1px 1px rgb(0 0 0 / 92%);
 }
 
 .app-shell:has(.app-scenic-backdrop[data-active="true"]) .main-pane {
