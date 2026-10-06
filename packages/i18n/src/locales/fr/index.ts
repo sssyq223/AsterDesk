@@ -122,6 +122,8 @@ export const fr = {
     "search": "Recherche",
     "temporarySessions": "Chats temporaires",
     "newTemporarySession": "Nouveau chat temporaire",
+    "sessionId": "ID de session",
+    "sessionFile": "Fichier de transcription",
     "noProjectSessions": "Aucun chat dans ce domaine projet pour l'instant",
     "noTemporarySessions": "Aucune discussion temporaire pour l'instant",
     "newChat": "Nouvelle discussion",
@@ -501,7 +503,7 @@ export const fr = {
     "compactingContext": "Compactage du contexte…",
     "modelResponseSlow": "La réponse du modèle tarde; vérification de la connexion…",
     "recoveringTurn": "Récupération d’une réponse vide…",
-    "retryingModel": "Nouvel essai dans {{delaySeconds}} s · tentative {{attempt}}/{{maxAttempts}}",
+    "retryingModel": "Reprise de l’étape en cours · tentative {{attempt}}/{{maxAttempts}}",
     "retryingElapsed": "attente {{elapsed}}",
     "retryExhausted": "Nombre maximal de tentatives atteint ({{attempts}} tentatives)",
     "retryNow": "Réessayer maintenant",
@@ -557,7 +559,15 @@ export const fr = {
     "webSearchMore_other": "+{{count}} autres sources",
     "thinkingShow": "Afficher la réflexion",
     "thinkingHide": "Masquer la réflexion",
-    "untitledTask": "Nouvelle tâche"
+    "untitledTask": "Nouvelle tâche",
+    "searchArchived": "Rechercher dans les chats archivés",
+    "archiveType": "Type de chat",
+    "allArchivedChats": "Tous les chats",
+    "archiveProject": "Projet",
+    "archivedCount_one": "1 chat",
+    "archivedCount_other": "{{count}} chats",
+    "noArchivedChats": "Aucun chat archivé",
+    "unarchive": "Désarchiver"
   },
   "session": {
     "renameTitle": "Renommer la tâche",
@@ -602,6 +612,12 @@ export const fr = {
     "reject": "Rejeter",
     "untitled": "Objectif sans titre",
     "openArtifact": "Objectif ouvert",
+    "synced": "Objectif synchronisé avec l’agent",
+    "editing": "Modifier l’objectif",
+    "syncHint": "La synchronisation n’interrompt pas le travail en cours",
+    "inProgress": "Objectif en cours",
+    "pause": "Suspendre l’objectif",
+    "close": "Fermer l’état de l’objectif",
   },
   "onboarding": {
     "title": "Commencer",
@@ -715,7 +731,7 @@ sklm: {
       "mcp": "MCP",
       "subagents": "Sous-agents",
       "import": "Importation",
-      "projects": "Projets",
+      "projects": "Chats archivés",
       "remoteHosts": "Hôtes distants",
       "devices": en.settings.nav.devices,
       "info": "Informations"
@@ -1323,6 +1339,8 @@ sklm: {
     "open": "Ouvrir le projet",
     "openFolder": "Ouvrir le dossier",
     "none": "Aucun projet",
+    "noProject": "Aucun projet",
+    "allProjects": "Tous les projets",
     "clear": "Effacer le projet",
     "title": "Projets",
     "add": "Ajouter un projet",
@@ -1514,6 +1532,7 @@ sklm: {
     "resize": "Redimensionner le panneau de travail",
     "maximize": "Expand work panel",
     "restore": "Restore work panel",
+    "collapse": "Réduire le panneau de travail",
     "toolsAndPanels": "Outils et panneaux",
     "tabsLabel": "Onglets du panneau latéral",
     "new": {
@@ -2120,6 +2139,8 @@ sklm: {
     "recovered": "Le résumé du contexte a échoué ; le contexte récent a été conservé et la tâche se poursuit",
     "failed": "Échec du compactage du contexte",
     "failedRetrying": "Le compactage du contexte a échoué ; il sera réessayé à une limite de message ultérieure",
+    "queuePaused": "La file a été suspendue après une erreur de contexte ; les brouillons en attente sont conservés.",
+    "compactAndResume": "Compacter le contexte et continuer",
     "longThreadWarning": "Contexte compacté. Les threads longs perdent les détails antérieurs à chaque compactage : démarrez une nouvelle session pour un travail sans rapport."
   },
   "notifications": {
