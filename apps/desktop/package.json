@@ -225,7 +225,8 @@
     },
     "portable": {
       "artifactName": "AsterDesk-Portable-${version}.${ext}",
-      "requestExecutionLevel": "user"
+      "requestExecutionLevel": "user",
+      "unpackDirName": true
     },
     "deb": {
       "packageName": "asterdesk",

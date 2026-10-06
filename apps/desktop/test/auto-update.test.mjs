@@ -258,6 +258,11 @@ test("packaging keeps automatic updates disabled until AsterDesk publishes its o
     "AsterDesk-Portable-${version}.${ext}",
   );
   assert.equal(pkg.build.portable.requestExecutionLevel, "user");
+  assert.equal(
+    pkg.build.portable.unpackDirName,
+    true,
+    "each portable launch needs its own extraction directory so a second launch cannot delete the running app",
+  );
   // The upload step must carry every updater feed, and the release publishes
   // all platforms unfiltered (D126/D285).
   assert.match(releaseWorkflowSource, /release\/\*\.zip/);

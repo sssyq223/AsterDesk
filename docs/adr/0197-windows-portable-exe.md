@@ -32,6 +32,12 @@ an installed one.
    quit-and-install.
 6. User data, logs, and secrets stay in the existing application data
    directory. This decision does not introduce a beside-the-exe profile.
+7. Every portable invocation uses its own NSIS plugin temp directory. With the
+   pinned electron-builder 26.15.3 implementation this is represented as
+   `portable.unpackDirName: true`: that value omits `UNPACK_DIR_NAME` and lets
+   NSIS use its per-launch `$PLUGINSDIR`. A second launch must not reuse and
+   clear the extraction directory of an already-running instance before
+   Electron's single-instance lock can reject it.
 
 ## Consequences
 
@@ -44,6 +50,9 @@ an installed one.
   directory for that launch. Whitelisting applies to the downloaded portable
   executable; a policy that also blocks temp-directory execution may still
   require the NSIS install.
+- Repeated launches create separate short-lived extraction directories. The
+  rejected second instance cleans up only its own directory, while the first
+  instance keeps its renderer, sidecar runtime, and icon resources intact.
 
 ## Alternatives considered
 
