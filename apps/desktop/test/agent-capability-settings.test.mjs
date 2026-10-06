@@ -60,7 +60,7 @@ test("skills and MCP filter one list by level instead of stacking two sections",
   // Subagents are global-only, so they get no level filter and no project.
   assert.doesNotMatch(subagents, /AgentProjectPicker|projectPath|CapabilityFilter/);
   assert.doesNotMatch(subagentSettings, /AgentProjectPicker|projectPath|CapabilityFilter/);
-  assert.match(subagents, /settings\.globalOnly/);
+  assert.match(subagents, /GLOBAL_SUBAGENTS_PATH = "~\/\.agents\/subagents"/);
   assert.match(subagents, /t\("settings\.subagentsEmpty"\)/);
   assert.doesNotMatch(subagents, /settings\.subagents\.empty|t\("subagents\.empty"\)/);
 });

@@ -55,6 +55,7 @@ import type { TurnEndedPayload } from "../runtime/session-coordination";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { PluginAppearance } from "../../shared/plugin-panel-chrome";
+import type { WallpaperEngineService } from "../wallpaper-engine";
 
 export type PluginServicesDependencies = {
   dataDir: string;
@@ -67,9 +68,7 @@ export type PluginServicesDependencies = {
   clipboardHistory: ClipboardHistory;
   getPluginNotificationPermission: () => PluginNotificationPermission;
   requestPluginNotificationPermission: () => Promise<PluginNotificationPermission>;
-  showPluginNativeNotification: (
-    input: PluginNativeNotificationInput,
-  ) => Promise<PluginNativeNotificationResult>;
+  showPluginNativeNotification: (input: PluginNativeNotificationInput) => Promise<PluginNativeNotificationResult>;
   getUpdaterLocale: () => string;
   getPluginPanelTheme: () => "light" | "dark";
   getAppearance: () => PluginAppearance;
@@ -78,6 +77,7 @@ export type PluginServicesDependencies = {
   resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
   vendorOAuth: VendorOAuth;
   agentExtensions: AgentExtensionBridge;
+  wallpaperEngine: WallpaperEngineService;
 };
 
 export function createPluginServices({
@@ -100,6 +100,7 @@ export function createPluginServices({
   resolveAgentRuntimeLaunch,
   vendorOAuth,
   agentExtensions,
+  wallpaperEngine,
 }: PluginServicesDependencies) {
   const pluginPanels = new PluginPanelHost(
     async (pluginId, channel, payload, context) =>
@@ -121,6 +122,7 @@ export function createPluginServices({
         data: { channel, error: String(error) },
       });
     },
+    wallpaperEngine,
   );
   const callPluginSessionHost = async (
     method: string,
@@ -236,6 +238,12 @@ export function createPluginServices({
     readClipboardHistory: async () => clipboardHistory.getHistory(),
     getLocale: () => getUpdaterLocale(),
     getAppearance: () => getAppearance(),
+    wallpapers: {
+      register: (pluginId, catalog) => wallpaperEngine.register(pluginId, catalog),
+      list: () => wallpaperEngine.list(),
+      select: (pluginId, id) => wallpaperEngine.select(id ? `${pluginId}:${id}` : null),
+      clear: (pluginId) => wallpaperEngine.unregister(pluginId),
+    },
     openPanel: async (request) => {
       await pluginPanels.open({
         ...request,
@@ -611,6 +619,7 @@ export function createPluginServices({
     },
     onPluginUnload: (pluginId) => {
       if (pluginId === BROWSER_PLUGIN_ID) browserHost.disposeGuest();
+      wallpaperEngine.unregister(pluginId);
     },
   });
   const speech = createSpeechService({

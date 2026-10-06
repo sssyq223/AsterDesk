@@ -105,7 +105,7 @@ test("settings rail labels stay concise and parallel across locales", () => {
       "MCP",
       "Subagents",
       "Import",
-      "Projects",
+      "Archived chats",
       "Info",
     ],
   );
@@ -121,7 +121,7 @@ test("settings rail labels stay concise and parallel across locales", () => {
       "MCP",
       "子智能体",
       "导入",
-      "项目",
+      "归档聊天",
       "信息",
     ],
   );

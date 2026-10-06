@@ -228,8 +228,8 @@ are reachable there) and CPU/memory limits.
   exactly a transparent 46px drag band and renders only a minimal fixed
   top-right capsule with three controls: minimize, maximize/restore, and close.
   Native traffic lights and host-rendered panel titles are not shown. The drag
-  band is not clickable outside the capsule; development panels show a
-  localized reminder.
+  band is not clickable outside the capsule; the close control remains visibly
+  distinct before hover; development panels show a localized reminder.
 - Panel titles may remain a legacy string or a localized `{ "en": string,
   "zh-CN": string }` object for the native window identity and launcher
   metadata, but the host does not render that title inside the panel.

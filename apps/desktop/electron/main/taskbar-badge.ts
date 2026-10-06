@@ -1,5 +1,14 @@
 import { nativeImage, type BrowserWindow } from "electron";
 
+type TaskbarBadgeHost = {
+  call: <T>(method: string, params?: unknown) => Promise<T>;
+};
+
+export type TaskbarBadgeRefresherDependencies = {
+  getWindow: () => BrowserWindow | null;
+  getHost: () => TaskbarBadgeHost | null;
+};
+
 const MAX_DISPLAYED_COUNT = 99;
 
 function escapeXml(value: string): string {
@@ -50,4 +59,35 @@ export function setTaskbarBadge(window: BrowserWindow | null, count: number): vo
   } catch {
     // Taskbar decoration is best effort and must never affect the chat runtime.
   }
+}
+
+/** Reconcile the Windows taskbar badge with the host's durable unread count. */
+export function createTaskbarBadgeRefresher({
+  getWindow,
+  getHost,
+}: TaskbarBadgeRefresherDependencies): () => Promise<void> {
+  let refreshSerial = 0;
+
+  return async () => {
+    if (process.platform !== "win32") return;
+    const window = getWindow();
+    const host = getHost();
+    if (!window || window.isDestroyed() || !host) return;
+
+    const serial = ++refreshSerial;
+    try {
+      const result = await host.call<{ unreadCount?: unknown }>(
+        "notification.list",
+        { unreadOnly: true, limit: 1 },
+      );
+      if (serial !== refreshSerial || host !== getHost()) return;
+      const unreadCount =
+        typeof result?.unreadCount === "number" && Number.isFinite(result.unreadCount)
+          ? result.unreadCount
+          : 0;
+      setTaskbarBadge(window, unreadCount);
+    } catch {
+      // A host restart can race this best-effort decoration refresh.
+    }
+  };
 }

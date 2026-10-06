@@ -31,6 +31,7 @@
 | 工具 | 风险 | 描述 |
 |---|---|---|
 | `Read` | 低 | 读取工作区中的文件；返回带行号的内容和 `[path#TAG]` 头 |
+| `ReadContext` | 低 | Fast profile 的带填充结构化行范围；返回与 `Read` 相同的整文件 tag |
 | `new_context` | 低 | 在下一个回合边界处启动一个新的上下文窗口；不接受任何参数并且不改变环境状态 |
 | `Glob` | 低 | 按模式列出文件 |
 | `Grep` | 低 | 内容搜索；本机有 `rg` 时优先用，否则进程内搜索；为每个文件生成 `tag` |
@@ -41,6 +42,7 @@
 | `SubmitGoal` | 低 | 在新的 `.pi/goal/*.md` 工件中保留精确的 Markdown 字节并请求批准 |
 | `Write` | 高 | Create/overwrite 文件；返回写入后的 `tag` |
 | `Edit` | 高 | 通过针对已校验 `tag` 的行锚定操作修改文件（[18](18-line-anchored-edit-contract.md)） |
+| `PatchEdit` | 高 | Fast profile 的结构化替换/插入/删除变更；原子地下沉为同一 host `Edit` 契约 |
 | `Bash` | 高 | 执行命令 |
 | `asktool` | 低 | 询问一个或多个用户问题并将提交的答案作为工具输出返回 |
 

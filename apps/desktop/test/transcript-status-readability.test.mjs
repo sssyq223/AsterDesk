@@ -118,17 +118,17 @@ test("720/320 parent-column SSR keeps long lifecycle names, descriptions and ful
       }
       const thinking = { ...base, role: "assistant", thinking: description };
       const collapsed = render(ThinkingRow, { message: thinking, streaming: false });
-      assert.ok(collapsed.includes(`<div class="tool-row-thinking-preview">${description}</div>`));
-      assert.match(collapsed, /aria-expanded="false" aria-controls=/);
+      assert.match(collapsed, /class="tool-activity-thinking-inline tool-row-thinking-inline"/);
+      assert.ok(collapsed.includes(description));
+      assert.doesNotMatch(collapsed, /aria-expanded=/);
       const expanded = render(ThinkingRow, { message: thinking, streaming: false, autoOpen: true });
-      assert.match(expanded, /aria-expanded="true"/);
-      assert.match(expanded, /class="prose-chat thinking-prose"/);
+      assert.match(expanded, /class="tool-activity-thinking-inline tool-row-thinking-inline"/);
       assert.ok(expanded.includes(description));
-      assert.doesNotMatch(expanded, /class="tool-row-thinking-preview"/);
+      assert.doesNotMatch(expanded, /class="prose-chat thinking-prose"/);
       for (const autoOpen of [false, true]) {
         const phrase = render(ThinkingRow, { message: { ...thinking, thinking: "**Waiting for input**" }, streaming: false, autoOpen });
         assert.equal((phrase.match(/Waiting for input/g) ?? []).length, 1);
-        assert.equal(phrase.includes('class="tool-row-thinking-preview"'), !autoOpen);
+        assert.match(phrase, /tool-row-thinking-inline/);
       }
       const waiting = render(RunActivityIndicator, { activity: {
         phase: "waiting-subagents", since: Date.now(), subagentCount: 1,

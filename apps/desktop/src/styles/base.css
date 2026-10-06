@@ -194,6 +194,122 @@ input[type="number"]::-webkit-inner-spin-button {
   color: var(--ds-text-primary);
 }
 
+.app-shell:has(.app-scenic-backdrop[data-active="true"]) {
+  --wallpaper-source-color: var(--wallpaper-dominant-color, var(--ds-bg-primary));
+  --wallpaper-surface-floor: var(--ds-wallpaper-surface-floor);
+  --wallpaper-inset-floor: var(--ds-wallpaper-inset-floor);
+  --wallpaper-nav-tint: var(--ds-wallpaper-nav-tint);
+  --wallpaper-nav-background: color-mix(in oklab, var(--wallpaper-nav-tint) 72%, transparent);
+  --wallpaper-composer-tint: var(--ds-wallpaper-composer-tint);
+  --wallpaper-composer-surface: color-mix(in oklab, var(--wallpaper-composer-tint) 92%, transparent);
+  --wallpaper-solid-surface: var(--wallpaper-surface-floor);
+  --wallpaper-solid-inset: var(--wallpaper-inset-floor);
+  --wallpaper-text-primary: var(--ds-wallpaper-text-primary);
+  --wallpaper-text-secondary: var(--ds-wallpaper-text-secondary);
+  --wallpaper-text-muted: var(--ds-wallpaper-text-muted);
+  --wallpaper-text-faint: var(--ds-wallpaper-text-faint);
+  --wallpaper-hover: var(--ds-wallpaper-hover);
+  --wallpaper-active: var(--ds-wallpaper-active);
+  --wallpaper-border-strong: var(--ds-wallpaper-border-strong);
+  --wallpaper-border-subtle: var(--ds-wallpaper-border-subtle);
+  --wallpaper-raised: var(--ds-wallpaper-raised);
+  --wallpaper-tile: var(--ds-wallpaper-tile);
+  --wallpaper-tile-deep: var(--ds-wallpaper-tile-deep);
+  --wallpaper-chip: var(--ds-wallpaper-chip);
+  --wallpaper-desktop-foreground: var(--wallpaper-text-primary);
+  --wallpaper-desktop-shadow: var(--ds-wallpaper-desktop-shadow);
+  --wallpaper-icon-shadow: var(--ds-wallpaper-icon-shadow);
+  --wallpaper-glass-border: color-mix(in oklab, var(--wallpaper-border-strong) 72%, transparent);
+  --wallpaper-glass-shadow: 0 10px 28px rgb(0 0 0 / 14%), inset 0 1px 0 color-mix(in oklab, var(--wallpaper-text-primary) 7%, transparent);
+  background: transparent;
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"]) .main-pane {
+  background: transparent;
+}
+
+/* The conversation toolbar is intentionally translucent in wallpaper mode.
+   Reserve its real layout band so scrolled transcript rows cannot paint below
+   that translucent chrome. The ordinary opaque shell keeps its existing
+   overlay layout. */
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .chat-surface
+  > .session-panes {
+  padding-top: var(--ds-toolbar-height);
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .chat-surface
+  > .session-panes
+  .thread-content {
+  padding-top: 20px;
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"]) .sidebar {
+  --ds-text-secondary: var(--wallpaper-text-primary);
+  --ds-text-muted: var(--wallpaper-text-primary);
+  --ds-text-faint: var(--wallpaper-text-primary);
+  --ds-activity-ink: var(--wallpaper-text-primary);
+  --ds-activity-heading: var(--wallpaper-text-primary);
+  --ds-sidebar-icon: var(--wallpaper-text-primary);
+  background: var(--wallpaper-nav-background);
+  border-right: 1px solid var(--wallpaper-glass-border);
+  backdrop-filter: blur(8px) saturate(108%);
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  :is(.main-pane, .sidebar, .settings-shell-full, .settings-nav.sidebar-surface) {
+  --ds-text-primary: var(--wallpaper-text-primary);
+  --ds-text-secondary: var(--wallpaper-text-secondary);
+  --ds-text-muted: var(--wallpaper-text-muted);
+  --ds-text-faint: var(--wallpaper-text-faint);
+  --ds-placeholder-ink: var(--wallpaper-text-muted);
+  --ds-activity-ink: var(--wallpaper-text-secondary);
+  --ds-activity-heading: var(--wallpaper-text-primary);
+  --ds-sidebar-icon: var(--wallpaper-text-secondary);
+  --ds-bg-hover: var(--wallpaper-hover);
+  --ds-bg-active: var(--wallpaper-active);
+  --ds-border-strong: var(--wallpaper-border-strong);
+  --ds-border-subtle: var(--wallpaper-border-subtle);
+  --ds-bg-elevated: var(--wallpaper-raised);
+  --ds-bg-elevated-opaque: var(--wallpaper-raised);
+  --ds-settings-field-bg: var(--wallpaper-raised);
+  --ds-bg-chip: var(--wallpaper-chip);
+  --ds-tile: var(--wallpaper-tile);
+  --ds-tile-hover: var(--wallpaper-hover);
+  --ds-tile-deep: var(--wallpaper-tile-deep);
+  --ds-raised: var(--wallpaper-raised);
+  color: var(--ds-text-primary);
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  :is(.main-titlebar, .conversation-topbar, .settings-titlebar, .window-controls) {
+  background: transparent;
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  :is(
+    .conversation-topbar .ct-title,
+    .settings-section-title,
+    .settings-card-heading,
+    .plugins-page .page-title,
+    .plugins-group-label
+  ) {
+  color: var(--wallpaper-desktop-foreground);
+  text-shadow: var(--wallpaper-desktop-shadow);
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  :is(
+    .conversation-topbar .ct-icon-btn,
+    .main-titlebar .title-nav-btn,
+    .app-work-panel-toggle,
+    .window-controls button
+  ) {
+  color: var(--wallpaper-desktop-foreground);
+  filter: drop-shadow(var(--wallpaper-icon-shadow));
+}
+
 .app-shell > :not(.app-scenic-backdrop) {
   z-index: 1;
 }
@@ -203,7 +319,49 @@ input[type="number"]::-webkit-inner-spin-button {
   inset: 0;
   z-index: 0;
   display: block;
+  overflow: hidden;
+  background: var(--wallpaper-letterbox-color, var(--ds-bg-primary));
   pointer-events: none;
+}
+
+.app-scenic-backdrop[data-active="false"] {
+  display: none;
+}
+
+.app-wallpaper-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.app-wallpaper-runtime {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--motion-duration-normal) var(--motion-ease-out);
+}
+
+.app-wallpaper-runtime[data-ready="true"] {
+  opacity: 1;
+}
+
+.app-scenic-backdrop[data-fit="cover"] .app-wallpaper-media {
+  object-fit: cover;
+}
+
+.app-scenic-backdrop[data-fit="center"] .app-wallpaper-media {
+  object-fit: none;
+}
+
+.app-scenic-backdrop[data-fit="stretch"] .app-wallpaper-media {
+  object-fit: fill;
 }
 
 .app-shell-boot {

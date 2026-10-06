@@ -5111,6 +5111,7 @@ IPC 请求无法关闭。
 | E — 工具与权限（能力跨级别迁移） | E2E-CAPABILITY-move-across-levels |
 | F — 持久化（能力跨级别迁移） | E2E-CAPABILITY-move-across-levels |
 | 品质（能力跨级别迁移） | E2E-CAPABILITY-move-across-levels |
+| G / 品质 — Wallpaper Engine | E2E-PLUGIN-wallpaper-fills-shell-and-panel-follows-theme |
 
 | 里程碑 | 应用场景 |
 |---|---|
@@ -5143,6 +5144,7 @@ IPC 请求无法关闭。
 | 品质（旧版子代理回合上限） | E2E-SUBAGENT-legacy-turn-limit-frontmatter-is-ignored |
 | M6+（展开详情保持阅读位置） | E2E-CHAT-disclosure-toggle-keeps-reading-position |
 | M6+（能力跨级别迁移） | E2E-CAPABILITY-move-across-levels |
+| M6+（Wallpaper Engine） | E2E-PLUGIN-wallpaper-fills-shell-and-panel-follows-theme |
 | E — 工具与权限（内置子智能体默认项） | E2E-SUBAGENT-settings-lists-builtin-defaults |
 | 品质（内置子智能体默认项） | E2E-SUBAGENT-settings-lists-builtin-defaults |
 | C — 对话与流式（不透明浮动表面） | E2E-CHAT-opaque-floating-decision-and-retry-surfaces |

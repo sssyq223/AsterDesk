@@ -1,0 +1,20 @@
+{
+  "name": "webwallgl",
+  "version": "2.1.0",
+  "commit": "040675b60b9fc9f2ba87d03c04ae0fa02edfe685",
+  "dirty": true,
+  "base": "/wallpaper-engine/scene-live",
+  "syncedAt": "2026-10-06T01:15:00.000Z",
+  "patches": [
+    "Sample RG88 normal maps for lit genericimage2 scene layers.",
+    "Accept normalized host pointer messages for interactive scene scripts.",
+    "Size decoded resources from the actual cover/contain projection footprint.",
+    "Normalize exact duplicate normal and Add31 LIGHTING stacks so ambient and cursor light are not applied twice."
+  ],
+  "files": [
+    "index.html",
+    "web-shim.js",
+    "assets/renderer-BifCNiFP.js",
+    "assets/modulepreload-polyfill-B5Qt9EMX.js"
+  ]
+}

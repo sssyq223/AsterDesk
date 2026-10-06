@@ -8,7 +8,7 @@
 set -euo pipefail
 
 readonly APP_BUNDLE_NAME="AsterDesk.app"
-readonly EXPECTED_BUNDLE_ID="net.aiuo.AsterDesk"
+readonly EXPECTED_BUNDLE_ID="net.aiuo.asterdesk"
 
 show_alert() {
   local title="$1"

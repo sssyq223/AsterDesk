@@ -4,7 +4,10 @@ import { readFileSync } from "node:fs";
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
 const page = read("../src/features/settings/SettingsPage.tsx");
 const css = read("../src/styles/settings.css");
-const scope = css.slice(css.indexOf("/* General settings share AI's"));
+const scope = css.slice(
+  css.indexOf("/* General settings share AI's"),
+  css.indexOf(".agent-capability-row[tabindex=\"0\"]"),
+);
 const block = css.slice(css.indexOf(".settings-general {"), css.indexOf("}", css.indexOf(".settings-general {")));
 
 test("General settings fill the content pane with a compact stack without affecting other tabs", () => {

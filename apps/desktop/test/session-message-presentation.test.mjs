@@ -40,6 +40,10 @@ function loadComponent(name, extras = {}) {
     "../../../hooks/use-preview-target": { useOpenChatFileRef: () => () => {} },
     "../../../lib/chat-links": { splitChatText: () => [] },
     "../../../components/Markdown": { Markdown: ({ source: text }) => text },
+    "../../../components/ChatTimestamp": {
+      ChatTimestamp: ({ value, className }) =>
+        React.createElement("time", { className, dateTime: value }, value),
+    },
     "../../../components/icons": new Proxy({}, { get: () => Icon }),
     "../../../components/ui": { TooltipButton },
     "./shared": shared,

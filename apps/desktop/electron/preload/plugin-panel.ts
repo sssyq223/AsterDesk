@@ -787,6 +787,10 @@ function installPanelChrome(): void {
     .control:focus-visible {
       box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--pi-plugin-panel-page-foreground) 50%, transparent);
     }
+    .control-close {
+      background: color-mix(in oklab, #d22b33 16%, transparent);
+      color: color-mix(in oklab, #d22b33 76%, var(--pi-plugin-panel-page-foreground));
+    }
     .control-close:hover {
       background: rgba(210, 43, 51, 0.78);
       color: #ffffff;
@@ -835,7 +839,7 @@ function installPanelChrome(): void {
       top: 5.5px;
       left: 0.5px;
       width: 11px;
-      border-top: 1px solid currentColor;
+      border-top: 1.5px solid currentColor;
       content: "";
       transform: rotate(45deg);
     }

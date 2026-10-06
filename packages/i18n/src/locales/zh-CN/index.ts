@@ -1,4 +1,4 @@
-import type { EnglishCatalog } from "../en/index.js";
+import type { EnglishCatalog } from "../en/index.ts";
 
 export const zhCN = {
   app: {
@@ -124,6 +124,8 @@ export const zhCN = {
     search: "搜索",
     temporarySessions: "临时对话",
     newTemporarySession: "新建临时对话",
+    sessionId: "会话 ID",
+    sessionFile: "会话记录文件",
     noProjectSessions: "当前项目还没有对话",
     noTemporarySessions: "暂无临时对话",
     newChat: "新对话",
@@ -562,6 +564,14 @@ export const zhCN = {
     thinkingShow: "显示思考过程",
     thinkingHide: "隐藏思考过程",
     untitledTask: "新建任务",
+    searchArchived: "搜索已归档聊天",
+    archiveType: "聊天类型",
+    allArchivedChats: "全部聊天",
+    archiveProject: "项目",
+    archivedCount_one: "1 个聊天",
+    archivedCount_other: "{{count}} 个聊天",
+    noArchivedChats: "暂无已归档的聊天",
+    unarchive: "取消归档",
   },
   session: {
     renameTitle: "重命名任务",
@@ -606,6 +616,12 @@ export const zhCN = {
     reject: "拒绝",
     untitled: "未命名目标",
     openArtifact: "打开目标",
+    synced: "目标已同步给智能体",
+    editing: "编辑目标内容",
+    syncHint: "同步不会中断当前工作",
+    inProgress: "进行中的目标",
+    pause: "暂停目标",
+    close: "关闭目标状态",
   },
   onboarding: {
     title: "开始使用",
@@ -1356,6 +1372,8 @@ sklm: {
     open: "打开项目",
     openFolder: "打开文件夹",
     none: "无项目",
+    noProject: "无项目",
+    allProjects: "所有项目",
     clear: "关闭项目",
     title: "项目",
     add: "添加项目",
@@ -1547,6 +1565,7 @@ sklm: {
     resize: "调整工作面板宽度",
     maximize: "放大",
     restore: "缩小",
+    collapse: "收起工作面板",
     toolsAndPanels: "工具与面板",
     tabsLabel: "侧边面板标签",
     new: {
@@ -2156,6 +2175,8 @@ sklm: {
     recovered: "上下文摘要失败，已保留近期上下文并继续任务",
     failed: "上下文压缩失败",
     failedRetrying: "上下文压缩失败，将在后续消息边界自动重试",
+    queuePaused: "上下文出错后队列已暂停，排队中的草稿已保留。",
+    compactAndResume: "压缩上下文并继续",
     longThreadWarning: "上下文已压缩。每压缩一次都会丢掉更早的细节，无关的新任务建议开新会话。",
   },
   notifications: {

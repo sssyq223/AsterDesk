@@ -57,7 +57,7 @@ test("a squeezed pane keeps min\(100%, preferred\) and does not force 640px", ()
   );
   assert.match(
     styles,
-    /@container main-pane \(max-width: 760px\)[\s\S]*?\.composer-dock-docked[\s\S]*?padding-inline: 34px;/,
+    /@container main-pane \(max-width: 760px\)[\s\S]*?\.composer-dock-docked[\s\S]*?padding-inline: 20px;/,
   );
   assert.doesNotMatch(styles, /\.message-row\.assistant > \.message-col[\s\S]*?calc\(100% \+ 24px\)/);
 });

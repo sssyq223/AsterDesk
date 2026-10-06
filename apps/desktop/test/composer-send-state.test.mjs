@@ -82,7 +82,8 @@ test("composer send/stop button follows draft content and the visible session's 
       /className=\{`icon-btn composer-model-thinking-chip[\s\S]*?<\/button>/,
     )?.[0] ?? "";
   assert.ok(modelTrigger.length > 0, "model selector trigger not found");
-  assert.match(modelTrigger, /<IconBot size=\{15\} \/>/);
+  assert.match(modelTrigger, /composer-model-thinking-model/);
+  assert.match(modelTrigger, /<IconChevronDown size=\{15\}/);
   assert.doesNotMatch(modelTrigger, /IconSparkles/);
   assert.doesNotMatch(
     composerRight,
@@ -115,14 +116,14 @@ test("running prompts use a removable per-session queue with priority actions", 
   // The Host owns the queue (D375 / D386): the renderer pushes through the
   // agent/queue channels and mirrors the durable entries after agent_end.
   assert.match(store, /api\s*\.queuePrompt\(/);
-  assert.match(store, /api\.prioritizeQueuedPrompt\(promptId, expectedTurnId\)/);
+  assert.match(store, /api\.prioritizeQueuedPrompt\(promptId, targetTurnId\)/);
   assert.match(store, /api\.reorderQueuedPrompt\(promptId, direction\)/);
   assert.match(store, /event\.type === "agent_end"[\s\S]*refreshQueuedPrompts\(envelope\.sessionId\)/);
   assert.doesNotMatch(store, /drainQueuedPrompts/);
   assert.match(composer, /data-testid="queued-prompt"/);
   assert.match(composer, /removeQueuedPrompt\(item\.id\)/);
   assert.match(composer, /onDragStart=/);
-  assert.match(composer, /onDragLeave=\{\(event\) => \{[\s\S]*?event\.currentTarget\.contains\(relatedTarget\)/);
+  assert.match(composer, /onDragEnd=\{\(event\) => \{[\s\S]*?delete row\.dataset\.dropPosition/);
   assert.match(composer, /aria-keyshortcuts="Alt\+ArrowUp Alt\+ArrowDown"/);
   assert.match(composer, /editQueuedPrompt\(item\.id\)/);
   assert.match(composer, /sendQueuedNow\(item\.id\)/);
@@ -138,15 +139,15 @@ test("running prompts use a removable per-session queue with priority actions", 
   assert.match(composer, /disabled=\{sendNowLocked\}/);
   assert.match(
     composer,
-    /\{item\.sendingNow \? t\("chat\.steeringSubmitting"\) : t\("chat\.sendNow"\)\}/,
+    /const sendLabel = item\.queueStatus === "delivered"[\s\S]*?t\("chat\.sendNow"\)/,
   );
   assert.equal(
-    (composer.match(/disabled=\{promoted(?: \|\| queuedPrompts.length < 2)?\}/g) ?? []).length,
+    (composer.match(/disabled=\{mutationLocked\}/g) ?? []).length,
     6,
-    "remove, edit and the more trigger retain disabled and aria-disabled",
+    "remove, edit and the more trigger retain disabled and aria-disabled locks",
   );
   assert.equal(
-    (composer.match(/aria-disabled=\{promoted(?: \|\| queuedPrompts.length < 2)?\}/g) ?? []).length,
+    (composer.match(/aria-disabled=\{mutationLocked\}/g) ?? []).length,
     3,
     "each locked action carries its own aria-disabled state",
   );
@@ -159,11 +160,11 @@ test("reordering queued prompts validates locked rows and waits for durable conf
   assert.match(queuedPromptsLib, /if \(!item \|\| !canReorderQueuedPrompt\(item\)\) return queues;/);
   assert.match(queuedPromptsLib, /!canReorderQueuedPrompt\(target\)/);
   assert.match(queueSlice, /reorderRequests\.has\(sessionId\)/);
-  assert.doesNotMatch(queueSlice, /set\(\{ queuedPrompts: moved \}\)/);
   assert.match(
     queueSlice,
-    /if \(!item \|\| isPendingQueuedPrompt\(item\) \|\| isPromotedQueuedPrompt\(item\)\) \{/,
+    /if \(isPendingQueuedPrompt\(item\)\) \{\s*set\(\{ queuedPrompts: moved \}\);\s*return;/,
   );
+  assert.match(queueSlice, /if \(!item \|\| !canReorderQueuedPrompt\(item\)\) return;/);
   // A boundary no-op must not reach the Host.
   assert.match(queueSlice, /if \(moved === before\) return;/);
 });
@@ -176,7 +177,7 @@ test("editing a queued prompt needs an empty composer and restores its draft", (
     /const handleEditQueuedPrompt = \(id: string\) => \{[\s\S]{0,400}?readLiveDraft\(\)\.trim\(\)[\s\S]{0,200}?chat\.editQueuedPromptBusy[\s\S]{0,200}?return;[\s\S]{0,200}?editQueuedPrompt\(id\);/,
   );
   assert.match(composer, /editQueuedPrompt=\{handleEditQueuedPrompt\}/);
-  assert.match(queueSlice, /editQueuedPrompt: \(promptId\) => \{[\s\S]*composerPrefill: restored/);
+  assert.match(queueSlice, /editQueuedPrompt: async \(promptId\) => \{[\s\S]*composerPrefill: restored/);
   // `item.content` is token-stripped, so the row's captured draft is restored.
   assert.match(
     queueSlice,
@@ -236,7 +237,7 @@ test("send clears the composer before the round trip and restores a rejected dra
     submit,
     /const text = draft\.ref\.current \? readEditorValue\(draft\.ref\.current\) : value;/,
   );
-  assert.match(submit, /serializeInlineComposerFileReferences\(\s*text,\s*activeFileReferences,\s*\)/);
+  assert.match(submit, /serializeInlineComposerFileReferences\(\s*text,\s*submitReferences\s*\)/);
   // Blocked and not-ready states are said, not swallowed.
   assert.match(submit, /if \(pasting\)\s*\{\s*showToast\(t\("chat\.pasteInProgress"\)/);
   assert.match(submit, /else\s*\{\s*showToast\(t\("chat\.nativeSessionBusy"\)/);
@@ -282,11 +283,11 @@ test("mode slash prefixes send the trailing prompt and retain failed drafts", ()
   );
   assert.match(
     submit,
-    /serializeInlineComposerFileReferences\(\s*visibleCommandBody,\s*activeFileReferences,\s*\)/,
+    /serializeInlineComposerFileReferences\(\s*visibleCommandBody,\s*submitReferences,\s*\)/,
   );
   assert.match(
     submit,
-    /const submittedDraft = draft\.draftSnapshot\(text\);\s*if \(!immediate && !steering\) draft\.clearDraftForKey\(submittedDraftKey\);\s*const accepted = steering[\s\S]*?await steerPrompt\(inlineContent, submittedDraft\)[\s\S]*?await sendPrompt\(inlineContent, submittedDraft, undefined, immediate\);[\s\S]*?else if \(!accepted\) draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);/,
+    /const submittedDraft = draft\.draftSnapshot\(text\);[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey\);[\s\S]*?const accepted = steering[\s\S]*?await steerPrompt\(inlineContent, submittedDraft\)[\s\S]*?await sendPrompt\(inlineContent, submittedDraft, undefined, immediate\);[\s\S]*?if \(!accepted\) draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);/,
   );
   assert.match(store, /draft\?: ComposerDraftSnapshot/);
   const sendPrompt = queueSlice.slice(
@@ -365,7 +366,7 @@ test("the user row is inserted before the host round trip and echoed under the s
   );
   // The row is withdrawn when the send never reached the host, but only the
   // renderer's own object: a durable echo under the same id stays.
-  assert.match(sendPrompt, /catch \(error\) \{\s*runtime\.submittedComposerDrafts\.delete\(startedIn\);\s*runtime\.retractOptimisticUserMessage\(startedIn, optimisticMessage\);/);
+  assert.match(sendPrompt, /if \(!acceptedByHost\) \{\s*runtime\.retractOptimisticUserMessage\(startedIn, optimisticMessage\);/);
   assert.match(sessionRuntime, /function retractOptimisticUserMessage[\s\S]*?current\.messages\.includes\(message\)/);
   // A background session receives the row through its renderer cache.
   assert.match(sessionRuntime, /function insertOptimisticUserMessage[\s\S]*?upsertLiveSessionMessage\(cached, message\)/);

@@ -18,7 +18,7 @@ const macOptions =
   )?.[0] ?? "";
 
 function styleBlock(selector) {
-  return stylesSource.match(new RegExp(`${selector}\\s*\\{[^}]*\\}`))?.[0] ?? "";
+  return stylesSource.match(new RegExp(`(?:^|\\n)${selector}\\s*\\{[^}]*\\}`))?.[0] ?? "";
 }
 
 function functionSource(source, name) {
@@ -154,7 +154,7 @@ test("only macOS sidebar and splash surfaces receive the translucent glass treat
   }
 });
 
-test("the sidebar glass tint stays thin enough to reveal the vibrancy material", () => {
+test("the sidebar glass tokens stay explicit for both native appearances", () => {
   // Slice at the @theme block so later partials cannot fake a token, and match
   // the light selector at a line start — the file header comment quotes it.
   const tokenSource = stylesSource.slice(0, stylesSource.indexOf("@theme {"));
@@ -173,13 +173,14 @@ test("the sidebar glass tint stays thin enough to reveal the vibrancy material",
     ]) {
       assert.match(block, new RegExp(`${token}:`), `${theme} must define ${token}`);
     }
-    const tint = block.match(
-      /--ds-sidebar-glass-tint:\s*color-mix\(in oklab,\s*var\(--ds-bg-sidebar\)\s*(\d+)%,\s*transparent\)/,
-    );
-    assert.ok(tint, `${theme}: tint must derive from --ds-bg-sidebar`);
-    assert.ok(
-      Number(tint[1]) <= 60,
-      `${theme}: tint ${tint[1]}% is too opaque for the material to show through`,
-    );
+    if (theme === "dark") {
+      const tint = block.match(
+        /--ds-sidebar-glass-tint:\s*color-mix\(in oklab,\s*var\(--ds-bg-sidebar\)\s*(\d+)%,\s*transparent\)/,
+      );
+      assert.ok(tint, "dark: tint must derive from --ds-bg-sidebar");
+      assert.ok(Number(tint[1]) <= 60, `dark: tint ${tint[1]}% is too opaque`);
+    } else {
+      assert.match(block, /--ds-sidebar-glass-tint:\s*#[0-9a-f]{6}/i);
+    }
   }
 });

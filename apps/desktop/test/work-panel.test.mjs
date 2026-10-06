@@ -73,7 +73,7 @@ test("work panel exposes close and maximize controls with a separate reopen entr
   );
   assert.match(
     globalStyles,
-    /:root\[data-platform="win32"\] \.app-work-panel-toggle,[\s\S]*?right:\s*calc\(\s*var\(--ds-window-controls-width\)\s*-\s*var\(--ds-work-panel-control-gap\)\s*\)/,
+    /:root\[data-platform="win32"\] \.app-work-panel-toggle,[\s\S]*?right:\s*calc\(\s*var\(--ds-window-controls-width\)\s*\+\s*var\(--ds-work-panel-control-gap\)\s*\)/,
   );
   assert.match(appSource, /!workPanelOpen && !presentedWorkPanelOpen && !workPanelExiting/);
   assert.match(appSource, /onClose=\{togglePresentedWorkPanel\}/);
@@ -114,7 +114,7 @@ test("work panel exposes close and maximize controls with a separate reopen entr
   // family and its interaction states).
   assert.match(
     globalStyles,
-    /\.work-panel-new-tab,\n\.work-panel-maximize \{[^}]*background:\s*transparent;/s,
+    /\.work-panel-new-tab,\n\.work-panel-close,\n\.work-panel-maximize \{[^}]*background:\s*transparent;/s,
   );
   assert.doesNotMatch(
     globalStyles,
