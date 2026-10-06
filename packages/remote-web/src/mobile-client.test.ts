@@ -22,4 +22,11 @@ describe("mobile client profiles", () => {
     expect(html).toContain("location.hash.slice(1)");
     expect(html).not.toContain("hostToken");
   });
+
+  it("waits for the desktop relay peer before sending RACP initialization", () => {
+    const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode: "relay" });
+    expect(html).toContain("peer.online");
+    expect(html).toContain("peer.joined");
+    expect(html.indexOf("await Promise.race([relayPeerReady")).toBeLessThan(html.indexOf("connection/initialize"));
+  });
 });

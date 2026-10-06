@@ -399,7 +399,61 @@ function rpc(socket,method,params={}){return new Promise((resolve,reject)=>{if(s
 function call(method,params={}){if(!ws)return Promise.reject(new Error('尚未连接'));return rpc(ws,method,params)}
 function rejectSocketPending(socket,reason){for(const [key,value] of pending){if(value.socket===socket){pending.delete(key);value.reject(reason)}}}
 async function subscribeHost(){if(hostSubscription)return;const result=await call('events/subscribe',{scope:'host'});hostSubscription=result.subscriptionId}
-async function connect(){if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null}if(ws&&ws.readyState<2)ws.close();if(TRANSPORT_MODE==='relay'){relayPair=relayPair||loadRelayPair();if(!relayPair)throw new Error('请扫描桌面端的公网配对二维码');relayKey=relayKey||await relayAesKey(b64ToBytes(relayPair.key))}const path=TRANSPORT_MODE==='relay'?'/v1/pair/'+encodeURIComponent(relayPair.pairId)+'/ws':'/v1/racp/ws';const socketUrl=(location.protocol==='https:'?'wss://':'ws://')+location.host+path;const socket=TRANSPORT_MODE==='relay'?new WebSocket(socketUrl):new WebSocket(socketUrl,RACP_SUBPROTOCOL);ws=socket;setStatus('连接中','connecting');return new Promise((resolve,reject)=>{let settled=false,receiveChain=Promise.resolve();const fail=error=>{if(settled)return;settled=true;reject(error instanceof Error?error:new Error(String(error)))};socket.onmessage=event=>{receiveChain=receiveChain.then(async()=>{try{const frame=TRANSPORT_MODE==='relay'?await decryptRelayFrame(event.data):event.data;if(!frame)return;const message=JSON.parse(frame);if(message.id&&pending.has(message.id)){const operation=pending.get(message.id);if(operation.socket===socket){pending.delete(message.id);message.error?operation.reject(new Error(message.error.message||JSON.stringify(message.error))):operation.resolve(message.result)}}if(message.id&&message.method==='approval/request')enqueueInteraction('approval',message.params||{},message.id);if(message.id&&message.method==='input/request')enqueueInteraction('input',message.params||{},message.id);if(message.method==='session/event')handleSessionEvent(message.params)}catch(error){showToast('加密消息解析失败')}})};socket.onerror=()=>fail(new Error('无法建立桌面连接'));socket.onclose=()=>{rejectSocketPending(socket,new Error('连接已断开'));if(ws!==socket)return;hostSubscription=null;currentSubscription=null;setStatus('已断开');fail(new Error('桌面连接被关闭'));if($('#pair').hidden)reconnectTimer=setTimeout(()=>void connect().catch(()=>{}),1500)};socket.onopen=async()=>{try{const initialized=await rpc(socket,'connection/initialize',{protocolVersion:'1.0',client:{name:TRANSPORT_MODE==='relay'?'asterdesk-relay-mobile':'asterdesk-lan-mobile',version:CLIENT_VERSION},bindings:['RACP-WS'],capabilities:{eventReplay:true,approvals:true,inputRequests:true,turnQueue:true,hostEvents:true,history:true,attachments:TRANSPORT_MODE!=='relay'}});serverCapabilities=initialized.capabilities||{};await sendSocket(socket,JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}));if(ws!==socket)return;setStatus('已连接','connected');$('#pair').hidden=true;$('#app').hidden=false;await subscribeHost();await refresh();setDrawer(true);if(!settled){settled=true;resolve()}}catch(error){setStatus('未配对');fail(error);socket.close()}}})}
+async function connect(){
+  if(reconnectTimer){clearTimeout(reconnectTimer);reconnectTimer=null}
+  if(ws&&ws.readyState<2)ws.close();
+  if(TRANSPORT_MODE==='relay'){
+    relayPair=relayPair||loadRelayPair();
+    if(!relayPair)throw new Error('请扫描桌面端的公网配对二维码');
+    relayKey=relayKey||await relayAesKey(b64ToBytes(relayPair.key))
+  }
+  const path=TRANSPORT_MODE==='relay'?'/v1/pair/'+encodeURIComponent(relayPair.pairId)+'/ws':'/v1/racp/ws';
+  const socketUrl=(location.protocol==='https:'?'wss://':'ws://')+location.host+path;
+  const socket=TRANSPORT_MODE==='relay'?new WebSocket(socketUrl):new WebSocket(socketUrl,RACP_SUBPROTOCOL);
+  ws=socket;setStatus('连接中','connecting');
+  return new Promise((resolve,reject)=>{
+    let settled=false,receiveChain=Promise.resolve(),resolveRelayPeer=()=>{};
+    const relayPeerReady=TRANSPORT_MODE==='relay'?new Promise(done=>{resolveRelayPeer=done}):Promise.resolve();
+    const fail=error=>{if(settled)return;settled=true;reject(error instanceof Error?error:new Error(String(error)))};
+    socket.onmessage=event=>{receiveChain=receiveChain.then(async()=>{
+      try{
+        if(TRANSPORT_MODE==='relay'){
+          let control=null;
+          try{control=JSON.parse(event.data)}catch{}
+          if(control?.relay==='asterdesk-relay.v1'){
+            if(control.type==='peer.online'||control.type==='peer.joined')resolveRelayPeer();
+            if(control.type==='pair.revoked')socket.close(1008,'配对已撤销');
+            return
+          }
+        }
+        const frame=TRANSPORT_MODE==='relay'?await decryptRelayFrame(event.data):event.data;
+        if(!frame)return;
+        const message=JSON.parse(frame);
+        if(message.id&&pending.has(message.id)){
+          const operation=pending.get(message.id);
+          if(operation.socket===socket){pending.delete(message.id);message.error?operation.reject(new Error(message.error.message||JSON.stringify(message.error))):operation.resolve(message.result)}
+        }
+        if(message.id&&message.method==='approval/request')enqueueInteraction('approval',message.params||{},message.id);
+        if(message.id&&message.method==='input/request')enqueueInteraction('input',message.params||{},message.id);
+        if(message.method==='session/event')handleSessionEvent(message.params)
+      }catch(error){showToast('加密消息解析失败')}
+    })};
+    socket.onerror=()=>fail(new Error('无法建立桌面连接'));
+    socket.onclose=()=>{rejectSocketPending(socket,new Error('连接已断开'));if(ws!==socket)return;hostSubscription=null;currentSubscription=null;setStatus('已断开');fail(new Error('桌面连接被关闭'));if($('#pair').hidden)reconnectTimer=setTimeout(()=>void connect().catch(()=>{}),1500)};
+    socket.onopen=async()=>{
+      try{
+        if(TRANSPORT_MODE==='relay')await Promise.race([relayPeerReady,new Promise((_,failReady)=>setTimeout(()=>failReady(new Error('桌面端尚未连接到 Relay')),15_000))]);
+        const initialized=await rpc(socket,'connection/initialize',{protocolVersion:'1.0',client:{name:TRANSPORT_MODE==='relay'?'asterdesk-relay-mobile':'asterdesk-lan-mobile',version:CLIENT_VERSION},bindings:['RACP-WS'],capabilities:{eventReplay:true,approvals:true,inputRequests:true,turnQueue:true,hostEvents:true,history:true,attachments:TRANSPORT_MODE!=='relay'}});
+        serverCapabilities=initialized.capabilities||{};
+        await sendSocket(socket,JSON.stringify({jsonrpc:'2.0',method:'notifications/initialized'}));
+        if(ws!==socket)return;
+        setStatus('已连接','connected');$('#pair').hidden=true;$('#app').hidden=false;
+        await subscribeHost();await refresh();setDrawer(true);
+        if(!settled){settled=true;resolve()}
+      }catch(error){setStatus('未配对');fail(error);socket.close()}
+    }
+  })
+}
 async function selectSession(session,element){
   saveCurrentDraft();
   hideSelectionToolbar(true);if(!$('#sideAskOverlay').hidden)closeSideAskPanel();
