@@ -84,11 +84,17 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
         timing: { startedAt: start, endedAt: start + 128000 }, status: "settled", count: 5,
       })));
     assert.match(settledWithCount, /用时2分8秒[\s\S]*transcript-meta-separator[\s\S]*5 个步骤/);
-    for (const [status, label] of [["failed", "执行失败"], ["aborted", "已中止"], ["stopped", "已停止"]]) {
+    for (const [status, label] of [["failed", "执行失败"], ["stopped", "已停止"]]) {
       const html = renderToStaticMarkup(h(I18nextProvider, { i18n }, h(TurnProcessLabel, { timing: {}, status })));
       assert.ok(html.includes(label));
       assert.doesNotMatch(html, /用时|已完成/);
     }
+    const abortedWithCount = renderToStaticMarkup(h(I18nextProvider, { i18n },
+      h(TurnProcessLabel, {
+        timing: { startedAt: start, endedAt: start + 128000 }, status: "aborted", count: 5,
+      })));
+    assert.match(abortedWithCount, /用时2分8秒[\s\S]*transcript-meta-separator[\s\S]*5 个步骤/);
+    assert.doesNotMatch(abortedWithCount, /执行失败|已中止/);
     // Each model/tool batch owns a disclosure; commentary separates batches.
     const batchMessages = [row("batch-user", "user", "request"),
       row("read-a", "tool", "READ A", { toolName: "Read", toolStatus: "success" }),
@@ -125,6 +131,53 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.deepEqual(groupStates(finishedBatches).map((state) => /\bopen\b/.test(state)), [false, false]);
     assert.doesNotMatch(finishedBatches, /class="turn-process open/);
     assert.match(finishedBatches, /<\/section><div class="message-line assistant-turn-line"><div class="message-bubble assistant-turn-fragment" data-message-id="batch-final"><div class="prose-chat"><p[^>]*>VISIBLE CONCLUSION/);
+
+    const interrupted = renderBatch([
+      row("interrupted-user", "user", "build"),
+      row("interrupted-progress", "assistant", "VISIBLE BEFORE STOP", { status: "complete" }),
+      row("interrupted-tool", "tool", "aborted", {
+        toolName: "Bash",
+        toolStatus: "error",
+        isError: true,
+        toolResult: { details: { code: "TOOL_ABORTED" }, isError: true },
+        status: "complete",
+      }),
+    ], false);
+    assert.match(interrupted, /用时0秒/);
+    assert.match(interrupted, /2 个步骤/);
+    assert.doesNotMatch(interrupted, /执行失败|已中止/);
+    assert.match(interrupted, /VISIBLE BEFORE STOP/);
+    assert.doesNotMatch(interrupted, /hidden="" inert=""><[^>]*data-message-id="interrupted-progress"/);
+
+    const stoppedWithoutTerminalMarker = renderBatch([
+      row("stopped-user", "user", "inspect"),
+      row("stopped-progress", "assistant", "VISIBLE WITHOUT CONCLUSION", {
+        status: "complete",
+      }),
+      row("stopped-tool", "tool", "running", {
+        toolName: "Read",
+        toolStatus: "running",
+        status: "streaming",
+      }),
+    ], false);
+    assert.match(stoppedWithoutTerminalMarker, /已停止/);
+    assert.match(stoppedWithoutTerminalMarker, /VISIBLE WITHOUT CONCLUSION/);
+    assert.doesNotMatch(stoppedWithoutTerminalMarker, /hidden="" inert=""><[^>]*data-message-id="stopped-progress"/);
+
+    const recovered = renderBatch([
+      row("recovered-user", "user", "build"),
+      row("recovered-tool", "tool", "aborted", {
+        toolName: "Bash",
+        toolStatus: "error",
+        isError: true,
+        toolResult: { details: { code: "TOOL_ABORTED" }, isError: true },
+        status: "complete",
+      }),
+      row("recovered-final", "assistant", "RECOVERED CONCLUSION", { status: "complete" }),
+    ], false);
+    assert.doesNotMatch(recovered, /执行失败|已中止/);
+    assert.match(recovered, /RECOVERED CONCLUSION/);
+    assert.match(recovered, /hidden="" inert=""><div class="tool-activity-group/);
   } finally { await server.close(); }
 });
 

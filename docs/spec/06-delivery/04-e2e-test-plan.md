@@ -1007,15 +1007,24 @@ identify the platform validation still needed.
 
 #### E2E-010: Abort generation
 
-- **Preconditions**: A session can produce both a deliberately delayed first
-  token and a streaming response.
+- **Preconditions**: A session can produce a deliberately delayed first token,
+  a streaming response, and a long-running tool after intermediate assistant
+  text.
 - **Steps**: 1) Send ordinary text and stop before assistant text, thinking, or
   a tool row begins. 2) Confirm the user row is undone and the text returns to
   the composer. 3) Send again, wait for partial output, then stop during the
-  stream. 4) Observe the transcript and composer.
+  stream. 4) Start the long-running tool, wait until the intermediate text and
+  tool process are visible, then stop the turn. 5) Observe the transcript and
+  composer.
 - **Expected**: The unanswered send is undone and its draft restored. The
   streaming send stops with its partial response preserved and no draft
-  restoration or duplicate user turn. The session remains usable.
+  restoration or duplicate user turn. A `TOOL_ABORTED` result is shown as an
+  aborted turn internally, while the process header continues to show elapsed
+  time and step count without an execution-failure label. The already-visible
+  intermediate text and process remain in place while no completed final answer
+  exists, and the viewport does not jump to an earlier request. After a completed
+  final answer arrives, the preceding process uses the normal collapsed state.
+  The session remains usable.
 - **Specs linked**: `03-runtime/02-agent-runtime.md`
 - **Acceptance**: C (abort)
 - **Milestone**: M2
@@ -10273,18 +10282,21 @@ This test plan spec is accepted when:
   3. Trigger compaction while task D still has tool results or `toolUse`
      pending, and capture the next provider request.
   4. Restart and reopen the session, then send another prompt.
-- **Expected**: A completed-turn checkpoint has an empty retained tail; the next
-  request contains its summary plus task C and no bare A/B prompts. An active
-  checkpoint retains exactly the latest active user prompt, with no older user
-  prompts or pre-boundary assistant/tool messages. Restart honors
-  `retainedTailMode`, and legacy multi-user tails normalize to the latest user
-  message. If automatic summary generation fails, the fallback retains a
-  bounded recent user tail even after a completed turn, and a later retry
-  removes only the synthetic recovery notice while preserving any carried
-  summary. The visible transcript remains complete and checkpoint rows remain.
+- **Expected**: A completed-turn checkpoint carries a bounded coherent recent
+  window in which any retained A/B prompts are accompanied by their assistant
+  outcomes; task C is the sole new instruction. An active checkpoint retains
+  the latest user goal plus the newest provider-valid assistant/tool-call/tool-
+  result sequence under the window budget, with no orphan tool result. Restart
+  honors `retainedTailShape: "recent_window"`; legacy tails still normalize to
+  the latest user message. If automatic summary generation fails, the fallback
+  carries the previous summary plus the same bounded recent window. A later
+  retry removes only the synthetic recovery notice while preserving the carried
+  summary. A summary range too large for one request is processed in bounded
+  contiguous chunks. The visible transcript remains complete and checkpoint
+  rows remain.
 - **Specs linked**: `03-runtime/02-agent-runtime.md`,
   `03-runtime/04-data-storage.md`, `03-runtime/16-tool-result-limits.md`,
-  `08-meta/decisions-log.md` (D275), ADR 0136
+  `08-meta/decisions-log.md` (D275), ADR 0136, ADR 0301
 - **Acceptance**: C (chat/stream), F (persistence), Quality
 - **Milestone**: M5
 - **Status**: Unit-covered (`packages/agent-runtime/src/runtime.test.ts`,

@@ -860,7 +860,14 @@ error presentation. The compact header shows elapsed time and the visible
 process step count. Its thinking label applies only while the latest activity
 is streaming reasoning without answer text; streamed answers use the
 processing label. Delegation cards and individual tool details remain
-available inside the compact process.
+available inside the compact process. A settled turn collapses its process only
+after it has a completed final answer. If Stop, a tool failure, or a transport
+edge ends the turn before that conclusion, the process rows that were visible
+while running remain mounted. A persisted `TOOL_ABORTED` result labels that
+turn as aborted internally, while its process header continues to show the
+normal elapsed time and step count rather than an execution-failure label. This
+preserves the unfinished content and viewport instead of collapsing the
+transcript back to the turn's earlier user request.
 
 `thinkingDisplayMode` defaults to `detailed`. In `compact`, reasoning text and
 excerpts are absent, active reasoning has a status indicator, and completed

@@ -100,13 +100,13 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
   const steps = count > 0 ? t("chat.processingSteps", { count }) : undefined;
   const terminalStatus = status === "failed"
     ? t("chat.turnFailed")
-    : status === "aborted"
-      ? t("chat.turnAborted")
-      : status === "stopped"
-        ? t("chat.turnStopped")
-        : undefined;
+    : status === "stopped"
+      ? t("chat.turnStopped")
+      : undefined;
   // The outer turn keeps its aggregate clock and step total while running. The
   // per-tool ActivityGroup hides its own count until that tool has settled.
+  // A user interruption is still a measured turn. Keep its normal elapsed
+  // time and step count instead of presenting it as an execution failure.
   const segments = terminalStatus
     ? [terminalStatus]
     : [elapsed, steps].filter((value): value is string => Boolean(value));

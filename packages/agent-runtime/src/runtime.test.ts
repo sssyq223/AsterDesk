@@ -4711,7 +4711,7 @@ describe("DesktopAgentRuntime compaction restore", () => {
     await runtime.dispose();
   });
 
-  it("does not replay completed user requests after a checkpoint", async () => {
+  it("retains completed requests together with their outcomes", async () => {
     const runtime = createRuntime({
       history: [
         {
@@ -4755,13 +4755,21 @@ describe("DesktopAgentRuntime compaction restore", () => {
       "completed_turn",
     );
 
-    expect(preparation.value.retainedTail).toEqual([]);
+    expect(preparation.value.retainedTail.map((message: any) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+    ]);
     const checkpoint = (runtime as any).createCheckpoint(
       preparation.value,
       "current-assistant",
       "Fixes A and B are complete. Await the next requested fix.",
       undefined,
-      { retainedTailMode: "completed_turn" },
+      {
+        retainedTailMode: "completed_turn",
+        retainedTailShape: "recent_window",
+      },
     );
     const compacted = buildSessionContext(
       (runtime as any).entriesWithCompaction(checkpoint),
@@ -4774,14 +4782,21 @@ describe("DesktopAgentRuntime compaction restore", () => {
 
     expect(compacted.map((message: any) => message.role)).toEqual([
       "compactionSummary",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
     ]);
     expect([...compacted, nextPrompt].map((message: any) => message.role)).toEqual([
       "compactionSummary",
       "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
     ]);
-    expect(JSON.stringify([...compacted, nextPrompt])).not.toContain(
-      "Implement fix A",
-    );
+    expect(JSON.stringify([...compacted, nextPrompt])).toContain("Fix A is complete");
+    expect(JSON.stringify([...compacted, nextPrompt])).toContain("Fix B is complete");
     expect(JSON.stringify([...compacted, nextPrompt])).toContain(
       "Implement fix C only",
     );
@@ -5175,7 +5190,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await runtime.dispose();
   });
 
-  it("keeps only user messages in the model context past a boundary", async () => {
+  it("summarizes an oversized tool result while retaining the active goal", async () => {
     const runtime = createRuntime();
     const toolAssistant = {
       ...assistant,
@@ -5280,6 +5295,121 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await runtime.dispose();
   });
 
+  it("keeps a recent tool exchange beside the rolling summary", async () => {
+    const runtime = createRuntime();
+    const recentAssistant = {
+      ...assistant,
+      content: [
+        { type: "text" as const, text: "Reading the current implementation." },
+        {
+          type: "toolCall" as const,
+          id: "recent-read",
+          name: "Read",
+          arguments: { path: "src/current.ts" },
+        },
+      ],
+      stopReason: "toolUse" as const,
+    };
+    const recentResult = {
+      ...toolResult,
+      toolCallId: "recent-read",
+      content: [{ type: "text" as const, text: "export const current = true;" }],
+    };
+    (runtime as any).fullEntries = [
+      {
+        type: "message",
+        id: "old-large-user",
+        seq: 0,
+        parentId: null,
+        timestamp: 1,
+        message: { role: "user", content: "old:" + "x".repeat(100_000), timestamp: 1 },
+      },
+      {
+        type: "message",
+        id: "recent-user",
+        seq: 1,
+        parentId: "old-large-user",
+        timestamp: 2,
+        message: { role: "user", content: "finish the current fix", timestamp: 2 },
+      },
+      {
+        type: "message",
+        id: "recent-assistant",
+        seq: 2,
+        parentId: "recent-user",
+        timestamp: 3,
+        message: recentAssistant,
+      },
+      {
+        type: "message",
+        id: "recent-read",
+        seq: 3,
+        parentId: "recent-assistant",
+        timestamp: 4,
+        message: recentResult,
+      },
+    ];
+
+    const entries = (runtime as any).entriesWithCompaction();
+    const budget = (runtime as any).contextBudget(
+      entries.map((entry: any) => entry.message),
+    );
+    const preparation = (runtime as any).prepareCompactionInput(
+      entries,
+      budget,
+      8_000,
+      "active_turn",
+    ).value;
+
+    expect(preparation.messagesToSummarize.map((message: any) => message.role)).toEqual([
+      "user",
+    ]);
+    expect(preparation.retainedTail.map((message: any) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "toolResult",
+    ]);
+    const checkpoint = (runtime as any).createCheckpoint(
+      preparation,
+      "recent-read",
+      "Older history summary.",
+      undefined,
+      {
+        retainedTailMode: "active_turn",
+        retainedTailShape: "recent_window",
+      },
+    );
+    expect(
+      buildSessionContext((runtime as any).entriesWithCompaction(checkpoint)).messages.map(
+        (message: any) => message.role,
+      ),
+    ).toEqual(["compactionSummary", "user", "assistant", "toolResult"]);
+
+    const fallback = (runtime as any).createFallbackCheckpoint(
+      preparation,
+      "recent-read",
+      12_000,
+      "active_turn",
+      budget,
+      "summary request timed out",
+    );
+    expect(fallback.details).toMatchObject({
+      fallback: "retained_tail",
+      retainedTailShape: "recent_window",
+    });
+    expect(fallback.retainedTail.slice(-3).map((message: any) => message.role)).toEqual([
+      "user",
+      "assistant",
+      "toolResult",
+    ]);
+    expect(
+      buildSessionContext((runtime as any).entriesWithCompaction(fallback)).messages
+        .slice(-3)
+        .map((message: any) => message.role),
+    ).toEqual(["user", "assistant", "toolResult"]);
+    await runtime.dispose();
+  });
+
   it("retains only the active user message and truncates it at the retention cap", async () => {
     const runtime = createRuntime();
     // Historical user messages are summarized. The active prompt is retained
@@ -5370,16 +5500,12 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       "active_turn",
     );
 
-    // "anchor ask" is the message the previous checkpoint was filed against, so
-    // it sits behind the boundary and "First summary." already covers it. pi
-    // 0.84 starts the compactable range at the checkpoint entry (replaying its
-    // retained tail as virtual entries) instead of walking back to the anchor,
-    // so the one-entry overlap 0.82 produced is gone. What matters to this test
-    // still holds: only the latest active user message survives into the next
-    // tail, so an older checkpoint tail cannot reintroduce another request.
+    // A legacy checkpoint is first normalized to its latest user message. The
+    // native PI window then carries that bounded context together with later
+    // messages until it ages into the rolling summary.
     expect(
       preparation.value.retainedTail.map((message: any) => message.content),
-    ).toEqual(["later ask"]);
+    ).toEqual(["remembered ask", "later ask"]);
     await runtime.dispose();
   });
 
@@ -9032,7 +9158,7 @@ describe("DesktopAgentRuntime compaction summary retry and sizing (#543, ADR 028
     await runtime.dispose();
   });
 
-  it("falls back only when even the reduced prompt cannot fit", async () => {
+  it("plans rolling chunks when the reduced prompt cannot fit", async () => {
     const runtime = createRuntime();
     const budget = { hardLimit: 6_000, requestHeadroom: 2_000 };
     const userText = preparation(
@@ -9044,13 +9170,21 @@ describe("DesktopAgentRuntime compaction summary retry and sizing (#543, ADR 028
     );
     // User text is never reduced, so there is no second attempt to make.
     expect((runtime as any).fitSummaryInputToBudget(userText, budget)).toBeUndefined();
+    const chunks = (runtime as any).planSummaryRequests(userText, budget);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.flat()).toHaveLength(15);
 
     const tooManyResults = preparation(
-      Array.from({ length: 120 }, (_, index) => toolResultOf("z".repeat(5_000), index)),
+      Array.from({ length: 400 }, (_, index) => ({
+        role: "user",
+        content: "z".repeat(5_000),
+        timestamp: index + 1,
+      })),
     );
     expect(
       (runtime as any).fitSummaryInputToBudget(tooManyResults, budget),
     ).toBeUndefined();
+    expect((runtime as any).planSummaryRequests(tooManyResults, budget)).toBeUndefined();
     await runtime.dispose();
   });
 
