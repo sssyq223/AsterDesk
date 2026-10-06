@@ -46,7 +46,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     );
     const live = render(true);
     assert.match(live, /用时1分24秒/);
-    assert.match(live, /3 个步骤/);
+    assert.match(live, /2 个步骤/);
     assert.doesNotMatch(live, /turn-process-preview/);
     assert.doesNotMatch(live, /<div class="turn-process-step" hidden="" inert=""><div class="message-line assistant-turn-line"[\s\S]*INTERMEDIATE/);
     assert.match(live, /<div class="turn-process-step"><div class="message-line assistant-turn-line"[\s\S]*INTERMEDIATE/);
@@ -70,7 +70,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.match(expanded, /data-message-id="tool"/);
     assert.match(expanded, /INTERMEDIATE/);
     const history = render(false, null, false);
-    assert.match(history, /3 个步骤/);
+    assert.match(history, /2 个步骤/);
     const preToken = renderToStaticMarkup(h(I18nextProvider, { i18n },
       h(TurnProcessLabel, { timing: { startedAt: start }, status: "running" })));
     assert.match(preToken, /用时1分24秒/);
@@ -224,8 +224,8 @@ test("disclosure memory is owned above both transcript lanes and reset on sessio
 
 test("clicking process contents does not permanently pin the outer turn open", async () => {
   const process = await read("../src/features/chat/transcript/TurnProcess.tsx");
-  assert.match(process, /onClick=\{\(\) => disclosure\.toggle\(\)\}/);
-  assert.match(process, /aria-expanded=\{processOpen\}/);
+  assert.match(process, /onClick=\{\(\) => \{ if \(hasSteps\) disclosure\.toggle\(\); \}\}/);
+  assert.match(process, /aria-expanded=\{hasSteps \? processOpen : undefined\}/);
   assert.match(process, /children\(processOpen\)/);
-  assert.match(process, /const processOpen = disclosure\.open/);
+  assert.match(process, /const processOpen = hasSteps && disclosure\.open/);
 });

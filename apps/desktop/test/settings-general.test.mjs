@@ -95,7 +95,7 @@ test("Basics and AI tabs expose their respective app and AI controls", () => {
   const generalSource = settingsPageSource.slice(generalStart, aiStart);
   const aiSource = settingsPageSource.slice(aiStart, shortcutsStart);
 
-  assert.doesNotMatch(generalSource, /<ThemeRow /);
+  assert.match(generalSource, /<ThemeRow /);
   assert.match(generalSource, /<LanguageRow /);
   assert.match(generalSource, /<FontFamilyRow /);
   assert.match(generalSource, /<FontSizeRow /);
@@ -251,7 +251,10 @@ test("default model selector shows every configured model under its provider", (
   assert.match(defaultModelPicker, /setDefaultModel\(provider, modelId\)/);
   assert.match(providersSource, /settings-text-action model-default-trigger/);
   assert.doesNotMatch(providersSource, /defaultModelDescription/);
-  assert.match(providersSource, /aria-label=\{`\$\{provider\.name\} · \$\{modelId\}`\}/);
+  assert.match(
+    providersSource,
+    /aria-label=\{`\$\{composerProviderDisplayName\(provider\)\} · \$\{modelId\}`\}/,
+  );
   assert.match(providersSource, /placeholder=\{t\("settings\.defaultModelSearch"\)\}/);
   assert.match(providersSource, /model-default-results/);
   assert.match(stylesSource, /\.model-default-results\s*\{[\s\S]*?overflow-y: auto;/);

@@ -41,7 +41,7 @@ test("settings owns the project archive destination", () => {
   assert.match(settingsSearchSource, /id: "projects"/);
   assert.match(settingsSearchSource, /titleKey: "settings\.projectArchive"/);
   assert.match(settingsPageSource, /projects: <IconArchive/);
-  assert.match(settingsPageSource, /tab === "projects" && <ProjectsPage/);
+  assert.match(settingsPageSource, /tab === "projects" && <ArchivedChatsPage/);
   const navOrder = ["general", "agent", "import", "projects", "about"].map(
     (id) => settingsSearchSource.indexOf(`id: "${id}"`),
   );

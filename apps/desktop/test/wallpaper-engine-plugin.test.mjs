@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import { createWallpaperFileResponse, parseWallpaperByteRange } from "../electron/main/wallpaper-byte-range.ts";
@@ -75,7 +75,7 @@ test("scans all four wallpaper types and reports unsupported projects", async ()
     assert.equal(result.entries.find((entry) => entry.id === "400").preview, "Cover.GIF");
     assert.equal(result.entries.find((entry) => entry.id === "500").entry, join("page", "index.html"));
     assert.match(result.diagnostics.join("\n"), /300: unsupported project/);
-    const direct = scanner.scanWorkshop([result.entries[0].root.replace(/\\100$/, "")]);
+    const direct = scanner.scanWorkshop([dirname(result.entries[0].root)]);
     assert.deepEqual(direct.entries.map((entry) => entry.kind).sort(), ["image", "scene", "video", "web"]);
   } finally {
     await rm(base, { recursive: true, force: true });

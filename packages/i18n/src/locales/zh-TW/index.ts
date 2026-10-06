@@ -1,4 +1,4 @@
-import { en, type EnglishCatalog } from "../en/index.js";
+import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const zhTW = {
   app: {

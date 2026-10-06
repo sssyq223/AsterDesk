@@ -127,7 +127,7 @@ test("updater gates delivery mode by platform and delivery policy", () => {
   assert.match(updaterSource, /autoUpdater\.on\("error"/);
   assert.match(
     updaterSource,
-    /github\.com\/vastsa\/AsterDesk\/releases/,
+    /github\.com\/sssyq223\/AsterDesk\/releases/,
     "releases fallback URL",
   );
   assert.match(
@@ -215,12 +215,12 @@ test("check-for-updates is reachable from the application menu", () => {
   }
 });
 
-test("packaging publishes an electron-updater feed for GitHub Releases", () => {
+test("packaging keeps automatic updates disabled until AsterDesk publishes its own feed", () => {
   const pkg = JSON.parse(pkgSource);
   assert.ok(pkg.dependencies["electron-updater"], "electron-updater dependency");
-  assert.equal(pkg.build.publish[0].provider, "github");
-  assert.equal(pkg.build.publish[0].owner, "vastsa");
-  assert.equal(pkg.build.publish[0].repo, "AsterDesk");
+  assert.equal(pkg.build.publish, null);
+  assert.match(updaterSource, /const mode: UpdateMode = "disabled"/);
+  assert.match(updaterSource, /Never download\/install an upstream binary/);
   const macTargets = pkg.build.mac.target.map((entry) => entry.target);
   assert.ok(macTargets.includes("zip"), "mac zip target (Squirrel.Mac feed)");
   // electron-builder must never self-publish (implicit tag publishing would

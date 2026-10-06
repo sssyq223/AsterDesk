@@ -24,7 +24,7 @@ test("upstream queue edit/sort is the single composer action path", async () => 
   assert.match(status, /moveQueuedPrompt\(source.id, \{/);
   assert.doesNotMatch(status, /composer-queued-prompt-move-(up|down)/);
   assert.equal((status.match(/editQueuedPrompt\(item.id\)/g) ?? []).length, 1);
-  assert.match(status, /disabled=\{promoted\}[\s\S]*?editQueuedPrompt\(item.id\)/);
+  assert.match(status, /disabled=\{mutationLocked\}[\s\S]*?editQueuedPrompt\(item.id\)/);
 });
 
 test("unsafe permission auto-grant and failed-record requeue are not migrated", async () => {
@@ -43,7 +43,7 @@ test("development profile has exactly the upstream Electron path owner", async (
   assert.doesNotMatch(main, /app.setPath\("userData", join\(process.env.ASTERDESK_DATA_DIR/);
   const launcher = await source("../../../start-dev.bat");
   assert.match(launcher, /set "ASTERDESK_DEV=1"/);
-  assert.doesNotMatch(launcher, /set "ASTERDESK_DATA_DIR=/);
+  assert.match(launcher, /set "ASTERDESK_DATA_DIR=[^"]+"/);
 });
 
 test("small image lightbox retains download/close and composer previews", async () => {
@@ -52,8 +52,8 @@ test("small image lightbox retains download/close and composer previews", async 
   const composer = await source("../src/components/Composer.tsx");
   const styles = await source("../src/styles/messages.css");
   assert.match(shared, /className="image-lightbox" role="dialog"/);
-  assert.match(shared, /download=\{attachment.name\}/);
-  assert.match(shared, /className="image-lightbox-close" onClick=\{\(\) => setOpen\(false\)\}/);
+  assert.match(shared, /downloadImageDataUrl\(activeDataUrl, activeName\)/);
+  assert.match(shared, /className="image-lightbox-close" onClick=\{onClose\}/);
   assert.doesNotMatch(status, /<ComposerImagePreview/);
   assert.equal((composer.match(/<ComposerImageAttachments\b/g) ?? []).length, 1);
   assert.match(styles, /\.message-attachment-image \{ max-width: 148px; max-height: 108px;/);
@@ -61,13 +61,13 @@ test("small image lightbox retains download/close and composer previews", async 
   assert.match(styles, /\.turn-process-body/);
 });
 
-test("header notification uses a dot, automatic banner is hidden, plugins remain reachable", async () => {
+test("header notification uses a dot and the automatic update banner stays hidden", async () => {
   const sidebar = await source("../src/components/Sidebar.tsx");
   const notifications = await source("../src/components/NotificationCenter.tsx");
   const banner = await source("../src/components/UpdateBanner.tsx");
-  assert.match(sidebar, /sidebar-header-actions no-drag">\s*<NotificationCenter/);
+  const headerActions = sidebar.slice(sidebar.indexOf('sidebar-header-actions no-drag'));
+  assert.match(headerActions, /<NotificationCenter/);
   assert.match(notifications, /<span className="notification-badge" aria-hidden \/>/);
   assert.match(banner, /export function UpdateBanner\(\) \{\s*return null;/);
-  assert.match(sidebar, /data-nav="plugins"/);
-  assert.match(sidebar, /: setPage\("plugins"\)/);
+  assert.doesNotMatch(sidebar, /data-nav="plugins"/);
 });

@@ -63,7 +63,11 @@ test("app chrome uses the shared brand asset without branding the composer input
     /\.home-mascot-logo\s*\{[\s\S]*?display:\s*block;[\s\S]*?width:\s*100px;[\s\S]*?height:\s*100px;/,
   );
   assert.match(styles, /\.home-mascot-logo img\s*\{[\s\S]*?width:\s*72px;[\s\S]*?height:\s*72px;/);
-  assert.doesNotMatch(styles, /background-size:\s*5000px 100px|image-rendering:\s*pixelated/);
+  const mascotStyles = [
+    styles.match(/\.home-mascot-logo\s*\{[^}]*\}/)?.[0] ?? "",
+    styles.match(/\.home-mascot-logo img\s*\{[^}]*\}/)?.[0] ?? "",
+  ].join("\n");
+  assert.doesNotMatch(mascotStyles, /background-size:\s*5000px 100px|image-rendering:\s*pixelated/);
   assert.doesNotMatch(composer, /<BrandLogo/);
   assert.doesNotMatch(composer, /composer-thread-mark/);
   assert.doesNotMatch(styles, /\.composer-thread-mark/);

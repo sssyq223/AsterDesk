@@ -123,33 +123,34 @@ test("turn-ended/missing-ID fallback retains normal queue and explicitly reports
   get().agentStatuses = {};
   api.prioritizeQueuedPrompt = async (_id, expected) => { assert.equal(expected, null); return { delivery: "queued" }; };
   await slice.sendQueuedNow("q1");
-  assert.equal(get().messages.length, 0);
+  assert.equal(get().messages.length, 1);
+  assert.equal(get().messages[0].steering, false);
   assert.equal(get().queuedPrompts.s1.length, 1);
   assert.equal(get().queuedPrompts.s1[0].priority, undefined);
   assert.equal(toasts.length, 1);
 });
 
-test("busy Ctrl+Enter queues durably then steers; ordinary Enter only queues; queue failure keeps draft", async () => {
+test("busy Ctrl+Enter steers directly; ordinary Enter queues durably and queue failure keeps draft", async () => {
   const { get, slice, draft } = fixture();
   let steers = 0, pushes = 0;
-  let messageId;
   api.queuePrompt = async (request) => {
-    if (request.userMessageId) {
-      messageId = request.userMessageId;
-      assert.equal(get().messages.at(-1).id, messageId, "body appears before durable queue IO");
-      assert.equal(request.idempotencyKey, `immediate:${messageId}`);
-    }
     assert.deepEqual(request.attachments, draft.fileReferences);
     return { ...request, id: `accepted-${++pushes}`, position: 2, createdAt: new Date().toISOString() };
   };
-  api.prioritizeQueuedPrompt = async (_id, expected) => { assert.equal(expected, "old"); steers++; return { delivery: "steered" }; };
+  api.steer = async (request) => {
+    steers++;
+    assert.equal(request.expectedTurnId, "old");
+    assert.deepEqual(request.attachments, draft.fileReferences);
+  };
   assert.equal(await slice.sendPrompt("immediate", draft, undefined, true), true);
   assert.equal(steers, 1);
-  assert.equal(get().messages[0].id, messageId);
+  assert.equal(pushes, 0);
+  assert.equal(get().messages[0].content, "immediate");
   assert.equal(await slice.sendPrompt("ordinary", draft), true);
   assert.equal(steers, 1);
+  assert.equal(pushes, 1);
   api.queuePrompt = async () => { throw new Error("queue write failed"); };
-  assert.equal(await slice.sendPrompt("not accepted", draft, undefined, true), false);
+  assert.equal(await slice.sendPrompt("not accepted", draft), false);
   assert.equal(draft.fileReferences[0].inlineData, "YWJj");
 });
 
@@ -205,31 +206,28 @@ test("native readonly and pending Plan never enter immediate IPC", async () => {
   assert.equal(get().messages.length, 0);
 });
 
-test("normal and immediate fallback enqueue show only localized capacity toast through real IPC decoding", async () => {
+test("normal fallback enqueue shows only the localized capacity toast through real IPC decoding", async () => {
   const before = globalThis.window;
   try {
-    for (const immediate of [false, true]) {
-      for (const details of [
-        { queueFull: true, maxQueuedTurnsPerSession: 100 },
-        { error: { data: { errorCode: "AGENT_BUSY", details: { queueFull: true, maxQueuedTurnsPerSession: 7 } } } },
-        { data: { queueFull: true, maxQueuedTurnsPerSession: 0 } },
-      ]) {
+    for (const details of [
+      { queueFull: true, maxQueuedTurnsPerSession: 100 },
+      { error: { data: { errorCode: "AGENT_BUSY", details: { queueFull: true, maxQueuedTurnsPerSession: 7 } } } },
+      { data: { queueFull: true, maxQueuedTurnsPerSession: 0 } },
+    ]) {
         const { get, slice, draft, toasts } = fixture();
-        get().agentStatuses = {}; // Immediate's missing-turn fallback must keep the draft too.
         api.queuePrompt = realQueuePrompt;
         globalThis.window = { piDesktop: { invoke: async () => ({ ok: false, error: {
           code: "AGENT_BUSY", message: "Agent cannot accept another turn", details,
         } }) } };
         api.prioritizeQueuedPrompt = async () => assert.fail("rejected enqueue cannot steer");
         const originalDraft = structuredClone(draft);
-        assert.equal(await slice.sendPrompt("full", draft, undefined, immediate), false);
+        assert.equal(await slice.sendPrompt("full", draft), false);
         const limit = details.maxQueuedTurnsPerSession ?? details.error?.data.details.maxQueuedTurnsPerSession ?? details.data.maxQueuedTurnsPerSession;
         assert.deepEqual(toasts, [zhCN.chat.queueFull.replace("{{limit}}", String(limit))]);
         assert.doesNotMatch(toasts[0], /[a-z]/i);
         assert.deepEqual(draft, originalDraft);
         assert.equal(get().messages.length, 0);
         assert.deepEqual(get().queuedPrompts.s1.map(row => row.id), ["q1"]);
-      }
     }
   } finally { globalThis.window = before; }
 });
@@ -405,90 +403,20 @@ test("Host refresh hydrates legacy priority as unsent and clears stale receipt f
   assert.equal(get().queuedPrompts.s1, undefined);
 });
 
-test("Ctrl+Enter retains one body object through admission and steering without a visible queue flash", async () => {
+test("Ctrl+Enter uses one direct steering body without creating a queue mirror", async () => {
   const { get, slice, draft, transcriptOps } = fixture();
   get().queuedPrompts = {};
-  let admit, deliver, entry;
-  api.queuePrompt = (request) => new Promise((resolve) => {
-    entry = { ...request, id: "inline", position: 1, createdAt: new Date().toISOString() };
-    admit = () => resolve(entry);
-  });
-  api.prioritizeQueuedPrompt = () => new Promise((resolve) => { deliver = resolve; });
-  const sending = slice.sendPrompt("INLINE", draft, undefined, true);
-  const original = get().messages[0];
-  assert.equal(original.content, "INLINE");
-  assert.equal(original.steering, true);
-  assert.ok(get().queuedPrompts.s1.every((item) => item.presentedInTranscript));
-  // A queue event can precede the queuePrompt ACK; it must also be suppressed.
-  slice.applyQueueChanged({ sessionId: "s1", entries: [entry] });
-  assert.ok(get().queuedPrompts.s1.every((item) => item.presentedInTranscript));
-  admit();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.strictEqual(get().messages[0], original);
-  assert.ok(get().queuedPrompts.s1.every((item) => item.presentedInTranscript));
-  slice.applyQueueChanged({ sessionId: "s1", entries: [{ ...entry, queueStatus: "sending" }] });
-  assert.ok(get().queuedPrompts.s1.every((item) => item.presentedInTranscript));
-  deliver({ delivery: "steered" });
-  assert.equal(await sending, true);
-  assert.strictEqual(get().messages[0], original);
-  assert.deepEqual(transcriptOps, [["insert", original.id]], "no remove/reinsert cycle");
-  assert.equal(get().queuedPrompts.s1.length, 0);
-});
-
-test("inline fallback, uncertain ACK and cleanup errors reveal the durable row and preserve attachments", async () => {
-  for (const outcome of ["queued", "ambiguous", "cleanup", "approval"]) {
-    const { get, slice, draft } = fixture();
-    get().queuedPrompts = {};
-    api.queuePrompt = async (request) => {
-      if (outcome === "approval") get().pendingPlans.s1 = { status: "pending" };
-      return { ...request, id: "inline", position: 1, createdAt: new Date().toISOString() };
-    };
-    api.prioritizeQueuedPrompt = async () => {
-      if (outcome === "ambiguous") throw new Error("ACK lost");
-      return outcome === "cleanup" ? { delivery: "steered", cleanupPending: true } : { delivery: "queued" };
-    };
-    assert.equal(await slice.sendPrompt("INLINE", draft, undefined, true), true, "durable admission succeeded");
-    const [item] = get().queuedPrompts.s1;
-    assert.equal(item.presentedInTranscript, false, outcome);
-    assert.equal(item.sendingNow, false, outcome);
-    assert.deepEqual(item.draft, draft);
-    assert.equal(get().messages.length, outcome === "cleanup" ? 1 : 0);
-    if (outcome === "ambiguous") assert.equal(item.queueStatus, "ambiguous");
-    if (outcome === "cleanup") assert.equal(item.queueStatus, "delivered");
-  }
-});
-
-test("inline lost ACK never removes a confirmed echo and never leaves the receipt hidden", async () => {
-  const { get, slice, draft } = fixture();
-  get().queuedPrompts = {};
-  let echo;
-  api.queuePrompt = async (request) => ({ ...request, id: "inline", position: 1, createdAt: new Date().toISOString() });
-  api.prioritizeQueuedPrompt = async () => {
-    echo = { ...get().messages[0], status: "complete" };
-    get().messages = upsertLiveSessionMessage(get().messages, echo);
-    throw new Error("ACK lost after echo");
-  };
+  let request;
+  api.queuePrompt = async () => assert.fail("direct steering must not enqueue");
+  api.steer = async (input) => { request = input; };
   assert.equal(await slice.sendPrompt("INLINE", draft, undefined, true), true);
-  assert.strictEqual(get().messages[0], echo);
-  assert.equal(get().queuedPrompts.s1[0].presentedInTranscript, false);
-  assert.equal(get().queuedPrompts.s1[0].queueStatus, "ambiguous");
-});
-
-test("a late pre-steering queue snapshot cannot resurrect the delivered inline message", async () => {
-  const { get, slice, draft } = fixture();
-  get().queuedPrompts = {};
-  let entry, staleRefresh, refreshes = 0;
-  api.queuePrompt = async (request) => (entry = { ...request, id: "inline", position: 1, createdAt: new Date().toISOString() });
-  api.prioritizeQueuedPrompt = async () => ({ delivery: "steered" });
-  api.listQueuedPrompts = () => {
-    if (++refreshes === 1) return new Promise((resolve) => { staleRefresh = resolve; });
-    return Promise.resolve({ entries: [] });
-  };
-  assert.equal(await slice.sendPrompt("INLINE", draft, undefined, true), true);
-  staleRefresh({ entries: [entry] });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(get().queuedPrompts.s1?.length ?? 0, 0);
+  assert.equal(request.content, "INLINE");
+  assert.equal(request.expectedTurnId, "old");
+  assert.deepEqual(request.attachments, draft.fileReferences);
   assert.equal(get().messages.length, 1);
+  assert.equal(get().messages[0].steering, true);
+  assert.deepEqual(transcriptOps, [["insert", get().messages[0].id]]);
+  assert.deepEqual(get().queuedPrompts, {});
 });
 
 test("queue events supersede older refreshes without affecting another session", async () => {

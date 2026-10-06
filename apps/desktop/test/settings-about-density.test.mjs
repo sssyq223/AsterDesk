@@ -5,9 +5,9 @@ const page = readFileSync(new URL("../src/features/settings/SettingsPage.tsx", i
 const css = readFileSync(new URL("../src/styles/settings.css", import.meta.url), "utf8");
 const scope = css.slice(css.indexOf("/* About page:"));
 
-test("About page uses a bounded compact information stack", () => {
+test("About page uses a full-width compact information stack", () => {
   assert.match(page, /tab === "about" && \(\s*<div className="settings-stack settings-about">/);
-  assert.match(scope, /\.settings-about\s*\{[^}]*max-width: 1040px;[^}]*gap: 18px;/);
+  assert.match(scope, /\.settings-about\s*\{[^}]*max-width: none;[^}]*gap: 18px;/);
   assert.match(scope, /\.settings-about > \.settings-card-block \{ margin-bottom: 0; \}/);
   assert.match(scope, /\.settings-about \.settings-row \{[^}]*min-height: 44px;[^}]*padding: 8px 12px;/);
   assert.match(scope, /\.settings-about \.settings-row-desc \{ max-width: none; overflow-wrap: anywhere;/);

@@ -109,15 +109,13 @@ test("send/remove callbacks retain IDs; edit remains the sole menu action", () =
   assert.equal(f.find("composer-queued-prompt-move-down"), undefined);
 });
 
-test("priority is editable/cancelable; receipt, inflight, approval and optimistic guards remain", () => {
+test("priority is editable/cancelable; receipts remain actionable and inflight rows stay hidden", () => {
   for (const [row, approval, sendLocked, editLocked] of [
     [prompt("q1"), false, false, false],
     [prompt("q1", { priority: 1 }), false, false, false],
     [prompt("q1", { priority: 1, queueStatus: "promoted" }), false, false, false],
-    [prompt("q1", { queueStatus: "sending" }), false, true, true],
     [prompt("q1", { queueStatus: "ambiguous" }), false, false, false],
     [prompt("q1", { queueStatus: "delivered" }), false, false, false],
-    [prompt("q1", { sendingNow: true }), false, true, true],
     [prompt("pending:1"), false, false, false],
     [prompt("q1"), true, true, false],
   ]) {
@@ -130,6 +128,13 @@ test("priority is editable/cancelable; receipt, inflight, approval and optimisti
     assert.equal(f.find("composer-queued-prompt-drag").props.disabled, editLocked || row.priority !== undefined || row.queueStatus === "ambiguous" || row.queueStatus === "delivered");
     if (row.queueStatus === "delivered") assert.equal(f.find("composer-queued-prompt-send-now").props.ariaLabel, "chat.steeringCleanupPending");
     if (row.sendingNow) assert.equal(f.find("composer-queued-prompt-send-now").props.ariaLabel, "chat.steeringSubmitting");
+  }
+  for (const inflight of [
+    prompt("q1", { queueStatus: "sending" }),
+    prompt("q1", { sendingNow: true }),
+  ]) {
+    const f = fixture([inflight]);
+    assert.equal(f.find("composer-queued-prompt"), undefined);
   }
   const single = fixture([prompt("q1")]);
   assert.equal(single.find("composer-queued-prompt-edit").props.disabled, false);
@@ -247,18 +252,16 @@ test("scroll and edit close without restoring focus; Escape close still restores
 });
 
 test("receipt rows stay actionable and reconcile before mutation", () => {
-  for (const lock of [{ queueStatus: "sending" }, { queueStatus: "ambiguous" }, { queueStatus: "delivered" }, { sendingNow: true }]) {
+  for (const lock of [{ queueStatus: "ambiguous" }, { queueStatus: "delivered" }]) {
     const f = fixture([prompt("q1", lock)]);
-    const receipt = lock.queueStatus === "ambiguous" || lock.queueStatus === "delivered";
     const trigger = () => f.find("composer-queued-prompt-more").props;
     const menu = () => f.find("composer-queued-prompt-menu-anchor").props;
-    assert.equal(trigger().disabled, !receipt);
-    if (!receipt) continue;
+    assert.equal(trigger().disabled, false);
     trigger().onClick();
     assert.equal(menu().open, true);
     f.props.queuedPrompts = [prompt("q1", { queueStatus: "sending" })];
-    assert.equal(menu().open, false);
-    assert.equal(trigger().disabled, true);
+    assert.equal(f.find("composer-queued-prompt"), undefined);
+    assert.equal(f.find("composer-queued-prompt-menu-anchor"), undefined);
   }
 });
 
@@ -293,12 +296,10 @@ test("drag uses only queue MIME, drops before/after target, and rejects files/cr
   data.clear(); data.set("Files", "file");
   f.find("composer-queued-prompt").props.onDrop(event);
   assert.equal(f.calls.length, 0);
-  for (const lock of [{ priority: 1 }, { sendingNow: true }, { id: "pending:1" }]) {
-    f.props.queuedPrompts[0] = prompt("q1", lock);
-    f.find("composer-queued-prompt-drag", 2).props.onDragStart(event);
-    f.find("composer-queued-prompt").props.onDrop(event);
-    assert.equal(f.calls.length, 0);
-  }
+  f.props.queuedPrompts = [prompt("q1", { priority: 1 }), prompt("q2")];
+  assert.equal(f.find("composer-queued-prompt-drag").props.disabled, true);
+  f.props.queuedPrompts = [prompt("q1", { sendingNow: true })];
+  assert.equal(f.find("composer-queued-prompt"), undefined);
 });
 
 test("handle keyboard Alt+arrows sends a session-scoped target move", () => {

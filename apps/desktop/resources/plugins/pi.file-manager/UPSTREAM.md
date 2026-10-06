@@ -34,10 +34,10 @@ stores LF, and this repository's `.gitattributes` keeps it that way.
 
 | File | Bytes | sha256 |
 | --- | --- | --- |
-| `main.js` | 63234 | `43cface10124728f16e72530e699678177f97353b57190532e89c03186e6960d` |
-| `README.md` | 20039 | `8c524f6d13eac557e286fa0ec9b9cf5138bed0bd66d4a7914f3484443e627a01` |
+| `main.js` | 63233 | `6da6ec1c3c32d1b50cf93f663964e2e49ef93c0a69d68fe4ad9982db79b61a49` |
+| `README.md` | 20036 | `67ab0e16ec4db21b7a4a5077266601891be7560e44906adb651fc54c24daee5d` |
 | `views/index.html` | 345 | `771fd3d8afdea7fca75ed1f1918c1ce93ad1c87babdb321cfb85e910465cd2c1` |
-| `views/assets/index.js` | 1344584 | `73112fff87b6ced6ab21dfee0d8aab36dac3f4456965fa2c5c5a8ca3b0ae8748` |
+| `views/assets/index.js` | 1344581 | `577d507de631651fd0cb3ac459cb04c0e72d5d734fc65696680252a162a043a8` |
 | `manifest.json` | 14171 | `751a5c86d6e4901cf7fc7f5d9e1de99c90c6dc0798b316500d20781d779e4188` |
 
 `views-src/` from the upstream repository is deliberately not vendored: this
