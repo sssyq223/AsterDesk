@@ -329,5 +329,6 @@ Each ADR includes:
 | 0299 | [Windows taskbar icons require a shell identity](0299-windows-taskbar-icon-identity.md) | Accepted |
 | 0300 | [Opt-in LAN browser remote preview](0300-lan-browser-remote-preview.md) | Accepted |
 | 0301 | [Combine PI rolling summaries with PI-Desktop compaction recovery](0301-native-pi-recent-window-compaction.md) | Accepted (D600; amends ADR 0049 / 0064 / 0136 / 0282) |
+| 0302 | [Cloudflare Durable Object as an opaque E2EE relay](0302-cloudflare-e2ee-relay-mvp.md) | Accepted for implementation (amends ADR 0285 / 0300 / D375) |
 | turn-process-and-thinking-display | [Turn process and thinking presentation](turn-process-and-thinking-display.md) | Accepted |
 | provider-display-order | [Provider display order](provider-display-order.md) | Accepted |

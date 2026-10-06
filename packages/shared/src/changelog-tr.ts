@@ -5,6 +5,7 @@ export const trEntries: ChangelogEntry[] = [
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [
+      "Uçtan uca şifreli iletilerle kendi barındırdığınız Cloudflare Relay üzerinden yerel ağ dışından AsterDesk’e erişin.",
       "Yerleşik eklentiden Steam Workshop Wallpaper Engine projelerini arayın, kategorilere ayırın, çoklu önizlemelerle seçin ve yerleşim tercihini koruyun.",
       "Görüntü, video, web ve sahne duvar kâğıtlarını ana makinenin yönettiği zeminde; bayt aralıklı video akışı, yalıtılmış WebWallGL işleme ve işaretçi etkileşimiyle oynatın.",
       "Duvar kâğıdı renkleriyle uyumlu gündüz ve gece yüzeyleri konuşmaları, ayarları, kod bloklarını, giriş alanını ve kenar çubuğunu okunaklı tutar; duvar kâğıdı kapalıyken standart arayüz değişmez.",

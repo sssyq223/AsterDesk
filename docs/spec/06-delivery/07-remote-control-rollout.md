@@ -34,7 +34,8 @@ around transport breadth:
 - no recorded request asks for a browser or phone client of the desktop, so
   the Gateway and browser milestones are unscheduled.
 
-The scheduled order is R0, R1, R2, R3 plus the opt-in LAN preview below. Milestones marked unscheduled keep
+The scheduled order is R0, R1, R2, R3, the opt-in LAN preview, and the
+pair-scoped encrypted Relay MVP from ADR 0302. Milestones marked unscheduled keep
 their specifications so the contract does not drift, and they are scheduled
 only by a later product decision.
 
@@ -240,6 +241,10 @@ model/session configuration, context compaction, attachment integrity and
 prompt delivery, reconnect, and clean shutdown.
 
 ### Unscheduled — Gateway and Host link (formerly R3)
+
+This milestone now excludes the delivered ADR 0302 Relay MVP. Remaining scope
+includes multi-host discovery, multi-tenant identity, multiplexed Host links,
+attachments, audit, and notification delivery.
 
 A separate Remote Gateway and the outbound Host link
 (`racp-hostlink.v1`) with identity, routing, rate limits, audit, revocation,

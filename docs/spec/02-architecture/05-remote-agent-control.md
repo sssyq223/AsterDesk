@@ -31,8 +31,9 @@ D375 fixes the order in which the topologies ship. The first remote
 deployment is the desktop itself acting as the Remote Client of a headless
 Host on another machine over an SSH tunnel, which is what users asked for in
 issues #176 and #140. The second is an outbound messaging integration that
-runs beside the Host (issue #100). Gateway routing and browser access remain
-fully specified here and in the protocol, but they are unscheduled until a
+runs beside the Host (issue #100). The single-user encrypted Relay MVP in ADR
+0302 is a scheduled, narrower browser topology. Full multi-host Gateway routing
+remains specified here and in the protocol, but it is unscheduled until a
 demand signal or product decision schedules them.
 
 ## 2. Design principles
@@ -183,6 +184,11 @@ and the SSH login already proves shell access to the machine. A non-loopback
 bind requires TLS and a device token exactly as before.
 
 ### 5.3 Self-hosted Gateway (unscheduled)
+
+ADR 0302 defines the shipped Relay MVP: one Host and one browser share a
+pair-scoped Durable Object, while RACP frames are end-to-end encrypted outside
+the relay. It does not implement the full Gateway's host list, multi-tenant
+identity, attachment buffers, or audit service.
 
 ```text
 Browser / Native Client ── HTTPS or WSS ── Remote Gateway

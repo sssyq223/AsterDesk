@@ -6,6 +6,21 @@
 
 ---
 
+## Public Relay MVP
+
+1. Start a local Wrangler Relay with Durable Objects.
+2. Ask the desktop for a public pairing QR and claim it in a clean browser
+   profile.
+3. Assert both peers derive the same content key without sending that key or a
+   bearer token in the URL.
+4. Initialize RACP through the encrypted WebSocket, list sessions, open
+   history, start a turn, and receive its terminal event.
+5. Disconnect and reconnect each peer independently; assert the pair resumes
+   and no request is replayed.
+6. Revoke the pair and assert both sockets close and subsequent upgrades fail.
+7. Assert the Relay rejects a frame over 1 MiB and that attachments remain
+   unavailable in the MVP capability response.
+
 ## 1. Goals
 
 ### E2E-PLUGIN-appearance-extension-lifecycle

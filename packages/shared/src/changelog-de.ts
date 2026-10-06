@@ -5,6 +5,7 @@ export const deEntries: ChangelogEntry[] = [
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [
+      "Greifen Sie außerhalb des lokalen Netzwerks über einen selbst gehosteten Cloudflare Relay mit Ende-zu-Ende-verschlüsselten Nachrichten auf AsterDesk zu.",
       "Steam-Workshop-Projekte für Wallpaper Engine lassen sich über das integrierte Plugin durchsuchen und anwenden – mit Suche, Kategorien, Kartenraster und gespeicherter Anpassung.",
       "Bild-, Video-, Web- und Szenen-Hintergründe laufen auf einer vom Host verwalteten Fläche mit Byte-Range-Videostreaming, isoliertem WebWallGL-Renderer und Mausinteraktion.",
       "Von der Hintergrundfarbe getönte Tag- und Nachtflächen halten Unterhaltungen, Einstellungen, Codeblöcke, Eingabe und Seitenleiste lesbar; ohne Hintergrund bleibt die Standardoberfläche unverändert.",

@@ -392,7 +392,12 @@ is ephemeral and recoverable only from the terminal's bounded replay ring.
 
 ## 8. Gateway and tenant isolation
 
-The Gateway milestone is unscheduled (D375). These rules bind when it is
+The full Gateway milestone is unscheduled (D375). The ADR 0302 Relay MVP is
+limited to pair metadata and opaque ciphertext. Pairing uses P-256 ECDH plus
+HKDF-SHA-256, frames use AES-256-GCM with unique random nonces, the Host token
+is protected by Electron `safeStorage`, and the browser credential is an
+HttpOnly Secure SameSite cookie. QR credentials stay in the URL fragment and
+contain no bearer secret. These rules bind when the full Gateway is
 scheduled and are retained so the contract does not drift.
 
 - Every route is keyed by `(tenantId, hostId, sessionId)`.

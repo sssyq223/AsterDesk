@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { useTranslation } from "react-i18next";
-import type { LanRemoteDeviceSummary, LanRemoteStatus, RacpRole } from "@asterdesk/shared";
+import type { LanRemoteDeviceSummary, LanRemoteStatus, RacpRole, RelayRemoteStatus } from "@asterdesk/shared";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
 import { Badge, Button, cx } from "../ui";
@@ -36,6 +36,10 @@ export function RemoteDevicesPage() {
   const { t } = useTranslation();
   const showToast = useAppStore((state) => state.showToast);
   const [status, setStatus] = useState<LanRemoteStatus | null>(null);
+  const [relayStatus, setRelayStatus] = useState<RelayRemoteStatus | null>(null);
+  const [relayUrl, setRelayUrl] = useState("");
+  const [relayQr, setRelayQr] = useState<string | null>(null);
+  const [relayBusy, setRelayBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [access, setAccess] = useState<Access>("owner");
   const [pairingLifetime, setPairingLifetime] = useState<Duration>("never");
@@ -47,8 +51,11 @@ export function RemoteDevicesPage() {
 
   const refresh = useCallback(async () => {
     try {
-      const nextStatus = await api.lanRemoteStatus();
+      const [nextStatus, nextRelayStatus] = await Promise.all([api.lanRemoteStatus(), api.relayRemoteStatus()]);
       setStatus(nextStatus);
+      setRelayStatus(nextRelayStatus);
+      setRelayUrl(nextRelayStatus.relayUrl ?? "");
+      if (nextRelayStatus.pairing) setRelayQr(await QRCode.toDataURL(nextRelayStatus.pairing.url, { width: 260, margin: 2, errorCorrectionLevel: "M" }));
       if (nextStatus.pairing) {
         const qr = await QRCode.toDataURL(clientPairingUrl(nextStatus.pairing.url), { width: 260, margin: 2, errorCorrectionLevel: "M" });
         setPairing({ ...nextStatus.pairing, qr });
@@ -117,6 +124,45 @@ export function RemoteDevicesPage() {
     }
   }, [showToast, t]);
 
+  const configureRelay = useCallback(async () => {
+    setRelayBusy(true);
+    try {
+      const next = await api.relayRemoteConfigure(relayUrl);
+      setRelayStatus(next);
+      setError(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setRelayBusy(false);
+    }
+  }, [relayUrl]);
+
+  const issueRelay = useCallback(async () => {
+    setRelayBusy(true);
+    try {
+      const next = await api.relayRemoteIssuePairing(roles);
+      setRelayQr(await QRCode.toDataURL(next.url, { width: 260, margin: 2, errorCorrectionLevel: "M" }));
+      setRelayStatus((current) => current ? { ...current, pairing: next } : current);
+      setError(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setRelayBusy(false);
+    }
+  }, [roles]);
+
+  const revokeRelay = useCallback(async (deviceId: string) => {
+    setRemoving(deviceId);
+    try {
+      await api.relayRemoteRevokeDevice(deviceId);
+      await refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setRemoving(null);
+    }
+  }, [refresh]);
+
   return (
     <div className="settings-stack settings-devices">
       <SettingsCard title={t("settings.devices.allowConnections")}>
@@ -130,6 +176,30 @@ export function RemoteDevicesPage() {
         </div>
         {!status?.running ? <p className="settings-devices-hint">{t("settings.devices.enableHint")}</p> : null}
         {error ? <p className="settings-devices-error" role="alert">{error}</p> : null}
+      </SettingsCard>
+
+      <SettingsCard title={t("settings.devices.publicRelay", { defaultValue: "Public relay" })}>
+        <p className="settings-devices-hint">{t("settings.devices.publicRelayDesc", { defaultValue: "Use your Cloudflare Worker to reach this desktop securely outside the local network. Messages stay end-to-end encrypted." })}</p>
+        <SettingsRow title={t("settings.devices.relayUrl", { defaultValue: "Relay URL" })} description={t("settings.devices.relayUrlDesc", { defaultValue: "The HTTPS workers.dev or custom-domain address you deployed." })}>
+          <input className="field-input" type="url" value={relayUrl} placeholder="https://asterdesk-relay.example.workers.dev" onChange={(event) => setRelayUrl(event.target.value)} />
+        </SettingsRow>
+        <div className="settings-panel-actions">
+          <Button variant="secondary" type="button" disabled={relayBusy || !relayUrl.trim()} onClick={() => void configureRelay()}>{t("common.save", { defaultValue: "Save" })}</Button>
+          <Button type="button" disabled={relayBusy || !relayStatus?.configured} onClick={() => void issueRelay()}>{relayBusy ? t("settings.devices.generating") : t("settings.devices.generateInternetQr", { defaultValue: "Generate internet QR code" })}</Button>
+        </div>
+        {relayStatus?.pairing && relayQr ? (
+          <div className="settings-devices-qr-card">
+            <img className="settings-devices-qr" src={relayQr} alt={t("settings.devices.qrAlt")} />
+            <p className="settings-devices-qr-meta">{t("settings.devices.qrExpiry", { expiry: expiryText(relayStatus.pairing.expiresAt, t) })}</p>
+            <div className="settings-devices-url"><code>{relayStatus.pairing.url}</code><Button variant="secondary" type="button" onClick={() => void copy(relayStatus.pairing!.url)}>{copied ? t("chat.copied") : t("chat.copy")}</Button></div>
+          </div>
+        ) : null}
+        {(relayStatus?.devices ?? []).map((device) => (
+          <div className="settings-device-row" key={device.deviceId}>
+            <div><strong>{device.label}</strong><span>{device.roles.join(", ")} · {relayStatus?.connected ? t("settings.devices.connected", { defaultValue: "Connected" }) : t("settings.devices.offline", { defaultValue: "Offline" })}</span></div>
+            <Button variant="ghost" type="button" disabled={removing === device.deviceId} onClick={() => void revokeRelay(device.deviceId)}>{removing === device.deviceId ? t("settings.devices.revoking") : t("settings.devices.revoke")}</Button>
+          </div>
+        ))}
       </SettingsCard>
 
       <SettingsCard title={t("settings.devices.generateQr")}>

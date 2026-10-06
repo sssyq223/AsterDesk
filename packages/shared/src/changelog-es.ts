@@ -5,6 +5,7 @@ export const esEntries: ChangelogEntry[] = [
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [
+      "Accede a AsterDesk fuera de la red local mediante un Relay de Cloudflare autohospedado con mensajes cifrados de extremo a extremo.",
       "Explora y aplica proyectos de Wallpaper Engine de Steam Workshop desde el complemento integrado, con búsqueda, categorías, cuadrícula de vistas previas y ajuste persistente.",
       "Reproduce fondos de imagen, vídeo, web y escena en una superficie administrada por el host, con vídeo por rangos, WebWallGL aislado e interacción del puntero.",
       "Las superficies diurnas y nocturnas teñidas por el fondo mantienen legibles las conversaciones, los ajustes, el código, el compositor y la barra lateral; sin fondo, la interfaz estándar no cambia.",

@@ -26,6 +26,7 @@ import { registerSkillsIpc } from "./skills-ipc";
 import { registerAgentImportIpc } from "./agent-import-ipc";
 import { registerRemoteHostIpc } from "./remote-host-ipc";
 import { registerLanRemoteIpc } from "./lan-remote-ipc";
+import { registerRelayRemoteIpc } from "./relay-remote-ipc";
 import { fetchSkillMarketDocument, searchSkillMarket } from "../skill-market-catalog";
 import { registerWindowIpc } from "./window-ipc";
 import { createComposerTemplateLoader, registerWorkspaceIpc } from "./workspace-ipc";
@@ -76,6 +77,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getSidecar,
     getAgentHostBridge,
     getLanRemote,
+    getRelayRemote,
     getBackendRouter,
     getNotificationViewingSessionId,
     setNotificationViewingSessionId,
@@ -444,6 +446,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
 
   registerRemoteHostIpc({ registrar });
   registerLanRemoteIpc({ registrar, getLanRemote });
+  registerRelayRemoteIpc({ registrar, getRelayRemote });
 
   registerMarketIpc({
     registrar,
