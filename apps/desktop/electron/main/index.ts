@@ -26,14 +26,11 @@ import {
   APP_ID,
   APP_NAME,
   APP_VERSION,
-  ErrorCodes as SharedErrorCodes,
   IPC,
   IPC_WHITELIST,
   KEYBOARD_SHORTCUTS,
   keybindingToElectronAccelerator,
   resolveKeybinding,
-  isActiveInProject,
-  type ActivationScope,
   type AgentEventEnvelope,
   type AppMenuCommand,
   type CloseBehavior,
@@ -173,17 +170,9 @@ import { registerPluginIpc } from "./ipc/plugin-ipc";
 import { registerPluginUiIpc } from "./ipc/plugin-ui-ipc";
 import { registerSkillsIpc } from "./ipc/skills-ipc";
 import { stripWinLongPrefix } from "./path-utils";
-import { setTaskbarBadge } from "./taskbar-badge";
-
-// The shared error-code union is reconciled in the shared lane. Keep desktop
-// source type-safe while that lane is temporarily staged at main.
-const ErrorCodes = {
-  ...SharedErrorCodes,
-  COMMAND_SHELL_INVALID: "COMMAND_SHELL_INVALID",
-  SHELL_NOT_FOUND: "SHELL_NOT_FOUND",
-  PLAN_EXECUTION_INTERRUPTED: "PLAN_EXECUTION_INTERRUPTED",
-  PLAN_PERMISSION_MODE_REQUIRED: "PLAN_PERMISSION_MODE_REQUIRED",
-} as const;
+import { createTaskbarBadgeRefresher } from "./taskbar-badge";
+import { describeError, isHostUnavailable } from "./main-error-utils";
+import { PluginScopeCache } from "./plugin-scope-cache";
 
 // A closed stdout/stderr (Linux AppImage, GUI launch without a TTY) must not
 // surface as Electron's "Uncaught Exception: write EPIPE" dialog. The same
@@ -703,6 +692,9 @@ const {
   announceTurnEnded,
   speech,
 } = pluginServices;
+const pluginScopeCache = new PluginScopeCache(pluginScopes);
+const rememberPluginScopes = pluginScopeCache.remember.bind(pluginScopeCache);
+const pluginActiveInProject = pluginScopeCache.activeInProject.bind(pluginScopeCache);
 
 const providerCatalogRuntime = createProviderCatalogRuntime({
   getHost: () => host,
@@ -750,35 +742,6 @@ const {
 } = createdSessionLaunchRuntime;
 
 /**
- * Refresh the cached plugin scopes from a `plugins.list` payload.
- *
- * Anything that changes a scope goes through host-core, so every read of the
- * list is also the moment to re-learn them.
- */
-function rememberPluginScopes(list: Array<{ id?: string; scope?: ActivationScope }>): void {
-  pluginScopes.clear();
-  for (const plugin of list) {
-    if (typeof plugin?.id === "string" && plugin.scope) {
-      pluginScopes.set(plugin.id, plugin.scope);
-    }
-  }
-}
-
-/**
- * Whether a loaded plugin's contributions apply to `projectPath`.
- *
- * `enabled` is already implied — a disabled plugin is never loaded into the
- * runtime — so only the scope is consulted here. A plugin with no cached scope
- * counts as global, which is what every plugin installed before scopes existed
- * was.
- */
-function pluginActiveInProject(pluginId: string, projectPath: string | null | undefined): boolean {
-  const scope = pluginScopes.get(pluginId);
-  if (!scope) return true;
-  return isActiveInProject({ enabled: true, scope }, projectPath);
-}
-
-/**
  * The workspace the window is showing, from the cache Main keeps in sync with
  * every `workspace.get` / open-folder result. Synchronous on purpose: scope
  * filtering runs inside IPC handlers that must not await the host.
@@ -814,49 +777,10 @@ function setCurrentWorkspacePath(path: string | null): void {
   }
 }
 
-/** One-line message for an error of unknown shape, for user-facing lists. */
-function describeError(error: unknown): string {
-  if (error instanceof Error) return error.message.slice(0, 300);
-  return String(error).slice(0, 300);
-}
-
-/**
- * True when a rejection only says the host transport is gone (D080): the call
- * lost a race with shutdown, a crash, or a supervised restart. Every such
- * rejection carries `HOST_UNAVAILABLE`, whether it was refused before it was
- * sent or was in flight when the transport closed.
- */
-function isHostUnavailable(error: unknown): boolean {
-  return (
-    (error as { errorCode?: string } | null | undefined)?.errorCode ===
-    ErrorCodes.HOST_UNAVAILABLE
-  );
-}
-let taskbarBadgeRefreshSerial = 0;
-
-/** Reconcile the Windows taskbar badge with the host's durable unread count. */
-async function refreshTaskbarBadge(): Promise<void> {
-  if (process.platform !== "win32") return;
-  const window = mainWindow;
-  const currentHost = host;
-  if (!window || window.isDestroyed() || !currentHost) return;
-
-  const serial = ++taskbarBadgeRefreshSerial;
-  try {
-    const result = await currentHost.call<{ unreadCount?: unknown }>(
-      "notification.list",
-      { unreadOnly: true, limit: 1 },
-    );
-    if (serial !== taskbarBadgeRefreshSerial || currentHost !== host) return;
-    const unreadCount =
-      typeof result?.unreadCount === "number" && Number.isFinite(result.unreadCount)
-        ? result.unreadCount
-        : 0;
-    setTaskbarBadge(window, unreadCount);
-  } catch {
-    // A host restart can race this best-effort decoration refresh.
-  }
-}
+const refreshTaskbarBadge = createTaskbarBadgeRefresher({
+  getWindow: () => mainWindow,
+  getHost: () => host,
+});
 
 /** Pull the user's MCP server records from host-core into the local runtime. */
 function sendToRenderer(channel: string, payload: unknown) {
