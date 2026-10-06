@@ -301,6 +301,12 @@ export type PluginHostServices = {
    * remove). Host should notify the renderer and refresh panel appearance.
    */
   onPluginThemesChanged?: (pluginId: string) => void;
+  wallpapers?: {
+    register: (pluginId: string, catalog: unknown) => unknown;
+    list: () => unknown;
+    select: (pluginId: string, id: string | null) => unknown;
+    clear: (pluginId: string) => unknown;
+  };
   showToast: (message: string, level?: "info" | "warn" | "error") => void;
   notify: (input: { title: string; body?: string }) => void;
   getNotificationPermission: () => PluginNotificationPermission | Promise<PluginNotificationPermission>;
@@ -451,6 +457,10 @@ const HOST_API_ALLOWLIST = new Set([
   "themes.remove",
   "themes.list",
   "themes.setVariables",
+  "wallpapers.register",
+  "wallpapers.list",
+  "wallpapers.select",
+  "wallpapers.clear",
   "plugin.getSettings",
   "plugin.setSettings",
   "plugin.getDataPath",
@@ -2080,6 +2090,15 @@ export class PluginRuntime {
           body: payload?.body ? String(payload.body) : undefined,
           timeoutMs: typeof payload?.timeoutMs === "number" ? payload.timeoutMs : undefined,
         });
+      case "wallpapers.list":
+        this.assertPermission(loaded, "ui.wallpaper");
+        return api.wallpapers?.list() ?? [];
+      case "wallpapers.select":
+        this.assertPermission(loaded, "ui.wallpaper");
+        return api.wallpapers?.select(payload?.id == null ? null : String(payload.id));
+      case "wallpapers.clear":
+        this.assertPermission(loaded, "ui.wallpaper");
+        return api.wallpapers?.clear();
       case "plugin.getSettings":
         return api.plugin.getSettings();
       case "app.getAppearance":
@@ -2706,6 +2725,22 @@ export class PluginRuntime {
         }
         return this.services.usage.listTurns(loaded.manifest.id, input);
       }
+      case "wallpapers.register":
+        this.assertPermission(loaded, "ui.wallpaper");
+        if (!this.services.wallpapers) throw apiError("UNSUPPORTED", "wallpaper rendering is unavailable");
+        return this.services.wallpapers.register(pluginId, args[0]);
+      case "wallpapers.list":
+        this.assertPermission(loaded, "ui.wallpaper");
+        if (!this.services.wallpapers) throw apiError("UNSUPPORTED", "wallpaper rendering is unavailable");
+        return this.services.wallpapers.list();
+      case "wallpapers.select":
+        this.assertPermission(loaded, "ui.wallpaper");
+        if (!this.services.wallpapers) throw apiError("UNSUPPORTED", "wallpaper rendering is unavailable");
+        return this.services.wallpapers.select(pluginId, args[0] == null ? null : String(args[0]));
+      case "wallpapers.clear":
+        this.assertPermission(loaded, "ui.wallpaper");
+        if (!this.services.wallpapers) throw apiError("UNSUPPORTED", "wallpaper rendering is unavailable");
+        return this.services.wallpapers.clear(pluginId);
       case "agent.complete": {
         return this.runAgentComplete(loaded, (args[0] ?? {}) as PluginCompleteInput);
       }
@@ -4697,6 +4732,28 @@ export class PluginRuntime {
             this.services.onPluginThemesChanged?.(pluginId);
           }
           this.services.audit?.({ pluginId, api: "themes.setVariables", ok: true, themeId: localThemeId, ts: Date.now() });
+        },
+      },
+      wallpapers: {
+        register: async (catalog: unknown) => {
+          this.assertPermission(loaded, "ui.wallpaper");
+          if (!this.services.wallpapers) throw apiError("UNSUPPORTED", "wallpaper rendering is unavailable");
+          return this.services.wallpapers.register(pluginId, catalog);
+        },
+        list: async () => {
+          this.assertPermission(loaded, "ui.wallpaper");
+          if (!this.services.wallpapers) throw apiError("UNSUPPORTED", "wallpaper rendering is unavailable");
+          return (this.services.wallpapers.list() as any[]).filter((item) => String(item.id).startsWith(`${pluginId}:`));
+        },
+        select: async (id: string | null) => {
+          this.assertPermission(loaded, "ui.wallpaper");
+          if (!this.services.wallpapers) throw apiError("UNSUPPORTED", "wallpaper rendering is unavailable");
+          return this.services.wallpapers.select(pluginId, id ? String(id).replace(`${pluginId}:`, "") : null);
+        },
+        clear: async () => {
+          this.assertPermission(loaded, "ui.wallpaper");
+          if (!this.services.wallpapers) throw apiError("UNSUPPORTED", "wallpaper rendering is unavailable");
+          return this.services.wallpapers.clear(pluginId);
         },
       },
       plugin: {

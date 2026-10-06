@@ -51,7 +51,7 @@ test("user bubbles keep four matching rounded corners without a tail corner", ()
     /\.message-row\.user \.message-bubble \{([^}]*)\}/,
   )?.[1];
   assert.ok(userBubbleStyles);
-  assert.match(userBubbleStyles, /border-radius:\s*var\(--radius-lg-plus\);/);
+  assert.match(userBubbleStyles, /border-radius:\s*var\(--radius-md\);/);
   assert.doesNotMatch(userBubbleStyles, /border-(?:top|bottom)-(?:left|right)-radius/);
 });
 
@@ -170,7 +170,7 @@ test("transcript density and hover actions are quiet", () => {
   assert.match(stylesSource, /\.message-row \{[\s\S]*?padding:\s*12px 0;/);
   assert.match(
     stylesSource,
-    /\.thread-content \{[\s\S]*?padding:\s*20px 32px calc\(var\(--composer-dock-height, 228px\) \+ 16px\);/,
+    /\.thread-content \{[\s\S]*?padding:\s*20px 20px calc\([\s\S]*?var\(--composer-dock-height, 228px\) \+ 16px/,
   );
   assert.match(
     stylesSource,
@@ -339,7 +339,7 @@ test("message toolbars are icon-only with hover tooltips", () => {
 });
 
 test("streaming assistant turns hide answer copy until idle", () => {
-  assert.ok(transcriptSource.includes("const metaActions = complete ? ("));
+  assert.ok(transcriptSource.includes("const metaActions = !isActive && actionMessage ? ("));
   assert.ok(
     transcriptSource.includes(
       '<CopyButton text={content} label={t("chat.copy")} />',

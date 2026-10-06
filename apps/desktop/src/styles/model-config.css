@@ -1646,7 +1646,8 @@
   flex: none;
 }
 
-   to the plugin, so the user supplies only the key. */
+/* Provider URL and other connection details stay internal to the plugin, so
+   the user supplies only the key. */
 .model-provider-key-entry {
   display: flex;
   align-items: flex-end;

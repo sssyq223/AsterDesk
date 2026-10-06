@@ -29,14 +29,14 @@ test("session fork is wired through protocol, main, API, store, and sidebar", ()
   assert.match(main, /"session\.fork"/);
   assert.match(
     api,
-    /forkSession:\s*\(sessionId: string, title\?: string, throughMessageId\?: string\)/,
+    /forkSession:\s*\([\s\S]*?sessionId: string,[\s\S]*?title\?: string,[\s\S]*?throughMessageId\?: string,[\s\S]*?sideAskParent\?: SessionSummary\["sideAskParent"\],[\s\S]*?\)\s*=>/,
   );
   assert.match(store, /forkSession:\s*async \(id\)/);
   assert.match(store, /commitForkedSession\(result\.session/);
   assert.match(sidebar, /data-action="fork-session"/);
   assert.match(sidebar, /disabled=\{Boolean\(runningSessions\[session\.id\]\)\}/);
   assert.match(sidebar, /<IconBranch size=\{14\} \/>/);
-  assert.match(sidebar, /\[role="menuitem"\]:not\(:disabled\)/);
+  assert.match(sidebar, /\[role\^="menuitem"\]:not\(:disabled\)/);
 });
 
 test("assistant response fork reuses isolated session snapshots", () => {
@@ -126,12 +126,12 @@ test("fork actions commit the child through one durable helper", () => {
     "forkSession must record the child and gate only activation",
   );
   const forkAssistantBlock = sessionSlice.slice(
-    sessionSlice.indexOf("forkAssistantMessage: async"),
-    sessionSlice.indexOf("configureActiveSession", sessionSlice.indexOf("forkAssistantMessage: async")),
+    sessionSlice.indexOf("async function forkAssistantMessageIntoBranch"),
+    sessionSlice.indexOf("const refreshSessionList", sessionSlice.indexOf("async function forkAssistantMessageIntoBranch")),
   );
   assert.match(
     forkAssistantBlock,
-    /commitForkedSession\(result\.session,\s*\{\s*activate: runtime\.navigationIntentIsCurrent\(intent\)/,
+    /commitForkedSession\(result\.session,\s*\{\s*activate: sideAsk \? false : runtime\.navigationIntentIsCurrent\(intent\)/,
     "forkAssistantMessage must record the child and gate only activation",
   );
   // A bare early return on a stale intent is what dropped the branch before.

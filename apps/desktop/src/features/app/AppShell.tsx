@@ -11,6 +11,7 @@ import { SearchDialog } from "../../components/SearchDialog";
 import { Sidebar } from "../../components/Sidebar";
 import { SideAskPanel } from "../../components/SideAskPanel";
 import { ToastHost } from "../../components/Toast";
+import { WallpaperBackground } from "../../components/WallpaperBackground";
 import { UpdateBanner } from "../../components/UpdateBanner";
 import { cx, TooltipButton } from "../../components/ui";
 import { WindowControls } from "../../components/WindowControls";
@@ -299,7 +300,7 @@ export function AppShell() {
       )}
       style={{ "--ds-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
     >
-      <div className="app-scenic-backdrop" aria-hidden />
+      <WallpaperBackground />
       {shell}
       {/* Outside pane stacking; skip splash so the band cannot cover boot chrome. */}
       {ready && !showSplash && <WindowControls />}

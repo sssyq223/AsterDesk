@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import { isNetUrlAllowed, THEME_ASSET_SCHEME } from "@asterdesk/plugin-sdk";
 import { builtinWindowBackground } from "@asterdesk/shared";
+import { installWallpaperEngineProtocolForSession, WALLPAPER_SCHEME, type WallpaperEngineService } from "./wallpaper-engine";
 import { suppressLinuxFramelessSystemMenu } from "./frameless-system-menu";
 import {
   isPluginPanelWindowControlAction,
@@ -62,6 +63,7 @@ const PANEL_LOCAL_SCHEMES = new Set([
   "devtools:",
   "chrome-extension:",
   `${THEME_ASSET_SCHEME}:`,
+  `${WALLPAPER_SCHEME}:`,
 ]);
 
 const DROPPED_PATH_TTL_MS = 30_000;
@@ -176,24 +178,25 @@ export class PluginPanelHost {
   private senderResolvers: Array<(senderId: number) => string | null> = [];
   /** Observer for failures of the fire-and-forget legacy sync bridge. */
   private onBridgeError?: (pluginId: string, channel: string, error: unknown) => void;
+  private readonly wallpaperEngine?: WallpaperEngineService;
   /**
    * Locale per floating-widget web contents. Presence in this map is also what
    * makes a window a widget for `showWidgetMenu`, so a panel never gets a
    * context menu it did not ask for.
    */
   private widgetLocales = new Map<number, string>();
-
   constructor(
     bridge: BridgeHandler,
     onBlockedRequest?: PluginPanelBlockedRequest,
     onBridgeError?: (pluginId: string, channel: string, error: unknown) => void,
+    wallpaperEngine?: WallpaperEngineService,
   ) {
     this.bridge = bridge;
     this.onBlockedRequest = onBlockedRequest;
     this.onBridgeError = onBridgeError;
+    this.wallpaperEngine = wallpaperEngine;
     this.ensureHandlers();
   }
-
   /** Lets another host serve `pluginBridge` calls from its own web contents. */
   addSenderResolver(resolve: (senderId: number) => string | null): void {
     this.senderResolvers.push(resolve);
@@ -419,8 +422,8 @@ export class PluginPanelHost {
 
     const partition = pluginSessionPartition(request.pluginId);
     const ses = session.fromPartition(partition, { cache: true });
+    if (this.wallpaperEngine) installWallpaperEngineProtocolForSession(ses, this.wallpaperEngine);
     this.applyEgressPolicy(ses, request);
-    await ensureOsMicrophone(request.allowMicrophone);
 
 
     const widget = request.shape === "widget";

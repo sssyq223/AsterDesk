@@ -16,6 +16,7 @@ import { searchMcpMarket } from "../mcp-registry-catalog";
 import { registerNotificationIpc } from "./notification-ipc";
 import { registerPluginIpc } from "./plugin-ipc";
 import { registerPluginUiIpc } from "./plugin-ui-ipc";
+import { registerWallpaperEngineIpc } from "./wallpaper-engine-ipc";
 import { registerProviderIpc } from "./provider-ipc";
 import { registerPullsIpc } from "./pulls-ipc";
 import { registerScheduledIpc } from "./scheduled-ipc";
@@ -90,6 +91,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     logger,
     plugins,
     speech,
+    wallpaperEngine,
     sessionCapabilityContext,
     enrichSession,
     acquireSessionOperation,
@@ -436,6 +438,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     getUpdaterLocale,
     getPluginPanelTheme,
   });
+  registerWallpaperEngineIpc({ registrar, service: wallpaperEngine });
 
   registerSpeechIpc({ registrar, speech });
 

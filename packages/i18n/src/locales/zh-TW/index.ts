@@ -1,4 +1,4 @@
-import { en, type EnglishCatalog } from "../en/index.js";
+import { en, type EnglishCatalog } from "../en/index.ts";
 
 export const zhTW = {
   app: {
@@ -124,6 +124,8 @@ export const zhTW = {
     search: "搜尋",
     temporarySessions: "臨時對話",
     newTemporarySession: "新建臨時對話",
+    sessionId: "會話 ID",
+    sessionFile: "會話記錄檔案",
     noProjectSessions: "當前專案還沒有對話",
     noTemporarySessions: "暫無臨時對話",
     newChat: "新對話",
@@ -505,7 +507,7 @@ export const zhTW = {
     preparingNextRequest: "正在準備下一次請求…",
     compactingContext: "正在壓縮上下文…",
     recoveringTurn: "正在補救空回覆…",
-    retryingModel: "將在 {{delaySeconds}} 秒後重試 · 第 {{attempt}}/{{maxAttempts}} 次",
+    retryingModel: "正在續接目前步驟 · 第 {{attempt}}/{{maxAttempts}} 次",
     retryingElapsed: "已等待 {{elapsed}}",
     retryExhausted: "模型請求重試已耗盡（已重試 {{attempts}} 次）",
     retryNow: "立即重試",
@@ -562,6 +564,14 @@ export const zhTW = {
     thinkingShow: "顯示思考過程",
     thinkingHide: "隱藏思考過程",
     untitledTask: "新建任務",
+    searchArchived: "搜尋已封存聊天",
+    archiveType: "聊天類型",
+    allArchivedChats: "全部聊天",
+    archiveProject: "專案",
+    archivedCount_one: "1 個聊天",
+    archivedCount_other: "{{count}} 個聊天",
+    noArchivedChats: "暫無已封存的聊天",
+    unarchive: "取消封存",
   },
   session: {
     renameTitle: "重新命名任務",
@@ -606,6 +616,12 @@ export const zhTW = {
     reject: "拒絕",
     untitled: "未命名目標",
     openArtifact: "開啟目標",
+    synced: "目標已同步給智慧體",
+    editing: "編輯目標內容",
+    syncHint: "同步不會中斷目前工作",
+    inProgress: "進行中的目標",
+    pause: "暫停目標",
+    close: "關閉目標狀態",
   },
   onboarding: {
     title: "開始使用",
@@ -1322,6 +1338,8 @@ sklm: {
     open: "開啟專案",
     openFolder: "開啟資料夾",
     none: "無專案",
+    noProject: "無專案",
+    allProjects: "所有專案",
     clear: "關閉專案",
     title: "專案",
     add: "新增專案",
@@ -1513,6 +1531,7 @@ sklm: {
     resize: "調整工作面板寬度",
     maximize: "放大",
     restore: "縮小",
+    collapse: "收起工作面板",
     toolsAndPanels: "工具與面板",
     tabsLabel: "側邊面板標籤",
     new: {
@@ -2120,6 +2139,8 @@ sklm: {
     recovered: "上下文摘要失敗，已保留近期上下文並繼續任務",
     failed: "上下文壓縮失敗",
     failedRetrying: "上下文壓縮失敗，將在後續訊息邊界自動重試",
+    queuePaused: "上下文出錯後佇列已暫停，排隊中的草稿已保留。",
+    compactAndResume: "壓縮上下文並繼續",
     longThreadWarning: "上下文已壓縮。每壓縮一次都會丟掉更早的細節，無關的新任務建議開新會話。",
   },
   notifications: {

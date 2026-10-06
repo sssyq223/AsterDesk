@@ -30,6 +30,7 @@ import { AgentSkillsPage } from "../../components/settings/AgentSkillsPage";
 import { AgentSubagentsPage } from "../../components/settings/AgentSubagentsPage";
 import { FontFamilyRow } from "../../components/settings/FontFamilyRow";
 import { FontSizeRow } from "../../components/settings/FontSizeRow";
+import { ThemeRow } from "../../components/settings/ThemeRow";
 import { KeyboardShortcutsSection } from "../../components/settings/KeyboardShortcutsSection";
 import { LanguageRow } from "../../components/settings/LanguageRow";
 import { ModelConfigPage } from "../../components/settings/ModelConfigPage";
@@ -378,6 +379,7 @@ export function SettingsPage() {
           {tab === "general" && settings && (
             <div className="settings-stack settings-general">
               <SettingsCard title={t("settings.appearance")}>
+                <ThemeRow settings={settings} saveSettings={saveSettings} />
                 <LanguageRow settings={settings} saveSettings={saveSettings} />
                 <FontFamilyRow settings={settings} saveSettings={saveSettings} />
                 <FontSizeRow settings={settings} saveSettings={saveSettings} />

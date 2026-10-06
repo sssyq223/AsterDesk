@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseSkillFrontmatter } from "@asterdesk/plugin-sdk";
 import type { PluginSkillDef } from "@asterdesk/agent-runtime";
 
@@ -19,12 +20,14 @@ export const PLUGIN_DEV_SKILL_ID = "asterdesk/plugin-development";
 export const IMAGE_GENERATION_SKILL_FILE = "image-generation.md";
 export const IMAGE_GENERATION_SKILL_ID = "asterdesk/image-generation";
 
+const currentDirectory = dirname(fileURLToPath(import.meta.url));
+
 /** electron-builder copies `resources/skills` to `<resources>/skills`. */
 function resolveBuiltinSkillPath(fileName: string): string | null {
   const candidates = [
     join(process.resourcesPath || "", "skills", fileName),
-    join(__dirname, "../../resources/skills", fileName),
-    join(__dirname, "../../../resources/skills", fileName),
+    join(currentDirectory, "../../resources/skills", fileName),
+    join(currentDirectory, "../../../resources/skills", fileName),
   ];
   for (const candidate of candidates) {
     if (candidate && existsSync(candidate)) return candidate;

@@ -13,6 +13,7 @@ import type { AppUpdaterController } from "../updater";
 import type { UserMcpRuntime } from "../user-mcp";
 import type { McpControlServer } from "../mcp-control";
 import type { McpOAuthManager } from "../mcp-oauth";
+import type { WallpaperEngineService } from "../wallpaper-engine";
 import { getActiveRemoteHostsBoot, setActiveRemoteHostsBoot } from "./remote-hosts";
 import type { LanRemoteServer } from "../lan-remote-server";
 
@@ -43,6 +44,7 @@ export type ShutdownDependencies = {
   plugins: Pick<PluginRuntime, "disposeAll">;
   userMcp: Pick<UserMcpRuntime, "disposeAll">;
   mcpOAuth?: Pick<McpOAuthManager, "disposeAll">;
+  wallpaperEngine: Pick<WallpaperEngineService, "dispose">;
   browserPane: Pick<BrowserPane, "dispose">;
   pluginViews: Pick<PluginViewHost, "dispose">;
   updater: Pick<AppUpdaterController, "dispose" | "isInstallingUpdate">;
@@ -67,6 +69,7 @@ export function registerShutdownHandlers({
   mcpOAuth,
   browserPane,
   pluginViews,
+  wallpaperEngine,
   updater,
   logger,
   confirmQuitDialog,
@@ -158,6 +161,7 @@ export function registerShutdownHandlers({
       // to kill: an unannounced exit is indistinguishable from a crash, and would
       // end every quit in error logs, toasts, and restarts into a closing app.
       const pluginShutdown = plugins.disposeAll();
+      wallpaperEngine.dispose();
       userMcp.disposeAll();
       mcpOAuth?.disposeAll();
       browserPane.dispose();

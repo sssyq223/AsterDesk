@@ -29,6 +29,15 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.16.3",
+    date: "2026-10-06",
+    highlights: [
+      "Browse and apply Steam Workshop Wallpaper Engine projects from a bundled plugin with search, category filters, multi-card previews, and persistent fit choices.",
+      "Play image, video, web, and scene wallpapers through a host-owned background surface with byte-range video streaming, isolated WebWallGL rendering, and pointer interaction.",
+      "Keep conversations, settings, code blocks, the composer, and the sidebar legible with wallpaper-tinted day and night surfaces, without changing the standard interface when wallpaper mode is off.",
+    ],
+  },
+  {
     version: "0.16.2",
     date: "2026-09-30",
     highlights: [
@@ -845,6 +854,15 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.16.3",
+    date: "2026-10-06",
+    highlights: [
+      "通过内置 Wallpaper Engine 插件浏览并应用 Steam 创意工坊项目，支持搜索、分类筛选、多卡片预览和记忆铺放方式。",
+      "在宿主拥有的背景层中播放图片、视频、网页与场景壁纸，支持视频分段传输、隔离的 WebWallGL 渲染和鼠标交互。",
+      "通过壁纸色彩渗透的日间与夜间表面保持会话、设置、代码块、输入框和侧边栏清晰；未启用壁纸时标准界面保持不变。",
+    ],
+  },
+  {
     version: "0.16.2",
     date: "2026-09-30",
     highlights: [
@@ -1660,6 +1678,15 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.16.3",
+    date: "2026-10-06",
+    highlights: [
+      "透過內建 Wallpaper Engine 外掛瀏覽並套用 Steam 工作坊專案，支援搜尋、分類篩選、多卡片預覽與記住鋪放方式。",
+      "在宿主擁有的背景層中播放圖片、影片、網頁與場景桌布，支援影片分段傳輸、隔離的 WebWallGL 渲染與滑鼠互動。",
+      "以桌布色彩滲透的日間與夜間表面維持工作階段、設定、程式碼區塊、輸入框和側邊欄清晰；未啟用桌布時標準介面維持不變。",
+    ],
+  },
   {
     version: "0.16.2",
     date: "2026-09-30",

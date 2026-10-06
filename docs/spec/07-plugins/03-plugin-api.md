@@ -1053,6 +1053,7 @@ The host-owned preload forwards only fixed channels to the plugin runtime:
 | `ui.getNotificationPermission`, `ui.requestNotificationPermission`, `ui.showNativeNotification` | `notify` |
 | `plugin.getSettings`, `workspace.get`, `app.getAppearance` | None |
 | `app.setTheme`, `themes.upsert`, `themes.remove`, `themes.list` | `ui.theme` |
+| `wallpapers.list`, `wallpapers.select`, `wallpapers.clear` | `ui.wallpaper` |
 | `models.list` | `models.list` |
 | `fs.readText`, `fs.stat`, `fs.readRange`, `fs.readPreview`, `fs.openDefault`, `fs.reveal`, `fs.glob`, `fs.list` | `fs.read` |
 | `fs.writeText` | `fs.write` |
@@ -1144,6 +1145,8 @@ The desktop plugin runtime now implements the MVP host API surface used by local
   (`keyboard.globalShortcut`; the host owns Electron `globalShortcut`)
 - `net.websocket.connect` / `send` / `close` (`net.websocket`; host-owned
   sockets, allowlist-confined, bounded, released with the plugin)
+- `wallpapers.register` / `list` / `select` / `clear` (`ui.wallpaper`; the host
+  validates registered roots and owns renderer resource delivery)
 
 `pi.audio.*` is present in the plugin host process and callable: all ten
 methods are gated by `audio.capture.background` / `audio.playback.background`,
@@ -1162,3 +1165,30 @@ one at runtime.
 
 All high-risk entry points assert declared+granted permissions and emit audit log lines.
 Plugin panels no longer receive the full `pi` object; they use `window.pluginBridge.invoke`.
+
+The bundled `pi.wallpaper-engine` panel discovers four canonical local Workshop
+types (`scene`, `video`, `image`, and `web`) and registers an allowlisted catalog
+through `ui.wallpaper`. The panel filters by All or one type and reports a count
+for each category. Its responsive selector shows multiple cards per row,
+contains long titles inside their cards, and follows `app.getAppearance` plus
+`appearance:changed` for light and dark palettes. Catalog and preview support
+covers all four types. Live background support covers images, videos, and scene
+wallpapers. Video resources use single HTTP byte-range responses so Chromium
+can start, seek, and loop without loading the entire file. Scene projects run
+inside the host-owned, isolated WebWallGL frame and replace their Workshop
+preview only after producing a live frame. Lit scene layers sample Wallpaper
+Engine RG88 normal maps instead of treating every surface as a flat plane, so
+cursor-driven point lights preserve authored shading rather than washing out
+the full image. Web wallpaper execution remains a
+separate sandboxed-renderer stage. Selecting a supported live entry changes the
+single host-rendered background surface; the plugin never receives a raw
+renderer or Electron handle.
+
+The bundled panel persists one global display mode and attaches it to every
+registered catalog item: Contain is the default and preserves the complete
+frame without distortion; Cover preserves aspect ratio while cropping edges;
+Center uses native pixels; Stretch fills the host surface and may distort.
+Contain letterboxes with the dominant perimeter color sampled from the current
+preview, falling back to the active theme surface; it does not add blurred
+duplicate side imagery. Card titles reserve two lines even when the title uses
+one, so every card in a grid row has the same height.

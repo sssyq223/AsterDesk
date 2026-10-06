@@ -33,8 +33,12 @@ test("a manual disclosure hands over its title before the state changes", () => 
 test("the automatic open/close never claims a reading position", () => {
   // Only a user click holds the viewport. The running/settled transition keeps
   // going through `setOpen` directly, so the automatic rules are unchanged.
-  const automatic = transcript.match(
-    /useLayoutEffect\(\(\) => \{\s*if \(userInteractedRef\.current\) return;([\s\S]*?)\n  \}, \[automaticOpen\]\);/,
+  const disclosureSource = transcript.slice(
+    transcript.indexOf("export function useAutomaticDisclosure"),
+    transcript.indexOf("/** Actions whose"),
+  );
+  const automatic = disclosureSource.match(
+    /useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[automaticCloseDelayMs, automaticOpen, forceCloseOnSettle, memory\]\);/,
   )?.[1];
   assert.ok(automatic, "the automatic disclosure effect is missing");
   assert.doesNotMatch(automatic, /notifyAnchor/);
@@ -48,7 +52,7 @@ test("every manual title hands over the element the reader clicked", () => {
     transcript,
     /ref=\{titleRef\}\s*className="tool-activity-header"/,
   );
-  assert.match(transcript, /onClick=\{toggleDisclosure\}/);
+  assert.match(transcript, /onClick=\{\(\) => toggleDisclosure\(\)\}/);
   const toolHeaders = transcript.match(
     /ref=\{titleRef\}\s*className="tool-row-header"/g,
   );
@@ -87,7 +91,7 @@ test("the transcript restores the held title inside its resize observer", () => 
     transcript,
     /const followScrollNow = useCallback\(\(\) => \{\s*if \(paneVisibleRef\.current && restoreDisclosureAnchor\(\)\) return;\s*if \(!paneVisibleRef\.current \|\| !pinnedRef\.current\) return;\s*cancelFollowScroll\(\);\s*scrollToBottom\(\);/,
   );
-  assert.match(transcript, /new ResizeObserver\(followScrollNow\)/);
+  assert.match(transcript, /new ResizeObserver\(\(\) => \{[\s\S]*?followScrollNow\(\);/);
   assert.match(transcript, /ro\.observe\(content, \{ box: "border-box" \}\)/);
 });
 

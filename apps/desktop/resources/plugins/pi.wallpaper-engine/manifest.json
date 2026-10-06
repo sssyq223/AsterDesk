@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "pi.wallpaper-engine",
+  "name": "Wallpaper Engine",
+  "version": "0.1.0",
+  "description": "Display local Wallpaper Engine Workshop content inside AsterDesk.",
+  "main": "main.cjs",
+  "ui": {
+    "panel": "renderer/index.html",
+    "width": 760,
+    "height": 700,
+    "title": "Wallpaper Engine"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "id": "pi.wallpaper-engine.open",
+        "title": "Wallpaper Engine: Choose wallpaper",
+        "keywords": ["wallpaper", "background", "壁纸"]
+      }
+    ]
+  },
+  "permissions": ["ui.panel", "ui.wallpaper", "fs.read"],
+  "engines": { "piDesktop": ">=0.16.0" },
+  "activationEvents": ["onStartup", "onCommand:pi.wallpaper-engine.open"]
+}

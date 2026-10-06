@@ -75,7 +75,9 @@ test("the collapse keyframes cannot reflow the sidebar's content", () => {
   // a no-op at rest.
   assert.match(contentBlock, /min-width:\s*var\(--ds-sidebar-width\)/);
   // `overflow: hidden` on the dock is what turns the pinned content into a wipe.
-  const sidebarBlock = globalStyles.match(/\.sidebar\s*\{[\s\S]*?\}/)?.[0] ?? "";
+  const sidebarBlock = [...globalStyles.matchAll(/\.sidebar\s*\{[^}]*\}/g)]
+    .map((match) => match[0])
+    .find((block) => /overflow:\s*hidden/.test(block)) ?? "";
   assert.match(sidebarBlock, /overflow:\s*hidden/);
 });
 
@@ -85,7 +87,9 @@ test("a collapsed sidebar keeps the preferred chat band and only changes motion"
     /sidebarCollapsed && "sidebar-collapsed"/,
   );
 
-  const mainPaneBlock = globalStyles.match(/\.main-pane\s*\{[\s\S]*?\}/)?.[0] ?? "";
+  const mainPaneBlock = [...globalStyles.matchAll(/\.main-pane\s*\{[^}]*\}/g)]
+    .map((match) => match[0])
+    .find((block) => block.includes("--chat-content-max-width")) ?? "";
   assert.match(mainPaneBlock, /--chat-content-max-width:\s*760px/);
   assert.match(
     mainPaneBlock,

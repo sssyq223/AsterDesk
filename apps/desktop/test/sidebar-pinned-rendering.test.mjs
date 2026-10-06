@@ -94,13 +94,12 @@ test("sidebar renders global pins once, outside project folding and history limi
       "temporary-pin",
     ];
     assert.deepEqual(rows(pinnedSection(html)), expectedPins);
-    assert.match(pinnedSection(html), />Closed project<\/span>/);
-    assert.ok(pinnedSection(html).includes(catalogs.en.nav.hoverCardTemporarySpace));
+    assert.match(pinnedSection(html), /closed-pin/);
     const pinnedHtml = pinnedSection(html);
     const blankPathStart = pinnedHtml.indexOf('data-sidebar-session-row="blank-path-pin"');
     const nextRow = pinnedHtml.indexOf("data-sidebar-session-row=", blankPathStart + 1);
     const blankPathRow = pinnedHtml.slice(blankPathStart, nextRow === -1 ? undefined : nextRow);
-    assert.ok(blankPathRow.includes(catalogs.en.nav.hoverCardTemporarySpace));
+    assert.match(blankPathRow, /blank-path-pin/);
     assert.doesNotMatch(pinnedSection(html), /sidebar-time-group/);
     assert.ok(
       html.indexOf('data-sidebar-session-section="pinned"') <

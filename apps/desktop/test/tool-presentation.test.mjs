@@ -342,7 +342,7 @@ test("a paginated Read window shows its line range and notice", () => {
   assert.deepEqual(roles(blocks), ["content", "notice"]);
   assert.equal(blocks[0].text, "line 201\nline 202");
   assert.deepEqual(toolResultChips(message), [
-    { role: "lines", text: "2,L201-L202" },
+    { role: "lines", text: "2, L201-L202" },
     { role: "truncated" },
   ]);
 });
@@ -364,7 +364,7 @@ test("a complete Read window uses its returned line count, not file size", () =>
   };
 
   assert.deepEqual(toolResultChips(message), [
-    { role: "lines", text: "3,L1-L3" },
+    { role: "lines", text: "3, L1-L3" },
   ]);
 });
 

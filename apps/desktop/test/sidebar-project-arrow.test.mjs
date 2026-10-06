@@ -19,9 +19,9 @@ visit(tree);
 test("project title starts with its folder icon and has no disclosure arrow", () => {
   assert.ok(toggle);
   const content = toggle.getText(tree);
-  assert.match(content, /<IconFolder size=\{15\} aria-hidden \/>/);
+  assert.match(content, /<IconFolderOpen size=\{14\} aria-hidden \/>/);
   assert.doesNotMatch(content, /IconChevronDown|sidebar-disclosure-icon/);
-  assert.match(content, /IconFolder|IconStar/);
+  assert.match(content, /IconFolderOpen|IconStar/);
   assert.doesNotMatch(content, /sidebar-project-active-dot/);
 });
 

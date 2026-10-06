@@ -15,6 +15,7 @@ const mainSrc = readMainSourceSync();
 const appSrc = readAppSourceSync();
 const settingsSrc = readSettingsSourceSync();
 const themeRowSrc = readFileSync(join(desktopRoot, "src/components/settings/ThemeRow.tsx"), "utf8");
+const wallpaperBackgroundSrc = readFileSync(join(desktopRoot, "src/components/WallpaperBackground.tsx"), "utf8");
 const storeSrc = readStoreSourceSync();
 const protocolSrc = readFileSync(join(repoRoot, "packages/shared/src/protocol.ts"), "utf8");
 
@@ -110,7 +111,7 @@ test("scenic plugin themes expose a full-window settings compositing hook", () =
 });
 
 test("scenic background is a host root layer, not an app-shell pseudo-element", () => {
-  assert.match(appSrc, /className=\"app-scenic-backdrop\"/);
+  assert.match(wallpaperBackgroundSrc, /className=\"app-scenic-backdrop\"/);
   assert.match(readFileSync(join(desktopRoot, "src/styles/base.css"), "utf8"), /\.app-scenic-backdrop\s*\{[^}]*position:\s*fixed/s);
   assert.match(readFileSync(join(desktopRoot, "src/styles/base.css"), "utf8"), /\.app-shell\s*>\s*:\s*not\(\.app-scenic-backdrop\)/);
 });

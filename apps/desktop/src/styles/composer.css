@@ -1024,6 +1024,21 @@
 .composer-image-previews > .composer-image-preview img { width:100%; height:100%; object-fit:cover; }
 .composer-image-preview-remove { position:absolute; top:3px; right:3px; display:grid; width:18px; height:18px; place-items:center; border:0; border-radius:50%; background:color-mix(in oklab, var(--ds-bg-primary) 84%, transparent); color:var(--ds-text-primary); cursor:pointer; }
 
+/* Wallpaper mode keeps the composer separate from both the sidebar and the
+ * transcript glass. A dense theme floor preserves input contrast while the
+ * modest blur still lets the selected wallpaper tint the surface. */
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .composer-dock-docked {
+  background: transparent;
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .composer-shell {
+  background: var(--wallpaper-composer-surface);
+  box-shadow: var(--wallpaper-glass-shadow);
+  backdrop-filter: blur(12px) saturate(112%);
+}
+
 .stop-btn > svg { display: block; width: 11px; height: 11px; flex: 0 0 11px; }
 .composer-queue-paused {
   display: flex;

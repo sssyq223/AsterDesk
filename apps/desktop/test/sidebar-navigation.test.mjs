@@ -59,7 +59,7 @@ test("sidebar brand returns to the chat home", () => {
   assert.match(brandButton, /data-nav="home"/);
   assert.match(brandButton, /ariaLabel=\{t\("nav\.home"\)\}/);
   assert.match(brandButton, /onClick=\{\(\) => setPage\("chat"\)\}/);
-  assert.match(brandButton, /<BrandLogo size=\{20\}/);
+  assert.match(brandButton, /<BrandLogo size=\{26\}/);
   assert.match(brandButton, /t\("app\.shellName"\)/);
 });
 
@@ -135,7 +135,7 @@ test("sidebar shows retained projects before the bounded standalone session list
   )?.[0] ?? "";
 
   assert.match(newProjectAction, /t\("nav\.projects"\)/);
-  assert.match(newProjectAction, /<IconNewProject/);
+  assert.match(newProjectAction, /<IconPlus size=\{14\}/);
   assert.match(newProjectAction, /openProjectPicker\(\)/);
   assert.match(standaloneSessions, /t\("nav\.sessions"/);
   assert.doesNotMatch(standaloneSessions, /data-action="new-standalone-session"/);
@@ -151,7 +151,7 @@ test("sidebar shows retained projects before the bounded standalone session list
     globalStyles,
     // `[^}]*`, not `[\s\S]*?`: the assertion must read this block, not a
     // `max-height` in some later partial of the concatenated stylesheet.
-    /\.sidebar-session-group-body\.standalone\s*\{[^}]*max-height:\s*146px;[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;/,
+    /\.sidebar-session-group-body\.standalone\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;/,
   );
   assert.doesNotMatch(sidebarSource, /data-sidebar-project-group="temporary"/);
 });
@@ -174,7 +174,7 @@ test("sidebar project and session lists stay coordinated with the global type sc
 test("pinned project rows replace the folder glyph with a filled star", () => {
   assert.match(
     sidebarSource,
-    /entry\.meta\.pinned \? \([\s\S]*?<IconStar\s+size=\{15\}\s+fill="currentColor"[\s\S]*?className="sidebar-project-pin"[\s\S]*?\) : \([\s\S]*?<IconFolder size=\{14\} aria-hidden \/>/,
+    /entry\.meta\.pinned \? \([\s\S]*?<IconStar\s+size=\{15\}\s+fill="currentColor"[\s\S]*?className="sidebar-project-pin"[\s\S]*?\) : \([\s\S]*?<IconFolderOpen size=\{14\} aria-hidden \/>/,
   );
   assert.match(
     globalStyles,
@@ -299,8 +299,7 @@ test("session rows use the hover card instead of a native title tooltip", () => 
   )?.[0] ?? "";
 
   assert.match(sessionMain, /showSessionHoverCard\(/);
-  assert.doesNotMatch(sessionMain, /title=\{taskTitle\(session\.title\)\}/);
-  assert.doesNotMatch(sessionMain, /\btitle=\{/);
+  assert.match(sessionMain, /<ScrollingThreadTitle title=\{taskTitle\(session\.title\)\} \/>/);
   assert.match(hoverSource, /className="sidebar-session-hover-card"/);
   assert.match(hoverSource, /className="sidebar-session-hover-card-title"/);
   assert.match(sessionMain, /onFocusCapture=/);
@@ -315,7 +314,8 @@ test("session hover cards expose readable models and keyboard-navigable session 
   assert.match(hoverSource, /role="dialog"/);
   assert.match(hoverSource, /summary\?\.modelName \|\| summary\?\.providerName/);
   assert.doesNotMatch(hoverSource, /modelKey\?\.includes\("\/"\)/);
-  assert.doesNotMatch(hoverSource, /sidebar-session-hover-card-id/);
+  assert.match(hoverSource, /sidebar-session-hover-card-id-row/);
+  assert.match(hoverSource, /data-session-id=\{session\.id\}/);
   assert.doesNotMatch(hoverSource, /sessionCollaboration\.checkedAt/);
   assert.doesNotMatch(hoverSource, /sessionCollaboration\.provider/);
   assert.doesNotMatch(hoverSource, /nav\.hoverCardLocalTask/);
@@ -349,7 +349,7 @@ test("collapsed chat and alternate titlebars retain both action fallbacks", asyn
   const topbar = await readFile(new URL("../src/components/ConversationTopbar.tsx", import.meta.url), "utf8");
   const chrome = await readFile(new URL("../src/features/app/chrome.tsx", import.meta.url), "utf8");
   const shell = await readFile(new URL("../src/features/app/AppShell.tsx", import.meta.url), "utf8");
-  assert.match(topbar, /\{sidebarCollapsed && \([\s\S]*?className="ct-right"[\s\S]*?onClick=\{onNewTask\}[\s\S]*?onClick=\{onOpenSearch\}/);
+  assert.match(topbar, /\{sidebarCollapsed && !workPanelOpen && \([\s\S]*?className="ct-right"[\s\S]*?onClick=\{onNewTask\}[\s\S]*?onClick=\{onOpenSearch\}/);
   assert.match(chrome, /onClick=\{onNewTask\}/);
   assert.match(chrome, /onClick=\{onOpenSearch\}/);
   const fallbacks = shell.match(/<CollapsedTitlebarActions[\s\S]*?\/>/g) ?? [];

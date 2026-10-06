@@ -35,10 +35,10 @@ const zhCnCatalog = await readFile(
 );
 
 test("Chinese tool labels distinguish completed and running actions", () => {
-  for (const label of ["已读取", "已列出", "已搜索", "已写入", "已编辑", "已运行", "已获取", "已委派", "已调用"]) {
+  for (const label of ["已读取文件", "已列出文件", "已搜索文件", "已写入文件", "已编辑文件", "已运行命令", "已获取内容", "已委派子智能体", "已调用工具"]) {
     assert.match(zhCnCatalog, new RegExp(`tool[^:]+: "${label}"`));
   }
-  for (const label of ["正在读取", "正在列出", "正在搜索", "正在写入", "正在编辑", "正在运行", "正在获取", "正在委派", "正在调用"]) {
+  for (const label of ["正在阅读文件", "正在列出文件", "正在搜索文件", "正在写入文件", "正在编辑文件", "正在运行命令", "正在获取", "正在委派", "正在调用"]) {
     assert.match(zhCnCatalog, new RegExp(`tool[^:]+: "${label}"`));
   }
 });
@@ -213,7 +213,7 @@ test("a tool row's counts are two pinned columns, so the digits line up", () => 
   assert.ok(at >= 0, "expected a .tool-row-diff-counts.diff-counts rule");
   const block = styles.slice(at, styles.indexOf("}", at));
   assert.match(block, /display: grid;/);
-  assert.match(block, /grid-template-columns: max-content minmax\(5ch, max-content\);/);
+  assert.match(block, /grid-template-columns: max-content max-content;/);
 
   // Both classes, because messages.css is imported before work-panel.css: a
   // single class would lose the `display` tie to `.diff-counts`.

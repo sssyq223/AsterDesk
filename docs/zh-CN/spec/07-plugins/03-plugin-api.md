@@ -829,8 +829,9 @@ window.pluginBridge.on(event, handler)
 | `ui.getNotificationPermission`、`ui.requestNotificationPermission`、`ui.showNativeNotification` | `notify` |
 | `plugin.getSettings`、`workspace.get`、`app.getAppearance` | 无 |
 | `app.setTheme`、`themes.upsert`、`themes.remove`、`themes.list` | `ui.theme` |
+| `wallpapers.list`、`wallpapers.select`、`wallpapers.clear` | `ui.wallpaper` |
 | `models.list` | `models.list` |
-| `fs.readText`、`fs.readPreview`、`fs.openDefault`、`fs.reveal`、`fs.glob`、`fs.list` | `fs.read` |
+| `fs.readText`、`fs.stat`、`fs.readRange`、`fs.readPreview`、`fs.openDefault`、`fs.reveal`、`fs.glob`、`fs.list` | `fs.read` |
 | `fs.writeText` | `fs.write` |
 | `clipboard.readText`、`clipboard.getHistory` | `clipboard.read` |
 | `clipboard.writeText` | `clipboard.write` |

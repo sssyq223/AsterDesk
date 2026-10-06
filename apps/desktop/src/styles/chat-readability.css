@@ -18,6 +18,84 @@
   --chat-tool-heading: var(--ds-info);
 }
 
+.app-shell:has(.app-scenic-backdrop[data-active="true"]) .thread-content {
+  --chat-tool-ink: var(--wallpaper-text-primary);
+  --chat-tool-heading: var(--wallpaper-text-primary);
+}
+
+/* Wallpaper transcript content follows the ordinary night layout: prose and
+ * status rows sit directly on the artwork. Only the composer keeps a bounded
+ * readability surface. */
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .thread-content
+  .assistant-turn-fragment {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--wallpaper-text-primary);
+  backdrop-filter: none;
+  text-shadow: none;
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .thread-content
+  .turn-process
+  > .tool-activity-header {
+  padding-inline: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--wallpaper-text-primary);
+  backdrop-filter: none;
+  text-shadow: none;
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .thread-content
+  .message-row.assistant
+  > .message-col
+  > .message-meta {
+  width: fit-content;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--wallpaper-text-primary);
+  backdrop-filter: none;
+  text-shadow: none;
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .thread-content
+  :is(
+    .transcript-compaction-row,
+    .transcript-compaction-row-button,
+    .transcript-compaction-summary,
+    .transcript-compaction-icon,
+    .tool-activity-thinking-summary
+  ) {
+  color: var(--wallpaper-text-primary);
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .thread-content
+  .message-row.assistant
+  .prose-chat:not(.thinking-prose) {
+  color: var(--ds-text-primary);
+  text-shadow: none;
+}
+
+.app-shell:has(.app-scenic-backdrop[data-active="true"])
+  .thread-content
+  :is(.code-block, .message-error, .turn-outcome-card) {
+  text-shadow: none;
+}
+
 .thread-content .prose-chat:not(.thinking-prose) {
   font-family: var(--font-sans);
   font-size: var(--text-base);
