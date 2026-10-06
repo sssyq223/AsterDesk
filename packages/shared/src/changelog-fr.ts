@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.16.4",
+    date: "2026-10-06",
+    highlights: [
+      "Le compagnon mobile aligne les messages sur le bureau et ajoute le repli des outils, la durée et les étapes, l’état de compactage, les métadonnées, la copie de sélection et Side Ask.",
+      "Les réglages des appareils basculent entre le réseau local et le relais public, avec des cartes QR adaptatives, des contrôles traduits et des états de connexion plus clairs.",
+      "Un nouvel appairage par relais remplace les anciens identifiants et conserve une seule entrée stable pour le téléphone.",
+      "Le relais permet de régler le niveau d’accès, la validité du QR et la durée d’autorisation de l’appareil ; les identifiants expirés sont révoqués automatiquement.",
+    ],
+  },
+  {
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [

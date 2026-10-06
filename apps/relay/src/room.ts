@@ -46,6 +46,10 @@ function validPublicKey(value: unknown): value is string {
   return typeof value === "string" && value.length >= 40 && value.length <= 256 && /^[A-Za-z0-9_-]+$/.test(value);
 }
 
+function validOpaqueId(value: unknown): value is string {
+  return typeof value === "string" && value.length >= 16 && value.length <= 128 && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
 export class PairRoom extends DurableObject<RelayEnv> {
   constructor(
     ctx: DurableObjectState,
@@ -83,7 +87,12 @@ export class PairRoom extends DurableObject<RelayEnv> {
 
   private async requestPair(request: Request): Promise<Response> {
     const pairId = request.headers.get("x-pair-id") ?? "";
-    const input = await request.json<{ hostPublicKey?: unknown; hostTokenHash?: unknown; expiresAt?: unknown }>().catch(() => null);
+    const input = await request.json<{
+      hostPublicKey?: unknown;
+      hostTokenHash?: unknown;
+      expiresAt?: unknown;
+      deviceExpiresAt?: unknown;
+    }>().catch(() => null);
     if (!input) return json({ error: "invalid JSON" }, 400);
     if (!validPublicKey(input.hostPublicKey) || typeof input.hostTokenHash !== "string") {
       return json({ error: "invalid pairing request" }, 400);
@@ -91,8 +100,16 @@ export class PairRoom extends DurableObject<RelayEnv> {
     const existing = await this.ctx.storage.get<PairState>("state");
     if (existing && !pairingExpired(existing)) return json({ error: "pair already exists" }, 409);
     const requestedExpiry = typeof input.expiresAt === "number" ? input.expiresAt : undefined;
-    const ttlMs = requestedExpiry ? Math.max(1_000, Math.min(10 * 60 * 1000, requestedExpiry - Date.now())) : undefined;
-    const state = createPairState({ hostPublicKey: input.hostPublicKey, hostTokenHash: input.hostTokenHash, ttlMs });
+    const ttlMs = requestedExpiry ? Math.max(1_000, Math.min(60 * 60 * 1000, requestedExpiry - Date.now())) : undefined;
+    const requestedDeviceExpiry = typeof input.deviceExpiresAt === "number" && input.deviceExpiresAt > Date.now()
+      ? Math.min(input.deviceExpiresAt, Date.now() + 365 * 24 * 60 * 60 * 1000)
+      : undefined;
+    const state = createPairState({
+      hostPublicKey: input.hostPublicKey,
+      hostTokenHash: input.hostTokenHash,
+      ttlMs,
+      ...(requestedDeviceExpiry ? { deviceExpiresAt: requestedDeviceExpiry } : {}),
+    });
     await this.ctx.storage.put("state", state);
     await this.ctx.storage.setAlarm(state.expiresAt);
     return json({ pairId, state: state.phase, expiresAt: state.expiresAt });
@@ -110,13 +127,21 @@ export class PairRoom extends DurableObject<RelayEnv> {
       expiresAt: state.expiresAt,
       ...(state.guestPublicKey ? { guestPublicKey: state.guestPublicKey } : {}),
       ...(state.deviceName ? { deviceName: state.deviceName } : {}),
+      ...(state.clientDeviceId ? { clientDeviceId: state.clientDeviceId } : {}),
+      ...(state.previousPairId ? { previousPairId: state.previousPairId } : {}),
+      ...(state.deviceExpiresAt ? { deviceExpiresAt: state.deviceExpiresAt } : {}),
       ...(state.pairedAt ? { pairedAt: state.pairedAt } : {}),
     });
   }
 
   private async claimPair(request: Request): Promise<Response> {
     const pairId = request.headers.get("x-pair-id") ?? "";
-    const input = await request.json<{ guestPublicKey?: unknown; deviceName?: unknown }>().catch(() => null);
+    const input = await request.json<{
+      guestPublicKey?: unknown;
+      deviceName?: unknown;
+      clientDeviceId?: unknown;
+      previousPairId?: unknown;
+    }>().catch(() => null);
     if (!input) return json({ error: "invalid JSON" }, 400);
     if (!validPublicKey(input.guestPublicKey)) return json({ error: "invalid guest public key" }, 400);
     const guestToken = crypto.randomUUID().replace(/-/g, "") + crypto.randomUUID().replace(/-/g, "");
@@ -125,13 +150,19 @@ export class PairRoom extends DurableObject<RelayEnv> {
     const result = claimPair(state, {
       guestPublicKey: input.guestPublicKey,
       guestTokenHash,
-      deviceName: typeof input.deviceName === "string" ? input.deviceName.trim() || "phone" : "phone",
+      deviceName: typeof input.deviceName === "string" ? input.deviceName.trim() || "手机" : "手机",
+      ...(validOpaqueId(input.clientDeviceId) ? { clientDeviceId: input.clientDeviceId } : {}),
+      ...(validOpaqueId(input.previousPairId) ? { previousPairId: input.previousPairId } : {}),
     });
     if (!result.ok) return json({ error: result.error }, result.status);
     await this.ctx.storage.put("state", result.state);
-    await this.ctx.storage.deleteAlarm();
+    if (result.state.deviceExpiresAt) await this.ctx.storage.setAlarm(result.state.deviceExpiresAt);
+    else await this.ctx.storage.deleteAlarm();
     const cookieName = `asterdesk_relay_${pairId}`;
-    const cookie = `${cookieName}=${encodeURIComponent(guestToken)}; Path=/v1/pair/${encodeURIComponent(pairId)}; HttpOnly; Secure; SameSite=Strict; Max-Age=31536000`;
+    const maxAge = result.state.deviceExpiresAt
+      ? Math.max(1, Math.floor((result.state.deviceExpiresAt - Date.now()) / 1000))
+      : 31536000;
+    const cookie = `${cookieName}=${encodeURIComponent(guestToken)}; Path=/v1/pair/${encodeURIComponent(pairId)}; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
     return json({ pairId, state: "paired" }, 200, { "set-cookie": cookie });
   }
 
@@ -221,8 +252,12 @@ export class PairRoom extends DurableObject<RelayEnv> {
       return;
     }
     const state = await this.ctx.storage.get<PairState>("state");
-    if (!state || state.phase !== "pending" || state.expiresAt > Date.now()) return;
-    this.broadcastAll({ relay: RELAY_PROTOCOL, type: "pair.expired" });
+    if (!state) return;
+    const expired = state.phase === "pending"
+      ? state.expiresAt <= Date.now()
+      : state.deviceExpiresAt !== undefined && state.deviceExpiresAt <= Date.now();
+    if (!expired) return;
+    this.broadcastAll({ relay: RELAY_PROTOCOL, type: state.phase === "pending" ? "pair.expired" : "pair.revoked" });
     for (const socket of this.ctx.getWebSockets()) socket.close(1008, "pairing expired");
     await this.ctx.storage.deleteAll();
   }

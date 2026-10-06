@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.16.4",
+    date: "2026-10-06",
+    highlights: [
+      "El acompañante móvil alinea los mensajes con el escritorio y añade herramientas plegadas, tiempo y pasos, estado de compactación, metadatos, copia de selección y Side Ask.",
+      "La configuración de dispositivos alterna entre LAN y relé público, con tarjetas QR adaptables, controles localizados y estados de conexión más claros.",
+      "Al repetir el emparejamiento por relé se sustituyen las credenciales antiguas y se conserva un único registro estable del teléfono.",
+      "El relé permite configurar el nivel de acceso, la validez del QR y la autorización del dispositivo; las credenciales caducadas se revocan automáticamente.",
+    ],
+  },
+  {
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [

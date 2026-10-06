@@ -13,6 +13,9 @@ export type PairState = {
   guestPublicKey?: string;
   guestTokenHash?: string;
   deviceName?: string;
+  clientDeviceId?: string;
+  previousPairId?: string;
+  deviceExpiresAt?: number;
   pairedAt?: number;
 };
 
@@ -51,6 +54,7 @@ export function pairingExpired(state: PairState, now = Date.now()): boolean {
 export function createPairState(input: {
   hostPublicKey: string;
   hostTokenHash: string;
+  deviceExpiresAt?: number;
   now?: number;
   ttlMs?: number;
 }): PairState {
@@ -62,12 +66,20 @@ export function createPairState(input: {
     hostTokenHash: input.hostTokenHash,
     createdAt: now,
     expiresAt: now + ttlMs,
+    ...(input.deviceExpiresAt ? { deviceExpiresAt: input.deviceExpiresAt } : {}),
   };
 }
 
 export function claimPair(
   state: PairState | undefined,
-  input: { guestPublicKey: string; guestTokenHash: string; deviceName: string; now?: number },
+  input: {
+    guestPublicKey: string;
+    guestTokenHash: string;
+    deviceName: string;
+    clientDeviceId?: string;
+    previousPairId?: string;
+    now?: number;
+  },
 ): { ok: true; state: PairState } | { ok: false; status: number; error: string } {
   const now = input.now ?? Date.now();
   if (!state) return { ok: false, status: 404, error: "pair not found" };
@@ -81,6 +93,8 @@ export function claimPair(
       guestPublicKey: input.guestPublicKey,
       guestTokenHash: input.guestTokenHash,
       deviceName: input.deviceName.slice(0, 64),
+      ...(input.clientDeviceId ? { clientDeviceId: input.clientDeviceId } : {}),
+      ...(input.previousPairId ? { previousPairId: input.previousPairId } : {}),
       pairedAt: now,
     },
   };
@@ -88,6 +102,7 @@ export function claimPair(
 
 export async function tokenValid(state: PairState | undefined, role: PairRole, token: string): Promise<boolean> {
   if (!state || state.phase !== "paired" || !token) return false;
+  if (state.deviceExpiresAt !== undefined && state.deviceExpiresAt <= Date.now()) return false;
   const digest = await hashToken(token);
   return constantTimeTextEqual(role === "host" ? state.hostTokenHash : state.guestTokenHash, digest);
 }

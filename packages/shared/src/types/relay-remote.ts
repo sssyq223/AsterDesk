@@ -6,12 +6,20 @@ export type RelayRemoteDeviceSummary = {
   roles: RacpRole[];
   createdAt: string;
   lastSeenAt?: string;
+  expiresAt?: string;
 };
 
 export type RelayRemotePairing = {
   pairId: string;
   url: string;
   expiresAt: string;
+  deviceExpiresAt?: string;
+  roles: RacpRole[];
+};
+
+export type RelayRemoteIssuePairingRequest = {
+  pairingLifetimeMs: number;
+  deviceLifetimeMs: number | null;
   roles: RacpRole[];
 };
 

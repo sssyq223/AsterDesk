@@ -29,6 +29,16 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.16.4",
+    date: "2026-10-06",
+    highlights: [
+      "Use the phone companion with desktop-aligned messages, folded tool runs, elapsed steps and compaction status, message metadata, selection copy, and Side Ask.",
+      "Switch Device settings between LAN and public relay tabs, with responsive QR cards, localized controls, and clearer connection states.",
+      "Keep repeat relay pairing to one stable phone record, replacing stale credentials instead of accumulating duplicate devices.",
+      "Set relay access level, QR validity, and device authorization lifetime; expired credentials are revoked automatically.",
+    ],
+  },
+  {
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [
@@ -855,6 +865,16 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.16.4",
+    date: "2026-10-06",
+    highlights: [
+      "手机伴侣与桌面端对齐消息显示，支持工具折叠、用时与步骤、上下文压缩状态、消息元数据、选中复制和 Side Ask。",
+      "设备设置可在局域网与公网中继之间切换，并统一响应式二维码卡片、中文控件和连接状态。",
+      "同一手机重复进行公网配对时会替换旧凭据并保留一条稳定记录，不再累积重复设备。",
+      "公网中继支持设置访问级别、二维码有效期和设备授权有效期，凭据到期后自动撤销。",
+    ],
+  },
+  {
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [
@@ -1680,6 +1700,16 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.16.4",
+    date: "2026-10-06",
+    highlights: [
+      "手機夥伴與桌面端對齊訊息顯示，支援工具摺疊、耗時與步驟、上下文壓縮狀態、訊息中繼資料、選取複製和 Side Ask。",
+      "裝置設定可在區域網路與公網中繼之間切換，並統一響應式 QR Code 卡片、中文控制項和連線狀態。",
+      "同一手機重複進行公網配對時會取代舊憑證並保留一筆穩定記錄，不再累積重複裝置。",
+      "公網中繼支援設定存取層級、QR Code 有效期和裝置授權有效期，憑證到期後自動撤銷。",
+    ],
+  },
   {
     version: "0.16.3",
     date: "2026-10-06",

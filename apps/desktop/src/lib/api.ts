@@ -121,6 +121,7 @@ import type {
   LanRemoteDeviceSummary,
   RelayRemoteStatus,
   RelayRemotePairing,
+  RelayRemoteIssuePairingRequest,
   RacpRole,
 } from "@asterdesk/shared";
 import {
@@ -621,8 +622,8 @@ export const api = {
     invoke<{ ok: boolean }>(IPC.invoke.lanRemoteRevokeDevice, { deviceId }),
   relayRemoteStatus: () => invoke<RelayRemoteStatus>(IPC.invoke.relayRemoteStatus),
   relayRemoteConfigure: (relayUrl: string) => invoke<RelayRemoteStatus>(IPC.invoke.relayRemoteConfigure, { relayUrl }),
-  relayRemoteIssuePairing: (roles?: RacpRole[]) =>
-    invoke<RelayRemotePairing>(IPC.invoke.relayRemoteIssuePairing, { roles }),
+  relayRemoteIssuePairing: (input: RelayRemoteIssuePairingRequest) =>
+    invoke<RelayRemotePairing>(IPC.invoke.relayRemoteIssuePairing, input),
   relayRemoteRevokeDevice: (deviceId: string) =>
     invoke<{ ok: boolean }>(IPC.invoke.relayRemoteRevokeDevice, { deviceId }),
   testNetworkProxy: (settings: unknown) =>

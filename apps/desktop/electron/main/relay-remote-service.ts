@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { DeviceTokenAuthenticator, MemoryCredentialStore, RacpServer, type ConnectionAuth, type ServerConnectionTransport } from "@asterdesk/racp";
-import { APP_VERSION, type RacpRole } from "@asterdesk/shared";
+import { APP_VERSION, type RacpRole, type RelayRemoteIssuePairingRequest } from "@asterdesk/shared";
 import { WebSocket, type RawData } from "ws";
 
 import type { AgentHostBridge } from "./agent-host-bridge";
@@ -23,23 +23,25 @@ type RelayPair = {
   expiresAt?: string;
   pairedAt?: string;
   lastSeenAt?: string;
+  clientDeviceId?: string;
+  deviceExpiresAt?: string;
   encryptedSecret: string;
 };
 type RelayFile = { version: 1; relayUrl: string; pairs: RelayPair[] };
 
-export type RelayRemotePairing = { pairId: string; url: string; expiresAt: string; roles: RacpRole[] };
+export type RelayRemotePairing = { pairId: string; url: string; expiresAt: string; deviceExpiresAt?: string; roles: RacpRole[] };
 export type RelayRemoteStatus = {
   configured: boolean;
   relayUrl?: string;
   connected: boolean;
   pairing?: RelayRemotePairing;
-  devices: Array<{ deviceId: string; label: string; roles: RacpRole[]; createdAt: string; lastSeenAt?: string }>;
+  devices: Array<{ deviceId: string; label: string; roles: RacpRole[]; createdAt: string; lastSeenAt?: string; expiresAt?: string }>;
 };
 
 export type RelayRemoteService = {
   status(): Promise<RelayRemoteStatus>;
   configure(relayUrl: string): Promise<RelayRemoteStatus>;
-  issuePairing(roles?: RacpRole[]): Promise<RelayRemotePairing>;
+  issuePairing(input: RelayRemoteIssuePairingRequest): Promise<RelayRemotePairing>;
   revokeDevice(pairId: string): Promise<boolean>;
   stop(): Promise<void>;
 };
@@ -131,6 +133,10 @@ export async function startRelayRemoteService(options: {
 
   const connectPair = async (pair: RelayPair, secret: RelaySecret) => {
     if (stopped || !state.relayUrl || !secret.contentKey || sockets.has(pair.pairId)) return;
+    if (pair.deviceExpiresAt && Date.parse(pair.deviceExpiresAt) <= Date.now()) {
+      await revokeDevice(pair.pairId);
+      return;
+    }
     const key = Buffer.from(secret.contentKey, "base64url");
     const socket = new WebSocket(wsUrl(state.relayUrl, pair.pairId), { headers: { authorization: `Bearer ${secret.hostToken}` } });
     sockets.set(pair.pairId, socket);
@@ -186,12 +192,31 @@ export async function startRelayRemoteService(options: {
           return;
         }
         if (!response.ok) return;
-        const result = await response.json() as { state?: string; guestPublicKey?: string; deviceName?: string; pairedAt?: string };
+        const result = await response.json() as {
+          state?: string;
+          guestPublicKey?: string;
+          deviceName?: string;
+          clientDeviceId?: string;
+          previousPairId?: string;
+          deviceExpiresAt?: number;
+          pairedAt?: string;
+        };
         if (result.state !== "paired" || !result.guestPublicKey || !secret.privateKey) return;
         secret.contentKey = deriveRelayKey(secret.privateKey, result.guestPublicKey, pair.pairId).toString("base64url");
         delete secret.privateKey;
         pair.label = result.deviceName?.trim() || pair.label;
+        pair.clientDeviceId = result.clientDeviceId;
+        pair.deviceExpiresAt = typeof result.deviceExpiresAt === "number"
+          ? new Date(result.deviceExpiresAt).toISOString()
+          : pair.deviceExpiresAt;
         pair.pairedAt = result.pairedAt || new Date().toISOString();
+        const replacedPairIds = state.pairs
+          .filter((item) => item.pairId !== pair.pairId && (
+            item.pairId === result.previousPairId ||
+            Boolean(pair.clientDeviceId && item.clientDeviceId === pair.clientDeviceId)
+          ))
+          .map((item) => item.pairId);
+        for (const replacedPairId of replacedPairIds) await revokeDevice(replacedPairId);
         await persistPair(pair, secret);
         clearInterval(pollers.get(pair.pairId));
         pollers.delete(pair.pairId);
@@ -225,6 +250,10 @@ export async function startRelayRemoteService(options: {
 
   for (const pair of state.pairs) {
     try {
+      if (pair.deviceExpiresAt && Date.parse(pair.deviceExpiresAt) <= Date.now()) {
+        await revokeDevice(pair.pairId);
+        continue;
+      }
       const secret = store.secret(pair);
       if (secret.contentKey) void connectPair(pair, secret);
       else pollPair(pair, secret);
@@ -234,8 +263,8 @@ export async function startRelayRemoteService(options: {
   }
 
   const currentStatus = (): RelayRemoteStatus => {
-    const devices = state.pairs.filter((pair) => pair.pairedAt).map((pair) => ({
-      deviceId: pair.pairId, label: pair.label, roles: pair.roles, createdAt: pair.createdAt, lastSeenAt: pair.lastSeenAt,
+    const devices = state.pairs.filter((pair) => pair.pairedAt && (!pair.deviceExpiresAt || Date.parse(pair.deviceExpiresAt) > Date.now())).map((pair) => ({
+      deviceId: pair.pairId, label: pair.label, roles: pair.roles, createdAt: pair.createdAt, lastSeenAt: pair.lastSeenAt, expiresAt: pair.deviceExpiresAt,
     }));
     const pending = [...state.pairs].reverse().find((pair) => !pair.pairedAt && (!pair.expiresAt || Date.parse(pair.expiresAt) > Date.now()));
     return {
@@ -244,6 +273,7 @@ export async function startRelayRemoteService(options: {
         pairId: pending.pairId,
         url: `${state.relayUrl}/#pair=${encodeURIComponent(pending.pairId)}&pk=${encodeURIComponent(pending.publicKey)}`,
         expiresAt: pending.expiresAt!,
+        deviceExpiresAt: pending.deviceExpiresAt,
         roles: pending.roles,
       } : undefined,
     };
@@ -265,19 +295,43 @@ export async function startRelayRemoteService(options: {
       await store.save();
       return currentStatus();
     },
-    async issuePairing(roles = ["owner"]) {
+    async issuePairing(input) {
       if (!state.relayUrl) throw new Error("Configure a Relay URL first");
       const keys = createRelayKeyPair();
+      const now = Date.now();
+      const requestedPairingExpiry = now + input.pairingLifetimeMs;
+      const deviceExpiresAt = input.deviceLifetimeMs === null ? undefined : new Date(now + input.deviceLifetimeMs).toISOString();
       const response = await fetch(new URL("/v1/pair/request", state.relayUrl), {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ hostPublicKey: keys.publicKey }),
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          hostPublicKey: keys.publicKey,
+          expiresAt: requestedPairingExpiry,
+          ...(deviceExpiresAt ? { deviceExpiresAt: Date.parse(deviceExpiresAt) } : {}),
+        }),
       });
       if (!response.ok) throw new Error(`Relay pairing failed (${response.status})`);
       const result = await response.json() as { pairId: string; hostToken: string; expiresAt: number };
-      const pair: RelayPair = { pairId: result.pairId, publicKey: keys.publicKey, label: "手机", roles, createdAt: new Date().toISOString(), expiresAt: new Date(result.expiresAt).toISOString(), encryptedSecret: "" };
+      const pair: RelayPair = {
+        pairId: result.pairId,
+        publicKey: keys.publicKey,
+        label: "手机",
+        roles: input.roles,
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(result.expiresAt).toISOString(),
+        ...(deviceExpiresAt ? { deviceExpiresAt } : {}),
+        encryptedSecret: "",
+      };
       const secret: RelaySecret = { hostToken: result.hostToken, privateKey: keys.privateKey };
       await persistPair(pair, secret);
       pollPair(pair, secret);
-      return { pairId: pair.pairId, url: `${state.relayUrl}/#pair=${encodeURIComponent(pair.pairId)}&pk=${encodeURIComponent(keys.publicKey)}`, expiresAt: pair.expiresAt!, roles };
+      return {
+        pairId: pair.pairId,
+        url: `${state.relayUrl}/#pair=${encodeURIComponent(pair.pairId)}&pk=${encodeURIComponent(keys.publicKey)}`,
+        expiresAt: pair.expiresAt!,
+        deviceExpiresAt: pair.deviceExpiresAt,
+        roles: input.roles,
+      };
     },
     revokeDevice,
     async stop() {

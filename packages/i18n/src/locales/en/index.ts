@@ -998,6 +998,7 @@ sklm: {
       publicRelayDesc: "Use your Cloudflare Worker to reach this desktop securely outside the local network. Messages stay end-to-end encrypted.",
       relayUrl: "Relay URL",
       relayUrlDesc: "The HTTPS workers.dev or custom-domain address you deployed.",
+      applyRelayUrl: "Verify and apply",
       generateInternetQr: "Generate internet QR code",
       connected: "Connected",
       offline: "Offline",

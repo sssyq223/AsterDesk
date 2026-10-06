@@ -988,6 +988,7 @@ sklm: {
       publicRelayDesc: "通过 Cloudflare Worker 从局域网外安全连接这台电脑，所有消息均保持端到端加密。",
       relayUrl: "中继地址",
       relayUrlDesc: "已部署的 HTTPS workers.dev 地址或自定义域名。",
+      applyRelayUrl: "验证并应用",
       generateInternetQr: "生成公网二维码",
       connected: "已连接",
       offline: "离线",

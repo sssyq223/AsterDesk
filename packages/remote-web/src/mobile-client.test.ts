@@ -20,6 +20,8 @@ describe("mobile client profiles", () => {
     expect(html).toContain("asterdesk.e2ee.v1");
     expect(html).toContain("AES-GCM");
     expect(html).toContain("location.hash.slice(1)");
+    expect(html).toContain("asterdesk.relay.device-id.v1");
+    expect(html).toContain("previousPairId");
     expect(html).not.toContain("hostToken");
   });
 

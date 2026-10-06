@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.16.4",
+    date: "2026-10-06",
+    highlights: [
+      "Der mobile Begleiter zeigt Nachrichten wie die Desktop-App und unterstützt eingeklappte Werkzeuge, Laufzeit und Schritte, Komprimierungsstatus, Nachrichtenmetadaten, Kopieren einer Auswahl und Side Ask.",
+      "In den Geräteeinstellungen kann zwischen LAN und öffentlichem Relay gewechselt werden; QR-Karten, lokalisierte Steuerelemente und Verbindungsstatus sind einheitlich und responsiv.",
+      "Wiederholtes Relay-Koppeln ersetzt alte Anmeldedaten und behält einen stabilen Telefoneintrag, statt doppelte Geräte anzulegen.",
+      "Für das Relay lassen sich Zugriffsstufe, QR-Gültigkeit und Geräteautorisierung festlegen; abgelaufene Anmeldedaten werden automatisch widerrufen.",
+    ],
+  },
+  {
     version: "0.16.3",
     date: "2026-10-06",
     highlights: [

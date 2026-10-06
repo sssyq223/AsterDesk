@@ -18,6 +18,8 @@ describe("relay pairing", () => {
       guestPublicKey: "guest-key",
       guestTokenHash,
       deviceName: "phone",
+      clientDeviceId: "mobiledevice123456",
+      previousPairId: "previouspair123456",
       now: 2_000,
     });
 
@@ -28,6 +30,8 @@ describe("relay pairing", () => {
       hostPublicKey: "host-key",
       guestPublicKey: "guest-key",
       deviceName: "phone",
+      clientDeviceId: "mobiledevice123456",
+      previousPairId: "previouspair123456",
     });
     await expect(tokenValid(claimed.state, "host", "host-token")).resolves.toBe(true);
     await expect(tokenValid(claimed.state, "guest", "guest-token")).resolves.toBe(true);
@@ -72,5 +76,22 @@ describe("relay pairing", () => {
     expect(constantTimeTextEqual("abc", "abd")).toBe(false);
     expect(constantTimeTextEqual("abc", "ab")).toBe(false);
     expect(constantTimeTextEqual(undefined, "abc")).toBe(false);
+  });
+
+  it("rejects a paired device after its authorization expires", async () => {
+    const token = "guest-token";
+    const pending = createPairState({
+      hostPublicKey: "host-key",
+      hostTokenHash: await hashToken("host-token"),
+      deviceExpiresAt: Date.now() - 1,
+    });
+    const claimed = claimPair(pending, {
+      guestPublicKey: "guest-key",
+      guestTokenHash: await hashToken(token),
+      deviceName: "手机",
+    });
+    expect(claimed.ok).toBe(true);
+    if (!claimed.ok) return;
+    await expect(tokenValid(claimed.state, "guest", token)).resolves.toBe(false);
   });
 });
