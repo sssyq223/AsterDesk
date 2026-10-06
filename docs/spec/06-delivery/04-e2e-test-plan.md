@@ -11286,13 +11286,18 @@ are withdrawn with ADR 0165.
   portable exe without running the NSIS installer. 3) Confirm the process
   environment includes `PORTABLE_EXECUTABLE_FILE`. 4) Invoke Check for Updates.
   5) Confirm Settings → Info offers the releases page rather than Restart to
-  update. 6) Quit and relaunch the same portable file.
+  update. 6) While the first portable instance remains open, launch the same
+  portable file again and confirm the existing window remains usable, still
+  has its taskbar icon, and records no renderer or agent-sidecar resource
+  failure. 7) Quit and relaunch the same portable file.
 - **Expected**: Both Windows artifacts are space-free and uploaded. `latest.yml`
   points at the NSIS installer only. The portable exe starts without a setup
   wizard or administrator prompt, uses the existing application data directory,
   and reports update mode `manual`. An available update does not download or
-  run `AsterDesk-Setup-<version>.exe`. Relaunch restores sessions from that
-  same profile.
+  run `AsterDesk-Setup-<version>.exe`. Concurrent launches use separate temp
+  extraction directories, so the rejected second instance cannot remove the
+  running instance's renderer, sidecar, or icon files. Relaunch restores
+  sessions from that same profile.
 - **Specs linked**: `01-product/01-product-scope.md`,
   `06-delivery/06-release-runbook.md`, `03-runtime/07-process-model.md`,
   ADR 0197 / D364
