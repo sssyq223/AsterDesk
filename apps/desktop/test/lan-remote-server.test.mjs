@@ -478,6 +478,16 @@ test("relay URL application reports validation progress and its outcome", async 
   assert.match(source, /showToast\(t\("settings\.devices\.relayUrlApplyFailed", \{ error: message \}\), \{ variant: "error" \}\)/);
 });
 
+test("relay diagnostics separate Worker, desktop, and phone state without copying credentials", async () => {
+  const source = await readFile(join(here, "..", "src", "components", "settings", "RemoteDevicesPage.tsx"), "utf8");
+  assert.match(source, /api\.relayRemoteDiagnose\(\)/);
+  assert.match(source, /settings\.devices\.relayWorker/);
+  assert.match(source, /settings\.devices\.relayDesktop/);
+  assert.match(source, /settings\.devices\.relayPhone/);
+  assert.match(source, /pairedDevices: relayStatus\.devices\.length/);
+  assert.doesNotMatch(source, /hostToken|contentKey|privateKey/);
+});
+
 test("desktop starts LAN remote control by default with an explicit opt-out", async () => {
   const source = await readFile(join(here, "..", "electron", "main", "bootstrap", "startup.ts"), "utf8");
   assert.match(source, /process\.env\.ASTERDESK_LAN_REMOTE !== "0"/);

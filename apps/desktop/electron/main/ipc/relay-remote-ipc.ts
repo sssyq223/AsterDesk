@@ -10,6 +10,7 @@ function requireService(service: RelayRemoteService | null): RelayRemoteService 
 
 export function registerRelayRemoteIpc(options: { registrar: IpcRegistrar; getRelayRemote: () => RelayRemoteService | null }): void {
   options.registrar.handle(IPC.invoke.relayRemoteStatus, () => requireService(options.getRelayRemote()).status());
+  options.registrar.handle(IPC.invoke.relayRemoteDiagnose, () => requireService(options.getRelayRemote()).diagnose());
   options.registrar.handle(IPC.invoke.relayRemoteConfigure, (request: { relayUrl?: unknown }) => {
     const relayUrl = typeof request?.relayUrl === "string" ? request.relayUrl.trim() : "";
     if (!relayUrl) throw new Error("relayUrl is required");

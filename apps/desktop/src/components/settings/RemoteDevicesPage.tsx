@@ -42,6 +42,7 @@ export function RemoteDevicesPage() {
   const [relayUrl, setRelayUrl] = useState("");
   const [relayQr, setRelayQr] = useState<string | null>(null);
   const [relayBusy, setRelayBusy] = useState(false);
+  const [relayDiagnosing, setRelayDiagnosing] = useState(false);
   const [connectionType, setConnectionType] = useState<"lan" | "relay">("lan");
   const [error, setError] = useState<string | null>(null);
   const [access, setAccess] = useState<Access>("owner");
@@ -54,6 +55,7 @@ export function RemoteDevicesPage() {
   const [removing, setRemoving] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const copyTimer = useRef<number | undefined>(undefined);
+  const relayQrUrl = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -63,6 +65,7 @@ export function RemoteDevicesPage() {
       setRelayUrl(nextRelayStatus.relayUrl ?? "");
       if (nextRelayStatus.pairing) {
         setRelayQr(await QRCode.toDataURL(nextRelayStatus.pairing.url, { width: 260, margin: 2, errorCorrectionLevel: "M" }));
+        relayQrUrl.current = nextRelayStatus.pairing.url;
         const currentRoles = nextRelayStatus.pairing.roles;
         setRelayAccess(currentRoles.includes("owner") ? "owner" : currentRoles.includes("controller") ? "controller" : "viewer");
       }
@@ -83,6 +86,37 @@ export function RemoteDevicesPage() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (connectionType !== "relay") return;
+    let cancelled = false;
+    const update = async () => {
+      try {
+        const next = await api.relayRemoteStatus();
+        if (cancelled) return;
+        setRelayStatus(next);
+        if (next.pairing && relayQrUrl.current !== next.pairing.url) {
+          const qr = await QRCode.toDataURL(next.pairing.url, { width: 260, margin: 2, errorCorrectionLevel: "M" });
+          if (cancelled) return;
+          relayQrUrl.current = next.pairing.url;
+          setRelayQr(qr);
+        } else {
+          if (!next.pairing) {
+            relayQrUrl.current = null;
+            setRelayQr(null);
+          }
+        }
+      } catch {
+        // Manual actions report errors; background diagnostics remain quiet.
+      }
+    };
+    void update();
+    const timer = window.setInterval(() => void update(), 3_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [connectionType]);
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
@@ -155,6 +189,39 @@ export function RemoteDevicesPage() {
     }
   }, [relayUrl, showToast, t]);
 
+  const diagnoseRelay = useCallback(async () => {
+    setRelayDiagnosing(true);
+    setError(null);
+    try {
+      const next = await api.relayRemoteDiagnose();
+      setRelayStatus(next);
+      if (next.diagnostics.workerReachable) {
+        showToast(t("settings.devices.relayDiagnosticComplete"), { variant: "success" });
+      } else {
+        const message = next.diagnostics.lastError || t("settings.devices.relayUnavailable");
+        setError(message);
+        showToast(t("settings.devices.relayDiagnosticFailed", { error: message }), { variant: "error" });
+      }
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : String(caught);
+      setError(message);
+      showToast(t("settings.devices.relayDiagnosticFailed", { error: message }), { variant: "error" });
+    } finally {
+      setRelayDiagnosing(false);
+    }
+  }, [showToast, t]);
+
+  const copyRelayDiagnostics = useCallback(async () => {
+    if (!relayStatus) return;
+    await copy(JSON.stringify({
+      generatedAt: new Date().toISOString(),
+      relayUrl: relayStatus.relayUrl,
+      configured: relayStatus.configured,
+      pairedDevices: relayStatus.devices.length,
+      ...relayStatus.diagnostics,
+    }, null, 2));
+  }, [copy, relayStatus]);
+
   const issueRelay = useCallback(async () => {
     setRelayBusy(true);
     try {
@@ -164,6 +231,7 @@ export function RemoteDevicesPage() {
         roles: relayRoles,
       });
       setRelayQr(await QRCode.toDataURL(next.url, { width: 260, margin: 2, errorCorrectionLevel: "M" }));
+      relayQrUrl.current = next.url;
       setRelayStatus((current) => current ? { ...current, pairing: next } : current);
       setError(null);
     } catch (caught) {
@@ -204,7 +272,7 @@ export function RemoteDevicesPage() {
         </div>
         <Button
           type="button"
-          disabled={connectionType === "lan" ? !status?.running || busy : relayBusy || !relayStatus?.configured}
+          disabled={connectionType === "lan" ? !status?.running || busy : relayBusy || relayDiagnosing || !relayStatus?.configured}
           onClick={() => void (connectionType === "lan" ? issue() : issueRelay())}
         >
           {connectionType === "lan"
@@ -275,6 +343,41 @@ export function RemoteDevicesPage() {
               <small>{t("settings.devices.publicRelayDesc")}</small>
             </span>
           )}>
+            <div className="settings-devices-relay-diagnostics" aria-label={t("settings.devices.relayDiagnostics")}>
+              <div className="settings-devices-relay-diagnostic">
+                <span>{t("settings.devices.relayWorker")}</span>
+                <Badge tone={relayStatus?.diagnostics.workerReachable === true ? "success" : relayStatus?.diagnostics.workerReachable === false ? "error" : "warning"}>
+                  {relayStatus?.diagnostics.workerReachable === true
+                    ? t("settings.devices.relayReachable", { latency: relayStatus.diagnostics.latencyMs ?? "—" })
+                    : relayStatus?.diagnostics.workerReachable === false
+                      ? t("settings.devices.relayUnavailable")
+                      : t("settings.devices.relayUnchecked")}
+                </Badge>
+              </div>
+              <div className="settings-devices-relay-diagnostic">
+                <span>{t("settings.devices.relayDesktop")}</span>
+                <Badge tone={relayStatus?.diagnostics.desktopConnected ? "success" : relayStatus?.diagnostics.reconnecting ? "warning" : "neutral"}>
+                  {relayStatus?.diagnostics.desktopConnected
+                    ? t("settings.devices.connected")
+                    : relayStatus?.diagnostics.reconnecting
+                      ? t("settings.devices.relayReconnecting", { attempt: relayStatus.diagnostics.reconnectAttempt })
+                      : (relayStatus?.devices.length ?? 0) === 0
+                        ? t("settings.devices.relayWaitingForPairing")
+                        : t("settings.devices.offline")}
+                </Badge>
+              </div>
+              <div className="settings-devices-relay-diagnostic">
+                <span>{t("settings.devices.relayPhone")}</span>
+                <Badge tone={relayStatus?.diagnostics.mobileConnected ? "success" : "neutral"}>
+                  {relayStatus?.diagnostics.mobileConnected ? t("settings.devices.connected") : t("settings.devices.relayWaitingForPhone")}
+                </Badge>
+              </div>
+            </div>
+            {relayStatus?.diagnostics.lastError && (relayStatus.diagnostics.workerReachable === false || relayStatus.diagnostics.reconnecting) ? (
+              <p className="settings-devices-relay-last-error">
+                {t("settings.devices.relayLastError", { error: relayStatus.diagnostics.lastError })}
+              </p>
+            ) : null}
             <SettingsRow title={t("settings.devices.relayUrl")} description={t("settings.devices.relayUrlDesc")}>
               <input className="field-input" type="url" value={relayUrl} placeholder="https://asterdesk-relay.example.workers.dev" onChange={(event) => setRelayUrl(event.target.value)} />
             </SettingsRow>
@@ -298,8 +401,14 @@ export function RemoteDevicesPage() {
               </select>
             </SettingsRow>
             <div className="settings-panel-actions settings-devices-relay-actions">
-              <Button variant="secondary" type="button" disabled={relayBusy || !relayUrl.trim()} onClick={() => void configureRelay()}>
+              <Button variant="secondary" type="button" disabled={relayBusy || relayDiagnosing || !relayUrl.trim()} onClick={() => void configureRelay()}>
                 {relayBusy ? t("settings.devices.applyingRelayUrl") : t("settings.devices.applyRelayUrl")}
+              </Button>
+              <Button variant="secondary" type="button" disabled={relayBusy || relayDiagnosing || !relayStatus?.configured} onClick={() => void diagnoseRelay()}>
+                {relayDiagnosing ? t("settings.devices.relayDiagnosing") : t("settings.devices.relayDiagnose")}
+              </Button>
+              <Button variant="ghost" type="button" disabled={!relayStatus} onClick={() => void copyRelayDiagnostics()}>
+                {t("settings.devices.copyRelayDiagnostics")}
               </Button>
             </div>
             {relayStatus?.pairing && relayQr ? (

@@ -33,6 +33,15 @@ address, and deletes abandoned pairing state with a Durable Object alarm. It
 omits attachments. LAN behavior and the future full Gateway contract remain
 available independently.
 
+The desktop treats Relay presence frames as transport metadata rather than
+encrypted RACP content. It reports Worker reachability, the Host WebSocket, and
+the browser peer separately. A manual diagnostic performs the same `/health`
+probe used when applying a Relay URL and emits a copyable, credential-free
+snapshot. The Host reconnects a paired route with bounded exponential backoff
+(1, 2, 4, 8, 16, then 30 seconds) and periodically probes Worker health. A
+reconnect creates a fresh transport over the existing pair and never starts or
+replays a turn by itself.
+
 ## Consequences
 
 - A home desktop needs no public listener or router configuration.
@@ -51,3 +60,5 @@ available independently.
 - Local and production Wrangler smoke tests cover request, claim, both
   WebSocket roles, opaque forwarding, and revocation.
 - The desktop settings surface configures the Relay URL and creates a QR code.
+- Desktop tests classify Relay presence frames, pin the reconnect backoff, and
+  verify that diagnostics stay free of tokens and content keys.

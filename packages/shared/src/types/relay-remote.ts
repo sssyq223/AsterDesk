@@ -23,10 +23,27 @@ export type RelayRemoteIssuePairingRequest = {
   roles: RacpRole[];
 };
 
+export type RelayRemoteDiagnostics = {
+  workerReachable?: boolean;
+  checkedAt?: string;
+  latencyMs?: number;
+  desktopConnected: boolean;
+  mobileConnected: boolean;
+  activeDesktopConnections: number;
+  activeMobileConnections: number;
+  reconnecting: boolean;
+  reconnectAttempt: number;
+  lastConnectedAt?: string;
+  lastDisconnectedAt?: string;
+  lastError?: string;
+  lastErrorAt?: string;
+};
+
 export type RelayRemoteStatus = {
   configured: boolean;
   relayUrl?: string;
   connected: boolean;
+  diagnostics: RelayRemoteDiagnostics;
   pairing?: RelayRemotePairing;
   devices: RelayRemoteDeviceSummary[];
 };
