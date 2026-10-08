@@ -3574,6 +3574,29 @@
 .settings-devices-relay-card > .settings-panel > .settings-row,
 .settings-devices-relay-card .settings-devices-qr-card { width: 100%; margin-inline: 0; }
 .settings-devices-relay-card .settings-panel-actions { padding-inline: 0; }
+.settings-devices-relay-diagnostics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md-plus);
+  background: var(--ds-bg-subtle);
+}
+.settings-devices-relay-diagnostic {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.settings-devices-relay-diagnostic > span:first-child { color: var(--ds-text-secondary); font-size: var(--text-sm); }
+.settings-devices-relay-diagnostic .badge { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-devices-relay-last-error { margin: 0; color: var(--ds-accent); font-size: var(--text-sm); overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .settings-devices-relay-diagnostics { grid-template-columns: minmax(0, 1fr); }
+}
 .settings-devices-intro { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-devices-intro p, .settings-devices-hint, .settings-devices-error { margin: 0; color: var(--ds-text-secondary); font-size: var(--text-sm); }
 .settings-devices > .settings-card-block > .settings-panel,

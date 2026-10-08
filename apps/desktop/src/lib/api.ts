@@ -621,6 +621,7 @@ export const api = {
   lanRemoteRevokeDevice: (deviceId: string) =>
     invoke<{ ok: boolean }>(IPC.invoke.lanRemoteRevokeDevice, { deviceId }),
   relayRemoteStatus: () => invoke<RelayRemoteStatus>(IPC.invoke.relayRemoteStatus),
+  relayRemoteDiagnose: () => invoke<RelayRemoteStatus>(IPC.invoke.relayRemoteDiagnose),
   relayRemoteConfigure: (relayUrl: string) => invoke<RelayRemoteStatus>(IPC.invoke.relayRemoteConfigure, { relayUrl }),
   relayRemoteIssuePairing: (input: RelayRemoteIssuePairingRequest) =>
     invoke<RelayRemotePairing>(IPC.invoke.relayRemoteIssuePairing, input),
