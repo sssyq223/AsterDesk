@@ -662,6 +662,7 @@ export function registerWorkspaceIpc({
       return browserHost.navigate(
         { url: String(input.url ?? "") },
         input.sessionId,
+        false,
       );
     },
   );

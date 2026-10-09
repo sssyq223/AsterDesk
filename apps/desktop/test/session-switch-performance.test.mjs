@@ -174,7 +174,7 @@ test("reopening a running session never lets durable detail erase its live tail"
   assert.match(store, /mergeLiveSessionMessages\(detail\.session\.messages \?\? \[\], liveMessages\)/);
   // The detail reader itself must preserve a live cache: otherwise its promise
   // can erase the partial row before selectSession reaches its final commit.
-  assert.match(store, /liveSessionTranscripts\.has\(id\) \|\| state\.runningSessions\[id\]/);
+  assert.match(store, /const liveTurn =\s*state\.runningSessions\[id\] === true \|\|\s*state\.agentStatuses\[id\]\?\.isRunning === true/);
   // A warm pane must not reveal one deferred frame from before the stream was
   // captured; its first visible render uses the selected live snapshot.
   assert.match(transcript, /const paneRevealed = paneVisible && !wasPaneVisibleRef\.current/);
@@ -184,18 +184,15 @@ test("reopening a running session never lets durable detail erase its live tail"
   );
 });
 
-test("reopening an idle session keeps a completed live tail until the durable page has it (D324)", () => {
+test("reopening an idle session trusts durable detail instead of stale live cache", () => {
   const selectBlock =
     sessionSlice.match(/selectSession: async[\s\S]*?\n    newSession: async/)?.[0] ?? "";
   assert.match(
     selectBlock,
-    /runningAtSelection \|\|\s*currentState\.runningSessions\[id\] === true \|\|\s*runtime\.liveSessionTranscripts\.has\(id\)/,
+    /const liveTurn =\s*runningAtSelection \|\|\s*currentState\.runningSessions\[id\] === true \|\|\s*currentState\.agentStatuses\[id\]\?\.isRunning === true/,
   );
   assert.match(selectBlock, /durableCoversLiveSessionMessages\(/);
-  assert.doesNotMatch(
-    selectBlock,
-    /if \(currentState\.runningSessions\[id\] !== true\) \{\s*liveSessionTranscripts\.delete\(id\);/,
-  );
+  assert.doesNotMatch(selectBlock, /runtime\.liveSessionTranscripts\.has\(id\)/);
   assert.match(store, /import \{\s*[\s\S]*durableCoversLiveSessionMessages,/);
   assert.match(
     store,

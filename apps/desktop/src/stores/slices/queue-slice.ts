@@ -808,9 +808,15 @@ export function createQueueSlice({
             return false;
           }
           if (immediate && sessionId === get().activeSessionId) {
-            // Ctrl+Enter is an explicit same-turn steering action. Do not
-            // create a visible queue row and then promote it after admission.
-            return await get().steerPrompt(content, draft);
+            // Ctrl+Enter is an explicit same-turn steering action while the
+            // current turn still has an identity. During a reconnect the
+            // coarse running flag can remain true after the turn id has been
+            // cleared; steering would then return before inserting any row,
+            // making the shortcut appear to do nothing. Fall back to the
+            // immediate queue path in that gap so the user message is painted
+            // synchronously and is delivered when the host is ready.
+            const currentTurnId = get().agentStatuses[sessionId]?.currentTurnId;
+            if (currentTurnId) return await get().steerPrompt(content, draft);
           }
           const accepted = await get().enqueuePrompt(content, draft, sessionId, immediate);
           return accepted;
@@ -832,6 +838,17 @@ export function createQueueSlice({
             : { text: content, fileReferences: [] },
         };
         runtime.submittedComposerDrafts.set(startedIn, submission);
+        // Paint the submitted prompt before publishing the running flag. The
+        // latter can trigger a transcript/status render on its own; inserting
+        // first prevents Ctrl+Enter from briefly showing only reconnect or
+        // timing feedback while the user row is still waiting for the next
+        // store commit.
+        const optimisticMessage = optimisticUserMessage(
+          crypto.randomUUID(),
+          content,
+          submission.draft.fileReferences,
+        );
+        runtime.insertOptimisticUserMessage(startedIn, optimisticMessage);
         set((state) => ({
           isRunning: state.activeSessionId === startedIn ? true : state.isRunning,
           error: null,
@@ -841,12 +858,6 @@ export function createQueueSlice({
           latestTurnResults: withoutRecordKey(state.latestTurnResults, startedIn),
           sessionOutcomes: withoutRecordKey(state.sessionOutcomes, startedIn),
         }));
-        const optimisticMessage = optimisticUserMessage(
-          crypto.randomUUID(),
-          content,
-          submission.draft.fileReferences,
-        );
-        runtime.insertOptimisticUserMessage(startedIn, optimisticMessage);
         let fallbackTitlePromise: Promise<void> | undefined;
         try {
           const current = get().sessions.find((session) => session.id === sessionId);

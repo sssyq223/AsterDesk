@@ -154,6 +154,22 @@ test("busy Ctrl+Enter steers directly; ordinary Enter queues durably and queue f
   assert.equal(draft.fileReferences[0].inlineData, "YWJj");
 });
 
+test("busy Ctrl+Enter falls back to immediate queue admission while reconnect has no turn id", async () => {
+  const { get, slice, draft } = fixture();
+  get().agentStatuses = {};
+  get().queuedPrompts = {};
+  get().runningSessions = { s1: true };
+  let queued;
+  api.queuePrompt = async (request) => {
+    queued = request;
+    return { ...request, id: "accepted-reconnect", position: 0, createdAt: new Date().toISOString() };
+  };
+  api.steer = async () => { assert.fail("reconnect without a turn id must not steer"); };
+  assert.equal(await slice.sendPrompt("reconnect message", draft, undefined, true), true);
+  assert.equal(queued.content, "reconnect message");
+  assert.equal(get().messages[0].content, "reconnect message");
+});
+
 test("idle Ctrl+Enter uses normal prompt with attachments, no steering", async () => {
   const { get, slice, draft } = fixture();
   get().runningSessions = {}; get().queuedPrompts = {};

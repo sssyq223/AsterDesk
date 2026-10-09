@@ -253,6 +253,11 @@ export class BrowserCdp {
   async click(wc: WebContents, uid: string): Promise<void> {
     const backendNodeId = this.requireUid(uid);
     await this.attach(wc);
+    // The guest can lose native focus when the work-panel tab or plugin view
+    // changes. Bring the target to the front before dispatching trusted CDP
+    // input so the page receives click events as well as wheel events.
+    wc.focus();
+    await wc.debugger.sendCommand("Page.bringToFront");
     await wc.debugger.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId });
     const model = (await wc.debugger.sendCommand("DOM.getBoxModel", { backendNodeId })) as {
       model?: { content?: number[] };
@@ -268,14 +273,18 @@ export class BrowserCdp {
       x,
       y,
       button: "left",
+      buttons: 1,
       clickCount: 1,
+      pointerType: "mouse",
     });
     await wc.debugger.sendCommand("Input.dispatchMouseEvent", {
       type: "mouseReleased",
       x,
       y,
       button: "left",
+      buttons: 0,
       clickCount: 1,
+      pointerType: "mouse",
     });
   }
 

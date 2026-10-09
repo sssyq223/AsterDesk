@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 
 import type { RuntimePort, TurnStartRequest, TurnSteerRequest } from "@asterdesk/agent-host";
 import {
+  compactionRecordId,
   ErrorCodes,
+  isRpcTimeoutError,
   type AgentEventEnvelope,
   type AgentStatus,
   type AskToolResolution,
@@ -455,8 +457,25 @@ export class RuntimeService implements RuntimePort {
     if (!detail.session) throw typedError("Session not found", ErrorCodes.NOT_FOUND);
     const launch = await this.options.launch.resolve(sessionId, detail.session, settings ?? {});
     sidecar.setProjectInstructionRoot(sessionId, launch.projectPath);
-    const result = await sidecar.call<{ accepted?: boolean }>("agent.compact", launch.sidecarParams);
-    return { accepted: result?.accepted !== false };
+    // A transport timeout is not the sidecar's verdict. It may still finish
+    // the summary request and persist the checkpoint after the reply is lost.
+    const startedWith = compactionRecordId(detail.session);
+    try {
+      const result = await sidecar.call<{ accepted?: boolean }>("agent.compact", launch.sidecarParams);
+      return { accepted: result?.accepted !== false };
+    } catch (error) {
+      if (!isRpcTimeoutError(error)) throw error;
+      const settled = await host.call<{ session?: Record<string, unknown> | null }>("session.get", {
+        id: sessionId,
+      });
+      const landed = compactionRecordId(settled.session);
+      if (landed === startedWith) throw error;
+      this.options.log("warn", "manual compaction outlived its transport deadline; checkpoint landed", {
+        sessionId,
+        compactionId: landed,
+      });
+      return { accepted: true };
+    }
   }
 
   async getStatus(sessionId: string): Promise<AgentStatus> {

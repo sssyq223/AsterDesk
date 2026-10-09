@@ -50,9 +50,20 @@ test("new tabs are unique launcher pages and replace themselves with a tool", ()
     browserPluginTab("https://example.com"),
   );
 
-  assert.deepEqual(replaced.tabs.map((tab) => tab.id), [first.id, "plugin:pi.browser/browser"]);
-  assert.equal(replaced.activeTabId, "plugin:pi.browser/browser");
+  assert.deepEqual(replaced.tabs.map((tab) => tab.id), [first.id, browserPluginTab("https://example.com").id]);
+  assert.equal(replaced.activeTabId, browserPluginTab("https://example.com").id);
   assert.equal(replaced.tabs.find((tab) => tab.id === first.id)?.kind, "new");
+});
+
+test("browser locations become independent tabs while the empty browser remains a singleton launcher", () => {
+  const first = browserPluginTab("https://example.com/one");
+  const second = browserPluginTab("https://example.com/two");
+  const reopened = browserPluginTab("https://example.com/one");
+  assert.notEqual(first.id, second.id);
+  assert.equal(first.id, reopened.id);
+  assert.equal(first.resource, "pi.browser/browser");
+  assert.equal(first.location, "https://example.com/one");
+  assert.equal(browserPluginTab().id, "plugin:pi.browser/browser");
 });
 
 test("selecting an already-open tool removes only the source launcher tab", () => {

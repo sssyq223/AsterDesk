@@ -89,6 +89,12 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       assert.ok(html.includes(label));
       assert.doesNotMatch(html, /用时|已完成/);
     }
+    const failedWithDuration = renderToStaticMarkup(h(I18nextProvider, { i18n },
+      h(TurnProcessLabel, {
+        timing: { startedAt: start, endedAt: start + 128000 }, status: "failed",
+      })));
+    assert.match(failedWithDuration, /用时2分8秒/);
+    assert.doesNotMatch(failedWithDuration, /执行失败/);
     const abortedWithCount = renderToStaticMarkup(h(I18nextProvider, { i18n },
       h(TurnProcessLabel, {
         timing: { startedAt: start, endedAt: start + 128000 }, status: "aborted", count: 5,

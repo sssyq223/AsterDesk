@@ -82,6 +82,16 @@ function tabLabel(
 ) {
   if (tab.kind === "plugin") {
     const view = pluginViews.find((candidate) => candidate.ref === tab.resource);
+    if (tab.resource === "pi.browser/browser" && tab.location) {
+      try {
+        const parsed = new URL(tab.location);
+        const path = parsed.pathname === "/" ? "" : parsed.pathname;
+        return `${parsed.hostname}${path}` || "Browser";
+      } catch {
+        const path = tab.location.replace(/\\/g, "/").split("/").filter(Boolean).at(-1);
+        if (path) return path;
+      }
+    }
     // A view whose plugin was disabled mid-session no longer resolves; fall
     // back to its id rather than leaving the tab blank until it closes.
     return view?.title ?? tab.resource ?? t("panel.tabs.plugin");

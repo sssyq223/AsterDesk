@@ -4,6 +4,15 @@ import type {
   ContextCompactionRecord,
 } from "./types.js";
 
+/** Identity of the durable checkpoint governing the session's next request. */
+export function compactionRecordId(session: unknown): string | null {
+  if (typeof session !== "object" || session === null) return null;
+  const compaction = (session as { compaction?: unknown }).compaction;
+  if (typeof compaction !== "object" || compaction === null) return null;
+  const id = (compaction as { id?: unknown }).id;
+  return typeof id === "string" ? id : null;
+}
+
 /**
  * The generation counter rides inside the checkpoint's opaque `details` value:
  * the host persists that field verbatim, so it survives the transcript round

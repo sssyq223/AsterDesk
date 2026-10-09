@@ -611,8 +611,7 @@ test("the shell budgets the three columns inside the fixed client area", () => {
 
 test("preview mode keeps shell actions and restores routes before navigation", () => {
   assert.match(appSource, /className=\{cx\([\s\S]*?"window-chrome-row"/);
-  assert.match(appSource, /data-nav="new-task"/);
-  assert.match(appSource, /<CollapsedTitlebarActions[\s\S]*?onNewTask=/);
+  assert.doesNotMatch(appSource, /<CollapsedTitlebarActions[\s\S]*?onNewTask=|data-nav="new-task"/);
   assert.match(appSource, /\{ready && !showSplash && <WindowControls \/>\}/);
   assert.match(appSource, /const workPanelMaximizedRef = useRef\(false\)/);
   assert.match(

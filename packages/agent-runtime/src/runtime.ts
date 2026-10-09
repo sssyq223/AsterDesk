@@ -788,6 +788,9 @@ const COMPACTION_KEEP_RECENT_RATIO = 0.2;
 const COMPACTION_MIN_KEEP_RECENT_TOKENS = 8_000;
 const COMPACTION_MAX_KEEP_RECENT_TOKENS = 64_000;
 const COMPACTION_FALLBACK_KEEP_RECENT_RATIO = 0.25;
+/** Keep recovery checkpoints small enough for host IPC while retaining a
+ * useful conversational tail. The normal summary path can use a larger tail. */
+const COMPACTION_FALLBACK_MAX_KEEP_RECENT_TOKENS = 12_000;
 const COMPACTION_FALLBACK_MAX_SUMMARY_CHARS = 12_000;
 const COMPACTION_FALLBACK_NOTICE_TOKENS = 512;
 /** Keep iterative summaries bounded so every generation does not inherit an
@@ -801,6 +804,45 @@ export const COMPACTION_FALLBACK_MARKER =
 /** Stored in place of a carried-forward summary when a fallback had none. */
 const COMPACTION_FALLBACK_NO_SUMMARY =
   "No previous context checkpoint is available.";
+
+/**
+ * Provider-independent memory for the recovery path. When a summary request
+ * is unavailable we still preserve the user's goals and the assistant's last
+ * conclusions instead of replacing the whole history with a blank marker.
+ * Tool payloads are deliberately omitted: they are the usual source of an
+ * oversized fallback checkpoint and can be re-run when the task needs them.
+ */
+function deterministicFallbackSummary(
+  messages: AgentMessage[],
+  maxChars = 8_000,
+): string | undefined {
+  const rows: string[] = [];
+  let chars = 0;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.role !== "user" && message.role !== "assistant") continue;
+    const content = (message as { content?: unknown }).content;
+    const text = typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content
+            .filter((part): part is { type?: unknown; text?: unknown } =>
+              Boolean(part && typeof part === "object"),
+            )
+            .filter((part) => part.type === "text" || part.type === "thinking")
+            .map((part) => (typeof part.text === "string" ? part.text : ""))
+            .join("\n")
+        : "";
+    const trimmed = text.trim();
+    if (!trimmed) continue;
+    const row = `${message.role === "user" ? "User" : "Assistant"}: ${boundedText(trimmed, 1_200)}`;
+    if (chars + row.length + 2 > maxChars && rows.length > 0) break;
+    rows.push(row);
+    chars += row.length + 2;
+  }
+  if (rows.length === 0) return undefined;
+  return rows.reverse().join("\n\n");
+}
 
 function emptyFileOps(): CompactionPreparation["fileOps"] {
   return { read: new Set(), written: new Set(), edited: new Set() };
@@ -1928,6 +1970,8 @@ export class DesktopAgentRuntime {
    * rather than the whole turn. With parallel tool calls the last one wins,
    * which is the correct anchor: the request goes out once all have resolved. */
   private requestStartedAt?: number;
+  /** Stable wall-clock anchor published before the first provider request. */
+  private turnStartedAt?: number;
   private streamStartedAt?: number;
   private agentActivity?: AgentActivity;
   /** Targets of the in-flight parent wait; live snapshots refresh this set. */
@@ -1973,6 +2017,8 @@ export class DesktopAgentRuntime {
   private providerRetryAbort?: AbortController;
   private providerRetryNowRequested = false;
   private providerRetryWake?: () => void;
+  /** True only while a retry backoff is waiting for its timer or manual wake. */
+  private providerRetryWaitActive = false;
   /* Silent-turn recovery: a turn that ends with no tool call and no visible
    * text is invisible to the user. 15 of 255 recorded sessions ended a turn
    * that way, and every one of them was followed by the user typing "继续".
@@ -2262,6 +2308,17 @@ Delegation rules:
             failure: () => this.providerFetchFailure,
             retryDelayMs: PROVIDER_RETRY_DELAY_MS,
             waitForRetryNow: () => this.waitForProviderRetryNow(),
+            cancelRetryWait: () => this.cancelProviderRetryWait(),
+            onAttemptStart: () => {
+              this.cancelProviderRetryWait();
+              this.setAgentActivity({
+                phase: "waiting-model",
+                since: Date.now(),
+                ...(this.activeProviderRetryAttempt > 0
+                  ? { retryAttempt: this.activeProviderRetryAttempt }
+                  : {}),
+              });
+            },
             onRetry: ({ error, phase, attempt, delayMs }) => {
               this.setAgentActivity({
                 phase: "retrying",
@@ -5997,6 +6054,12 @@ Delegation rules:
 
   private setAgentActivity(activity: AgentActivity): void {
     if (agentActivityEqual(this.agentActivity, activity)) return;
+    if (activity.phase === "retrying") {
+      // The retry UI becomes visible just before waitForProviderRetryNow is
+      // called. Mark the window active first so a click in that small interval
+      // can safely pre-arm the waiter.
+      this.providerRetryWaitActive = true;
+    }
     this.agentActivity = activity;
     this.emit({ type: "status", status: this.getStatus() });
   }
@@ -6033,19 +6096,34 @@ Delegation rules:
   }
 
   private clearAgentActivity(): void {
-    this.providerRetryWake = undefined;
+    this.cancelProviderRetryWait();
     if (!this.agentActivity) return;
     this.agentActivity = undefined;
     this.emit({ type: "status", status: this.getStatus() });
   }
 
+  private cancelProviderRetryWait(): void {
+    this.providerRetryWaitActive = false;
+    this.providerRetryWake = undefined;
+    this.providerRetryNowRequested = false;
+  }
+
   private waitForProviderRetryNow(): Promise<void> {
     if (this.providerRetryNowRequested) {
       this.providerRetryNowRequested = false;
+      this.providerRetryWaitActive = false;
       return Promise.resolve();
     }
+    this.providerRetryWaitActive = true;
     return new Promise((resolve) => {
-      this.providerRetryWake = resolve;
+      let settled = false;
+      this.providerRetryWake = () => {
+        if (settled) return;
+        settled = true;
+        this.providerRetryWaitActive = false;
+        this.providerRetryWake = undefined;
+        resolve();
+      };
     });
   }
 
@@ -6201,6 +6279,7 @@ Delegation rules:
     this.suppressProgressTurnRunEnd = false;
     this.providerRetryNowRequested = false;
     this.providerRetryWake = undefined;
+    this.providerRetryWaitActive = false;
     this.providerRetryAbort?.abort();
     this.providerRetryAbort = undefined;
     this.mutationFailureCounts.clear();
@@ -6254,8 +6333,13 @@ Delegation rules:
         delayWithAbort(delayMs, this.providerRetryAbort.signal),
         manualRetry,
       ]);
-      this.providerRetryWake = undefined;
+      this.cancelProviderRetryWait();
       if (this.disposed) throw new Error("runtime disposed");
+      this.setAgentActivity({
+        phase: "waiting-model",
+        since: Date.now(),
+        retryAttempt,
+      });
       // The failed attempt has already finished. Only its lifecycle events
       // are suppressed; the retry must close the visible run normally.
       this.suppressProviderRetryRunEnd = false;
@@ -6650,9 +6734,21 @@ Delegation rules:
       "threshold",
       false,
       true,
+      undefined,
+      false,
     );
     if (persisted === "persisted") return true;
-    if (persisted === "failed") return false;
+    if (persisted === "failed") {
+      return this.recoverCompactionFailure(
+        this.entriesWithCompaction(),
+        currentBudget,
+        "threshold",
+        false,
+        result.preparation,
+        "The background checkpoint could not be persisted; attempting a minimal context rollover",
+        job.retentionMode,
+      );
+    }
     if (currentBudget.tokens < currentBudget.hardLimit) {
       this.emitCompactionFailure(
         "threshold",
@@ -7163,7 +7259,10 @@ Delegation rules:
           preparation.previousSummary,
           Math.min(COMPACTION_FALLBACK_MAX_SUMMARY_CHARS, maxSummaryChars),
         )
-      : COMPACTION_FALLBACK_NO_SUMMARY;
+      : deterministicFallbackSummary(
+            preparation.messagesToSummarize,
+            Math.min(COMPACTION_FALLBACK_MAX_SUMMARY_CHARS, maxSummaryChars),
+          ) ?? COMPACTION_FALLBACK_NO_SUMMARY;
     const continuation =
       retentionMode === "active_turn"
         ? "The provider is continuing the active turn. The recent messages below are the tail of that turn; continue the work they describe."
@@ -7220,6 +7319,89 @@ Delegation rules:
   }
 
   /**
+   * Last-resort automatic recovery when the normal retained-tail fallback is
+   * itself too large or cannot be shaped from the current transcript. The
+   * summary provider is optional for recovery: dropping the old window is
+   * safer than issuing the next model request with an over-budget context and
+   * terminating the user's task. Keep only a small active-turn tail so the
+   * current request still has its latest goal when possible.
+   */
+  private createEmergencyFallbackCheckpoint(
+    entries: Entry[],
+    budget: ContextBudget,
+    retentionMode: CompactionRetentionMode,
+    preparation: ShapedPreparation | undefined,
+    failureMessage: string,
+  ): ContextCompactionRecord | undefined {
+    const throughMessageId = this.fullEntries.at(-1)?.id;
+    if (!throughMessageId) return undefined;
+
+    const allMessages = buildSessionContext(entries).messages;
+    const emergencyTailBudget =
+      retentionMode === "active_turn"
+        ? Math.max(1, Math.min(2_048, Math.floor(budget.hardLimit * 0.05)))
+        : 0;
+    const retainedTail =
+      emergencyTailBudget > 0
+        ? selectRecentTail(allMessages, emergencyTailBudget, {
+            latestUserGoal: true,
+          })
+        : [];
+    const carriedSummary =
+      stripCompactionFallbackNotice(preparation?.previousSummary) ??
+      deterministicFallbackSummary(
+        allMessages,
+        Math.min(COMPACTION_FALLBACK_MAX_SUMMARY_CHARS, 8_000),
+      );
+    const summary = [
+      carriedSummary
+        ? boundedText(carriedSummary, 8_000)
+        : COMPACTION_FALLBACK_NO_SUMMARY,
+      COMPACTION_FALLBACK_MARKER,
+      "Automatic summary generation was unavailable, so the old context window was rolled over with a minimal retained tail.",
+      retentionMode === "active_turn"
+        ? "The latest user goal and a small recent tail are retained; continue the active task from them."
+        : "The previous turn is complete; treat the retained tail as historical context and wait for the next user request.",
+    ].join("\n\n");
+    const emergencyPreparation: ShapedPreparation = {
+      messagesToSummarize: [],
+      turnPrefixMessages: [],
+      retainedTail,
+      isSplitTurn: false,
+      tokensBefore: preparation?.tokensBefore ?? budget.tokens,
+      previousSummary: carriedSummary,
+      fileOps: preparation?.fileOps ?? emptyFileOps(),
+      settings: preparation?.settings ?? {
+        enabled: true,
+        reserveTokens: budget.requestHeadroom,
+        keepRecentTokens: emergencyTailBudget,
+      },
+      firstKeptEntryId: throughMessageId,
+    };
+    const failure = classifyAgentError(failureMessage);
+    return this.createCheckpoint(
+      emergencyPreparation,
+      throughMessageId,
+      summary,
+      undefined,
+      {
+        ...this.checkpointDetails(emergencyPreparation),
+        fallback: "retained_tail" satisfies ContextCompactionFallback,
+        failureCode: "CONTEXT_COMPACTION_FAILED",
+        summaryFailure: {
+          code: failure.code,
+          retriable: failure.retriable,
+        },
+        recovery: "emergency_rollover",
+        retainedTailMode: retentionMode,
+        retainedTailShape: COMPACTION_RETAINED_TAIL_SHAPE,
+        retainedTailCount: retainedTail.length,
+        ...this.retainedReasoningForCheckpoint(emergencyPreparation),
+      },
+    );
+  }
+
+  /**
    * The recovery path retains less than a normal checkpoint: its summary is a
    * carried-forward one rather than a fresh one, so the retained messages are
    * the only thing that has to fit.
@@ -7236,6 +7418,8 @@ Delegation rules:
         1,
         Math.min(
           this.retainedUserMessageBudget(budget),
+          COMPACTION_FALLBACK_MAX_KEEP_RECENT_TOKENS,
+          COMPACTION_FALLBACK_MAX_KEEP_RECENT_TOKENS,
           Math.floor(budget.hardLimit * COMPACTION_FALLBACK_KEEP_RECENT_RATIO),
         ),
       ),
@@ -7306,6 +7490,7 @@ Delegation rules:
     willRetry: boolean,
     mustFitSafeBudget: boolean,
     fallback?: ContextCompactionFallback,
+    emitFailureOnError = true,
   ): Promise<CheckpointPersistResult> {
     const compactedBudget = this.contextBudget(
       this.liveSessionContext(checkpoint).messages,
@@ -7323,7 +7508,9 @@ Delegation rules:
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.emitCompactionFailure(reason, checkpoint.tokensBefore, message);
+      if (emitFailureOnError) {
+        this.emitCompactionFailure(reason, checkpoint.tokensBefore, message);
+      }
       return "failed";
     }
 
@@ -7414,7 +7601,35 @@ Delegation rules:
       preparation,
       retentionMode,
     );
+
+    // A normal fallback can still be too large for the host IPC payload (a
+    // retained tail may contain screenshots or large tool results), and the
+    // host can reject the append even though the model summary itself failed.
+    // Always keep a deterministic, tiny rollover as the final recovery path;
+    // do not turn a persistence error into a terminal compaction failure before
+    // that path has had a chance to install a checkpoint.
+    const persistEmergency = async (fallbackPreparationForSummary?: ShapedPreparation) => {
+      const emergency = this.createEmergencyFallbackCheckpoint(
+        entries,
+        budget,
+        retentionMode,
+        fallbackPreparationForSummary ?? preparation,
+        failureMessage,
+      );
+      if (!emergency) return false;
+      const result = await this.persistCheckpoint(
+        emergency,
+        reason,
+        willRetry,
+        true,
+        "retained_tail",
+        false,
+      );
+      return result === "persisted";
+    };
+
     if (!fallbackPreparation) {
+      if (await persistEmergency()) return true;
       this.emitCompactionFailure(reason, undefined, failureMessage);
       return false;
     }
@@ -7448,14 +7663,18 @@ Delegation rules:
       willRetry,
       true,
       "retained_tail",
+      false,
     );
     if (persisted === "persisted") return true;
-    if (persisted === "oversized") {
+    if (await persistEmergency(fallbackPreparation)) return true;
+    if (persisted !== "failed") {
       this.emitCompactionFailure(
         reason,
         checkpoint.tokensBefore,
         "Automatic context recovery could not reduce the retained context below the safe model budget",
       );
+    } else {
+      this.emitCompactionFailure(reason, checkpoint.tokensBefore, failureMessage);
     }
     return false;
   }
@@ -7722,9 +7941,20 @@ Delegation rules:
       reason,
       willRetry,
       mustFitSafeBudget,
+      undefined,
+      false,
     );
-    if (persisted === "persisted" || persisted === "failed") {
-      return persisted === "persisted";
+    if (persisted === "persisted") return true;
+    if (persisted === "failed") {
+      return await this.recoverCompactionFailure(
+        build.entries,
+        build.budget,
+        reason,
+        willRetry,
+        build.preparation,
+        "The checkpoint could not be persisted; attempting a minimal context rollover",
+        retentionMode,
+      );
     }
     return await this.recoverCompactionFailure(
       build.entries,
@@ -8529,6 +8759,41 @@ Delegation rules:
   }
 
   /**
+   * Repair an older emergency checkpoint that was created before the
+   * provider-independent digest existed. The durable transcript is intact,
+   * so the next prompt can rebuild a compact memory checkpoint once and keep
+   * the conversation from behaving like a brand-new session.
+   */
+  private async repairBlankEmergencyCheckpoint(): Promise<void> {
+    const current = this.activeCompaction;
+    if (
+      !current ||
+      !isRecord(current.details) ||
+      current.details.recovery !== "emergency_rollover" ||
+      stripCompactionFallbackNotice(current.summary)
+    ) {
+      return;
+    }
+    const budget = this.contextBudget(this.liveSessionContext().messages);
+    const checkpoint = this.createEmergencyFallbackCheckpoint(
+      this.fullEntries,
+      budget,
+      "completed_turn",
+      undefined,
+      "repairing a blank emergency context checkpoint",
+    );
+    if (!checkpoint) return;
+    await this.persistCheckpoint(
+      checkpoint,
+      "threshold",
+      false,
+      true,
+      "retained_tail",
+      false,
+    );
+  }
+
+  /**
    * Start execution for a host-approved plan without creating a visible user
    * turn. pi-agent-core needs a user message before `continue()`, so the
    * instruction is appended only to this runtime's in-memory context. Main
@@ -8570,6 +8835,7 @@ Delegation rules:
     this.abortDelegationsFromPreviousTurns();
     this.currentAssistant = undefined;
     this.requestStartedAt = Date.now();
+    this.turnStartedAt = this.requestStartedAt;
     this.setMode("agent");
     this.autonomousExecution = true;
 
@@ -8656,7 +8922,9 @@ Delegation rules:
     this.turnEpoch += 1;
     this.abortDelegationsFromPreviousTurns();
     this.requestStartedAt = Date.now();
+    this.turnStartedAt = this.requestStartedAt;
     this.setAgentActivity({ phase: "starting", since: Date.now() });
+      await this.repairBlankEmergencyCheckpoint();
     try {
       const content = promptContent(modelInput);
       const incomingUserMessage: AgentMessage = {
@@ -8936,13 +9204,23 @@ Delegation rules:
   }
 
   retryNow(): { requested: boolean } {
-    if (this.disposed || this.agentActivity?.phase !== "retrying") {
+    if (
+      this.disposed ||
+      this.agentActivity?.phase !== "retrying" ||
+      !this.providerRetryWaitActive
+    ) {
       return { requested: false };
     }
-    this.providerRetryNowRequested = true;
     const wake = this.providerRetryWake;
-    this.providerRetryWake = undefined;
-    wake?.();
+    if (wake) {
+      this.providerRetryNowRequested = false;
+      wake();
+    } else {
+      // The retry status is emitted just before the waiter is installed.
+      // Pre-arm only that narrow hand-off window; waiting-model clears it as
+      // soon as the actual request starts.
+      this.providerRetryNowRequested = true;
+    }
     return { requested: true };
   }
   /** Ask pi-agent-core to stop after the current assistant/tool turn. */
@@ -8965,6 +9243,7 @@ Delegation rules:
     this.turnSubagentUsage = undefined;
     this.agent.abort();
     this.providerRetryAbort?.abort();
+    this.cancelProviderRetryWait();
     this.steeringWaitAbort?.abort();
     if (this.compactionInProgress) this.compactionAborted = true;
     this.compactionAbort?.abort();
@@ -8989,6 +9268,7 @@ Delegation rules:
         this.agentActivity !== undefined ||
         (!this.turnHadError && this.runningDelegations().length > 0),
       currentTurnId: this.turnId,
+      ...(this.turnStartedAt !== undefined ? { turnStartedAt: this.turnStartedAt } : {}),
       modelId: this.provider.modelId,
       contextWindow: Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW),
       contextTokens,

@@ -2,6 +2,7 @@ import {
   createAssistantMessageEventStream,
   type Api,
   type AssistantMessage,
+  type AssistantMessageEvent,
   type AssistantMessageEventStream,
   type Context,
   type FetchFunction,
@@ -148,6 +149,10 @@ export type ProviderRetryController = {
   retryDelayMs?: number;
   /** Resolves when the user asks to bypass the current retry delay. */
   waitForRetryNow?: () => Promise<void>;
+  /** Clears a retry-delay waiter when the delay wins the race. */
+  cancelRetryWait?: () => void;
+  /** Notifies the runtime that a new provider request is actually starting. */
+  onAttemptStart?: () => void;
   /** Test hook; production uses the abortable timer below. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 };
@@ -431,12 +436,24 @@ export function createProviderRetryStream(
     // drops the derived output limit. Repairing never consumes the shared
     // transient budget, and a second opaque failure surfaces untouched.
     let limitRepairTried = false;
+    let requestAttempt = 0;
     for (;;) {
       if (options.signal?.aborted) throw requestAbortedError();
-      const inner = createStream({
+      if (requestAttempt > 0) controller.onAttemptStart?.();
+      requestAttempt += 1;
+      const attemptAbort = new AbortController();
+      const attemptSignal = combineAbortSignals(options.signal, attemptAbort.signal);
+      const rawInner = createStream({
         ...(limitRepairTried ? withoutDerivedOutputLimit(options) : options),
         maxRetries: 0,
+        signal: attemptSignal,
       });
+      const inner = withStreamIdleTimeout(
+        rawInner,
+        model,
+        streamIdleTimeoutMs(),
+        () => attemptAbort.abort(),
+      );
       let sawStart = false;
       let retry:
         | { error: ClassifiedAgentError; attempt: number }
@@ -528,6 +545,7 @@ export function createProviderRetryStream(
           manualRetry.then(() => true),
         ]);
         if (retryNow) continue;
+        controller.cancelRetryWait?.();
       } else {
         await sleep(delayMs, options.signal);
       }
@@ -545,5 +563,89 @@ export function createProviderRetryStream(
     outer.end(message);
   });
 
+  return outer;
+}
+
+/**
+ * End a provider stream that has gone silent long enough to be indistinguishable
+ * from a dropped connection. Every event resets the watchdog; productive long
+ * responses are not capped. The resulting STREAM_FAILED-shaped error enters
+ * the existing runtime recovery path instead of leaving DeepSeek turns stuck.
+ */
+export const STREAM_IDLE_TIMEOUT_DEFAULT_MS = 180_000;
+export const STREAM_IDLE_TIMEOUT_FLOOR_MS = PROVIDER_RATE_LIMIT_MAX_DELAY_MS;
+
+function combineAbortSignals(
+  outer: AbortSignal | undefined,
+  attempt: AbortSignal,
+): AbortSignal {
+  if (!outer) return attempt;
+  const anySignal = (AbortSignal as typeof AbortSignal & {
+    any?: (signals: AbortSignal[]) => AbortSignal;
+  }).any;
+  if (anySignal) return anySignal([outer, attempt]);
+  const controller = new AbortController();
+  const abort = (signal: AbortSignal) => {
+    if (!controller.signal.aborted) controller.abort(signal.reason);
+  };
+  if (outer.aborted) abort(outer);
+  else outer.addEventListener("abort", () => abort(outer), { once: true });
+  if (attempt.aborted) abort(attempt);
+  else attempt.addEventListener("abort", () => abort(attempt), { once: true });
+  return controller.signal;
+}
+
+export function streamIdleTimeoutMs(): number {
+  const raw = process.env.ASTERDESK_STREAM_IDLE_TIMEOUT_MS;
+  if (raw === undefined || raw.trim() === "") return STREAM_IDLE_TIMEOUT_DEFAULT_MS;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) return STREAM_IDLE_TIMEOUT_DEFAULT_MS;
+  if (value === 0) return 0;
+  return Math.max(STREAM_IDLE_TIMEOUT_FLOOR_MS, Math.floor(value));
+}
+
+export function withStreamIdleTimeout(
+  inner: AssistantMessageEventStream,
+  model: Model<Api>,
+  timeoutMs: number,
+  onStall?: () => void,
+): AssistantMessageEventStream {
+  if (timeoutMs <= 0) return inner;
+  const outer = createAssistantMessageEventStream();
+  void (async () => {
+    const iterator = inner[Symbol.asyncIterator]();
+    for (;;) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const idle = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`stream stalled: no provider events for ${timeoutMs}ms`)), timeoutMs);
+      });
+      let step: IteratorResult<AssistantMessageEvent>;
+      try {
+        step = await Promise.race([iterator.next(), idle]);
+      } catch {
+        clearTimeout(timer);
+        onStall?.();
+        void (async () => {
+          try { for (;;) { const abandoned = await iterator.next(); if (abandoned.done) return; } }
+          catch { /* the provider has already closed the abandoned stream */ }
+        })();
+        const message = setupErrorMessage(model, new Error(`stream stalled: no provider events for ${timeoutMs}ms`), false);
+        outer.push({ type: "error", reason: "error", error: message });
+        outer.end(message);
+        return;
+      }
+      clearTimeout(timer);
+      if (step.done) {
+        outer.end(await inner.result());
+        return;
+      }
+      outer.push(step.value);
+      if (step.value.type === "done" || step.value.type === "error") return;
+    }
+  })().catch((error) => {
+    const message = setupErrorMessage(model, error, false);
+    outer.push({ type: "error", reason: "error", error: message });
+    outer.end(message);
+  });
   return outer;
 }

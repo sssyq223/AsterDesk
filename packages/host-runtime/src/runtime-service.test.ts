@@ -148,6 +148,21 @@ async function settle(): Promise<void> {
 }
 
 describe("RuntimeService prompt lifecycle", () => {
+  it("treats a timed-out compaction as successful when its durable checkpoint landed", async () => {
+    const { host, sidecar, service } = build();
+    sidecar.call = async <T = unknown>(method: string, params: Record<string, unknown> = {}) => {
+      sidecar.calls.push({ method, params });
+      if (method === "agent.compact") {
+        host.session.compaction = { id: "checkpoint-after-timeout" };
+        throw new Error("sidecar RPC timeout: agent.compact");
+      }
+      if (method === "settings.get") return {} as T;
+      throw new Error(`unexpected sidecar call ${method}`);
+    };
+    await expect(service.compact("s1")).resolves.toEqual({ accepted: true });
+    expect(host.calls.filter((call) => call.method === "session.get")).toHaveLength(2);
+  });
+
   it("opens a durable turn, persists the user row, then starts the runtime under that turn id", async () => {
     const { host, sidecar, service, events } = build();
     const { turnId } = await service.prompt({ sessionId: "s1", content: "hello", effectivePermissionMode: "ask", principal: owner });

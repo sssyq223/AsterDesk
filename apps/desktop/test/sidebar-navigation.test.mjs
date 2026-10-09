@@ -345,16 +345,15 @@ test("sidebar primary actions precede history and reuse shell commands", async (
   assert.match(globalStyles, /\.sidebar-primary-action > span\s*\{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/s);
 });
 
-test("collapsed chat and alternate titlebars retain both action fallbacks", async () => {
+test("collapsed titlebars keep only the sidebar toggle while chat has no duplicate actions", async () => {
   const topbar = await readFile(new URL("../src/components/ConversationTopbar.tsx", import.meta.url), "utf8");
   const chrome = await readFile(new URL("../src/features/app/chrome.tsx", import.meta.url), "utf8");
   const shell = await readFile(new URL("../src/features/app/AppShell.tsx", import.meta.url), "utf8");
-  assert.match(topbar, /\{sidebarCollapsed && !workPanelOpen && \([\s\S]*?className="ct-right"[\s\S]*?onClick=\{onNewTask\}[\s\S]*?onClick=\{onOpenSearch\}/);
-  assert.match(chrome, /onClick=\{onNewTask\}/);
-  assert.match(chrome, /onClick=\{onOpenSearch\}/);
+  assert.doesNotMatch(topbar, /className="ct-right"|onClick=\{onNewTask\}|onClick=\{onOpenSearch\}/);
+  assert.doesNotMatch(chrome, /onClick=\{onNewTask\}|onClick=\{onOpenSearch\}/);
   const fallbacks = shell.match(/<CollapsedTitlebarActions[\s\S]*?\/>/g) ?? [];
   assert.equal(fallbacks.length, 2);
-  for (const fallback of fallbacks) assert.match(fallback, /onOpenSearch=\{\(\) => setSearchOpen\(true\)\}/);
+  for (const fallback of fallbacks) assert.doesNotMatch(fallback, /onNewTask=|onOpenSearch=/);
   assert.match(shell, /if \(page === "settings" \|\| page === "plugins"\)[\s\S]*?<SearchDialog open=\{searchOpen\}/);
 });
 

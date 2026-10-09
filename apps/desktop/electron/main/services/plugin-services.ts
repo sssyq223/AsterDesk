@@ -582,6 +582,13 @@ export function createPluginServices({
       return join(dataDir, "scratch", sessionId);
     },
     onState: emitBrowserState,
+    onNavigate: (sessionId, location) => {
+      if (!sessionId) return;
+      // Reuse the existing browser-preview channel so an agent navigation
+      // opens a location-keyed work-panel tab. Renderer-originated address-bar
+      // navigation opts out below, preventing an event loop.
+      sendToRenderer(IPC.event.browserPreview, { sessionId, url: location });
+    },
   });
   pluginViews.onSurface = (surface) => {
     browserHost.setChromeSurface(surface);

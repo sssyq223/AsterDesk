@@ -89,12 +89,10 @@ test("project title toggles its conversation group without forcing it open", () 
   assert.doesNotMatch(sidebarSource, /className="project-collapse-toggle"/);
 });
 
-test("global search has a sidebar header action and collapsed topbar fallback", () => {
+test("global search stays in the sidebar header instead of the collapsed chat topbar", () => {
   assert.match(sidebarSource, /data-nav="search"[\s\S]*?onOpenSearch\(\)/);
   assert.doesNotMatch(sidebarSource, /sidebar-session-search|toggleSearch/);
-  assert.match(topbarSource, /onOpenSearch/);
-  assert.match(topbarSource, /<IconSearch/);
-  assert.match(topbarSource, /ariaLabel=\{t\("nav\.search"\)\}/);
+  assert.doesNotMatch(topbarSource, /onOpenSearch|<IconSearch|ariaLabel=\{t\("nav\.search"\)\}/);
 });
 
 test("project rows expose press-and-move title drag and keyboard reorder behavior", () => {

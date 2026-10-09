@@ -2,8 +2,6 @@ import { useTranslation } from "react-i18next";
 import { useAppStore } from "../stores/app-store";
 import {
   IconSidebar,
-  IconNewSession,
-  IconSearch,
 } from "./icons";
 import { TooltipButton } from "./ui";
 
@@ -25,14 +23,10 @@ export function ConversationTopbar({
   sidebarCollapsed,
   workPanelOpen,
   onToggleSidebar,
-  onNewTask,
-  onOpenSearch,
 }: {
   sidebarCollapsed: boolean;
   workPanelOpen: boolean;
   onToggleSidebar: () => void;
-  onNewTask: () => void;
-  onOpenSearch: () => void;
 }) {
   const { t } = useTranslation();
   const activeSessionId = useAppStore((s) => s.activeSessionId);
@@ -80,29 +74,6 @@ export function ConversationTopbar({
           <span className="ct-title">{taskTitle}</span>
         </div>
       </div>
-
-      {sidebarCollapsed && !workPanelOpen && (
-      <div className="ct-right">
-          <TooltipButton
-            type="button"
-            className="ct-icon-btn"
-            tooltip={t("nav.newTask")}
-            ariaLabel={t("nav.newTask")}
-            onClick={onNewTask}
-          >
-            <IconNewSession size={15} />
-          </TooltipButton>
-          <TooltipButton
-            type="button"
-            className="ct-icon-btn"
-            tooltip={t("nav.search")}
-            ariaLabel={t("nav.search")}
-            onClick={onOpenSearch}
-          >
-            <IconSearch size={15} />
-          </TooltipButton>
-        </div>
-      )}
     </div>
   );
 }

@@ -314,6 +314,23 @@ test("runtime ID retains the clock across request hydration and rejects unrelate
   assert.equal(connected.get("persisted").turnId, "r2");
 });
 
+test("runtime start timestamp wins over a late persisted user row", () => {
+  const sent = message("u", "user", "request", {
+    createdAt: "2026-09-17T00:00:04.000Z",
+  });
+  const timings = projectRuntimeTurnTimings(
+    new Map(),
+    sent,
+    "turn-1",
+    undefined,
+    Date.parse("2026-09-17T00:00:00.000Z"),
+  );
+  assert.equal(
+    timings.get("u").startedAt,
+    Date.parse("2026-09-17T00:00:00.000Z"),
+  );
+});
+
 test("a new prompt does not inherit the previous settled runtime clock", () => {
   const oldRequest = message("old-request", "user", "old", {
     createdAt: "2026-09-17T00:00:00.000Z",

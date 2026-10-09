@@ -586,6 +586,7 @@ export function MessageAttachmentImage({
         className="message-attachment-image"
         role="listitem"
         title={attachment.name}
+        onClick={openPreview}
         data-image-gallery={galleryId}
         data-image-preview-src={dataUrl}
         data-image-preview-name={attachment.name}

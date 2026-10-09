@@ -121,6 +121,9 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.match(transcript, /\{runtimeStatusLane \? \(/);
   assert.match(transcript, /className="transcript-runtime-status"/);
   assert.match(transcript, /className="transcript-runtime-timing"/);
+  assert.match(transcript, /className="transcript-runtime-timing transcript-terminal-timing"/);
+  assert.match(transcript, /tailEntry\?\.kind === "assistant-error"/);
+  assert.match(transcript, /latestTurnResult\?\.status === "failed"/);
   assert.match(transcript, /data-pending-turn=\{showPendingTurn \? "true" : undefined\}/);
   assert.match(
     chatShellStyles,

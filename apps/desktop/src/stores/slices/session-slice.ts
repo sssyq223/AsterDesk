@@ -468,10 +468,16 @@ export function createSessionSlice({
             }
           : { messageStart: 0, hasMoreBefore: false };
         const currentState = get();
+        // A completed turn must be read from the durable session detail. A
+        // renderer cache is eligible for merging only while the same session
+        // still has a live turn; otherwise an old branch tail can reappear on
+        // a later reselect after the provider has gone idle.
+        const liveTurn =
+          runningAtSelection ||
+          currentState.runningSessions[id] === true ||
+          currentState.agentStatuses[id]?.isRunning === true;
         const liveMessages =
-          (runningAtSelection ||
-            currentState.runningSessions[id] === true ||
-            runtime.liveSessionTranscripts.has(id))
+          liveTurn
             ? currentState.activeSessionId === id
               ? currentState.messages
               : runtime.sessionTranscriptCache.get(id) ??

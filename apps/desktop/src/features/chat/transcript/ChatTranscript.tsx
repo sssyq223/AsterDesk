@@ -109,6 +109,9 @@ function TranscriptBody({
   const runtimeTurnId = useAppStore((state) =>
     sessionId ? state.agentStatuses[sessionId]?.currentTurnId : undefined,
   );
+  const runtimeTurnStartedAt = useAppStore((state) =>
+    sessionId ? state.agentStatuses[sessionId]?.turnStartedAt : undefined,
+  );
   const latestTurnResult = useAppStore((state) =>
     sessionId ? state.latestTurnResults[sessionId] : undefined,
   );
@@ -166,6 +169,7 @@ function TranscriptBody({
   timingRef.current.timings = projectRuntimeTurnTimings(
     timingRef.current.timings, readingWindow ? undefined : request,
     transcriptRunning ? runtimeTurnId : undefined, latestTurnResult,
+    transcriptRunning ? runtimeTurnStartedAt : undefined,
   );
   // Lives above Tail/History: moving a turn between them remounts its row.
   const disclosuresRef = useRef<{ sessionId?: string; choices: TurnProcessDisclosures }>({ sessionId, choices: new Map() });
@@ -348,6 +352,18 @@ function TranscriptBody({
             <div className="transcript-hydration-spacer" aria-hidden />
           ) : null}
           <TranscriptHistory entries={historyEntries} isRunning={transcriptRunning} />
+          {!readingWindow && !transcriptRunning &&
+          tailEntry?.kind === "assistant-error" &&
+          latestTurnResult?.status === "failed" &&
+          request &&
+          Number.isFinite(timingRef.current.timings.get(request.id)?.endedAt) ? (
+            <div className="transcript-runtime-timing transcript-terminal-timing" aria-label={t("chat.turnFailed")}>
+              <TurnProcessLabel
+                timing={timingRef.current.timings.get(request.id) ?? {}}
+                status="failed"
+              />
+            </div>
+          ) : null}
           {tailEntry ? (
             <TranscriptTail
               entry={tailEntry}
@@ -385,6 +401,7 @@ function TranscriptBody({
             <div
               className="transcript-runtime-status"
               data-pending-turn={showPendingTurn ? "true" : undefined}
+              data-timing-empty={!showPendingTurnLabel ? "true" : undefined}
               role="status"
               aria-live="polite"
             >

@@ -220,6 +220,7 @@ export function registerPluginUiIpc({
         void browserHost.navigate(
           { path: location, url: location },
           sessionId || undefined,
+          false,
         );
       }
       return { ok: true };
