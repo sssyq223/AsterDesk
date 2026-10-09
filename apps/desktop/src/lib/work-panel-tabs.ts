@@ -98,9 +98,17 @@ export const BROWSER_PLUGIN_TAB = {
 } as const;
 
 export function browserPluginTab(location?: string): WorkPanelTab {
+  const normalizedLocation = location?.trim();
+  // The browser view itself is host-owned, but each explicitly opened
+  // location gets its own renderer tab.  The old singleton id caused every
+  // URL/file preview to replace the previous page in the work panel.
+  const id = normalizedLocation
+    ? `plugin:${BROWSER_PLUGIN_TAB.pluginId}/${BROWSER_PLUGIN_TAB.viewId}:${encodeURIComponent(normalizedLocation)}`
+    : `plugin:${BROWSER_PLUGIN_TAB.pluginId}/${BROWSER_PLUGIN_TAB.viewId}`;
   return {
     ...pluginWorkPanelTab(BROWSER_PLUGIN_TAB.pluginId, BROWSER_PLUGIN_TAB.viewId),
-    ...(location ? { location } : {}),
+    id,
+    ...(normalizedLocation ? { location: normalizedLocation } : {}),
   };
 }
 

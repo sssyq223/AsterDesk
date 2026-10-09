@@ -59,6 +59,8 @@ export type BrowserHostDeps = {
   getFileRoot: (sessionId?: string) => Promise<string | null>;
   getScratchDir?: (sessionId?: string) => string | null;
   onState: (state: BrowserState) => void;
+  /** Agent navigations can materialize a distinct work-panel browser tab. */
+  onNavigate?: (sessionId: string | undefined, location: string) => void;
 };
 
 type ChromeSurface = {
@@ -136,10 +138,12 @@ export class BrowserHost {
   async navigate(
     input: BrowserNavigateInput,
     sessionId?: string,
+    announce = true,
   ): Promise<BrowserState | null> {
     const target = String(input.path ?? input.url ?? "").trim();
     if (!target) return this.pane.getState();
     this.rememberLocation(sessionId ?? this.chromeSessionId ?? undefined, target);
+    if (announce) this.deps.onNavigate?.(sessionId, target);
     const background =
       Boolean(sessionId) &&
       Boolean(this.chromeSessionId) &&

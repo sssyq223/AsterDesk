@@ -15,6 +15,9 @@ import { getToolPreviewTarget } from "../../../lib/chat-links";
 import {
   formatToolDuration,
   getToolAction,
+  getBrowserToolAction,
+  getBrowserToolResultSummary,
+  getBrowserToolTarget,
   getToolDisplayName,
   getToolSummary,
   getToolSummaryValue,
@@ -148,6 +151,7 @@ export const ToolRow = memo(function ToolRow({
   const subagentPanel = useAppStore((s) => s.subagentPanel);
   const status = message.toolStatus;
   const action = getToolAction(message.toolName);
+  const browserAction = getBrowserToolAction(message.toolName, message.toolArgs);
   // A run row states what the command did, not what the call around it did: an
   // exit code the shell reported outranks a tool call that came back fine
   // (D227). Property reads only, so a streaming row can afford it every tick.
@@ -166,13 +170,19 @@ export const ToolRow = memo(function ToolRow({
     onUserInteraction?.();
     collapseDisclosure();
   }, [collapseDisclosure, onUserInteraction]);
-  const actionLabel = t(
-    action === "run" && run === "running"
-      ? TOOL_RUNNING_KEYS[action]
-      : status === "running"
-        ? TOOL_RUNNING_KEYS[action]
-        : TOOL_ACTION_KEYS[action],
-  );
+  const actionLabel = browserAction
+    ? t(
+        status === "running"
+          ? `chat.browserActionRunning.${browserAction}`
+          : `chat.browserAction.${browserAction}`,
+      )
+    : t(
+        action === "run" && run === "running"
+          ? TOOL_RUNNING_KEYS[action]
+          : status === "running"
+            ? TOOL_RUNNING_KEYS[action]
+            : TOOL_ACTION_KEYS[action],
+      );
   const rawName = getToolDisplayName(message.toolName) || t("chat.tool");
   // Delegation descriptions are prose, not compact command previews.
   const argSummary = action === "delegate"
@@ -251,7 +261,14 @@ export const ToolRow = memo(function ToolRow({
   // A lifecycle row never falls back to its arguments: while it is still
   // running it has no roster yet, and `delegationIds` would otherwise reach the
   // head as a JSON blob of UUIDs (D268).
-  const summary = lifecycle ? rosterSummary : runHead ? command : argSummary;
+  const summary = lifecycle
+    ? rosterSummary
+    : browserAction
+      ? getBrowserToolResultSummary(browserAction, message.toolResult) ||
+        getBrowserToolTarget(message.toolArgs)
+      : runHead
+        ? command
+        : argSummary;
   const statusLabel = creating
     ? t("chat.subagentCreating")
     : outcome

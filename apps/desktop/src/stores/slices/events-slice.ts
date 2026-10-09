@@ -420,6 +420,13 @@ export function createEventsSlice({
                 [envelope.sessionId]: {
                   ...state.agentStatuses[envelope.sessionId],
                   isRunning: false,
+                  // A terminal error/agent_end owns the end of this turn.
+                  // Do not leave its identity in the live status: the
+                  // transcript uses currentTurnId as a reconnect anchor, and
+                  // retaining it after settlement keeps the runtime lane (and
+                  // its elapsed clock) mounted forever after retry exhaustion.
+                  currentTurnId: undefined,
+                  turnStartedAt: undefined,
                   activity: undefined,
                 },
               }
@@ -580,8 +587,11 @@ export function createEventsSlice({
               variant: "warning",
             });
             if (event.fallback) {
+              // A retained-tail checkpoint is a successful recovery. The
+              // summary request may have failed, but the task continued with
+              // a durable, smaller context; do not present that as an error.
               get().showToast(i18n.t("contextCompaction.recovered"), {
-                variant: "warning",
+                variant: "info",
               });
             } else if (event.reason === "overflow") {
               get().showToast(i18n.t("contextCompaction.retrying"), {

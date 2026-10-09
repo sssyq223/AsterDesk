@@ -130,8 +130,6 @@ export function AppShell() {
               {sidebarCollapsed && (
                 <CollapsedTitlebarActions
                   onToggleSidebar={toggleSidebar}
-                  onNewTask={() => void runMenuCommand("newTask")}
-                  onOpenSearch={() => setSearchOpen(true)}
                   sidebarToggleShortcut={sidebarToggleShortcut}
                 />
               )}
@@ -146,8 +144,6 @@ export function AppShell() {
                 sidebarCollapsed={sidebarCollapsed}
                 workPanelOpen={presentedWorkPanelOpen}
                 onToggleSidebar={toggleSidebar}
-                onNewTask={() => void runMenuCommand("newTask")}
-                onOpenSearch={() => setSearchOpen(true)}
               />
             ) : (
               <div
@@ -160,8 +156,6 @@ export function AppShell() {
                   <div className="main-titlebar-left no-drag">
                     <CollapsedTitlebarActions
                       onToggleSidebar={reopenSidebar}
-                      onNewTask={() => void runMenuCommand("newTask")}
-                      onOpenSearch={() => setSearchOpen(true)}
                       sidebarToggleShortcut={sidebarToggleShortcut}
                     />
                   </div>

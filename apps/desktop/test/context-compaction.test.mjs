@@ -230,7 +230,7 @@ test("every compaction announces itself once, on top of the specific toasts", ()
   );
   assert.match(
     compactionEnd,
-    /if \(event\.fallback\) \{\s*get\(\)\.showToast\(i18n\.t\("contextCompaction\.recovered"\)/,
+    /if \(event\.fallback\) \{[\s\S]*?get\(\)\.showToast\(i18n\.t\("contextCompaction\.recovered"\), \{\s*variant: "info",\s*\}\);/,
   );
   assert.match(
     compactionEnd,

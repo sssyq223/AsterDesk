@@ -107,9 +107,15 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
   // per-tool ActivityGroup hides its own count until that tool has settled.
   // A user interruption is still a measured turn. Keep its normal elapsed
   // time and step count instead of presenting it as an execution failure.
-  const segments = terminalStatus
-    ? [terminalStatus]
-    : [elapsed, steps].filter((value): value is string => Boolean(value));
+  // A failed turn still has a useful elapsed duration. Once the terminal
+  // error card is rendered, the header above it should keep that duration
+  // rather than replacing it with a second generic failure label. A turn
+  // without terminal timing keeps the explicit status for older/history rows.
+  const segments = status === "failed" && elapsed
+    ? [elapsed, steps].filter((value): value is string => Boolean(value))
+    : terminalStatus
+      ? [terminalStatus]
+      : [elapsed, steps].filter((value): value is string => Boolean(value));
   return <span className={`tool-activity-label${active ? " running" : ""}`}>
     {segments.length
       ? segments.map((segment, index) => (

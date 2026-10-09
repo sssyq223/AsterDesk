@@ -14,6 +14,11 @@ import {
   isCommandShellOption,
   isGlobalPermissionMode,
   isToolsOutputParams,
+  AGENT_COMPACT_RPC_TIMEOUT_MS,
+  COMPACTION_SUMMARY_MAX_RETRIES,
+  COMPACTION_SUMMARY_RETRY_BUDGET_MS,
+  STREAM_IDLE_TIMEOUT_MS,
+  isRpcTimeoutError,
   rpcTimeoutMs,
   type PlanExecution,
   type PlanArtifact,
@@ -240,5 +245,16 @@ describe("Plan protocol contracts", () => {
     expect(rpcTimeoutMs("tools.abort", { sessionId: "s", toolCallId: "t" })).toBe(
       130_000,
     );
+  });
+
+  it("keeps manual compaction alive for the whole summary budget", () => {
+    expect(STREAM_IDLE_TIMEOUT_MS).toBe(180_000);
+    expect(COMPACTION_SUMMARY_MAX_RETRIES).toBe(2);
+    expect(COMPACTION_SUMMARY_RETRY_BUDGET_MS).toBe(6_000);
+    expect(AGENT_COMPACT_RPC_TIMEOUT_MS).toBe(556_000);
+    expect(rpcTimeoutMs("agent.compact", { sessionId: "s" })).toBe(556_000);
+    expect(rpcTimeoutMs("agent.getStatus", { sessionId: "s" })).toBe(130_000);
+    expect(isRpcTimeoutError(new Error("sidecar RPC timeout: agent.compact"))).toBe(true);
+    expect(isRpcTimeoutError(new Error("provider timeout"))).toBe(false);
   });
 });

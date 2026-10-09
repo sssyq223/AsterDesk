@@ -90,13 +90,17 @@ export function createTranscriptSlice({
     },
 
     retryAssistantMessage: async (messageId) => {
-      const prepared = await prepareTranscriptAction({ get, set }, runtime, messageId);
-      const state = get();
-      if (!prepared || state.activeSessionId !== prepared.activeSessionId || state.isRunning) return;
-      const index = state.messages.findIndex((message) => message.id === messageId);
-      if (index < 0) return;
+      let state = get();
+      if (!state.activeSessionId || state.isRunning) return;
+      // Provider errors are synthesized in the renderer and can be replaced
+      // by a refreshed transcript after reconnect. In that case the error
+      // row's temporary id is no longer present even though the failed turn
+      // is still the visible tail. Fall back to the last user boundary while
+      // retaining the exact assistant-message lookup when it is available.
+      let index = state.messages.findIndex((message) => message.id === messageId);
+      if (index < 0) index = state.messages.length;
       const target = state.messages[index];
-      if (target.role !== "assistant") return;
+      if (target && target.role !== "assistant") return;
       let userIndex = -1;
       for (let i = index - 1; i >= 0; i -= 1) {
         const candidate = state.messages[i];
@@ -110,6 +114,9 @@ export function createTranscriptSlice({
       }
       if (userIndex < 0) return;
       const root = state.messages[userIndex];
+      const prepared = await prepareTranscriptAction({ get, set }, runtime, root.id);
+      state = get();
+      if (!prepared || state.activeSessionId !== prepared.activeSessionId || state.isRunning) return;
       await get().editUserMessage(root.id, root.content, root.attachments);
     },
 

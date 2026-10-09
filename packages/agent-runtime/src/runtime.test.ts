@@ -5695,6 +5695,105 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await runtime.dispose();
   });
 
+  it("rolls over with a minimal tail when retained-tail shaping cannot recover", async () => {
+    const host = { call: vi.fn().mockResolvedValue(undefined) };
+    const runtime = createRuntime({
+      host,
+      history: [
+        {
+          id: "old-user",
+          role: "user",
+          content: "older task context",
+          createdAt: "2026-07-28T00:00:00Z",
+          status: "complete",
+        },
+        {
+          id: "recent-user",
+          role: "user",
+          content: "continue the task",
+          createdAt: "2026-07-28T00:00:01Z",
+          status: "complete",
+        },
+      ],
+    });
+    vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue({
+      ok: false,
+      error: {
+        code: "summarization_failed",
+        message: "summary endpoint rejected the request",
+      },
+    });
+    vi.spyOn(runtime as any, "fallbackPreparation").mockReturnValue(undefined);
+
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(
+      true,
+    );
+
+    expect(host.call).toHaveBeenCalledWith(
+      "session.appendCompaction",
+      expect.objectContaining({
+        compaction: expect.objectContaining({
+          throughMessageId: "recent-user",
+          details: expect.objectContaining({
+            recovery: "emergency_rollover",
+            fallback: "retained_tail",
+          }),
+        }),
+      }),
+    );
+    await runtime.dispose();
+  });
+
+  it("retries a rejected fallback checkpoint with a minimal rollover", async () => {
+    const host = {
+      call: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("compaction payload too large"))
+        .mockResolvedValue(undefined),
+    };
+    const runtime = createRuntime({
+      host,
+      history: [
+        {
+          id: "old-user",
+          role: "user",
+          content: "older task context",
+          createdAt: "2026-07-28T00:00:00Z",
+          status: "complete",
+        },
+        {
+          id: "recent-user",
+          role: "user",
+          content: "continue the task",
+          createdAt: "2026-07-28T00:00:01Z",
+          status: "complete",
+        },
+      ],
+    });
+    vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue({
+      ok: false,
+      error: {
+        code: "summarization_failed",
+        message: "summary endpoint rejected the request",
+      },
+    });
+
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(
+      true,
+    );
+
+    expect(host.call).toHaveBeenCalledTimes(2);
+    expect(host.call.mock.calls[1]?.[1]).toEqual(
+      expect.objectContaining({
+        compaction: expect.objectContaining({
+          details: expect.objectContaining({ recovery: "emergency_rollover" }),
+          retainedTail: [],
+        }),
+      }),
+    );
+    await runtime.dispose();
+  });
+
   it("shrinks a terminal checkpoint tail when a new prompt leaves no history to summarize", async () => {
     const host = { call: vi.fn().mockResolvedValue(undefined) };
     const runtime = createRuntime({

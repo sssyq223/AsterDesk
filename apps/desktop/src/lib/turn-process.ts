@@ -281,6 +281,7 @@ export function projectRuntimeTurnTimings(
   request: UiMessage | undefined,
   activeTurnId: string | undefined,
   result: { turnId: string; finishedAt: number; status: "completed" | "failed" } | undefined,
+  activeStartedAt?: number,
 ): ReadonlyMap<string, RuntimeTurnTiming> {
   let next = previous;
   if (request) {
@@ -299,7 +300,9 @@ export function projectRuntimeTurnTimings(
         : activeTurnId;
     const requestTiming = previous.get(request.id);
     const activeTiming = requestTurnId
-      ? [...previous.values()].find((timing) => timing.turnId === requestTurnId)
+      ? [...previous.values()].find(
+          (timing) => timing.turnId === requestTurnId && timing.endedAt === undefined,
+        )
       : undefined;
     const pendingTiming = [...previous.values()].findLast(
       (timing) => timing.turnId.startsWith("pending:") && timing.endedAt === undefined,
@@ -308,16 +311,20 @@ export function projectRuntimeTurnTimings(
       const source = activeTiming ?? requestTiming ?? pendingTiming;
       next = new Map(next).set(request.id, source
         ? source.turnId === requestTurnId
-          ? source
-          : { ...source, turnId: requestTurnId }
+          ? activeStartedAt === undefined ? source : { ...source, startedAt: activeStartedAt }
+          : {
+              ...source,
+              turnId: requestTurnId,
+              ...(activeStartedAt !== undefined ? { startedAt: activeStartedAt } : {}),
+            }
         : {
             turnId: requestTurnId,
-            startedAt: requestStartedAt,
+            startedAt: activeStartedAt ?? requestStartedAt,
           });
     } else if (!requestTurnId && !requestTiming) {
       next = new Map(next).set(request.id, {
         turnId: `pending:${request.id}`,
-        startedAt: requestStartedAt,
+        startedAt: activeStartedAt ?? requestStartedAt,
       });
     }
   }

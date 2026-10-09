@@ -717,3 +717,22 @@ test("a malformed roster degrades instead of rendering blank rows", () => {
     [],
   );
 });
+
+test("browser snapshots render the accessibility tree and page metadata", () => {
+  const blocks = buildToolPresentation({
+    toolName: "browser",
+    toolArgs: { action: "snapshot" },
+    toolResult: envelope({
+      title: "商品搜索",
+      url: "https://example.test/search",
+      tree: '- e1 WebArea "商品搜索"\n  - e2 textbox "搜索"\n  - e3 button "提交"',
+    }),
+  });
+  assert.equal(blocks[0].kind, "code");
+  assert.equal(blocks[0].role, "content");
+  assert.match(blocks[0].text, /button "提交"/);
+  assert.deepEqual(blocks[1].rows, [
+    { label: "标题", value: "商品搜索" },
+    { label: "地址", value: "https://example.test/search" },
+  ]);
+});

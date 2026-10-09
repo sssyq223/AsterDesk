@@ -170,8 +170,15 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
         const state = get();
         const liveMessages =
           sessionTranscriptCache.get(id) ?? state.retainedTranscripts[id];
+        // The durable session is authoritative once the turn is idle.  The
+        // live set is only provenance for a stream that is still running;
+        // keeping an old idle cache here can resurrect rows from an earlier
+        // branch/session switch when the detail request is re-read later.
+        const liveTurn =
+          state.runningSessions[id] === true ||
+          state.agentStatuses[id]?.isRunning === true;
         const messages =
-          (liveSessionTranscripts.has(id) || state.runningSessions[id]) &&
+          liveTurn &&
           liveMessages
             ? mergeLiveSessionMessages(detail.session.messages ?? [], liveMessages)
             : detail.session.messages ?? [];

@@ -431,6 +431,13 @@
   overflow: visible;
 }
 
+/* Once a turn already has its own process header, the runtime lane has no
+ * timing row to show. Do not reserve that empty 34px slot before a reconnect
+ * or retry label; it made the status look detached from the tool row above. */
+.transcript-runtime-status[data-timing-empty="true"] {
+  min-height: var(--chat-transcript-line-height, 24.5px);
+}
+
 .transcript-runtime-timing {
   position: relative;
   box-sizing: border-box;
@@ -445,6 +452,8 @@
 }
 
 .transcript-runtime-timing[data-empty="true"] {
+  height: 0;
+  min-height: 0;
   border-bottom: 0;
 }
 

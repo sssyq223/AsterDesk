@@ -15,6 +15,7 @@ import {
   PROVIDER_TRANSIENT_MAX_RETRIES,
   providerRateLimitDelayMs,
   providerSetupRetryDelayMs,
+  withStreamIdleTimeout,
   stripOutputLimitFields,
   withoutDerivedOutputLimit,
 } from "./provider-retry.js";
@@ -96,6 +97,19 @@ describe("provider rate-limit retry", () => {
       code: "PROVIDER_UNAUTHORIZED",
       retriable: false,
     });
+  });
+
+  it("turns a silent provider stream into a retriable error", async () => {
+    const silent = createAssistantMessageEventStream();
+    let stalled = false;
+    const guarded = withStreamIdleTimeout(silent, model, 5, () => {
+      stalled = true;
+    });
+    const events: string[] = [];
+    for await (const event of guarded) events.push(event.type);
+    expect(events).toEqual(["error"]);
+    expect(stalled).toBe(true);
+    expect((await guarded.result()).stopReason).toBe("error");
   });
 
   it("prefers retry headers and bounds exponential fallback", () => {
@@ -329,6 +343,36 @@ describe("provider rate-limit retry", () => {
       details: { networkCategory: "reset", networkCode: "ECONNRESET" },
     });
     expect(final.errorMessage).toBe("fetch failed");
+  });
+
+  it("marks the next provider request after a manual wake", async () => {
+    let calls = 0;
+    let wake: (() => void) | undefined;
+    const attemptStarts: number[] = [];
+    const stream = createProviderRetryStream(
+      model,
+      context,
+      {},
+      () => {
+        calls += 1;
+        return calls === 1
+          ? failedStream({ errorMessage: "upstream unavailable" })
+          : successfulStream();
+      },
+      {
+        claim: () => 1,
+        headers: () => undefined,
+        onRetry: vi.fn(),
+        onAttemptStart: () => attemptStarts.push(calls + 1),
+        waitForRetryNow: () => new Promise<void>((resolve) => { wake = resolve; }),
+      },
+    );
+
+    await vi.waitFor(() => expect(wake).toBeDefined());
+    wake!();
+    await stream.result();
+    expect(calls).toBe(2);
+    expect(attemptStarts).toEqual([2]);
   });
 
   it("reports the request body size even when the request dies first", async () => {

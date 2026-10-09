@@ -26,6 +26,9 @@ test("terminal agent events retain a session-scoped result for the transcript", 
   );
   assert.match(transcript, /<TurnOutcomeCard[\s\S]*?result=\{latestTurnResult\}/);
   assert.doesNotMatch(composer, /<TurnOutcomeCard/);
+  const terminalStatus = store.slice(store.indexOf('} else if (event.type === "agent_end" || event.type === "error")'));
+  assert.match(terminalStatus, /currentTurnId: undefined/);
+  assert.match(terminalStatus, /turnStartedAt: undefined/);
 });
 
 test("outcome card reports failure without creating an automatic continuation", () => {

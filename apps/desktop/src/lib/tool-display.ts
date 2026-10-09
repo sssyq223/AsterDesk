@@ -10,6 +10,16 @@ export type ToolAction =
   | "delegate"
   | "use";
 
+export type BrowserToolAction =
+  | "navigate"
+  | "snapshot"
+  | "screenshot"
+  | "click"
+  | "fill"
+  | "evaluate"
+  | "console"
+  | "cdp";
+
 const SUMMARY_KEYS: Record<ToolAction, string[]> = {
   read: ["path", "file_path", "filePath"],
   list: ["path", "pattern", "glob"],
@@ -59,6 +69,52 @@ function bareToolName(toolName?: string): string {
     .pop()!
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "");
+}
+
+/** Browser calls carry their meaning in `args.action`, not in a path/query. */
+export function getBrowserToolAction(
+  toolName: string | undefined,
+  args: unknown,
+): BrowserToolAction | null {
+  if (bareToolName(toolName) !== "browser") return null;
+  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+  const action = (args as Record<string, unknown>).action;
+  return typeof action === "string" &&
+    ["navigate", "snapshot", "screenshot", "click", "fill", "evaluate", "console", "cdp"].includes(action)
+    ? (action as BrowserToolAction)
+    : null;
+}
+
+export function getBrowserToolTarget(args: unknown): string {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return "";
+  const record = args as Record<string, unknown>;
+  for (const key of ["url", "path", "uid", "method"]) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return compact(value, 180);
+  }
+  return "";
+}
+
+/** Short, human-readable result hint for collapsed browser rows. */
+export function getBrowserToolResultSummary(
+  action: BrowserToolAction,
+  result: unknown,
+): string {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return "";
+  const envelope = result as Record<string, unknown>;
+  const payload =
+    envelope.details && typeof envelope.details === "object" && !Array.isArray(envelope.details)
+      ? envelope.details as Record<string, unknown>
+      : envelope;
+  if (action === "snapshot") {
+    const tree = typeof payload.tree === "string" ? payload.tree : "";
+    const nodes = tree ? tree.split("\n").filter((line) => line.trim()).length : 0;
+    const title = typeof payload.title === "string" ? payload.title.trim() : "";
+    if (nodes > 0 && title) return `${title} · ${nodes} 个页面元素`;
+    if (nodes > 0) return `${nodes} 个页面元素`;
+    if (title) return title;
+  }
+  return "";
 }
 
 /** The tool that STARTS a subagent (ADR 0062). The lifecycle tools of ADR 0089

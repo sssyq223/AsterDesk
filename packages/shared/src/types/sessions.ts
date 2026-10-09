@@ -155,6 +155,8 @@ export type AgentStatus = {
   sessionId: string;
   isRunning: boolean;
   currentTurnId?: string;
+  /** Local monotonic wall-clock anchor for the visible turn timer. */
+  turnStartedAt?: number;
   modelId?: string;
   /** Effective model context window used by the active runtime. */
   contextWindow?: number;

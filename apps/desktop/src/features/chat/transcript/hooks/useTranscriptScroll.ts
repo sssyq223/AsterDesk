@@ -98,6 +98,10 @@ export function useTranscriptScroll({
   const lastScrollGestureAtRef = useRef(-Infinity);
   const wasRunningRef = useRef(isRunning);
   const submittedTurnRunwayRef = useRef(0);
+  // Sending publishes the running flag before the optimistic user row. Keep
+  // the last row positioned so the later optimistic commit can be anchored
+  // exactly once without moving the viewport on every streamed update.
+  const positionedSubmittedUserIdRef = useRef<string | undefined>(undefined);
   const followFrameRef = useRef(0);
   const prependHeightRef = useRef<number | null>(null);
   // Runtime rows can appear/disappear while a provider reconnects. Keep the
@@ -456,6 +460,7 @@ export function useTranscriptScroll({
     const turnEnded = !isRunning && wasRunningRef.current;
     wasRunningRef.current = isRunning;
     if (!paneVisible) return;
+    if (!isRunning) positionedSubmittedUserIdRef.current = undefined;
     if (turnEnded && !userReleasedFollowRef.current) {
       // Streaming edits may emit a clamp before ResizeObserver sees the final
       // code block height. Re-anchor once the turn settles, unless the user
@@ -489,6 +494,28 @@ export function useTranscriptScroll({
     releaseDisclosureAnchor,
     scrollToBottom,
   ]);
+
+  // `sendPrompt` flips `isRunning` before inserting the optimistic user row.
+  // The turn-start pass can therefore anchor to the previous prompt. Re-run
+  // it when the new row commits, but only once for that row id.
+  useLayoutEffect(() => {
+    if (!paneVisible || !isRunning) return;
+    const latestUser = [...messages].reverse().find((message) => message.role === "user");
+    if (
+      !latestUser ||
+      latestUser.steering ||
+      positionedSubmittedUserIdRef.current === latestUser.id
+    ) {
+      return;
+    }
+    const position = () => {
+      if (positionSubmittedTurn()) {
+        positionedSubmittedUserIdRef.current = latestUser.id;
+      }
+    };
+    if (!positionSubmittedTurn()) requestAnimationFrame(position);
+    else positionedSubmittedUserIdRef.current = latestUser.id;
+  }, [isRunning, messages, paneVisible, positionSubmittedTurn]);
 
   useLayoutEffect(() => {
     scheduleFollowScroll();

@@ -2,7 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from "react";
 import i18n from "i18next";
 import { useTranslation } from "react-i18next";
 import { TooltipButton } from "../../components/ui";
-import { IconNewSession, IconSearch, IconSidebar } from "../../components/icons";
+import { IconSidebar } from "../../components/icons";
 
 export class ErrorBoundary extends Component<
   { children: ReactNode },
@@ -34,13 +34,9 @@ export class ErrorBoundary extends Component<
 
 export function CollapsedTitlebarActions({
   onToggleSidebar,
-  onNewTask,
-  onOpenSearch,
   sidebarToggleShortcut,
 }: {
   onToggleSidebar: () => void;
-  onNewTask: () => void;
-  onOpenSearch: () => void;
   sidebarToggleShortcut: string;
 }) {
   const { t } = useTranslation();
@@ -60,23 +56,6 @@ export function CollapsedTitlebarActions({
         onClick={onToggleSidebar}
       >
         <IconSidebar size={15} />
-      </TooltipButton>
-      <TooltipButton
-        className="title-nav-btn"
-        tooltip={t("nav.newTask")}
-        ariaLabel={t("nav.newTask")}
-        data-nav="new-task"
-        onClick={onNewTask}
-      >
-        <IconNewSession size={15} />
-      </TooltipButton>
-      <TooltipButton
-        className="title-nav-btn"
-        tooltip={t("nav.search")}
-        ariaLabel={t("nav.search")}
-        onClick={onOpenSearch}
-      >
-        <IconSearch size={13} />
       </TooltipButton>
     </div>
   );

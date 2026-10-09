@@ -235,6 +235,11 @@ export class BrowserPane {
       this.window.contentView.addChildView(this.view);
     }
     this.view.setBounds(this.bounds);
+    // A plugin view can be reattached after the guest during a tab/overlay
+    // transition. Re-assert focus when the guest becomes visible so native
+    // pointer and keyboard events are delivered to the page rather than the
+    // transparent plugin chrome layer sitting underneath it.
+    this.view.webContents.focus();
   }
 
   private detach(): void {

@@ -669,7 +669,10 @@
 .composer-toolbar :is(.composer-model-thinking-chip, .composer-permission .mode-chip) > svg {
   display: inline-flex;
   align-items: center;
-  line-height: var(--leading-none);
+  /* Keep a real text line box.  `leading-none` makes the 28px chip look
+   * vertically centred for simple glyphs, but clips descenders in model
+   * names (for example the bottom of the `p` in `Opus`). */
+  line-height: var(--leading-compact);
 }
 .composer-toolbar :is(.composer-model-thinking-chip, .composer-permission .mode-chip) > svg { display: block; }
 .composer-toolbar .composer-model-thinking-dot { line-height: var(--leading-none); }

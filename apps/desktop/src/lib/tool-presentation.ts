@@ -1,6 +1,7 @@
 import type { UiMessage } from "@asterdesk/shared";
 import {
   delegationLifecycleKind,
+  getBrowserToolAction,
   getToolAction,
   getToolSummaryKey,
   type ToolAction,
@@ -557,6 +558,22 @@ function resultBlocks(
       text: error,
       ...(code ? { code } : {}),
     });
+  }
+
+  // Browser snapshots are accessibility trees, not opaque JSON. Render the
+  // tree as readable text and keep the URL/title as small metadata rows so an
+  // expanded row explains what the agent actually saw.
+  const browserAction = getBrowserToolAction(message.toolName, message.toolArgs);
+  if (browserAction === "snapshot" && details) {
+    const tree = stringAt(details, "tree");
+    if (tree) blocks.push(codeBlock("content", tree, "text", { label: "页面结构" }));
+    const metadata: ToolFieldRow[] = [];
+    const title = stringAt(details, "title");
+    const url = stringAt(details, "url");
+    if (title) metadata.push({ label: "标题", value: title });
+    if (url) metadata.push({ label: "地址", value: url });
+    if (metadata.length) blocks.push({ kind: "fields", role: "details", rows: metadata });
+    if (blocks.length) return blocks;
   }
 
   switch (action) {
