@@ -5628,7 +5628,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await runtime.dispose();
   });
 
-  it("persists a retained-tail fallback when automatic summary generation fails", async () => {
+  it("leaves the transcript untouched when automatic summary generation fails", async () => {
     const onEvent = vi.fn();
     const host = { call: vi.fn().mockResolvedValue(undefined) };
     const runtime = createRuntime({
@@ -5659,43 +5659,75 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       },
     });
 
-    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(
-      true,
-    );
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
-    const checkpoint = host.call.mock.calls[0]?.[0] === "session.appendCompaction"
-      ? (host.call.mock.calls[0]?.[1] as any).compaction
-      : undefined;
-    expect(checkpoint).toEqual(
-      expect.objectContaining({
-        throughMessageId: "recent-user",
-        details: expect.objectContaining({
-          fallback: "retained_tail",
-          failureCode: "CONTEXT_COMPACTION_FAILED",
-          retainedTailMode: "completed_turn",
-        }),
-      }),
-    );
+    expect(host.call).not.toHaveBeenCalled();
     expect((runtime as any).fullEntries).toHaveLength(2);
-    expect((runtime as any).agent.state.messages[0]).toEqual(
+    expect((runtime as any).agent.state.messages[0]).not.toEqual(
       expect.objectContaining({ role: "compactionSummary" }),
     );
     expect(onEvent.mock.calls.map(([envelope]) => (envelope as any).event)).toContainEqual(
-      expect.objectContaining({
-        type: "compaction_end",
-        ok: true,
-        fallback: "retained_tail",
-      }),
+      expect.objectContaining({ type: "compaction_end", ok: false }),
     );
-    expect(
-      onEvent.mock.calls.some(
-        ([envelope]) => (envelope as any).event.type === "error",
-      ),
-    ).toBe(false);
     await runtime.dispose();
   });
 
-  it("rolls over with a minimal tail when retained-tail shaping cannot recover", async () => {
+  it("retries the same full compaction on a later attempt", async () => {
+    const host = { call: vi.fn().mockResolvedValue(undefined) };
+    const runtime = createRuntime({
+      host,
+      history: [
+        {
+          id: "old-user",
+          role: "user",
+          content: "older task context",
+          createdAt: "2026-07-28T00:00:00Z",
+          status: "complete",
+        },
+        {
+          id: "recent-user",
+          role: "user",
+          content: "continue the task",
+          createdAt: "2026-07-28T00:00:01Z",
+          status: "complete",
+        },
+      ],
+    });
+    const generateCompaction = vi.spyOn(runtime as any, "generateCompaction")
+      .mockResolvedValueOnce({
+        ok: false,
+        error: {
+          code: "summarization_failed",
+          message: "temporary summary provider failure",
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        value: {
+          summary: "The task is still in progress.",
+          tokensBefore: 100,
+          retainedTail: [],
+          details: undefined,
+        },
+      });
+
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
+    expect(host.call).not.toHaveBeenCalled();
+
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(true);
+    expect(generateCompaction).toHaveBeenCalledTimes(2);
+    expect(host.call).toHaveBeenCalledWith(
+      "session.appendCompaction",
+      expect.objectContaining({
+        compaction: expect.objectContaining({
+          summary: "The task is still in progress.",
+        }),
+      }),
+    );
+    await runtime.dispose();
+  });
+
+  it("does not roll over when summary recovery cannot recover", async () => {
     const host = { call: vi.fn().mockResolvedValue(undefined) };
     const runtime = createRuntime({
       host,
@@ -5723,28 +5755,13 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
         message: "summary endpoint rejected the request",
       },
     });
-    vi.spyOn(runtime as any, "fallbackPreparation").mockReturnValue(undefined);
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
-    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(
-      true,
-    );
-
-    expect(host.call).toHaveBeenCalledWith(
-      "session.appendCompaction",
-      expect.objectContaining({
-        compaction: expect.objectContaining({
-          throughMessageId: "recent-user",
-          details: expect.objectContaining({
-            recovery: "emergency_rollover",
-            fallback: "retained_tail",
-          }),
-        }),
-      }),
-    );
+    expect(host.call).not.toHaveBeenCalled();
     await runtime.dispose();
   });
 
-  it("retries a rejected fallback checkpoint with a minimal rollover", async () => {
+  it("does not persist a fallback after a summary failure", async () => {
     const host = {
       call: vi
         .fn()
@@ -5778,23 +5795,13 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       },
     });
 
-    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(
-      true,
-    );
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
-    expect(host.call).toHaveBeenCalledTimes(2);
-    expect(host.call.mock.calls[1]?.[1]).toEqual(
-      expect.objectContaining({
-        compaction: expect.objectContaining({
-          details: expect.objectContaining({ recovery: "emergency_rollover" }),
-          retainedTail: [],
-        }),
-      }),
-    );
+    expect(host.call).not.toHaveBeenCalled();
     await runtime.dispose();
   });
 
-  it("shrinks a terminal checkpoint tail when a new prompt leaves no history to summarize", async () => {
+  it("reports failure when a new prompt leaves no history to summarize", async () => {
     const host = { call: vi.fn().mockResolvedValue(undefined) };
     const runtime = createRuntime({
       host,
@@ -5830,20 +5837,10 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       "generateCompaction",
     );
 
-    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(
-      true,
-    );
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
     expect(generateCompaction).not.toHaveBeenCalled();
-    expect(host.call).toHaveBeenCalledWith(
-      "session.appendCompaction",
-      expect.objectContaining({
-        compaction: expect.objectContaining({
-          details: expect.objectContaining({ fallback: "retained_tail" }),
-          summary: expect.stringContaining("The previous task summary."),
-        }),
-      }),
-    );
+    expect(host.call).not.toHaveBeenCalled();
     await runtime.dispose();
   });
 
@@ -5904,11 +5901,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await runtime.dispose();
   });
 
-  it("keeps the carried summary when a fallback checkpoint is the terminal entry", async () => {
-    // The rebuild path (`fallbackPreparation`) carries the terminal summary
-    // into a smaller-tail checkpoint. When that terminal entry is itself a
-    // fallback, the notice must be stripped without losing the summary it
-    // carries, or the older context disappears for good (#224).
+  it("does not replace a terminal fallback checkpoint after another failure", async () => {
     const host = { call: vi.fn().mockResolvedValue(undefined) };
     const runtime = createRuntime({
       host,
@@ -5946,20 +5939,10 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     });
     const generateCompaction = vi.spyOn(runtime as any, "generateCompaction");
 
-    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(
-      true,
-    );
+    await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
     expect(generateCompaction).not.toHaveBeenCalled();
-    expect(host.call).toHaveBeenCalledWith(
-      "session.appendCompaction",
-      expect.objectContaining({
-        compaction: expect.objectContaining({
-          details: expect.objectContaining({ fallback: "retained_tail" }),
-          summary: expect.stringContaining("The earlier task summary."),
-        }),
-      }),
-    );
+    expect(host.call).not.toHaveBeenCalled();
     await runtime.dispose();
   });
 

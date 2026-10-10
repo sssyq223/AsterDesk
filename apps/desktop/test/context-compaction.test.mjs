@@ -95,7 +95,8 @@ test("the hard boundary is enforced by the host, with a model-side escape hatch"
   );
   assert.match(runtime, /pendingOverflow/);
   assert.match(runtime, /runCompaction\(\s*"overflow",\s*true,\s*"active_turn",?\s*\)/);
-  assert.match(runtime, /fallback: "retained_tail"/);
+  assert.match(runtime, /failed summary must never install a smaller or synthetic checkpoint/);
+  assert.match(runtime, /report a retryable compaction error/);
   // Codex's tool, verbatim and parameterless, plus its two-tier reminder.
   assert.match(runtime, /CONTEXT_COMPACTION_TOOL_NAME = "new_context"/);
   assert.match(
@@ -248,10 +249,9 @@ test("every compaction announces itself once, on top of the specific toasts", ()
   assert.match(enLocale, /longThreadWarning:/);
 });
 
-test("a failed compaction checkpoint still restores a non-empty context", () => {
-  // A retained-tail fallback selects from the complete ordered range and the
-  // selector keeps one provider-valid message even when pruning orphan tool
-  // results would otherwise empty the window (#224).
+test("a failed compaction leaves the existing context untouched", () => {
+  // The recent-window selector remains available for successful checkpoints,
+  // but a failed summary must never install a reduced or synthetic checkpoint.
   assert.match(
     runtime,
     /const retainedTail = selectRecentTail\(\s*\[\s*\.\.\.preparation\.messagesToSummarize,\s*\.\.\.preparation\.turnPrefixMessages,\s*\.\.\.preparation\.retainedTail,\s*\]/,
@@ -259,11 +259,8 @@ test("a failed compaction checkpoint still restores a non-empty context", () => 
   assert.match(compactionTail, /if \(tail\.length > 0\) return tail/);
   assert.match(compactionTail, /const solo = soleReplayableMessage\(messages, options\)/);
   assert.match(compactionTail, /return solo \? \[truncateMessageToTail\(solo, budget\)\] : \[\]/);
-  assert.match(
-    runtime,
-    /fallback: "retained_tail" satisfies ContextCompactionFallback,/,
-  );
-  assert.match(runtime, /retainedTailShape: COMPACTION_RETAINED_TAIL_SHAPE/);
+  assert.doesNotMatch(runtime, /const fallbackPreparation = this\.fallbackPreparation/);
+  assert.doesNotMatch(runtime, /const persistEmergency = async/);
 });
 
 test("a fallback notice is stripped without discarding its carried summary", () => {

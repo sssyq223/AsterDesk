@@ -6443,7 +6443,7 @@ Delegation rules:
             error: {
               code: "CONTEXT_COMPACTION_FAILED",
               message: "Context overflow recovery could not create a checkpoint",
-              retriable: false,
+              retriable: true,
             },
           });
           return false;
@@ -7586,96 +7586,22 @@ Delegation rules:
     failureMessage: string,
     retentionMode: CompactionRetentionMode,
   ): Promise<boolean> {
-    if (reason === "manual") {
-      this.emitCompactionFailure(
-        reason,
-        preparation?.tokensBefore,
-        failureMessage,
-      );
-      return false;
-    }
-
-    const fallbackPreparation = this.fallbackPreparation(
-      entries,
-      budget,
-      preparation,
-      retentionMode,
-    );
-
-    // A normal fallback can still be too large for the host IPC payload (a
-    // retained tail may contain screenshots or large tool results), and the
-    // host can reject the append even though the model summary itself failed.
-    // Always keep a deterministic, tiny rollover as the final recovery path;
-    // do not turn a persistence error into a terminal compaction failure before
-    // that path has had a chance to install a checkpoint.
-    const persistEmergency = async (fallbackPreparationForSummary?: ShapedPreparation) => {
-      const emergency = this.createEmergencyFallbackCheckpoint(
-        entries,
-        budget,
-        retentionMode,
-        fallbackPreparationForSummary ?? preparation,
-        failureMessage,
-      );
-      if (!emergency) return false;
-      const result = await this.persistCheckpoint(
-        emergency,
-        reason,
-        willRetry,
-        true,
-        "retained_tail",
-        false,
-      );
-      return result === "persisted";
-    };
-
-    if (!fallbackPreparation) {
-      if (await persistEmergency()) return true;
-      this.emitCompactionFailure(reason, undefined, failureMessage);
-      return false;
-    }
-    const throughMessageId = this.fullEntries.at(-1)?.id;
-    if (!throughMessageId) {
-      this.emitCompactionFailure(
-        reason,
-        fallbackPreparation.tokensBefore,
-        "Compaction has no durable transcript boundary",
-      );
-      return false;
-    }
-
-    const checkpoint = this.createFallbackCheckpoint(
-      fallbackPreparation,
-      throughMessageId,
-      Math.max(
-        256,
-        Math.min(
-          COMPACTION_FALLBACK_MAX_SUMMARY_CHARS,
-          Math.floor(budget.hardLimit * 0.75),
-        ),
-      ),
-      retentionMode,
-      budget,
-      failureMessage,
-    );
-    const persisted = await this.persistCheckpoint(
-      checkpoint,
+    // A failed summary must never install a smaller or synthetic checkpoint:
+    // doing so silently removes history from the next provider request. The
+    // summary request itself already has the bounded transient retry policy;
+    // after those attempts fail, leave the durable transcript untouched and
+    // report a retryable compaction error. A later prompt/manual retry can
+    // issue the same full summary request again.
+    void entries;
+    void budget;
+    void preparation;
+    void retentionMode;
+    this.emitCompactionFailure(
       reason,
-      willRetry,
-      true,
-      "retained_tail",
+      preparation?.tokensBefore,
+      failureMessage,
       false,
     );
-    if (persisted === "persisted") return true;
-    if (await persistEmergency(fallbackPreparation)) return true;
-    if (persisted !== "failed") {
-      this.emitCompactionFailure(
-        reason,
-        checkpoint.tokensBefore,
-        "Automatic context recovery could not reduce the retained context below the safe model budget",
-      );
-    } else {
-      this.emitCompactionFailure(reason, checkpoint.tokensBefore, failureMessage);
-    }
     return false;
   }
 
@@ -8759,41 +8685,6 @@ Delegation rules:
   }
 
   /**
-   * Repair an older emergency checkpoint that was created before the
-   * provider-independent digest existed. The durable transcript is intact,
-   * so the next prompt can rebuild a compact memory checkpoint once and keep
-   * the conversation from behaving like a brand-new session.
-   */
-  private async repairBlankEmergencyCheckpoint(): Promise<void> {
-    const current = this.activeCompaction;
-    if (
-      !current ||
-      !isRecord(current.details) ||
-      current.details.recovery !== "emergency_rollover" ||
-      stripCompactionFallbackNotice(current.summary)
-    ) {
-      return;
-    }
-    const budget = this.contextBudget(this.liveSessionContext().messages);
-    const checkpoint = this.createEmergencyFallbackCheckpoint(
-      this.fullEntries,
-      budget,
-      "completed_turn",
-      undefined,
-      "repairing a blank emergency context checkpoint",
-    );
-    if (!checkpoint) return;
-    await this.persistCheckpoint(
-      checkpoint,
-      "threshold",
-      false,
-      true,
-      "retained_tail",
-      false,
-    );
-  }
-
-  /**
    * Start execution for a host-approved plan without creating a visible user
    * turn. pi-agent-core needs a user message before `continue()`, so the
    * instruction is appended only to this runtime's in-memory context. Main
@@ -8924,7 +8815,6 @@ Delegation rules:
     this.requestStartedAt = Date.now();
     this.turnStartedAt = this.requestStartedAt;
     this.setAgentActivity({ phase: "starting", since: Date.now() });
-      await this.repairBlankEmergencyCheckpoint();
     try {
       const content = promptContent(modelInput);
       const incomingUserMessage: AgentMessage = {
@@ -8982,7 +8872,7 @@ Delegation rules:
           this.failBeforeProviderRequest(incomingUserMessage, {
             code: "CONTEXT_COMPACTION_FAILED",
             message: "Automatic context compaction failed before the model request",
-            retriable: false,
+            retriable: true,
           });
           return { turnId: this.turnId };
         }
