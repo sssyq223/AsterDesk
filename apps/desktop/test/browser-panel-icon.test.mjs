@@ -6,10 +6,10 @@ const panel = readFileSync(new URL("../src/components/workpanel/WorkPanel.tsx", 
 const css = readFileSync(new URL("../src/styles/work-panel.css", import.meta.url), "utf8");
 const chrome = readFileSync(new URL("../src/styles/chrome.css", import.meta.url), "utf8");
 
-test("browser work-panel views use the globe internet icon in every panel mode", () => {
-  assert.match(icons, /IconGlobe/);
-  assert.match(icons, /browser:\s*IconGlobe/);
-  assert.doesNotMatch(icons, /browser:\s*IconBrowser/);
+test("browser work-panel views use the browser icon in every panel mode", () => {
+  assert.match(icons, /IconBrowser/);
+  assert.match(icons, /browser:\s*IconBrowser/);
+  assert.doesNotMatch(icons, /browser:\s*IconGlobe/);
   assert.match(panel, /pluginViewIcon\(view\.icon\)/);
   assert.match(panel, /<ToolIcon item=\{item\}/);
 });

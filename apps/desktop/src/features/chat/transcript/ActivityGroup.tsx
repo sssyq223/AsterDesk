@@ -41,6 +41,7 @@ import {
 } from "../../../lib/subagent-topology";
 import {
   formatToolDuration,
+  getBrowserToolAction,
   getToolAction,
   getToolSummary,
   getToolSummaryValue,
@@ -457,7 +458,13 @@ export const ActivityGroup = memo(function ActivityGroup({
   // While a batch is live, use the latest concrete tool action icon. This keeps
   // Read/File and Bash/Terminal icons stable even when the group has mixed rows.
   const liveLatestIcon = liveLatestTool ? (
-    <ToolActionIcon action={getToolAction(liveLatestTool.message.toolName)} />
+    <ToolActionIcon
+      action={getToolAction(liveLatestTool.message.toolName)}
+      browserAction={getBrowserToolAction(
+        liveLatestTool.message.toolName,
+        liveLatestTool.message.toolArgs,
+      )}
+    />
   ) : lastItem?.kind === "hostedSearch" ? (
     <IconSearch size={14} />
   ) : null;
@@ -470,7 +477,13 @@ export const ActivityGroup = memo(function ActivityGroup({
   ) : hasMixedToolActions ? (
     <IconWrench size={15} />
   ) : latestTool ? (
-    <ToolActionIcon action={getToolAction(latestTool.message.toolName)} />
+    <ToolActionIcon
+      action={getToolAction(latestTool.message.toolName)}
+      browserAction={getBrowserToolAction(
+        latestTool.message.toolName,
+        latestTool.message.toolArgs,
+      )}
+    />
   ) : lastItem?.kind === "hostedSearch" ? (
     <IconSearch size={14} />
   ) : (

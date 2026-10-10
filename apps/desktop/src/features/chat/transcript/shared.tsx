@@ -38,7 +38,11 @@ import {
   downloadImageDataUrl,
 } from "../../../lib/copy-image-to-clipboard";
 import type { SourcePositionProps } from "../../../lib/markdown-source";
-import { getToolAction, type ToolAction } from "../../../lib/tool-display";
+import {
+  getToolAction,
+  type BrowserToolAction,
+  type ToolAction,
+} from "../../../lib/tool-display";
 import { calculateTokenRate } from "../../../lib/context-usage";
 import { modelDisplayName } from "../../../lib/composer-models";
 import { useAppStore } from "../../../stores/app-store";
@@ -48,6 +52,7 @@ import {
   IconArchive,
   IconAudio,
   IconBot,
+  IconBrowser,
   IconBranch,
   IconCheck,
   IconChevronLeft,
@@ -360,8 +365,17 @@ export const TOOL_RUNNING_KEYS: Record<ToolAction, string> = {
   use: "chat.toolUsing",
 };
 
-export function ToolActionIcon({ action }: { action: ToolAction }) {
+export function ToolActionIcon({
+  action,
+  browserAction,
+}: {
+  action: ToolAction;
+  /** Browser calls are classified as fetch for summaries, but deserve the
+   * browser glyph so the transcript makes the operation source obvious. */
+  browserAction?: BrowserToolAction | null;
+}) {
   const props = { size: 15, "aria-hidden": true };
+  if (browserAction) return <IconBrowser {...props} />;
   switch (action) {
     case "read":
       return <IconFileText {...props} />;

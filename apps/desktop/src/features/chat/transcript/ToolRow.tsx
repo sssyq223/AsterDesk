@@ -433,7 +433,7 @@ export const ToolRow = memo(function ToolRow({
             <span
               className={`tool-row-icon${lifecycle ? " is-subagent" : ""}`}
             >
-              <ToolActionIcon action={action} />
+              <ToolActionIcon action={action} browserAction={browserAction} />
             </span>
             <span
               className={`tool-row-name ${status === "running" && action !== "run" ? "running" : ""}`}
