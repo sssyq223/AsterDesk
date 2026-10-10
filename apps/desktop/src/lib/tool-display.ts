@@ -117,6 +117,30 @@ export function getBrowserToolResultSummary(
   return "";
 }
 
+/** Favicon reported by the embedded browser for a browser result. */
+export function getBrowserToolFavicon(result: unknown): string {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return "";
+  const envelope = result as Record<string, unknown>;
+  const candidates: unknown[] = [
+    envelope.favicon,
+    envelope.state && typeof envelope.state === "object"
+      ? (envelope.state as Record<string, unknown>).favicon
+      : undefined,
+    envelope.details && typeof envelope.details === "object"
+      ? (envelope.details as Record<string, unknown>).favicon
+      : undefined,
+  ];
+  return candidates.find((value): value is string => {
+    if (typeof value !== "string" || !value.trim()) return false;
+    try {
+      const url = new URL(value);
+      return url.protocol === "http:" || url.protocol === "https:" || url.protocol === "data:";
+    } catch {
+      return false;
+    }
+  })?.trim() ?? "";
+}
+
 /** The tool that STARTS a subagent (ADR 0062). The lifecycle tools of ADR 0089
  * (TaskWait/TaskList/TaskStop) drive an existing delegation and are not
  * delegation activity items themselves. */

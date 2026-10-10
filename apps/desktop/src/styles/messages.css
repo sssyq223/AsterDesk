@@ -3073,6 +3073,14 @@
   color: var(--ds-text-muted);
 }
 
+.tool-row-site-favicon {
+  display: block;
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
 /* A lifecycle row is a subagent row (D268): it carries the same accent the
    topology node's avatar uses, so scanning the transcript groups it with the
    Task card it reports on rather than with the file tools around it. */

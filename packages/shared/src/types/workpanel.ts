@@ -85,6 +85,8 @@ export type BrowserAction = "back" | "forward" | "reload" | "stop";
 export type BrowserState = {
   url: string;
   title: string;
+  /** URL of the page's own favicon, when Chromium reported one. */
+  favicon?: string;
   isLoading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;

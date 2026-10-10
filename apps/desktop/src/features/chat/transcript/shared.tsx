@@ -365,17 +365,34 @@ export const TOOL_RUNNING_KEYS: Record<ToolAction, string> = {
   use: "chat.toolUsing",
 };
 
+function BrowserSiteIcon({ favicon }: { favicon?: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!favicon || failed) return <IconBrowser size={15} aria-hidden />;
+  return (
+    <img
+      className="tool-row-site-favicon"
+      src={favicon}
+      alt=""
+      aria-hidden
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 export function ToolActionIcon({
   action,
   browserAction,
+  favicon,
 }: {
   action: ToolAction;
   /** Browser calls are classified as fetch for summaries, but deserve the
    * browser glyph so the transcript makes the operation source obvious. */
   browserAction?: BrowserToolAction | null;
+  favicon?: string;
 }) {
   const props = { size: 15, "aria-hidden": true };
-  if (browserAction) return <IconBrowser {...props} />;
+  if (browserAction) return <BrowserSiteIcon favicon={favicon} />;
   switch (action) {
     case "read":
       return <IconFileText {...props} />;

@@ -85,6 +85,7 @@ export class BrowserPane {
   private watcher: FSWatcher | null = null;
   private watchedDir: string | null = null;
   private reloadTimer: NodeJS.Timeout | null = null;
+  private favicon = "";
 
   constructor(onState: (state: BrowserState) => void) {
     this.onState = onState;
@@ -102,6 +103,7 @@ export class BrowserPane {
     return {
       url: wc.getURL(),
       title: wc.getTitle(),
+      ...(this.favicon ? { favicon: this.favicon } : {}),
       isLoading: wc.isLoading(),
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward(),
@@ -117,6 +119,7 @@ export class BrowserPane {
   navigate(raw: string, fileRoot: string | null = null): BrowserState | null {
     if (fileRoot) this.fileRoot = fileRoot;
     const localPath = resolveLocalFile(raw, this.fileRoot);
+    this.favicon = "";
     if (localPath) {
       const view = this.ensureView();
       this.watchDirForReload(dirname(localPath));
@@ -144,6 +147,7 @@ export class BrowserPane {
   ): Promise<BrowserState | null> {
     if (fileRoot) this.fileRoot = fileRoot;
     const localPath = resolveLocalFile(raw, this.fileRoot);
+    this.favicon = "";
     const target = localPath
       ? pathToFileURL(localPath).toString()
       : normalizeUrl(raw);
@@ -320,6 +324,9 @@ export class BrowserPane {
       event.preventDefault();
     });
     wc.on("did-navigate", (_event, url) => {
+      // A new document may not declare a favicon at all. Clear the previous
+      // page's icon before the next page-favicon-updated event arrives.
+      this.favicon = "";
       if (!/^file:/i.test(url)) return;
       try {
         this.watchDirForReload(dirname(fileURLToPath(url)));
@@ -336,6 +343,12 @@ export class BrowserPane {
     wc.on("did-navigate", push);
     wc.on("did-navigate-in-page", push);
     wc.on("page-title-updated", push);
+    wc.on("page-favicon-updated", (_event, favicons) => {
+      this.favicon = Array.isArray(favicons) && typeof favicons[0] === "string"
+        ? favicons[0]
+        : "";
+      push();
+    });
     wc.on("did-fail-load", push);
     this.view = view;
     return view;

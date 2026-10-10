@@ -42,6 +42,7 @@ import {
 import {
   formatToolDuration,
   getBrowserToolAction,
+  getBrowserToolFavicon,
   getToolAction,
   getToolSummary,
   getToolSummaryValue,
@@ -464,6 +465,7 @@ export const ActivityGroup = memo(function ActivityGroup({
         liveLatestTool.message.toolName,
         liveLatestTool.message.toolArgs,
       )}
+      favicon={getBrowserToolFavicon(liveLatestTool.message.toolResult)}
     />
   ) : lastItem?.kind === "hostedSearch" ? (
     <IconSearch size={14} />
@@ -483,6 +485,7 @@ export const ActivityGroup = memo(function ActivityGroup({
         latestTool.message.toolName,
         latestTool.message.toolArgs,
       )}
+      favicon={getBrowserToolFavicon(latestTool.message.toolResult)}
     />
   ) : lastItem?.kind === "hostedSearch" ? (
     <IconSearch size={14} />

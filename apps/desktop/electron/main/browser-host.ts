@@ -169,9 +169,16 @@ export class BrowserHost {
     this.pane.openExternal();
   }
 
-  async snapshot(): Promise<{ tree: string; url: string; title: string }> {
+  async snapshot(): Promise<{
+    tree: string;
+    url: string;
+    title: string;
+    favicon?: string;
+  }> {
     const wc = this.requireWebContents();
-    return this.cdp.snapshot(wc);
+    const snapshot = await this.cdp.snapshot(wc);
+    const state = this.pane.getState();
+    return state?.favicon ? { ...snapshot, favicon: state.favicon } : snapshot;
   }
 
   async screenshot(

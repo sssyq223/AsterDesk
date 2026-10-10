@@ -5,6 +5,8 @@ const icons = readFileSync(new URL("../src/lib/plugin-view-icons.ts", import.met
 const panel = readFileSync(new URL("../src/components/workpanel/WorkPanel.tsx", import.meta.url), "utf8");
 const css = readFileSync(new URL("../src/styles/work-panel.css", import.meta.url), "utf8");
 const chrome = readFileSync(new URL("../src/styles/chrome.css", import.meta.url), "utf8");
+const browserView = readFileSync(new URL("../resources/plugins/pi.browser/views/browser.html", import.meta.url), "utf8");
+const browserHostSource = readFileSync(new URL("../electron/main/browser-view.ts", import.meta.url), "utf8");
 
 test("browser work-panel views use the browser icon in every panel mode", () => {
   assert.match(icons, /IconBrowser/);
@@ -12,6 +14,12 @@ test("browser work-panel views use the browser icon in every panel mode", () => 
   assert.doesNotMatch(icons, /browser:\s*IconGlobe/);
   assert.match(panel, /pluginViewIcon\(view\.icon\)/);
   assert.match(panel, /<ToolIcon item=\{item\}/);
+});
+
+test("embedded browser renders the page favicon when Chromium reports one", () => {
+  assert.match(browserView, /id="favicon"/);
+  assert.match(browserView, /state\?\.favicon/);
+  assert.match(browserHostSource, /page-favicon-updated/);
 });
 
 test("maximized work panel keeps one tab strip/header and reserves native controls", () => {
