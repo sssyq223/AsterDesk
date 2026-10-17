@@ -27,7 +27,7 @@ export async function onLoad() {
   await pi.agent.registerTool({
     name: "Browser",
     description:
-      "Drive AsterDesk's work-panel browser via CDP: snapshot the accessibility tree, click/fill by uid, screenshot, evaluate JavaScript, read console output, or send an allowlisted raw CDP method. Call ToolSearch for \"browser\" or \"cdp\" to load this tool. Use BrowserPreview to open a workspace HTML file with live reload.",
+      "Drive AsterDesk's work-panel browser via CDP: snapshot the accessibility tree, click/fill by uid, screenshot, evaluate JavaScript, read console output, or send an allowlisted raw CDP method. Click and fill return a fresh accessibility snapshot by default, so use the returned tree to choose the next action instead of spending an extra snapshot turn. Call ToolSearch for \"browser\" or \"cdp\" to load this tool. Use BrowserPreview to open a workspace HTML file with live reload.",
     risk: "medium",
     planSafeActions: PLAN_SAFE_ACTIONS,
     schema: {
@@ -65,6 +65,11 @@ export async function onLoad() {
           type: "number",
           description: "Max console messages for action=console.",
         },
+        snapshotAfter: {
+          type: "boolean",
+          description: "For click/fill, include a fresh accessibility snapshot in the same result (default true).",
+          default: true,
+        },
       },
       required: ["action"],
     },
@@ -95,15 +100,31 @@ export async function onLoad() {
             images: [{ mimeType: shot.mimeType, data: shot.data }],
           };
         }
-        case "click":
+        case "click": {
           await pi.browser.click({ uid: String(args?.uid ?? "") });
+          if (args?.snapshotAfter !== false) {
+            try {
+              return { ok: true, action, uid: args?.uid, ...(await pi.browser.snapshot()) };
+            } catch (error) {
+              return { ok: true, action, uid: args?.uid, snapshotError: String(error?.message ?? error) };
+            }
+          }
           return { ok: true, action, uid: args?.uid };
-        case "fill":
+        }
+        case "fill": {
           await pi.browser.fill({
             uid: String(args?.uid ?? ""),
             text: String(args?.text ?? ""),
           });
+          if (args?.snapshotAfter !== false) {
+            try {
+              return { ok: true, action, uid: args?.uid, ...(await pi.browser.snapshot()) };
+            } catch (error) {
+              return { ok: true, action, uid: args?.uid, snapshotError: String(error?.message ?? error) };
+            }
+          }
           return { ok: true, action, uid: args?.uid };
+        }
         case "evaluate":
           return {
             ok: true,

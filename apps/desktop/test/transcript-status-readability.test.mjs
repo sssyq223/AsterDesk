@@ -10,6 +10,7 @@ import { catalogs } from "@asterdesk/i18n";
 import { createServer } from "vite";
 
 const styles = await readFile(new URL("../src/styles/messages.css", import.meta.url), "utf8");
+const readabilityStyles = await readFile(new URL("../src/styles/chat-readability.css", import.meta.url), "utf8");
 // Exact selector membership: a declaration on an unrelated row cannot satisfy
 // these contracts. SSR below checks contents, not browser layout measurements.
 function rule(selector) {
@@ -61,12 +62,42 @@ test("run status explanations wrap and keep the elapsed clock intact", () => {
   assert.match(rule(".run-activity-indicator .working-elapsed"), /flex: none;/);
 });
 
+test("recorded edit paths and expanded diffs use the normal transcript scale", () => {
+  assert.match(rule(".review-change-card-path"), /font-size: var\(--text-base\);/);
+  assert.match(rule(".review-change-diff .diff-line-text"), /font-size: var\(--text-base\);/);
+  assert.match(rule(".review-change-diff .diff-line-text"), /font-family: var\(--font-mono\);/);
+});
+
 test("thinking previews wrap without applying command ellipsis", () => {
   assert.match(rule(".tool-row.thinking > .tool-row-header"), /flex-wrap: wrap;/);
   const summary = rule(".tool-row-thinking-preview");
   assert.match(summary, /white-space: normal;/);
   assert.match(summary, /overflow-wrap: anywhere;/);
   assert.match(summary, /overflow: visible;/);
+});
+
+test("the first live thought uses the tool-thinking text metrics", () => {
+  const inline = rule(".tool-activity-thinking-inline");
+  assert.match(inline, /font-family: var\(--font-sans\);/);
+  assert.match(inline, /font-size: var\(--text-base\);/);
+  assert.match(inline, /line-height: var\(--chat-reading-leading, var\(--leading-prose\)\);/);
+  assert.match(inline, /margin: 7px 0;/);
+  assert.match(inline, /padding: 2px 5px;/);
+  assert.match(inline, /color: var\(--chat-tool-ink, var\(--ds-info\)\);/);
+  assert.match(
+    readabilityStyles,
+    /\.tool-activity-thinking-inline,[\s\S]*?\.tool-row-thinking-preview,[\s\S]*?\.thinking-prose/,
+  );
+  assert.match(readabilityStyles, /color: var\(--chat-tool-ink\);/);
+  const processLabel = readabilityStyles.match(
+    /\.thread-content \.turn-process-label\s*\{([\s\S]*?)\}/,
+  )?.[1] ?? "";
+  assert.match(processLabel, /color: var\(--chat-tool-ink\);/);
+  assert.match(processLabel, /font-size: var\(--text-base\);/);
+  assert.match(processLabel, /opacity: 1;/);
+  const disabledHeader = rule(".turn-process > .tool-activity-header:disabled");
+  assert.match(disabledHeader, /opacity: 1;/);
+  assert.match(disabledHeader, /color: var\(--chat-tool-ink, var\(--ds-info\)\);/);
 });
 
 test("720/320 parent-column SSR keeps long lifecycle names, descriptions and full status information", async () => {
@@ -118,17 +149,17 @@ test("720/320 parent-column SSR keeps long lifecycle names, descriptions and ful
       }
       const thinking = { ...base, role: "assistant", thinking: description };
       const collapsed = render(ThinkingRow, { message: thinking, streaming: false });
-      assert.match(collapsed, /class="tool-activity-thinking-inline tool-row-thinking-inline"/);
+      assert.match(collapsed, /class="tool-row-thinking-preview"/);
       assert.ok(collapsed.includes(description));
       assert.doesNotMatch(collapsed, /aria-expanded=/);
       const expanded = render(ThinkingRow, { message: thinking, streaming: false, autoOpen: true });
-      assert.match(expanded, /class="tool-activity-thinking-inline tool-row-thinking-inline"/);
+      assert.match(expanded, /class="tool-row-thinking-preview"/);
       assert.ok(expanded.includes(description));
       assert.doesNotMatch(expanded, /class="prose-chat thinking-prose"/);
       for (const autoOpen of [false, true]) {
         const phrase = render(ThinkingRow, { message: { ...thinking, thinking: "**Waiting for input**" }, streaming: false, autoOpen });
         assert.equal((phrase.match(/Waiting for input/g) ?? []).length, 1);
-        assert.match(phrase, /tool-row-thinking-inline/);
+        assert.match(phrase, /tool-row-thinking-preview/);
       }
       const waiting = render(RunActivityIndicator, { activity: {
         phase: "waiting-subagents", since: Date.now(), subagentCount: 1,

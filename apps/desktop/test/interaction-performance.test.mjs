@@ -138,6 +138,11 @@ test("manual upward scrolling cancels pending transcript follow work", () => {
   assert.match(transcript, /setShowJump\(transition\.showJump\)/);
 });
 
+test("the latest jump control only renders for an off-latest transcript", () => {
+  assert.match(transcript, /\{showJump && !veilCovering \?/);
+  assert.doesNotMatch(transcript, /\(showJump \|\| readingWindow\) && !veilCovering/);
+});
+
 test("a new user turn anchors the submitted bubble above the answer space", () => {
   const turnStartEffect = transcript.match(
     /\/\/ A new user turn gets a Codex-style reading window[\s\S]*?useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[[\s\S]*?\]\);/,
@@ -149,8 +154,11 @@ test("a new user turn anchors the submitted bubble above the answer space", () =
   const turnStartBranch = turnStartEffect.split("if (!turnStarted) return;")[1] ?? "";
   assert.match(turnStartBranch, /positionSubmittedTurn\(\)/);
   assert.doesNotMatch(turnStartBranch, /scheduleFollowScroll\(\)/);
+  assert.match(turnStartBranch, /streamFollowRef\.current = true/);
+  assert.match(transcript, /if \(streamFollowRef\.current\) \{[\s\S]*?followScrollNow\(\);/);
+  assert.match(transcript, /contentRef\.current\?\.style\.removeProperty\("--submitted-turn-runway"\)/);
   assert.match(transcript, /CSS\.escape\(latestUser\.id\)/);
-  assert.match(transcript, /latestUser\.steering/);
+  assert.match(transcript, /latestUser\.id/);
   assert.match(transcript, /submittedTurnPlacement\(\{/);
   assert.match(transcript, /--submitted-turn-runway/);
 });

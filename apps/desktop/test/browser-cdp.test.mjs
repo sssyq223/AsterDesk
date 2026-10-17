@@ -12,6 +12,10 @@ const hostSource = readFileSync(
   resolve("electron/main/browser-host.ts"),
   "utf8",
 );
+const paneSource = readFileSync(
+  resolve("electron/main/browser-view.ts"),
+  "utf8",
+);
 
 function clampGuestBounds(view, hole) {
   const x = Math.max(view.x, view.x + hole.x);
@@ -114,11 +118,31 @@ test("CDP clicks re-focus the guest and dispatch trusted mouse input", () => {
   assert.match(cdpSource, /type: "mouseReleased"[\s\S]*?buttons: 0[\s\S]*?pointerType: "mouse"/);
 });
 
+test("visible guest reasserts native z-order when its bounds change", () => {
+  assert.match(
+    paneSource,
+    /if \(this\.view && this\.visible\) \{[\s\S]*?this\.attach\(\);/,
+  );
+  assert.match(paneSource, /Re-add the guest here as well as updating its bounds/);
+});
+
 const runtimeSource = readFileSync(
   resolve("electron/main/plugin-runtime.ts"),
   "utf8",
 );
 const mainSource = readMainSourceSync();
+const browserPluginSource = readFileSync(
+  resolve("resources/plugins/pi.browser/main.js"),
+  "utf8",
+);
+
+test("browser actions return the next accessibility tree without an extra model turn", () => {
+  assert.match(browserPluginSource, /snapshotAfter/);
+  assert.match(browserPluginSource, /click and fill return a fresh accessibility snapshot/i);
+  assert.match(browserPluginSource, /await pi\.browser\.click\([\s\S]*?await pi\.browser\.snapshot\(\)/);
+  assert.match(browserPluginSource, /await pi\.browser\.fill\([\s\S]*?await pi\.browser\.snapshot\(\)/);
+  assert.match(browserPluginSource, /snapshotError/);
+});
 
 test("in-flight tool.execute session survives the child host-api round trip", () => {
   assert.match(runtimeSource, /private readonly toolInvocations = new PluginToolInvocations/);

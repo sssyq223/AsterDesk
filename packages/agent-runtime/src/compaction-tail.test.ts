@@ -7,7 +7,9 @@ import {
   CHECKPOINT_TRUNCATION_MARKER,
   COMPACTION_RETAINED_TAIL_SHAPE,
   isRetainedTailMessage,
+  replayRetainedUserMessages,
   replayRetainedTail,
+  selectRetainedUserMessages,
   selectRecentTail,
   stripDanglingToolCalls,
   truncateMessageToTail,
@@ -182,6 +184,37 @@ describe("selectRecentTail", () => {
     const messages = [toolResult("call-1", "ok"), toolResult("call-2", "ok", 5)];
 
     expect(selectRecentTail(messages, 20)).toEqual([]);
+  });
+});
+
+describe("selectRetainedUserMessages", () => {
+  it("keeps literal historical user requests separately from the recent tool tail", () => {
+    const messages = [
+      user("参考 openai/codex 和 D:\\pi-desktop", 1),
+      assistant(body(800), { timestamp: 2 }),
+      user("继续检查当前仓库", 3),
+      assistant(body(800), { timestamp: 4 }),
+    ];
+    const retained = selectRetainedUserMessages(
+      messages,
+      tokensOf(messages[0]!) + tokensOf(messages[2]!),
+      3,
+    );
+
+    expect(retained).toEqual([messages[0], messages[2]]);
+    expect(replayRetainedUserMessages(JSON.parse(JSON.stringify(retained)))).toEqual(
+      retained,
+    );
+  });
+
+  it("does not retain assistant or tool messages as user anchors", () => {
+    const messages = [
+      assistant("answer", { timestamp: 1 }),
+      toolResult("call-1", "result", 2),
+      user("keep this", 3),
+    ];
+
+    expect(selectRetainedUserMessages(messages, 100, 3)).toEqual([messages[2]]);
   });
 });
 

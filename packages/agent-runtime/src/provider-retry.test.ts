@@ -212,6 +212,40 @@ describe("provider rate-limit retry", () => {
     expect(events).toEqual(["start", "done"]);
   });
 
+  it("retries a 400 model-capacity response in place", async () => {
+    let attempts = 0;
+    const claimedCodes: string[] = [];
+    const stream = createProviderRetryStream(
+      model,
+      context,
+      {},
+      () => {
+        attempts += 1;
+        return attempts === 1
+          ? failedStream({
+              errorMessage: "Selected model is at capacity. Please try a different model.",
+            })
+          : successfulStream();
+      },
+      {
+        claim: (error) => {
+          claimedCodes.push(error.code);
+          return 1;
+        },
+        headers: () => undefined,
+        status: () => 400,
+        sleep: vi.fn(async () => undefined),
+      },
+    );
+
+    const events: string[] = [];
+    for await (const event of stream) events.push(event.type);
+
+    expect(attempts).toBe(2);
+    expect(claimedCodes).toEqual(["PROVIDER_RATE_LIMITED"]);
+    expect(events).toEqual(["start", "done"]);
+  });
+
   it("does not promote known non-retryable errors just because status is 429", async () => {
     const claim = vi.fn(() => undefined);
     const stream = createProviderRetryStream(

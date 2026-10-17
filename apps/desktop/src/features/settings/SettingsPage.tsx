@@ -58,6 +58,7 @@ import { ImportSection } from "./import-page";
 import {
   CommandShellRow,
   ContextUsageDisplayRow,
+  DataDirectoryRow,
   LargePasteThresholdRow,
   LinkOpenTargetRow,
   SettingsCard,
@@ -387,6 +388,10 @@ export function SettingsPage() {
 
               <NetworkProxySection settings={settings} saveSettings={saveSettings} />
 
+              <SettingsCard title={t("settings.storage", { defaultValue: "存储" })}>
+                <DataDirectoryRow />
+              </SettingsCard>
+
               {platform !== "darwin" && <CloseBehaviorSection />}
             </div>
           )}
@@ -552,8 +557,11 @@ export function SettingsPage() {
               <SettingsCard>
                 <SettingsRow title={t("settings.application")}>
                   <div className="settings-about-meta">
-                    <div className="font-medium">
-                      {version?.name || "AsterDesk"} {version?.version}
+                    <div className="settings-about-title">
+                      <div className="font-medium">
+                        {version?.name || "AsterDesk"} {version?.version}
+                      </div>
+                      <span className="settings-build-tag">v0.15.6.1</span>
                     </div>
                     <div className="font-mono text-xs-plus text-text-muted">
                       protocol {version?.protocolVersion} · host {version?.hostVersion}

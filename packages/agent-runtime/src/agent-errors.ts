@@ -25,6 +25,14 @@ const NETWORK_PATTERN =
 const CONTEXT_PATTERN =
   /context[ _-]?length|maximum context|context window|too many tokens|prompt is too long|input token count|exceeds the (?:maximum|model)|token limit/i;
 
+// Providers do not agree on the status for a temporarily unavailable model.
+// Some return 429/529, while OpenAI-compatible gateways commonly return 400
+// with this exact capacity message. Keep the wording-based check separate from
+// generic 5xx handling so a capacity response always enters the bounded,
+// in-place provider retry path instead of becoming a terminal error card.
+const MODEL_CAPACITY_PATTERN =
+  /(?:at\s+capacity|capacity\s+(?:is\s+)?(?:full|reached)|(?:selected|requested|chosen)\s+model.{0,48}capacity|model.{0,48}(?:at\s+capacity|capacity)|provider.{0,48}capacity|try\s+a\s+different\s+model)/i;
+
 const STREAM_TERMINATION_PATTERN =
   /\bterminated\b|stream ended without finish_reason|premature(?:ly)?\s+(?:closed|ended)|(?:stream|response).*(?:closed|interrupted)/i;
 
@@ -401,10 +409,13 @@ export function classifyAgentError(err: unknown): ClassifiedAgentError {
     );
   }
 
+  const modelAtCapacity = MODEL_CAPACITY_PATTERN.test(rawMessage);
+
   if (status !== undefined) {
     if (status === 401 || status === 403) return result("PROVIDER_UNAUTHORIZED", false);
     if (status === 408) return result("TIMEOUT", true);
     if (status === 413) return result("CONTEXT_TOO_LARGE", false);
+    if (modelAtCapacity) return result("PROVIDER_RATE_LIMITED", true);
     if (status === 429) return result("PROVIDER_RATE_LIMITED", true);
     if (status === 404) return result("MODEL_NOT_CONFIGURED", false);
     if (status >= 500) return result("PROVIDER_ERROR", true);
@@ -419,6 +430,7 @@ export function classifyAgentError(err: unknown): ClassifiedAgentError {
   if (/invalid[ _]api[ _]key|api key not valid|unauthorized|authentication|permission denied/i.test(rawMessage)) {
     return result("PROVIDER_UNAUTHORIZED", false);
   }
+  if (modelAtCapacity) return result("PROVIDER_RATE_LIMITED", true);
   if (/rate.?limit|too many requests|quota|overloaded/i.test(rawMessage)) {
     return result("PROVIDER_RATE_LIMITED", true);
   }

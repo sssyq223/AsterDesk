@@ -115,7 +115,7 @@ test("a long transcript mounts under the settle veil and lifts it from measured 
   assert.match(transcript, /TRANSCRIPT_SKELETON_ROWS\.map/);
   assert.match(transcript, /data-transcript-settling=\{veilCovering \? "true" : undefined\}/);
   assert.match(transcript, /\{paneVisible && !veilCovering \? \(\s*<ConversationMinimap/);
-  assert.match(transcript, /\{\(showJump \|\| readingWindow\) && !veilCovering \? \(/);
+  assert.match(transcript, /\{showJump && !veilCovering \? \(/);
   // Stylesheet: opaque cover, fade on leave, no z-index so the composer stays on
   // top, reduced motion honoured.
   const veil = shell.match(/\.transcript-settle-veil \{[\s\S]*?\n\}/)?.[0] ?? "";
@@ -132,12 +132,11 @@ test("a long transcript mounts under the settle veil and lifts it from measured 
 });
 
 test("pinned follow only re-pins for growth inside the resize observer", () => {
-  // A reconnect row may disappear after it has pushed the transcript upward.
-  // The observer must follow growth and viewport changes, but must not snap to
-  // a smaller bottom when that temporary row is removed.
+  // Follow must preserve the submitted-turn reading runway instead of snapping
+  // to the raw bottom when streamed text or reconnect status changes height.
   assert.match(
     transcript,
-    /const followScrollNow = useCallback\(\(\) => \{[\s\S]{0,400}?if \(!paneVisibleRef\.current \|\| !pinnedRef\.current\) return;\s*cancelFollowScroll\(\);\s*scrollToBottom\(\);/,
+    /const followScrollNow = useCallback\(\(\) => \{[\s\S]{0,500}?if \(!paneVisibleRef\.current \|\| !pinnedRef\.current\) return;\s*cancelFollowScroll\(\);[\s\S]*?if \(isRunning && positionSubmittedTurn\(\)\) return;\s*scrollToBottom\(\);/,
   );
   assert.match(transcript, /const ro = new ResizeObserver\(\(\) => \{/);
   assert.match(transcript, /current\.scrollHeight > previous\.scrollHeight/);
@@ -152,10 +151,12 @@ test("reconnect keeps the running turn latched and reserves its intra-turn statu
   assert.match(transcript, /const runtimeTurnLatchRef = useRef/);
   assert.match(transcript, /runtimeSignal =/);
   assert.match(transcript, /runtimeTurnLatchRef\.current\.active/);
-  assert.match(transcript, /const transcriptRunning =\s*!readingWindow && \(runtimeSignal \|\| runtimeTurnLatchRef\.current\.active\)/);
+  assert.match(transcript, /const transcriptRunning =\s*!readingWindow &&[\s\S]*runtimeSignal[\s\S]*runtimeTurnLatchRef\.current\.active/);
   assert.match(shell, /\.transcript-runtime-status \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?gap: var\(--transcript-body-gap\);[\s\S]*?overflow: visible;/);
+  assert.match(shell, /\.transcript-runtime-status\[data-phase-empty="true"\]/);
   assert.match(shell, /\.transcript-runtime-status \{[\s\S]*?--transcript-body-gap:\s*var\(--runtime-status-gap, 4px\);[\s\S]*?min-height:\s*calc\([\s\S]*?var\(--turn-process-header-height, 34px\)[\s\S]*?var\(--transcript-body-gap\)[\s\S]*?var\(--chat-transcript-line-height, 24\.5px\)/);
+  assert.match(transcript, /data-phase-empty=\{runtimePhase \? undefined : "true"\}/);
   assert.match(shell, /\.transcript-runtime-timing \{[\s\S]*?height:\s*var\(--turn-process-header-height, 34px\);[\s\S]*?min-height:\s*var\(--turn-process-header-height, 34px\);/);
-  assert.match(shell, /\.transcript-runtime-status > \.run-activity-indicator,[\s\S]*?height: auto;[\s\S]*?padding: 0;[\s\S]*?line-height: var\(--chat-reading-leading, var\(--leading-prose\)\);/);
+  assert.match(shell, /\.transcript-runtime-phase > :is\(\.run-activity-indicator, \.planning-state-indicator, \.transcript-runtime-reconnect\)[\s\S]*?height: var\(--chat-transcript-line-height, 24\.5px\);[\s\S]*?padding: 0;[\s\S]*?line-height: var\(--chat-reading-leading, var\(--leading-prose\)\);/);
   assert.doesNotMatch(transcript, /runtimeLaneHeldRef/);
 });

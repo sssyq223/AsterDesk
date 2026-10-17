@@ -39,6 +39,8 @@ import {
   SCROLL_OWNER_ATTRIBUTE,
   submittedTurnPlacement,
   transcriptHasLayout,
+  transcriptMeaningfulDistanceFromBottom,
+  TRANSCRIPT_REPIN_THRESHOLD_PX,
   TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX,
   type ScrollInputType,
 } from "../../../../lib/transcript-scroll";
@@ -64,6 +66,21 @@ type UseTranscriptScrollOptions = {
   searchTarget: TranscriptSearchTarget | null;
   readingWindow: boolean;
 };
+
+function meaningfulDistanceFromBottom(
+  scroller: HTMLElement,
+  content: HTMLElement | null,
+): number {
+  const paddingBottom = content
+    ? Number.parseFloat(getComputedStyle(content).paddingBottom)
+    : 0;
+  return transcriptMeaningfulDistanceFromBottom({
+    scrollHeight: scroller.scrollHeight,
+    paddingBottom,
+    scrollTop: scroller.scrollTop,
+    clientHeight: scroller.clientHeight,
+  });
+}
 
 export function useTranscriptScroll({
   sessionId,
@@ -325,8 +342,20 @@ export function useTranscriptScroll({
     if (paneVisibleRef.current && restoreDisclosureAnchor()) return;
     if (!paneVisibleRef.current || !pinnedRef.current) return;
     cancelFollowScroll();
+    // A submitted turn intentionally leaves a reading runway above the
+    // composer. Reusing scrollToBottom here consumed that runway on every
+    // streamed token and every reconnect row resize, which looked like the
+    // transcript jumping down. Reapply the submitted-row anchor instead; it
+    // preserves the same 18% reading band while the tail grows.
+    if (isRunning && positionSubmittedTurn()) return;
     scrollToBottom();
-  }, [cancelFollowScroll, restoreDisclosureAnchor, scrollToBottom]);
+  }, [
+    cancelFollowScroll,
+    isRunning,
+    positionSubmittedTurn,
+    restoreDisclosureAnchor,
+    scrollToBottom,
+  ]);
 
   useEffect(() => cancelFollowScroll, [cancelFollowScroll]);
 
@@ -387,6 +416,8 @@ export function useTranscriptScroll({
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
+    const meaningfulDistance = meaningfulDistanceFromBottom(el, contentRef.current);
+    const shouldShowJump = meaningfulDistance > TRANSCRIPT_REPIN_THRESHOLD_PX;
     // A real gesture is never stale noise: the reader's own input took the
     // scroller to the near-top band, and this event is the last one that
     // position produces. Suppressing history continuation here would strand an
@@ -408,7 +439,7 @@ export function useTranscriptScroll({
       pinnedRef.current = false;
       userReleasedFollowRef.current = true;
       lastScrollTopRef.current = el.scrollTop;
-      setShowJump(true);
+      setShowJump(shouldShowJump);
       return;
     }
     const wasPinned = pinnedRef.current;
@@ -436,19 +467,19 @@ export function useTranscriptScroll({
     if (gesturing && transition.releasedFollow) {
       pinnedRef.current = false;
       userReleasedFollowRef.current = true;
-      setShowJump(true);
+      setShowJump(shouldShowJump);
     } else if (transition.releasedFollow) {
       // Programmatic / layout noise: re-baseline the observed position and
       // keep the follow state unchanged instead of treating it as a user
       // gesture. A pinned transcript re-asserts the bottom; an unpinned one
       // stays unpinned.
       pinnedRef.current = wasPinned;
-      setShowJump(!wasPinned);
+      setShowJump(!wasPinned && shouldShowJump);
       scheduleFollowScroll();
     } else {
       pinnedRef.current = transition.pinned;
       if (gesturing && transition.pinned) userReleasedFollowRef.current = false;
-      setShowJump(transition.showJump);
+      setShowJump(transition.showJump && shouldShowJump);
     }
   }, [cancelFollowScroll, reachTop, readingWindow, scheduleFollowScroll]);
 
@@ -555,10 +586,14 @@ export function useTranscriptScroll({
       ) {
         if (pinnedRef.current) {
           followScrollNow();
-        } else if (current.scrollHeight > previous.scrollHeight) {
-          // The stream is intentionally anchored above the growing tail. Make
-          // the jump affordance available without changing the reader's view.
-          setShowJump(true);
+        } else {
+          // The stream is intentionally anchored above the growing tail. Only
+          // show the jump affordance once meaningful transcript text, rather
+          // than the composer/runway padding, is below the viewport.
+          setShowJump(
+            meaningfulDistanceFromBottom(scroller, content) >
+              TRANSCRIPT_REPIN_THRESHOLD_PX,
+          );
         }
       }
     });
@@ -615,6 +650,16 @@ export function useTranscriptScroll({
   // old turn stays the live tail and the compaction row follows it; once the
   // resumed response arrives, it becomes the new tail after the boundary.
   const liveTailIndex = useMemo(() => {
+    const latestUserIndex = entries.findLastIndex(
+      (entry) =>
+        entry.kind === "message" &&
+        entry.message.role === "user" &&
+        !entry.message.steering,
+    );
+    const assistantTurnIndex = entries.findLastIndex(
+      (entry, index) => index > latestUserIndex && entry.kind === "assistant-turn",
+    );
+    if (assistantTurnIndex >= 0) return assistantTurnIndex;
     if (!isRunning) return entries.length - 1;
     for (let index = entries.length - 1; index >= 0; index -= 1) {
       if (entries[index].kind !== "compaction") return index;

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readdirSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { APP_NAME } from "@asterdesk/shared";
@@ -31,6 +31,7 @@ export const INSTALLATION_DATA_DIR_NAME = ".asterdesk";
 
 /** Data directory of a development installation, below the user's home. */
 export const DEVELOPMENT_DATA_DIR_NAME = ".asterdesk-dev";
+const DATA_DIR_OVERRIDE_FILE = "data-dir.json";
 
 const LEGACY_INSTALLATION_NAME = "PI-Desktop";
 const LEGACY_DEVELOPMENT_INSTALLATION_NAME = "PI-Desktop Dev";
@@ -100,12 +101,45 @@ export function resolveDataDir({
  */
 export function desktopDataDir(
   development: boolean = process.env.ASTERDESK_DEV === "1",
+  configuredOverride?: string,
 ): string {
   return resolveDataDir({
-    override: process.env.ASTERDESK_DATA_DIR,
+    override: process.env.ASTERDESK_DATA_DIR ?? configuredOverride,
     development,
     home: homedir(),
   });
+}
+
+/** Read the renderer-configurable data root before host-core is started. */
+export function readConfiguredDataDir(userData: string): string | undefined {
+  if (process.env.ASTERDESK_DATA_DIR?.trim()) return undefined;
+  try {
+    const value = JSON.parse(
+      readFileSync(join(userData, DATA_DIR_OVERRIDE_FILE), "utf8"),
+    );
+    const path = typeof value?.path === "string" ? value.path.trim() : "";
+    return path ? resolve(path) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Persist the data root in Electron's profile, which remains discoverable
+ * after switching away from the current host data directory. */
+export function writeConfiguredDataDir(
+  userData: string,
+  path: string | null,
+): void {
+  const file = join(userData, DATA_DIR_OVERRIDE_FILE);
+  if (!path) {
+    try {
+      writeFileSync(file, JSON.stringify({ path: "" }), "utf8");
+    } catch {
+      // The next launch will keep using the current root if persistence fails.
+    }
+    return;
+  }
+  writeFileSync(file, JSON.stringify({ path: resolve(path) }, null, 2), "utf8");
 }
 
 /**

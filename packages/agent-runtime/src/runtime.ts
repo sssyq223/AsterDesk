@@ -195,11 +195,12 @@ import {
   COMPACTION_SUMMARY_RETRY_POLICY,
   estimateSummaryPromptTokens,
   planSummaryChunks,
-  reduceSummaryInput,
 } from "./compaction-summary-input.js";
 import {
   COMPACTION_RETAINED_TAIL_SHAPE,
+  replayRetainedUserMessages,
   replayRetainedTail,
+  selectRetainedUserMessages,
   selectRecentTail,
 } from "./compaction-tail.js";
 import {
@@ -797,8 +798,21 @@ const COMPACTION_FALLBACK_NOTICE_TOKENS = 512;
  * ever-growing copy of the previous summary. */
 const COMPACTION_SUMMARY_MAX_CHARS = 16_000;
 const COMPACTION_SUMMARY_MIN_CHARS = 4_000;
-const COMPACTION_MEMORY_DECAY_INSTRUCTIONS =
-  "Rewrite the previous summary into a compact current checkpoint. Preserve the user's goals, explicit constraints, important decisions, unresolved blockers, exact paths or identifiers still needed, and the next actionable steps. Remove completed low-level narration, duplicate facts, stale tool output, transient errors that were resolved, and details no longer relevant to the current task. Do not grow the summary merely by copying the previous summary; prefer a concise replacement that fits the current context window.";
+/**
+ * Keep a Codex-sized literal user-message anchor window beside the generated
+ * summary. The summary is still the primary checkpoint, but it must not be the
+ * only place where user-supplied repository names and references survive.
+ */
+const COMPACTION_RETAINED_USER_TOKENS = 20_000;
+const COMPACTION_MEMORY_DECAY_INSTRUCTIONS = [
+  "Rewrite the previous summary into a compact current checkpoint.",
+  "Treat the previous summary as durable history: preserve its important decisions, rationale, outcomes, unresolved blockers, and direction cumulatively; do not reset the story on a later compaction.",
+  "Preserve the user's goals, explicit constraints, important decisions, unresolved blockers, exact paths, URLs, branch names, commit IDs, package names, API names, filenames, error messages, and the next actionable steps.",
+  "Under the Critical Context section, include a Reference Projects / Sources list containing every explicitly named repository, open-source project, comparison target, or external source from the user messages or previous summary. Copy each name and URL/path literally. Never replace named references with a count or a generic phrase such as 'three open-source projects'. If a reference is uncertain, keep the user's literal wording rather than omitting it.",
+  "Remove completed low-level narration, duplicate facts, stale tool output, transient errors that were resolved, and details no longer relevant to the current task, but do not remove a named reference merely because its work is unfinished or its status is uncertain.",
+  "Before finalizing, verify that every named reference from the previous summary is still present verbatim and that every pending verification or next step retains its exact subject.",
+  "Do not grow the summary merely by copying routine narration; prefer a concise structured replacement that fits the current context window.",
+].join(" ");
 export const COMPACTION_FALLBACK_MARKER =
   "[automatic context recovery: older context was omitted after summary generation failed]";
 /** Stored in place of a carried-forward summary when a fallback had none. */
@@ -998,6 +1012,14 @@ const PROGRESS_TURN_NUDGE = [
   "Continue the approved plan now: either call the tools for the work you just described, or write the final self-contained completion report.",
   "Do not announce intent without a tool call in the same message.",
   "</progress_only_recovery>",
+].join("\n");
+
+const VISIBLE_PROGRESS_CHECKPOINT = [
+  "<visible_progress_checkpoint>",
+  "A tool batch just finished. Before issuing another batch, write one or two short visible sentences saying what the result means and what you will do next.",
+  "If the work is complete, write the self-contained final answer instead of more tools.",
+  "Tool rows, status indicators, and hidden reasoning are not user communication; do not emit another bare tool batch.",
+  "</visible_progress_checkpoint>",
 ].join("\n");
 
 /**
@@ -1287,6 +1309,40 @@ function boundedText(value: string, maxChars: number): string {
   return `${text.slice(0, headChars)}${marker}${text.slice(-tailChars)}`;
 }
 
+/**
+ * Carry the literal user anchors from one checkpoint into the next. They are
+ * deliberately preferred before newly selected prompts: otherwise a later
+ * compaction could evict the original reference-project names even though the
+ * previous checkpoint had preserved them successfully.
+ */
+function mergeRetainedUserMessages(
+  inherited: AgentMessage[],
+  fresh: AgentMessage[],
+  maxTokens: number,
+): AgentMessage[] {
+  const budget = Math.max(0, Math.floor(maxTokens));
+  if (budget === 0) return [];
+  const result: AgentMessage[] = [];
+  const seen = new Set<string>();
+  let tokens = 0;
+  for (const message of [...inherited, ...fresh]) {
+    let identity: string;
+    try {
+      identity = JSON.stringify(message);
+    } catch {
+      identity = `${message.role}:${message.timestamp}`;
+    }
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    const cost = Math.max(1, Math.ceil(estimateTokens(message)));
+    if (cost > budget - tokens) continue;
+    result.push(message);
+    tokens += cost;
+    if (tokens >= budget) break;
+  }
+  return result;
+}
+
 function mutationFailureKey(path: unknown): string {
   return String(path).replaceAll("\\", "/").replace(/^\.\//, "");
 }
@@ -1320,6 +1376,8 @@ type CompactionRetentionMode = "active_turn" | "completed_turn";
  */
 type ShapedPreparation = CompactionPreparation & {
   firstKeptEntryId?: string;
+  /** Literal historical user prompts kept beside the rolling summary. */
+  retainedUserMessages?: AgentMessage[];
 };
 
 type CheckpointBuildSuccess = {
@@ -1584,7 +1642,7 @@ function normalizeToolParams(toolName: string, params: unknown): unknown {
 }
 
 function patchEditBody(content: string): string {
-  const rows = content.replace(/\r\n/g, "\n").split("\n");
+  const rows = content.replace(/\n/g, "\n").split("\n");
   if (rows.length > 1 && rows.at(-1) === "") rows.pop();
   return rows.map((row) => `+${row}`).join("\n") || "+";
 }
@@ -2166,12 +2224,12 @@ export class DesktopAgentRuntime {
       // find out whether anything happened. Every clause below is one of those
       // observed failures stated as a hard rule.
       this.behaviorMode === "fast"
-        ? "Collaboration: answer in the same language the user writes in. In Fast mode, do not narrate routine progress before tool calls: start with native tools when the next action is clear, keep dependent calls in the same coherent batch when possible, and never emit standalone progress prose between tool calls. Use at most one brief intent sentence only when the operation is long or needs user context. Let the activity rows show execution progress and reserve visible prose for the final result, errors, or a user decision. Whatever the user asked must be answered in your visible text — your reasoning is not shown to them, so a conclusion that lives only there never reached them. Make the final message self-contained: the outcome, what you changed, and anything still open. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change."
-        : "Collaboration: answer in the same language the user writes in. Before each batch of tool calls, write one short sentence saying what you are about to do in the same assistant message as those calls; never leave the user with no new text for more than one tool batch or 60 seconds of work. Whatever the user asked must be answered in your visible text — your reasoning is not shown to them, so a conclusion that lives only there never reached them. Make the final message self-contained: the outcome, what you changed, and anything still open, without asking the user to re-read intermediate updates. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change.",
+        ? "Collaboration: answer in the same language the user writes in. Fast mode keeps tool choreography efficient, but it never makes the work silent. Before each coherent batch of tool calls, write one short visible sentence naming the goal and the immediate next action in the same assistant message as the calls; never emit a tool call first and explain afterward. Limit a batch to at most six tool calls, then report what the results showed and the next step before starting another batch. During long work, send a brief visible milestone at least every 30 seconds or four tool calls, whichever comes first, and whenever the plan or outcome changes. If one tool runs for a long time, say what you are waiting for before calling it and summarize the result when it returns. These sentences must say what you are checking, changing, or waiting for in user-facing terms; hidden reasoning, tool rows, and activity indicators do not count as communication. Never put progress or the conclusion only in reasoning. For browser work, name the page and the action you are about to take. If the user asks what you are doing or changes direction, answer that message visibly before continuing. Whatever the user asked must be answered in your visible text. Make the final message self-contained: the outcome, what you changed, verification, and anything still open. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change."
+        : "Collaboration: answer in the same language the user writes in. Before each batch of tool calls, write one short sentence saying what you are about to do in the same assistant message as those calls; never leave the user with no new text for more than one tool batch or 30 seconds of work. Limit a batch to at most six tool calls, then report what the results showed and the next step before starting another batch. During long work, send a brief visible milestone at least every 30 seconds or four tool calls, whichever comes first, and whenever the plan or outcome changes. If one tool runs for a long time, say what you are waiting for before calling it and summarize the result when it returns. Hidden reasoning, tool rows, and activity indicators do not count as communication, and progress or the conclusion must never live only there. If the user asks what you are doing or changes direction, answer that message visibly before continuing. Whatever the user asked must be answered in your visible text. Make the final message self-contained: the outcome, what you changed, verification, and anything still open, without asking the user to re-read intermediate updates. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change.",
       "Tool batching: when several reads, searches, or independent inspections are needed, emit them as multiple native tool calls in the same assistant response. Do not wait for one unrelated read/search to finish before issuing the next. Keep dependent edits and commands ordered.",
       "Image output: when the user asks for a finished picture, illustration, mockup, icon, or other raster image, call GenerateImage and return its image result. If the current model is text-only, pass a configured image model id in the tool's optional `model` field. Do not replace the requested image with an SVG, HTML mockup, or prompt-only answer unless the user asks for that format.",
       this.behaviorMode === "fast"
-        ? "Fast behavior profile: move directly from locating the relevant code to one coherent implementation. Use ReadContext for a bounded, padded range around the complete symbol or block you will change. In Agent mode use PatchEdit for structured replace/insert/delete changes; do not emit textual PUT/CUT operations inside PatchEdit content. Keep each file's changes in one coherent call when possible, then reread the affected range and run the narrowest relevant check. Do not narrate routine progress between tool calls; use native tools directly and reserve visible prose for one concise intent, blockers, and the final result. Fast changes tool choreography and context strategy only; it never means full auto, unrestricted paths, skipped approvals, concurrent writes, or ignoring failures. Plan and Goal remain read-only contract stages."
+        ? "Fast behavior profile: move directly from locating the relevant code to one coherent implementation. Use ReadContext for a bounded, padded range around the complete symbol or block you will change. In Agent mode use PatchEdit for structured replace/insert/delete changes; do not emit textual PUT/CUT operations inside PatchEdit content. Keep each file's changes in one coherent call when possible, then reread the affected range and run the narrowest relevant check. Keep the required intent and milestone sentences brief and user-facing; do not narrate hidden reasoning or repeat the tool log. Fast changes tool choreography and context strategy only; it never means full auto, unrestricted paths, skipped approvals, concurrent writes, or ignoring failures. Plan and Goal remain read-only contract stages."
         : "Safe behavior profile: inspect the complete symbol or block before editing, use the smallest unique Edit range, reread after every successful structural change, and stop after the configured mutation recovery limit. Keep operations serial per path. Plan and Goal remain read-only contract stages.",
       // Delegation steering (ADR 0089). The trigger patterns below are the
       // proactive half of the Task tool's own description: models delegate
@@ -2226,7 +2284,17 @@ Delegation rules:
       // the instruction chain so the user's own AGENTS.md keeps the last word.
       ...(skillsPrompt ? [skillsPrompt] : []),
     ].join("\n\n");
-    this.baseSystemPrompt = opts.systemPrompt ?? defaultSystemPrompt;
+    // A caller-supplied prompt is a persona override, not permission to drop
+    // the runtime's operational rules. Long-running sessions otherwise lose
+    // the visible-progress contract as soon as a custom prompt is present.
+    const operationalSystemPrompt = defaultSystemPrompt
+      .slice(DEFAULT_RUNTIME_SYSTEM_PROMPT.length)
+      .trim();
+    this.baseSystemPrompt = opts.systemPrompt?.trim()
+      ? [opts.systemPrompt.trim(), operationalSystemPrompt]
+          .filter(Boolean)
+          .join("\n\n")
+      : defaultSystemPrompt;
     this.agent = new Agent({
       streamFn: (m, context, options) => {
         this.setAgentActivity({
@@ -6815,6 +6883,16 @@ Delegation rules:
     const boundedPreviousSummary = previousSummary
       ? this.decayCompactionSummary(previousSummary, budget)
       : undefined;
+    const previousCompaction = [...entries]
+      .reverse()
+      .find((entry): entry is CompactionEntry => entry.type === "compaction");
+    const inheritedRetainedUserMessages = previousCompaction
+      ? replayRetainedUserMessages(
+          isRecord(previousCompaction.details)
+            ? previousCompaction.details.retainedUserMessages
+            : undefined,
+        ) ?? []
+      : [];
     return {
       ok: true as const,
       value: this.piWindowPreparation(
@@ -6827,6 +6905,7 @@ Delegation rules:
         retainedUserTokens,
         retentionMode,
         boundaryEntryId,
+        inheritedRetainedUserMessages,
       ),
     };
   }
@@ -6841,36 +6920,66 @@ Delegation rules:
     retainedWindowTokens: number,
     retentionMode: CompactionRetentionMode,
     boundaryEntryId?: string,
+    inheritedRetainedUserMessages: AgentMessage[] = [],
   ): ShapedPreparation {
     // PI keeps turns atomic and may therefore put one very large parallel tool
     // batch wholly in `retainedTail`. Re-cut the complete ordered range under
     // AsterDesk's model-derived budget, then summarize every original message
     // before that cut. This combines PI's coherent window with PI-Desktop's
     // hard-budget protection instead of letting an atomic batch bypass it.
-    const completeRange = [
+    const originalRange = [
       ...preparation.messagesToSummarize,
       ...preparation.turnPrefixMessages,
       ...preparation.retainedTail,
     ];
-    const baseTail = selectRecentTail(completeRange, retainedWindowTokens);
+    const baseTail = selectRecentTail(originalRange, retainedWindowTokens);
     const firstOriginalTailIndex = baseTail.reduce((first, message) => {
-      const index = completeRange.indexOf(message);
+      const index = originalRange.indexOf(message);
       return index >= 0 ? Math.min(first, index) : first;
-    }, completeRange.length);
+    }, originalRange.length);
     const retainedTail =
       retentionMode === "active_turn" &&
       !baseTail.some((message) => message.role === "user")
-        ? selectRecentTail(completeRange, retainedWindowTokens, {
+        ? selectRecentTail(originalRange, retainedWindowTokens, {
             latestUserGoal: true,
           })
         : baseTail;
+    // Details-only anchors are not part of pi's virtual retained tail, so put
+    // them back into the next summary request as literal user messages. This
+    // makes preservation cumulative across repeated compactions, even if an
+    // earlier model summary generalized the project names. They stay out of
+    // the contiguous retained tail so tool-call/result pairing is unchanged.
+    // Codex keeps a bounded copy of recent historical user requests in the
+    // compacted history. Preserve the literal prompts that preceded the
+    // contiguous tail so project names, URLs, and explicit acceptance
+    // criteria remain available even when the model summary generalizes them.
+    const freshRetainedUserMessages = selectRetainedUserMessages(
+      originalRange,
+      Math.min(
+        COMPACTION_RETAINED_USER_TOKENS,
+        Math.max(0, Math.floor(retainedWindowTokens * 0.75)),
+      ),
+      firstOriginalTailIndex,
+    );
+    const retainedUserMessages = mergeRetainedUserMessages(
+      inheritedRetainedUserMessages,
+      freshRetainedUserMessages,
+      Math.min(
+        COMPACTION_RETAINED_USER_TOKENS,
+        Math.max(0, Math.floor(retainedWindowTokens * 0.75)),
+      ),
+    );
     return {
       ...preparation,
       firstKeptEntryId: boundaryEntryId ?? this.fullEntries.at(-1)?.id,
-      messagesToSummarize: completeRange.slice(0, firstOriginalTailIndex),
+      messagesToSummarize: [
+        ...inheritedRetainedUserMessages,
+        ...originalRange.slice(0, firstOriginalTailIndex),
+      ],
       turnPrefixMessages: [],
       isSplitTurn: false,
       retainedTail,
+      ...(retainedUserMessages.length > 0 ? { retainedUserMessages } : {}),
     };
   }
 
@@ -6916,17 +7025,29 @@ Delegation rules:
     turn: PrepareNextTurnContext,
     signal?: AbortSignal,
   ): Promise<AgentLoopTurnUpdate> {
-    return this.extensionContext(await this.prepareNextTurnWithoutExtensions(turn, signal));
+    const update = await this.extensionContext(
+      await this.prepareNextTurnWithoutExtensions(turn, signal),
+    );
+    const hadToolActivity =
+      (turn.toolResults?.length ?? 0) > 0 ||
+      turn.message?.stopReason === "toolUse";
+    if (!hadToolActivity || !update.context) return update;
+    return {
+      ...update,
+      context: {
+        ...update.context,
+        systemPrompt: `${update.context.systemPrompt}\n\n${VISIBLE_PROGRESS_CHECKPOINT}`,
+      },
+    };
   }
 
   private async prepareNextTurnWithoutExtensions(
     turn: PrepareNextTurnContext,
     _signal?: AbortSignal,
   ): Promise<AgentLoopTurnUpdate> {
-    // A background summary is only preparation. Keep using the current window
-    // until the hard safety boundary is reached (or the model explicitly asks
-    // for a new window); installing as soon as the summary finished made an
-    // 95%-of-safe-budget worker look like an unexpectedly early compaction.
+    // A background summary is preparation while it is running. Once its result
+    // is ready, the next boundary installs it atomically so durable context
+    // does not grow past the model window while a finished summary sits idle.
     let durableMessages = this.liveSessionContext().messages;
     let budget = this.contextBudget(durableMessages);
     let context = this.rebuiltAgentContext(durableMessages);
@@ -6935,7 +7056,7 @@ Delegation rules:
       return { context };
     }
 
-    const hardLimitReached = budget.tokens >= budget.hardLimit;
+    let hardLimitReached = budget.tokens >= budget.hardLimit;
     // Codex's `should_roll_over`: either the model asked for a new window or
     // the limit forces one. A model request that fails to compact is not fatal
     // — nothing is over the boundary yet — so only the limit throws.
@@ -6960,13 +7081,28 @@ Delegation rules:
       }
     }
     if (!hardLimitReached && !modelRequested) {
-      this.maybeStartBackgroundCompaction(
-        (turn.toolResults?.length ?? 0) > 0 ||
-          turn.message?.stopReason === "toolUse"
-          ? "active_turn"
-          : "completed_turn",
-      );
-      return { context: this.withContextBudgetReminder(context, budget) };
+      // A completed background checkpoint is already safe to install. Waiting
+      // for the hard boundary defeats asynchronous compaction: the durable
+      // context can cross the model window while a ready summary sits idle.
+      if (this.backgroundCompaction?.result) {
+        const installedBackground = await this.installBackgroundCompactionIfReady(false);
+        if (installedBackground) {
+          durableMessages = this.liveSessionContext().messages;
+          budget = this.contextBudget(durableMessages);
+          context = this.rebuiltAgentContext(durableMessages);
+          hardLimitReached = budget.tokens >= budget.hardLimit;
+          if (!hardLimitReached) return { context };
+        }
+      }
+      if (!hardLimitReached) {
+        this.maybeStartBackgroundCompaction(
+          (turn.toolResults?.length ?? 0) > 0 ||
+            turn.message?.stopReason === "toolUse"
+            ? "active_turn"
+            : "completed_turn",
+        );
+        return { context: this.withContextBudgetReminder(context, budget) };
+      }
     }
 
     const retentionMode: CompactionRetentionMode =
@@ -7189,6 +7325,9 @@ Delegation rules:
           ...preparation.fileOps.edited,
         ]),
       ].sort(),
+      ...(preparation.retainedUserMessages?.length
+        ? { retainedUserMessages: preparation.retainedUserMessages }
+        : {}),
     };
   }
 
@@ -7446,11 +7585,10 @@ Delegation rules:
   }
 
   /**
-   * Fit the summary input under the provider budget. The full input is tried
-   * first; when it is too large, one reduced pass (tool results cut to a short
-   * prefix, thinking dropped) is tried before giving up. The reduced input
-   * still covers every message the checkpoint files behind its boundary, so
-   * nothing is silently dropped from the summary's scope (ADR 0282).
+   * Fit the summary input under the provider budget without rewriting it.
+   * Summary compaction must never silently remove tool output or reasoning from
+   * a durable checkpoint. If the complete request cannot fit, the caller lets
+   * the provider retry it (or reports a compaction failure) instead.
    */
   private fitSummaryInputToBudget(
     preparation: ShapedPreparation,
@@ -7459,18 +7597,13 @@ Delegation rules:
     if (!this.compactionSummaryWouldExceedBudget(preparation, budget)) {
       return preparation;
     }
-    const reduced = reduceSummaryInput(preparation);
-    if (!reduced || this.compactionSummaryWouldExceedBudget(reduced, budget)) {
-      return undefined;
-    }
-    return reduced;
+    return undefined;
   }
 
   private planSummaryRequests(
     preparation: ShapedPreparation,
     budget: { hardLimit: number; requestHeadroom: number },
   ): AgentMessage[][] | undefined {
-    const reduced = reduceSummaryInput(preparation) ?? preparation;
     const reserveTokens = Math.max(
       Math.ceil((preparation.previousSummary?.length ?? 0) / 4),
       compactionSummaryOutputBudget({
@@ -7478,7 +7611,7 @@ Delegation rules:
         modelMaxTokens: this.model.maxTokens,
       }),
     );
-    return planSummaryChunks(reduced, {
+    return planSummaryChunks(preparation, {
       summaryInputLimit: this.summaryInputLimit(budget),
       reserveTokens,
     });
@@ -7788,6 +7921,7 @@ Delegation rules:
         summary,
         result.value.usage,
         {
+          ...this.checkpointDetails(preparation.value as ShapedPreparation),
           ...(isRecord(result.value.details) ? result.value.details : {}),
           strategy: "summary" satisfies CompactionStrategy,
           summaryPolicy: "memory_decay",
@@ -7796,6 +7930,13 @@ Delegation rules:
           retainedTailMode: retentionMode,
           retainedTailShape: COMPACTION_RETAINED_TAIL_SHAPE,
           retainedTailCount: preparation.value.retainedTail.length,
+          ...((preparation.value as ShapedPreparation).retainedUserMessages?.length
+            ? {
+                retainedUserMessageCount:
+                  (preparation.value as ShapedPreparation).retainedUserMessages
+                    ?.length,
+              }
+            : {}),
           ...this.retainedReasoningForCheckpoint(preparation.value),
         },
       ),
@@ -7828,7 +7969,11 @@ Delegation rules:
     }
     // Codex clears history outright. Retaining nothing is the point of this
     // family: it buys the whole window back instead of a summary's worth.
-    const rollover: ShapedPreparation = { ...preparation, retainedTail: [] };
+    const rollover: ShapedPreparation = {
+      ...preparation,
+      retainedTail: [],
+      retainedUserMessages: [],
+    };
     return {
       ok: true,
       entries,
@@ -8685,6 +8830,49 @@ Delegation rules:
   }
 
   /**
+   * Continue a failed provider turn from its existing pi context. The failed
+   * assistant frame is removed from the in-memory request only; durable user,
+   * tool-call, and tool-result messages stay in place. This is the manual
+   * equivalent of pi's auto-retry path and must not create a second user row.
+   */
+  continueFailedTurn(durableTurnId: string): Promise<{ turnId: string }> {
+    return this.trackRun(async () => {
+      if (this.disposed) throw new Error("runtime disposed");
+      const nextTurnId = durableTurnId.trim();
+      if (!nextTurnId) throw new Error("continuation turn id required");
+      const messages = [...this.agent.state.messages];
+      while (messages.at(-1)?.role === "assistant") messages.pop();
+      this.agent.state.messages = messages;
+      this.hostTurnId = nextTurnId;
+      this.turnId = nextTurnId;
+      this.acceptingSteering = true;
+      this.gracefulStopRequested = false;
+      this.runCancelled = false;
+      this.turnHadError = false;
+      this.pendingUserMessageId = undefined;
+      this.autonomousExecution = false;
+      this.turnSubagentUsage = undefined;
+      this.allowSilentCompletion = false;
+      this.resetRunRecoveryState();
+      this.turnEpoch += 1;
+      this.abortDelegationsFromPreviousTurns();
+      this.currentAssistant = undefined;
+      this.requestStartedAt = Date.now();
+      this.turnStartedAt = this.requestStartedAt;
+      this.setAgentActivity({ phase: "starting", since: Date.now() });
+      await this.agent.continue();
+      await this.waitForIdleAndSteering();
+      if (!(await this.runPendingRecoveries())) return { turnId: this.turnId };
+      if (this.turnHadError) {
+        this.terminateParentTurn();
+        return { turnId: this.turnId };
+      }
+      await this.resumeAfterDelegations();
+      return { turnId: this.turnId };
+    });
+  }
+
+  /**
    * Start execution for a host-approved plan without creating a visible user
    * turn. pi-agent-core needs a user message before `continue()`, so the
    * instruction is appended only to this runtime's in-memory context. Main
@@ -8822,10 +9010,18 @@ Delegation rules:
         content,
         timestamp: Date.now(),
       };
+      // A ready checkpoint should be installed before measuring the next
+      // prompt. Otherwise the prompt budget is calculated against the stale
+      // full transcript and the inspector can briefly report a window larger
+      // than the model even though asynchronous compaction already finished.
+      let checkpointInstalledBeforePrompt = false;
+      if (this.backgroundCompaction?.result) {
+        checkpointInstalledBeforePrompt =
+          await this.installBackgroundCompactionIfReady(false);
+      }
       const promptNeedsCompaction = this.automaticCompactionNeeded([
         incomingUserMessage,
       ]);
-      let checkpointInstalledBeforePrompt = false;
       let reducedPromptMessages: AgentMessage[] | undefined;
       if (
         promptNeedsCompaction &&

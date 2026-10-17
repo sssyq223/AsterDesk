@@ -527,7 +527,7 @@ export const zhTW = {
     preparingNextRequest: "正在準備下一次請求…",
     compactingContext: "正在壓縮上下文…",
     recoveringTurn: "正在補救空回覆…",
-    retryingModel: "正在續接目前步驟 · 第 {{attempt}}/{{maxAttempts}} 次",
+    retryingModel: "正在重新連線 · 第 {{attempt}}/{{maxAttempts}} 次",
     retryingElapsed: "已等待 {{elapsed}}",
     retryExhausted: "模型請求重試已耗盡（已重試 {{attempts}} 次）",
     retryNow: "立即重試",

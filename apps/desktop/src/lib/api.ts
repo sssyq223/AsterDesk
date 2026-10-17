@@ -613,6 +613,12 @@ export const api = {
   getSettings: () => invoke<AppSettings>(IPC.invoke.settingsGet).then(normalizeSettings),
   setSettings: (settings: AppSettings) =>
     invoke(IPC.invoke.settingsSet, validateSettingsWrite(settings)),
+  getDataDir: () =>
+    invoke<{ path: string; restartRequired: boolean; configurable: boolean }>(
+      IPC.invoke.dataDirGet,
+    ),
+  setDataDir: (path: string) =>
+    invoke<{ path: string; restartRequired: boolean }>(IPC.invoke.dataDirSet, { path }),
   lanRemoteStatus: () => invoke<LanRemoteStatus>(IPC.invoke.lanRemoteStatus),
   lanRemoteIssuePairing: (input: LanRemoteIssuePairingRequest) =>
     invoke<LanRemotePairing>(IPC.invoke.lanRemoteIssuePairing, input),
@@ -836,6 +842,8 @@ export const api = {
     invoke<AgentPromptResponse>(IPC.invoke.agentSteer, req),
   prompt: (req: AgentPromptRequest) =>
     invoke<AgentPromptResponse>(IPC.invoke.agentPrompt, req),
+  continueFailedTurn: (sessionId: string) =>
+    invoke<AgentPromptResponse>(IPC.invoke.agentContinue, { sessionId }),
   enhancePrompt: (req: PromptEnhancementRequest) =>
     invoke<PromptEnhancementResponse>(IPC.invoke.promptEnhance, req),
   speechStatus: () => invoke<SpeechStatus>(IPC.invoke.speechGetStatus),

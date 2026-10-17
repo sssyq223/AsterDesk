@@ -562,9 +562,11 @@ function resultBlocks(
 
   // Browser snapshots are accessibility trees, not opaque JSON. Render the
   // tree as readable text and keep the URL/title as small metadata rows so an
-  // expanded row explains what the agent actually saw.
+  // expanded row explains what the agent actually saw. Click/fill results can
+  // carry the same post-action snapshot, which avoids forcing the model to
+  // spend a separate turn asking for the next tree.
   const browserAction = getBrowserToolAction(message.toolName, message.toolArgs);
-  if (browserAction === "snapshot" && details) {
+  if (browserAction && details) {
     const tree = stringAt(details, "tree");
     if (tree) blocks.push(codeBlock("content", tree, "text", { label: "页面结构" }));
     const metadata: ToolFieldRow[] = [];
@@ -573,6 +575,8 @@ function resultBlocks(
     if (title) metadata.push({ label: "标题", value: title });
     if (url) metadata.push({ label: "地址", value: url });
     if (metadata.length) blocks.push({ kind: "fields", role: "details", rows: metadata });
+    const snapshotError = stringAt(details, "snapshotError");
+    if (snapshotError) blocks.push({ kind: "note", role: "notice", text: `动作已完成，但刷新页面结构失败：${snapshotError}` });
     if (blocks.length) return blocks;
   }
 

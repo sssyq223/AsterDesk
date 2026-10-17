@@ -352,6 +352,22 @@ export function buildTranscriptEntries(
         assistantTurnHasCompletedAnswer(candidate)
       ) {
         return false;
+      } else if (candidate.kind === "assistant-error") {
+        // A manual retry continues the same user request. If that retry also
+        // fails before producing an answer, keep only the newest structured
+        // provider error; rendering every failed attempt as a separate card
+        // makes one request look like several messages and leaves a stale
+        // retry button above the current failure.
+        const previousError = entry.message.error;
+        const nextError = candidate.message.error;
+        if (
+          previousError &&
+          nextError &&
+          previousError.code === nextError.code &&
+          (previousError.retriable === true || nextError.retriable === true)
+        ) {
+          return false;
+        }
       }
     }
     return true;
@@ -383,10 +399,10 @@ function insertCompactionPart(
     const part = entry.parts[partIndex];
     if (part.kind === "message") {
       if (part.message.id !== messageId) continue;
-      // A checkpoint taken after a terminal answer belongs after the turn. Tool
-      // boundaries stay inside it because the provider may continue from that
-      // checkpoint without another user request.
-      if (partIndex === entry.parts.length - 1) return undefined;
+      // Keep the checkpoint in the turn even when it follows the terminal
+      // answer. The turn process owns the folded work history; putting this
+      // marker between two transcript entries makes it leak beside the final
+      // conclusion when the process disclosure is collapsed.
       const parts = entry.parts.slice();
       parts.splice(partIndex + 1, 0, { kind: "compaction", mark });
       return { ...entry, parts };

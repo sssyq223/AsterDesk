@@ -121,6 +121,50 @@ test("native smart-stop abort keeps one durable user row and never rewrites the 
   } finally { api.abort = originalAbort; api.replaceSessionMessages = originalReplace; api.getSession = originalGet; }
 });
 
+test("desktop stop restores an unanswered draft when the detail read is unavailable", async () => {
+  const id = "desktop-session";
+  const previous = { id: "previous", role: "assistant", content: "done", createdAt: "2026-09-14T00:00:00Z", status: "complete" };
+  const submitted = user("optimistic-1");
+  const state = {
+    activeSessionId: id,
+    sessions: [{ id, source: "desktop" }],
+    messages: [previous, submitted],
+    retainedTranscripts: {},
+    sessionHistory: {},
+    runningSessions: { [id]: true },
+    isRunning: true,
+    pendingPermissions: {},
+  };
+  const runtime = {
+    submittedComposerDrafts: new Map([[id, {
+      messageCountBeforeSend: 1,
+      draft: { text: "identical prompt", fileReferences: [] },
+    }]]),
+    loadFullSessionMessages: async () => { throw new Error("reconnecting"); },
+    cacheSessionTranscript() {},
+  };
+  const originalAbort = api.abort;
+  api.abort = async () => {};
+  try {
+    await createTranscriptSlice({
+      ...stateHarness(state),
+      runtime,
+      promptAttachmentsFromMessage: () => [],
+      viewingSessionIdForPrompt: () => null,
+      flushPendingSessionConfiguration: async () => {},
+    }).abort();
+    assert.deepEqual(state.messages, [previous]);
+    assert.deepEqual(state.composerPrefill, {
+      sessionId: id,
+      text: "identical prompt",
+      fileReferences: [],
+    });
+    assert.equal(state.isRunning, false);
+  } finally {
+    api.abort = originalAbort;
+  }
+});
+
 
 test("queue remove/prioritize preserve the Desktop opaque host turnId contract", async () => {
   const handlers = new Map();

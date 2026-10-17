@@ -54,6 +54,11 @@ pub struct EditSuccess {
     pub tag: String,
     pub warnings: Vec<String>,
     pub ops_echo: Vec<String>,
+    /// Exact line delta represented by the parsed Edit operations. This is
+    /// independent of the size of the surrounding file, so large edits do
+    /// not need a full before/after diff just to report their changed lines.
+    pub additions: usize,
+    pub deletions: usize,
     pub delete_file: bool,
     pub moved_to: Option<String>,
 }
@@ -581,6 +586,8 @@ pub fn apply_edit(
                 tag: expected,
                 warnings,
                 ops_echo: echo_ops(&parsed),
+                additions: 0,
+                deletions: live_lines.len(),
                 delete_file: true,
                 moved_to: None,
             },
@@ -611,6 +618,8 @@ pub fn apply_edit(
             tag: next_tag,
             warnings,
             ops_echo: echo_ops(&parsed),
+            additions: plan.inserts.values().map(Vec::len).sum(),
+            deletions: plan.deletes.len(),
             delete_file: false,
             moved_to: plan.mv,
         },

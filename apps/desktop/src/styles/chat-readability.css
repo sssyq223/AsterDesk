@@ -105,11 +105,14 @@
 
 .thread-content .thinking-prose {
   font-family: var(--font-sans);
-  font-size: var(--text-md);
+  font-size: var(--text-base);
   line-height: var(--chat-reading-leading);
   color: var(--chat-tool-ink);
 }
 
+/* Tool rows and their live status use the same 14px scale as assistant
+   Markdown. Keep this selector explicit so a tool keeps that size when it is
+   expanded. */
 .thread-content :is(.tool-row-header, .tool-activity-header,
   .tool-row-name, .tool-row-summary, .tool-row-agent,
   .tool-activity-label, .tool-activity-count, .tool-activity-thinking-summary,
@@ -161,12 +164,14 @@
   line-height: var(--chat-reading-leading);
 }
 
+/* Expanded tool bodies inherit the same 14px transcript scale. Their own
+   monospace declarations in messages.css still control code and file text. */
 .thread-content :is(.tool-row-content, .tool-file-list, .tool-match-list,
   .tool-fields, .tool-match-line-text, .tool-match-line-no, .tool-chip,
   .tool-row-section-head, .message-meta-chip) {
   font-family: var(--font-sans);
-  font-size: var(--text-md);
-  line-height: var(--leading-prose);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
   color: var(--chat-tool-ink);
 }
 
@@ -177,6 +182,13 @@
 .thread-content :is(.tool-row-name, .tool-activity-label) {
   color: var(--chat-tool-ink);
   font-weight: var(--font-weight-normal);
+}
+
+/* A running tool row uses the same quiet ink as its completed counterpart.
+   Keep the elapsed/turn label rule separate: that label is the live clock,
+   while this selector owns the file/search/bash action text. */
+.thread-content .tool-row-name.running {
+  color: var(--ds-text-muted);
 }
 
 .thread-content .tool-activity-thinking-summary {
@@ -206,23 +218,33 @@
 }
 
 /* The live process label and its step count form one metadata pair. */
-.thread-content :is(.tool-activity-label.running, .tool-activity-count) {
+.thread-content .tool-activity-count {
   color: var(--chat-tool-ink);
   font-size: var(--text-base);
   font-weight: var(--font-weight-normal);
 }
 
-/* Thinking is a neutral transcript status, not an info/accent state. Keep the
-   first and later thought rows on the same gray ink as ordinary tool rows. */
+/* The turn clock has one style in both live and settled states. The running
+   class belongs to tool labels; it must not make this header fade on pause. */
+.thread-content .turn-process-label {
+  color: var(--chat-tool-ink);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-normal);
+  opacity: 1;
+}
+
+/* Thinking uses the same transcript ink as ordinary tool rows. The muted token
+   is blue-gray in the light theme, which makes the first thought look faded. */
 .thread-content :is(
   .tool-row.thinking > .tool-row-header,
   .tool-row.thinking > .tool-row-header:hover,
   .tool-row.thinking .tool-row-icon,
   .tool-row.thinking .tool-row-name,
-  .tool-row.thinking .tool-row-thinking-preview,
+  .tool-activity-thinking-inline,
+  .tool-row-thinking-preview,
   .thinking-prose
 ) {
-  color: var(--ds-text-muted);
+  color: var(--chat-tool-ink);
 }
 
 /* Keep semantic error/success/warning ink: readability must not erase state. */
@@ -264,8 +286,7 @@
   line-height: var(--chat-reading-leading);
 }
 
-/* The runtime status below tool rows uses the same readable metrics as the
-   tool row above; the compact 13px/1.25 fallback made its baseline look too tight. */
+/* Runtime status below tool rows stays on the same 14px transcript scale. */
 .thread-content :is(
   .transcript-runtime-status > .run-activity-indicator,
   .tool-activity-runtime-status > .run-activity-indicator

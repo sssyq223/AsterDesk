@@ -316,6 +316,51 @@ export function registerAgentIpc({
     });
   });
 
+  handle(IPC.invoke.agentContinue, async (req: { sessionId: string }) => {
+    if (!sidecar || !host) throw new Error("backend unavailable");
+    rejectNativeAgentOperation(req.sessionId);
+    const releaseSessionOperation = await acquireSessionOperation(req.sessionId);
+    try {
+      if (activeTurns.has(req.sessionId)) {
+        throw Object.assign(new Error("session already has an active turn"), {
+          errorCode: ErrorCodes.AGENT_BUSY,
+        });
+      }
+      const session = (await host.call<{ session?: any }>("session.get", {
+        id: req.sessionId,
+      })).session;
+      if (!session) {
+        throw Object.assign(new Error("Session not found"), {
+          errorCode: ErrorCodes.NOT_FOUND,
+        });
+      }
+      const settings = await host.call<any>("settings.get");
+      const launch = await resolveAgentRuntimeLaunch(req.sessionId, session, settings);
+      const turn = await host.call<{ turnId?: string }>("session.beginTurn", {
+        sessionId: req.sessionId,
+        providerId: launch.providerId,
+        modelId: launch.modelId,
+      });
+      const durableTurnId = String(turn?.turnId ?? "").trim();
+      if (!durableTurnId) throw new Error("session.beginTurn returned no turn");
+      activeTurns.set(req.sessionId, durableTurnId);
+      activeTurnUsages.delete(req.sessionId);
+      try {
+        return await sidecar.call("agent.continue", {
+          ...launch.sidecarParams,
+          turnId: durableTurnId,
+        });
+      } catch (error) {
+        await finishTurn(req.sessionId, "error", (error as any)?.errorCode, {
+          turnId: durableTurnId,
+        });
+        throw error;
+      }
+    } finally {
+      releaseSessionOperation();
+    }
+  });
+
   handle(IPC.invoke.agentPrompt, async (req: AgentPromptRequest) => {
     if (!sidecar) throw new Error("sidecar unavailable");
     if (req.sessionId.startsWith("native-pi:")) {

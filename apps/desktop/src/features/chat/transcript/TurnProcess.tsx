@@ -7,7 +7,7 @@ import {
   processContainsMessage,
   turnElapsedSeconds,
   turnProcessStatus,
-  visibleProcessSteps,
+  turnProcessStepCount,
   type TurnTiming,
 } from "../../../lib/turn-process";
 import { IconChevronRight } from "../../../components/icons";
@@ -116,7 +116,7 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
     : terminalStatus
       ? [terminalStatus]
       : [elapsed, steps].filter((value): value is string => Boolean(value));
-  return <span className={`tool-activity-label${active ? " running" : ""}`}>
+  return <span className="tool-activity-label turn-process-label">
     {segments.length
       ? segments.map((segment, index) => (
           <Fragment key={`${segment}-${index}`}>
@@ -131,7 +131,8 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
 
 export function TurnProcess({
   processParts, turnParts, isActive, requestId, turnKey, startedAt,
-  thinkingDisplayMode, responseStarted, children,
+  thinkingDisplayMode, responseStarted, stepCountOverride = 0,
+  showHeader = true, runtimePhase, children,
 }: {
   processParts: readonly AssistantTurnPart[];
   turnParts: readonly AssistantTurnPart[];
@@ -141,6 +142,13 @@ export function TurnProcess({
   startedAt?: number;
   thinkingDisplayMode: "detailed" | "compact";
   responseStarted: boolean;
+  /** Highest live count observed for this turn; streamed thinking can be
+   * replaced by answer text in the provider snapshot. */
+  stepCountOverride?: number;
+  /** Keep the timing header visible even when there are no process steps yet. */
+  showHeader?: boolean;
+  /** Runtime/reconnect status stays in the same turn container as the clock. */
+  runtimePhase?: ReactNode;
   children: (open: boolean) => ReactNode;
 }) {
   const search = useContext(TranscriptSearchContext);
@@ -161,9 +169,10 @@ export function TurnProcess({
   // forcing it closed on every reconnect hid already-visible tool details and
   // made the browser clamp the transcript downward.
   const detailsId = useId();
-  const count = visibleProcessSteps(processParts.filter((part) =>
+  const projectedCount = turnProcessStepCount(processParts.filter((part) =>
     part.kind !== "message" || part.message.role !== "user",
   ), thinkingDisplayMode, isActive, responseStarted);
+  const count = Math.max(projectedCount, stepCountOverride);
   const hasSteps = count > 0;
   const hasPersistentRows = processParts.some((part) => part.kind === "compaction");
   const hasBody = hasSteps || hasPersistentRows;
@@ -181,22 +190,38 @@ export function TurnProcess({
         startedAt: effectiveStartedAt,
         endedAt: derivedEndedAt,
       };
+  // Change marker: the elapsed header and reconnect/runtime phase share this
+  // fixed turn slot; phase changes must update in place instead of inserting a
+  // new block above the streamed answer.
   return (
-    <section className={`turn-process${processOpen ? " open" : ""}${isActive ? " active" : ""}${hasPersistentRows ? " has-persistent-rows" : ""}`}>
-      <button type="button" ref={disclosure.titleRef} className="tool-activity-header"
-        aria-expanded={hasSteps ? processOpen : undefined}
-        aria-controls={hasBody ? detailsId : undefined}
-        disabled={!hasSteps}
-        onClick={() => { if (hasSteps) disclosure.toggle(); }}>
-        <TurnProcessLabel
-          timing={timing}
-          status={status}
-          count={count}
-        />
-        {hasSteps ? (
-          <span className="tool-activity-caret" aria-hidden><IconChevronRight size={12} /></span>
-        ) : null}
-      </button>
+    <section
+      className={`turn-process${processOpen ? " open" : ""}${isActive ? " active" : ""}${hasPersistentRows ? " has-persistent-rows" : ""}`}
+      data-phase-empty={runtimePhase ? undefined : "true"}
+    >
+      {showHeader ? (
+        <button type="button" ref={disclosure.titleRef} className="tool-activity-header"
+          aria-expanded={hasSteps ? processOpen : undefined}
+          aria-controls={hasBody ? detailsId : undefined}
+          disabled={!hasSteps}
+          onClick={() => { if (hasSteps) disclosure.toggle(); }}>
+          <TurnProcessLabel
+            timing={timing}
+            status={status}
+            count={count}
+          />
+          {hasSteps ? (
+            <span className="tool-activity-caret" aria-hidden><IconChevronRight size={12} /></span>
+          ) : null}
+        </button>
+      ) : null}
+      <div
+        className="transcript-runtime-phase turn-process-runtime-phase"
+        data-phase-empty={runtimePhase ? undefined : "true"}
+        aria-live="polite"
+        aria-hidden={!runtimePhase}
+      >
+        {runtimePhase}
+      </div>
       {/* Individual process chunks collapse, never interleaved user steering. */}
       {hasBody ? (
         <div id={detailsId} className="turn-process-body">

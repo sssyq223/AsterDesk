@@ -1419,13 +1419,19 @@ fn tool_edit(
             "root": root_label(root_kind),
             "deleted": true,
             "ops": success.ops_echo,
-            "changeStats": crate::review::change_line_stats(Some(&live), Some(b"")),
+            "changeStats": serde_json::json!({
+                "version": 1,
+                "complete": true,
+                "additions": success.additions,
+                "deletions": success.deletions,
+            }),
             "warnings": success.warnings,
         }));
     }
 
     let bytes = hashline::encode_success(&file);
     if let Some(dest) = &success.moved_to {
+        let source_line_count = hashline::split_lines(&hashline::normalize_file(&live).text).len();
         let (dest_resolved, dest_root) =
             resolve_tool_path_with_external(root, scratch, dest, allow_external_paths)
                 .map_err(|e| hashline::ToolError::new(e.clone(), e))?;
@@ -1460,7 +1466,12 @@ fn tool_edit(
             "movedFrom": display,
             "movedFromRoot": root_label(root_kind),
             "fileChanges": [
-                { "path": display, "root": root_label(root_kind), "changeStats": crate::review::change_line_stats(Some(&live), Some(b"")) },
+                { "path": display, "root": root_label(root_kind), "changeStats": serde_json::json!({
+                    "version": 1,
+                    "complete": true,
+                    "additions": 0,
+                    "deletions": source_line_count,
+                }) },
                 { "path": dest_display, "root": root_label(dest_root), "changeStats": crate::review::change_line_stats(destination_before.as_deref(), Some(&bytes)) },
             ],
             "ops": success.ops_echo,
@@ -1478,7 +1489,12 @@ fn tool_edit(
         "header": hashline::section_header(&display, &success.tag),
         "ops": success.ops_echo,
         "warnings": success.warnings,
-        "changeStats": crate::review::change_line_stats(Some(&live), Some(&bytes)),
+        "changeStats": serde_json::json!({
+            "version": 1,
+            "complete": true,
+            "additions": success.additions,
+            "deletions": success.deletions,
+        }),
     }))
 }
 
@@ -3575,6 +3591,59 @@ mod tests {
         .unwrap();
         assert_eq!(deleted["changeStats"]["deletions"], 1);
         assert!(!destination.exists());
+    }
+
+    #[tokio::test]
+    async fn edit_reports_operation_counts_for_large_files() {
+        let workspace = tempfile::tempdir().unwrap();
+        let file = workspace.path().join("large.txt");
+        let content = (1..=5_000)
+            .map(|line| format!("line-{line}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n";
+        let write = execute_tool_with_path_access(
+            Some(workspace.path()),
+            None,
+            "Write",
+            &serde_json::json!({ "path": "large.txt", "content": content }),
+            ToolExecutionOptions {
+                timeout_ms: None,
+                bash_options: None,
+                allow_external_paths: false,
+                hashline: None,
+            },
+        )
+        .await;
+        assert!(write.ok, "large write failed: {:?}", write.content);
+        assert_eq!(write.content["changeStats"]["complete"], true);
+        assert_eq!(write.content["changeStats"]["additions"], 5_000);
+
+        let edit = execute_tool_with_path_access(
+            Some(workspace.path()),
+            None,
+            "Edit",
+            &serde_json::json!({
+                "path": "large.txt",
+                "tag": write.content["tag"],
+                "ops": "PUT 2500.=2500:\n+changed\n",
+            }),
+            ToolExecutionOptions {
+                timeout_ms: None,
+                bash_options: None,
+                allow_external_paths: false,
+                hashline: None,
+            },
+        )
+        .await;
+        assert!(edit.ok, "large edit failed: {:?}", edit.content);
+        assert_eq!(edit.content["changeStats"]["complete"], true);
+        assert_eq!(edit.content["changeStats"]["additions"], 1);
+        assert_eq!(edit.content["changeStats"]["deletions"], 1);
+        assert_eq!(
+            std::fs::read_to_string(file).unwrap().lines().nth(2499),
+            Some("changed")
+        );
     }
 
     #[tokio::test]

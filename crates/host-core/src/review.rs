@@ -468,6 +468,17 @@ pub fn change_line_stats(before: Option<&[u8]>, after: Option<&[u8]>) -> Value {
     if before.contains(&0) || after.contains(&0) {
         return serde_json::json!({ "version": 1, "complete": false, "binary": true });
     }
+    // Creation and deletion have an unambiguous line delta even when the
+    // file is larger than the bounded diff preview. Do not mark those as
+    // unknown merely because producing hunks would be expensive.
+    if before_text.is_empty() || after_text.is_empty() {
+        return serde_json::json!({
+            "version": 1,
+            "complete": true,
+            "additions": after_text.lines().count(),
+            "deletions": before_text.lines().count(),
+        });
+    }
     let before: Vec<String> = before_text.lines().map(str::to_string).collect();
     let after: Vec<String> = after_text.lines().map(str::to_string).collect();
     // A tiny edit in a large file should not exhaust the LCS budget just

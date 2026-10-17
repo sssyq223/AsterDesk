@@ -51,6 +51,44 @@ function messageTokens(message: AgentMessage): number {
 }
 
 /**
+ * Preserve the newest historical user messages beside the rolling summary.
+ * Codex keeps a bounded copy of user requests for exactly this reason: a
+ * model summary may say "the three reference projects" while dropping their
+ * names, but the literal user messages still contain the identifiers needed
+ * to continue the task.
+ *
+ * The messages are stored separately from the contiguous retained tail. That
+ * keeps tool-call/result pairs atomic while allowing old user-supplied paths,
+ * repository names, URLs, and acceptance criteria to survive compaction.
+ */
+export function selectRetainedUserMessages(
+  messages: AgentMessage[],
+  maxTokens: number,
+  beforeIndex = messages.length,
+): AgentMessage[] {
+  const budget = Math.max(0, Math.floor(maxTokens));
+  if (budget === 0) return [];
+  const selected: AgentMessage[] = [];
+  let tokens = 0;
+  const end = Math.min(messages.length, Math.max(0, beforeIndex));
+  for (let index = end - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role !== "user" || !isRetainedTailMessage(message)) continue;
+    const cost = messageTokens(message);
+    if (cost > budget - tokens) {
+      // Match Codex's bounded newest-first policy: once the newest remaining
+      // request does not fit, older requests are less useful than the ones
+      // already selected and are left for the generated summary.
+      continue;
+    }
+    selected.push(message);
+    tokens += cost;
+    if (tokens >= budget) break;
+  }
+  return selected.reverse();
+}
+
+/**
  * Bound one message to a token budget by truncating its text blocks. Tool calls
  * and tool results keep their identity, so a truncated message is still a
  * provider-valid message.
@@ -136,6 +174,22 @@ export function replayRetainedTail(value: unknown): AgentMessage[] | undefined {
       : ({ ...message, timestamp: 0 } as AgentMessage);
   });
   return pruneOrphanToolResults(messages.filter(isReplayableAssistant));
+}
+
+/** Replay the separately persisted historical user-message anchors. */
+export function replayRetainedUserMessages(
+  value: unknown,
+): AgentMessage[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .filter(isRetainedTailMessage)
+    .filter((message) => message.role === "user")
+    .map((message) => {
+      const timestamp = (message as { timestamp?: unknown }).timestamp;
+      return typeof timestamp === "number" && Number.isFinite(timestamp)
+        ? message
+        : ({ ...message, timestamp: 0 } as AgentMessage);
+    });
 }
 
 function findLatestUserIndex(messages: AgentMessage[]): number {

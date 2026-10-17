@@ -192,6 +192,26 @@ export function visibleProcessSteps(
   return count;
 }
 
+/**
+ * Keep the aggregate step total stable when a streamed answer takes over from
+ * provider thinking. Thinking is transient for the disclosure body, but once
+ * an answer exists it has already occupied a visible process step; dropping it
+ * from the clock at that exact transition makes the live header lose its
+ * suffix. A turn with thinking only still settles to zero as before.
+ */
+export function turnProcessStepCount(
+  parts: readonly AssistantTurnPart[],
+  mode: ThinkingDisplayMode,
+  active: boolean,
+  responseStarted = false,
+): number {
+  const visible = visibleProcessSteps(parts, mode, active, responseStarted);
+  if (!responseStarted) return visible;
+  // The fallback is a historical count. Use an active projection so a thought
+  // that ended as the answer began remains counted after the turn settles.
+  return Math.max(visible, visibleProcessSteps(parts, mode, true, false));
+}
+
 export type TurnTiming = { startedAt?: number; endedAt?: number };
 export type RuntimeTurnTiming = TurnTiming & {
   turnId: string;

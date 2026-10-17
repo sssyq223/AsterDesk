@@ -1,6 +1,26 @@
 export const TRANSCRIPT_REPIN_THRESHOLD_PX = 48;
 
 /**
+ * Distance to the meaningful end of the transcript. The scroller's raw
+ * `scrollHeight` also contains the composer dock/runway padding, which is
+ * intentionally blank and must not make the latest-message affordance appear.
+ */
+export function transcriptMeaningfulDistanceFromBottom({
+  scrollHeight,
+  paddingBottom = 0,
+  scrollTop,
+  clientHeight,
+}: {
+  scrollHeight: number;
+  paddingBottom?: number;
+  scrollTop: number;
+  clientHeight: number;
+}): number {
+  const reservedBottom = Number.isFinite(paddingBottom) ? Math.max(0, paddingBottom) : 0;
+  return Math.max(0, scrollHeight - reservedBottom - scrollTop - clientHeight);
+}
+
+/**
  * Sub-pixel slack for scroll events that no user input produced.
  *
  * A fractional device pixel ratio makes the browser report a position a

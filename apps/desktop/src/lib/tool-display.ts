@@ -64,11 +64,15 @@ export function formatToolValue(value: unknown): string {
 }
 
 function bareToolName(toolName?: string): string {
-  return (toolName || "")
+  const normalized = (toolName || "")
     .split(".")
     .pop()!
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "");
+  // Bundled plugin tools are exposed as names such as
+  // `plugin_pi_browser_Browser`; retain the final tool identity after the
+  // provider namespace has been stripped.
+  return normalized.endsWith("browser") ? "browser" : normalized;
 }
 
 /** Browser calls carry their meaning in `args.action`, not in a path/query. */
@@ -100,17 +104,54 @@ export function getBrowserToolResultSummary(
   action: BrowserToolAction,
   result: unknown,
 ): string {
-  if (!result || typeof result !== "object" || Array.isArray(result)) return "";
-  const envelope = result as Record<string, unknown>;
-  const payload =
-    envelope.details && typeof envelope.details === "object" && !Array.isArray(envelope.details)
-      ? envelope.details as Record<string, unknown>
-      : envelope;
-  if (action === "snapshot") {
+  const parseRecord = (value: unknown): Record<string, unknown> | null => {
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      return value as Record<string, unknown>;
+    }
+    if (typeof value !== "string" || !value.trim().startsWith("{")) return null;
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown>
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const envelope = parseRecord(result);
+  if (!envelope) return "";
+  let payload = parseRecord(envelope.details) ?? envelope;
+  // Imported/live rows can carry the host result only in the text block.
+  if (!payload.tree && Array.isArray(envelope.content)) {
+    for (const block of envelope.content) {
+      const record = parseRecord(block);
+      const parsed = parseRecord(record?.text);
+      if (parsed) {
+        payload = parseRecord(parsed.details) ?? parsed;
+        break;
+      }
+    }
+  }
+  // Click/fill now include the fresh accessibility tree by default. Reuse the
+  // same compact summary so the collapsed row explains the resulting page
+  // state without forcing another snapshot round trip.
+  if (action === "snapshot" || (typeof payload.tree === "string" && payload.tree.trim())) {
     const tree = typeof payload.tree === "string" ? payload.tree : "";
     const nodes = tree ? tree.split("\n").filter((line) => line.trim()).length : 0;
     const title = typeof payload.title === "string" ? payload.title.trim() : "";
+    const visibleText = tree
+      .split("\n")
+      .flatMap((line) => {
+        const match = line.match(/(?:StaticText|link|button|heading)\s+"([^"]+)"/);
+        return match?.[1] ? [match[1].trim()] : [];
+      })
+      .filter((text, index, all) => text && all.indexOf(text) === index)
+      .filter((text) => text !== title)
+      .slice(0, 2)
+      .join(" · ");
+    if (title && visibleText) return compact(`${title} · ${visibleText}`, 180);
     if (nodes > 0 && title) return `${title} · ${nodes} 个页面元素`;
+    if (visibleText) return compact(visibleText, 180);
     if (nodes > 0) return `${nodes} 个页面元素`;
     if (title) return title;
   }
@@ -273,7 +314,14 @@ export function getToolSummary(toolName: string | undefined, args: unknown) {
   if (args && typeof args === "object") {
     const record = args as Record<string, unknown>;
     const key = getToolSummaryKey(toolName, args);
-    if (key) return compact(summaryText(record[key]));
+    if (key) {
+      const value = compact(summaryText(record[key]));
+      if (action === "list" && (key === "pattern" || key === "glob")) {
+        const root = summaryText(record.path ?? record.cwd).trim();
+        return root ? `匹配 ${value} · ${compact(root, 120)}` : `匹配 ${value}`;
+      }
+      return value;
+    }
     const fallback = formatToolValue(record);
     if (fallback && fallback !== "{}") return compact(fallback);
   }

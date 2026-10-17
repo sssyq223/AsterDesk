@@ -530,7 +530,7 @@ export const en = {
     preparingNextRequest: "Preparing next request…",
     compactingContext: "Compacting context…",
     recoveringTurn: "Recovering empty response…",
-    retryingModel: "Resuming the current step · attempt {{attempt}}/{{maxAttempts}}",
+    retryingModel: "Reconnecting · attempt {{attempt}}/{{maxAttempts}}",
     retryingElapsed: "waiting {{elapsed}}",
     retryExhausted: "Could not resume the current step after {{attempts}} attempts; completed tools and file changes were preserved",
     retryNow: "Retry now",

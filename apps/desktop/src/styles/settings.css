@@ -676,6 +676,24 @@
   justify-content: flex-end;
 }
 
+.settings-data-dir-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: min(100%, 420px);
+}
+
+.settings-data-dir-path {
+  min-width: 0;
+  max-width: 280px;
+  overflow: hidden;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /*
   A toggle paired with an icon action (prompt enhancement). The control column
   has no gap of its own, so the two would otherwise touch.
@@ -1037,6 +1055,28 @@
   text-align: right;
   color: var(--ds-text-primary);
   font-size: var(--text-md);
+}
+
+.settings-about-title {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Local build marker used to distinguish the reconnect-layout test package. */
+.settings-build-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--ds-raised);
+  color: var(--ds-text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs-plus);
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .settings-pill-select,
@@ -3728,10 +3768,12 @@
 .settings-general .settings-row-copy { flex: 1 1 0%; min-width: 0; }
 .settings-general .settings-row-desc { max-width: none; overflow-wrap: anywhere; }
 .settings-general .settings-row-control { width: auto; max-width: min(50%, 360px); justify-content: flex-end; flex-wrap: wrap; }
+.settings-general .settings-data-dir-control { min-width: 0; width: min(100%, 420px); }
 @container general-settings (max-width: 640px) {
   .settings-general .settings-row { flex-direction: column; align-items: stretch; gap: 8px; }
   .settings-general .settings-row-copy { flex-basis: auto; width: 100%; }
   .settings-general .settings-row-control { max-width: 100%; width: 100%; justify-content: flex-start; }
+  .settings-general .settings-data-dir-control { width: 100%; justify-content: flex-start; }
   .settings-general .settings-proxy-control, .settings-general .settings-font-size { min-width: 0; max-width: 100%; }
   .settings-general .settings-font-size .settings-segment { flex-wrap: wrap; }
 }

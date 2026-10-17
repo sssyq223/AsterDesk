@@ -191,7 +191,12 @@ export class BrowserPane {
       height: Math.max(0, Math.round(Number(bounds.height) || 0)),
     };
     this.bounds = safe;
-    if (this.view && this.visible) this.view.setBounds(safe);
+    if (this.view && this.visible) {
+      // Renderer/plugin surfaces can be reattached while the browser is
+      // visible. Re-add the guest here as well as updating its bounds so it
+      // remains the top native view and keeps receiving real pointer input.
+      this.attach();
+    }
   }
 
   setVisible(visible: boolean): void {

@@ -525,6 +525,7 @@ export function Composer({
       data-composer-dock={variant}
     >
       <div className="composer-stack">
+        <ComposerChangesSummary compact />
         <GoalStatusBar />
         {planCheckpoint?.status === "pending" ? (
           <PlanApprovalBar
@@ -540,7 +541,6 @@ export function Composer({
             Native Pi session is read-only: {activeSessionSummary?.readOnlyReason ?? "continuation unavailable"}.
           </div>
         ) : null}
-        <ComposerChangesSummary compact />
         <ComposerStatus
           t={t}
           queuedPrompts={queuedPrompts}

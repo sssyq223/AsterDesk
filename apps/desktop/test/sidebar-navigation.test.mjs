@@ -59,8 +59,33 @@ test("sidebar brand returns to the chat home", () => {
   assert.match(brandButton, /data-nav="home"/);
   assert.match(brandButton, /ariaLabel=\{t\("nav\.home"\)\}/);
   assert.match(brandButton, /onClick=\{\(\) => setPage\("chat"\)\}/);
-  assert.match(brandButton, /<BrandLogo size=\{26\}/);
+  assert.doesNotMatch(brandButton, /<BrandLogo/);
   assert.match(brandButton, /t\("app\.shellName"\)/);
+});
+
+test("top-level sidebar sections expose persistent collapse controls", () => {
+  assert.match(sidebarSource, /SIDEBAR_SECTION_STATE_KEY/);
+  assert.match(sidebarSource, /toggleSidebarSection\("pinned"\)/);
+  assert.match(sidebarSource, /toggleSidebarSection\("projects"\)/);
+  assert.match(sidebarSource, /toggleSidebarSection\("sessions"\)/);
+  assert.match(sidebarSource, /aria-controls="sidebar-pinned-content"/);
+  assert.match(sidebarSource, /aria-controls="sidebar-projects-content"/);
+  assert.match(sidebarSource, /aria-controls="sidebar-sessions-content"/);
+  assert.match(sidebarSource, /hidden=\{collapsedSections\.pinned\}/);
+  assert.match(sidebarSource, /hidden=\{collapsedSections\.projects\}/);
+  assert.match(sidebarSource, /hidden=\{collapsedSections\.sessions\}/);
+});
+
+test("top-level disclosure arrows stay after the label and branding keeps a small left inset", () => {
+  assert.match(
+    globalStyles,
+    /\.sidebar-section-collapse-toggle\s*\{[^}]*direction:\s*ltr;/s,
+  );
+  assert.match(
+    globalStyles,
+    /\.sidebar-section-collapse-toggle\s*>\s*svg\s*\{[^}]*order:\s*2;/s,
+  );
+  assert.match(globalStyles, /\.brand\s*\{[^}]*padding:\s*0 6px 0 20px;/s);
 });
 
 test("sidebar header retains branding and exposes search notifications and collapse", () => {
@@ -343,6 +368,7 @@ test("sidebar primary actions precede history and reuse shell commands", async (
   assert.match(appSource, /<Sidebar[\s\S]*?onNewTask=\{\(\) => void runMenuCommand\("newTask"\)\}[\s\S]*?onOpenSearch=\{\(\) => setSearchOpen\(true\)\}/);
   assert.match(appSource, /case "newTask":[\s\S]*?await store\.newSession\(\)/);
   assert.match(globalStyles, /\.sidebar-primary-action > span\s*\{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/s);
+  assert.match(globalStyles, /\.sidebar-primary-action\s*\{[^}]*font-size:\s*var\(--text-base\);/s);
 });
 
 test("collapsed titlebars keep only the sidebar toggle while chat has no duplicate actions", async () => {

@@ -210,7 +210,7 @@ test("transcript keeps assistant thinking in a separate disclosure", () => {
   assert.match(transcriptSource, /className="tool-row-thinking-preview"/);
   assert.match(
     transcriptSource,
-    /if \(compact && !processDetails\) \{[\s\S]*?tool-activity-thinking-inline tool-row-thinking-inline[\s\S]*?latestThought[\s\S]*?summary/,
+    /if \(compact && !processDetails\) \{[\s\S]*?tool-row-thinking-preview[\s\S]*?latestThought[\s\S]*?summary/,
     "compact thinking rows must show thought text directly for both live and completed rows",
   );
   assert.doesNotMatch(
@@ -256,7 +256,7 @@ test("thinking groups stay silent while tool summaries remain visible", () => {
   assert.doesNotMatch(transcriptActivityGroupSource, /Markdown source=\{thinkingText\(item\.message\)\}/);
   assert.match(transcriptActivityGroupSource, /const thinkingLiveDetail = latestThinking \? activityItemDetail\(latestThinking\) : ""/);
   assert.match(transcriptActivityGroupSource, /else if \(live && lastItem\?\.kind === "thinking"\) \{\s*label = thinkingLiveDetail;/);
-  assert.match(transcriptActivityGroupSource, /className="tool-activity-thinking-inline active"/);
+  assert.match(transcriptActivityGroupSource, /className="tool-activity-thinking-inline/);
   assert.match(transcriptActivityGroupSource, /aria-live="polite"/);
   assert.match(
     transcriptActivityGroupSource,

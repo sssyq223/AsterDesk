@@ -42,12 +42,12 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.match(transcript, /const specializedActivity = agentActivity/);
   assert.match(transcript, /!hasSpecializedActivity/);
   assert.match(transcript, /const showPendingTurn = transcriptRunning && lastEntry\?\.kind !== "assistant-turn"/);
-  assert.match(transcript, /<TurnProcessLabel timing=/);
+  assert.match(transcript, /<TurnProcessLabel[\s\S]*?timing=/);
   assert.doesNotMatch(transcript, /\{showWorking \? <WorkingIndicator \/> : null\}/);
   assert.match(transcript, /function PlanningIndicator\(/);
   assert.match(transcript, /data-testid="planning-indicator"/);
   assert.match(transcript, /const showPlanning =/);
-  assert.match(transcript, /showPlanning \? \([\s\S]*?<PlanningIndicator kind=\{planningKind\} \/>/);
+  assert.match(transcript, /showPlanning[\s\S]*?<PlanningIndicator kind=\{planningKind\} \/>/);
   assert.match(
     transcript,
     /planningState === "planning"[\s\S]*!activeToolGroup[\s\S]*!assistantIsAnswering/,
@@ -72,9 +72,9 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.doesNotMatch(messagesStyles, /\.tool-activity-current/);
   assert.match(messagesStyles, /\.working-indicator-mark\s*\{/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="waiting-model"\]/);
-  assert.match(transcript, /const runtimeStatusLane = transcriptRunning;/);
+  assert.match(transcript, /const runtimeStatusLane =[\s\S]*?hasAssistantTail/);
   assert.match(transcript, /className="transcript-runtime-status"/);
-  assert.match(chatShellStyles, /\.transcript-runtime-status > \.run-activity-indicator/);
+  assert.match(chatShellStyles, /\.transcript-runtime-phase > :is\(\.run-activity-indicator, \.planning-state-indicator, \.transcript-runtime-reconnect\)/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="compacting"\]/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="recovering"\]/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="retrying"\]/);
@@ -116,11 +116,23 @@ test("active turns show immediate and phase-specific feedback without a progress
   }
   assert.match(store, /agentStatuses: Record<string, AgentStatus>/);
   assert.match(store, /event\.type === "status"/);
-  // Runtime feedback remains a normal tail row instead of a fixed reserve.
-  assert.match(transcript, /const runtimeStatusLane = transcriptRunning;/);
-  assert.match(transcript, /\{runtimeStatusLane \? \(/);
+  // Runtime feedback is one fixed prefix before the live assistant entry.
+  assert.match(transcript, /const runtimeReconnect = reconnectRecordRef\.current\.active/);
+  assert.match(transcript, /const runtimePhase = runtimeReconnect \?\? \(/);
+  assert.match(transcript, /const runtimeStatusLane =[\s\S]*?hasAssistantTail/);
+  assert.match(transcript, /function PersistentReconnectRow\(/);
   assert.match(transcript, /className="transcript-runtime-status"/);
   assert.match(transcript, /className="transcript-runtime-timing"/);
+  assert.match(transcript, /className="transcript-runtime-phase"/);
+  assert.match(transcript, /const hasAssistantTail = tailEntry\?\.kind === "assistant-turn"/);
+  assert.match(transcript, /const runtimeStatusLane =[\s\S]*?hasAssistantTail/);
+  assert.match(transcript, /runtimePhase=\{runtimePhase\}/);
+  assert.match(transcript, /runtimePhase=\{runtimePhase\}/);
+  assert.match(transcript, /showHeader=\{!isActive \|\| !hideProcessHeader\}/);
+  assert.match(transcript, /groupProcess && \(processHasVisibleWork \|\| isActive \|\| hadLiveTurnProcessRef\.current\)/);
+  assert.match(transcript, /hadLiveTurnProcessRef\.current/);
+  assert.match(transcript, /className="transcript-runtime-phase turn-process-runtime-phase"/);
+  assert.match(transcript, /data-phase-empty=\{runtimePhase === null \? "true" : undefined\}/);
   assert.match(transcript, /className="transcript-runtime-timing transcript-terminal-timing"/);
   assert.match(transcript, /tailEntry\?\.kind === "assistant-error"/);
   assert.match(transcript, /latestTurnResult\?\.status === "failed"/);
@@ -129,6 +141,8 @@ test("active turns show immediate and phase-specific feedback without a progress
     chatShellStyles,
     /\.transcript-runtime-status \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?gap: var\(--transcript-body-gap\);[\s\S]*?overflow: visible;/
   );
+  assert.match(chatShellStyles, /\.transcript-runtime-status\[data-phase-empty="true"\]/);
+  assert.match(chatShellStyles, /\.transcript-runtime-status\[data-phase-empty="true"\] > \.transcript-runtime-phase/);
   // The normal-flow status row must not paint a surface of its own.
   const laneRule =
     chatShellStyles.match(/\.transcript-runtime-status \{[\s\S]*?\n\}/)?.[0] ?? "";
@@ -160,6 +174,8 @@ test("active turns show immediate and phase-specific feedback without a progress
     messagesStyles,
     /\.planning-state-indicator \{[\s\S]*?margin: 8px 0;[\s\S]*?padding: 0;[\s\S]*?font-size: var\(--text-base\);/,
   );
-  assert.match(messagesStyles, /\.turn-process-body \{[\s\S]*?gap: 8px;/);
+  assert.match(messagesStyles, /\.turn-process-body \{[\s\S]*?gap: var\(--chat-transcript-row-gap, 8px\);/);
+  assert.match(messagesStyles, /\.turn-process-step > \.tool-activity-group \.tool-activity-thinking-inline,[\s\S]*?\.turn-process-step > \.tool-activity-thinking-inline \{[\s\S]*?margin: 0;[\s\S]*?padding: 0;/);
   assert.match(messagesStyles, /\.turn-process\.open > \.turn-process-body \{[\s\S]*?padding-top: 8px;/);
+  assert.match(chatShellStyles, /\.turn-process-runtime-phase \{[\s\S]*?margin-top: calc\(var\(--runtime-status-gap, 4px\) - var\(--chat-transcript-row-gap, 8px\)\);/);
 });

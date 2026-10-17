@@ -104,6 +104,7 @@ import {
   applyDevelopmentUserData,
   desktopDataDir,
   migrateLegacyData,
+  readConfiguredDataDir,
 } from "./data-paths";
 import { createPlanUiProbe } from "./plan-ui-probe";
 import type { McpControlController, McpControlServer } from "./mcp-control";
@@ -521,7 +522,10 @@ const {
   safeOpenExternal,
 } = desktopServices;
 
-const dataDir = desktopDataDir(isDevelopmentBuild);
+const dataDir = desktopDataDir(
+  isDevelopmentBuild,
+  readConfiguredDataDir(app.getPath("userData")),
+);
 // The plugin runtime resolves this root from the environment rather than taking
 // it as a parameter, and a profile split across two directories is the
 // divergence D236 closes.
@@ -1241,6 +1245,7 @@ function registerIpc() {
     safeOpenExternal,
     updater,
     dataDir,
+    userDataDir: app.getPath("userData"),
     activeTurns,
     isTurnDispatchable,
     sessionProjects,

@@ -4,6 +4,7 @@ import { createAssistantMessageEventStream, type AssistantMessage } from "@earen
 import { Type } from "typebox";
 import { formatSessionMessage, type SessionMessageOrigin } from "@asterdesk/shared";
 import { buildSessionContext } from "./session-context.js";
+import { DEFAULT_RUNTIME_SYSTEM_PROMPT } from "./mode-prompts.js";
 import {
   COMPACTION_FALLBACK_MARKER,
   DesktopAgentRuntime,
@@ -145,6 +146,7 @@ function createRuntime(
     provider: RuntimeProviderConfig;
     mode: Mode | "chat";
     behaviorMode: import("@asterdesk/shared").AgentBehaviorMode;
+    systemPrompt: string;
     thinkingLevel: SessionThinkingLevel;
     history: UiMessage[];
     compaction: ContextCompactionRecord;
@@ -175,6 +177,7 @@ function createRuntime(
     provider: overrides.provider ?? provider,
     commandShell: overrides.commandShell ?? commandShell,
     thinkingLevel: overrides.thinkingLevel ?? "medium",
+    systemPrompt: overrides.systemPrompt,
     history: overrides.history,
     compaction: overrides.compaction,
     compactionSettings: overrides.compactionSettings,
@@ -436,8 +439,11 @@ describe("DesktopAgentRuntime configuration matching", () => {
 
     expect(prompt).toContain("answer in the same language the user writes in");
     expect(prompt).toContain(
-      "never leave the user with no new text for more than one tool batch or 60 seconds",
+      "never leave the user with no new text for more than one tool batch or 30 seconds",
     );
+    expect(prompt).toContain("at least every 30 seconds or four tool calls");
+    expect(prompt).toContain("tool rows, and activity indicators do not count as communication");
+    expect(prompt).toContain("answer that message visibly before continuing");
     // The observed failure: a 2830-character conclusion written into thinking
     // while the visible text stayed empty, twice in a row.
     expect(prompt).toContain("must be answered in your visible text");
@@ -447,14 +453,18 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
-  it("keeps Fast collaboration narration concise without changing Safe mode", async () => {
+  it("keeps Fast collaboration narration visible and concise", async () => {
     const fast = createRuntime({ behaviorMode: "fast" });
     const fastPrompt = (fast as any).agent.state.systemPrompt as string;
 
     expect(fastPrompt).toContain(
-      "In Fast mode, do not narrate routine progress before tool calls",
+      "Fast mode keeps tool choreography efficient, but it never makes the work silent",
     );
-    expect(fastPrompt).toContain("Do not narrate routine progress between tool calls");
+    expect(fastPrompt).toContain("Before each coherent batch of tool calls, write one short visible sentence");
+    expect(fastPrompt).toContain("Limit a batch to at most six tool calls");
+    expect(fastPrompt).toContain("at least every 30 seconds or four tool calls");
+    expect(fastPrompt).toContain("tool rows, and activity indicators do not count as communication");
+    expect(fastPrompt).toContain("For browser work, name the page and the action you are about to take");
     expect(fastPrompt).not.toContain(
       "Before each batch of tool calls, write one short sentence",
     );
@@ -467,6 +477,22 @@ describe("DesktopAgentRuntime configuration matching", () => {
     );
     expect(safePrompt).not.toContain("Keep visible narration minimal while tools are running");
     await safe.dispose();
+  });
+
+  it("keeps operational collaboration rules with a custom persona", async () => {
+    const runtime = createRuntime({
+      systemPrompt: "You are a focused repository specialist.",
+    });
+    const prompt = (runtime as any).agent.state.systemPrompt as string;
+
+    expect(prompt).toContain("You are a focused repository specialist.");
+    expect(prompt).not.toContain(DEFAULT_RUNTIME_SYSTEM_PROMPT);
+    expect(prompt).toContain("Before each batch of tool calls");
+    expect(prompt).toContain("at least every 30 seconds or four tool calls");
+    expect(prompt).toContain("Make the final message self-contained");
+    expect(prompt).toContain("Tool batching:");
+
+    await runtime.dispose();
   });
 
   it("steers search through the scopeable tools instead of shell pipelines", async () => {
@@ -2098,6 +2124,10 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     });
     expect(next.context.tools.some((tool: any) => tool.name === "BrowserPreview")).toBe(
       true,
+    );
+    expect(next.context.systemPrompt).toContain("<visible_progress_checkpoint>");
+    expect(next.context.systemPrompt).toContain(
+      "Before issuing another batch, write one or two short visible sentences",
     );
 
     await runtime.dispose();
@@ -5483,7 +5513,12 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       retainedTail: [
         { role: "user", content: "remembered ask", timestamp: 0 },
       ],
-      details: { generation: 1 },
+      details: {
+        generation: 1,
+        retainedUserMessages: [
+          { role: "user", content: "reference openai/codex", timestamp: 0 },
+        ],
+      },
       providerId: "local",
       modelId: "local-model",
       createdAt: "2026-07-31T00:00:00Z",
@@ -5506,6 +5541,9 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     expect(
       preparation.value.retainedTail.map((message: any) => message.content),
     ).toEqual(["remembered ask", "later ask"]);
+    expect(
+      preparation.value.retainedUserMessages.map((message: any) => message.content),
+    ).toEqual(["reference openai/codex"]);
     await runtime.dispose();
   });
 
@@ -6265,6 +6303,68 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     }
   });
 
+  it("keeps exact reference projects in the checkpoint beside the model summary", async () => {
+    const runtime = createRuntime({
+      history: [
+        {
+          id: "reference-user",
+          role: "user",
+          content: "请参考 openai/codex、D:\\pi-desktop 和 anthropics/claude-code。",
+          createdAt: "2026-07-28T00:00:00Z",
+          status: "complete",
+        },
+        {
+          id: "old-assistant",
+          role: "assistant",
+          content: "已读取参考项目，继续检查实现。" + "x".repeat(60_000),
+          createdAt: "2026-07-28T00:00:00.500Z",
+          status: "complete",
+        },
+        {
+          id: "current-user",
+          role: "user",
+          content: "继续实现上下文压缩。",
+          createdAt: "2026-07-28T00:00:01Z",
+          status: "complete",
+        },
+      ],
+    });
+    vi.spyOn(runtime as any, "contextBudget").mockReturnValue({
+      tokens: 240_000,
+      hardLimit: 224_000,
+      requestHeadroom: 32_000,
+      keepRecentTokens: 8_000,
+    });
+    vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue(
+      summaryResult("参考了三个开源项目。"),
+    );
+
+    try {
+      const build = await (runtime as any).buildCheckpoint(
+        new AbortController().signal,
+        "completed_turn",
+      );
+      expect(build.ok).toBe(true);
+      expect(build.checkpoint.details).toMatchObject({
+        retainedUserMessageCount: 1,
+        retainedUserMessages: [
+          expect.objectContaining({
+            role: "user",
+            content: expect.stringContaining("openai/codex"),
+          }),
+        ],
+      });
+      const compacted = buildSessionContext(
+        (runtime as any).entriesWithCompaction(build.checkpoint),
+      ).messages;
+      expect(JSON.stringify(compacted)).toContain("openai/codex");
+      expect(JSON.stringify(compacted)).toContain("pi-desktop");
+      expect(JSON.stringify(compacted)).toContain("anthropics/claude-code");
+    } finally {
+      await runtime.dispose();
+    }
+  });
+
   /** Over the boundary until the checkpoint's summary is part of the context. */
   function budgetSpy(runtime: DesktopAgentRuntime) {
     return vi.spyOn(runtime as any, "contextBudget").mockImplementation(
@@ -6465,7 +6565,7 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     await runtime.dispose();
   });
 
-  it("keeps a ready background checkpoint prepared until the hard boundary", async () => {
+  it("installs a ready background checkpoint before the hard boundary", async () => {
     const host = { call: vi.fn().mockResolvedValue(undefined) };
     const runtime = createRuntime({ host, history });
     vi.spyOn(runtime as any, "contextBudget").mockReturnValue({
@@ -6484,12 +6584,12 @@ describe("DesktopAgentRuntime inline context compaction", () => {
 
     await (runtime as any).prepareNextTurn(nextTurn);
 
-    expect(host.call).not.toHaveBeenCalledWith(
+    expect(host.call).toHaveBeenCalledWith(
       "session.appendCompaction",
       expect.anything(),
     );
-    expect((runtime as any).backgroundCompaction).toBe(job);
-    expect((runtime as any).activeCompaction).toBeUndefined();
+    expect((runtime as any).backgroundCompaction).toBeUndefined();
+    expect((runtime as any).activeCompaction).toBeDefined();
     await runtime.dispose();
   });
 
@@ -9217,24 +9317,18 @@ describe("DesktopAgentRuntime compaction summary retry and sizing (#543, ADR 028
     await runtime.dispose();
   });
 
-  it("reduces an oversized prompt once before giving up on the summary", async () => {
+  it("does not reduce an oversized prompt before giving up on the summary", async () => {
     const runtime = createRuntime();
-    // 8k window leaves ~4-6k tokens for the prompt; 15 capped tool results
-    // serialize to ~30k characters and overshoot, the reduced prefixes fit.
+    // 8k window leaves ~4-6k tokens for the prompt; the complete tool results
+    // overshoot and must remain intact instead of being rewritten.
     const budget = { hardLimit: 6_000, requestHeadroom: 2_000 };
     const input = preparation(
       Array.from({ length: 15 }, (_, index) => toolResultOf("y".repeat(5_000), index)),
     );
 
     expect((runtime as any).compactionSummaryWouldExceedBudget(input, budget)).toBe(true);
-    const fitted = (runtime as any).fitSummaryInputToBudget(input, budget);
-    expect(fitted).toBeDefined();
-    expect(fitted).not.toBe(input);
-    expect(fitted.messagesToSummarize).toHaveLength(15);
-    for (const message of fitted.messagesToSummarize) {
-      expect(message.content[0].text.length).toBeLessThan(600);
-    }
-    // The original preparation is untouched: the checkpoint still files the
+    expect((runtime as any).fitSummaryInputToBudget(input, budget)).toBeUndefined();
+    // The original preparation remains untouched so a retry can send the
     // complete messages behind its boundary.
     expect((input.messagesToSummarize[0] as any).content[0].text).toHaveLength(5_000);
     await runtime.dispose();
@@ -9270,7 +9364,7 @@ describe("DesktopAgentRuntime compaction summary retry and sizing (#543, ADR 028
     await runtime.dispose();
   });
 
-  it("sends the reduced prompt to the model instead of skipping the summary", async () => {
+  it("sends complete messages in rolling chunks instead of reducing the summary", async () => {
     const constrainedProvider: RuntimeProviderConfig = {
       ...provider,
       modelConfig: {
@@ -9338,14 +9432,14 @@ describe("DesktopAgentRuntime compaction summary retry and sizing (#543, ADR 028
     );
 
     expect(build.ok).toBe(true);
-    expect(generate).toHaveBeenCalledTimes(1);
+    expect(generate).toHaveBeenCalledTimes(4);
     const sent = generate.mock.calls[0]?.[0] as any;
     const sentResults = sent.messagesToSummarize.filter(
       (message: any) => message.role === "toolResult",
     );
-    expect(sentResults).toHaveLength(resultCount);
+    expect(sentResults.length).toBeGreaterThan(0);
     for (const message of sentResults) {
-      expect(message.content[0].text.length).toBeLessThan(600);
+      expect(message.content[0].text.length).toBe(5_000);
     }
     // The checkpoint itself still covers every message and carries no
     // fallback marker: this was a real summary, not retained-tail recovery.

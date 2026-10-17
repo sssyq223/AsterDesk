@@ -31,6 +31,19 @@ describe("classifyAgentError", () => {
       .toMatchObject({ code: "PROVIDER_ERROR", retriable: false });
   });
 
+  it("retries model-capacity responses even when a gateway labels them 400", () => {
+    for (const message of [
+      "400: Selected model is at capacity. Please try a different model.",
+      "422: model capacity is full",
+      "The selected model is unavailable; try a different model",
+    ]) {
+      expect(classifyAgentError(message)).toMatchObject({
+        code: "PROVIDER_RATE_LIMITED",
+        retriable: true,
+      });
+    }
+  });
+
   it("detects context overflow from 400 bodies and bare messages", () => {
     expect(
       classifyAgentError(

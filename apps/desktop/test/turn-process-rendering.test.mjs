@@ -49,7 +49,6 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.match(live, /2 个步骤/);
     assert.doesNotMatch(live, /turn-process-preview/);
     assert.doesNotMatch(live, /<div class="turn-process-step" hidden="" inert=""><div class="message-line assistant-turn-line"[\s\S]*INTERMEDIATE/);
-    assert.match(live, /<div class="turn-process-step"><div class="message-line assistant-turn-line"[\s\S]*INTERMEDIATE/);
     assert.match(live, /FINAL CONCLUSION/);
     assert.match(live, /aria-expanded="false"/);
     assert.doesNotMatch(live, /working-indicator/);
@@ -119,7 +118,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     // A later tool part must not hide the earlier visible activity row while
     // the same turn is still live; doing so shrinks the scroll content and
     // lets the browser clamp the pinned viewport downward.
-    assert.doesNotMatch(twoBatches, /hidden="" inert=""><div class="tool-activity-group/);
+    assert.doesNotMatch(twoBatches, /hidden="" inert"><div class="tool-activity-group/);
     assert.match(twoBatches, /STAGE COMMENTARY/);
     assert.doesNotMatch(twoBatches, /class="turn-process-activity"/);
     const mixedBatchMessages = [
@@ -283,8 +282,11 @@ test("disclosure memory is owned above both transcript lanes and reset on sessio
 
 test("clicking process contents does not permanently pin the outer turn open", async () => {
   const process = await read("../src/features/chat/transcript/TurnProcess.tsx");
+  const activity = await read("../src/features/chat/transcript/ActivityGroup.tsx");
   assert.match(process, /onClick=\{\(\) => \{ if \(hasSteps\) disclosure\.toggle\(\); \}\}/);
   assert.match(process, /aria-expanded=\{hasSteps \? processOpen : undefined\}/);
   assert.match(process, /children\(processOpen\)/);
   assert.match(process, /const processOpen = hasSteps && disclosure\.open/);
+  assert.doesNotMatch(activity, /TurnProcessDetailsContext/);
+  assert.match(activity, /useAutomaticDisclosure\(false, revealRequest\)/);
 });

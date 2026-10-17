@@ -6,7 +6,6 @@ import {
   type CompactionPreparation,
 } from "@earendil-works/pi-agent-core";
 import type { RetryPolicy, Usage } from "@earendil-works/pi-ai";
-import { truncateMessageText } from "./agent-messages.js";
 import { DEFAULT_MAX_TOKENS } from "./provider-binding.js";
 
 /**
@@ -17,13 +16,14 @@ import { DEFAULT_MAX_TOKENS } from "./provider-binding.js";
  * budget guard used to add up `estimateTokens` over the raw messages instead,
  * so a session whose bulk was tool output looked several times larger than the
  * prompt it would actually send and was routed to retained-tail recovery
- * without ever asking the model (issue #543). These helpers size the prompt the
- * way pi builds it, and shrink the input one bounded step before giving up.
+ * without ever asking the model (issue #543). These helpers now size and split
+ * the complete serialized input; the runtime never rewrites messages to make
+ * a failed summary fit.
  */
 
 /**
- * One compaction summary is best-effort: automatic compaction has a retained-tail
- * fallback, but a 20-second deadline was too short for a large summary request:
+ * One compaction summary is best-effort, but a 20-second deadline was too short
+ * for a large summary request:
  * real sessions repeatedly fell back even while ordinary model calls remained
  * healthy. Background generation does not block the active response, so allow
  * each attempt two minutes and retain the bounded transient retry policy.
@@ -34,7 +34,7 @@ export const COMPACTION_SUMMARY_REQUEST_TIMEOUT_MS = 120_000;
  * its classifier calls transient (overload, 5xx, dropped streams, timeouts);
  * quota, auth, and malformed-request failures return on the first attempt.
  * Waits are 2s and 4s, so fast transient failures add at most ~6s of wall
- * clock before the retained-tail fallback runs.
+ * clock before the failure is surfaced for an explicit retry.
  */
 export const COMPACTION_SUMMARY_MAX_RETRIES = 2;
 export const COMPACTION_SUMMARY_RETRY_BASE_MS = 2_000;
@@ -46,9 +46,9 @@ export const COMPACTION_SUMMARY_RETRY_POLICY: RetryPolicy = {
 };
 
 /**
- * Per-tool-result character cap on the reduced input. pi already caps at 2 000
- * when serializing; the reduced pass keeps a prefix a quarter of that so the
- * model still sees what each call returned without the bulk.
+ * Legacy reduction constants are retained for compatibility with old callers
+ * and migration tests. Automatic compaction does not call the reducer: tool
+ * results and thinking blocks are sent in full or the request is retried.
  */
 export const COMPACTION_REDUCED_TOOL_RESULT_CHARS = 500;
 
@@ -86,11 +86,9 @@ export function estimateSummaryPromptTokens(input: CompactionSummaryInput): numb
 }
 
 /**
- * One bounded reduction of the summary input: tool results keep a short prefix
- * and assistant thinking is dropped. User text, assistant text, and tool call
- * arguments survive intact, so the summary still covers every message the
- * checkpoint will file behind its boundary. Returns undefined when nothing was
- * reducible, so the caller can fall back without a pointless second request.
+ * Compatibility helper for callers that explicitly request a reduced copy.
+ * The automatic runtime deliberately does not call this function because a
+ * summary retry must preserve every durable message byte-for-byte.
  */
 export function reduceSummaryInput<T extends CompactionSummaryInput>(
   input: T,
@@ -192,15 +190,11 @@ export function planSummaryChunks(
       current = [];
       tokens = 0;
     }
-    current.push(
-      cost > budget
-        ? truncateMessageText(
-            message,
-            budget * 4,
-            SUMMARY_CHUNK_TRUNCATION_MARKER,
-          )
-        : message,
-    );
+    // Never cut a user/tool message merely to make compaction fit. The caller
+    // will retry the summary request or surface a compaction failure, leaving
+    // the durable transcript untouched instead of installing a lossy window.
+    if (cost > budget) return undefined;
+    current.push(message);
     tokens += Math.min(cost, budget);
   }
   if (current.length > 0) chunks.push(current);

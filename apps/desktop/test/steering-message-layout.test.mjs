@@ -19,7 +19,10 @@ test("assistant column sizing and rhythm cannot leak into nested steering rows",
     assert.equal(value(`.message-row.${role} > .message-col`, "align-items"), "flex-start");
   }
   assert.equal(value(".message-row.user .message-col", "align-items"), "flex-end");
-  assert.equal(value(".message-row.assistant > .message-col", "gap"), "8px");
+  assert.equal(
+    value(".message-row.assistant > .message-col", "gap"),
+    "var(--chat-transcript-row-gap, 8px)",
+  );
 });
 
 test("transparent assistant bubbles are scoped to their owner, not a nested user bubble", () => {
@@ -43,10 +46,19 @@ test("embedded user rows span the prose column so ordinary flex-end aligns the b
 test("streaming prose and process prose share geometry and a single gap owner", () => {
   assert.equal(value(".turn-process-body", "padding"), "0");
   assert.equal(value(".turn-process-body", "display"), "flex");
-  assert.equal(value(".turn-process-body", "gap"), value(".message-row.assistant > .message-col", "gap"));
+  assert.equal(value(".turn-process-body", "gap"), "var(--chat-transcript-row-gap, 8px)");
   assert.equal(value(".turn-process", "margin"), "0");
+  assert.equal(value(".turn-process", "gap"), "var(--chat-transcript-row-gap, 8px)");
   assert.equal(value(".turn-process-step > .assistant-turn-fragment", "margin-block"), "0");
   assert.equal(value(".turn-process-step > .tool-activity-group", "margin-block"), "0");
+  const progress = ".turn-process-step > .assistant-turn-line > .assistant-turn-fragment";
+  assert.equal(value(progress, "padding"), "0");
+  assert.equal(value(progress, "margin"), "0");
+  assert.equal(value(progress, "font-size"), undefined);
+  assert.equal(value(progress, "line-height"), undefined);
+  assert.equal(value(`${progress} > .prose-chat`, "font-size"), undefined);
+  assert.equal(value(`${progress} > .prose-chat`, "line-height"), undefined);
+  assert.equal(value(`${progress} > .prose-chat > p`, "margin"), undefined);
   assert.equal(value(".turn-process-step > .tool-activity-group:not(.has-subagents) .tool-activity-body", "padding"), "6px 0 0");
   assert.equal(value(".turn-process-step > .tool-activity-group:not(.has-subagents) .tool-activity-body", "gap"), "6px");
 });

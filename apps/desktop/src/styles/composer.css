@@ -87,6 +87,7 @@
   display: inline;
   color: var(--ds-text-secondary);
   font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-normal);
   line-height: var(--leading-body);
 }
@@ -1068,8 +1069,9 @@
 
 .goal-status-bar {
   display: flex;
+  flex-wrap: wrap;
   min-width: 0;
-  width: min(820px, calc(100% - 48px));
+  width: calc(100% - 24px);
   min-height: 32px;
   align-items: center;
   gap: 8px;
@@ -1147,11 +1149,58 @@
 .goal-status-action:not(:disabled) { cursor: pointer; }
 .goal-status-action:not(:disabled):hover { background: var(--ds-bg-hover); color: var(--ds-text-primary); }
 .goal-status-action:disabled { opacity: 0.35; }
-.goal-status-chevron { opacity: 0.7; }
+.goal-status-chevron {
+  opacity: 0.7;
+  cursor: pointer;
+}
+.goal-status-chevron:hover,
+.goal-status-chevron:focus-visible {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+.goal-status-chevron.is-expanded > svg { transform: rotate(180deg); }
+
+.goal-status-details {
+  flex: 1 0 100%;
+  min-width: 0;
+  max-height: 180px;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-top: 1px solid var(--ds-border-subtle);
+  color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-prose);
+  white-space: pre-wrap;
+}
 
 @media (max-width: 720px) {
-  .goal-status-bar { width: calc(100% - 20px); }
+  .goal-status-bar { width: calc(100% - 24px); }
   .goal-status-path { display: none; }
+}
+
+/* Match the compact toolbar to the chat pane, not the browser window. */
+@container main-pane (max-width: 720px) {
+  .composer-toolbar { flex-wrap: nowrap; gap: 4px; }
+  .composer-toolbar .composer-left,
+  .composer-toolbar .composer-right { flex-wrap: nowrap; gap: 4px; }
+  .composer-toolbar .composer-left { flex: 0 1 auto; }
+  .composer-toolbar .composer-right { flex: 1 1 auto; min-width: 0; }
+  .composer-toolbar .composer-permission { min-width: 0; max-width: 116px; }
+  .composer-toolbar .composer-permission .mode-chip { max-width: 116px; padding-inline: 7px !important; }
+  .composer-toolbar .composer-model-thinking { flex: 1 1 auto; min-width: 0; }
+  .composer-toolbar .composer-model-thinking-chip { width: 100%; min-width: 0; }
+  .composer-toolbar .composer-model-thinking-model { max-width: min(34cqw, 150px); }
+  .composer-toolbar .composer-model-thinking-level { max-width: 48px; }
+
+  .composer-toolbar .context-inspector-ring-value {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: flex-start;
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 .goal-status-bar.is-editing {

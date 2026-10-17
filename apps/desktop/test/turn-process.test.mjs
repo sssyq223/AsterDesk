@@ -9,6 +9,7 @@ const {
   processPartHasVisibleContent,
   isTransientThinkingVisible,
   visibleProcessSteps,
+  turnProcessStepCount,
   resolveThinkingDisplayMode,
   shouldAutoOpenTurnProcess,
   shouldGroupTurnProcess,
@@ -125,6 +126,26 @@ test("a transient provider error is hidden when the same turn later has a comple
   assert.equal(entries.filter((entry) => entry.kind === "assistant-turn").length, 1);
 });
 
+test("a failed manual retry keeps only the newest retriable error card", () => {
+  const error = (id) => message(id, "assistant", "", {
+    status: "error",
+    error: {
+      code: "PROVIDER_RATE_LIMITED",
+      message: "Selected model is at capacity",
+      retriable: true,
+    },
+  });
+  const { entries } = buildTranscriptEntries([
+    message("u", "user", "request"),
+    error("first-error"),
+    error("second-error"),
+  ]);
+  assert.deepEqual(
+    entries.filter((entry) => entry.kind === "assistant-error").map((entry) => entry.message.id),
+    ["second-error"],
+  );
+});
+
 test("a completed answer settles a turn after a failed tool", () => {
   const entry = turn([
     message("user", "user", "Inspect"),
@@ -170,6 +191,22 @@ test("provider thinking stops being a step as soon as the answer starts", () => 
   assert.equal(isTransientThinkingVisible(thinking, true, true), false);
   assert.equal(visibleProcessSteps(process, "compact", true, false), 1);
   assert.equal(visibleProcessSteps(process, "compact", true, true), 0);
+});
+
+test("the aggregate clock keeps a thinking step after streamed text starts", () => {
+  const thinking = message("think", "assistant", "", {
+    thinking: "Incorporating animation cleanup",
+    status: "streaming",
+  });
+  const process = projectTurnProcess(turn([
+    thinking,
+    message("answer", "assistant", "The answer is streaming", {
+      status: "streaming",
+    }),
+  ])).process;
+
+  assert.equal(turnProcessStepCount(process, "compact", true, true), 1);
+  assert.equal(turnProcessStepCount(process, "compact", false, true), 1);
 });
 
 test("an empty provider thinking frame cannot create a blank process step", () => {

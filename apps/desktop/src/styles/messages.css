@@ -259,6 +259,16 @@
   }
 }
 
+@container main-pane (max-width: 560px) {
+  .asktool-card-header {
+    align-items: flex-start;
+  }
+
+  .asktool-card-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
 /* Pre-stream/runtime feedback uses the same prose metrics as the transcript
    instead of a smaller status-only scale. */
 .working-indicator {
@@ -408,8 +418,10 @@
   left: 0;
   z-index: 20;
   display: block;
-  width: min(360px, calc(100vw - 32px));
-  padding: 10px 12px;
+  width: min(420px, calc(100vw - 32px));
+  min-width: min(320px, calc(100vw - 32px));
+  max-width: none;
+  padding: 14px 16px;
   background: color-mix(in oklab, var(--ds-error) 10%, var(--ds-bg-elevated-opaque));
   box-shadow: var(--ds-shadow-dialog);
   opacity: 0;
@@ -436,8 +448,8 @@
   margin: 9px 0 0 24px;
   color: var(--ds-text-secondary);
   font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: var(--leading-normal);
+  font-size: var(--text-sm);
+  line-height: var(--leading-relaxed, var(--leading-normal));
   overflow-wrap: anywhere;
 }
 
@@ -448,6 +460,13 @@
 }
 
 @media (max-width: 560px) {
+  .run-activity-error-popover.message-error {
+    left: auto;
+    right: 0;
+  }
+}
+
+@container main-pane (max-width: 560px) {
   .run-activity-error-popover.message-error {
     left: auto;
     right: 0;
@@ -649,8 +668,8 @@
   overflow: hidden;
   color: var(--ds-text-secondary);
   font-family: var(--font-mono);
-  font-size: var(--text-xs-plus);
-  line-height: var(--leading-compact-plus);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading, var(--leading-prose));
   text-overflow: ellipsis;
   white-space: nowrap;
   direction: rtl;
@@ -797,6 +816,9 @@
 
 .review-change-diff .diff-line-text {
   padding: 3px 10px 3px 4px;
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading, var(--leading-prose));
 }
 
 .review-change-diff .diff-inline-change {
@@ -1020,6 +1042,18 @@
 }
 
 @media (max-width: 560px) {
+  .permission-card-meta {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .permission-card-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@container main-pane (max-width: 560px) {
   .permission-card-meta {
     align-items: flex-start;
     flex-direction: column;
@@ -1977,14 +2011,16 @@
   flex: 0 0 auto;
   align-items: center;
   gap: 8px;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-body);
 }
 
 .transcript-completed-changes.is-compact .transcript-completed-changes-label {
   display: inline;
   color: var(--ds-text-secondary);
-  font-size: var(--text-base);
   font-weight: var(--font-weight-normal);
-  line-height: var(--leading-body);
 }
 
 .transcript-completed-changes.is-compact .transcript-completed-changes-totals {
@@ -1993,8 +2029,7 @@
 
 .transcript-completed-changes.is-compact .transcript-completed-changes-totals > .diff-counts,
 .transcript-completed-changes.is-compact .composer-changes-incomplete {
-  font-size: var(--text-base);
-  line-height: var(--leading-body);
+  font: inherit;
 }
 
 .transcript-completed-changes.is-compact .transcript-completed-changes-files,
@@ -2084,9 +2119,9 @@
 .transcript-completed-changes-totals > .diff-counts,
 .transcript-completed-changes-file > .diff-counts > span {
   font-family: var(--font-sans);
-  font-size: var(--text-xs-plus);
+  font-size: var(--text-base);
   font-variant-numeric: tabular-nums;
-  line-height: var(--leading-compact-plus);
+  line-height: var(--leading-body);
 }
 
 .transcript-completed-changes-more {
@@ -2272,6 +2307,24 @@
   }
 }
 
+@container main-pane (max-width: 560px) {
+  .message-error-heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .message-error-actions {
+    width: calc(100% - 24px);
+    flex-basis: calc(100% - 24px);
+    margin-inline-start: 24px;
+    justify-content: flex-start;
+  }
+
+  .message-error-details dl {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+}
+
 /* Thinking prose base tokens — detailed rules live with .prose-chat. */
 
 /* Codex-style tool activity: lightweight disclosure rows, not boxed cards */
@@ -2304,12 +2357,22 @@
   min-height: 26px;
   align-items: center;
   margin: 7px 0;
-  line-height: var(--leading-compact);
+  line-height: var(--chat-reading-leading, var(--leading-prose));
   padding: 2px 5px;
-  color: var(--ds-text-muted);
-  font-size: var(--text-sm-plus);
+  color: var(--chat-tool-ink, var(--ds-info));
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The thinking-only row is one transcript step. Its legacy inline margins
+   made the gap to reconnect and duration rows larger than every other step. */
+.turn-process-step > .tool-activity-group .tool-activity-thinking-inline,
+.turn-process-step > .tool-activity-thinking-inline {
+  min-height: var(--chat-transcript-line-height, 24.5px);
+  margin: 0;
+  padding: 0;
 }
 
 .tool-activity-header {
@@ -2923,7 +2986,7 @@
 }
 
 .tool-row-head.is-run:has(.tool-row-header:not(:disabled)):hover {
-  background: var(--ds-bg-hover);
+  background: transparent;
 }
 
 .tool-row-head.is-run:has(.tool-row-header:not(:disabled)):hover
@@ -3077,7 +3140,7 @@
   display: block;
   width: 15px;
   height: 15px;
-  border-radius: 3px;
+  border-radius: var(--radius-hairline);
   object-fit: contain;
 }
 
@@ -3755,11 +3818,14 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
   .image-lightbox-nav-side { position:static; pointer-events:auto; transform:none; }
 .image-lightbox-viewport > img.image-lightbox-image { position:absolute; left:50%; top:50%; display:block; max-width:none; max-height:none; object-fit:contain; border-radius:var(--radius-md); transform:translate(-50%, -50%); user-select:none; }
 .image-lightbox-status { margin:auto; padding:16px; text-align:center; }
+/* Change marker: shared tool/thinking/prose rhythm used by the timing turn. */
 /* Match the PI transcript rhythm: assistant rows have a 6px inset, adjacent
  * blocks use an 8px column gap, and tool entries retain their 6px breathing
  * room inside the disclosure. */
 .message-row.assistant { padding-block: 6px; }
-.message-row.assistant > .message-col { gap: 8px; }
+.message-row.assistant > .message-col {
+  gap: var(--chat-transcript-row-gap, 8px);
+}
 .tool-activity-group { margin-block: 6px; }
 .tool-row { margin-block: 6px; }
 .tool-activity-preview { margin-block: 0; }
@@ -3773,6 +3839,11 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
 
 /* One disclosure owns the process; tools retain their own detail controls. */
 .turn-process {
+  display: flex;
+  flex-direction: column;
+  /* Keep the body/prose rhythm at 8px. The phase row below applies the
+     compact 4px clock-to-phase offset without changing phase-to-body spacing. */
+  gap: var(--chat-transcript-row-gap, 8px);
   width: 100%;
   margin: 0;
   min-width: 0;
@@ -3804,14 +3875,11 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--chat-transcript-row-gap, 8px);
   padding: 0;
 }
 
 .turn-process.open > .turn-process-body {
-  padding-top: 8px;
-}
-.turn-process.has-persistent-rows > .turn-process-body {
   padding-top: 8px;
 }
 .turn-process-step { width: 100%; min-width: 0; }
@@ -3856,8 +3924,23 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
   padding-inline: 0;
 }
 
+/* The first assistant line below the elapsed-time header is ordinary answer
+   prose. Keep the process wrapper from changing its geometry; typography is
+   supplied by the same `.thread-content .prose-chat` rule as the final answer. */
+.turn-process-step > .assistant-turn-line > .assistant-turn-fragment {
+  box-sizing: border-box;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+
 .turn-process > .tool-activity-header:disabled {
   cursor: default;
+  /* The header is disabled only when there is nothing to disclose. Its
+     elapsed label is still real transcript metadata, so the global disabled
+     button opacity must not fade it after a paused turn. */
+  opacity: 1;
+  color: var(--chat-tool-ink, var(--ds-info));
 }
 
 .thinking-compact {
@@ -4049,4 +4132,4 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
 .turn-process-compaction-status .working-elapsed {
   line-height: var(--leading-tight);
 }
-.turn-process-body { gap: 8px; }
+.turn-process-body { gap: var(--chat-transcript-row-gap, 8px); }

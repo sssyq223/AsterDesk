@@ -374,7 +374,8 @@ test("the user row is inserted before the host round trip and echoed under the s
   const editUserMessage = transcriptSlice.slice(
     transcriptSlice.indexOf("editUserMessage: async"),
   );
-  assert.match(editUserMessage, /messages: \[\.\.\.kept, optimisticMessage\]/);
+  assert.match(editUserMessage, /messages: kept/);
+  assert.match(editUserMessage, /runtime\.insertOptimisticUserMessage\(sessionId, optimisticMessage\)/);
   assert.match(editUserMessage, /messageId: optimisticMessage\.id/);
   // The host persists and echoes under the renderer's id when it is a fresh UUID.
   assert.match(

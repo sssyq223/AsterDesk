@@ -370,7 +370,11 @@ test("completed compaction checkpoints remain visible in the transcript", () => 
 
   assert.deepEqual(
     entries.map((entry) => entry.kind),
-    ["message", "assistant-turn", "compaction", "message", "assistant-turn"],
+    ["message", "assistant-turn", "message", "assistant-turn"],
+  );
+  assert.deepEqual(
+    entries[1].parts.map((part) => part.kind),
+    ["message", "compaction"],
   );
 });
 

@@ -271,6 +271,9 @@
   /* The live elapsed row becomes the settled turn-process header in place.
      Sharing this metric keeps its text baseline fixed across that handoff. */
   --turn-process-header-height: 34px;
+  --chat-transcript-row-gap: 8px;
+  /* The clock-to-runtime phase is a compact status pair. Keep it at the
+     main-branch 4px rhythm; ordinary prose/tool rows still use 8px. */
   --runtime-status-gap: 4px;
   box-sizing: border-box;
   width: min(100%, var(--chat-content-max-width));
@@ -398,13 +401,11 @@
   padding: 2px 0 12px;
 }
 
-/* Runtime feedback is ordinary transcript flow. A newly submitted turn is
- * positioned above the composer with room for this status and the answer to
- * grow below it; it never reserves a permanent tail slot. */
+/* Change marker: stable timing/reconnect lane geometry. */
+/* The pre-stream turn has one fixed runtime prefix. Once an assistant entry
+ * exists, TurnProcess renders the same rows inside that entry so settling does
+ * not reparent the clock or reconnect message. */
 .transcript-runtime-status {
-  /* This is space between two rows, not the transcript's one-line vertical
-     rhythm. Reusing --chat-transcript-gap here expanded it to a full 24.5px
-     line in readability mode. */
   --transcript-body-gap: var(--runtime-status-gap, 4px);
   box-sizing: border-box;
   display: flex;
@@ -414,28 +415,35 @@
   min-width: 0;
   position: relative;
   z-index: 10;
-  height: auto;
-  /* Keep both tail rows reserved for the whole running turn. The timing row is
-   * always mounted; the phase row (waiting, planning, retrying, compacting)
-   * comes and goes as ownership moves between the runtime, tools, and streamed
-   * answer. Without this second-line reserve, pinned follow moves the existing
-   * transcript up when the phase appears and back down when it clears (issue
-   * #323). Use the same readable line metric as the rendered rows so font-scale
-   * changes cannot reintroduce a fractional height mismatch. */
+  padding-block: 6px;
+  height: calc(
+    var(--turn-process-header-height, 34px) +
+      var(--transcript-body-gap) +
+      var(--chat-transcript-line-height, 24.5px) + 12px
+  );
   min-height: calc(
     var(--turn-process-header-height, 34px) +
       var(--transcript-body-gap) +
-      var(--chat-transcript-line-height, 24.5px)
+      var(--chat-transcript-line-height, 24.5px) + 12px
   );
   max-height: none;
   overflow: visible;
 }
 
-/* Once a turn already has its own process header, the runtime lane has no
- * timing row to show. Do not reserve that empty 34px slot before a reconnect
- * or retry label; it made the status look detached from the tool row above. */
-.transcript-runtime-status[data-timing-empty="true"] {
-  min-height: var(--chat-transcript-line-height, 24.5px);
+/* Once the answer/tool stream owns the second line, there is no runtime phase
+ * to reserve. Keep only the elapsed row; an empty phase slot was the large
+ * white band visible during ordinary streaming. A persisted reconnect row
+ * does not take this branch because it supplies real phase content. */
+.transcript-runtime-status[data-phase-empty="true"] {
+  gap: 0;
+  height: calc(var(--turn-process-header-height, 34px) + 12px);
+  min-height: calc(var(--turn-process-header-height, 34px) + 12px);
+}
+
+.transcript-runtime-status[data-phase-empty="true"] > .transcript-runtime-phase {
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .transcript-runtime-timing {
@@ -451,33 +459,80 @@
   border-bottom: 0;
 }
 
-.transcript-runtime-timing[data-empty="true"] {
-  height: 0;
-  min-height: 0;
-  border-bottom: 0;
+.transcript-runtime-timing .turn-process-label {
+  color: var(--chat-tool-ink, var(--ds-info));
+  opacity: 1;
 }
 
-.transcript-runtime-status > .run-activity-indicator,
-.transcript-runtime-status > .planning-state-indicator {
+.transcript-runtime-phase {
   position: relative;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  height: auto;
-  min-height: 0;
-  max-height: none;
-  margin: 0;
+  height: var(--chat-transcript-line-height, 24.5px);
+  min-height: var(--chat-transcript-line-height, 24.5px);
+  display: flex;
+  align-items: center;
   padding: 0;
   z-index: 1;
+  overflow: visible;
+}
+
+/* The phase row is also rendered inside an active TurnProcess. Keep the same
+ * 4px separation from the clock and the normal transcript gap below it so
+ * moving from live to settled state does not change its parent geometry. */
+.turn-process-runtime-phase {
+  /* The parent keeps the normal 8px body rhythm; pull only this row up by 4px
+     so the clock-to-phase pair matches the pre-stream runtime lane. */
+  margin-top: calc(var(--runtime-status-gap, 4px) - var(--chat-transcript-row-gap, 8px));
+  margin-bottom: 0;
+}
+
+/* Keep the inner runtime slot mounted across retry phase changes. An empty
+ * slot has no height and no overflow, but its stable DOM position prevents
+ * reconnect text from being inserted above the answer and moving the clock. */
+.turn-process-runtime-phase[data-phase-empty="true"] {
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.turn-process[data-phase-empty="true"] {
+  gap: 0;
+}
+
+.turn-process[data-phase-empty="true"] > .turn-process-runtime-phase {
+  margin-top: 0;
+}
+
+.transcript-runtime-phase > :is(.run-activity-indicator, .planning-state-indicator, .transcript-runtime-reconnect) {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: var(--chat-transcript-line-height, 24.5px);
+  min-height: var(--chat-transcript-line-height, 24.5px);
+  align-items: center;
+  margin: 0;
+  padding: 0;
   font-size: var(--text-base);
   line-height: var(--chat-reading-leading, var(--leading-prose));
-  overflow: visible;
+  overflow: hidden;
+}
+
+/* A reconnect is a completed transcript event, not a transient spinner. It
+ * stays in the same phase row after the provider resumes, so the resumed
+ * answer/tool content is appended below it without a remove/reinsert jump. */
+.transcript-runtime-phase > .transcript-runtime-reconnect {
+  color: var(--chat-tool-ink, var(--ds-info));
+  opacity: 1;
 }
 
 /* Keep the phase glyph inside the conversation column. It participates in the
  * same inline row as the label so the glyph cannot protrude past the pane's
  * left edge. */
-.transcript-runtime-status > .run-activity-indicator
+.transcript-runtime-phase > .run-activity-indicator
   :is(.working-indicator-phase-icon, .working-indicator-mark) {
   position: relative;
   left: 0;
@@ -487,8 +542,8 @@
  * inline label single-line so changing retry details does not create a second
  * block in the transcript; the full error remains in the focused popover owned
  * by RunActivityIndicator. */
-.transcript-runtime-status > .run-activity-indicator .working-indicator-label,
-.transcript-runtime-status > .planning-state-indicator {
+.transcript-runtime-phase .working-indicator-label,
+.transcript-runtime-phase > .planning-state-indicator > :last-child {
   display: block;
   flex: 1 1 auto;
   min-width: 0;
@@ -500,7 +555,7 @@
 /* The waiting clock belongs to its label, not to the far edge of the row.
    Other phases keep their flexible label because retry controls may need the
    remaining width. */
-.transcript-runtime-status
+.transcript-runtime-phase
   > .run-activity-indicator[data-phase="waiting-model"]
   .working-indicator-label {
   flex: 0 1 auto;

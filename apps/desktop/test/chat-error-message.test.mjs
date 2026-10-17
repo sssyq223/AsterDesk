@@ -53,8 +53,10 @@ test("assistant error messages expose readable provider details without an autom
     transcriptStore.indexOf("retryAssistantMessage: async"),
     transcriptStore.indexOf("editUserMessage: async"),
   );
-  assert.match(retryAction, /if \(index < 0\) index = state\.messages\.length/);
-  assert.match(retryAction, /prepareTranscriptAction\(\{ get, set \}, runtime, root\.id\)/);
+  assert.match(retryAction, /api\.continueFailedTurn\(sessionId\)/);
+  assert.doesNotMatch(retryAction, /truncateFromMessageId/);
+  assert.match(retryAction, /const failed = target\.status === "error"/);
+  assert.match(retryAction, /editUserMessage\(root\.id, root\.content, root\.attachments\)/);
   assert.equal((component.match(/assistantErrorKindIcon\(kind\)/g) ?? []).length, 1, "error message shows one kind icon");
 
 // Issue #234: the localized NETWORK_ERROR summary cannot tell DNS from TLS from

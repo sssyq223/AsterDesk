@@ -9,7 +9,6 @@ test('readability styles load after feature styles and before responsive rules',
 });
 test('chat readability uses scalable sizes and keeps transcript English typography unified', () => {
   assert.match(css, /font-size: var\(--text-base\)/);
-  assert.match(css, /font-size: var\(--text-md\)/);
   assert.match(css, /font-size: var\(--text-sm\)/);
   assert.match(css, /font-family: var\(--font-sans\)/);
   assert.doesNotMatch(css, /\.tool-row-head\.is-run \.tool-row-summary[\s\S]*?font-family:\s*var\(--font-mono\)/);
@@ -17,6 +16,7 @@ test('chat readability uses scalable sizes and keeps transcript English typograp
   assert.match(css, /--chat-tool-ink: var\(--ds-info\)/);
   assert.match(css, /--chat-tool-heading: var\(--ds-info\)/);
   assert.match(css, /\.thread-content :is\(\.tool-row-name, \.tool-activity-label\)\s*\{[\s\S]*?color: var\(--chat-tool-ink\);[\s\S]*?font-weight: var\(--font-weight-normal\)/);
+  assert.match(css, /\.thread-content \.tool-row-name\.running\s*\{[\s\S]*?color: var\(--ds-text-muted\);/);
   assert.match(css, /\.thread-content \.tool-activity-label\s*\{[\s\S]*?font-weight: var\(--font-weight-normal\)/);
   assert.match(css, /\.tool-row-content\.is-error[\s\S]*color: var\(--ds-error\)/);
   assert.match(
@@ -33,7 +33,7 @@ test('runtime phase colors and Markdown code sizes survive readability overrides
 test('chat typography keeps prose and activity rows aligned while code remains compact', () => {
   const tokens = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8');
   assert.match(css, /\.thread-content \.prose-chat:not\(\.thinking-prose\)\s*\{[^}]*font-size: var\(--text-base\)/);
-  assert.match(css, /\.thread-content \.thinking-prose\s*\{[^}]*font-size: var\(--text-md\)/);
+  assert.match(css, /\.thread-content \.thinking-prose\s*\{[^}]*font-size: var\(--text-base\)/);
   assert.match(css, /\.subagent-topology-node-summary\)\s*\{[^}]*font-size: var\(--text-base\)/);
   for (const [name, pixels] of [['base', 14], ['md', 13], ['sm', 12]]) {
     assert.ok(tokens.includes(`--text-${name}: calc(${pixels}px * var(--font-scale))`));

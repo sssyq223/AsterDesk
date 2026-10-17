@@ -555,6 +555,28 @@ async function handle(method: string, params: any): Promise<unknown> {
       });
       return { accepted: true, turnId };
     }
+    case "agent.continue": {
+      const sessionId = String(params.sessionId ?? "");
+      const turnId = String(params.turnId ?? "").trim();
+      if (!sessionId || !turnId) {
+        throw Object.assign(new Error("sessionId and turnId required"), {
+          errorCode: "INVALID_ARGUMENT",
+        });
+      }
+      const runtime = await runtimeFor({ ...params, sessionId, turnId });
+      void runtime.continueFailedTurn(turnId).catch((err) => {
+        notify("agent.event", {
+          sessionId,
+          turnId,
+          ts: Date.now(),
+          event: {
+            type: "error",
+            error: classifiedRuntimeError(err),
+          },
+        });
+      });
+      return { accepted: true, turnId };
+    }
     case "agent.steeringContext":
     case "agent.steer": {
       const runtime = runtimes.get(String(params.sessionId ?? ""));

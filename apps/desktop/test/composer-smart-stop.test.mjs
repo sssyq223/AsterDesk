@@ -53,6 +53,19 @@ test("assistant text, thinking, or a tool row prevents draft restoration", () =>
   }
 });
 
+test("a late user echo cannot hide an already-started reply on stop", () => {
+  const result = resolveComposerSmartStop(
+    [
+      message("user", "older prompt"),
+      message("assistant", "partial reply"),
+      message("user", "new prompt"),
+    ],
+    { messageCountBeforeSend: 1, draft },
+  );
+
+  assert.deepEqual(result, { kind: "settle" });
+});
+
 test("legacy sends without a snapshot keep the text-only fallback", () => {
   assert.deepEqual(resolveComposerSmartStop([message("user", "plain prompt")]), {
     kind: "restore",

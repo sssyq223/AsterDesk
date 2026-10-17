@@ -1,4 +1,7 @@
 import { IPC } from "@asterdesk/shared";
+import { existsSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import { writeConfiguredDataDir } from "../data-paths";
 import { testNetworkProxy } from "../network-proxy";
 import type { AgentSidecar } from "../agent-sidecar";
 import type { HostProcess } from "../host-process";
@@ -9,6 +12,7 @@ export type SettingsIpcDependencies = {
   getHost: () => HostProcess | null;
   getSidecar: () => AgentSidecar | null;
   dataDir: string;
+  userDataDir: string;
   normalizeSettings: (settings: unknown) => unknown;
   validateSettingsWrite: (settings: unknown) => any;
   testNetworkProxy: (settings: unknown) => Promise<unknown>;
@@ -30,6 +34,7 @@ export function registerSettingsIpc({
   getHost,
   getSidecar,
   dataDir,
+  userDataDir,
   normalizeSettings,
   validateSettingsWrite,
   testNetworkProxy,
@@ -53,6 +58,31 @@ export function registerSettingsIpc({
     if (!host) throw new Error("host unavailable");
     const settings = await host.call("settings.get");
     return normalizeSettings(settings);
+  });
+
+  handle(IPC.invoke.dataDirGet, async () => ({
+    path: dataDir,
+    restartRequired: false,
+    configurable: !process.env.ASTERDESK_DATA_DIR?.trim(),
+  }));
+
+  handle(IPC.invoke.dataDirSet, async (input: unknown) => {
+    if (process.env.ASTERDESK_DATA_DIR?.trim()) {
+      throw new Error("data directory is controlled by ASTERDESK_DATA_DIR");
+    }
+    const requested =
+      typeof input === "string"
+        ? input.trim()
+        : input && typeof input === "object" && typeof (input as { path?: unknown }).path === "string"
+          ? (input as { path: string }).path.trim()
+          : "";
+    if (!requested) throw new Error("data directory path required");
+    const path = resolve(requested);
+    if (!existsSync(path) || !statSync(path).isDirectory()) {
+      throw new Error("data directory must be an existing folder");
+    }
+    writeConfiguredDataDir(userDataDir, path);
+    return { path, restartRequired: true };
   });
 
   handle(IPC.invoke.networkProxyTest, async (settings: unknown) => {

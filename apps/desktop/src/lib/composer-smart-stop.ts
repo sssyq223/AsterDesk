@@ -46,7 +46,13 @@ export function resolveComposerSmartStop<T extends AbortMessage>(
   }
 
   const tail = lastUserIndex >= 0 ? messages.slice(lastUserIndex + 1) : [];
-  const replyStarted = tail.some(
+  // The canonical user echo can arrive after the first assistant/tool frame.
+  // Looking only after the last user row would then misclassify an already
+  // started turn as unanswered and remove the user's message on stop. Include
+  // the whole post-submission window as well; the floor is captured before the
+  // optimistic row is inserted, so earlier turns are excluded.
+  const submittedWindow = messages.slice(Math.min(userSearchFloor, messages.length));
+  const replyStarted = [...tail, ...submittedWindow].some(
     (message) =>
       message.role === "tool" ||
       (message.role === "assistant" &&

@@ -527,7 +527,7 @@ export const zhCN = {
     compactingContext: "正在压缩上下文…",
     modelResponseSlow: "模型响应较慢，正在检查连接…",
     recoveringTurn: "正在补救空回复…",
-    retryingModel: "正在续接当前步骤 · 第 {{attempt}}/{{maxAttempts}} 次",
+    retryingModel: "正在重连 · 第 {{attempt}}/{{maxAttempts}} 次",
     retryingElapsed: "已等待 {{elapsed}}",
     retryExhausted: "当前步骤续接失败（已尝试 {{attempts}} 次），已完成的工具结果和文件修改仍保留",
     retryNow: "立即重试",

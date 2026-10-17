@@ -58,7 +58,6 @@ import {
   sidebarPointerResize,
   sidebarResetWidth,
 } from "../lib/sidebar-resize";
-import { BrandLogo } from "./BrandLogo";
 import { NotificationCenter } from "./NotificationCenter";
 import { ProjectEditDialog } from "./ProjectEditDialog";
 import { useArmedDelete } from "../hooks/use-armed-delete";
@@ -73,6 +72,7 @@ import {
   IconCopy,
   IconCircleAlert,
   IconChat,
+  IconChevronRight,
   IconNewSession,
   IconFolder,
   IconFolderOpen,
@@ -156,6 +156,34 @@ type ProjectEntry = {
 };
 
 const VIEWPORT_PADDING = 8;
+
+type SidebarSection = "pinned" | "projects" | "sessions";
+type SidebarSectionState = Record<SidebarSection, boolean>;
+const SIDEBAR_SECTION_STATE_KEY = "asterdesk.sidebar.section-collapse";
+
+function readSidebarSectionState(): SidebarSectionState {
+  const defaults: SidebarSectionState = { pinned: false, projects: false, sessions: false };
+  try {
+    const raw = localStorage.getItem(SIDEBAR_SECTION_STATE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<SidebarSectionState>;
+    return {
+      pinned: parsed.pinned === true,
+      projects: parsed.projects === true,
+      sessions: parsed.sessions === true,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function writeSidebarSectionState(state: SidebarSectionState): void {
+  try {
+    localStorage.setItem(SIDEBAR_SECTION_STATE_KEY, JSON.stringify(state));
+  } catch {
+    // Sidebar presentation preferences are best effort.
+  }
+}
 
 /** Private MIME so a sidebar session drag is never mistaken for an OS file drop. */
 const SESSION_DRAG_MIME = "application/x-asterdesk-session";
@@ -328,6 +356,9 @@ export function Sidebar({
   const showToast = useAppStore((s) => s.showToast);
 
   const [sortOpen, setSortOpen] = useState(false);
+  const [collapsedSections, setCollapsedSections] = useState<SidebarSectionState>(
+    readSidebarSectionState,
+  );
   const [sessionMenu, setSessionMenu] = useState<string | null>(null);
   const [renameFor, setRenameFor] = useState<SessionSummary | null>(null);
   const [editProjectFor, setEditProjectFor] = useState<ProjectEntry | null>(null);
@@ -354,6 +385,14 @@ export function Sidebar({
   const [draggingProjectKey, setDraggingProjectKey] = useState<string | null>(null);
   const [dropIndicator, setDropIndicator] = useState<{ key: string; insertAfter: boolean } | null>(null);
   const [windowFocused, setWindowFocused] = useState(true);
+
+  const toggleSidebarSection = useCallback((section: SidebarSection) => {
+    setCollapsedSections((current) => {
+      const next = { ...current, [section]: !current[section] };
+      writeSidebarSectionState(next);
+      return next;
+    });
+  }, []);
 
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const menuFirstItemRef = useRef<HTMLButtonElement | null>(null);
@@ -2183,7 +2222,6 @@ export function Sidebar({
           ariaLabel={t("nav.home")}
           onClick={() => setPage("chat")}
         >
-          <BrandLogo size={26} />
           <span>{t("app.shellName")}</span>
         </TooltipButton>
         <div className="sidebar-header-actions no-drag">
@@ -2237,11 +2275,25 @@ export function Sidebar({
             data-sidebar-session-section="pinned"
           >
             <div className="sidebar-list-toolbar sidebar-list-toolbar-secondary">
-              <span id="sidebar-pinned-label" className="sidebar-list-label">
-                {t("nav.pinnedSessions")}
-              </span>
+              <button
+                type="button"
+                className="sidebar-section-collapse-toggle"
+                aria-expanded={!collapsedSections.pinned}
+                aria-controls="sidebar-pinned-content"
+                onClick={() => toggleSidebarSection("pinned")}
+              >
+                <span id="sidebar-pinned-label" className="sidebar-list-label">
+                  {t("nav.pinnedSessions")}
+                </span>
+                <IconChevronRight size={12} aria-hidden />
+              </button>
             </div>
-            <div className="sidebar-session-group-body pinned" onScroll={() => closeMenus(false)}>
+            <div
+              id="sidebar-pinned-content"
+              className="sidebar-session-group-body pinned"
+              hidden={collapsedSections.pinned}
+              onScroll={() => closeMenus(false)}
+            >
               {renderSessionRows(pinnedSessions, { global: true })}
               {pinnedProjectEntries.map(renderProjectGroup)}
             </div>
@@ -2260,7 +2312,16 @@ export function Sidebar({
             if (event.button === 2) event.preventDefault();
           }}
         >
-          <span className="sidebar-list-label">{t("nav.projects")}</span>
+          <button
+            type="button"
+            className="sidebar-section-collapse-toggle"
+            aria-expanded={!collapsedSections.projects}
+            aria-controls="sidebar-projects-content"
+            onClick={() => toggleSidebarSection("projects")}
+          >
+            <span className="sidebar-list-label">{t("nav.projects")}</span>
+            <IconChevronRight size={12} aria-hidden />
+          </button>
           <TooltipButton
             type="button"
             className="sidebar-toolbar-button"
@@ -2274,7 +2335,9 @@ export function Sidebar({
         </div>
 
         <div
+          id="sidebar-projects-content"
           className={`sidebar-session-groups sidebar-project-groups min-h-0 overflow-auto px-0.5 ${projectsDropActive ? "is-drop-target" : ""}`}
+          hidden={collapsedSections.projects}
           onScroll={() => {
             if (sessionMenu || projectMenu || sectionMenu || sortOpen) closeMenus(false);
           }}
@@ -2327,9 +2390,18 @@ export function Sidebar({
               if (event.button === 2) event.preventDefault();
             }}
           >
-            <span id="sidebar-standalone-sessions-label" className="sidebar-list-label">
-              {t("nav.sessions", { defaultValue: "Sessions" })}
-            </span>
+            <button
+              type="button"
+              className="sidebar-section-collapse-toggle"
+              aria-expanded={!collapsedSections.sessions}
+              aria-controls="sidebar-sessions-content"
+              onClick={() => toggleSidebarSection("sessions")}
+            >
+              <span id="sidebar-standalone-sessions-label" className="sidebar-list-label">
+                {t("nav.sessions", { defaultValue: "Sessions" })}
+              </span>
+              <IconChevronRight size={12} aria-hidden />
+            </button>
             <div className="sidebar-toolbar-actions">
               <div className="sidebar-menu-wrap">
                 <TooltipButton
@@ -2359,7 +2431,9 @@ export function Sidebar({
             </div>
           </div>
           <div
+            id="sidebar-sessions-content"
             className="sidebar-session-group-body standalone"
+            hidden={collapsedSections.sessions}
             onScroll={() => {
               if (sessionMenu || projectMenu || sectionMenu || sortOpen) closeMenus(false);
             }}

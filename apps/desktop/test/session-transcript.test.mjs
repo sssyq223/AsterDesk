@@ -120,6 +120,35 @@ test("live event upserts preserve array identity for unchanged rows", () => {
   assert.strictEqual(removeLiveSessionMessage(original, "missing"), original);
 });
 
+test("a late canonical user event is inserted before the response it started", () => {
+  const earlierAnswer = at("previous-answer", "2026-10-13T06:57:00.000Z", {
+    content: "previous turn",
+  });
+  const interim = at("interim", "2026-10-13T06:58:56.200Z", {
+    content: "I will continue after login",
+    status: "streaming",
+  });
+  const lateUser = at("canonical-user", "2026-10-13T06:58:55.900Z", {
+    role: "user",
+    content: "I logged in for you",
+    status: "complete",
+  });
+
+  assert.deepEqual(
+    upsertLiveSessionMessage([earlierAnswer, interim], lateUser).map((row) => row.id),
+    ["previous-answer", "canonical-user", "interim"],
+  );
+});
+
+test("new assistant events retain host arrival order even with stale timestamps", () => {
+  const existing = at("existing", "2026-10-13T06:58:56.200Z");
+  const lateAssistant = at("late-assistant", "2026-10-13T06:58:55.900Z");
+  assert.deepEqual(
+    upsertLiveSessionMessage([existing], lateAssistant).map((row) => row.id),
+    ["existing", "late-assistant"],
+  );
+});
+
 test("optimistic user row carries the prompt and its file references under the renderer id (D288)", () => {
   const row = optimisticUserMessage(
     "11111111-2222-4333-8444-555555555555",

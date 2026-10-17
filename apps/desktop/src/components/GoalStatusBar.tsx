@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import {
   IconCheck,
   IconChevronDown,
@@ -13,13 +14,16 @@ import { useAppStore } from "../stores/app-store";
 import { isActivePlanExecution } from "../lib/plan-mode-state";
 import { normalizeProjectPath } from "../lib/sidebar-session-groups";
 
-function elapsedLabel(startedAt: string | undefined, now: number): string {
+function elapsedLabel(startedAt: string | undefined, now: number, t: TFunction): string {
   const start = startedAt ? Date.parse(startedAt) : NaN;
   if (!Number.isFinite(start)) return "";
   const seconds = Math.max(0, Math.floor((now - start) / 1000));
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+  return t("chat.turnElapsed", {
+    time: t(seconds < 60 ? "chat.turnDurationSeconds" : "chat.turnDurationMinutes", {
+      minutes: Math.floor(seconds / 60),
+      seconds: seconds % 60,
+    }),
+  });
 }
 
 function projectLabel(path?: string): string {
@@ -46,6 +50,7 @@ export function GoalStatusBar() {
   const [syncing, setSyncing] = useState(false);
   const [synced, setSynced] = useState(false);
   const [draft, setDraft] = useState("");
+  const [expanded, setExpanded] = useState(false);
 
   const visible =
     checkpoint?.kind === "goal" &&
@@ -55,7 +60,7 @@ export function GoalStatusBar() {
   useEffect(() => {
     if (!visible) return;
     setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [visible, checkpoint?.updatedAt]);
 
@@ -66,9 +71,10 @@ export function GoalStatusBar() {
   }, [checkpoint?.id, checkpoint?.markdown, checkpoint?.plan, editing]);
 
   if (!visible || !checkpoint) return null;
-  const elapsed = elapsedLabel(checkpoint.createdAt, now);
+  const elapsed = elapsedLabel(checkpoint.createdAt, now, t);
   const path = checkpoint.artifact?.relativePath || projectLabel(session?.projectPath);
   const title = checkpoint.title.trim() || t("goal.untitled", { defaultValue: "未命名目标" });
+  const details = (checkpoint.markdown || checkpoint.plan || "").trim();
 
   const beginEdit = () => {
     setDraft(checkpoint.markdown || checkpoint.plan || "");
@@ -156,9 +162,24 @@ export function GoalStatusBar() {
           <button type="button" className="goal-status-action" title={t("goal.close", { defaultValue: "关闭目标状态" })} aria-label={t("goal.close", { defaultValue: "关闭目标状态" })} disabled>
             <IconTrash size={13} />
           </button>
-          <span className="goal-status-chevron" aria-hidden><IconChevronDown size={13} /></span>
+          <button
+            type="button"
+            className={`goal-status-chevron${expanded ? " is-expanded" : ""}`}
+            title={expanded ? "收起目标详情" : "展开目标详情"}
+            aria-label={expanded ? "收起目标详情" : "展开目标详情"}
+            aria-expanded={expanded}
+            aria-controls={details ? "goal-status-details" : undefined}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            <IconChevronDown size={13} />
+          </button>
         </>
       )}
+      {!editing && expanded && details ? (
+        <div id="goal-status-details" className="goal-status-details">
+          {details}
+        </div>
+      ) : null}
     </div>
   );
 }

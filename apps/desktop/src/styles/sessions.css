@@ -736,6 +736,48 @@
   text-transform: uppercase;
 }
 
+/* Top-level sidebar groups use the same disclosure affordance as project
+   rows. The title remains a compact, keyboard-accessible hit target while
+   section actions (new project, sort) stay on the right. */
+.sidebar-section-collapse-toggle {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  direction: ltr;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  text-align: left;
+}
+
+.sidebar-section-collapse-toggle > svg {
+  flex: 0 0 auto;
+  order: 2;
+  color: var(--ds-text-muted);
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.sidebar-section-collapse-toggle[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+
+.sidebar-section-collapse-toggle:hover .sidebar-list-label,
+.sidebar-section-collapse-toggle:focus-visible .sidebar-list-label {
+  color: var(--ds-text-primary);
+}
+
+.sidebar-section-collapse-toggle:focus-visible {
+  border-radius: var(--radius-2xs);
+  outline: 2px solid color-mix(in oklab, var(--ds-accent) 70%, transparent);
+  outline-offset: 2px;
+}
+
+.sidebar-session-group-body[hidden],
+.sidebar-session-groups[hidden] {
+  display: none;
+}
+
 /* CJK has no case and wide tracking splits glyphs unnaturally. */
 :lang(zh-CN) .sidebar-list-label,
 :lang(zh-CN) .dest-section-label,

@@ -151,6 +151,21 @@ describe("buildSessionContext", () => {
     expect(messages.map((message) => message.role)).toEqual(["user", "user", "assistant"]);
   });
 
+  it("drops stale provider usage from retained assistants", () => {
+    const retained = assistant("a1", "retained answer", 1).message as any;
+    retained.usage.input = 120_000;
+    retained.usage.totalTokens = 120_800;
+    const messages = buildSessionContext([
+      compaction("c1", 2, [retained]),
+    ]).messages;
+
+    expect(messages.map((message) => message.role)).toEqual([
+      "compactionSummary",
+      "assistant",
+    ]);
+    expect((messages[1] as any).usage).toBeUndefined();
+  });
+
   it("slices from the newest compaction and puts the summary before the tail", () => {
     const keptUser = user("u2", "keep me", 3).message;
     const messages = buildSessionContext([
@@ -168,6 +183,25 @@ describe("buildSessionContext", () => {
     expect(JSON.stringify(messages)).toContain("keep me");
     expect(JSON.stringify(messages)).toContain("next");
     expect(JSON.stringify(messages)).not.toContain("old answer");
+  });
+
+  it("replays bounded historical user anchors before the recent tail", () => {
+    const reference = user("u0", "参考 openai/codex 和 D:\\pi-desktop", 0).message;
+    const keptUser = user("u2", "keep me", 3).message;
+    const entry = compaction("c1", 2, [keptUser]);
+    entry.details = {
+      retainedUserMessages: [reference],
+    } as any;
+
+    const messages = buildSessionContext([entry]).messages;
+
+    expect(messages.map((message) => message.role)).toEqual([
+      "compactionSummary",
+      "user",
+      "user",
+    ]);
+    expect(JSON.stringify(messages)).toContain("openai/codex");
+    expect(JSON.stringify(messages)).toContain("pi-desktop");
   });
 
   it("replays retained reasoning between the summary and the user tail", () => {

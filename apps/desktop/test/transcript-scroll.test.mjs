@@ -8,6 +8,7 @@ import {
   isRecentScrollGesture,
   reduceTranscriptScroll,
   submittedTurnPlacement,
+  transcriptMeaningfulDistanceFromBottom,
   transcriptHasLayout,
 } from "../src/lib/transcript-scroll.ts";
 
@@ -30,6 +31,27 @@ test("a submitted turn adds enough runway to reach the upper reading band", () =
       clientHeight: 800,
     }),
     { runway: 406, targetTop: 906 },
+  );
+});
+
+test("composer runway does not count as unread transcript below the viewport", () => {
+  assert.equal(
+    transcriptMeaningfulDistanceFromBottom({
+      scrollHeight: 2_000,
+      paddingBottom: 900,
+      scrollTop: 600,
+      clientHeight: 500,
+    }),
+    0,
+  );
+  assert.equal(
+    transcriptMeaningfulDistanceFromBottom({
+      scrollHeight: 2_400,
+      paddingBottom: 900,
+      scrollTop: 600,
+      clientHeight: 500,
+    }),
+    400,
   );
 });
 

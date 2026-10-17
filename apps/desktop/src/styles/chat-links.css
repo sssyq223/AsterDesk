@@ -48,8 +48,8 @@
 }
 .message-row.user .message-bubble .chat-code-link:hover code,
 .message-row.user .message-bubble .chat-code-link:focus-visible code {
-  color: var(--ds-accent);
-  text-decoration-color: var(--ds-accent);
+  color: var(--ds-user-message-fg);
+  text-decoration-color: color-mix(in oklab, var(--ds-user-message-fg) 70%, transparent);
 }
 
 /* Sent-message file node: same .composer-chip surface, button reset + hover. */
@@ -93,7 +93,9 @@
 }
 .message-row.user .message-bubble .chat-text-link:hover,
 .message-row.user .message-bubble .chat-text-link:focus-visible {
-  color: var(--ds-accent);
+  color: var(--ds-user-message-fg);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--ds-user-message-fg) 70%, transparent);
 }
 
 /* Markdown anchors follow the same rule. The selector is intentionally scoped
@@ -104,8 +106,8 @@
 }
 .message-row.user .message-bubble .prose-chat a:hover,
 .message-row.user .message-bubble .prose-chat a:focus-visible {
-  color: var(--ds-accent);
-  text-decoration-color: var(--ds-accent);
+  color: var(--ds-user-message-fg);
+  text-decoration-color: color-mix(in oklab, var(--ds-user-message-fg) 70%, transparent);
 }
 
 /* Assistant-local file references use the familiar file-action blue without

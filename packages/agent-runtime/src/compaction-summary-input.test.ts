@@ -16,7 +16,6 @@ import {
   estimateSummaryPromptTokens,
   planSummaryChunks,
   reduceSummaryInput,
-  SUMMARY_CHUNK_TRUNCATION_MARKER,
   type CompactionSummaryInput,
 } from "./compaction-summary-input.js";
 
@@ -239,17 +238,12 @@ describe("planSummaryChunks", () => {
     expect(planSummaryChunks(input(messages), options)).toEqual([messages]);
   });
 
-  it("truncates a single message that is larger than a chunk instead of dropping it", () => {
+  it("refuses a single message that is larger than a chunk instead of truncating it", () => {
     const messages = [user("u".repeat(200_000))];
 
     const chunks = planSummaryChunks(input(messages), options);
 
-    expect(chunks).toHaveLength(1);
-    expect(chunks![0]).toHaveLength(1);
-    const text = (chunks![0]![0] as { content: Array<{ text: string }> }).content[0].text;
-    expect(text).toContain(SUMMARY_CHUNK_TRUNCATION_MARKER.trim());
-    expect(text.length).toBeLessThan(200_000);
-    expect(chunks![0]![0]!.role).toBe("user");
+    expect(chunks).toBeUndefined();
   });
 
   it("plans nothing for an empty range", () => {

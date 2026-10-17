@@ -115,15 +115,15 @@ test("the body is the output, with no card around it", () => {
 });
 
 test("the head fill covers the controls it now holds", () => {
-  // The header no longer spans the row, so its own hover fill would stop short
-  // of the caret.
+  // The header owns the whole run row, but the row stays unboxed so it does
+  // not introduce the outer blue block used by the old transcript treatment.
   assert.match(
     styles,
     /\.tool-row-head\.is-run \.tool-row-header:hover \{\s*background: transparent;/,
   );
   assert.match(
     styles,
-    /\.tool-row-head\.is-run:has\(\.tool-row-header:not\(:disabled\)\):hover \{\s*background: var\(--ds-bg-hover\)/,
+    /\.tool-row-head\.is-run:has\(\.tool-row-header:not\(:disabled\)\):hover \{\s*background: transparent;/,
   );
 });
 
@@ -156,7 +156,7 @@ test("long run commands shrink through the prose column without clipping control
   }
   assert.match(rule(".tool-row-content"), /max-width: 100%;/);
   assert.match(rule(".tool-row-content"), /overflow: auto;/);
-  assert.match(transcript, /runHead \? command : argSummary/);
+  assert.match(transcript, /runHead\s*\?\s*command\s*:\s*argSummary/);
   assert.match(transcript, /role: "command", text: command/);
 });
 

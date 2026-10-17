@@ -12,8 +12,9 @@ import {
 } from "@asterdesk/shared";
 import { api } from "../../lib/api";
 import { resolveContextUsageDisplay } from "../../lib/context-usage";
-import { Input, cx } from "../../components/ui";
+import { Button, Input, cx } from "../../components/ui";
 import { SettingsMenuSelect } from "../../components/settings/SettingsMenuSelect";
+import { useAppStore } from "../../stores/app-store";
 
 export function SettingsRow({
   title,
@@ -49,6 +50,57 @@ export function SettingsCard({
       {title ? <h3 className="settings-card-heading">{title}</h3> : null}
       <div className="settings-panel">{children}</div>
     </section>
+  );
+}
+
+/** Host data root used by projectless sessions and temporary workspaces. */
+export function DataDirectoryRow() {
+  const { t } = useTranslation();
+  const showToast = useAppStore((s) => s.showToast);
+  const [path, setPath] = useState<string>("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api.getDataDir().then((result) => {
+      if (!cancelled) setPath(result.path);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
+
+  const choose = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const picked = await api.pickProjectFolders();
+      const next = picked.folders[0];
+      if (!next) return;
+      const result = await api.setDataDir(next);
+      setPath(result.path);
+      showToast(t("settings.dataDirRestart", {
+        defaultValue: "数据目录已保存，重启 AsterDesk 后生效。",
+      }));
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SettingsRow
+      title={t("settings.dataDirTitle", { defaultValue: "默认数据目录" })}
+      description={t("settings.dataDirDesc", {
+        defaultValue: "项目未指定时，临时工作区、日志和会话数据会保存到这里。",
+      })}
+    >
+      <div className="settings-data-dir-control">
+        <code className="settings-data-dir-path" title={path}>{path || t("common.loading")}</code>
+        <Button variant="secondary" disabled={busy} onClick={() => void choose()}>
+          {t("settings.dataDirChoose", { defaultValue: "选择目录" })}
+        </Button>
+      </div>
+    </SettingsRow>
   );
 }
 

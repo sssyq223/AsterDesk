@@ -87,9 +87,13 @@ test("the chained write step produces a package.json Node will treat as ESM", as
   try {
     await mkdir(join(workDir, "dist-bundle"), { recursive: true });
 
-    // Execute the real write command from package.json against a scratch
+    // Execute the node write command from package.json against a scratch
     // dist-bundle so the payload (not just the source string) is validated.
-    execFileSync("bash", ["-c", writeStep], {
+    // Calling node directly keeps this contract test independent of whether
+    // bash/WSL is installed on the Windows test host.
+    const nodeEval = writeStep.match(/\bnode\s+-e\s+"([\s\S]*)"\s*$/);
+    assert.ok(nodeEval, "bundle write step must invoke node -e");
+    execFileSync(process.execPath, ["-e", nodeEval[1].replace(/\\"/g, '"')], {
       cwd: workDir,
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -103,6 +107,14 @@ test("the chained write step produces a package.json Node will treat as ESM", as
       'dist-bundle/package.json must declare {"type":"module"} so sidecar.js loads as ESM',
     );
   } finally {
-    await rm(workDir, { recursive: true, force: true });
+    // On Windows the bash wrapper can release its cwd handle just after the
+    // child exits. Retry the cleanup so the packaging contract test does not
+    // report a spurious EBUSY after successfully writing package.json.
+    await rm(workDir, {
+      recursive: true,
+      force: true,
+      maxRetries: 8,
+      retryDelay: 100,
+    });
   }
 });

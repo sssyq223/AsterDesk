@@ -9,6 +9,10 @@ import { readTranscriptSource } from "./helpers/transcript-source.mjs";
 import { readSharedTypesSource } from "./helpers/shared-types-source.mjs";
 
 const stylesSource = await loadStyles();
+const chatLinksSource = await readFile(
+  new URL("../src/styles/chat-links.css", import.meta.url),
+  "utf8",
+);
 const transcriptSource = await readTranscriptSource();
 const inspectorSource = await readFile(
   new URL("../src/components/ContextUsageInspector.tsx", import.meta.url),
@@ -208,6 +212,19 @@ test("wrapped user links keep plaintext alignment", () => {
   assert.match(userLinkStyles, /overflow-wrap:\s*anywhere;/);
 });
 
+test("user link hover stays readable on the dark message bubble", () => {
+  const hover = chatLinksSource.match(
+    /\.message-row\.user \.message-bubble \.chat-text-link:hover,[\s\S]*?\}/,
+  )?.[0];
+  assert.ok(hover);
+  assert.match(hover, /color:\s*var\(--ds-user-message-fg\)/);
+  assert.doesNotMatch(hover, /color:\s*var\(--ds-accent\)/);
+  assert.match(
+    chatLinksSource,
+    /\.message-row\.user \.message-bubble \.prose-chat a:hover,[\s\S]*?color:\s*var\(--ds-user-message-fg\)/,
+  );
+});
+
 test("user-message file chips reuse the composer chip node", () => {
   assert.match(transcriptSource, /className=\"composer-chip chat-file-chip\"/);
   assert.match(transcriptSource, /composer-chip-name/);
@@ -233,7 +250,7 @@ test("stopping a turn undoes an unanswered prompt or settles the partial reply",
   // live rows, never from the renderer's paged, display-capped window (D299).
   assert.match(
     storeSource,
-    /const merged = mergeLiveSessionMessages\(fullMessages, get\(\)\.messages\)/,
+    /const merged = fullMessages\s*\? mergeLiveSessionMessages\(fullMessages, get\(\)\.messages\)\s*:\s*get\(\)\.messages/,
   );
   assert.match(storeSource, /resolveComposerSmartStop\(merged, submittedDraft\)/);
   assert.match(

@@ -367,7 +367,7 @@ export const TOOL_RUNNING_KEYS: Record<ToolAction, string> = {
 
 function BrowserSiteIcon({ favicon }: { favicon?: string }) {
   const [failed, setFailed] = useState(false);
-  if (!favicon || failed) return <IconBrowser size={15} aria-hidden />;
+  if (!favicon || failed) return <IconGlobe size={15} aria-hidden />;
   return (
     <img
       className="tool-row-site-favicon"
@@ -436,6 +436,7 @@ export function useAutomaticDisclosure(
   memory?: TurnProcessDisclosureChoice,
   automaticCloseDelayMs = 0,
   forceCloseOnSettle = false,
+  preserveOpenOnSettle = false,
 ) {
   const [open, setOpen] = useState(memory?.open ?? (automaticOpen || revealRequest !== undefined));
   const notifyAnchor = useDisclosureAnchorNotifier();
@@ -459,6 +460,11 @@ export function useAutomaticDisclosure(
       if (memory) memory.open = false;
       return;
     }
+    // Some disclosures represent the live execution trace itself. Once the
+    // user has seen that trace, keep it open after the run settles; only an
+    // explicit click should collapse it. This prevents the completed answer
+    // from making the process jump shut immediately after streaming ends.
+    if (!automaticOpen && preserveOpenOnSettle) return;
     if (userInteractedRef.current) return;
     if (automaticCloseTimerRef.current !== undefined) {
       window.clearTimeout(automaticCloseTimerRef.current);
@@ -965,7 +971,7 @@ export const ThinkingRow = memo(function ThinkingRow({
   if (compact && !processDetails) {
     return (
       <div
-        className="tool-activity-thinking-inline tool-row-thinking-inline"
+        className="tool-row-thinking-preview"
         role="status"
         aria-live={streaming ? "polite" : undefined}
       >

@@ -6,6 +6,7 @@ import {
   useEffect,
   useState,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -36,6 +37,7 @@ import {
   processPartHasVisibleContent,
   resolveThinkingDisplayMode,
   shouldGroupTurnProcess,
+  turnProcessStepCount,
 } from "../../../lib/turn-process";
 import { useAppStore } from "../../../stores/app-store";
 import { Markdown } from "../../../components/Markdown";
@@ -61,6 +63,8 @@ type AssistantTurnProps = {
   entry: AssistantTurnEntry;
   isActive: boolean;
   runtimeActivity?: AgentActivity;
+  hideProcessHeader?: boolean;
+  runtimePhase?: ReactNode;
 };
 
 function selectedTextWithin(root: HTMLElement | null): string | undefined {
@@ -94,6 +98,8 @@ function assistantTurnPropsEqual(
   if (
     previous.isActive !== next.isActive ||
     previous.runtimeActivity !== next.runtimeActivity ||
+    previous.hideProcessHeader !== next.hideProcessHeader ||
+    previous.runtimePhase !== next.runtimePhase ||
     previous.entry.anchorId !== next.entry.anchorId ||
     previous.entry.requestId !== next.entry.requestId ||
     previous.entry.startedAt !== next.entry.startedAt ||
@@ -200,11 +206,15 @@ export function TranscriptEntryView({
   isRunning,
   isActive,
   runtimeActivity,
+  hideProcessHeader,
+  runtimePhase,
 }: {
   entry: TranscriptEntry;
   isRunning: boolean;
   isActive: boolean;
   runtimeActivity?: AgentActivity;
+  hideProcessHeader?: boolean;
+  runtimePhase?: ReactNode;
 }) {
   if (entry.kind === "assistant-error") {
     return (
@@ -231,6 +241,8 @@ export function TranscriptEntryView({
         entry={entry}
         isActive={isActive}
         runtimeActivity={runtimeActivity}
+        hideProcessHeader={hideProcessHeader}
+        runtimePhase={runtimePhase}
       />
     );
   }
@@ -289,11 +301,15 @@ export const TranscriptTail = memo(function TranscriptTail({
   isRunning,
   isActive,
   runtimeActivity,
+  hideProcessHeader,
+  runtimePhase,
 }: {
   entry: TranscriptEntry;
   isRunning: boolean;
   isActive: boolean;
   runtimeActivity?: AgentActivity;
+  hideProcessHeader?: boolean;
+  runtimePhase?: ReactNode;
 }) {
   return (
     <TranscriptEntryView
@@ -301,12 +317,16 @@ export const TranscriptTail = memo(function TranscriptTail({
       isRunning={isRunning}
       isActive={isActive}
       runtimeActivity={runtimeActivity}
+      hideProcessHeader={hideProcessHeader}
+      runtimePhase={runtimePhase}
     />
   );
 }, (previous, next) =>
   previous.isRunning === next.isRunning &&
   previous.isActive === next.isActive &&
   previous.runtimeActivity === next.runtimeActivity &&
+  previous.hideProcessHeader === next.hideProcessHeader &&
+  previous.runtimePhase === next.runtimePhase &&
   transcriptEntryEqual(previous.entry, next.entry)
 );
 
@@ -314,6 +334,8 @@ export const AssistantTurn = memo(function AssistantTurn({
   entry,
   isActive,
   runtimeActivity,
+  hideProcessHeader = false,
+  runtimePhase,
 }: AssistantTurnProps) {
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
@@ -323,6 +345,8 @@ export const AssistantTurn = memo(function AssistantTurn({
   const openSideAskPanel = useAppStore((s) => s.openSideAskPanel);
   const sideAskSelectionRef = useRef<string | undefined>(undefined);
   const assistantRowRef = useRef<HTMLDivElement | null>(null);
+  const hadLiveTurnProcessRef = useRef(false);
+  if (isActive) hadLiveTurnProcessRef.current = true;
   const messages = assistantTurnMessages(entry);
   const content = assistantTurnContent(entry);
   const actionMessage = [...messages]
@@ -500,6 +524,28 @@ export const AssistantTurn = memo(function AssistantTurn({
   const responseStarted = responses.some((part) =>
     Boolean(part.message.content.trim()),
   );
+  const processStepCount = turnProcessStepCount(
+    process.filter((part) =>
+      part.kind !== "message" || part.message.role !== "user",
+    ),
+    thinkingDisplayMode,
+    isActive,
+    responseStarted,
+  );
+  // A provider may replace the thinking snapshot with the first answer delta.
+  // Keep the aggregate header count observed earlier in this same turn so the
+  // clock does not lose its “· N steps” suffix at that boundary.
+  const observedStepCountRef = useRef(0);
+  if (isActive) {
+    observedStepCountRef.current = Math.max(
+      observedStepCountRef.current,
+      processStepCount,
+    );
+  }
+  const stableStepCount = Math.max(
+    processStepCount,
+    observedStepCountRef.current,
+  );
   const processHasVisibleWork = process.some(processPartHasVisibleContent);
   const hasCompletedResponse = responses.some(
     (part) =>
@@ -564,12 +610,18 @@ export const AssistantTurn = memo(function AssistantTurn({
       aria-label={t("chat.assistantMessage")}
     >
       <div className="message-col">
-        {groupProcess && processHasVisibleWork ? (
+        {/* Change marker: live process rows and the runtime phase stay under
+            one assistant turn so retry/output reconciliation cannot reparent
+            the timing lane or shrink the transcript between snapshots. */}
+        {groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current) ? (
           <>
             <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
               turnKey={entry.requestId ? `request:${entry.requestId}` : `turn:${entry.id}`}
               requestId={entry.requestId} startedAt={entry.startedAt}
-              thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted}>
+              thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted}
+              stepCountOverride={stableStepCount}
+              showHeader={!isActive || !hideProcessHeader}
+              runtimePhase={runtimePhase}>
               {(open) => process.map((part, index) => {
                 const key = part.kind === "message"
                   ? part.message.id

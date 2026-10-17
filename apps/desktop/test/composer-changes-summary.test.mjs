@@ -153,6 +153,16 @@ test("external edits update real counts while legacy edits retain unknown counts
   assert.equal(result.files[0].root, "external");
 });
 
+test("bash results stay out of the structured edit summary", () => {
+  const result = review.summarizeSessionFileChanges([
+    external("bash", "D:/other/bulk.ts", stats(99, 12), { toolName: "Bash" }),
+  ]);
+  assert.equal(result.fileCount, 0);
+  assert.equal(result.additions, 0);
+  assert.equal(result.deletions, 0);
+  assert.equal(result.countsIncomplete, false);
+});
+
 test("combined summary excludes scratch, failures and rollbacks, and never double-counts review plus stats", () => {
   const reviewed = message();
   reviewed.toolResult.details.path = "src/a.ts";
@@ -265,9 +275,13 @@ test("navigation guards stale Review callbacks and immutable tool completions up
   assert.deepEqual(f.calls, []);
 });
 
-test("composer mounts the compact session changes card above the input", () => {
+test("composer mounts the compact session changes card above the goal status", () => {
   const composer = read("../src/components/Composer.tsx");
-  assert.match(composer, /<ComposerChangesSummary compact \/>/);
+  const changesIndex = composer.indexOf("<ComposerChangesSummary compact />");
+  const goalIndex = composer.indexOf("<GoalStatusBar />");
+  assert.notEqual(changesIndex, -1);
+  assert.notEqual(goalIndex, -1);
+  assert.ok(changesIndex < goalIndex, "file changes should render above the goal status");
   assert.doesNotMatch(source, /AnchoredMenu/);
   assert.match(source, /isRunning/);
 });
@@ -319,6 +333,7 @@ test("exact tool statistics recover counts from truncated review previews withou
   assert.equal(summary.deletions, 2);
   assert.equal(summary.countsIncomplete, false);
   assert.equal(summary.hasReview, true);
+  assert.deepEqual(review.changeLineCountsFromMessage(item), { additions: 8, deletions: 2 });
   const rolledBack = structuredClone(item);
   rolledBack.toolResult.details.review.state = "rolledBack";
   assert.equal(review.summarizeSessionFileChanges([rolledBack, item]).fileCount, 0);

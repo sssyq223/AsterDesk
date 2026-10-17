@@ -98,6 +98,29 @@ function explicitLineCounts(value: unknown): ChangeLineCounts | null {
     : null;
 }
 
+/**
+ * Read only a complete, host-provided line delta. A partial or binary result
+ * must stay unknown; treating missing fields as zero would make the aggregate
+ * look like a complete total.
+ */
+function completeChangeStats(value: unknown): ChangeLineCounts | null {
+  const record = recordValue(value);
+  if (
+    !record ||
+    record.version !== 1 ||
+    record.complete !== true ||
+    record.binary === true
+  ) {
+    return null;
+  }
+  const additions = nonNegativeInteger(record.additions);
+  const deletions = nonNegativeInteger(record.deletions);
+  return additions !== null && deletions !== null &&
+    Number.isSafeInteger(additions) && Number.isSafeInteger(deletions)
+    ? { additions, deletions }
+    : null;
+}
+
 function parseHunks(value: unknown): DiffHunk[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((hunk) => {
@@ -164,6 +187,7 @@ export function reviewChangeFromMessage(message: UiMessage): ReviewChange | null
     return null;
   }
 
+  const exactStats = review.truncated ? completeChangeStats(details?.changeStats) : null;
   return {
     version: 1,
     snapshotId,
@@ -172,8 +196,8 @@ export function reviewChangeFromMessage(message: UiMessage): ReviewChange | null
     operation: operation as ReviewChange["operation"],
     status: status as ReviewChangeStatus,
     state: state as ReviewChangeState,
-    additions,
-    deletions,
+    additions: exactStats?.additions ?? additions,
+    deletions: exactStats?.deletions ?? deletions,
     hunks: parseHunks(review.hunks),
     ...(review.binary === true ? { binary: true } : {}),
     ...(review.truncated === true ? { truncated: true } : {}),
@@ -382,15 +406,13 @@ export function summarizeSessionFileChanges(messages: UiMessage[], workspacePath
     // Multi-path moves cannot be represented by the old single-path snapshot.
     if (review && !Array.isArray(details.fileChanges)) {
       const stats = recordValue(details.changeStats);
-      const exactStats = !review.binary && stats?.version === 1 && stats.complete === true && stats.binary !== true &&
-        nonNegativeInteger(stats.additions) !== null && nonNegativeInteger(stats.deletions) !== null &&
-        Number.isSafeInteger(stats.additions) && Number.isSafeInteger(stats.deletions);
+      const exactStats = completeChangeStats(stats);
       const recovered = review.truncated && exactStats;
       const key = JSON.stringify(["review", review.snapshotId, review.path]);
       if (!records.get(key)?.rolledBack) records.set(key, {
         path: review.path, root: "workspace",
-        additions: recovered ? stats!.additions as number : review.additions,
-        deletions: recovered ? stats!.deletions as number : review.deletions,
+        additions: recovered ? exactStats!.additions : review.additions,
+        deletions: recovered ? exactStats!.deletions : review.deletions,
         complete: !review.binary && (!review.truncated || !!recovered), binary: !!review.binary, truncated: !!review.truncated && !recovered,
         reviewAvailable: true, rolledBack: review.state === "rolledBack",
       });

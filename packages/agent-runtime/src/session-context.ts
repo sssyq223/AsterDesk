@@ -23,6 +23,7 @@ import {
   retainedReasoningToMessages,
   type ReasoningReplayIdentity,
 } from "./reasoning-replay.js";
+import { replayRetainedUserMessages } from "./compaction-tail.js";
 
 /**
  * Failed, aborted, and deferred assistants are transcript rows, not context.
@@ -37,6 +38,33 @@ function isContextMessage(message: AgentMessage): boolean {
       message.stopReason !== "aborted" &&
       message.stopReason !== "deferred" &&
       message.content.length > 0)
+  );
+}
+
+/**
+ * Provider usage on a retained tail belongs to the pre-compaction request.
+ * It is an absolute context size, so replaying it after the checkpoint makes
+ * the durable occupancy look as large as the old window. Usage for messages
+ * written after the checkpoint remains intact because those messages do not
+ * pass through this projector.
+ */
+function stripRetainedTailUsage(message: AgentMessage): AgentMessage {
+  if (message.role !== "assistant" || !message.usage) return message;
+  const { usage: _usage, ...withoutUsage } = message;
+  return withoutUsage as AgentMessage;
+}
+
+/**
+ * Codex keeps a bounded copy of historical user messages beside its rolling
+ * summary. AsterDesk stores those anchors in the checkpoint details so the
+ * normal retained tail can remain a provider-valid contiguous tool window.
+ */
+function retainedUserMessagesFromDetails(details: unknown): AgentMessage[] {
+  if (typeof details !== "object" || details === null) return [];
+  return (
+    replayRetainedUserMessages(
+      (details as { retainedUserMessages?: unknown }).retainedUserMessages,
+    ) ?? []
   );
 }
 
@@ -167,7 +195,10 @@ export function sessionEntryToContextMessages(
               entry.timestamp,
               identity,
             )),
-        ...entry.retainedTail.filter(isContextMessage),
+        ...retainedUserMessagesFromDetails(entry.details),
+        ...entry.retainedTail
+          .filter(isContextMessage)
+          .map(stripRetainedTailUsage),
       ];
     case "branch_summary":
       return entry.summary

@@ -28,6 +28,29 @@
   }
 }
 
+/* The work panel is a second desktop column.  In that layout the window can
+ * still be wide while the conversation's own container is only 450px wide,
+ * so viewport media queries never switch the chat into its compact mode. */
+@container main-pane (max-width: 720px) {
+  .plugins-toolbar-end {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+
+  .plugins-search-wrap {
+    flex: 1 1 auto;
+  }
+
+  .plugins-row-controls {
+    align-self: flex-start;
+  }
+
+  .thread-content,
+  .transcript-settle-veil-band {
+    padding-inline-start: 34px;
+  }
+}
+
 
 /* The transcript reserves the minimap rail on narrow panes. Keep the docked
  * composer on the same horizontal band so message and input edges remain exact. */

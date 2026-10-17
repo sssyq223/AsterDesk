@@ -114,7 +114,30 @@ export function upsertLiveSessionMessage(
 ): UiMessage[] {
   const normalized = dedupeSessionMessages(messages);
   const index = normalized.findIndex((candidate) => candidate.id === message.id);
-  if (index < 0) return [...normalized, message];
+  if (index < 0) {
+    // A queued/canonical user echo can arrive after assistant and tool events
+    // from the same turn. Appending it makes the reply appear above the prompt.
+    // Only heal that late user row: other live events deliberately retain host
+    // arrival order, while a valid earlier timestamp gives the user row an
+    // unambiguous position before the response it started.
+    if (message.role === "user") {
+      const timestamp = Date.parse(message.createdAt);
+      if (Number.isFinite(timestamp)) {
+        const insertionIndex = normalized.findIndex((candidate) => {
+          const candidateTimestamp = Date.parse(candidate.createdAt);
+          return Number.isFinite(candidateTimestamp) && candidateTimestamp > timestamp;
+        });
+        if (insertionIndex >= 0) {
+          return [
+            ...normalized.slice(0, insertionIndex),
+            message,
+            ...normalized.slice(insertionIndex),
+          ];
+        }
+      }
+    }
+    return [...normalized, message];
+  }
   if (normalized[index] === message) return normalized;
   const next = normalized.slice();
   next[index] = message;
