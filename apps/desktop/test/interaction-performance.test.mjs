@@ -135,7 +135,7 @@ test("manual upward scrolling cancels pending transcript follow work", () => {
     /if \(transition\.releasedFollow\) cancelFollowScroll\(\)/,
   );
   assert.match(transcript, /pinnedRef\.current = transition\.pinned/);
-  assert.match(transcript, /setShowJump\(transition\.showJump\)/);
+  assert.match(transcript, /setShowJump\(transition\.showJump && shouldShowJump\)/);
 });
 
 test("the latest jump control only renders for an off-latest transcript", () => {
@@ -154,9 +154,12 @@ test("a new user turn anchors the submitted bubble above the answer space", () =
   const turnStartBranch = turnStartEffect.split("if (!turnStarted) return;")[1] ?? "";
   assert.match(turnStartBranch, /positionSubmittedTurn\(\)/);
   assert.doesNotMatch(turnStartBranch, /scheduleFollowScroll\(\)/);
-  assert.match(turnStartBranch, /streamFollowRef\.current = true/);
-  assert.match(transcript, /if \(streamFollowRef\.current\) \{[\s\S]*?followScrollNow\(\);/);
-  assert.match(transcript, /contentRef\.current\?\.style\.removeProperty\("--submitted-turn-runway"\)/);
+  assert.match(transcript, /userReleasedFollowRef\.current = true/);
+  assert.match(
+    transcript,
+    /isRunning &&[\s\S]*?userReleasedFollowRef\.current &&[\s\S]*?positionSubmittedTurn\(\)/,
+  );
+  assert.match(transcript, /content\.style\.setProperty\("--submitted-turn-runway"/);
   assert.match(transcript, /CSS\.escape\(latestUser\.id\)/);
   assert.match(transcript, /latestUser\.id/);
   assert.match(transcript, /submittedTurnPlacement\(\{/);

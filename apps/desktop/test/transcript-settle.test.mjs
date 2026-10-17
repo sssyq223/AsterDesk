@@ -131,12 +131,12 @@ test("a long transcript mounts under the settle veil and lifts it from measured 
   );
 });
 
-test("pinned follow only re-pins for growth inside the resize observer", () => {
-  // Follow must preserve the submitted-turn reading runway instead of snapping
-  // to the raw bottom when streamed text or reconnect status changes height.
+test("pinned follow preserves the runway only before the reader returns to bottom", () => {
+  // Automatic reading-window growth preserves the runway, while a reader who
+  // deliberately returns to the bottom must stay on the raw-bottom target.
   assert.match(
     transcript,
-    /const followScrollNow = useCallback\(\(\) => \{[\s\S]{0,500}?if \(!paneVisibleRef\.current \|\| !pinnedRef\.current\) return;\s*cancelFollowScroll\(\);[\s\S]*?if \(isRunning && positionSubmittedTurn\(\)\) return;\s*scrollToBottom\(\);/,
+    /const followScrollNow = useCallback\(\(\) => \{[\s\S]{0,500}?if \(!paneVisibleRef\.current \|\| !pinnedRef\.current\) return;\s*cancelFollowScroll\(\);[\s\S]*?isRunning &&[\s\S]*?userReleasedFollowRef\.current &&[\s\S]*?positionSubmittedTurn\(\)[\s\S]*?scrollToBottom\(\);/,
   );
   assert.match(transcript, /const ro = new ResizeObserver\(\(\) => \{/);
   assert.match(transcript, /current\.scrollHeight > previous\.scrollHeight/);

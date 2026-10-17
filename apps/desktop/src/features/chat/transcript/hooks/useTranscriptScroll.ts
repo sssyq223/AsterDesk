@@ -343,11 +343,16 @@ export function useTranscriptScroll({
     if (!paneVisibleRef.current || !pinnedRef.current) return;
     cancelFollowScroll();
     // A submitted turn intentionally leaves a reading runway above the
-    // composer. Reusing scrollToBottom here consumed that runway on every
-    // streamed token and every reconnect row resize, which looked like the
-    // transcript jumping down. Reapply the submitted-row anchor instead; it
-    // preserves the same 18% reading band while the tail grows.
-    if (isRunning && positionSubmittedTurn()) return;
+    // composer. Reapply that anchor only while the automatic reading window is
+    // still active. Once the reader deliberately scrolls back to the bottom,
+    // `userReleasedFollowRef` is cleared and raw-bottom follow must win; using
+    // the runway anchor again here would make the viewport oscillate between
+    // two scroll targets on every streamed layout update.
+    if (
+      isRunning &&
+      userReleasedFollowRef.current &&
+      positionSubmittedTurn()
+    ) return;
     scrollToBottom();
   }, [
     cancelFollowScroll,
