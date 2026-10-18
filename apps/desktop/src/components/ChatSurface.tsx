@@ -96,7 +96,7 @@ export const ChatSurface = memo(function ChatSurface() {
   // pane yet: the surface then keeps showing the pane it already has instead of
   // blanking or dimming it, and the store promotes the destination once its
   // transcript commits.
-  const visibleSessionId = retainedSessionIds[0];
+  const visibleSessionId = retainedSessionIds[0] ?? selectingSessionId;
   // Only a cold switch is a wait worth marking. Once the destination is the
   // visible pane the user is already reading it, so a warm switch (including
   // re-selecting the session already on screen) shows no progress track even
@@ -107,10 +107,18 @@ export const ChatSurface = memo(function ChatSurface() {
   // finishes. Keep that pane visible while its background snapshot hydrates;
   // otherwise the empty-state hero would hide the very split view we just
   // revealed.
-  const sessionHydrating =
-    Boolean(selectingSessionId) &&
-    selectingSessionId === activeSessionId &&
-    selectingSessionId === visibleSessionId;
+  const sessionHydrating = Boolean(selectingSessionId);
+
+  // A cold selection starts before the destination pane has been promoted.
+  // Keep a pane in the tree for that interval as well; otherwise the first
+  // render falls through to the home hero and looks like a blank page until
+  // the full transcript read completes.
+  const paneSessionIds =
+    retainedSessionIds.length > 0
+      ? retainedSessionIds
+      : selectingSessionId
+        ? [selectingSessionId]
+        : retainedSessionIds;
 
   const hasTranscript =
     Boolean(activePermission) ||
@@ -183,7 +191,7 @@ export const ChatSurface = memo(function ChatSurface() {
       ) : (
         <>
           <div className="session-panes">
-            {retainedSessionIds.map((id) => (
+            {paneSessionIds.map((id) => (
               <SessionPane
                 key={id}
                 sessionId={id}
