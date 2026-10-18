@@ -44,7 +44,7 @@ test("the complete mount still preserves the prepend anchor for explicit older p
 test("the first full mount uses a settle veil instead of a visible row budget", () => {
   assert.match(
     transcript,
-    /const settleFirstCommit =\s*!readingWindow && firstCommit && allHistoryEntries\.length > 0;/,
+    /const settleFirstCommit =\s*settleInitialRef\.current &&\s*!readingWindow &&\s*firstCommit &&\s*allHistoryEntries\.length > 0;/,
   );
   assert.match(
     transcript,

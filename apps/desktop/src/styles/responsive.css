@@ -22,8 +22,7 @@
    * When the desktop pane is narrow, the transcript must reserve that rail or
    * its markers sit on top of the first characters of every row.
    */
-  .thread-content,
-  .transcript-settle-veil-band {
+  .thread-content {
     padding-inline-start: 34px;
   }
 }
@@ -45,8 +44,7 @@
     align-self: flex-start;
   }
 
-  .thread-content,
-  .transcript-settle-veil-band {
+  .thread-content {
     padding-inline-start: 34px;
   }
 }

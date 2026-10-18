@@ -26,16 +26,21 @@ export const SessionPane = memo(function SessionPane({
   visible: boolean;
 }) {
   const transcript = useTranscriptView(sessionId);
-  const sessionHydrating = useAppStore((state) => {
-    if (state.selectingSessionId !== sessionId) return false;
+  const sessionHasHistory = useAppStore((state) => {
     const summary = state.sessions.find((session) => session.id === sessionId);
-    if (!summary) return true;
+    // A missing summary is the creation/reveal window, not evidence that this
+    // pane has durable history. Treating selection itself as history makes a
+    // new conversation flash the full transcript skeleton before its first
+    // prompt exists.
+    if (!summary) return false;
     return (
       summary.messageCount > 0 ||
-      (state.retainedTranscripts[sessionId]?.length ?? 0) > 0 ||
       (state.sessionHistory[sessionId]?.messageStart ?? 0) > 0
     );
   });
+  const sessionHydrating = useAppStore(
+    (state) => state.selectingSessionId === sessionId && sessionHasHistory,
+  );
   const loadTranscriptPage = useAppStore((state) => state.loadTranscriptPage);
   const returnToLatest = useAppStore((state) => state.returnToLatestTranscript);
   const isRunning = useAppStore(
@@ -78,6 +83,7 @@ export const SessionPane = memo(function SessionPane({
         onReturnToLatest={() => returnToLatest(sessionId)}
         navigationLoading={transcript.loading}
         sessionLoading={sessionHydrating}
+        settleInitial={sessionHasHistory}
         isRunning={isRunning}
         pendingPermission={transcript.historical ? undefined : pendingPermission}
         queuedPermissions={queuedPermissions}

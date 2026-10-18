@@ -10,7 +10,6 @@ import { TurnOutcomeCard } from "../../../components/TurnOutcomeCard";
 import { IconArrowDown, IconWifi } from "../../../components/icons";
 import { useAppStore } from "../../../stores/app-store";
 import type { PendingPermission } from "../../../lib/pending-permissions";
-import { TRANSCRIPT_SKELETON_ROWS } from "../../../lib/transcript-settle";
 import {
   hasRenderableActivity,
   PlanningIndicator,
@@ -95,6 +94,8 @@ type ChatTranscriptProps = {
   navigationLoading?: boolean;
   /** Initial durable history read, rendered by the same stable veil as layout settling. */
   sessionLoading?: boolean;
+  /** Whether the pane belongs to a session with durable history. */
+  settleInitial?: boolean;
 };
 
 /**
@@ -130,6 +131,7 @@ function TranscriptBody({
   onReturnToLatest,
   navigationLoading = false,
   sessionLoading = false,
+  settleInitial = false,
 }: ChatTranscriptProps) {
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
@@ -306,9 +308,7 @@ function TranscriptBody({
     tailAfterEntries,
     minimapMessages,
     hasEarlierHistory,
-    veilPhase,
     transcriptOverlayCovering,
-    transcriptOverlayVisible,
     handleScroll,
     revealEarlierHistory,
     jumpToLatest,
@@ -320,6 +320,7 @@ function TranscriptBody({
     hasMoreBefore,
     onLoadOlder,
     sessionLoading,
+    settleInitial,
     // Keep the current assistant turn as the live tail while a reconnect
     // record is persisted. A transient provider-error entry may follow the
     // turn, but it must not re-parent the duration/phase lane underneath it.
@@ -592,36 +593,6 @@ function TranscriptBody({
           ) : null}
         </div>
       </div>
-      {transcriptOverlayVisible ? (
-        // Positioned without a z-index on purpose: it paints above the scroller
-        // in tree order and stays beneath the docked composer, so the user can
-        // keep typing while the transcript settles.
-        <div
-          className="transcript-settle-veil"
-          data-phase={veilPhase}
-          role="status"
-          aria-busy={veilCovering}
-          aria-label={t("chat.loadingSession")}
-        >
-          <div className="transcript-settle-veil-band">
-            {TRANSCRIPT_SKELETON_ROWS.map((row, rowIndex) => (
-              <div
-                key={rowIndex}
-                className={`transcript-skeleton-row ${row.role}`}
-                aria-hidden
-              >
-                {row.lines.map((width, lineIndex) => (
-                  <span
-                    key={lineIndex}
-                    className="transcript-skeleton-line"
-                    style={{ width }}
-                  />
-                ))}
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
       {navigationLoading ? (
         <div className="transcript-navigation-loading" role="status">{t("chat.loadingSession")}</div>
       ) : null}

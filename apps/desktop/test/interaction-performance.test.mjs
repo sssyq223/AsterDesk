@@ -235,7 +235,7 @@ test("a pane mounts its complete loaded history in one stable projection", () =>
 test("a long pane hides settle work without paging its visible rows", () => {
   assert.match(
     transcript,
-    /const settleFirstCommit =\s*!readingWindow && firstCommit && allHistoryEntries\.length > 0;/,
+    /const settleFirstCommit =\s*settleInitialRef\.current &&\s*!readingWindow &&\s*firstCommit &&\s*allHistoryEntries\.length > 0;/,
   );
   assert.match(transcript, /if \(!veilCovering \|\| !paneVisible\) return;/);
   assert.match(transcript, /reduceTranscriptSettle\(/);

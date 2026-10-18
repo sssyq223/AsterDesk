@@ -4,9 +4,9 @@
  * A complete transcript mount and the row heights that only resolve once
  * Markdown, code blocks, and `content-visibility` placeholders have laid out
  * can land in different frames. Each one moves the scroller's bottom, and a
- * pinned transcript visibly chases it. Instead of showing that chase, the pane
- * keeps an opaque skeleton veil over the scroller until the geometry has
- * stopped changing, then fades the veil out.
+ * pinned transcript visibly chases it. The pane keeps its settle state until
+ * the geometry has stopped changing, without painting synthetic placeholder
+ * content over the transcript.
  *
  * "Stopped changing" is measured, not guessed: the scroller's `scrollHeight`
  * and `clientHeight` have to read the same for several consecutive frames. A
@@ -47,7 +47,6 @@ export type TranscriptSettleStep = {
 export function createTranscriptSettleState(now: number): TranscriptSettleState {
   return { last: null, stableFrames: 0, startedAt: now };
 }
-
 /** Fold one frame's geometry into the settle state. */
 export function reduceTranscriptSettle(
   state: TranscriptSettleState,
@@ -72,16 +71,3 @@ export function reduceTranscriptSettle(
   }
   return { state: next, settled: false, reason: null };
 }
-
-/** Skeleton rows painted on the veil: role and line widths, top to bottom. */
-export const TRANSCRIPT_SKELETON_ROWS: ReadonlyArray<{
-  role: "user" | "assistant";
-  lines: readonly string[];
-}> = [
-  { role: "user", lines: ["46%"] },
-  { role: "assistant", lines: ["92%", "84%", "61%"] },
-  { role: "user", lines: ["38%", "24%"] },
-  { role: "assistant", lines: ["88%", "95%", "72%", "43%"] },
-  { role: "user", lines: ["52%"] },
-  { role: "assistant", lines: ["90%", "66%"] },
-];

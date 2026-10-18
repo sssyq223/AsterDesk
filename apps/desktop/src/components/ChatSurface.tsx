@@ -57,7 +57,6 @@ export const ChatSurface = memo(function ChatSurface() {
     if (!summary) return true;
     return (
       summary.messageCount > 0 ||
-      (state.retainedTranscripts[state.selectingSessionId]?.length ?? 0) > 0 ||
       (state.sessionHistory[state.selectingSessionId]?.messageStart ?? 0) > 0
     );
   });

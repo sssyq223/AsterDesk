@@ -51,6 +51,7 @@ type UseTranscriptScrollOptions = {
   hasMoreBefore: boolean;
   onLoadOlder?: () => Promise<void>;
   sessionLoading: boolean;
+  settleInitial: boolean;
   isRunning: boolean;
   pendingPermission?: PendingPermission;
   askPending: boolean;
@@ -83,6 +84,7 @@ export function useTranscriptScroll({
   hasMoreBefore,
   onLoadOlder,
   sessionLoading,
+  settleInitial,
   isRunning,
   pendingPermission,
   askPending,
@@ -658,8 +660,17 @@ export function useTranscriptScroll({
   // every loaded row in one commit. Long sessions still get a measured settle
   // veil, so layout work is hidden without creating a visible page-like
   // progression while the reader scrolls.
+  // A new session can acquire a user row and a live assistant tail on its
+  // first turn. That row is structurally before the tail, but it is not
+  // historical content and must not trigger the history skeleton. The flag is
+  // captured by the pane from its durable session summary, so streaming cannot
+  // turn a new conversation into a fake history load.
+  const settleInitialRef = useRef(settleInitial);
   const settleFirstCommit =
-    !readingWindow && firstCommit && allHistoryEntries.length > 0;
+    settleInitialRef.current &&
+    !readingWindow &&
+    firstCommit &&
+    allHistoryEntries.length > 0;
   const [veilPhase, setVeilPhase] = useState<"covering" | "leaving" | "off">(
     () => (settleFirstCommit ? "covering" : "off"),
   );
@@ -669,8 +680,6 @@ export function useTranscriptScroll({
   // arrives and while Markdown/code rows finish measuring.
   const transcriptOverlayCovering =
     sessionLoading || settleFirstCommit || veilCovering;
-  const transcriptOverlayVisible =
-    transcriptOverlayCovering || veilPhase === "leaving";
   useEffect(() => {
     if (allHistoryEntries.length > 0) firstCommitRef.current = false;
     if (settleFirstCommit && veilPhase === "off") setVeilPhase("covering");
@@ -850,7 +859,6 @@ export function useTranscriptScroll({
     veilCovering,
     veilPhase,
     transcriptOverlayCovering,
-    transcriptOverlayVisible,
     handleScroll,
     revealEarlierHistory,
     scrollToBottom,

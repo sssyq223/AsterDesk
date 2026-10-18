@@ -248,6 +248,9 @@ test("empty-session activation skips the history loading preview", () => {
   assert.match(chatSurface, /const sessionHydrating = Boolean\(/);
   assert.match(pane, /navigationLoading=\{transcript\.loading\}/);
   assert.match(pane, /sessionLoading=\{sessionHydrating\}/);
+  assert.match(pane, /if \(!summary\) return false/);
+  assert.match(pane, /settleInitial=\{sessionHasHistory\}/);
   assert.match(transcript, /sessionLoading \|\| settleFirstCommit \|\| veilCovering/);
-  assert.match(transcript, /transcriptOverlayVisible/);
+  assert.match(transcript, /settleInitialRef\.current/);
+  assert.doesNotMatch(transcript, /TRANSCRIPT_SKELETON_ROWS|transcript-settle-veil/);
 });
