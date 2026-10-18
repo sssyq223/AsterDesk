@@ -286,6 +286,7 @@ export function Sidebar({
   onToggleSidebar,
   onNewTask,
   onOpenSearch,
+  onOpenGitWorkspace,
   sidebarToggleShortcut,
   sidebarWidth,
   widthMax = SIDEBAR_WIDTH_MAX,
@@ -298,6 +299,7 @@ export function Sidebar({
   onToggleSidebar: () => void;
   onNewTask: () => void;
   onOpenSearch: () => void;
+  onOpenGitWorkspace?: () => void;
   sidebarToggleShortcut: string;
   sidebarWidth: number;
   widthMax?: number;
@@ -312,6 +314,10 @@ export function Sidebar({
   const activeSessionId = useAppStore((s) => s.activeSessionId);
   const selectingSessionId = useAppStore((s) => s.selectingSessionId);
   const workspace = useAppStore((s) => s.workspace);
+  const activeSession = sessions.find((session) => session.id === activeSessionId);
+  const activeProjectSession = Boolean(activeSession?.projectPath?.trim());
+  const [activeGitDetails, setActiveGitDetails] = useState<Awaited<ReturnType<typeof api.projectGitDetails>> | null>(null);
+  const activeGitRequestRef = useRef(0);
   const openProjects = useAppStore((s) => s.openProjects);
   const openProjectPathsState = useAppStore((s) => s.openProjectPaths);
   const activeProjectPathState = useAppStore((s) => s.activeProjectPath);
@@ -348,6 +354,20 @@ export function Sidebar({
   const moveSessionProject = useAppStore((s) => s.moveSessionProject);
   const setSessionArchiveVisibility = useAppStore((s) => s.setSessionArchiveVisibility);
   const toggleProjectPinned = useAppStore((s) => s.toggleProjectPinned);
+
+  useEffect(() => {
+    const projectPath = activeSession?.projectPath?.trim();
+    const requestId = ++activeGitRequestRef.current;
+    if (!projectPath) {
+      setActiveGitDetails(null);
+      return;
+    }
+    void api.projectGitDetails(projectPath).then((details) => {
+      if (requestId === activeGitRequestRef.current) setActiveGitDetails(details);
+    }).catch(() => {
+      if (requestId === activeGitRequestRef.current) setActiveGitDetails(null);
+    });
+  }, [activeSession?.projectPath]);
   const archiveProjectAction = useAppStore((s) => s.archiveProject);
   const restoreProject = useAppStore((s) => s.restoreProject);
   const setProjectCollapsed = useAppStore((s) => s.setProjectCollapsed);
@@ -2336,7 +2356,7 @@ export function Sidebar({
 
         <div
           id="sidebar-projects-content"
-          className={`sidebar-session-groups sidebar-project-groups min-h-0 overflow-auto px-0.5 ${projectsDropActive ? "is-drop-target" : ""}`}
+          className={`sidebar-session-groups sidebar-project-groups px-0.5 ${projectsDropActive ? "is-drop-target" : ""}`}
           hidden={collapsedSections.projects}
           onScroll={() => {
             if (sessionMenu || projectMenu || sectionMenu || sortOpen) closeMenus(false);
@@ -2452,38 +2472,58 @@ export function Sidebar({
           </div>
         </section>
 
-        <div className="sidebar-footer no-drag">
-          <TooltipButton
-            type="button"
-            className={`footer-settings ${page === "settings" ? "active" : ""}`}
-            data-nav="settings"
-            tooltip={t("nav.settings")}
-            ariaLabel={t("nav.settings")}
-            aria-pressed={page === "settings"}
-            onClick={() => { closeMenus(false); setPage("settings"); }}
-          >
-            <IconSettings size={15} aria-hidden />
-            <span>{t("nav.settings")}</span>
-          </TooltipButton>
-          <TooltipButton
-            type="button"
-            className="footer-action"
-            data-nav="theme-toggle"
-            tooltip={document.documentElement.dataset.theme === "light" ? "切换到夜间模式" : "切换到日间模式"}
-            ariaLabel={document.documentElement.dataset.theme === "light" ? "切换到夜间模式" : "切换到日间模式"}
-            onClick={() => {
-              const nextTheme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
-              const current = useAppStore.getState().settings;
-              if (!current) return;
-              void api.setSettings({ ...current, theme: nextTheme }).then(() => {
-                useAppStore.setState({ settings: { ...current, theme: nextTheme } });
-              });
-            }}
-          >
-            {document.documentElement.dataset.theme === "light" ? <IconMoon size={15} aria-hidden /> : <IconSun size={15} aria-hidden />}
-          </TooltipButton>
-        </div>
       </div>
+
+        <div className="sidebar-footer no-drag">
+          <div className="sidebar-git-status-slot">
+            {activeProjectSession ? (
+              <TooltipButton
+                type="button"
+                className="sidebar-git-status"
+                tooltip={t("project.gitTitle")}
+                ariaLabel={t("project.gitTitle")}
+                onClick={() => onOpenGitWorkspace?.()}
+              >
+                <span className="sidebar-git-status-icon" aria-hidden><IconBranch size={14} /></span>
+                <span className="sidebar-git-status-copy">
+                  <span className="sidebar-git-status-project">{activeGitDetails?.currentWorktree?.path?.split(/[\\/]/).filter(Boolean).at(-1) || workspace?.name || activeSession?.projectPath}</span>
+                  <span className="sidebar-git-status-branch">{activeGitDetails?.currentWorktree?.branch || activeGitDetails?.repository?.branch || workspace?.branch || t("project.gitDetached")}</span>
+                </span>
+              </TooltipButton>
+            ) : null}
+          </div>
+          <div className="sidebar-footer-actions">
+            <TooltipButton
+              type="button"
+              className={`footer-settings ${page === "settings" ? "active" : ""}`}
+              data-nav="settings"
+              tooltip={t("nav.settings")}
+              ariaLabel={t("nav.settings")}
+              aria-pressed={page === "settings"}
+              onClick={() => { closeMenus(false); setPage("settings"); }}
+            >
+              <IconSettings size={15} aria-hidden />
+              <span>{t("nav.settings")}</span>
+            </TooltipButton>
+            <TooltipButton
+              type="button"
+              className="footer-action"
+              data-nav="theme-toggle"
+              tooltip={document.documentElement.dataset.theme === "light" ? "切换到夜间模式" : "切换到日间模式"}
+              ariaLabel={document.documentElement.dataset.theme === "light" ? "切换到夜间模式" : "切换到日间模式"}
+              onClick={() => {
+                const nextTheme = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+                const current = useAppStore.getState().settings;
+                if (!current) return;
+                void api.setSettings({ ...current, theme: nextTheme }).then(() => {
+                  useAppStore.setState({ settings: { ...current, theme: nextTheme } });
+                });
+              }}
+            >
+              {document.documentElement.dataset.theme === "light" ? <IconMoon size={15} aria-hidden /> : <IconSun size={15} aria-hidden />}
+            </TooltipButton>
+          </div>
+        </div>
       {renderFloatingMenu()}
       {sessionHoverCard ? (
         <SessionHoverCard

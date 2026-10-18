@@ -50,8 +50,8 @@ import {
   visibleSettingsNav,
 } from "../../lib/settings-search";
 import { PluginsPage } from "../../pages/PluginsPage";
-import { useAppStore } from "../../stores/app-store";
 import { ArchivedChatsPage } from "../sessions/ArchivedChatsPage";
+import { useAppStore } from "../../stores/app-store";
 import { AgentInstructionsSection, UpdatesRow } from "./agent-sections";
 import { CloseBehaviorSection, DeveloperSection } from "./developer-sections";
 import { ImportSection } from "./import-page";

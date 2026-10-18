@@ -74,6 +74,55 @@ export type PullRequestSummary = {
   isDraft?: boolean;
 };
 
+export type GitProjectCommit = {
+  sha: string;
+  shortSha: string;
+  subject: string;
+  author: string;
+  authoredAt: string;
+};
+
+export type GitProjectWorktree = {
+  path: string;
+  head: string;
+  branch?: string;
+  detached?: boolean;
+  bare?: boolean;
+  locked?: boolean;
+  prunable?: boolean;
+};
+
+export type GitProjectWorkspaceFile = {
+  path: string;
+  oldPath?: string;
+  status: "added" | "modified" | "deleted" | "renamed" | "untracked";
+  additions: number;
+  deletions: number;
+};
+
+export type GitProjectWorkspace = {
+  clean: boolean;
+  files: GitProjectWorkspaceFile[];
+  additions: number;
+  deletions: number;
+  truncated?: boolean;
+};
+
+export type GitProjectDetails = {
+  root: string;
+  /** Worktree that resolved the requested project path, when it is linked. */
+  currentWorktree?: GitProjectWorktree;
+  repository: {
+    name: string;
+    remote?: string;
+    branch?: string;
+    head?: string;
+  } | null;
+  worktrees: GitProjectWorktree[];
+  commits: GitProjectCommit[];
+  workspace: GitProjectWorkspace;
+};
+
 /**
  * `authKind` for a provider row whose credential is a vendor-account OAuth
  * login rather than a pasted API key. Shared so main, the sidecar runtime and

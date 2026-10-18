@@ -171,11 +171,15 @@
   padding-top: 2px;
 }
 
-/* Keep standalone Sessions directly after Projects. A long project list gets
-   its own bounded scroll area instead of consuming all remaining sidebar space. */
+/* Projects are part of the main sidebar flow and must show all folder
+   sessions. The standalone Sessions list below owns the remaining scrollable
+   space instead of giving Projects a second scrollbar. */
 .sidebar-session-groups.sidebar-project-groups {
-  flex: 0 1 auto;
-  max-height: min(55vh, 420px);
+  flex: 0 0 auto;
+  min-height: 0;
+  max-height: none;
+  overflow: visible;
+  overscroll-behavior: auto;
 }
 
 .sidebar-session-group {

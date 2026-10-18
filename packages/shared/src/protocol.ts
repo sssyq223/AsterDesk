@@ -112,6 +112,7 @@ export const IPC = {
     sessionGetScratchPath: "asterdesk/session/getScratchPath",
     sessionOpenScratchPath: "asterdesk/session/openScratchPath",
     projectOpenFolder: "asterdesk/project/openFolder",
+    projectGitDetails: "asterdesk/project/gitDetails",
     settingsGet: "asterdesk/settings/get",
     settingsSet: "asterdesk/settings/set",
     dataDirGet: "asterdesk/dataDir/get",

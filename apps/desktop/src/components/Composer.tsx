@@ -106,6 +106,7 @@ export function Composer({
     nativeSession && activeSessionSummary.capabilities?.canPrompt !== true;
   const nativeInputBlocked = nativeReadOnly || (nativeSession && isRunning);
   const workspacePath = useAppStore((s) => s.workspace?.path ?? "");
+  const workspaceBranch = useAppStore((s) => s.workspace?.branch);
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);
   const liveMessages = useAppStore((s) => s.messages);
@@ -635,6 +636,7 @@ export function Composer({
             hasDraftContent={hasDraftContent}
             abort={abort}
             submit={submit}
+            projectBranch={activeSessionSummary?.projectPath?.trim() ? workspaceBranch : undefined}
           />
         </div>
       </div>

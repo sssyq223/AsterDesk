@@ -17,6 +17,7 @@ import {
   type ComposerTemplate,
 } from "@asterdesk/agent-runtime";
 import { cloneGitRepository } from "../git-clone";
+import { readGitProjectDetails } from "../git-project";
 import {
   importComposerFiles,
   saveComposerPasteFiles,
@@ -346,6 +347,10 @@ export function registerWorkspaceIpc({
     const openError = await shell.openPath(stripWinLongPrefix(projectPath));
     if (openError) throw new Error(openError);
     return { ok: true, path: projectPath };
+  });
+  handle(IPC.invoke.projectGitDetails, async (input: { path?: unknown } = {}) => {
+    const projectPath = await managedProjectPath(input.path);
+    return readGitProjectDetails(projectPath);
   });
   handle(IPC.invoke.projectOpen, async () => {
     if (!host) throw new Error("host unavailable");

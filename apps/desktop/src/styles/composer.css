@@ -570,6 +570,27 @@
   flex: 0 1 auto;
 }
 
+.composer-branch-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 150px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--ds-border-default);
+  border-radius: 8px;
+  color: var(--ds-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.composer-branch-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .composer-right {
   justify-content: flex-end;
 }

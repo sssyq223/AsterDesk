@@ -51,6 +51,11 @@ test("settings lives in the footer while search and notifications remain in the 
   assert.match(sidebarSource, /aria-pressed=\{page === "settings"\}/);
 });
 
+test("sidebar footer stays fixed below the scrollable body with bottom breathing room", () => {
+  assert.match(sidebarSource, /<\/section>\s*<\/div>\s*<div className="sidebar-footer no-drag">/);
+  assert.match(globalStyles, /\.sidebar-footer\s*\{[^}]*flex:\s*0 0 auto;[^}]*margin:\s*auto 8px 8px;/s);
+});
+
 test("sidebar brand returns to the chat home", () => {
   const brandButton = sidebarSource.match(
     /<TooltipButton\s+type="button"\s+className="brand no-drag"[\s\S]*?<\/TooltipButton>/,
@@ -86,6 +91,12 @@ test("top-level disclosure arrows stay after the label and branding keeps a smal
     /\.sidebar-section-collapse-toggle\s*>\s*svg\s*\{[^}]*order:\s*2;/s,
   );
   assert.match(globalStyles, /\.brand\s*\{[^}]*padding:\s*0 6px 0 20px;/s);
+});
+
+test("top-level sidebar section labels share the same typography and inset", () => {
+  assert.match(globalStyles, /\.sidebar-list-label\s*\{[^}]*display:\s*inline-flex;[^}]*min-height:\s*18px;[^}]*font-size:\s*var\(--text-base\);[^}]*line-height:\s*var\(--leading-row\);/s);
+  assert.match(globalStyles, /\.sidebar-list-toolbar-secondary\s*\{[^}]*padding-right:\s*4px;[^}]*padding-left:\s*4px;/s);
+  assert.match(globalStyles, /\.sidebar-pinned-sessions,[\s\S]*?\.sidebar-standalone-sessions\s*\{[^}]*gap:\s*8px;/s);
 });
 
 test("sidebar header retains branding and exposes search notifications and collapse", () => {
@@ -177,6 +188,14 @@ test("sidebar shows retained projects before the bounded standalone session list
     // `[^}]*`, not `[\s\S]*?`: the assertion must read this block, not a
     // `max-height` in some later partial of the concatenated stylesheet.
     /\.sidebar-session-group-body\.standalone\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;/,
+  );
+  assert.match(
+    globalStyles,
+    /\.sidebar-session-groups\.sidebar-project-groups\s*\{[^}]*flex:\s*0 0 auto;[^}]*max-height:\s*none;[^}]*overflow:\s*visible;/,
+  );
+  assert.doesNotMatch(
+    sidebarSource,
+    /sidebar-session-groups sidebar-project-groups[^`]*overflow-auto/,
   );
   assert.doesNotMatch(sidebarSource, /data-sidebar-project-group="temporary"/);
 });

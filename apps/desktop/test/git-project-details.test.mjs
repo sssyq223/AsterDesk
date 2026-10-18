@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import {
+  parseGitLog,
+  parseGitNumstat,
+  parseGitStatus,
+  parseGitWorktrees,
+} from "../electron/main/git-project.ts";
+
+const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+const [protocolSource, apiSource, workspaceIpcSource, detailSource] = await Promise.all([
+  read("../../../packages/shared/src/protocol.ts"),
+  read("../src/lib/api.ts"),
+  read("../electron/main/ipc/workspace-ipc.ts"),
+  read("../src/features/projects/ProjectDetailPanel.tsx"),
+]);
+const gitProjectSource = await read("../electron/main/git-project.ts");
+
+test("parses Git status into bounded workspace file records", () => {
+  assert.deepEqual(
+    parseGitStatus(" M src/app.ts\0?? notes.md\0R  new.ts\0old.ts\0"),
+    [
+      { path: "src/app.ts", status: "modified", additions: 0, deletions: 0 },
+      { path: "notes.md", status: "untracked", additions: 0, deletions: 0 },
+      {
+        path: "new.ts",
+        oldPath: "old.ts",
+        status: "renamed",
+        additions: 0,
+        deletions: 0,
+      },
+    ],
+  );
+});
+
+test("parses commit history and numstat without exposing raw Git formatting", () => {
+  assert.deepEqual(
+    parseGitLog("abc\u001fabc\u001fAda\u001f2026-10-18 12:00:00 +0800\u001fFix parser\u001e"),
+    [{ sha: "abc", shortSha: "abc", author: "Ada", authoredAt: "2026-10-18 12:00:00 +0800", subject: "Fix parser" }],
+  );
+  assert.deepEqual(parseGitNumstat("3\t1\tsrc/app.ts\n-\t-\timage.png\n"), new Map([
+    ["src/app.ts", { additions: 3, deletions: 1 }],
+    ["image.png", { additions: 0, deletions: 0 }],
+  ]));
+});
+
+test("parses linked Git worktrees and strips refs/heads from branch labels", () => {
+  assert.deepEqual(
+    parseGitWorktrees(
+      "worktree D:/repo\nHEAD abc\nbranch refs/heads/main\n\nworktree D:/repo-feature\nHEAD def\ndetached\n",
+    ),
+    [
+      { path: "D:/repo", head: "abc", branch: "main" },
+      { path: "D:/repo-feature", head: "def", detached: true },
+    ],
+  );
+});
+
+test("project details expose the read-only Git surface through Main IPC", () => {
+  assert.match(protocolSource, /projectGitDetails:\s*"asterdesk\/project\/gitDetails"/);
+  assert.match(apiSource, /projectGitDetails: \(path: string\)/);
+  assert.match(workspaceIpcSource, /handle\(IPC\.invoke\.projectGitDetails/);
+  assert.match(workspaceIpcSource, /managedProjectPath\(input\.path\)/);
+  for (const marker of ["gitRepository", "gitWorktrees", "gitCommits", "gitWorkspace"]) {
+    assert.match(detailSource, new RegExp(`t\\("project\\.${marker}"`));
+  }
+  assert.match(gitProjectSource, /--date=iso-strict/);
+});

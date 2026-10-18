@@ -142,6 +142,9 @@ export function ComposerModelPicker({
             setOpen((current) => !current);
           }}
         >
+          <span className="composer-model-thinking-icon" aria-hidden="true">
+            <IconBot size={15} />
+          </span>
           <span className="composer-model-thinking-model">{modelLabel}</span>
           {thinkingLevel !== "off" ? (
             <>

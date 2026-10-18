@@ -73,6 +73,7 @@ import type {
   ProjectMemory,
   ProjectMemoryEntry,
   ProjectWorkspace,
+  GitProjectDetails,
   PullRequestSummary,
   ScheduledTask,
   ProviderCreateInput,
@@ -577,6 +578,8 @@ export const api = {
     }),
   openProjectFolder: (path: string) =>
     invoke<{ ok: boolean; path: string }>(IPC.invoke.projectOpenFolder, path),
+  projectGitDetails: (path: string) =>
+    invoke<GitProjectDetails>(IPC.invoke.projectGitDetails, { path }),
   renameSession: (id: string, title: string) =>
     invoke<{ ok: boolean }>(IPC.invoke.sessionRename, id, title),
   moveSessionProject: (sessionId: string, projectPath: string) =>

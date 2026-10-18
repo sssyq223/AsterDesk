@@ -2,6 +2,7 @@ export type WorkPanelTabKind =
   | "new"
   | "review"
   | "file"
+  | "git"
   | "plugin";
 
 export type WorkPanelTab = {
@@ -189,7 +190,7 @@ export function isKnownWorkPanelTab(tab: WorkPanelTab): boolean {
   return (
     Boolean(tab) &&
     (tab.kind === "new" || tab.kind === "review" ||
-      tab.kind === "file" || tab.kind === "plugin")
+      tab.kind === "file" || tab.kind === "git" || tab.kind === "plugin")
   );
 }
 
@@ -221,7 +222,7 @@ export function sanitizeWorkPanelTabsState(
  * they remain visible in the opened-resource section.
  */
 export function isToolWorkPanelTab(tab: WorkPanelTab): boolean {
-  return tab.kind === "plugin";
+  return tab.kind === "git" || tab.kind === "plugin";
 }
 
 export function normalizeWorkPanelFilePath(path: string): string {

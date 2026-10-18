@@ -728,6 +728,9 @@
 }
 
 .sidebar-list-label {
+  display: inline-flex;
+  min-height: 18px;
+  align-items: center;
   color: var(--ds-text-muted);
   font-size: var(--text-base); /* align section labels with session titles */
   font-weight: var(--font-weight-medium);
@@ -823,8 +826,11 @@
 }
 
 .sidebar-list-toolbar-secondary {
-  padding-right: 2px;
-  padding-left: 2px;
+  /* Keep pinned and standalone session headings on the same inset as the
+     project heading. Their extra actions may differ, but the label rhythm
+     must not move with the section kind. */
+  padding-right: 4px;
+  padding-left: 4px;
 }
 
 .sidebar-toolbar-actions {

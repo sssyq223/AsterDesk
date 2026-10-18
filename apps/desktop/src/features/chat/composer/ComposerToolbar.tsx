@@ -13,6 +13,7 @@ import { ContextUsageInspector } from "../../../components/ContextUsageInspector
 import { TooltipButton } from "../../../components/ui";
 import {
   IconArrowUp,
+  IconBranch,
   IconCheck,
   IconPlus,
   IconPencil,
@@ -63,6 +64,7 @@ export type ComposerToolbarProps = {
   hasDraftContent: boolean;
   abort: AppState["abort"];
   submit: () => Promise<void>;
+  projectBranch?: string;
 };
 
 /** Composer controls: permission, model, enhancement, and send/stop. */
@@ -97,6 +99,7 @@ export function ComposerToolbar({
   hasDraftContent,
   abort,
   submit,
+  projectBranch,
 }: ComposerToolbarProps) {
   const platform = (window.piDesktop?.platform ?? "darwin") as ShortcutPlatform;
   const steeringShortcut = keybindingDisplayParts("Alt+Enter", platform).join("+");
@@ -118,6 +121,12 @@ export function ComposerToolbar({
             <IconPlus size={15} aria-hidden="true" />
           </TooltipButton>
         </div>
+        {projectBranch ? (
+          <span className="composer-branch-chip" title={projectBranch}>
+            <IconBranch size={13} aria-hidden="true" />
+            <span>{projectBranch}</span>
+          </span>
+        ) : null}
         <AnchoredMenu
           className="composer-permission"
           open={permissionOpen}

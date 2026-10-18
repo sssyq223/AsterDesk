@@ -744,3 +744,89 @@
   width: var(--ds-icon-size-body);
   height: var(--ds-icon-size-body);
 }
+
+/* A split layout can leave the conversation pane narrow while the window is
+ * still wide. Keep the action rail on one line and collapse secondary labels
+ * to their icon affordances in that state. Tooltips and aria labels retain
+ * the full descriptions for discoverability. */
+@container main-pane (max-width: 720px) {
+  .composer-toolbar {
+    flex-wrap: nowrap;
+    gap: 4px;
+    overflow: hidden;
+  }
+
+  .composer-toolbar .composer-left,
+  .composer-toolbar .composer-right {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  .composer-toolbar .composer-left {
+    flex: 0 0 auto;
+  }
+
+  .composer-toolbar .composer-right {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .composer-toolbar .composer-branch-chip {
+    width: 28px;
+    max-width: 28px;
+    flex: 0 0 28px;
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0;
+  }
+
+  .composer-toolbar .composer-branch-chip > span,
+  .composer-toolbar .composer-permission .mode-chip > span {
+    display: none;
+  }
+
+  .composer-toolbar .composer-permission,
+  .composer-toolbar .composer-permission .mode-chip {
+    width: 28px;
+    max-width: 28px;
+    flex: 0 0 28px;
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0 !important;
+  }
+
+  .composer-toolbar .composer-model-thinking {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .composer-toolbar .composer-model-thinking-chip {
+    width: auto;
+    min-width: 28px;
+    max-width: 100%;
+    gap: 4px !important;
+  }
+
+  .composer-toolbar .composer-model-thinking-icon {
+    display: inline-flex;
+    flex: 0 0 auto;
+  }
+
+  .composer-toolbar .composer-model-thinking-model {
+    max-width: min(34cqw, 120px);
+  }
+
+  .composer-toolbar .composer-model-thinking-level,
+  .composer-toolbar .composer-model-thinking-dot {
+    display: none;
+  }
+
+  .composer-toolbar .composer-model-thinking-chevron {
+    display: none;
+  }
+
+  .composer-toolbar .context-inspector-trigger {
+    min-width: 28px;
+    padding-inline: 2px;
+  }
+}

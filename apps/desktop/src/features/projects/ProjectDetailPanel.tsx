@@ -1,7 +1,16 @@
 import { type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import type { GitProjectDetails } from "@asterdesk/shared";
 import { Button, TooltipButton } from "../../components/ui";
-import { IconBranch, IconChat, IconFolder, IconPencil, IconPlus } from "../../components/icons";
+import {
+  IconBranch,
+  IconChat,
+  IconFolder,
+  IconFolderOpen,
+  IconPencil,
+  IconPlus,
+  IconRefresh,
+} from "../../components/icons";
 import {
   formatUpdated,
   sessionTimestamp,
@@ -30,6 +39,11 @@ export function ProjectDetailPanel({
   onRenameSession,
   onShowMore,
   onShowLess,
+  gitDetails,
+  gitDetailsLoading,
+  gitDetailsError,
+  onRefreshGit,
+  onOpenFolder,
 }: {
   project: ProjectIndexItem;
   /** Already sliced to the visible batch. */
@@ -45,6 +59,11 @@ export function ProjectDetailPanel({
   onRenameSession: (session: SessionIndexRecord) => void;
   onShowMore: () => void;
   onShowLess: () => void;
+  gitDetails?: GitProjectDetails | null;
+  gitDetailsLoading?: boolean;
+  gitDetailsError?: string | null;
+  onRefreshGit?: () => void;
+  onOpenFolder?: () => void;
 }) {
   const { t } = useTranslation();
   return (
@@ -59,6 +78,12 @@ export function ProjectDetailPanel({
           <IconPlus size={13} />
           {t("project.newTask")}
         </Button>
+        {onOpenFolder ? (
+          <Button size="sm" variant="ghost" onClick={onOpenFolder}>
+            <IconFolderOpen size={13} />
+            {t("project.openFolder")}
+          </Button>
+        ) : null}
         {actions}
       </div>
 
@@ -82,6 +107,124 @@ export function ProjectDetailPanel({
           </span>
         ) : null}
       </div>
+
+      <section className="projects-git-overview" aria-labelledby="projects-git-title">
+        <div className="projects-detail-header projects-git-header">
+          <div>
+            <div className="projects-detail-label" id="projects-git-title">
+              {t("project.gitTitle")}
+            </div>
+            <div className="projects-git-caption">{t("project.gitDescription")}</div>
+          </div>
+          {onRefreshGit ? (
+            <TooltipButton
+              type="button"
+              className="projects-icon-btn"
+              tooltip={t("project.gitRefresh")}
+              ariaLabel={t("project.gitRefresh")}
+              disabled={gitDetailsLoading}
+              onClick={onRefreshGit}
+            >
+              <IconRefresh size={14} />
+            </TooltipButton>
+          ) : null}
+        </div>
+        {gitDetailsLoading ? (
+          <div className="projects-git-status">{t("project.gitLoading")}</div>
+        ) : gitDetailsError ? (
+          <div className="projects-git-status is-error">{gitDetailsError}</div>
+        ) : !gitDetails?.repository ? (
+          <div className="projects-git-status">{t("project.gitNoRepository")}</div>
+        ) : (
+          <div className="projects-git-grid">
+            <section className="projects-git-card" aria-labelledby="projects-repository-title">
+              <h4 id="projects-repository-title">{t("project.gitRepository")}</h4>
+              <code className="projects-git-path" title={gitDetails.root}>
+                {gitDetails.repository.remote || gitDetails.root}
+              </code>
+              <div className="projects-git-meta">
+                {gitDetails.repository.branch ? (
+                  <span><IconBranch size={12} /> {gitDetails.repository.branch}</span>
+                ) : null}
+                {gitDetails.repository.head ? (
+                  <span title={gitDetails.repository.head}>
+                    {t("project.gitHead", { sha: gitDetails.repository.head.slice(0, 8) })}
+                  </span>
+                ) : null}
+              </div>
+            </section>
+
+            <section className="projects-git-card" aria-labelledby="projects-worktrees-title">
+              <h4 id="projects-worktrees-title">
+                {t("project.gitWorktrees", { count: gitDetails.worktrees.length })}
+              </h4>
+              {gitDetails.worktrees.length === 0 ? (
+                <div className="projects-git-muted">{t("project.gitNoWorktrees")}</div>
+              ) : (
+                <div className="projects-git-list">
+                  {gitDetails.worktrees.map((worktree) => (
+                    <div className="projects-git-list-row" key={`${worktree.path}:${worktree.head}`}>
+                      <span className="projects-git-list-primary" title={worktree.path}>
+                        {worktree.branch || t("project.gitDetached")}
+                      </span>
+                      <span className="projects-git-list-secondary" title={worktree.path}>
+                        {shortenPath(worktree.path)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="projects-git-card" aria-labelledby="projects-commits-title">
+              <h4 id="projects-commits-title">{t("project.gitCommits")}</h4>
+              {gitDetails.commits.length === 0 ? (
+                <div className="projects-git-muted">{t("project.gitNoCommits")}</div>
+              ) : (
+                <div className="projects-git-list">
+                  {gitDetails.commits.slice(0, 6).map((commit) => (
+                    <div className="projects-git-list-row" key={commit.sha}>
+                      <span className="projects-git-list-primary" title={commit.subject}>
+                        <code>{commit.shortSha}</code> {commit.subject}
+                      </span>
+                      <span className="projects-git-list-secondary">{commit.author}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="projects-git-card" aria-labelledby="projects-workspace-title">
+              <h4 id="projects-workspace-title">{t("project.gitWorkspace")}</h4>
+              <div className="projects-git-workspace-summary">
+                <span className={gitDetails.workspace.clean ? "is-clean" : "is-dirty"}>
+                  {gitDetails.workspace.clean ? t("project.gitClean") : t("project.gitDirty")}
+                </span>
+                <span>{t("project.gitChanges", { count: gitDetails.workspace.files.length })}</span>
+                <span className="projects-git-additions">+{gitDetails.workspace.additions}</span>
+                <span className="projects-git-deletions">−{gitDetails.workspace.deletions}</span>
+              </div>
+              {gitDetails.workspace.files.length > 0 ? (
+                <div className="projects-git-list">
+                  {gitDetails.workspace.files.slice(0, 8).map((file) => (
+                    <div className="projects-git-list-row" key={`${file.path}:${file.status}`}>
+                      <span className="projects-git-status-letter">{file.status[0].toUpperCase()}</span>
+                      <span className="projects-git-list-primary" title={file.path}>{file.path}</span>
+                      <span className="projects-git-list-secondary">
+                        <span className="projects-git-additions">+{file.additions}</span>{" "}
+                        <span className="projects-git-deletions">−{file.deletions}</span>
+                      </span>
+                    </div>
+                  ))}
+                  {gitDetails.workspace.truncated ? (
+                    <div className="projects-git-muted">{t("project.gitMoreFiles")}</div>
+                  ) : null}
+                </div>
+              ) : null}
+            </section>
+          </div>
+        )}
+      </section>
 
       <div className="projects-detail-header">
         <div className="projects-detail-label">
