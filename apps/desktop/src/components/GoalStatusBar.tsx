@@ -12,7 +12,6 @@ import {
 } from "./icons";
 import { useAppStore } from "../stores/app-store";
 import { isActivePlanExecution } from "../lib/plan-mode-state";
-import { normalizeProjectPath } from "../lib/sidebar-session-groups";
 
 function elapsedLabel(startedAt: string | undefined, now: number, t: TFunction): string {
   const start = startedAt ? Date.parse(startedAt) : NaN;
@@ -26,19 +25,10 @@ function elapsedLabel(startedAt: string | undefined, now: number, t: TFunction):
   });
 }
 
-function projectLabel(path?: string): string {
-  const normalized = normalizeProjectPath(path);
-  if (!normalized) return "";
-  return normalized.split("/").filter(Boolean).at(-1) ?? normalized;
-}
-
 /** Compact Goal execution status and non-interrupting live target editor. */
 export function GoalStatusBar() {
   const { t } = useTranslation();
   const activeSessionId = useAppStore((state) => state.activeSessionId);
-  const session = useAppStore((state) =>
-    state.sessions.find((item) => item.id === activeSessionId),
-  );
   const checkpoint = useAppStore((state) =>
     activeSessionId ? state.planCheckpoints[activeSessionId] : undefined,
   );
@@ -72,7 +62,6 @@ export function GoalStatusBar() {
 
   if (!visible || !checkpoint) return null;
   const elapsed = elapsedLabel(checkpoint.createdAt, now, t);
-  const path = checkpoint.artifact?.relativePath || projectLabel(session?.projectPath);
   const title = checkpoint.title.trim() || t("goal.untitled", { defaultValue: "未命名目标" });
   const details = (checkpoint.markdown || checkpoint.plan || "").trim();
 
@@ -149,7 +138,6 @@ export function GoalStatusBar() {
           <span className="goal-status-copy">
             <strong>{t("goal.inProgress", { defaultValue: "进行中的目标" })}</strong>
             <span className="goal-status-title" title={title}>{title}</span>
-            {path ? <span className="goal-status-path" title={path}>{path}</span> : null}
             {synced ? <span className="goal-status-synced">已同步</span> : null}
           </span>
           {elapsed ? <time className="goal-status-elapsed">{elapsed}</time> : null}

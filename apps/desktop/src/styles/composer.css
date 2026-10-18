@@ -1099,8 +1099,7 @@
 }
 
 .goal-status-copy strong,
-.goal-status-title,
-.goal-status-path {
+.goal-status-title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1117,11 +1116,6 @@
 .goal-status-title {
   color: var(--ds-text-secondary);
   font-size: var(--text-sm);
-}
-
-.goal-status-path {
-  color: var(--ds-text-muted);
-  font-size: var(--text-xs);
 }
 
 .goal-status-elapsed {
@@ -1176,7 +1170,6 @@
 
 @media (max-width: 720px) {
   .goal-status-bar { width: calc(100% - 24px); }
-  .goal-status-path { display: none; }
 }
 
 /* Match the compact toolbar to the chat pane, not the browser window. */

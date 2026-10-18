@@ -332,18 +332,21 @@
 .prose-chat code {
   font-family: var(--font-sans);
   font-size: inherit;
-  line-height: inherit;
+  /* Keep the chip's own line box compact. Inheriting the 1.75 prose leading
+     makes the background extend above the surrounding Chinese text. */
+  line-height: 1.35;
   font-variant-ligatures: none;
   vertical-align: baseline;
   background: color-mix(in oklab, var(--ds-text-primary) 7%, transparent);
   border-radius: var(--radius-3xs);
-  padding: 0.05em 0.32em;
+  padding: 0.02em 0.32em;
   color: color-mix(in oklab, var(--ds-text-primary) 94%, var(--ds-accent-soft));
 }
 
 .prose-chat pre code,
 .prose-chat .code-block code {
   font-family: var(--font-mono);
+  line-height: inherit;
 }
 
 :root[data-theme="light"] .prose-chat code {

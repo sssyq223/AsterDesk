@@ -181,6 +181,10 @@ export function useComposerDraft({
   // the contenteditable. Native typing keeps the value synchronized without
   // rewriting the DOM or disturbing the caret.
   const editorValueRef = useRef<string | null>(null);
+  // A large text paste changes the token-to-reference map asynchronously. The
+  // editor text can stay identical while its sentinel must be repainted as a
+  // file chip, so the paint guard tracks both inputs.
+  const editorReferenceMapRef = useRef<Map<string, ComposerFileReference> | null>(null);
 
   const readLiveDraft = () =>
     ref.current ? readEditorValue(ref.current) : valueRef.current;
@@ -188,15 +192,17 @@ export function useComposerDraft({
     captureComposerDraft(key, readLiveDraft(), fileReferencesRef.current);
 
   const paintCurrentDraft = (element: HTMLElement, nextValue: string) => {
+    const references = referenceByTokenRef.current;
     paintEditorValue(
       element,
       nextValue,
-      referenceByTokenRef.current,
+      references,
       (name) => t("chat.removeFileReference", { name }),
       (token) => removeChipByTokenRef.current(token),
       (token) => expandTextReferenceRef.current(token),
     );
     editorValueRef.current = nextValue;
+    editorReferenceMapRef.current = references;
   };
 
   useLayoutEffect(() => {
@@ -214,12 +220,18 @@ export function useComposerDraft({
       fileReferencesRef.current = detached.references;
       pendingEditorCaretRef.current = detached.caret;
       editorValueRef.current = null;
+      editorReferenceMapRef.current = null;
       setValue(detached.text);
       setCursor(detached.caret);
       setFileReferences(detached.references);
       return;
     }
-    if (editorValueRef.current === value) return;
+    if (
+      editorValueRef.current === value &&
+      editorReferenceMapRef.current === referenceByToken
+    ) {
+      return;
+    }
     paintCurrentDraft(element, value);
     const pendingCaret = pendingEditorCaretRef.current;
     if (pendingCaret !== null) {
@@ -272,10 +284,12 @@ export function useComposerDraft({
     invalidatePromptEnhancement();
     if (nextValue === source) {
       editorValueRef.current = nextValue;
+      editorReferenceMapRef.current = referenceByTokenRef.current;
     } else {
       // Leave the DOM value stale so the sync effect repaints the substituted
       // trigger and restores the caret after it.
       pendingEditorCaretRef.current = caret;
+      editorReferenceMapRef.current = null;
     }
     valueRef.current = nextValue;
     setValue(nextValue);
@@ -298,6 +312,7 @@ export function useComposerDraft({
     const { start } = editorSelectionRange(element);
     invalidatePromptEnhancement();
     editorValueRef.current = nextValue;
+    editorReferenceMapRef.current = referenceByTokenRef.current;
     valueRef.current = nextValue;
     setValue(nextValue);
     setFileReferences((current) => {
@@ -482,6 +497,11 @@ export function useComposerDraft({
     caret = detached.caret;
     // A token may now refer to a different attachment even when text is equal.
     editorValueRef.current = null;
+    editorReferenceMapRef.current = null;
+    // Keep imperative reads in sync before React commits the state update;
+    // paste completion can be followed immediately by submit or draft capture.
+    valueRef.current = nextText;
+    fileReferencesRef.current = nextReferences;
     pendingEditorCaretRef.current = caret;
     setValue(nextText);
     setCursor(caret);

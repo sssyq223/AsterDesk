@@ -61,6 +61,25 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(collapsed, /hidden="" inert=""><[^>]*data-message-id="s"/);
     assert.match(collapsed, /<\/section><div class="message-line assistant-turn-line"><div class="message-bubble assistant-turn-fragment" data-message-id="final"><div class="prose-chat">/);
     assert.match(collapsed, /FINAL CONCLUSION/);
+    const compactionEntry = buildTranscriptEntries([
+      row("compaction-user", "user", "request"),
+      row("compaction-tool", "tool", "result", { toolName: "Read", toolStatus: "success" }),
+      row("compaction-thinking", "assistant", "", { thinking: "working", status: "streaming" }),
+    ], [{
+      id: "checkpoint",
+      throughMessageId: "compaction-tool",
+      generation: 1,
+      summaryTokens: 100,
+      summarized: true,
+      summary: "summary",
+    }]).entries[1];
+    const foldedRuntime = renderToStaticMarkup(h(I18nextProvider, { i18n }, h(AssistantTurn, {
+      entry: compactionEntry,
+      isActive: true,
+      processPhase: h("span", null, "正在补救空回复…"),
+    })));
+    assert.doesNotMatch(foldedRuntime, /正在补救空回复/);
+    assert.match(foldedRuntime, /turn-process-step" hidden="" inert=""[\s\S]*上下文自动压缩/);
     const expanded = render(false, { messageId: "a", requestId: 1, query: "REASONING" });
     assert.match(expanded, /aria-expanded="true"/);
     assert.doesNotMatch(expanded, /<div[^>]* hidden="" inert="">/);
@@ -283,10 +302,12 @@ test("disclosure memory is owned above both transcript lanes and reset on sessio
 test("clicking process contents does not permanently pin the outer turn open", async () => {
   const process = await read("../src/features/chat/transcript/TurnProcess.tsx");
   const activity = await read("../src/features/chat/transcript/ActivityGroup.tsx");
-  assert.match(process, /onClick=\{\(\) => \{ if \(hasSteps\) disclosure\.toggle\(\); \}\}/);
-  assert.match(process, /aria-expanded=\{hasSteps \? processOpen : undefined\}/);
+  assert.match(process, /onClick=\{\(\) => \{ if \(hasBody\) disclosure\.toggle\(\); \}\}/);
+  assert.match(process, /aria-expanded=\{hasBody \? processOpen : undefined\}/);
   assert.match(process, /children\(processOpen\)/);
-  assert.match(process, /const processOpen = hasSteps && disclosure\.open/);
+  assert.match(process, /const processOpen = hasBody && disclosure\.open/);
+  assert.match(process, /processPhase && processOpen/);
+  assert.doesNotMatch(process, /part\.kind === "compaction"\s*\|\|/);
   assert.doesNotMatch(activity, /TurnProcessDetailsContext/);
   assert.match(activity, /useAutomaticDisclosure\(false, revealRequest\)/);
 });

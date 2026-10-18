@@ -177,7 +177,6 @@ function TranscriptBody({
   }
   const reconnecting =
     agentActivity?.phase === "retrying" ||
-    agentActivity?.phase === "recovering" ||
     (agentActivity?.phase === "waiting-model" &&
       agentActivity.retryAttempt !== undefined);
   if (reconnectRecordRef.current.active && request) {
@@ -415,12 +414,16 @@ function TranscriptBody({
     reconnectRecordRef.current.label
     ? <PersistentReconnectRow label={reconnectRecordRef.current.label} />
     : null;
-  const runtimePhase = runtimeReconnect ?? (
-    showRunActivity && specializedActivity
-      ? <RunActivityIndicator activity={specializedActivity} />
-      : showPlanning
-        ? <PlanningIndicator kind={planningKind} />
-        : null
+  // A retry is a durable transcript event and stays in the fixed runtime slot.
+  // Other provider phases belong to the turn's collapsible process details;
+  // keeping them out of the outer lane prevents recovery/compaction rows from
+  // appearing beside the elapsed header and then shifting the answer when
+  // that phase changes. Planning keeps its existing goal slot for now.
+  const processRuntimePhase = showRunActivity && specializedActivity
+    ? <RunActivityIndicator activity={specializedActivity} />
+    : null;
+  const runtimePhase = runtimeReconnect ?? processRuntimePhase ?? (
+    showPlanning ? <PlanningIndicator kind={planningKind} /> : null
   );
   const runtimeStatusRow = runtimeStatusLane ? (
     <div
@@ -557,7 +560,8 @@ function TranscriptBody({
               entry={tailEntry}
               isRunning={transcriptRunning}
               isActive={transcriptRunning && tailEntry.kind === "assistant-turn"}
-              runtimePhase={runtimePhase}
+              runtimePhase={runtimeReconnect}
+              processPhase={processRuntimePhase}
             />
           ) : null}
           {tailAfterEntries.length > 0 ? (

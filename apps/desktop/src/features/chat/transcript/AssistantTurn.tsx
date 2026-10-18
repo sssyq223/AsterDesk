@@ -65,6 +65,7 @@ type AssistantTurnProps = {
   runtimeActivity?: AgentActivity;
   hideProcessHeader?: boolean;
   runtimePhase?: ReactNode;
+  processPhase?: ReactNode;
 };
 
 function selectedTextWithin(root: HTMLElement | null): string | undefined {
@@ -100,6 +101,7 @@ function assistantTurnPropsEqual(
     previous.runtimeActivity !== next.runtimeActivity ||
     previous.hideProcessHeader !== next.hideProcessHeader ||
     previous.runtimePhase !== next.runtimePhase ||
+    previous.processPhase !== next.processPhase ||
     previous.entry.anchorId !== next.entry.anchorId ||
     previous.entry.requestId !== next.entry.requestId ||
     previous.entry.startedAt !== next.entry.startedAt ||
@@ -208,6 +210,7 @@ export function TranscriptEntryView({
   runtimeActivity,
   hideProcessHeader,
   runtimePhase,
+  processPhase,
 }: {
   entry: TranscriptEntry;
   isRunning: boolean;
@@ -215,6 +218,7 @@ export function TranscriptEntryView({
   runtimeActivity?: AgentActivity;
   hideProcessHeader?: boolean;
   runtimePhase?: ReactNode;
+  processPhase?: ReactNode;
 }) {
   if (entry.kind === "assistant-error") {
     return (
@@ -243,6 +247,7 @@ export function TranscriptEntryView({
         runtimeActivity={runtimeActivity}
         hideProcessHeader={hideProcessHeader}
         runtimePhase={runtimePhase}
+        processPhase={processPhase}
       />
     );
   }
@@ -303,6 +308,7 @@ export const TranscriptTail = memo(function TranscriptTail({
   runtimeActivity,
   hideProcessHeader,
   runtimePhase,
+  processPhase,
 }: {
   entry: TranscriptEntry;
   isRunning: boolean;
@@ -310,6 +316,7 @@ export const TranscriptTail = memo(function TranscriptTail({
   runtimeActivity?: AgentActivity;
   hideProcessHeader?: boolean;
   runtimePhase?: ReactNode;
+  processPhase?: ReactNode;
 }) {
   return (
     <TranscriptEntryView
@@ -319,6 +326,7 @@ export const TranscriptTail = memo(function TranscriptTail({
       runtimeActivity={runtimeActivity}
       hideProcessHeader={hideProcessHeader}
       runtimePhase={runtimePhase}
+      processPhase={processPhase}
     />
   );
 }, (previous, next) =>
@@ -327,6 +335,7 @@ export const TranscriptTail = memo(function TranscriptTail({
   previous.runtimeActivity === next.runtimeActivity &&
   previous.hideProcessHeader === next.hideProcessHeader &&
   previous.runtimePhase === next.runtimePhase &&
+  previous.processPhase === next.processPhase &&
   transcriptEntryEqual(previous.entry, next.entry)
 );
 
@@ -336,6 +345,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   runtimeActivity,
   hideProcessHeader = false,
   runtimePhase,
+  processPhase,
 }: AssistantTurnProps) {
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
@@ -621,7 +631,8 @@ export const AssistantTurn = memo(function AssistantTurn({
               thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted}
               stepCountOverride={stableStepCount}
               showHeader={!isActive || !hideProcessHeader}
-              runtimePhase={runtimePhase}>
+              runtimePhase={runtimePhase}
+              processPhase={processPhase}>
               {(open) => process.map((part, index) => {
                 const key = part.kind === "message"
                   ? part.message.id
@@ -644,7 +655,6 @@ export const AssistantTurn = memo(function AssistantTurn({
                       part.message.error,
                   );
                 const showStep = open ||
-                  part.kind === "compaction" ||
                   ((isActive || preserveUnfinishedProcess) &&
                     (part.kind === "activity" || hasVisibleMessage));
                 return userMessage

@@ -8,8 +8,9 @@ import { readMainSource } from "./helpers/main-source.mjs";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-const [composer, api, main, attachments, saver, protocol, sidecar, picker] = await Promise.all([
+const [composer, draft, api, main, attachments, saver, protocol, sidecar, picker] = await Promise.all([
   readComposerSource(),
+  read("../src/features/chat/composer/hooks/useComposerDraft.ts"),
   read("../src/lib/api.ts"),
   readMainSource(),
   read("../electron/main/prompt-attachments.ts"),
@@ -18,6 +19,16 @@ const [composer, api, main, attachments, saver, protocol, sidecar, picker] = awa
   read("../../../packages/agent-runtime/src/sidecar.ts"),
   read("../electron/main/composer-picker.ts"),
 ]);
+
+test("large text paste repaints the chip when its reference map arrives", () => {
+  assert.match(draft, /const editorReferenceMapRef = useRef<Map<string, ComposerFileReference> \| null>\(null\)/);
+  assert.match(draft, /editorReferenceMapRef\.current = references/);
+  assert.match(
+    draft,
+    /editorValueRef\.current === value &&[\s\S]*editorReferenceMapRef\.current === referenceByToken/,
+  );
+  assert.match(draft, /valueRef\.current = nextText;\s*fileReferencesRef\.current = nextReferences;/);
+});
 
 test("composer converts oversized text paste and materializes clipboard files", () => {
   assert.match(composer, /onPaste=\{pasteClipboardFiles\}/);

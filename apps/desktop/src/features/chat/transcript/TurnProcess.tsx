@@ -132,7 +132,7 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
 export function TurnProcess({
   processParts, turnParts, isActive, requestId, turnKey, startedAt,
   thinkingDisplayMode, responseStarted, stepCountOverride = 0,
-  showHeader = true, runtimePhase, children,
+  showHeader = true, runtimePhase, processPhase, children,
 }: {
   processParts: readonly AssistantTurnPart[];
   turnParts: readonly AssistantTurnPart[];
@@ -149,6 +149,8 @@ export function TurnProcess({
   showHeader?: boolean;
   /** Runtime/reconnect status stays in the same turn container as the clock. */
   runtimePhase?: ReactNode;
+  /** Transient runtime status belongs to the collapsible process details. */
+  processPhase?: ReactNode;
   children: (open: boolean) => ReactNode;
 }) {
   const search = useContext(TranscriptSearchContext);
@@ -175,8 +177,8 @@ export function TurnProcess({
   const count = Math.max(projectedCount, stepCountOverride);
   const hasSteps = count > 0;
   const hasPersistentRows = processParts.some((part) => part.kind === "compaction");
-  const hasBody = hasSteps || hasPersistentRows;
-  const processOpen = hasSteps && disclosure.open;
+  const hasBody = hasSteps || hasPersistentRows || Boolean(processPhase);
+  const processOpen = hasBody && disclosure.open;
   const status = turnProcessStatus(turnParts, isActive, runtime);
   const effectiveStartedAt = derivedTurnStartedAt(turnParts, startedAt);
   const derivedEndedAt = derivedTurnEndedAt(turnParts, effectiveStartedAt);
@@ -196,20 +198,23 @@ export function TurnProcess({
   return (
     <section
       className={`turn-process${processOpen ? " open" : ""}${isActive ? " active" : ""}${hasPersistentRows ? " has-persistent-rows" : ""}`}
+      // This flag describes only the outer, persistent runtime slot. A
+      // transient process phase can exist inside the disclosure without
+      // reserving a second row beside the clock while the disclosure is shut.
       data-phase-empty={runtimePhase ? undefined : "true"}
     >
       {showHeader ? (
         <button type="button" ref={disclosure.titleRef} className="tool-activity-header"
-          aria-expanded={hasSteps ? processOpen : undefined}
+          aria-expanded={hasBody ? processOpen : undefined}
           aria-controls={hasBody ? detailsId : undefined}
-          disabled={!hasSteps}
-          onClick={() => { if (hasSteps) disclosure.toggle(); }}>
+          disabled={!hasBody}
+          onClick={() => { if (hasBody) disclosure.toggle(); }}>
           <TurnProcessLabel
             timing={timing}
             status={status}
             count={count}
           />
-          {hasSteps ? (
+          {hasBody ? (
             <span className="tool-activity-caret" aria-hidden><IconChevronRight size={12} /></span>
           ) : null}
         </button>
@@ -226,6 +231,14 @@ export function TurnProcess({
       {hasBody ? (
         <div id={detailsId} className="turn-process-body">
           <TurnProcessDetailsContext.Provider value={true}>
+            {processPhase && processOpen ? (
+              <div
+                className="transcript-runtime-phase turn-process-runtime-phase"
+                aria-live="polite"
+              >
+                {processPhase}
+              </div>
+            ) : null}
             {children(processOpen)}
           </TurnProcessDetailsContext.Provider>
         </div>
