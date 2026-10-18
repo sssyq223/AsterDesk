@@ -50,6 +50,7 @@ type UseTranscriptScrollOptions = {
   compactions?: ContextCompactionMark[];
   hasMoreBefore: boolean;
   onLoadOlder?: () => Promise<void>;
+  sessionLoading: boolean;
   isRunning: boolean;
   pendingPermission?: PendingPermission;
   askPending: boolean;
@@ -81,6 +82,7 @@ export function useTranscriptScroll({
   compactions,
   hasMoreBefore,
   onLoadOlder,
+  sessionLoading,
   isRunning,
   pendingPermission,
   askPending,
@@ -662,6 +664,13 @@ export function useTranscriptScroll({
     () => (settleFirstCommit ? "covering" : "off"),
   );
   const veilCovering = veilPhase === "covering";
+  // Keep the initial history read and the post-mount geometry settle in one
+  // visual lane. The same skeleton remains mounted while the durable snapshot
+  // arrives and while Markdown/code rows finish measuring.
+  const transcriptOverlayCovering =
+    sessionLoading || settleFirstCommit || veilCovering;
+  const transcriptOverlayVisible =
+    transcriptOverlayCovering || veilPhase === "leaving";
   useEffect(() => {
     if (allHistoryEntries.length > 0) firstCommitRef.current = false;
     if (settleFirstCommit && veilPhase === "off") setVeilPhase("covering");
@@ -840,6 +849,8 @@ export function useTranscriptScroll({
     hasEarlierHistory,
     veilCovering,
     veilPhase,
+    transcriptOverlayCovering,
+    transcriptOverlayVisible,
     handleScroll,
     revealEarlierHistory,
     scrollToBottom,

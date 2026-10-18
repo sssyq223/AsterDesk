@@ -242,3 +242,12 @@ test("a cold switch keeps the visible pane legible instead of dimming it", () =>
     /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.session-switch-progress > span[\s\S]*?animation: none/,
   );
 });
+
+test("empty-session activation skips the history loading preview", () => {
+  assert.match(chatSurface, /summary\.messageCount > 0/);
+  assert.match(chatSurface, /const sessionHydrating = Boolean\(/);
+  assert.match(pane, /navigationLoading=\{transcript\.loading\}/);
+  assert.match(pane, /sessionLoading=\{sessionHydrating\}/);
+  assert.match(transcript, /sessionLoading \|\| settleFirstCommit \|\| veilCovering/);
+  assert.match(transcript, /transcriptOverlayVisible/);
+});

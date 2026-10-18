@@ -26,9 +26,16 @@ export const SessionPane = memo(function SessionPane({
   visible: boolean;
 }) {
   const transcript = useTranscriptView(sessionId);
-  const sessionHydrating = useAppStore(
-    (state) => state.selectingSessionId === sessionId,
-  );
+  const sessionHydrating = useAppStore((state) => {
+    if (state.selectingSessionId !== sessionId) return false;
+    const summary = state.sessions.find((session) => session.id === sessionId);
+    if (!summary) return true;
+    return (
+      summary.messageCount > 0 ||
+      (state.retainedTranscripts[sessionId]?.length ?? 0) > 0 ||
+      (state.sessionHistory[sessionId]?.messageStart ?? 0) > 0
+    );
+  });
   const loadTranscriptPage = useAppStore((state) => state.loadTranscriptPage);
   const returnToLatest = useAppStore((state) => state.returnToLatestTranscript);
   const isRunning = useAppStore(
@@ -69,7 +76,8 @@ export const SessionPane = memo(function SessionPane({
         hasMoreAfter={transcript.hasMoreAfter}
         onLoadNewer={() => loadTranscriptPage(sessionId, "after")}
         onReturnToLatest={() => returnToLatest(sessionId)}
-        navigationLoading={transcript.loading || sessionHydrating}
+        navigationLoading={transcript.loading}
+        sessionLoading={sessionHydrating}
         isRunning={isRunning}
         pendingPermission={transcript.historical ? undefined : pendingPermission}
         queuedPermissions={queuedPermissions}

@@ -93,6 +93,8 @@ type ChatTranscriptProps = {
   onLoadNewer?: () => Promise<void>;
   onReturnToLatest?: () => void;
   navigationLoading?: boolean;
+  /** Initial durable history read, rendered by the same stable veil as layout settling. */
+  sessionLoading?: boolean;
 };
 
 /**
@@ -127,6 +129,7 @@ function TranscriptBody({
   onLoadNewer,
   onReturnToLatest,
   navigationLoading = false,
+  sessionLoading = false,
 }: ChatTranscriptProps) {
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
@@ -303,8 +306,9 @@ function TranscriptBody({
     tailAfterEntries,
     minimapMessages,
     hasEarlierHistory,
-    veilCovering,
     veilPhase,
+    transcriptOverlayCovering,
+    transcriptOverlayVisible,
     handleScroll,
     revealEarlierHistory,
     jumpToLatest,
@@ -315,6 +319,7 @@ function TranscriptBody({
     compactions,
     hasMoreBefore,
     onLoadOlder,
+    sessionLoading,
     // Keep the current assistant turn as the live tail while a reconnect
     // record is persisted. A transient provider-error entry may follow the
     // turn, but it must not re-parent the duration/phase lane underneath it.
@@ -327,6 +332,9 @@ function TranscriptBody({
     searchTarget,
     readingWindow,
   });
+  // Keep the renderer's existing veil contract while extending it to cover
+  // the initial durable read as well as the post-mount settle pass.
+  const veilCovering = transcriptOverlayCovering;
 
   const lastEntry = tailEntry;
   // The live timing row owns the turn header while the assistant turn is
@@ -584,7 +592,7 @@ function TranscriptBody({
           ) : null}
         </div>
       </div>
-      {veilPhase !== "off" ? (
+      {transcriptOverlayVisible ? (
         // Positioned without a z-index on purpose: it paints above the scroller
         // in tree order and stays beneath the docked composer, so the user can
         // keep typing while the transcript settles.

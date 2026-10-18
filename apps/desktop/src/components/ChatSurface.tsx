@@ -46,6 +46,21 @@ export const ChatSurface = memo(function ChatSurface() {
   const selectingSessionId = useAppStore((state) => state.selectingSessionId);
   const retainedSessionIds = useAppStore((state) => state.retainedSessionIds);
   const messages = useAppStore((state) => state.messages);
+  const selectingSessionHasHistory = useAppStore((state) => {
+    if (!state.selectingSessionId) return false;
+    const summary = state.sessions.find(
+      (session) => session.id === state.selectingSessionId,
+    );
+    // A missing summary can only be a transient catalog race. Keep the pane
+    // visible in that case so an old session never falls back to the home hero
+    // for one frame while its detail is being read.
+    if (!summary) return true;
+    return (
+      summary.messageCount > 0 ||
+      (state.retainedTranscripts[state.selectingSessionId]?.length ?? 0) > 0 ||
+      (state.sessionHistory[state.selectingSessionId]?.messageStart ?? 0) > 0
+    );
+  });
   // Only the error layer's retry affordance needs the run state here; each pane
   // reads its own session's flag.
   const isRunning = useAppStore((state) => state.isRunning);
@@ -107,7 +122,9 @@ export const ChatSurface = memo(function ChatSurface() {
   // finishes. Keep that pane visible while its background snapshot hydrates;
   // otherwise the empty-state hero would hide the very split view we just
   // revealed.
-  const sessionHydrating = Boolean(selectingSessionId);
+  const sessionHydrating = Boolean(
+    selectingSessionId && selectingSessionHasHistory,
+  );
 
   // A cold selection starts before the destination pane has been promoted.
   // Keep a pane in the tree for that interval as well; otherwise the first
