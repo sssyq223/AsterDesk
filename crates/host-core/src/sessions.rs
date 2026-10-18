@@ -1426,10 +1426,9 @@ pub fn get_session(db: &Database, id: &str) -> Result<Option<SessionDetail>> {
     get_session_with_options(db, id, SessionReadOptions::default())
 }
 
-/// Load a session detail with an optional renderer-facing message window.
-/// The uncapped default is intentionally retained for the sidecar and for
-/// mutation paths that need the canonical transcript. Renderer callers should
-/// request a bounded tail and a display content limit.
+/// Load a session detail with an optional message window.
+/// The uncapped default is the canonical session-open snapshot; callers that
+/// intentionally jump through history can request an explicit bounded window.
 pub fn get_session_with_options(
     db: &Database,
     id: &str,

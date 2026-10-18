@@ -617,7 +617,12 @@ export class NativePiSessionService {
     this.validateIdentity(record, header);
     const manager = SessionManager.inMemory(record.cwd, undefined, entries);
     const all = visibleMessages(manager);
-    const limit = Math.max(1, Math.min(options.messageLimit ?? 100, 500));
+    // An uncapped detail read is the canonical path used when opening a
+    // conversation. Keep explicit limits for sidebar/search callers, but do
+    // not silently turn the normal session open into another paged transcript.
+    const limit = options.messageLimit === undefined
+      ? all.length
+      : Math.max(1, Math.min(options.messageLimit, 500));
     const around = options.messageAround?.trim();
     const aroundIndex = around ? all.findIndex((message) => message.id === around) : -1;
     const start = aroundIndex >= 0

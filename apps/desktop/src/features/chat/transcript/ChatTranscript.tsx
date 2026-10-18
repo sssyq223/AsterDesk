@@ -303,7 +303,6 @@ function TranscriptBody({
     tailAfterEntries,
     minimapMessages,
     hasEarlierHistory,
-    hydrationBounded,
     veilCovering,
     veilPhase,
     handleScroll,
@@ -525,13 +524,6 @@ function TranscriptBody({
           >
             {loadingOlder ? t("chat.loadingEarlierMessages") : null}
           </div>
-          {hydrationBounded ? (
-            // One viewport of slack, not a per-entry estimate. The spacer exists
-            // so the bounded commit can still scroll to its bottom; sizing it
-            // from a guessed row height made the expansion correct that guess in
-            // view, which is exactly the jitter this avoids.
-            <div className="transcript-hydration-spacer" aria-hidden />
-          ) : null}
           <TranscriptHistory entries={historyEntries} isRunning={transcriptRunning} />
           {!readingWindow && !transcriptRunning &&
           !reconnectRecordRef.current.active &&

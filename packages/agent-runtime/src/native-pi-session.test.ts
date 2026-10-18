@@ -635,10 +635,12 @@ describe("native fork children", () => {
       expect(child.messageStart).toBe(0);
       expect(child.hasMoreBefore).toBe(false);
       expect(child.messageCount).toBe(520);
-      // Ordinary detail paging keeps its bounded newest-page contract.
-      const paged = service.detail(child.id);
-      expect(paged?.messages).toHaveLength(100);
-      expect(paged?.hasMoreBefore).toBe(true);
+      // Ordinary detail reads are the complete snapshot used when opening a
+      // conversation. Explicit messageLimit callers still exercise paging in
+      // the dedicated detail test above.
+      const detail = service.detail(child.id);
+      expect(detail?.messages).toHaveLength(520);
+      expect(detail?.hasMoreBefore).toBe(false);
     } finally { service.disposeAll(); }
   });
 

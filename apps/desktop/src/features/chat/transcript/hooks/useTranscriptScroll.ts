@@ -16,7 +16,6 @@ import type { PendingPermission } from "../../../../lib/pending-permissions";
 import {
   buildTranscriptEntries,
   reuseTranscriptEntries,
-  transcriptEntryMessages,
   type TranscriptEntry,
 } from "../../../../lib/assistant-turns";
 import {
@@ -24,12 +23,6 @@ import {
   reduceTranscriptSettle,
   TRANSCRIPT_VEIL_FADE_MS,
 } from "../../../../lib/transcript-settle";
-import {
-  growTranscriptWindow,
-  reduceTranscriptWindow,
-  TRANSCRIPT_INITIAL_MOUNT,
-  TRANSCRIPT_WINDOW_MIN,
-} from "../../../../lib/transcript-window";
 import {
   HISTORY_REVEAL_THRESHOLD_PX,
   isHistoryRevealPosition,
@@ -128,12 +121,6 @@ export function useTranscriptScroll({
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showJump, setShowJump] = useState(false);
 
-  // Steady-state cap on mounted history rows (D261). Grows when the user
-  // reaches the top of the window; reset per session below.
-  const [windowSize, setWindowSize] = useState(TRANSCRIPT_WINDOW_MIN);
-  // Read by `reachTop`, which must stay referentially stable for the scroll
-  // listener; the projection it describes is only known later in this render.
-  const historyLengthRef = useRef(0);
   const previousEntriesRef = useRef<TranscriptEntry[]>([]);
   const previousSessionIdRef = useRef(sessionId);
 
@@ -378,29 +365,14 @@ export function useTranscriptScroll({
     void onLoadOlder().finally(() => setLoadingOlder(false));
   }, [hasMoreBefore, loadingOlder, onLoadOlder]);
 
-  /**
-   * Reaching the top escalates in two stages (D261): mount more of what is
-   * already loaded, and only fetch an older page once the window covers all of
-   * it. Both stages anchor the viewport the same way, because both change
-   * scrollHeight above the rows the user is reading.
-   */
+  // Reaching the top is only a storage read now. Normal session activation
+  // preloads the complete transcript, so this path is reserved for an
+  // explicit historical/search view that still has an older page to fetch.
   const reachTop = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const grown = growTranscriptWindow(windowSize, historyLengthRef.current);
-    if (grown !== windowSize) {
-      // Mounting rows above the viewport changes scrollHeight exactly the way a
-      // fetched page does, so it takes the same anchor.
-      prependHeightRef.current = el.scrollHeight;
-      setWindowSize(grown);
-      return;
-    }
     loadOlder();
-  }, [loadOlder, windowSize]);
+  }, [loadOlder]);
 
-  // Anchors the viewport whenever rows appear above it — a fetched older page
-  // (`messages.length`) or a grown mounted window (`windowSize`, D261). Both add
-  // height above the reading position, so both are corrected here before paint.
+  // Anchors the viewport whenever a fetched older page appears above it.
   useLayoutEffect(() => {
     const previousHeight = prependHeightRef.current;
     if (previousHeight === null) return;
@@ -412,7 +384,7 @@ export function useTranscriptScroll({
     el.scrollTop += delta;
     lastScrollTopRef.current = el.scrollTop;
     if (transcriptHasLayout(el)) lastLaidOutScrollTopRef.current = el.scrollTop;
-  }, [messages.length, windowSize]);
+  }, [messages.length]);
 
 
 
@@ -680,86 +652,25 @@ export function useTranscriptScroll({
     () => (liveTailIndex >= 0 ? entries.slice(liveTailIndex + 1) : entries),
     [entries, liveTailIndex],
   );
-  // Published for `reachTop`, which is declared above this projection but only
-  // runs from a scroll event, long after this render committed.
-  historyLengthRef.current = allHistoryEntries.length;
-
-  // Progressive hydration, now scoped to this pane's own first commit
-  // (ADR 0137): mount only the bottom portion of the transcript when the pane
-  // mounts, then expand to the steady-state window after paint, with a spacer
-  // holding the scroll height. Because the instance belongs to one session, the
-  // gate is plain local mount state rather than a comparison against whichever
-  // session was rendered last.
-  //
-  // The gate has to be derived during render, not set from an effect. Deciding
-  // it from a layout effect mounted the *whole* history first and only then cut
-  // it back to the budget, so a long session built its entire DOM, discarded it,
-  // and rebuilt it, which is the opposite of what bounding the first commit is
-  // for.
-  //
-  // The expansion target is the mounted window (D261), not the whole history: a
-  // paged-in session used to end up with every row mounted for good, retaining
-  // its Markdown and highlighting for rows nobody was looking at.
-  const [hydrationTick, setHydrationTick] = useState(0);
-  const hydrationBounded =
-    !readingWindow && firstCommit && allHistoryEntries.length > TRANSCRIPT_INITIAL_MOUNT;
-  // The bounded commit and the expansion must show the transcript at the same
-  // place. A spacer sized from a per-entry guess cannot match the rows it stands
-  // in for, so the expansion moved the visible text by the estimate error - the
-  // reported page-flip jitter on a session switch. The spacer now only reserves
-  // enough height to make the bottom reachable, and the expansion re-pins the
-  // exact bottom in the same layout phase it commits in.
-  //
-  // The "needs re-anchoring" flag is derived from which session was bounded, not
-  // written during render: StrictMode double-renders and abandoned concurrent
-  // renders would otherwise leave a plain boolean ref set and re-bottom a
-  // transcript the user had scrolled up in.
-  const boundedFirstCommitRef = useRef(false);
-  useEffect(() => {
-    if (!hydrationBounded) {
-      // An empty first paint must not spend this gate: revalidation can still
-      // land a long transcript that needs the bounded expand and re-bottom.
-      if (allHistoryEntries.length > 0) firstCommitRef.current = false;
-      return;
-    }
-    boundedFirstCommitRef.current = true;
-    const frame = requestAnimationFrame(() => {
-      firstCommitRef.current = false;
-      setHydrationTick((tick) => tick + 1);
-    });
-    return () => cancelAnimationFrame(frame);
-    // `hydrationTick` is a dependency so a pane whose expansion is still queued
-    // re-evaluates instead of holding a stale frame.
-  }, [allHistoryEntries.length, hydrationBounded, hydrationTick]);
-
-  // Settle veil (D287). A bounded first commit means the transcript is long
-  // enough for its geometry to keep moving for several frames after mount: the
-  // expansion, then rows whose height resolves only once laid out. Rather than
-  // painting that motion, an opaque skeleton covers the scroller until the
-  // geometry has held still (or a hard time cap passes) and then fades out.
-  // Short transcripts mount in one commit and never show the veil. The phase is
-  // initialised from the first render's own gate so the veil is in the commit
-  // that reveals the pane, not one frame later.
+  // Normal session activation now preloads the complete transcript and mounts
+  // every loaded row in one commit. Long sessions still get a measured settle
+  // veil, so layout work is hidden without creating a visible page-like
+  // progression while the reader scrolls.
+  const settleFirstCommit =
+    !readingWindow && firstCommit && allHistoryEntries.length > 0;
   const [veilPhase, setVeilPhase] = useState<"covering" | "leaving" | "off">(
-    () => (hydrationBounded ? "covering" : "off"),
+    () => (settleFirstCommit ? "covering" : "off"),
   );
   const veilCovering = veilPhase === "covering";
+  useEffect(() => {
+    if (allHistoryEntries.length > 0) firstCommitRef.current = false;
+    if (settleFirstCommit && veilPhase === "off") setVeilPhase("covering");
+  }, [allHistoryEntries.length, settleFirstCommit, veilPhase]);
 
-  const transcriptWindow = reduceTranscriptWindow({
-    historyLength: allHistoryEntries.length,
-    windowSize: readingWindow ? allHistoryEntries.length : windowSize,
-    initialCommit: hydrationBounded,
-  });
-  // Memoized so unrelated re-renders (jump pill, loading row) hand
-  // `TranscriptHistory` the same array and it can bail on identity instead of
-  // walking every mounted row.
-  const historyEntries = useMemo(
-    () =>
-      transcriptWindow.bounded
-        ? allHistoryEntries.slice(-transcriptWindow.mounted)
-        : allHistoryEntries,
-    [allHistoryEntries, transcriptWindow.bounded, transcriptWindow.mounted],
-  );
+  // Keep the historical/search view contract intact, but never window the
+  // normal transcript. The only remaining top trigger is an explicit older
+  // page in a focused reading view.
+  const historyEntries = allHistoryEntries;
 
   const releaseSearchFollow = useCallback((fresh: boolean) => {
     if (fresh) prependHeightRef.current = null;
@@ -780,26 +691,11 @@ export function useTranscriptScroll({
     onPosition: recordScrollPosition,
   });
 
-  // Runs in the same layout phase the expansion commits in, before the browser
-  // paints it, so mounting the remaining history cannot move the rows the user
-  // is already looking at. A user who scrolled up during the bounded frame keeps
-  // their position: only a still-pinned transcript is re-bottomed.
-  useLayoutEffect(() => {
-    if (hydrationBounded || !boundedFirstCommitRef.current) return;
-    boundedFirstCommitRef.current = false;
-    if (!pinnedRef.current) return;
-    cancelFollowScroll();
-    scrollToBottom();
-  }, [cancelFollowScroll, hydrationBounded, hydrationTick, scrollToBottom]);
-
-  // Sample the scroller once per frame from the expansion commit onward and
-  // lift the veil once the geometry has stopped moving. The bounded commit
-  // itself is not sampled: the expansion that follows it changes the height by
-  // design. Each sample also re-pins a still-pinned transcript, so the frame the
-  // veil reveals is already at the newest turn. A hidden pane pauses sampling
-  // (its scroller reports no usable geometry) and resumes when revealed.
+  // Sample the fully mounted scroller once per frame and lift the veil once its
+  // geometry has stopped moving. A hidden pane pauses sampling and resumes
+  // when revealed.
   useEffect(() => {
-    if (!veilCovering || hydrationBounded || !paneVisible) return;
+    if (!veilCovering || !paneVisible) return;
     const el = scrollRef.current;
     if (!el) return;
     let state = createTranscriptSettleState(performance.now());
@@ -821,7 +717,7 @@ export function useTranscriptScroll({
     };
     frame = requestAnimationFrame(sample);
     return () => cancelAnimationFrame(frame);
-  }, [hydrationBounded, paneVisible, scrollToBottom, veilCovering]);
+  }, [paneVisible, scrollToBottom, veilCovering]);
 
   useEffect(() => {
     if (veilPhase !== "leaving") return;
@@ -832,23 +728,8 @@ export function useTranscriptScroll({
     return () => window.clearTimeout(timer);
   }, [veilPhase]);
 
-  // The minimap must describe the mounted rows, not every loaded message: it
-  // resolves a click by looking up the marker's node in the scroller, so a dash
-  // for a withheld row would jump nowhere (D261).
-  const minimapMessages = useMemo(
-    () =>
-      transcriptWindow.bounded
-        ? transcriptEntryMessages(
-            [
-              ...historyEntries,
-              ...(tailEntry ? [tailEntry] : []),
-              ...tailAfterEntries,
-            ],
-          )
-        : visible,
-    [historyEntries, tailAfterEntries, tailEntry, transcriptWindow.bounded, visible],
-  );
-  const hasEarlierHistory = transcriptWindow.hiddenAbove > 0 || hasMoreBefore;
+  const minimapMessages = useMemo(() => visible, [visible]);
+  const hasEarlierHistory = hasMoreBefore;
 
 
   const revealEarlierHistory = useCallback(() => {
@@ -935,22 +816,15 @@ export function useTranscriptScroll({
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-    // `hiddenAbove` is a dependency because an IntersectionObserver does not
-    // re-notify while the boundary stays continuously visible: growing the
-    // window changes neither `messages.length` nor the intersection state, so
-    // without it a still-underfilled transcript would advance exactly once and
-    // then stall with loaded rows unmounted. Each re-run performs one bounded
-    // growth step, so the escalation stays monotonic and terminates when the
-    // window covers the loaded history or the boundary leaves the band.
+    // A page append changes `messages.length`, which rechecks a boundary that
+    // remains visible without depending on a renderer-only mount window.
   }, [
     hasEarlierHistory,
-    hydrationTick,
     loadingOlder,
     messages.length,
     paneVisible,
     reachTop,
     sessionId,
-    transcriptWindow.hiddenAbove,
   ]);
   return {
     scrollRef,
@@ -964,7 +838,6 @@ export function useTranscriptScroll({
     tailAfterEntries,
     minimapMessages,
     hasEarlierHistory,
-    hydrationBounded,
     veilCovering,
     veilPhase,
     handleScroll,

@@ -322,7 +322,6 @@ export function createSessionSlice({
     prefetchSession: async (id) => {
       if (!id || runtime.sessionTranscriptCache.has(id)) return;
       await runtime.loadSessionDetail(id, {
-        messageLimit: 100,
         contentLimit: 64 * 1024,
       });
     },
@@ -404,23 +403,20 @@ export function createSessionSlice({
         if (!runtime.navigationIntentIsCurrent(intent)) return;
         const summary = get().sessions.find((session) => session.id === id);
         const detailPromise = runtime.loadSessionDetail(id, {
-          messageLimit: 100,
           contentLimit: 64 * 1024,
         });
         let detail: Awaited<typeof detailPromise> | undefined;
         const retainedMessages =
           runtime.sessionTranscriptCache.get(id) ?? get().retainedTranscripts[id];
+        // Change marker: cold sessions reveal their pane before the uncapped
+        // transcript detail settles; the complete snapshot replaces it later.
         if (retainedMessages && get().activeSessionId !== id && summary) {
           commitSelection(retainedMessages, true);
-        } else if (
-          summary &&
-          get().activeSessionId !== id &&
-          sessionIsReusableEmpty(summary, {
-            running: runningAtSelection,
-            liveMessageCount: retainedMessages?.length ?? 0,
-            submitted: runtime.submittedComposerDrafts.has(id),
-          })
-        ) {
+        } else if (summary && get().activeSessionId !== id) {
+          // Reveal the destination pane immediately. The full detail request
+          // continues in the background and replaces this empty snapshot in
+          // one commit; keeping the empty history window closed prevents a
+          // top scroll during the read from starting the old 100-row pager.
           runtime.cacheSessionTranscript(id, [], EMPTY_SESSION_WINDOW);
           commitSelection([], true, EMPTY_SESSION_WINDOW);
         }
@@ -445,7 +441,11 @@ export function createSessionSlice({
         }
 
         const cachedMessages = runtime.sessionTranscriptCache.get(id);
-        if (cachedMessages && runtime.navigationIntentIsCurrent(intent)) {
+        if (
+          cachedMessages &&
+          (cachedMessages.length > 0 || retainedMessages) &&
+          runtime.navigationIntentIsCurrent(intent)
+        ) {
           runtime.cacheSessionTranscript(
             id,
             cachedMessages,

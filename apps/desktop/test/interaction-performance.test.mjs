@@ -225,98 +225,21 @@ test("a revealed pane restores its own scroll position in the layout phase", () 
   assert.match(revealEffect, /lastScrollTopRef\.current = retained/);
 });
 
-test("a pane bounds its own first commit instead of rebuilding it", () => {
-  // Progressive hydration must decide during render. Setting the gate from a
-  // layout effect (`useState(true)` + `setHydrated(false)`) meant a switch
-  // mounted the whole history, threw it away, and rebuilt it - three commits,
-  // and the long sessions this protects paid for the full DOM anyway.
-  const hydration = transcript.slice(
-    transcript.indexOf("// Progressive hydration"),
-    transcript.indexOf("const lastEntry = entries[entries.length - 1];"),
-  );
-  assert.ok(hydration.length > 0, "hydration block must exist");
-  // Scoped to this pane's own mount (ADR 0137): the instance belongs to one
-  // session, so the gate is local mount state rather than a comparison against
-  // whichever session was rendered last. It still must be derived during render.
-  assert.match(
-    hydration,
-    /const hydrationBounded =\s*!readingWindow && firstCommit &&/,
-    "the gate must be derived during render, not set from an effect",
-  );
-  // The first commit is bounded by the initial mount budget, and the expansion
-  // target is the steady-state window rather than the whole history (D261).
-  assert.match(
-    hydration,
-    /allHistoryEntries\.length > TRANSCRIPT_INITIAL_MOUNT/,
-  );
-  assert.match(
-    hydration,
-    /const transcriptWindow = reduceTranscriptWindow\(\{[\s\S]*?initialCommit: hydrationBounded,/,
-  );
-  assert.match(
-    hydration,
-    /transcriptWindow\.bounded\s*\?\s*allHistoryEntries\.slice\(-transcriptWindow\.mounted\)/,
-  );
-  // No layout effect may flip the gate; that is what caused the extra commits.
-  // (A layout effect that only re-anchors scrolling after the expansion is fine;
-  // what must not come back is a layout effect deciding what to mount.)
-  const hydrationGate = hydration.slice(
-    0,
-    hydration.indexOf("const historyEntries ="),
-  );
-  assert.doesNotMatch(hydrationGate, /useLayoutEffect/);
-  assert.doesNotMatch(transcript, /setHydrated\(/);
-  // The spacer only makes the bounded bottom reachable.
-  assert.match(
-    transcript,
-    /\{hydrationBounded \? \([\s\S]*?transcript-hydration-spacer/,
-  );
+test("a pane mounts its complete loaded history in one stable projection", () => {
+  assert.match(transcript, /const historyEntries = allHistoryEntries;/);
+  assert.doesNotMatch(transcript, /windowSize|reduceTranscriptWindow|growTranscriptWindow/);
+  assert.doesNotMatch(transcript, /hydrationBounded|boundedFirstCommitRef|transcript-hydration-spacer/);
+  assert.match(transcript, /const minimapMessages = useMemo\(\(\) => visible, \[visible\]\);/);
 });
 
-test("first-commit hydration expands without moving the transcript", () => {
-  // A spacer sized per unmounted entry cannot match the rows it stands in for.
-  // Mounting the real history then corrected that guess on screen, which is the
-  // transcript jumping up and down like a page flip when a pane opens.
-  assert.doesNotMatch(
-    transcript,
-    /TRANSCRIPT_INITIAL_MOUNT\) \* \d+/,
-    "the hydration spacer must not derive its height from a per-entry estimate",
-  );
-  assert.doesNotMatch(
-    transcript,
-    /transcript-hydration-spacer[\s\S]{0,200}?minHeight/,
-    "spacer height belongs to CSS, not to an inline per-entry computation",
-  );
-
-  // Re-pinning must happen in the layout phase of the expansion commit, before
-  // paint - a passive effect leaves one visible frame at the wrong offset.
-  const rebottom = transcript.match(
-    /useLayoutEffect\(\(\) => \{\n\s*if \(hydrationBounded \|\| !boundedFirstCommitRef\.current\) return;([\s\S]*?)\n  \}, \[/,
-  )?.[1];
-  assert.ok(rebottom, "the hydration expansion must re-anchor in a layout effect");
-  assert.match(rebottom, /boundedFirstCommitRef\.current = false/);
-  assert.match(rebottom, /scrollToBottom\(\)/);
-  // A user who scrolled up during the bounded frame keeps their position.
-  assert.match(rebottom, /if \(!pinnedRef\.current\) return/);
-
-  // The pending-re-anchor flag must not be written during render: StrictMode
-  // double-renders and abandoned concurrent renders would set it for a commit
-  // that never happens, re-bottoming a transcript the user had scrolled up in.
-  assert.doesNotMatch(
-    transcript,
-    /if \(hydrationBounded\) boundedFirstCommitRef\.current/,
-    "the pending re-anchor must be recorded from an effect, not during render",
-  );
+test("a long pane hides settle work without paging its visible rows", () => {
   assert.match(
     transcript,
-    /boundedFirstCommitRef\.current = true;\n\s*const frame = requestAnimationFrame/,
-    "the flag is armed in the same effect that queues the expansion",
+    /const settleFirstCommit =\s*!readingWindow && firstCommit && allHistoryEntries\.length > 0;/,
   );
-  assert.match(
-    transcript,
-    /if \(allHistoryEntries\.length > 0\) firstCommitRef\.current = false/,
-    "an empty first paint must not spend the first-commit gate",
-  );
+  assert.match(transcript, /if \(!veilCovering \|\| !paneVisible\) return;/);
+  assert.match(transcript, /reduceTranscriptSettle\(/);
+  assert.doesNotMatch(transcript, /setHydrated\(|setWindowSize\(/);
 });
 
 test("minimap separates resize checks from message-position measurement", () => {

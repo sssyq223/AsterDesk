@@ -29,7 +29,7 @@ const store = [sessionRuntime, sessionSlice, sessionCoordination, events].join("
 const readingRuntime = await readStoreModule("runtime/transcript-reading-runtime.ts");
 const readingView = await read("../src/hooks/use-transcript-view.ts");
 
-test("session reads use a bounded tail and load older pages on demand", () => {
+test("session activation preloads the complete detail and keeps explicit paging available", () => {
   assert.match(store, /SESSION_TRANSCRIPT_PAGE_SIZE = 100/);
   assert.match(store, /SESSION_TRANSCRIPT_CONTENT_LIMIT = 64 \* 1024/);
   // The shared renderer reader owns history paging; canonical caches remain
@@ -57,6 +57,16 @@ test("session reads use a bounded tail and load older pages on demand", () => {
   // happens to be active.
   assert.match(pane, /hasMoreBefore=\{transcript\.hasMoreBefore\}/);
   assert.match(pane, /onLoadOlder=\{\(\) => loadTranscriptPage\(sessionId, "before"\)\}/);
+  const prefetch = sessionSlice.match(
+    /prefetchSession: async \(id\)[\s\S]*?\n    \},\n\n    selectSession:/,
+  )?.[0] ?? "";
+  assert.match(prefetch, /loadSessionDetail\(id, \{\s*contentLimit: 64 \* 1024,/);
+  assert.doesNotMatch(prefetch, /messageLimit:/);
+  const selection = sessionSlice.match(
+    /selectSession: async[\s\S]*?\n    newSession: async/,
+  )?.[0] ?? "";
+  assert.match(selection, /loadSessionDetail\(id, \{\s*contentLimit: 64 \* 1024,/);
+  assert.doesNotMatch(selection, /messageLimit:/);
 });
 
 test("session reads are coalesced, bounded, and never globally serialized", () => {
@@ -92,14 +102,22 @@ test("only the latest navigation may commit a loaded transcript", () => {
       selection.indexOf("await runtime.queueWorkspaceAlignment"),
     "the retained pane must be revealed before workspace alignment is awaited",
   );
-  // Reusing an empty New Task slot is also a first-frame reveal: there is no
-  // transcript to load, so the previous conversation must not linger.
-  assert.match(selection, /sessionIsReusableEmpty/);
+  // A cold destination gets the same first-frame reveal: the previous
+  // conversation must not linger while the full detail is read.
   assert.match(selection, /commitSelection\(\[\], true, EMPTY_SESSION_WINDOW\)/);
   assert.ok(
     selection.indexOf("commitSelection([], true, EMPTY_SESSION_WINDOW)") <
       selection.indexOf("await runtime.queueWorkspaceAlignment"),
     "an empty destination must be revealed before workspace alignment is awaited",
+  );
+  // A cold destination also gets its pane immediately. The uncapped detail
+  // read is deliberately allowed to finish in the background, while its
+  // closed history boundary prevents a scroll gesture from opening a page.
+  assert.match(selection, /runtime\.cacheSessionTranscript\(id, \[\], EMPTY_SESSION_WINDOW\)/);
+  assert.ok(
+    selection.indexOf("commitSelection([], true, EMPTY_SESSION_WINDOW)") <
+      selection.indexOf("await runtime.queueWorkspaceAlignment"),
+    "cold sessions must reveal their pane before workspace alignment and detail settle",
   );
 });
 
@@ -214,6 +232,11 @@ test("a cold switch keeps the visible pane legible instead of dimming it", () =>
     /\.chat-surface\.session-switching > \.composer-dock\s*\{\s*pointer-events: none;\s*\}/,
   );
   assert.doesNotMatch(styles, /session-switching[\s\S]{0,200}?opacity: 0\.82/);
+  assert.match(chatSurface, /const sessionHydrating =/);
+  assert.match(
+    chatSurface,
+    /const showEmptyState =\s*!hasTranscript &&\s*!sessionHydrating/,
+  );
   assert.match(
     styles,
     /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.session-switch-progress > span[\s\S]*?animation: none/,

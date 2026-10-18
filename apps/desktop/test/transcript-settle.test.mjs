@@ -85,16 +85,16 @@ test("the skeleton reads as a conversation tail", () => {
 });
 
 test("a long transcript mounts under the settle veil and lifts it from measured geometry", () => {
-  // The veil is decided in the same render as the bounded first commit, so it is
-  // in the frame that reveals the pane rather than one frame later.
+  // The veil is decided in the same render as the complete first mount, so it
+  // is in the frame that reveals the pane rather than one frame later.
   assert.match(
     transcript,
-    /useState<"covering" \| "leaving" \| "off">\(\s*\(\) => \(hydrationBounded \? "covering" : "off"\),?\s*\)/,
+    /const settleFirstCommit =\s*!readingWindow && firstCommit && allHistoryEntries\.length > 0;[\s\S]*?useState<"covering" \| "leaving" \| "off">\(\s*\(\) => \(settleFirstCommit \? "covering" : "off"\),?\s*\)/,
   );
-  // Sampling starts only after the expansion commit and pauses for hidden panes.
+  // Sampling starts after the complete mount and pauses for hidden panes.
   assert.match(
     transcript,
-    /if \(!veilCovering \|\| hydrationBounded \|\| !paneVisible\) return;/,
+    /if \(!veilCovering \|\| !paneVisible\) return;/,
   );
   assert.match(transcript, /createTranscriptSettleState\(performance\.now\(\)\)/);
   assert.match(

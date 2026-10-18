@@ -103,6 +103,14 @@ export const ChatSurface = memo(function ChatSurface() {
   // though revalidation may still be in flight.
   const sessionSwitching =
     Boolean(selectingSessionId) && selectingSessionId !== visibleSessionId;
+  // Change marker: a cold session is promoted to its own pane before the uncapped detail read
+  // finishes. Keep that pane visible while its background snapshot hydrates;
+  // otherwise the empty-state hero would hide the very split view we just
+  // revealed.
+  const sessionHydrating =
+    Boolean(selectingSessionId) &&
+    selectingSessionId === activeSessionId &&
+    selectingSessionId === visibleSessionId;
 
   const hasTranscript =
     Boolean(activePermission) ||
@@ -119,7 +127,9 @@ export const ChatSurface = memo(function ChatSurface() {
   // still resolving, the visible pane keeps its own transcript, so the hero must
   // not take over just because the destination projection is still empty.
   const showEmptyState =
-    !hasTranscript && (!visibleSessionId || visibleSessionId === activeSessionId);
+    !hasTranscript &&
+    !sessionHydrating &&
+    (!visibleSessionId || visibleSessionId === activeSessionId);
   return (
     <div
       className={`chat-surface route-surface${sessionSwitching ? " session-switching" : ""}`}
