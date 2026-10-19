@@ -311,6 +311,13 @@ test("the file list is one grid with pinned columns, so every row lines its cell
   }
 });
 
+test("compact file totals share the label typography and baseline", () => {
+  const css = read("../src/styles/composer.css");
+  assert.match(css, /\.composer-changes-summary\.is-compact \.composer-changes-heading\s*\{[^}]*align-items: baseline;/);
+  assert.match(css, /\.composer-changes-summary\.is-compact \.composer-changes-totals\s*\{[^}]*align-items: baseline;[^}]*font: inherit;/);
+  assert.match(css, /\.composer-changes-summary\.is-compact \.diff-counts,\s*\.composer-changes-summary\.is-compact \.diff-counts > span\s*\{[^}]*font: inherit;/);
+});
+
 test("a row never ends in a stray marker, and both scope labels share one cell", () => {
   const rows = (f) => renderToStaticMarkup(f.outer()).match(/<ul[\s\S]*?<\/ul>/)[0];
   // Legacy external edits have unknown counts; the row used to close with `—`.

@@ -200,17 +200,17 @@ export const MessageRow = memo(function MessageRow({
                     role="list"
                     aria-label={t("chat.messageAttachments")}
                   >
-                    {extraAttachments.map((attachment) =>
+                    {extraAttachments.map((attachment, attachmentIndex) =>
                       attachment.kind === "image" ? (
                         <MessageAttachmentImage
-                          key={`${attachment.ref}:${attachment.name}`}
+                          key={`${message.id}:attachment:${attachmentIndex}`}
                           attachment={attachment}
                           onOpenFile={openFileRef}
                           galleryId={`message-${message.id}`}
                         />
                       ) : (
                         <span
-                          key={`${attachment.ref}:${attachment.name}`}
+                          key={`${message.id}:attachment:${attachmentIndex}`}
                           role="listitem"
                         >
                           <FileRefChip

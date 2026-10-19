@@ -10,7 +10,8 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useBlockingOverlayActive } from "../../lib/blocking-overlay";
-import type { PluginViewMeta } from "@asterdesk/shared";
+import type { BrowserState, PluginViewMeta } from "@asterdesk/shared";
+import { api } from "../../lib/api";
 import {
   isKnownWorkPanelTab,
   parsePluginViewRef,
@@ -82,9 +83,21 @@ function tabLabel(
   tab: WorkPanelTab,
   t: (key: string) => string,
   pluginViews: PluginViewMeta[],
+  browserState?: BrowserState | null,
 ) {
   if (tab.kind === "plugin") {
     const view = pluginViews.find((candidate) => candidate.ref === tab.resource);
+    if (tab.resource === "pi.browser/browser" && browserState) {
+      const title = browserState.title.trim();
+      if (title) return title;
+      try {
+        const parsed = new URL(browserState.url);
+        const path = parsed.pathname === "/" ? "" : parsed.pathname;
+        return `${parsed.hostname}${path}` || "Browser";
+      } catch {
+        // Keep the regular tab fallback for incomplete browser state.
+      }
+    }
     if (tab.resource === "pi.browser/browser" && tab.location) {
       try {
         const parsed = new URL(tab.location);
@@ -104,6 +117,27 @@ function tabLabel(
   if (tab.kind !== "file") return t(`panel.tabs.${tab.kind}`);
   const path = tab.resource ?? "";
   return path.split("/").filter(Boolean).pop() || t("panel.tabs.file");
+}
+
+function BrowserTabIcon({ favicon }: { favicon?: string }) {
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [favicon]);
+
+  if (favicon && !failed) {
+    return (
+      <img
+        className="work-panel-tab-favicon"
+        src={favicon}
+        alt=""
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
+    );
+  }
+  return null;
 }
 
 function workPanelTools(
@@ -206,6 +240,7 @@ export function WorkPanel({
   const setWidth = useAppStore((s) => s.setWorkPanelWidth);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? null;
   const tools = workPanelTools(t, pluginViews);
+  const [browserState, setBrowserState] = useState<BrowserState | null>(null);
 
   const [panelDragWidth, setPanelDragWidth] = useState<number | null>(null);
   const panelResizeState = useRef<WorkPanelResizeState | null>(null);
@@ -213,6 +248,23 @@ export function WorkPanel({
   const newTabButtonRef = useRef<HTMLButtonElement | null>(null);
   const [nativeSurfaceReadyForExit, setNativeSurfaceReadyForExit] =
     useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    const off = api.onBrowserState((state) => {
+      if (mounted) setBrowserState(state);
+    });
+    void api
+      .browserGetState()
+      .then((state) => {
+        if (mounted) setBrowserState(state);
+      })
+      .catch(() => undefined);
+    return () => {
+      mounted = false;
+      off();
+    };
+  }, []);
 
   const requestedPanelWidth = panelDragWidth ?? width;
   const panelMinimum =
@@ -461,7 +513,14 @@ export function WorkPanel({
       ? pluginViews.find((view) => view.ref === activeTab.resource)
       : undefined;
   const activeLabel = activeTab
-    ? tabLabel(activeTab, t, pluginViews)
+    ? tabLabel(
+        activeTab,
+        t,
+        pluginViews,
+        activeTab.kind === "plugin" && activeTab.resource === "pi.browser/browser"
+          ? browserState
+          : null,
+      )
     : t("panel.title");
   const exitAnimationReady = exiting && nativeSurfaceReadyForExit;
   const panelStyle = {
@@ -530,8 +589,17 @@ export function WorkPanel({
                 onWheel={onTabStripWheel}
               >
                 {tabs.map((tab) => {
-                  const label = tabLabel(tab, t, pluginViews);
+                  const isBrowserTab =
+                    tab.kind === "plugin" && tab.resource === "pi.browser/browser";
                   const selected = tab.id === activeTabId;
+                  const label = tabLabel(
+                    tab,
+                    t,
+                    pluginViews,
+                    isBrowserTab && selected ? browserState : null,
+                  );
+                  const favicon =
+                    isBrowserTab && selected ? browserState?.favicon?.trim() : undefined;
                   const Icon =
                     tab.kind === "plugin"
                       ? pluginViewIcon(
@@ -539,7 +607,14 @@ export function WorkPanel({
                         ) ?? TAB_ICONS.plugin
                       : TAB_ICONS[tab.kind];
                   return (
-                    <div className={cx("work-panel-tab", selected && "active")} key={tab.id}>
+                    <div
+                      className={cx(
+                        "work-panel-tab",
+                        isBrowserTab && "work-panel-tab-browser",
+                        selected && "active",
+                      )}
+                      key={tab.id}
+                    >
                       <button
                         ref={(node) => {
                           tabButtonRefs.current[tab.id] = node;
@@ -551,7 +626,11 @@ export function WorkPanel({
                         aria-controls={`work-panel-surface-${tab.id}`}
                         tabIndex={selected ? 0 : -1}
                         className="work-panel-tab-button"
-                        title={tab.resource ?? label}
+                        title={
+                          isBrowserTab
+                            ? `${label} · ${t("panel.tabs.browser")}`
+                            : tab.resource ?? label
+                        }
                         onClick={() => activateTab(tab.id)}
                         onAuxClick={(event) => {
                           if (event.button !== 1) return;
@@ -560,7 +639,12 @@ export function WorkPanel({
                         }}
                         onKeyDown={(event) => onTabKeyDown(event, tab.id)}
                       >
-                        <Icon size={14} />
+                        <span
+                          className="work-panel-tab-icon"
+                          aria-hidden="true"
+                        >
+                          {isBrowserTab ? <BrowserTabIcon favicon={favicon} /> : <Icon size={14} />}
+                        </span>
                         <span className="work-panel-tab-label">{label}</span>
                       </button>
                       <button

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   getBrowserToolAction,
+  getBrowserToolTarget,
   getBrowserToolResultSummary,
 } from "../src/lib/tool-display.ts";
 
@@ -25,6 +26,10 @@ test("namespaced browser plugin calls keep their action identity", () => {
   }
   assert.equal(getBrowserToolAction("plugin_pi_browser_Browser", { action: "click", uid: "e4" }), "click");
   assert.equal(getBrowserToolAction("plugin_pi_browser_Browser", { action: "unknown" }), null);
+  assert.equal(
+    getBrowserToolAction("plugin_pi_browser_Browser", '{"action":"evaluate","expression":"document.title"}'),
+    "evaluate",
+  );
 });
 
 test("browser result summaries explain a snapshot instead of printing action JSON", () => {
@@ -41,6 +46,29 @@ test("browser result summaries explain a snapshot instead of printing action JSO
   assert.equal(
     getBrowserToolResultSummary("snapshot", JSON.stringify(result)),
     "GitHub · Search",
+  );
+});
+
+test("browser results identify the operated page even without a snapshot tree", () => {
+  assert.equal(
+    getBrowserToolResultSummary("evaluate", {
+      ok: true,
+      action: "evaluate",
+      result: { value: 42 },
+      page: { title: "AsterDesk", url: "https://example.test/work" },
+    }),
+    "AsterDesk · https://example.test/work",
+  );
+});
+
+test("running browser calls expose a readable target instead of argument JSON", () => {
+  assert.equal(
+    getBrowserToolTarget('{"action":"evaluate","expression":"document.title"}'),
+    "脚本：document.title",
+  );
+  assert.equal(
+    getBrowserToolTarget({ action: "snapshot" }),
+    "当前页面",
   );
 });
 

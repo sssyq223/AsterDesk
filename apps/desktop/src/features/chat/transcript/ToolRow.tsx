@@ -776,7 +776,13 @@ function SubagentRunFollow({
                 <ThinkingRow
                   key={`thinking-${item.message.id}`}
                   message={item.message}
-                  streaming={item.message.status === "streaming"}
+                  // Providers may keep one delegate snapshot streaming while
+                  // its answer text has already started. Thinking is live only
+                  // while that same snapshot still has no answer text.
+                  streaming={
+                    item.message.status === "streaming" &&
+                    !item.message.content.trim()
+                  }
                 />
               ) : (
                 <div

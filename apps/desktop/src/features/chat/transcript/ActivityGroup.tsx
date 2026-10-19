@@ -333,12 +333,41 @@ export const ActivityGroup = memo(function ActivityGroup({
   // The outer turn flag can briefly lag behind the newest activity event. Use
   // the message lifecycle as a second source of truth so a collapsed group
   // shows the current tool/thinking line instead of its completed summary.
-  const itemIsLive = items.some(
+  // Once the projected trailing answer has started, the provider may leave the
+  // preceding reasoning row in `streaming` until its later message_end frame.
+  // That stale flag must stop driving the thinking summary, while a genuinely
+  // running tool or delegate in the same group must remain live and continue to
+  // receive progress updates.
+  const toolIsLive = items.some(
     (item) =>
-      item.message.status === "streaming" ||
-      item.message.toolStatus === "running",
+      item.kind === "tool" &&
+      (item.message.status === "streaming" ||
+        item.message.toolStatus === "running"),
   );
-  const live = isActive || topologyLive || itemIsLive;
+  // A provider can keep the same assistant snapshot in `streaming` while it
+  // has already started emitting answer text. `isTransientThinkingVisible`
+  // deliberately checks both lifecycle and empty answer content, so the old
+  // thinking row stops being a live ticker at the first answer delta instead
+  // of waiting for the delayed `message_end` frame.
+  const thinkingIsLive = items.some(
+    (item) =>
+      item.kind === "thinking" &&
+      isTransientThinkingVisible(item.message, turnActive, responseStarted),
+  );
+  const hostedSearchIsLive = items.some(
+    (item) =>
+      item.kind === "hostedSearch" && item.message.status === "streaming",
+  );
+  const thinkingHasAnswerText = items.some(
+    (item) =>
+      item.kind === "thinking" && Boolean(item.message.content.trim()),
+  );
+  const live =
+    topologyLive ||
+    toolIsLive ||
+    hostedSearchIsLive ||
+    thinkingIsLive ||
+    (!responseStarted && isActive && !thinkingHasAnswerText);
   const searchTarget = useContext(TranscriptSearchContext);
   const revealRequest = searchTarget && items.some((item) => item.message.id === searchTarget.messageId)
     ? searchTarget.requestId : undefined;

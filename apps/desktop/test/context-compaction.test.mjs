@@ -324,9 +324,15 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   assert.match(transcript, /className="transcript-compaction-row transcript-compaction-row-button"/);
   assert.match(transcript, /className="transcript-compaction-dialog-backdrop"/);
   assert.match(transcript, /className="transcript-compaction-dialog-summary"/);
+  assert.match(transcript, /portalOverlay\(/);
+  assert.match(transcript, /useBlockingOverlay\(\)/);
   assert.match(
     styles,
     /\.transcript-compaction-dialog-summary\s*\{[^}]*color:\s*var\(--ds-text-primary\)/,
+  );
+  assert.match(
+    styles,
+    /\.transcript-compaction-dialog-backdrop\s*\{[^}]*pointer-events:\s*auto;/,
   );
   assert.match(transcript, /setSummaryOpen\(true\)/);
   assert.match(transcript, /mark\.summary/);

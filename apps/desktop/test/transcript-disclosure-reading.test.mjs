@@ -98,7 +98,11 @@ test("the transcript restores the held title inside its resize observer", () => 
 test("holding a disclosure leaves follow without a delayed grab-back", () => {
   assert.match(
     transcript,
-    /const enterDisclosureReading = useCallback\(\(\) => \{\s*cancelFollowScroll\(\);\s*pinnedRef\.current = false;\s*setShowJump\(true\);/,
+    /const enterDisclosureReading = useCallback\(\(\) => \{\s*cancelFollowScroll\(\);\s*pinnedRef\.current = false;\s*refreshJumpVisibility\(\);/,
+  );
+  assert.match(
+    transcript,
+    /const refreshJumpVisibility = useCallback\(\(\) => \{[\s\S]*?meaningfulDistanceFromBottom\(el, contentRef\.current\) >\s*TRANSCRIPT_REPIN_THRESHOLD_PX/,
   );
   assert.match(
     transcript,

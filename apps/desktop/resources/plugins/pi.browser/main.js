@@ -23,6 +23,26 @@ const ACTIONS = [
 // Agent-only.
 const PLAN_SAFE_ACTIONS = ["navigate", "snapshot", "screenshot", "console"];
 
+// Every browser action runs against the host-owned guest page. Carry its
+// current title/URL with the result so the transcript can say which page was
+// operated on instead of leaving the reader with the raw action arguments.
+async function withPage(result) {
+  try {
+    const state = await pi.browser.getState();
+    if (!state) return result;
+    return {
+      ...result,
+      page: {
+        url: String(state.url ?? ""),
+        title: String(state.title ?? ""),
+        ...(state.favicon ? { favicon: String(state.favicon) } : {}),
+      },
+    };
+  } catch {
+    return result;
+  }
+}
+
 export async function onLoad() {
   await pi.agent.registerTool({
     name: "Browser",
@@ -81,15 +101,15 @@ export async function onLoad() {
             url: args?.url ? String(args.url) : undefined,
             path: args?.path ? String(args.path) : undefined,
           });
-          return { ok: true, action, state };
+          return withPage({ ok: true, action, state });
         }
         case "snapshot":
-          return { ok: true, action, ...(await pi.browser.snapshot()) };
+          return withPage({ ok: true, action, ...(await pi.browser.snapshot()) });
         case "screenshot": {
           const shot = await pi.browser.screenshot({
             fullPage: args?.fullPage === true,
           });
-          return {
+          return withPage({
             ok: true,
             action,
             text: shot.path
@@ -98,18 +118,18 @@ export async function onLoad() {
             path: shot.path,
             mimeType: shot.mimeType,
             images: [{ mimeType: shot.mimeType, data: shot.data }],
-          };
+          });
         }
         case "click": {
           await pi.browser.click({ uid: String(args?.uid ?? "") });
           if (args?.snapshotAfter !== false) {
             try {
-              return { ok: true, action, uid: args?.uid, ...(await pi.browser.snapshot()) };
+              return withPage({ ok: true, action, uid: args?.uid, ...(await pi.browser.snapshot()) });
             } catch (error) {
-              return { ok: true, action, uid: args?.uid, snapshotError: String(error?.message ?? error) };
+              return withPage({ ok: true, action, uid: args?.uid, snapshotError: String(error?.message ?? error) });
             }
           }
-          return { ok: true, action, uid: args?.uid };
+          return withPage({ ok: true, action, uid: args?.uid });
         }
         case "fill": {
           await pi.browser.fill({
@@ -118,38 +138,38 @@ export async function onLoad() {
           });
           if (args?.snapshotAfter !== false) {
             try {
-              return { ok: true, action, uid: args?.uid, ...(await pi.browser.snapshot()) };
+              return withPage({ ok: true, action, uid: args?.uid, ...(await pi.browser.snapshot()) });
             } catch (error) {
-              return { ok: true, action, uid: args?.uid, snapshotError: String(error?.message ?? error) };
+              return withPage({ ok: true, action, uid: args?.uid, snapshotError: String(error?.message ?? error) });
             }
           }
-          return { ok: true, action, uid: args?.uid };
+          return withPage({ ok: true, action, uid: args?.uid });
         }
         case "evaluate":
-          return {
+          return withPage({
             ok: true,
             action,
             result: await pi.browser.evaluate({
               expression: String(args?.expression ?? ""),
             }),
-          };
+          });
         case "console":
-          return {
+          return withPage({
             ok: true,
             action,
             ...(await pi.browser.console({
               limit: typeof args?.limit === "number" ? args.limit : undefined,
             })),
-          };
+          });
         case "cdp":
-          return {
+          return withPage({
             ok: true,
             action,
             result: await pi.browser.cdp({
               method: String(args?.method ?? ""),
               params: args?.params,
             }),
-          };
+          });
         default:
           return {
             ok: false,

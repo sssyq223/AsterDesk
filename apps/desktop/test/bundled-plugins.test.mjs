@@ -125,6 +125,8 @@ test("Browser ships as an ordinary plugin over the public CDP API", () => {
   assert.equal(typeof browserManifest.contributes.views[0].title["zh-CN"], "string");
   assert.match(browserMain, /pi\.agent\.registerTool/);
   assert.match(browserMain, /pi\.browser\.(navigate|snapshot|cdp)/);
+  assert.match(browserMain, /async function withPage\(result\)/);
+  assert.match(browserMain, /page: \{/);
   assert.match(browserView, /pluginBridge/);
   assert.match(browserView, /browser\.setBounds/);
   assert.doesNotMatch(browserView, /require\(|ipcRenderer|webview/);

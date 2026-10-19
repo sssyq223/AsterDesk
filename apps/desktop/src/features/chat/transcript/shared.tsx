@@ -600,9 +600,11 @@ export function MessageAttachmentImage({
   if (!dataUrl) {
     return (
       <span
+        className="message-attachment-image-slot"
         data-image-ref={attachment.ref}
         data-image-mime={attachment.mimeType}
         data-image-name={attachment.name}
+        aria-busy="true"
       >
         <FileRefChip name={attachment.name} path={attachment.ref} kind="image" onOpen={onOpenFile} />
       </span>

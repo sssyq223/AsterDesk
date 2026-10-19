@@ -72,7 +72,22 @@ function bareToolName(toolName?: string): string {
   // Bundled plugin tools are exposed as names such as
   // `plugin_pi_browser_Browser`; retain the final tool identity after the
   // provider namespace has been stripped.
-  return normalized.endsWith("browser") ? "browser" : normalized;
+  return normalized.includes("browser") ? "browser" : normalized;
+}
+
+function recordFromUnknown(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  if (typeof value !== "string" || !value.trim().startsWith("{")) return null;
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Browser calls carry their meaning in `args.action`, not in a path/query. */
@@ -81,8 +96,7 @@ export function getBrowserToolAction(
   args: unknown,
 ): BrowserToolAction | null {
   if (bareToolName(toolName) !== "browser") return null;
-  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
-  const action = (args as Record<string, unknown>).action;
+  const action = recordFromUnknown(args)?.action;
   return typeof action === "string" &&
     ["navigate", "snapshot", "screenshot", "click", "fill", "evaluate", "console", "cdp"].includes(action)
     ? (action as BrowserToolAction)
@@ -90,11 +104,21 @@ export function getBrowserToolAction(
 }
 
 export function getBrowserToolTarget(args: unknown): string {
-  if (!args || typeof args !== "object" || Array.isArray(args)) return "";
-  const record = args as Record<string, unknown>;
+  const record = recordFromUnknown(args);
+  if (!record) return "";
+  const action = typeof record.action === "string" ? record.action : "";
   for (const key of ["url", "path", "uid", "method"]) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) return compact(value, 180);
+  }
+  if (action === "evaluate") {
+    const expression = typeof record.expression === "string"
+      ? compact(record.expression, 140)
+      : "";
+    return expression ? `脚本：${expression}` : "当前页面";
+  }
+  if (action === "snapshot" || action === "screenshot" || action === "console") {
+    return "当前页面";
   }
   return "";
 }
@@ -104,30 +128,16 @@ export function getBrowserToolResultSummary(
   action: BrowserToolAction,
   result: unknown,
 ): string {
-  const parseRecord = (value: unknown): Record<string, unknown> | null => {
-    if (value && typeof value === "object" && !Array.isArray(value)) {
-      return value as Record<string, unknown>;
-    }
-    if (typeof value !== "string" || !value.trim().startsWith("{")) return null;
-    try {
-      const parsed = JSON.parse(value);
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-        ? parsed as Record<string, unknown>
-        : null;
-    } catch {
-      return null;
-    }
-  };
-  const envelope = parseRecord(result);
+  const envelope = recordFromUnknown(result);
   if (!envelope) return "";
-  let payload = parseRecord(envelope.details) ?? envelope;
+  let payload = recordFromUnknown(envelope.details) ?? envelope;
   // Imported/live rows can carry the host result only in the text block.
   if (!payload.tree && Array.isArray(envelope.content)) {
     for (const block of envelope.content) {
-      const record = parseRecord(block);
-      const parsed = parseRecord(record?.text);
+      const record = recordFromUnknown(block);
+      const parsed = recordFromUnknown(record?.text);
       if (parsed) {
-        payload = parseRecord(parsed.details) ?? parsed;
+        payload = recordFromUnknown(parsed.details) ?? parsed;
         break;
       }
     }
@@ -138,7 +148,13 @@ export function getBrowserToolResultSummary(
   if (action === "snapshot" || (typeof payload.tree === "string" && payload.tree.trim())) {
     const tree = typeof payload.tree === "string" ? payload.tree : "";
     const nodes = tree ? tree.split("\n").filter((line) => line.trim()).length : 0;
-    const title = typeof payload.title === "string" ? payload.title.trim() : "";
+    const page = recordFromUnknown(payload.page) ?? recordFromUnknown(payload.state);
+    const title = typeof payload.title === "string"
+      ? payload.title.trim()
+      : typeof page?.title === "string" ? page.title.trim() : "";
+    const url = typeof payload.url === "string"
+      ? payload.url.trim()
+      : typeof page?.url === "string" ? page.url.trim() : "";
     const visibleText = tree
       .split("\n")
       .flatMap((line) => {
@@ -154,7 +170,18 @@ export function getBrowserToolResultSummary(
     if (visibleText) return compact(visibleText, 180);
     if (nodes > 0) return `${nodes} 个页面元素`;
     if (title) return title;
+    if (url) return compact(url, 180);
   }
+  const page = recordFromUnknown(payload.page) ?? recordFromUnknown(payload.state);
+  const title = typeof payload.title === "string"
+    ? payload.title.trim()
+    : typeof page?.title === "string" ? page.title.trim() : "";
+  const url = typeof payload.url === "string"
+    ? payload.url.trim()
+    : typeof page?.url === "string" ? page.url.trim() : "";
+  if (title && url) return compact(`${title} · ${url}`, 180);
+  if (title) return title;
+  if (url) return compact(url, 180);
   return "";
 }
 
@@ -164,6 +191,9 @@ export function getBrowserToolFavicon(result: unknown): string {
   const envelope = result as Record<string, unknown>;
   const candidates: unknown[] = [
     envelope.favicon,
+    envelope.page && typeof envelope.page === "object"
+      ? (envelope.page as Record<string, unknown>).favicon
+      : undefined,
     envelope.state && typeof envelope.state === "object"
       ? (envelope.state as Record<string, unknown>).favicon
       : undefined,

@@ -8,7 +8,6 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type {
   AgentActivity,
@@ -43,7 +42,8 @@ import { useAppStore } from "../../../stores/app-store";
 import { Markdown } from "../../../components/Markdown";
 import { ChatTimestamp } from "../../../components/ChatTimestamp";
 import { IconBranch, IconChat, IconClose, IconContextCompaction, IconReview } from "../../../components/icons";
-import { TooltipButton } from "../../../components/ui";
+import { portalOverlay, TooltipButton } from "../../../components/ui";
+import { useBlockingOverlay } from "../../../lib/blocking-overlay";
 import {
   AssistantErrorMessage,
   CopyButton,
@@ -699,14 +699,6 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
         })
       : t("chat.compactionRowNoSummary");
   const accessibleLabel = `${label} · ${detail}`;
-  useEffect(() => {
-    if (!summaryOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSummaryOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [summaryOpen]);
   const rowContent = (
     <>
       <span className="transcript-compaction-icon" aria-hidden>
@@ -733,45 +725,6 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
       </div>
     );
   }
-  const dialog = summaryOpen && typeof document !== "undefined"
-    ? createPortal(
-        <div
-          className="transcript-compaction-dialog-backdrop"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setSummaryOpen(false);
-          }}
-        >
-          <section
-            className="transcript-compaction-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={`compaction-title-${mark.id}`}
-          >
-            <header className="transcript-compaction-dialog-head">
-              <h2 id={`compaction-title-${mark.id}`}>{label}</h2>
-              <button
-                type="button"
-                className="transcript-compaction-dialog-close"
-                aria-label={t("common.close")}
-                onClick={() => setSummaryOpen(false)}
-              >
-                <IconClose size={16} />
-              </button>
-            </header>
-            <div className="transcript-compaction-dialog-summary">
-              {mark.fallback ? (
-                <div className="transcript-compaction-dialog-notice">
-                  {detail}
-                </div>
-              ) : null}
-              <div>{mark.summary}</div>
-            </div>
-          </section>
-        </div>,
-        document.body,
-      )
-    : null;
   return (
     <>
       <button
@@ -784,7 +737,74 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
       >
         {rowContent}
       </button>
-      {dialog}
+      {summaryOpen ? (
+        <CompactionSummaryDialog
+          mark={mark}
+          label={label}
+          detail={detail}
+          onClose={() => setSummaryOpen(false)}
+        />
+      ) : null}
     </>
+  );
+}
+
+function CompactionSummaryDialog({
+  mark,
+  label,
+  detail,
+  onClose,
+}: {
+  mark: ContextCompactionMark;
+  label: string;
+  detail: string;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  // Native WebContentsViews are composited above renderer content. Register
+  // this dialog as a blocking overlay so the work-panel surface is hidden
+  // while the summary is readable.
+  useBlockingOverlay();
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  return portalOverlay(
+    <div
+      className="transcript-compaction-dialog-backdrop"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="transcript-compaction-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={`compaction-title-${mark.id}`}
+      >
+        <header className="transcript-compaction-dialog-head">
+          <h2 id={`compaction-title-${mark.id}`}>{label}</h2>
+          <button
+            type="button"
+            className="transcript-compaction-dialog-close"
+            aria-label={t("common.close")}
+            onClick={onClose}
+          >
+            <IconClose size={16} />
+          </button>
+        </header>
+        <div className="transcript-compaction-dialog-summary">
+          {mark.fallback ? (
+            <div className="transcript-compaction-dialog-notice">{detail}</div>
+          ) : null}
+          <div>{mark.summary}</div>
+        </div>
+      </section>
+    </div>,
   );
 }

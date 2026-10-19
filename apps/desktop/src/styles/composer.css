@@ -80,7 +80,7 @@
 .composer-changes-summary.is-compact .composer-changes-heading {
   display: inline-flex;
   flex: 0 0 auto;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
 }
 .composer-changes-summary.is-compact .composer-changes-label {
@@ -91,10 +91,19 @@
   font-weight: var(--font-weight-normal);
   line-height: var(--leading-body);
 }
+.composer-changes-summary.is-compact .composer-changes-totals {
+  align-items: baseline;
+  margin-top: 0;
+  font: inherit;
+  font-variant-numeric: inherit;
+  font-feature-settings: inherit;
+}
 .composer-changes-summary.is-compact .composer-changes-incomplete,
-.composer-changes-summary.is-compact .diff-counts {
-  font-size: var(--text-base);
-  line-height: var(--leading-body);
+.composer-changes-summary.is-compact .diff-counts,
+.composer-changes-summary.is-compact .diff-counts > span {
+  font: inherit;
+  font-variant-numeric: inherit;
+  font-feature-settings: inherit;
 }
 /* One grid for the whole list rather than a flex row per file. */
 .composer-changes-files {

@@ -75,7 +75,7 @@ test("toolbar keeps the wide layout flexible and collapses labels in the narrow 
   assert.match(styles, /@media \(max-width: 720px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-chip \{ width: 100%;/);
   assert.match(styles, /\.composer-toolbar \.composer-model-thinking-level\s*\{[^}]*flex: 0 0 auto;/);
   assert.match(styles, /@container main-pane \(max-width: 720px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-level,[\s\S]*?display: none;/);
-  assert.match(styles, /@container main-pane \(max-width: 720px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-icon\s*\{[^}]*display: inline-flex;/);
+  assert.doesNotMatch(styles, /composer-model-thinking-icon/);
   assert.doesNotMatch(styles, /\.composer-right \.composer-model-thinking-chip\s*\{[^{}]*width:\s*32px/);
 });
 
@@ -90,7 +90,7 @@ test("toolbar icon-only targets stay 28px while context usage reserves room for 
   const contextTrigger = rule(".composer-toolbar .context-inspector-trigger");
   assert.match(contextTrigger, /min-width:\s*28px/);
   assert.match(contextTrigger, /padding-inline:\s*2px/);
-  for (const target of ["icon-btn > svg", "composer-model-thinking-icon > svg", "context-inspector-ring", "send-btn > svg", "stop-btn > svg", "composer-enhance-btn .tool-spinner"]) {
+  for (const target of ["icon-btn > svg", "context-inspector-ring", "send-btn > svg", "stop-btn > svg", "composer-enhance-btn .tool-spinner"]) {
     const body = rule(`.composer-toolbar .${target}`);
     assert.match(body, /width:\s*var\(--ds-icon-size-body\)/);
     assert.match(body, /height:\s*var\(--ds-icon-size-body\)/);

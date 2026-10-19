@@ -60,6 +60,13 @@ test("completed changes use the compact centered pill", async () => {
   assert.match(css, /\.transcript-completed-changes\.is-compact \.transcript-completed-changes-files[\s\S]*?display: none;/);
 });
 
+test("completed change totals share the label typography and baseline", async () => {
+  const css = await read("src/styles/messages.css");
+  assert.match(css, /\.transcript-completed-changes\.is-compact \.transcript-completed-changes-heading\s*\{[^}]*align-items: baseline;/);
+  assert.match(css, /\.transcript-completed-changes\.is-compact \.transcript-completed-changes-totals\s*\{[^}]*align-items: baseline;[^}]*font: inherit;/);
+  assert.match(css, /\.transcript-completed-changes\.is-compact \.transcript-completed-changes-totals > \.diff-counts,\s*\.transcript-completed-changes\.is-compact \.transcript-completed-changes-totals > \.diff-counts > span[\s\S]*?font: inherit;/);
+});
+
 test("the completed changes card is a top-level rule, not nested in another", async () => {
   const css = await read("src/styles/messages.css");
   const at = css.indexOf(".transcript-completed-changes {");

@@ -204,6 +204,15 @@
     color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
+/* Browser pages use a Chrome-like fixed tab seat: long titles truncate while
+   every page keeps the same favicon/title/close-button geometry. */
+.work-panel-tab-browser {
+  width: 180px;
+  min-width: 180px;
+  max-width: 180px;
+  flex: 0 0 180px;
+}
+
 .work-panel-tab:hover,
 .work-panel-tab.active {
   background: var(--ds-bg-hover);
@@ -222,7 +231,22 @@
   text-align: left;
 }
 
-.work-panel-tab-button > svg {
+.work-panel-tab-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+}
+
+.work-panel-tab-favicon {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
+.work-panel-tab-icon > svg {
   flex: 0 0 auto;
 }
 

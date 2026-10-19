@@ -5,8 +5,9 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-const [transcript, markdown, api, main, panel, protocol, hook] = await Promise.all([
+const [transcript, messageRow, markdown, api, main, panel, protocol, hook] = await Promise.all([
   readTranscriptSource(),
+  read("../src/features/chat/transcript/MessageRow.tsx"),
   read("../src/components/Markdown.tsx"),
   read("../src/lib/api.ts"),
   readMainSource(),
@@ -36,11 +37,16 @@ test("renderer hook loads referenced image data URLs with a scoped bounded cache
   assert.match(hook, /fsReadImageDataUrl\(key, mimeType\)/);
   assert.match(hook, /result\.kind === "image" && result\.dataUrl/);
   assert.match(hook, /\^https\?:/);
+  assert.match(hook, /rememberContentAddressedAlias/);
+  assert.match(hook, /attachments\/\$\{hash\}/);
+  assert.match(hook, /if \(!dataUrlRef\.current\) setDataUrl\(null\)/);
 });
 
 test("user image thumbnails open a downloadable lightbox instead of the work panel", () => {
   assert.match(transcript, /function MessageAttachmentImage\(/);
   assert.match(transcript, /useReferencedImageDataUrl\(attachment\.ref, attachment\.mimeType\)/);
+  assert.match(transcript, /className="message-attachment-image-slot"/);
+  assert.match(transcript, /aria-busy="true"/);
   assert.match(transcript, /className="message-attachment-image"/);
   assert.match(
     transcript,
@@ -63,6 +69,7 @@ test("user image thumbnails open a downloadable lightbox instead of the work pan
     transcript,
     /attachment\.kind === "image" \?/,
   );
+  assert.match(messageRow, /key=\{`\$\{message\.id\}:attachment:\$\{attachmentIndex\}`\}/);
 });
 
 test("composer image preview copies the decoded image instead of only its preview URL", () => {
@@ -126,4 +133,10 @@ test("lightbox CSS reserves a toolbar and explicitly contains images within the 
   assert.match(css, /\.image-lightbox-viewport\s*\{[^}]*min-height:0/);
   assert.match(css, /\.image-lightbox-viewport > img\.image-lightbox-image\s*\{[^}]*position:absolute; left:50%; top:50%;[^}]*max-width:none; max-height:none;[^}]*object-fit:contain/);
   assert.match(css, /\.image-lightbox-actions :focus-visible/);
+});
+
+test("message image refs reserve the final thumbnail box while loading", async () => {
+  const css = await read("../src/styles/messages.css");
+  assert.match(css, /\.message-attachment-image-slot,[\s\S]*?\.message-attachment-image\s*\{[^}]*width: 148px;[^}]*height: 108px;/);
+  assert.match(css, /\.message-attachment-image img\s*\{[^}]*width: 140px;[^}]*height: 100px;/);
 });

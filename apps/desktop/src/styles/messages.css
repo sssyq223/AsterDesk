@@ -1577,6 +1577,7 @@
   place-items: center;
   padding: 24px;
   background: color-mix(in srgb, var(--ds-bg-primary) 58%, transparent);
+  pointer-events: auto;
 }
 
 .transcript-compaction-dialog {
@@ -2009,7 +2010,7 @@
 .transcript-completed-changes.is-compact .transcript-completed-changes-heading {
   display: inline-flex;
   flex: 0 0 auto;
-  align-items: center;
+  align-items: baseline;
   gap: 8px;
   font-family: var(--font-sans);
   font-size: var(--text-base);
@@ -2024,12 +2025,19 @@
 }
 
 .transcript-completed-changes.is-compact .transcript-completed-changes-totals {
+  align-items: baseline;
   margin-top: 0;
+  font: inherit;
+  font-variant-numeric: inherit;
+  font-feature-settings: inherit;
 }
 
 .transcript-completed-changes.is-compact .transcript-completed-changes-totals > .diff-counts,
+.transcript-completed-changes.is-compact .transcript-completed-changes-totals > .diff-counts > span,
 .transcript-completed-changes.is-compact .composer-changes-incomplete {
   font: inherit;
+  font-variant-numeric: inherit;
+  font-feature-settings: inherit;
 }
 
 .transcript-completed-changes.is-compact .transcript-completed-changes-files,
@@ -3796,8 +3804,25 @@
   justify-content: center;
   margin-left: 1px;
 }
+/* Reserve the same thumbnail box while the contained image ref is being read.
+   Without a stable box, the fallback file chip paints first and the resolved
+   bitmap replaces it with a larger element, moving the whole user message. */
+.message-attachment-image-slot,
+.message-attachment-image {
+  box-sizing: border-box;
+  width: 148px;
+  height: 108px;
+}
+.message-attachment-image-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--ds-tile);
+}
 .message-attachment-image { max-width: 148px; max-height: 108px; }
-.message-attachment-image img { max-width: 140px; max-height: 100px; }
+.message-attachment-image img { width: 140px; height: 100px; max-width: 140px; max-height: 100px; object-fit: contain; }
 /* Body portal + native top layer: never inherit transcript clipping/thumbnail sizing. */
 dialog.image-lightbox { position:fixed; width:min(78vw, 960px); height:min(78dvh, 720px); max-width:calc(100vw - 48px); max-height:calc(100dvh - 48px); margin:auto; padding:0; box-sizing:border-box; border:1px solid var(--gray-700); border-radius:16px; background:var(--gray-1000); color:var(--gray-0); overflow:hidden; -webkit-app-region:no-drag; }
 dialog.image-lightbox[open] { display:grid; place-items:center; }

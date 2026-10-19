@@ -143,27 +143,20 @@ test("the latest jump control only renders for an off-latest transcript", () => 
   assert.doesNotMatch(transcript, /\(showJump \|\| readingWindow\) && !veilCovering/);
 });
 
-test("a new user turn anchors the submitted bubble above the answer space", () => {
+test("a new user turn keeps the live tail pinned above the composer", () => {
   const turnStartEffect = transcript.match(
-    /\/\/ A new user turn gets a Codex-style reading window[\s\S]*?useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[[\s\S]*?\]\);/,
+    /\/\/ A new user turn starts in bottom-follow mode[\s\S]*?useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[[\s\S]*?\]\);/,
   )?.[1] ?? "";
   assert.match(turnStartEffect, /const turnStarted = isRunning && !wasRunningRef\.current/);
   assert.match(turnStartEffect, /cancelFollowScroll\(\)/);
-  assert.match(turnStartEffect, /pinnedRef\.current = false/);
-  assert.match(turnStartEffect, /userReleasedFollowRef\.current = true/);
+  assert.match(turnStartEffect, /pinnedRef\.current = true/);
+  assert.match(turnStartEffect, /userReleasedFollowRef\.current = false/);
   const turnStartBranch = turnStartEffect.split("if (!turnStarted) return;")[1] ?? "";
-  assert.match(turnStartBranch, /positionSubmittedTurn\(\)/);
-  assert.doesNotMatch(turnStartBranch, /scheduleFollowScroll\(\)/);
+  assert.match(turnStartBranch, /scrollToBottom\(\)/);
+  assert.match(turnStartBranch, /scheduleFollowScroll\(\)/);
   assert.match(transcript, /userReleasedFollowRef\.current = true/);
-  assert.match(
-    transcript,
-    /isRunning &&[\s\S]*?userReleasedFollowRef\.current &&[\s\S]*?positionSubmittedTurn\(\)/,
-  );
-  assert.match(transcript, /content\.style\.setProperty\("--submitted-turn-runway"/);
-  assert.match(transcript, /CSS\.escape\(latestUser\.id\)/);
-  assert.match(transcript, /latestUser\.id/);
-  assert.match(transcript, /submittedTurnPlacement\(\{/);
-  assert.match(transcript, /--submitted-turn-runway/);
+  assert.doesNotMatch(transcript, /positionSubmittedTurn/);
+  assert.doesNotMatch(transcript, /--submitted-turn-runway/);
 });
 
 test("layout clamps after send cannot release transcript follow as a gesture", () => {

@@ -2,7 +2,7 @@ export const TRANSCRIPT_REPIN_THRESHOLD_PX = 48;
 
 /**
  * Distance to the meaningful end of the transcript. The scroller's raw
- * `scrollHeight` also contains the composer dock/runway padding, which is
+ * `scrollHeight` also contains the composer dock padding, which is
  * intentionally blank and must not make the latest-message affordance appear.
  */
 export function transcriptMeaningfulDistanceFromBottom({
@@ -44,43 +44,6 @@ export type TranscriptScrollerGeometry = {
   scrollHeight: number;
   clientHeight: number;
 };
-
-export type SubmittedTurnPlacement = {
-  /** Extra tail space required before the requested reading offset is reachable. */
-  runway: number;
-  /** Absolute scrollTop that places the submitted row in the upper reading band. */
-  targetTop: number;
-};
-
-/**
- * Give a newly submitted prompt a Codex-style answer canvas below it.
- *
- * A scroll request alone cannot place the last row near the top: the browser
- * clamps it to `scrollHeight - clientHeight`. `currentRunway` is removed from
- * the measurement so a later turn replaces the old reserve instead of
- * accidentally counting it as real transcript content.
- */
-export function submittedTurnPlacement({
-  rowTop,
-  scrollHeight,
-  clientHeight,
-  currentRunway = 0,
-  topInsetRatio = 0.18,
-}: {
-  rowTop: number;
-  scrollHeight: number;
-  clientHeight: number;
-  currentRunway?: number;
-  topInsetRatio?: number;
-}): SubmittedTurnPlacement {
-  const targetTop = Math.max(0, rowTop - clientHeight * topInsetRatio);
-  const intrinsicHeight = Math.max(0, scrollHeight - currentRunway);
-  const intrinsicMaxTop = Math.max(0, intrinsicHeight - clientHeight);
-  return {
-    runway: Math.ceil(Math.max(0, targetTop - intrinsicMaxTop)),
-    targetTop,
-  };
-}
 
 /** A scroller that has not been measured yet, or is skipped by `content-visibility`. */
 export function transcriptHasLayout(
