@@ -45,6 +45,43 @@ export type TranscriptScrollerGeometry = {
   clientHeight: number;
 };
 
+export type SubmittedTurnPlacement = {
+  /** Extra tail space required before the requested reading offset is reachable. */
+  runway: number;
+  /** Absolute scrollTop that places the submitted row in the upper reading band. */
+  targetTop: number;
+};
+
+/**
+ * Give a newly submitted prompt an answer canvas below it.
+ *
+ * A scroll request alone cannot place the last row near the top: the browser
+ * clamps it to `scrollHeight - clientHeight`. Remove the previous runway from
+ * the measurement so a later turn replaces that reserve instead of counting it
+ * as transcript content again.
+ */
+export function submittedTurnPlacement({
+  rowTop,
+  scrollHeight,
+  clientHeight,
+  currentRunway = 0,
+  topInsetRatio = 0.18,
+}: {
+  rowTop: number;
+  scrollHeight: number;
+  clientHeight: number;
+  currentRunway?: number;
+  topInsetRatio?: number;
+}): SubmittedTurnPlacement {
+  const targetTop = Math.max(0, rowTop - clientHeight * topInsetRatio);
+  const intrinsicHeight = Math.max(0, scrollHeight - currentRunway);
+  const intrinsicMaxTop = Math.max(0, intrinsicHeight - clientHeight);
+  return {
+    runway: Math.ceil(Math.max(0, targetTop - intrinsicMaxTop)),
+    targetTop,
+  };
+}
+
 /** A scroller that has not been measured yet, or is skipped by `content-visibility`. */
 export function transcriptHasLayout(
   geometry: Pick<TranscriptScrollerGeometry, "scrollHeight" | "clientHeight">,

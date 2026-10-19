@@ -89,7 +89,7 @@ test("the transcript restores the held title inside its resize observer", () => 
   // so the correction has to run from the observer, before follow.
   assert.match(
     transcript,
-    /const followScrollNow = useCallback\(\(\) => \{\s*if \(paneVisibleRef\.current && restoreDisclosureAnchor\(\)\) return;\s*if \(!paneVisibleRef\.current \|\| !pinnedRef\.current\) return;\s*cancelFollowScroll\(\);[\s\S]*?scrollToBottom\(\);/,
+    /const followScrollNow = useCallback\(\(\) => \{\s*if \(paneVisibleRef\.current && restoreDisclosureAnchor\(\)\) return;\s*if \(!paneVisibleRef\.current\) return;[\s\S]*?if \(!pinnedRef\.current\) return;\s*cancelFollowScroll\(\);[\s\S]*?scrollToBottom\(\);/,
   );
   assert.match(transcript, /new ResizeObserver\(\(\) => \{[\s\S]*?followScrollNow\(\);/);
   assert.match(transcript, /ro\.observe\(content, \{ box: "border-box" \}\)/);
@@ -98,7 +98,7 @@ test("the transcript restores the held title inside its resize observer", () => 
 test("holding a disclosure leaves follow without a delayed grab-back", () => {
   assert.match(
     transcript,
-    /const enterDisclosureReading = useCallback\(\(\) => \{\s*cancelFollowScroll\(\);\s*pinnedRef\.current = false;\s*refreshJumpVisibility\(\);/,
+    /const enterDisclosureReading = useCallback\(\(\) => \{\s*cancelFollowScroll\(\);\s*submittedTurnActiveRef\.current = false;\s*pinnedRef\.current = false;\s*refreshJumpVisibility\(\);/,
   );
   assert.match(
     transcript,
@@ -124,7 +124,7 @@ test("real input, a new turn and every navigation drop the held position", () =>
   );
   assert.match(
     transcript,
-    /const jumpToLatest = useCallback\(\(\) => \{\s*releaseDisclosureAnchor\(\);\s*pinnedRef\.current = true;/,
+    /const jumpToLatest = useCallback\(\(\) => \{\s*releaseDisclosureAnchor\(\);\s*(?:clearSubmittedTurnRunway\(\);\s*)?pinnedRef\.current = true;/,
   );
   assert.match(
     transcript,

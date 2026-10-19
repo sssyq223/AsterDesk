@@ -108,15 +108,17 @@ test("a long transcript mounts under the settle veil and lifts it from measured 
   assert.doesNotMatch(shell, /transcript-settle-veil|transcript-skeleton-line/);
 });
 
-test("pinned follow keeps streamed output above the composer until the reader scrolls", () => {
-  // Stream growth follows the raw bottom. A reader who deliberately scrolls
-  // away owns the viewport until they return to the tail.
+test("submitted turns reserve answer space before handing off to bottom follow", () => {
+  // A new prompt gets a measured blank runway. Once that reserve reaches zero,
+  // the regular bottom-follow path keeps streamed output above the composer.
   assert.match(
     transcript,
-    /const followScrollNow = useCallback\(\(\) => \{[\s\S]{0,500}?if \(!paneVisibleRef\.current \|\| !pinnedRef\.current\) return;\s*cancelFollowScroll\(\);[\s\S]*?scrollToBottom\(\);/,
+    /const followScrollNow = useCallback\(\(\) => \{[\s\S]{0,500}?if \(!paneVisibleRef\.current\) return;[\s\S]*?submittedTurnActiveRef\.current[\s\S]*?positionSubmittedTurn\(\)[\s\S]*?if \(!pinnedRef\.current\) return;[\s\S]*?scrollToBottom\(\);/,
   );
-  assert.doesNotMatch(transcript, /positionSubmittedTurn/);
-  assert.doesNotMatch(transcript, /--submitted-turn-runway/);
+  assert.match(transcript, /const \{ runway, targetTop \} = submittedTurnPlacement\(/);
+  assert.match(transcript, /if \(runway === 0\) \{/);
+  assert.match(transcript, /removeProperty\("--submitted-turn-runway"\)/);
+  assert.match(shell, /--submitted-turn-runway/);
   assert.match(transcript, /const ro = new ResizeObserver\(\(\) => \{/);
   assert.match(transcript, /current\.scrollHeight > previous\.scrollHeight/);
   assert.doesNotMatch(transcript, /new ResizeObserver\(scheduleFollowScroll\)/);

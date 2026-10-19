@@ -30,6 +30,7 @@ import {
   isScrollGestureInput,
   reduceTranscriptScroll,
   SCROLL_OWNER_ATTRIBUTE,
+  submittedTurnPlacement,
   transcriptHasLayout,
   transcriptMeaningfulDistanceFromBottom,
   TRANSCRIPT_REPIN_THRESHOLD_PX,
@@ -110,6 +111,9 @@ export function useTranscriptScroll({
   const lastLaidOutScrollTopRef = useRef(0);
   const lastScrollGestureAtRef = useRef(-Infinity);
   const wasRunningRef = useRef(isRunning);
+  const submittedTurnRunwayRef = useRef(0);
+  const submittedTurnActiveRef = useRef(false);
+  const positionedSubmittedUserIdRef = useRef<string | undefined>(undefined);
   const followFrameRef = useRef(0);
   const prependHeightRef = useRef<number | null>(null);
   // Runtime rows can appear/disappear while a provider reconnects. Keep the
@@ -138,6 +142,67 @@ export function useTranscriptScroll({
     }
   }, []);
 
+  const clearSubmittedTurnRunway = useCallback(() => {
+    submittedTurnActiveRef.current = false;
+    submittedTurnRunwayRef.current = 0;
+    contentRef.current?.style.removeProperty("--submitted-turn-runway");
+  }, []);
+
+  // Codex leaves room for the answer below a newly submitted prompt. Keep the
+  // prompt near the top of the reading window while the reserve is available;
+  // once the real transcript consumes that reserve, hand control to the normal
+  // bottom-follow path so streamed output stays above the composer.
+  const positionSubmittedTurn = useCallback(() => {
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+    const latestUser = [...messages]
+      .reverse()
+      .find((message) => message.role === "user");
+    if (
+      !scroller ||
+      !content ||
+      !latestUser ||
+      latestUser.steering ||
+      !transcriptHasLayout(scroller)
+    ) {
+      return false;
+    }
+    const row = content.querySelector<HTMLElement>(
+      `[data-message-id="${CSS.escape(latestUser.id)}"]`,
+    );
+    if (!row) return false;
+    const scrollerRect = scroller.getBoundingClientRect();
+    const rowTop =
+      row.getBoundingClientRect().top - scrollerRect.top + scroller.scrollTop;
+    const { runway, targetTop } = submittedTurnPlacement({
+      rowTop,
+      scrollHeight: scroller.scrollHeight,
+      clientHeight: scroller.clientHeight,
+      currentRunway: submittedTurnRunwayRef.current,
+    });
+    submittedTurnRunwayRef.current = runway;
+    if (runway === 0) {
+      // The answer has reached the viewport/composer boundary. Remove the
+      // temporary reserve and let the established bottom-follow logic own the
+      // stream from this point onward.
+      clearSubmittedTurnRunway();
+      pinnedRef.current = true;
+      userReleasedFollowRef.current = false;
+      setShowJump(false);
+      void scroller.scrollHeight;
+      scrollToBottom();
+      return true;
+    }
+    content.style.setProperty("--submitted-turn-runway", `${runway}px`);
+    // Flush the new tail reserve before scrolling; otherwise the browser clamps
+    // the target to the old bottom and the prompt remains beside the composer.
+    void scroller.scrollHeight;
+    scroller.scrollTo({ top: targetTop, behavior: "auto" });
+    lastScrollTopRef.current = scroller.scrollTop;
+    lastLaidOutScrollTopRef.current = scroller.scrollTop;
+    return true;
+  }, [clearSubmittedTurnRunway, messages, scrollToBottom]);
+
   const cancelFollowScroll = useCallback(() => {
     cancelAnimationFrame(followFrameRef.current);
     followFrameRef.current = 0;
@@ -165,6 +230,7 @@ export function useTranscriptScroll({
   // restored from the observer below for every frame of the height transition.
   const enterDisclosureReading = useCallback(() => {
     cancelFollowScroll();
+    submittedTurnActiveRef.current = false;
     pinnedRef.current = false;
     refreshJumpVisibility();
   }, [cancelFollowScroll, refreshJumpVisibility]);
@@ -301,11 +367,17 @@ export function useTranscriptScroll({
   // re-pinning on any one of them is what dragged that title out of view.
   const followScrollNow = useCallback(() => {
     if (paneVisibleRef.current && restoreDisclosureAnchor()) return;
-    if (!paneVisibleRef.current || !pinnedRef.current) return;
+    if (!paneVisibleRef.current) return;
+    if (isRunning && submittedTurnActiveRef.current) {
+      if (positionSubmittedTurn()) return;
+    }
+    if (!pinnedRef.current) return;
     cancelFollowScroll();
     scrollToBottom();
   }, [
     cancelFollowScroll,
+    isRunning,
+    positionSubmittedTurn,
     restoreDisclosureAnchor,
     scrollToBottom,
   ]);
@@ -405,6 +477,7 @@ export function useTranscriptScroll({
     if (gesturing && transition.releasedFollow) {
       pinnedRef.current = false;
       userReleasedFollowRef.current = true;
+      submittedTurnActiveRef.current = false;
       setShowJump(shouldShowJump);
     } else if (transition.releasedFollow) {
       // Programmatic / layout noise: re-baseline the observed position and
@@ -416,20 +489,36 @@ export function useTranscriptScroll({
       scheduleFollowScroll();
     } else {
       pinnedRef.current = transition.pinned;
-      if (gesturing && transition.pinned) userReleasedFollowRef.current = false;
+      if (gesturing && transition.pinned) {
+        userReleasedFollowRef.current = false;
+        if (submittedTurnRunwayRef.current > 0) {
+          clearSubmittedTurnRunway();
+          scrollToBottom();
+        }
+      }
       setShowJump(transition.showJump && shouldShowJump);
     }
-  }, [cancelFollowScroll, reachTop, readingWindow, scheduleFollowScroll]);
+  }, [
+    cancelFollowScroll,
+    clearSubmittedTurnRunway,
+    reachTop,
+    readingWindow,
+    scheduleFollowScroll,
+    scrollToBottom,
+  ]);
 
-  // A new user turn starts in bottom-follow mode. The latest streamed answer
-  // stays above the docked composer; only a real scroll gesture releases follow
-  // mode. Queue guidance does not enter this branch because the turn is already
-  // running.
+  // A new user turn starts with a Codex-style reading window. The submitted
+  // bubble is placed near the top and the answer fills the space below it. Once
+  // the reserve is consumed, positionSubmittedTurn hands off to bottom follow.
   useLayoutEffect(() => {
     const turnStarted = isRunning && !wasRunningRef.current;
     const turnEnded = !isRunning && wasRunningRef.current;
     wasRunningRef.current = isRunning;
     if (!paneVisible) return;
+    if (!isRunning) {
+      submittedTurnActiveRef.current = false;
+      positionedSubmittedUserIdRef.current = undefined;
+    }
     if (turnEnded && !userReleasedFollowRef.current) {
       // Streaming edits may emit a clamp before ResizeObserver sees the final
       // code block height. Re-anchor once the turn settles, unless the user
@@ -445,19 +534,41 @@ export function useTranscriptScroll({
     if (!turnStarted) return;
     releaseDisclosureAnchor();
     cancelFollowScroll();
-    pinnedRef.current = true;
-    userReleasedFollowRef.current = false;
+    submittedTurnActiveRef.current = true;
+    positionedSubmittedUserIdRef.current = undefined;
+    pinnedRef.current = false;
+    userReleasedFollowRef.current = true;
     setShowJump(false);
-    scrollToBottom();
-    scheduleFollowScroll();
   }, [
     cancelFollowScroll,
     isRunning,
     paneVisible,
     releaseDisclosureAnchor,
-    scheduleFollowScroll,
-    scrollToBottom,
   ]);
+
+  // `sendPrompt` flips `isRunning` before inserting the optimistic user row.
+  // Retry after that row commits, but only once for the submitted row. Resize
+  // observation takes over after the initial anchor and detects the hand-off.
+  useLayoutEffect(() => {
+    if (!paneVisible || !isRunning || !submittedTurnActiveRef.current) return;
+    const latestUser = [...messages]
+      .reverse()
+      .find((message) => message.role === "user");
+    if (
+      !latestUser ||
+      latestUser.steering ||
+      positionedSubmittedUserIdRef.current === latestUser.id
+    ) {
+      return;
+    }
+    const position = () => {
+      if (positionSubmittedTurn()) {
+        positionedSubmittedUserIdRef.current = latestUser.id;
+      }
+    };
+    if (!positionSubmittedTurn()) requestAnimationFrame(position);
+    else positionedSubmittedUserIdRef.current = latestUser.id;
+  }, [isRunning, messages, paneVisible, positionSubmittedTurn]);
 
   useLayoutEffect(() => {
     scheduleFollowScroll();
@@ -495,7 +606,7 @@ export function useTranscriptScroll({
         current.scrollHeight > previous.scrollHeight ||
         current.clientHeight !== previous.clientHeight
       ) {
-        if (pinnedRef.current) {
+        if (pinnedRef.current || submittedTurnActiveRef.current) {
           followScrollNow();
         } else {
           // A reader who manually left the tail owns the viewport. Only show
@@ -624,6 +735,7 @@ export function useTranscriptScroll({
     if (fresh) prependHeightRef.current = null;
     releaseDisclosureAnchor();
     cancelFollowScroll();
+    submittedTurnActiveRef.current = false;
     pinnedRef.current = false;
     userReleasedFollowRef.current = true;
     refreshJumpVisibility();
@@ -689,6 +801,7 @@ export function useTranscriptScroll({
     }
     releaseDisclosureAnchor();
     cancelFollowScroll();
+    submittedTurnActiveRef.current = false;
     pinnedRef.current = false;
     refreshJumpVisibility();
     const reduceMotion = window.matchMedia(
@@ -707,6 +820,7 @@ export function useTranscriptScroll({
 
   const jumpToLatest = useCallback(() => {
     releaseDisclosureAnchor();
+    clearSubmittedTurnRunway();
     pinnedRef.current = true;
     userReleasedFollowRef.current = false;
     setShowJump(false);
@@ -715,7 +829,7 @@ export function useTranscriptScroll({
         ? "auto"
         : "smooth",
     );
-  }, [releaseDisclosureAnchor, scrollToBottom]);
+  }, [clearSubmittedTurnRunway, releaseDisclosureAnchor, scrollToBottom]);
 
   // D269: history progression follows the visible top boundary, not only a
   // native scroll event. A tail page can collapse to less than one viewport,
