@@ -20,8 +20,7 @@
      `--ds-bg-dock` is a token, not a literal, so a contributed theme can move
      the whole column (D419). */
   background: var(--ds-bg-dock);
-  /* Allocate layout once. Animating width/flex-basis reflows every message on
-     every frame and stalls long transcripts. Only composite the dock itself. */
+  overflow: hidden;
   animation: work-panel-in var(--motion-duration-normal) var(--motion-ease-out)
     both;
 }
@@ -38,13 +37,33 @@
 }
 
 @keyframes work-panel-in {
-  from { opacity: 0; transform: translateX(8px); }
-  to { opacity: 1; transform: translateX(0); }
+  from {
+    opacity: 0;
+    flex-basis: 0;
+    width: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    flex-basis: var(--work-panel-width);
+    width: var(--work-panel-width);
+    transform: translateX(0);
+  }
 }
 
 @keyframes work-panel-out {
-  from { opacity: 1; transform: translateX(0); }
-  to { opacity: 0; transform: translateX(8px); }
+  from {
+    opacity: 1;
+    flex-basis: var(--work-panel-width);
+    width: var(--work-panel-width);
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    flex-basis: 0;
+    width: 0;
+    transform: translateX(8px);
+  }
 }
 
 .work-panel-main {

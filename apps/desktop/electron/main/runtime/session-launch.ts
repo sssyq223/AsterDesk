@@ -352,6 +352,23 @@ export function createSessionLaunchRuntime({
       resolvedLimits.catalogConfig,
       resolvedLimits.binding,
     );
+    // Temporary vision diagnostic: the WorkBuddy gateway serves models whose
+    // catalog entry lists only "text" while the upstream model does accept
+    // images. Log the whole decision chain so a single send shows whether the
+    // binding override reached `modalities.input`.
+    logger.app("provider", "info", "vision probe", {
+      data: JSON.stringify({
+        provider: provider.name,
+        modelId,
+        bindingFound: Boolean(resolvedLimits.binding),
+        bindingSupportsImages: resolvedLimits.binding?.supportsImages ?? null,
+        bindingSupportsDocuments: resolvedLimits.binding?.supportsDocuments ?? null,
+        catalogModalities: resolvedLimits.catalogConfig?.modalities?.input ?? null,
+        catalogInput: resolvedLimits.catalogConfig?.input ?? null,
+        effectiveModalities: modelConfig?.modalities?.input ?? null,
+        effectiveInput: modelConfig?.input ?? null,
+      }),
+    });
     const thinkingCapabilities = capabilitiesFromModelConfig(modelConfig);
     const thinkingLevel = clampThinkingLevel(
       thinkingCapabilities,

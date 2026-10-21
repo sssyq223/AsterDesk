@@ -512,10 +512,20 @@ export function useTranscriptScroll({
     );
     // A reserve creates an artificial bottom. Programmatic positioning must not
     // repin to it, enqueue bottom-follow or trigger historical pagination.
+    // A reader who lands on either the hard end or the end of the real content
+    // is not programmatic noise: that is an explicit request to resume
+    // following, and swallowing it here is why scrolling back down used to
+    // leave the transcript unpinned for the rest of the turn.
     if (submittedTurnActiveRef.current && !gesturing) {
-      lastScrollTopRef.current = el.scrollTop;
-      lastLaidOutScrollTopRef.current = el.scrollTop;
-      return;
+      if (
+        meaningfulDistance > TRANSCRIPT_REPIN_DISTANCE_PX &&
+        el.scrollHeight - el.scrollTop - el.clientHeight >
+          TRANSCRIPT_REPIN_DISTANCE_PX
+      ) {
+        lastScrollTopRef.current = el.scrollTop;
+        lastLaidOutScrollTopRef.current = el.scrollTop;
+        return;
+      }
     }
     if (
       paneVisibleRef.current &&
@@ -530,12 +540,15 @@ export function useTranscriptScroll({
       setShowJump(shouldShowJump);
       return;
     }
-    if (userReleasedFollowRef.current) {
-      // The reader left the tail; parking the scroller at the end again is an
-      // explicit request to resume following. This used to return early for as
-      // long as the released flag was set, so streamed output kept growing under
-      // the composer and only the jump button could recover the follow state.
-      // A reserve's bottom is an artificial runway, so `meaningfulDistance`
+      const atRealBottom =
+        el.scrollHeight - el.scrollTop - el.clientHeight <=
+        TRANSCRIPT_REPIN_DISTANCE_PX;
+      const atContentEnd = meaningfulDistance <= TRANSCRIPT_REPIN_DISTANCE_PX;
+      if (
+        (!shouldShowJump && !submittedTurnActiveRef.current) ||
+        atRealBottom ||
+        atContentEnd
+      ) {
       // keeps reporting the reserve as distance-to-content and the plain
       // `!shouldShowJump` test never fires while the reserve is alive. Compare
       // the raw distance instead, so reaching either the real end or the end of
