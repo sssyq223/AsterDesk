@@ -116,14 +116,49 @@ test("CDP clicks re-focus the guest and dispatch trusted mouse input", () => {
   assert.match(cdpSource, /Page\.bringToFront/);
   assert.match(cdpSource, /type: "mousePressed"[\s\S]*?buttons: 1[\s\S]*?pointerType: "mouse"/);
   assert.match(cdpSource, /type: "mouseReleased"[\s\S]*?buttons: 0[\s\S]*?pointerType: "mouse"/);
+  assert.match(cdpSource, /__asterdesk_ai_pointer/);
+  assert.match(cdpSource, /Runtime\.evaluate/);
+});
+
+test("an agent click leaves a visible mouse cursor on the page", () => {
+  // A bare highlight ring reads as "something changed here", not "the agent
+  // clicked here". The marker is now a cursor silhouette with a click ripple
+  // and the element's own name, and it lingers long enough to notice.
+  assert.match(cdpSource, /createElementNS\("http:\/\/www\.w3\.org\/2000\/svg", "svg"\)/);
+  assert.match(cdpSource, /__asterdesk_ai_click_ripple/);
+  assert.match(cdpSource, /__asterdesk_ai_cursor_press/);
+  assert.match(cdpSource, /pointer-events:none/);
+  // The label travels with the pointer, so the user learns what was clicked.
+  assert.match(cdpSource, /chip\.textContent = text/);
+  // Long enough to read; the old marker vanished in under a second.
+  assert.match(cdpSource, /\}, 2200\);/);
+});
+
+test("a click reports which element it hit", () => {
+  // `click e12` is unreadable; the snapshot keeps `role "name"` per uid and the
+  // click hands it back so the transcript can name the control.
+  assert.match(cdpSource, /private labels = new Map<string, string>\(\)/);
+  assert.match(cdpSource, /labels\.set\(uid, label\)/);
+  assert.match(cdpSource, /return \{ x: Math\.round\(x\), y: Math\.round\(y\), label \}/);
+});
+
+test("browser state is bound to the selected work-panel tab", () => {
+  assert.match(hostSource, /chromeTabId/);
+  assert.match(hostSource, /setChromeSession\(sessionId: string \| undefined, tabId\?: string\)/);
+  assert.match(paneSource, /setTabId\(tabId: string \| undefined\)/);
 });
 
 test("visible guest reasserts native z-order when its bounds change", () => {
+  // Every live tab owns a guest, so the visible one is whichever entry the
+  // active tab points at; re-adding it keeps the guest above plugin chrome.
   assert.match(
     paneSource,
-    /if \(this\.view && this\.visible\) \{[\s\S]*?this\.attach\(\);/,
+    /const entry = this\.activeEntry\(\);\s*if \(entry && this\.visible\) \{[\s\S]*?this\.attach\(\);/,
   );
   assert.match(paneSource, /Re-add the guest here as well as updating its bounds/);
+  // Bounds are reported continuously by the plugin surface. Reattaching must
+  // preserve z-order without stealing keyboard focus from the user's control.
+  assert.doesNotMatch(paneSource, /webContents\.focus\(\)/);
 });
 
 const runtimeSource = readFileSync(

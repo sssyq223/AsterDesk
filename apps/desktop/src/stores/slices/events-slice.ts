@@ -54,6 +54,8 @@ export type EventsSliceDependencies = StoreAccess & {
   ) => void;
   triggerAutoTitleSummarization: (sessionId: string) => Promise<void>;
   flushPendingSessionConfiguration: (sessionId: string) => Promise<void>;
+  /** Re-read durable checkpoints when a live compaction event may have raced. */
+  refreshSessionCompactions: (sessionId: string) => Promise<void>;
   assistantErrorMessage: (error: {
     code: string;
     message: string;
@@ -75,6 +77,7 @@ export function createEventsSlice({
   notifyInteractivePrompt,
   triggerAutoTitleSummarization,
   flushPendingSessionConfiguration,
+  refreshSessionCompactions,
   assistantErrorMessage,
   withCompactionMark,
 }: EventsSliceDependencies): Pick<
@@ -87,6 +90,7 @@ export function createEventsSlice({
   // events cannot repaint the newer turn or append an old error at the bottom.
   const latestEventTurnIds = new Map<string, string>();
   const settledEventTurnIds = new Map<string, string>();
+  const latestStatusTimes = new Map<string, number>();
   // A checkpoint is one visible transaction. The runtime publishes its new
   // generation status just before `compaction_end`; hold that frame so the
   // percentage and transcript divider commit together instead of painting an
@@ -185,15 +189,22 @@ export function createEventsSlice({
         event.type === "agent_start" ||
         event.type === "turn_start" ||
         (event.type === "compaction_start" && !backgroundCompactionStart);
+      const terminal = get().latestTurnResults[envelope.sessionId];
+      // A confirmed local abort is authoritative even if its terminal event is late.
+      const locallyAborted = terminal?.errorCode === "TURN_ABORTED" &&
+        (!incomingTurnId || terminal.turnId === incomingTurnId);
+      if (startsTurn && locallyAborted) return;
       if (startsTurn && incomingTurnId) {
         latestEventTurnIds.set(envelope.sessionId, incomingTurnId);
         settledEventTurnIds.delete(envelope.sessionId);
+        latestStatusTimes.delete(envelope.sessionId);
       }
       if (event.type === "compaction_start") {
         compactingSessions.add(envelope.sessionId);
       }
       const latestTurnId = latestEventTurnIds.get(envelope.sessionId);
-      const settledTurnId = settledEventTurnIds.get(envelope.sessionId);
+      const settledTurnId = settledEventTurnIds.get(envelope.sessionId) ??
+        (locallyAborted ? terminal?.turnId : undefined);
       const currentStatus = get().agentStatuses[envelope.sessionId];
       const advancesContextGeneration =
         event.type === "status" &&
@@ -302,6 +313,9 @@ export function createEventsSlice({
         runtime.liveSessionTranscripts.add(envelope.sessionId);
       }
       if (event.type === "status") {
+        const latestStatusTime = latestStatusTimes.get(envelope.sessionId);
+        if (latestStatusTime !== undefined && envelope.ts < latestStatusTime && !advancesContextGeneration) return;
+        latestStatusTimes.set(envelope.sessionId, Math.max(latestStatusTime ?? 0, envelope.ts));
         set((state) => {
           const previous = state.agentStatuses[envelope.sessionId];
           const incomingGeneration = event.status.contextGeneration ?? 0;
@@ -319,7 +333,7 @@ export function createEventsSlice({
           }
           const keepPreviousContext =
             previous && (staleContext || checkpointPending);
-          const status = keepPreviousContext
+          let status = keepPreviousContext
             ? {
                 ...event.status,
                 contextWindow: previous.contextWindow,
@@ -328,6 +342,19 @@ export function createEventsSlice({
                 contextDiagnostics: previous.contextDiagnostics,
               }
             : event.status;
+          // A late checkpoint may advance context after a terminal error. Only
+          // its durable ledger is new; retry/activity and turn identity are not.
+          if (settledTurnId && (!incomingTurnId || incomingTurnId === settledTurnId)) {
+            status = { ...status, isRunning: false, currentTurnId: undefined,
+              turnStartedAt: undefined, activity: undefined };
+          } else if (previous && (
+            (latestStatusTime !== undefined && envelope.ts < latestStatusTime) ||
+            (incomingTurnId && latestTurnId && incomingTurnId !== latestTurnId)
+          )) {
+            status = { ...status, isRunning: previous.isRunning,
+              currentTurnId: previous.currentTurnId, turnStartedAt: previous.turnStartedAt,
+              activity: previous.activity };
+          }
           return {
             agentStatuses: {
               ...state.agentStatuses,
@@ -364,13 +391,29 @@ export function createEventsSlice({
             ? {
                 agentStatuses: {
                   ...state.agentStatuses,
-                  [envelope.sessionId]: pendingStatus,
+                  [envelope.sessionId]: {
+                    ...(state.agentStatuses[envelope.sessionId] ?? pendingStatus),
+                    // Only commit the staged ledger, never an old retry/turn phase.
+                    ...((pendingStatus.contextGeneration ?? 0) >=
+                      (state.agentStatuses[envelope.sessionId]?.contextGeneration ?? 0)
+                      ? {
+                          contextWindow: pendingStatus.contextWindow,
+                          contextTokens: pendingStatus.contextTokens,
+                          contextGeneration: pendingStatus.contextGeneration,
+                          contextDiagnostics: pendingStatus.contextDiagnostics,
+                        }
+                      : {}),
+                  },
                 },
               }
             : {}),
         }));
         if (event.ok && event.mark) {
           void flushPendingSessionConfiguration(envelope.sessionId);
+          // The mark above only covers this renderer's fast path. Re-read what
+          // the host persisted so a compaction row cannot stay missing until
+          // the session is opened again.
+          void refreshSessionCompactions(envelope.sessionId);
         }
       }
       if (
@@ -441,7 +484,16 @@ export function createEventsSlice({
           ),
           latestTurnResults:
             event.type === "error" && event.error.code === "TURN_ABORTED"
-              ? withoutRecordKey(state.latestTurnResults, envelope.sessionId)
+              ? {
+                  ...state.latestTurnResults,
+                  [envelope.sessionId]: {
+                    status: "completed" as const,
+                    turnId: envelope.turnId ?? state.agentStatuses[envelope.sessionId]?.currentTurnId ??
+                      state.latestTurnResults[envelope.sessionId]?.turnId ?? ("aborted:" + envelope.sessionId + ":" + envelope.ts),
+                    finishedAt: envelope.ts,
+                    errorCode: "TURN_ABORTED",
+                  },
+                }
               : event.type === "agent_end" &&
                   state.latestTurnResults[envelope.sessionId]?.status === "failed"
                 ? state.latestTurnResults

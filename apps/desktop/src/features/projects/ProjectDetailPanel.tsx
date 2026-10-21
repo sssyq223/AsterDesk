@@ -11,6 +11,8 @@ import {
   IconPlus,
   IconRefresh,
 } from "../../components/icons";
+import { CommitGraph } from "../../components/workpanel/CommitGraph";
+import { buildGitCommitGraph } from "../../lib/git-commit-graph";
 import {
   formatUpdated,
   sessionTimestamp,
@@ -181,13 +183,17 @@ export function ProjectDetailPanel({
               {gitDetails.commits.length === 0 ? (
                 <div className="projects-git-muted">{t("project.gitNoCommits")}</div>
               ) : (
-                <div className="projects-git-list">
-                  {gitDetails.commits.slice(0, 6).map((commit) => (
-                    <div className="projects-git-list-row" key={commit.sha}>
-                      <span className="projects-git-list-primary" title={commit.subject}>
-                        <code>{commit.shortSha}</code> {commit.subject}
+                <div className="projects-git-list git-graph-list">
+                  {buildGitCommitGraph(gitDetails.commits.slice(0, 6)).map((row) => (
+                    <div
+                      className={`projects-git-list-row git-graph-row${row.isMerge ? " is-merge" : ""}`}
+                      key={row.commit.sha}
+                    >
+                      <CommitGraph row={row} />
+                      <span className="projects-git-list-primary" title={row.commit.subject}>
+                        <code>{row.commit.shortSha}</code> {row.commit.subject}
                       </span>
-                      <span className="projects-git-list-secondary">{commit.author}</span>
+                      <span className="projects-git-list-secondary">{row.commit.author}</span>
                     </div>
                   ))}
                 </div>

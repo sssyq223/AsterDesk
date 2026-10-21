@@ -179,17 +179,19 @@ export function registerPluginUiIpc({
       pluginId?: string;
       viewId?: string;
       sessionId?: string;
+      tabId?: string;
       location?: string;
     }) => {
       const pluginId = String(payload?.pluginId ?? "");
       const viewId = String(payload?.viewId ?? "");
       const sessionId = String(payload?.sessionId ?? "").trim();
+      const tabId = String(payload?.tabId ?? "").trim();
       const location = String(payload?.location ?? "").trim();
       const isBrowserView = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID;
-      if (isBrowserView && sessionId) browserHost.setChromeSession(sessionId);
       if (isBrowserView && sessionId && location) {
-        browserHost.rememberLocation(sessionId, location);
+        browserHost.rememberLocation(sessionId, location, tabId || undefined);
       }
+      if (isBrowserView && (sessionId || tabId)) browserHost.setChromeSession(sessionId, tabId);
       const loaded = plugins.getLoaded(pluginId);
       if (!loaded) throw new Error("plugin not loaded");
       if (!loaded.permissions.has("ui.view")) {
@@ -216,21 +218,22 @@ export function registerPluginUiIpc({
         // view receives the opener's subject untouched (D320 follow-up).
         ...(isBrowserView || !location ? {} : { location }),
       });
-      if (isBrowserView && location) {
-        void browserHost.navigate(
-          { path: location, url: location },
-          sessionId || undefined,
-          false,
-        );
-      }
+      // setChromeSession restores an existing guest without navigating again.
+      // Its rebindLocation also loads the remembered URL for a new/evicted guest.
       return { ok: true };
     },
   );
 
   handle(
     IPC.invoke.pluginViewClose,
-    async (payload: { pluginId?: string; viewId?: string }) => {
-      pluginViews.close(String(payload?.pluginId ?? ""), String(payload?.viewId ?? ""));
+    async (payload: { pluginId?: string; viewId?: string; tabId?: string }) => {
+      const pluginId = String(payload?.pluginId ?? "");
+      const viewId = String(payload?.viewId ?? "");
+      const tabId = String(payload?.tabId ?? "").trim();
+      const browser = pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID;
+      // An old tab close may arrive after another session acquired the shared chrome.
+      if (!browser || !tabId || browserHost.isChromeTab(tabId)) pluginViews.close(pluginId, viewId);
+      if (browser && tabId) browserHost.disposeTab(tabId);
       return { ok: true };
     },
   );
@@ -250,17 +253,23 @@ export function registerPluginUiIpc({
       viewId?: string;
       visible?: boolean;
       sessionId?: string;
+      tabId?: string;
     }) => {
       const pluginId = String(payload?.pluginId ?? "");
       const viewId = String(payload?.viewId ?? "");
       const sessionId = String(payload?.sessionId ?? "").trim();
+      const tabId = String(payload?.tabId ?? "").trim();
       if (
         payload?.visible === true &&
         sessionId &&
         pluginId === BROWSER_PLUGIN_ID &&
         viewId === BROWSER_VIEW_ID
       ) {
-        browserHost.setChromeSession(sessionId);
+        browserHost.setChromeSession(sessionId, tabId);
+      }
+      if (payload?.visible !== true && pluginId === BROWSER_PLUGIN_ID && viewId === BROWSER_VIEW_ID &&
+          (sessionId || tabId) && !browserHost.ownsChromeSession(sessionId, tabId)) {
+        return { ok: true };
       }
       pluginViews.setVisible(pluginId, viewId, payload?.visible === true);
       return { ok: true };

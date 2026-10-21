@@ -692,105 +692,33 @@
 }
 .composer-permission-note { margin: 4px 8px; padding-top: 8px; border-top: 1px solid var(--ds-border-subtle); font-size: var(--text-xs); line-height: 1.4; color: var(--ds-text-secondary); }
 
-/* Narrow composer: attachments grow above the editor, never split the action
- * rail. Labels may ellipsize, but permission/model/context/send stay one row. */
-@media (max-width: 720px) {
+/* Narrow composer: an open work panel or a small window squeezes the chat pane,
+ * and the two-group rail stops being readable there - the left icons end up
+ * touching each other while the free space collects in one hole between the
+ * groups. Below this width every visible control shares the rail evenly.
+ *
+ * This is a `main-pane` container query and not a viewport media query because
+ * opening the work panel narrows the conversation pane while the window stays
+ * wide. Above the threshold the grouped layout is the intended look and is left
+ * untouched. */
+@container main-pane (max-width: 900px) {
   .composer-toolbar { flex-wrap: nowrap; gap: 4px; }
   .composer-toolbar .composer-left,
   .composer-toolbar .composer-right { flex-wrap: nowrap; gap: 4px; }
-  .composer-toolbar .composer-left { flex: 0 1 auto; }
-  .composer-toolbar .composer-right {
-    flex: 1 1 auto;
-    min-width: 0;
-    justify-content: space-between;
-    gap: 0;
-  }
-  .composer-toolbar .composer-permission { min-width: 0; max-width: 116px; }
-  .composer-toolbar .composer-permission .mode-chip { max-width: 116px; padding-inline: 7px !important; }
+  /* Flatten the two semantic groups into the toolbar's own flex row. Their
+   * children keep source order but become direct items of `.composer-toolbar`,
+   * so its `justify-content: space-between` spreads every action evenly.
+   * Declaring `flex` or `justify-content` on these groups here would be dead
+   * code: an element with `display: contents` generates no box, so it is
+   * neither a flex item nor a flex container. */
+  .composer-toolbar .composer-left,
+  .composer-toolbar .composer-right { display: contents; }
+  /* Attachments grow above the editor, never split the rail. Labels may
+   * ellipsize, but permission/model/context/send stay on one row. */
   .composer-toolbar .composer-model-thinking { flex: 0 1 auto; min-width: 0; }
   .composer-toolbar .composer-model-thinking-chip { width: 100%; min-width: 0; }
   .composer-toolbar .composer-model-thinking-model { max-width: min(34vw, 150px); }
   .composer-toolbar .composer-model-thinking-level { max-width: 48px; }
-}
-
-@media (max-width: 720px) {
-  .composer-toolbar .context-inspector-ring-value {
-    display: inline-flex;
-    min-width: 0;
-    align-items: center;
-    justify-content: flex-start;
-    font-size: var(--text-xs);
-    font-variant-numeric: tabular-nums;
-  }
-}
-
-/* Composer controls use the same body-scale glyphs and spacing as the chrome. */
-.composer-toolbar .composer-left,
-.composer-toolbar .composer-right {
-  gap: var(--ds-icon-gap);
-}
-
-.composer-toolbar .icon-btn > svg,
-.composer-toolbar .send-btn > svg,
-.composer-toolbar .stop-btn > svg,
-.composer-toolbar .composer-enhance-btn > svg,
-.composer-toolbar .context-inspector-ring,
-.composer-toolbar .composer-enhance-btn .tool-spinner {
-  width: var(--ds-icon-size-body);
-  height: var(--ds-icon-size-body);
-}
-
-/* A split layout can leave the conversation pane narrow while the window is
- * still wide. Keep the action rail on one line and collapse secondary labels
- * to their icon affordances in that state. Tooltips and aria labels retain
- * the full descriptions for discoverability. */
-@container main-pane (max-width: 720px) {
-  .composer-toolbar {
-    flex-wrap: nowrap;
-    gap: 4px;
-    overflow: hidden;
-  }
-
-  .composer-toolbar .composer-left,
-  .composer-toolbar .composer-right {
-    flex-wrap: nowrap;
-    gap: 4px;
-  }
-
-  .composer-toolbar .composer-left {
-    flex: 0 0 auto;
-  }
-
-  .composer-toolbar .composer-right {
-    min-width: 0;
-    flex: 1 1 auto;
-    justify-content: space-between;
-    gap: 0;
-  }
-
-  .composer-toolbar .composer-branch-chip {
-    width: 28px;
-    max-width: 28px;
-    flex: 0 0 28px;
-    justify-content: center;
-    gap: 0;
-    padding-inline: 0;
-  }
-
-  .composer-toolbar .composer-branch-chip > span,
-  .composer-toolbar .composer-permission .mode-chip > span {
-    display: none;
-  }
-
-  .composer-toolbar .composer-permission,
-  .composer-toolbar .composer-permission .mode-chip {
-    width: 28px;
-    max-width: 28px;
-    flex: 0 0 28px;
-    justify-content: center;
-    gap: 0;
-    padding-inline: 0 !important;
-  }
 
   .composer-toolbar .composer-model-thinking {
     min-width: 0;
@@ -821,4 +749,54 @@
     min-width: 28px;
     padding-inline: 2px;
   }
+
+  .composer-toolbar .context-inspector-ring-value {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: flex-start;
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.composer-toolbar .icon-btn > svg,
+.composer-toolbar .send-btn > svg,
+.composer-toolbar .stop-btn > svg,
+.composer-toolbar .composer-enhance-btn > svg,
+.composer-toolbar .context-inspector-ring,
+.composer-toolbar .composer-enhance-btn .tool-spinner {
+  width: var(--ds-icon-size-body);
+  height: var(--ds-icon-size-body);
+}
+
+/* Hide secondary text only in the smallest conversation pane. The 900px
+ * breakpoint above distributes controls; it must not erase their labels. */
+@container main-pane (max-width: 520px) {
+  /* Collapse secondary labels to their icon affordances. Tooltips and aria
+   * labels keep the full descriptions for discoverability. */
+  .composer-toolbar .composer-branch-chip {
+    width: 28px;
+    max-width: 28px;
+    flex: 0 0 28px;
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0;
+  }
+
+  .composer-toolbar .composer-branch-chip > span,
+  .composer-toolbar .composer-permission .mode-chip > span {
+    display: none;
+  }
+
+  .composer-toolbar .composer-permission,
+  .composer-toolbar .composer-permission .mode-chip {
+    width: 28px;
+    max-width: 28px;
+    flex: 0 0 28px;
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0 !important;
+  }
+
 }

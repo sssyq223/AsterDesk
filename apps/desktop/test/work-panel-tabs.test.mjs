@@ -16,6 +16,7 @@ const {
   openWorkPanelTabState,
   pluginWorkPanelTab,
   preferredFileWorkPanelTab,
+  reorderWorkPanelTabsState,
   replaceWorkPanelTabState,
   sanitizeWorkPanelTabsState,
   switchWorkPanelContextState,
@@ -122,6 +123,18 @@ test("closing an inactive tab preserves selection and the last close empties sta
 test("activation ignores stale tab ids", () => {
   const state = { tabs: [toolWorkPanelTab("review")], activeTabId: "review" };
   assert.equal(activateWorkPanelTabState(state, "missing"), state);
+});
+
+test("reordering tabs preserves the active tab and supports both sides of a target", () => {
+  const state = {
+    tabs: [toolWorkPanelTab("review"), browserPluginTab(), fileWorkPanelTab("src/App.tsx")],
+    activeTabId: "review",
+  };
+  const movedRight = reorderWorkPanelTabsState(state, "review", browserPluginTab().id, true);
+  assert.deepEqual(movedRight.tabs.map((tab) => tab.id), [browserPluginTab().id, "review", "file:src/App.tsx"]);
+  assert.equal(movedRight.activeTabId, "review");
+  const movedLeft = reorderWorkPanelTabsState(movedRight, "review", browserPluginTab().id, false);
+  assert.deepEqual(movedLeft.tabs.map((tab) => tab.id), ["review", browserPluginTab().id, "file:src/App.tsx"]);
 });
 
 test("unknown retained tabs are discarded without losing a known selection", () => {

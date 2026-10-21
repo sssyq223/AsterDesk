@@ -318,6 +318,22 @@ test("compact file totals share the label typography and baseline", () => {
   assert.match(css, /\.composer-changes-summary\.is-compact \.diff-counts,\s*\.composer-changes-summary\.is-compact \.diff-counts > span\s*\{[^}]*font: inherit;/);
 });
 
+test("the compact card shows only text and counts, with no frame of its own", () => {
+  const css = read("../src/styles/composer.css");
+  const at = css.indexOf(".composer-changes-summary.is-compact {");
+  assert.ok(at >= 0, "the compact card has a rule of its own");
+  const rule = css.slice(at, css.indexOf("}", at));
+  // It sits directly on the composer background in both themes, so a fill, a
+  // border or a radius would draw a box the user did not ask for.
+  assert.match(rule, /border:\s*0/, "no border");
+  assert.match(rule, /border-radius:\s*0/, "no radius");
+  assert.match(rule, /background:\s*transparent/, "no fill");
+  // The label and the counts must stay the only visible content.
+  const label = css.match(/\.composer-changes-summary\.is-compact \.composer-changes-label\s*\{([^}]*)\}/);
+  assert.ok(label, "the compact label keeps its own rule");
+  assert.match(label[1], /color:\s*var\(--ds-text-secondary\)/);
+});
+
 test("a row never ends in a stray marker, and both scope labels share one cell", () => {
   const rows = (f) => renderToStaticMarkup(f.outer()).match(/<ul[\s\S]*?<\/ul>/)[0];
   // Legacy external edits have unknown counts; the row used to close with `—`.

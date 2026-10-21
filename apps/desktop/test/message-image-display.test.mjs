@@ -29,17 +29,18 @@ test("in-chat image display has a contained renderer-to-main bridge", () => {
   assert.doesNotMatch(panel, /info\.isFile\(\) \? trimmed : null/);
 });
 
-test("renderer hook loads referenced image data URLs with a scoped bounded cache", () => {
+test("renderer hook loads referenced image data URLs with a scoped bounded cache", async () => {
   assert.match(hook, /useReferencedImageDataUrl\(/);
-  assert.match(hook, /dataUrlCache = new Map<string, string>\(\)/);
-  assert.match(hook, /DATA_URL_CACHE_ENTRIES/);
-  assert.match(hook, /DATA_URL_CACHE_MAX_BYTES/);
-  assert.match(hook, /fsReadImageDataUrl\(key, mimeType\)/);
-  assert.match(hook, /result\.kind === "image" && result\.dataUrl/);
-  assert.match(hook, /\^https\?:/);
-  assert.match(hook, /rememberContentAddressedAlias/);
-  assert.match(hook, /attachments\/\$\{hash\}/);
-  assert.match(hook, /if \(!dataUrlRef\.current\) setDataUrl\(null\)/);
+  assert.match(hook, /cachedReferencedImage/);
+  assert.match(hook, /loadReferencedImage/);
+  assert.match(hook, /https\?:\|data:\|blob:/);
+  const cache = await read("../src/lib/referenced-image-cache.ts");
+  assert.match(cache, /const MAX_BYTES = 40 \* 1024 \* 1024/);
+  assert.match(cache, /const LIMIT = 50/);
+  assert.match(cache, /referencedImageKey/);
+  assert.match(cache, /api\.fsReadImageDataUrl/);
+  assert.match(cache, /attachments\/\$\{hex\}/);
+
 });
 
 test("user image thumbnails open a downloadable lightbox instead of the work panel", () => {
@@ -137,6 +138,9 @@ test("lightbox CSS reserves a toolbar and explicitly contains images within the 
 
 test("message image refs reserve the final thumbnail box while loading", async () => {
   const css = await read("../src/styles/messages.css");
-  assert.match(css, /\.message-attachment-image-slot,[\s\S]*?\.message-attachment-image\s*\{[^}]*width: 148px;[^}]*height: 108px;/);
-  assert.match(css, /\.message-attachment-image img\s*\{[^}]*width: 140px;[^}]*height: 100px;/);
+  assert.match(css, /\.message-attachment-image-slot\s*\{[^}]*width: 148px;[^}]*height: 108px;/);
+  assert.match(css, /\.message-attachment-image\.is-loading\s*\{[^}]*width: 148px;[^}]*height: 108px;/);
+  assert.match(css, /\.message-attachment-image img\s*\{[^}]*width: auto;[^}]*height: auto;/);
+  assert.match(css, /max-width: 160px;[^}]*max-height: 160px/);
+  assert.match(await readTranscriptSource(), /fitMessageThumbnail\(intrinsicSize\.width, intrinsicSize\.height\)/);
 });

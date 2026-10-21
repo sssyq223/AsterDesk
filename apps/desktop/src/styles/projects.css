@@ -574,6 +574,29 @@
   font-size: var(--text-xs);
 }
 
+/* Commit graph rows are shared: the workspace Git tab and the project details
+   card both draw lanes, so these rules are intentionally not scoped to
+   `.git-workspace-panel`. */
+.git-graph-row {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-height: 36px;
+  padding-block: 0;
+}
+
+.git-commit-graph {
+  display: block;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.git-commit-graph-merge-ring {
+  opacity: 0.9;
+}
+
+.git-graph-row.is-merge .projects-git-list-primary {
+  font-weight: var(--font-weight-semibold);
+}
+
 .git-workspace-panel .projects-git-list-row:has(.projects-git-current) {
   grid-template-columns: minmax(0, 1fr) auto auto;
 }

@@ -400,7 +400,7 @@ test("a compaction checkpoint stays inside its assistant turn at the boundary", 
   assert.equal(entries[1].requestId, "user");
 });
 
-test("compaction rows require a visible anchor message", () => {
+test("compaction rows remain visible when an anchor message is outside the loaded window", () => {
   const { entries } = buildTranscriptEntries(
     [
       message("user-1", "user", "First"),
@@ -413,7 +413,7 @@ test("compaction rows require a visible anchor message", () => {
     ],
   );
 
-  assert.deepEqual(entries.map((entry) => entry.kind), ["message", "compaction", "message", "compaction"]);
+  assert.deepEqual(entries.map((entry) => entry.kind), ["compaction", "message", "compaction", "message", "compaction"]);
 });
 
 test("compaction rows use the retained-message anchor when the covered prefix is not loaded", () => {
@@ -428,6 +428,48 @@ test("compaction rows use the retained-message anchor when the covered prefix is
   assert.deepEqual(
     entries.map((entry) => entry.kind),
     ["compaction", "message", "assistant-turn"],
+  );
+});
+
+test("a checkpoint anchored to a folded-away frame keeps its position", () => {
+  // An asynchronous install can anchor to a frame the transcript does not
+  // render: no content, no reasoning, nothing to show. Its position must still
+  // come from the message order instead of the top of the transcript.
+  const { entries } = buildTranscriptEntries(
+    [
+      message("user-1", "user", "First"),
+      message("hidden", "assistant", "", { status: "complete" }),
+      message("user-2", "user", "Second"),
+    ],
+    [mark("cp-1", "hidden")],
+  );
+
+  assert.deepEqual(
+    entries.map((entry) => entry.kind),
+    ["message", "compaction", "message"],
+  );
+});
+
+test("a checkpoint anchored to a delegate row lands after its turn", () => {
+  const { entries } = buildTranscriptEntries(
+    [
+      message("user-1", "user", "Work"),
+      message("task-1", "tool", "report", {
+        toolName: "Task",
+        toolCallId: "task-1",
+      }),
+      message("delegate-1", "assistant", "Report", {
+        parentToolCallId: "task-1",
+        agentName: "explorer",
+      }),
+      message("answer-1", "assistant", "Done"),
+    ],
+    [mark("cp-1", "delegate-1")],
+  );
+
+  assert.deepEqual(
+    entries.map((entry) => entry.kind),
+    ["message", "assistant-turn", "compaction"],
   );
 });
 

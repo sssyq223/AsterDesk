@@ -116,15 +116,15 @@ test("holding a disclosure leaves follow without a delayed grab-back", () => {
 test("real input, a new turn and every navigation drop the held position", () => {
   assert.match(
     transcript,
-    /lastScrollGestureAtRef\.current = performance\.now\(\);\s*\/\/ Real input takes the viewport back from a held disclosure position\.\s*releaseDisclosureAnchor\(\);/,
+    /lastScrollGestureAtRef\.current = performance\.now\(\);[\s\S]*?cancelSubmittedMotion\(\);[\s\S]*?\/\/ Real input takes the viewport back from a held disclosure position\.\s*releaseDisclosureAnchor\(\);/,
   );
   assert.match(
     transcript,
-    /releaseDisclosureAnchor\(\);\s*cancelFollowScroll\(\);\s*pinnedRef\.current = true;\s*setShowJump\(false\);\s*scrollToBottom\(\);/,
+    /releaseDisclosureAnchor\(\);\s*settledHistoryAnchorRef\.current = null;\s*cancelFollowScroll\(\);\s*pinnedRef\.current = true;\s*setShowJump\(false\);\s*scrollToBottom\(\);/,
   );
   assert.match(
     transcript,
-    /const jumpToLatest = useCallback\(\(\) => \{\s*releaseDisclosureAnchor\(\);\s*(?:clearSubmittedTurnRunway\(\);\s*)?pinnedRef\.current = true;/,
+    /const jumpToLatest = useCallback\(\(\) => \{\s*releaseDisclosureAnchor\(\);\s*settledHistoryAnchorRef\.current = null;\s*(?:clearSubmittedTurnRunway\(\);\s*)?pinnedRef\.current = true;/,
   );
   assert.match(
     transcript,

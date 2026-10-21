@@ -255,6 +255,8 @@ pub struct SessionReadOptions {
     /// the window is taken from the end of the canonical transcript.
     pub message_before: Option<i64>,
     pub message_limit: Option<i64>,
+    /// UI-only pagination by whole user/assistant conversations.
+    pub conversation_limit: Option<i64>,
     /// Maximum characters per UI text/value field. This is a presentation cap;
     /// the full transcript remains available to the sidecar's uncapped read.
     pub content_limit: Option<usize>,
@@ -1429,6 +1431,34 @@ pub fn get_session(db: &Database, id: &str) -> Result<Option<SessionDetail>> {
 /// Load a session detail with an optional message window.
 /// The uncapped default is the canonical session-open snapshot; callers that
 /// intentionally jump through history can request an explicit bounded window.
+/// Choose complete conversation boundaries without materializing message bodies.
+fn conversation_window(db: &Database, id: &str, layout: &transcripts::TranscriptLayout,
+    before: Option<i64>, count: usize) -> Result<(usize, usize)> {
+    let total = layout.message_count();
+    if total == 0 { return Ok((0, 0)); }
+    let mut statement = db.conn().prepare_cached(
+        "SELECT id, turn_id FROM messages WHERE session_id = ?1 AND role = 'user' AND turn_id IS NOT NULL")?;
+    let turns: std::collections::HashMap<String, String> = statement
+        .query_map(params![id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut seen_turns = std::collections::HashSet::new();
+    let mut starts = vec![0];
+    let mut first = true;
+    for (position, message_id) in &layout.request_boundaries {
+        if let Some(turn) = turns.get(message_id) {
+            if !seen_turns.insert(turn) { continue; }
+        }
+        // Leading system/import records belong to the first conversation.
+        if first { first = false; continue; }
+        starts.push(*position);
+    }
+    let requested_end = before.map(|value| value.max(0) as usize).unwrap_or(total).min(total);
+    let end = starts.iter().copied().find(|position| *position >= requested_end).unwrap_or(total);
+    let end_group = starts.partition_point(|position| *position < end);
+    let start = if end_group == 0 { 0 } else { starts[end_group.saturating_sub(count.max(1))] };
+    Ok((start, end))
+}
+
 pub fn get_session_with_options(
     db: &Database,
     id: &str,
@@ -1445,7 +1475,15 @@ pub fn get_session_with_options(
     };
 
     let (records, compactions, message_start, has_more_before, message_end, has_more_after) =
-        if let Some(raw_limit) = options.message_limit.filter(|limit| *limit > 0) {
+        if let Some(raw_limit) = options.conversation_limit.filter(|limit| *limit > 0) {
+            let layout = session_layout(db, id)?;
+            let (start, end) = conversation_window(db, id, &layout, options.message_before,
+                raw_limit.min(50) as usize)?;
+            let read = transcripts::read_transcript_window_with_layout(db.data_dir(), id, &layout,
+                start, Some(end.saturating_sub(start)))?;
+            (dedupe_records(read.messages), read.compactions, Some(start as i64), Some(start > 0),
+                Some(end as i64), Some(end < layout.message_count()))
+        } else if let Some(raw_limit) = options.message_limit.filter(|limit| *limit > 0) {
             let limit = raw_limit.min(1_000) as usize;
             // Window coordinates are physical transcript lines, so they must be
             // clamped against the file layout rather than against `last_seq`.
@@ -4310,6 +4348,7 @@ mod tests {
                     message_around: None,
                     message_before: before,
                     message_limit: Some(2),
+                    conversation_limit: None,
                     content_limit: None,
                 },
             )
@@ -4343,6 +4382,7 @@ mod tests {
                 message_around: None,
                 message_before: None,
                 message_limit: Some(2),
+                conversation_limit: None,
                 content_limit: None,
             },
         )
@@ -4399,6 +4439,7 @@ mod tests {
                 message_around: None,
                 message_before: None,
                 message_limit: Some(2),
+                conversation_limit: None,
                 content_limit: None,
             },
         )
@@ -4422,6 +4463,7 @@ mod tests {
                     message_around: None,
                     message_before: Some(start),
                     message_limit: Some(2),
+                    conversation_limit: None,
                     content_limit: None,
                 },
             )
@@ -4461,6 +4503,7 @@ mod tests {
                 message_around: None,
                 message_before: None,
                 message_limit: Some(1),
+                conversation_limit: None,
                 content_limit: Some(128),
             },
         )
@@ -6269,5 +6312,82 @@ mod tests {
                 .as_i64(),
             Some(0)
         );
+    }
+
+    #[test]
+    fn conversation_pages_keep_steering_tools_and_nested_messages_together() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let mut messages = Vec::new();
+        for group in 0..23 {
+            messages.push(user_msg(&format!("user-{group}"), "request", "2025-05-01T00:00:00Z"));
+            for index in 0..8 {
+                let mut message = user_msg(&format!("part-{group}-{index}"), "body", "2025-05-01T00:00:00Z");
+                match index {
+                    1 | 4 => { message.steering = Some(true); }
+                    3 => { message.parent_tool_call_id = Some(format!("task-{group}")); }
+                    2 | 5 => { message.role = "tool".into(); message.tool_name = Some("Read".into()); }
+                    _ => { message.role = "assistant".into(); }
+                }
+                messages.push(message);
+            }
+        }
+        replace_messages(&db, &session.id, &messages).unwrap();
+        let mut before = None;
+        let mut all = Vec::new();
+        for (first, expected_groups) in [(13, 10), (3, 10), (0, 3)] {
+            let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+                conversation_limit: Some(10), message_before: before, ..Default::default()
+            }).unwrap().unwrap();
+            assert_eq!(page.messages[0].id, format!("user-{first}"));
+            assert_eq!(page.messages.len(), expected_groups * 9);
+            assert_eq!(page.messages.iter().filter(|m| m.steering == Some(true)).count(), expected_groups * 2);
+            before = page.message_start;
+            let mut ids: Vec<_> = page.messages.into_iter().map(|m| m.id).collect();
+            ids.append(&mut all); all = ids;
+        }
+        assert_eq!(all, messages.iter().map(|m| m.id.clone()).collect::<Vec<_>>());
+        // The model's canonical read remains uncapped.
+        assert_eq!(get_session(&db, &session.id).unwrap().unwrap().messages.len(), messages.len());
+    }
+
+    #[test]
+    fn conversation_page_never_splits_a_group_larger_than_message_limit() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let mut messages = vec![user_msg("request", "large turn", "2025-05-01T00:00:00Z")];
+        for index in 0..1100 {
+            let mut tool = user_msg(&format!("tool-{index}"), "output", "2025-05-01T00:00:00Z");
+            tool.role = "tool".into(); tool.tool_name = Some("Read".into()); messages.push(tool);
+        }
+        replace_messages(&db, &session.id, &messages).unwrap();
+        let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+            conversation_limit: Some(1), ..Default::default()
+        }).unwrap().unwrap();
+        assert_eq!(page.messages.len(), 1101);
+        assert_eq!(page.has_more_before, Some(false));
+        // The index also extends when a new request is appended.
+        append_message(&db, &session.id, &user_msg("next", "next", "2025-05-01T00:00:00Z"), None).unwrap();
+        let tail = get_session_with_options(&db, &session.id, SessionReadOptions {
+            conversation_limit: Some(1), ..Default::default()
+        }).unwrap().unwrap();
+        assert_eq!(tail.messages.len(), 1);
+        assert_eq!(tail.messages[0].id, "next");
+        assert_eq!(tail.message_start, Some(1101));
+    }
+
+    #[test]
+    fn conversation_page_uses_turn_ownership_for_unmarked_guidance() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let turn = begin_turn(&db, &session.id, None, None).unwrap();
+        for id in ["request", "guidance-a", "guidance-b"] {
+            append_message(&db, &session.id, &user_msg(id, id, "2025-05-01T00:00:00Z"), Some(&turn)).unwrap();
+        }
+        let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+            conversation_limit: Some(1), ..Default::default()
+        }).unwrap().unwrap();
+        assert_eq!(page.messages.len(), 3);
+        assert_eq!(page.has_more_before, Some(false));
     }
 }

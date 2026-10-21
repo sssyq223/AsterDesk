@@ -74,7 +74,8 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="waiting-model"\]/);
   assert.match(transcript, /const runtimeStatusLane =[\s\S]*?hasAssistantTail/);
   assert.match(transcript, /className="transcript-runtime-status"/);
-  assert.match(chatShellStyles, /\.transcript-runtime-phase > :is\(\.run-activity-indicator, \.planning-state-indicator, \.transcript-runtime-reconnect\)/);
+  assert.match(chatShellStyles, /\.transcript-runtime-phase > :is\(\.run-activity-indicator, \.planning-state-indicator\)/);
+  assert.doesNotMatch(chatShellStyles, /transcript-runtime-reconnect/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="compacting"\]/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="recovering"\]/);
   assert.match(messagesStyles, /\.run-activity-indicator\[data-phase="retrying"\]/);
@@ -110,17 +111,18 @@ test("active turns show immediate and phase-specific feedback without a progress
     assert.match(catalog, /compactingContext:/);
     assert.match(catalog, /recoveringTurn:/);
     assert.match(catalog, /retryingModel:/);
+    // One reconnect wording: the retired key must not come back per phase.
+    assert.doesNotMatch(catalog, /waitingForModelRetrying/);
     assert.match(catalog, /waitingForSubagentNamed:/);
     assert.match(catalog, /waitingForSubagents_one:/);
     assert.match(catalog, /waitingForSubagents_other:/);
   }
   assert.match(store, /agentStatuses: Record<string, AgentStatus>/);
   assert.match(store, /event\.type === "status"/);
-  // Runtime feedback is one fixed prefix before the live assistant entry.
-  assert.match(transcript, /const runtimeReconnect = reconnectRecordRef\.current\.active/);
-  assert.match(transcript, /const runtimePhase = runtimeReconnect \?\? \(/);
-  assert.match(transcript, /const runtimeStatusLane =[\s\S]*?hasAssistantTail/);
-  assert.match(transcript, /function PersistentReconnectRow\(/);
+  // Runtime feedback is one fixed prefix before the live assistant entry, and a
+  // reconnect label is transient: it is never latched into a transcript row.
+  assert.doesNotMatch(transcript, /reconnectRecordRef|PersistentReconnectRow/);
+  assert.match(transcript, /const runtimePhase = processRuntimePhase \?\? \(/);
   assert.match(transcript, /className="transcript-runtime-status"/);
   assert.match(transcript, /className="transcript-runtime-timing"/);
   assert.match(transcript, /className="transcript-runtime-phase"/);
@@ -142,7 +144,9 @@ test("active turns show immediate and phase-specific feedback without a progress
     /\.transcript-runtime-status \{[\s\S]*?display: flex;[\s\S]*?flex-direction: column;[\s\S]*?gap: var\(--transcript-body-gap\);[\s\S]*?overflow: visible;/
   );
   assert.match(chatShellStyles, /\.transcript-runtime-status\[data-phase-empty="true"\]/);
-  assert.match(chatShellStyles, /\.transcript-runtime-status\[data-phase-empty="true"\] > \.transcript-runtime-phase/);
+  // An empty phase collapses even while running; the header stays mounted.
+  assert.match(chatShellStyles, /\.turn-process > \.turn-process-runtime-phase\[data-phase-empty="true"\] \{\s*display: none;/);
+  assert.doesNotMatch(chatShellStyles, /\.transcript-runtime-status\[data-phase-empty="true"\] > \.transcript-runtime-phase/);
   // The normal-flow status row must not paint a surface of its own.
   const laneRule =
     chatShellStyles.match(/\.transcript-runtime-status \{[\s\S]*?\n\}/)?.[0] ?? "";

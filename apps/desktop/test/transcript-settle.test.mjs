@@ -116,7 +116,7 @@ test("submitted turns reserve answer space before handing off to bottom follow",
     /const followScrollNow = useCallback\(\(\) => \{[\s\S]{0,500}?if \(!paneVisibleRef\.current\) return;[\s\S]*?submittedTurnActiveRef\.current[\s\S]*?positionSubmittedTurn\(\)[\s\S]*?if \(!pinnedRef\.current\) return;[\s\S]*?scrollToBottom\(\);/,
   );
   assert.match(transcript, /const \{ runway, targetTop \} = submittedTurnPlacement\(/);
-  assert.match(transcript, /if \(runway === 0\) \{/);
+  assert.match(transcript, /if \(runway === 0 && !submittedMotionRef.current\) \{/);
   assert.match(transcript, /removeProperty\("--submitted-turn-runway"\)/);
   assert.match(shell, /--submitted-turn-runway/);
   assert.match(transcript, /const ro = new ResizeObserver\(\(\) => \{/);
@@ -128,7 +128,7 @@ test("submitted turns reserve answer space before handing off to bottom follow",
   assert.match(transcript, /ro\.observe\(scroller, \{ box: "border-box" \}\)/);
 });
 
-test("reconnect keeps the running turn latched and reserves its intra-turn status rows", () => {
+test("reconnect retains the clock but releases an empty phase during the running turn", () => {
   assert.match(transcript, /const runtimeTurnLatchRef = useRef/);
   assert.match(transcript, /runtimeSignal =/);
   assert.match(transcript, /runtimeTurnLatchRef\.current\.active/);
@@ -138,6 +138,11 @@ test("reconnect keeps the running turn latched and reserves its intra-turn statu
   assert.match(shell, /\.transcript-runtime-status \{[\s\S]*?--transcript-body-gap:\s*var\(--runtime-status-gap, 4px\);[\s\S]*?min-height:\s*calc\([\s\S]*?var\(--turn-process-header-height, 34px\)[\s\S]*?var\(--transcript-body-gap\)[\s\S]*?var\(--chat-transcript-line-height, 24\.5px\)/);
   assert.match(transcript, /data-phase-empty=\{runtimePhase \? undefined : "true"\}/);
   assert.match(shell, /\.transcript-runtime-timing \{[\s\S]*?height:\s*var\(--turn-process-header-height, 34px\);[\s\S]*?min-height:\s*var\(--turn-process-header-height, 34px\);/);
-  assert.match(shell, /\.transcript-runtime-phase > :is\(\.run-activity-indicator, \.planning-state-indicator, \.transcript-runtime-reconnect\)[\s\S]*?height: var\(--chat-transcript-line-height, 24\.5px\);[\s\S]*?padding: 0;[\s\S]*?line-height: var\(--chat-reading-leading, var\(--leading-prose\)\);/);
+  assert.match(shell, /\.transcript-runtime-phase > :is\(\.run-activity-indicator, \.planning-state-indicator\)[\s\S]*?height: var\(--chat-transcript-line-height, 24\.5px\);[\s\S]*?padding: 0;[\s\S]*?line-height: var\(--chat-reading-leading, var\(--leading-prose\)\);/);
+  // A reconnect is transient, not a transcript event: the row must not survive
+  // the attempt. Keep its DOM identity but do not reserve an empty line.
+  assert.doesNotMatch(transcript, /reconnectRecordRef|PersistentReconnectRow|transcript-runtime-reconnect/);
+  assert.match(shell, /\.turn-process > \.turn-process-runtime-phase\[data-phase-empty="true"\] \{\s*display: none;/);
+  assert.match(shell, /\.transcript-runtime-phase\[data-phase-empty="true"\] \{\s*display: none;/);
   assert.doesNotMatch(transcript, /runtimeLaneHeldRef/);
 });

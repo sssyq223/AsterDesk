@@ -2,10 +2,20 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { GitProjectDetails } from "@asterdesk/shared";
 import { api } from "../../lib/api";
+import { buildGitCommitGraph, type GitCommitGraphRow } from "../../lib/git-commit-graph";
 import { shortenPath } from "../../lib/project-archive";
 import { useAppStore } from "../../stores/app-store";
 import { TooltipButton } from "../ui";
 import { IconBranch, IconRefresh } from "../icons";
+
+import { CommitGraph } from "./CommitGraph";
+
+/** Compare repository roots across separators and trailing slashes. */
+function samePath(left: string, right: string): boolean {
+  const normalize = (value: string) =>
+    value.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  return normalize(left) === normalize(right);
+}
 
 export function GitWorkspacePanel() {
   const { t } = useTranslation();
@@ -42,8 +52,22 @@ export function GitWorkspacePanel() {
 
   useEffect(() => {
     void refresh();
+    // The main process watches `.git` and the working tree, so a commit, fetch,
+    // checkout or edit refreshes the panel within ~250ms. The interval is only a
+    // fallback for a missed watch event, which is why it no longer has to run
+    // every couple of seconds.
+    const unsubscribe = api.onProjectGitChanged((event) => {
+      if (!projectPath) return;
+      if (samePath(event.path, projectPath)) void refresh();
+    });
+    const timer = window.setInterval(() => void refresh(), 15000);
+    const onFocus = () => void refresh();
+    window.addEventListener("focus", onFocus);
     return () => {
       requestRef.current += 1;
+      unsubscribe();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
     };
   }, [projectPath]);
 
@@ -51,7 +75,7 @@ export function GitWorkspacePanel() {
     <div className="git-workspace-panel">
       {!projectPath ? (
         <div className="projects-git-status">{t("project.gitNoRepository")}</div>
-      ) : loading ? (
+      ) : loading && !details?.repository ? (
         <div className="projects-git-status">{t("project.gitLoading")}</div>
       ) : error ? (
         <div className="projects-git-status is-error">{error}</div>
@@ -126,11 +150,12 @@ export function GitWorkspacePanel() {
           <section className="projects-git-card" aria-labelledby="git-workspace-commits">
             <h4 id="git-workspace-commits">{t("project.gitCommits")}</h4>
             {details.commits.length === 0 ? <div className="projects-git-muted">{t("project.gitNoCommits")}</div> : (
-              <div className="projects-git-list">
-                {details.commits.slice(0, 8).map((commit) => (
-                  <div className="projects-git-list-row" key={commit.sha}>
-                    <span className="projects-git-list-primary" title={commit.subject}><code>{commit.shortSha}</code> {commit.subject}</span>
-                    <span className="projects-git-list-secondary">{commit.author}</span>
+              <div className="projects-git-list git-graph-list">
+                {buildGitCommitGraph(details.commits.slice(0, 8)).map((row) => (
+                  <div className={`projects-git-list-row git-graph-row ${row.isMerge ? "is-merge" : ""}`} key={row.commit.sha}>
+                    <CommitGraph row={row} />
+                    <span className="projects-git-list-primary" title={row.commit.subject}><code>{row.commit.shortSha}</code> {row.commit.subject}</span>
+                    <span className="projects-git-list-secondary">{row.commit.author}</span>
                   </div>
                 ))}
               </div>

@@ -51,6 +51,7 @@ export type SessionCoordination = {
       | null
       | undefined,
   ) => void;
+  refreshSessionCompactions: (sessionId: string) => Promise<void>;
   commitForkedSession: (
     session: SessionDetail,
     options: {
@@ -146,8 +147,7 @@ export function createSessionCoordination({
     return settled;
   }
 
-  function rememberSessionCompactions(
-    sessionId: string,
+  function compactionMarksFrom(
     session:
       | {
           compaction?: ContextCompactionRecord;
@@ -155,11 +155,11 @@ export function createSessionCoordination({
         }
       | null
       | undefined,
-  ): void {
+  ): ReturnType<typeof contextCompactionMark>[] {
     const records =
       session?.compactions ??
       (session?.compaction ? [session.compaction] : []);
-    const marks = records.reduce<ReturnType<typeof contextCompactionMark>[]>(
+    return records.reduce<ReturnType<typeof contextCompactionMark>[]>(
       (result, record) => {
         const mark = contextCompactionMark(record);
         const duplicate = result.findIndex(
@@ -174,12 +174,70 @@ export function createSessionCoordination({
       },
       [],
     );
+  }
+
+  function rememberSessionCompactions(
+    sessionId: string,
+    session:
+      | {
+          compaction?: ContextCompactionRecord;
+          compactions?: ContextCompactionRecord[];
+        }
+      | null
+      | undefined,
+  ): void {
+    // During a live compaction, a session detail refresh can briefly arrive
+    // without either compaction field while the durable checkpoint is still
+    // being written. Treat that as an incomplete snapshot; clearing the
+    // existing marks here made the transcript lose its compaction row exactly
+    // when the post-compression tool stream was being rendered.
+    const hasCompactionField = Boolean(
+      session &&
+      (Object.prototype.hasOwnProperty.call(session, "compactions") ||
+        Object.prototype.hasOwnProperty.call(session, "compaction")),
+    );
+    if (!hasCompactionField && sessionId in get().sessionCompactions) return;
+    const marks = compactionMarksFrom(session);
+    // Checkpoint records are append-only per session, so a durable snapshot
+    // that lacks a mark this renderer already shows is older than that mark (a
+    // read that began before the append landed) rather than a deletion.
+    // Replacing the list here removed a finished compaction row from the
+    // transcript, which is why the row appeared only sometimes.
+    for (const existing of get().sessionCompactions[sessionId] ?? []) {
+      const known = marks.some(
+        (mark) =>
+          mark.id === existing.id ||
+          (mark.throughMessageId === existing.throughMessageId &&
+            mark.generation === existing.generation),
+      );
+      if (!known) marks.push(existing);
+    }
     set((state) => ({
       sessionCompactions:
         marks.length > 0
           ? { ...state.sessionCompactions, [sessionId]: marks }
           : withoutRecordKey(state.sessionCompactions, sessionId),
     }));
+  }
+
+  /**
+   * Reconcile the live checkpoint list with what the host persisted.
+   *
+   * `compaction_end` is the fast path, but a renderer that missed or raced the
+   * event kept the transcript without the row until the session was reopened.
+   * The host appends the record before it emits that event, so one bounded read
+   * returns the authoritative list. Its message page is deliberately unused: it
+   * must not touch the transcript cache.
+   */
+  async function refreshSessionCompactions(sessionId: string): Promise<void> {
+    try {
+      const detail = await api.getSession(sessionId, { messageLimit: 1 });
+      if (!detail.session) return;
+      rememberSessionCompactions(sessionId, detail.session);
+    } catch {
+      // A later session load stays authoritative; a failed read must not clear
+      // the marks the live event already installed.
+    }
   }
 
   function commitForkedSession(
@@ -375,6 +433,7 @@ export function createSessionCoordination({
   return {
     flushPendingSessionConfiguration,
     rememberSessionCompactions,
+    refreshSessionCompactions,
     commitForkedSession,
     persistSessionAndSelect,
     materializeDraftSession,

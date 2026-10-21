@@ -17,7 +17,9 @@ import {
   getToolAction,
   getBrowserToolAction,
   getBrowserToolResultSummary,
+  getBrowserElementLabel,
   getBrowserToolFavicon,
+  getBrowserToolSite,
   getBrowserToolTarget,
   getToolDisplayName,
   getToolSummary,
@@ -265,10 +267,24 @@ export const ToolRow = memo(function ToolRow({
   // A lifecycle row never falls back to its arguments: while it is still
   // running it has no roster yet, and `delegationIds` would otherwise reach the
   // head as a JSON blob of UUIDs (D268).
+  const elementLabel = browserAction
+    ? getBrowserElementLabel(message.toolResult)
+    : "";
+  // "which element on which site" is the whole question a browser row has to
+  // answer, so the two are joined rather than picking one.
+  const browserSite = browserAction
+    ? getBrowserToolSite(message.toolArgs, message.toolResult)
+    : "";
+  const browserSummary = elementLabel
+    ? browserSite
+      ? `${elementLabel} · ${browserSite}`
+      : elementLabel
+    : "";
   const summary = lifecycle
     ? rosterSummary
     : browserAction
-      ? getBrowserToolResultSummary(browserAction, message.toolResult) ||
+      ? browserSummary ||
+        getBrowserToolResultSummary(browserAction, message.toolResult) ||
         getBrowserToolTarget(message.toolArgs)
       : runHead
         ? command

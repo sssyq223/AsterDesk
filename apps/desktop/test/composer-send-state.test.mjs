@@ -123,7 +123,7 @@ test("running prompts use a removable per-session queue with priority actions", 
   assert.match(composer, /data-testid="queued-prompt"/);
   assert.match(composer, /removeQueuedPrompt\(item\.id\)/);
   assert.match(composer, /onDragStart=/);
-  assert.match(composer, /onDragEnd=\{\(event\) => \{[\s\S]*?delete row\.dataset\.dropPosition/);
+  assert.match(composer, /onDragEnd=\{\(\) => \{[\s\S]*?clearDragPreview\(\)/);
   assert.match(composer, /aria-keyshortcuts="Alt\+ArrowUp Alt\+ArrowDown"/);
   assert.match(composer, /editQueuedPrompt\(item\.id\)/);
   assert.match(composer, /sendQueuedNow\(item\.id\)/);
@@ -143,12 +143,12 @@ test("running prompts use a removable per-session queue with priority actions", 
   );
   assert.equal(
     (composer.match(/disabled=\{mutationLocked\}/g) ?? []).length,
-    6,
-    "remove, edit and the more trigger retain disabled and aria-disabled locks",
+    4,
+    "remove and edit retain disabled locks",
   );
   assert.equal(
     (composer.match(/aria-disabled=\{mutationLocked\}/g) ?? []).length,
-    3,
+    2,
     "each locked action carries its own aria-disabled state",
   );
   assert.doesNotMatch(composer, /sendNowRequested/);
@@ -158,11 +158,12 @@ test("running prompts use a removable per-session queue with priority actions", 
 
 test("reordering queued prompts validates locked rows and waits for durable confirmation", () => {
   assert.match(queuedPromptsLib, /if \(!item \|\| !canReorderQueuedPrompt\(item\)\) return queues;/);
-  assert.match(queuedPromptsLib, /!canReorderQueuedPrompt\(target\)/);
+  // Every crossed row must satisfy the same admission guard as the source.
+  assert.match(queuedPromptsLib, /\.some\(\(row\) => !canReorderQueuedPrompt\(row\)\)/);
   assert.match(queueSlice, /reorderRequests\.has\(sessionId\)/);
   assert.match(
     queueSlice,
-    /if \(isPendingQueuedPrompt\(item\)\) \{\s*set\(\{ queuedPrompts: moved \}\);\s*return;/,
+    /set\(\{ queuedPrompts: moved \}\);[\s\S]*?if \(isPendingQueuedPrompt\(item\)\) return;/,
   );
   assert.match(queueSlice, /if \(!item \|\| !canReorderQueuedPrompt\(item\)\) return;/);
   // A boundary no-op must not reach the Host.
@@ -375,7 +376,7 @@ test("the user row is inserted before the host round trip and echoed under the s
     transcriptSlice.indexOf("editUserMessage: async"),
   );
   assert.match(editUserMessage, /messages: kept/);
-  assert.match(editUserMessage, /runtime\.insertOptimisticUserMessage\(sessionId, optimisticMessage\)/);
+  assert.match(editUserMessage, /messages: \[\.\.\.kept, optimisticMessage\]/);
   assert.match(editUserMessage, /messageId: optimisticMessage\.id/);
   // The host persists and echoes under the renderer's id when it is a fresh UUID.
   assert.match(

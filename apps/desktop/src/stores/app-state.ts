@@ -396,7 +396,14 @@ export type AppState = {
   /** Open a tool from a blank launcher page, reusing an existing tool tab. */
   replaceWorkPanelTab: (sourceTabId: string, tab: WorkPanelTab) => void;
   openWorkPanelTabForSession: (sessionId: string, tab: WorkPanelTab) => void;
+  /** Metadata only: never opens a panel or changes the selected tab. */
+  updateWorkPanelBrowserState: (state: { tabId?: string; url: string; title: string; favicon?: string; agentConnected?: boolean }) => void;
   activateWorkPanelTab: (tabId: string) => void;
+  reorderWorkPanelTabs: (
+    sourceTabId: string,
+    targetTabId: string,
+    insertAfter: boolean,
+  ) => void;
   closeWorkPanelTab: (tabId: string) => void;
   collapseWorkPanel: () => void;
   /** Hide the visible panel while retaining its session-owned context. */

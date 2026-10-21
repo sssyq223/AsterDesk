@@ -11,30 +11,31 @@ const require = createRequire(import.meta.url);
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const source = read("../src/features/chat/composer/ComposerStatus.tsx");
 const css = read("../src/styles/composer.css");
-const anchoredSource = read("../src/components/settings/AnchoredMenu.tsx");
 const code = ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
 } }).outputText;
 
 function fixture(items = [prompt("q1"), prompt("q2")], extra = {}) {
-  let menuId = null;
-  let focusRef;
+  const states = [], refs = [];
+  let stateIndex = 0, refIndex = 0;
   let effects = [];
   const calls = [];
   const TooltipButton = ({ tooltip, ariaLabel, children, ...props }) =>
     React.createElement("button", { ...props, title: tooltip, "aria-label": ariaLabel }, children);
-  const AnchoredMenu = ({ trigger }) => trigger({ current: null });
   const exports = {};
   new Function("require", "exports", code)((id) => {
     if (id === "react") return {
       ...React,
       useMemo: (factory) => factory(),
-      useState: () => [menuId, (value) => { menuId = value; }],
-      useRef: (value) => (focusRef ??= { current: value }),
+      useState: (initial) => {
+        const index = stateIndex++;
+        if (!(index in states)) states[index] = initial;
+        return [states[index], value => { states[index] = typeof value === "function" ? value(states[index]) : value; }];
+      },
+      useRef: (value) => { const index = refIndex++; return refs[index] ??= { current: value }; },
       useEffect: (effect) => effects.push(effect),
     };
     if (id.endsWith("/ui")) return { TooltipButton };
-    if (id.endsWith("/AnchoredMenu")) return { AnchoredMenu };
     if (id.endsWith("/icons")) return new Proxy({}, { get: (_target, name) => (props) => React.createElement("svg", { ...props, "data-icon": name }) });
     if (id.endsWith("/queued-prompts")) return queuedPrompts;
     return require(id);
@@ -49,6 +50,7 @@ function fixture(items = [prompt("q1"), prompt("q2")], extra = {}) {
   };
   const render = () => {
     effects = [];
+    stateIndex = refIndex = 0;
     const tree = exports.ComposerStatus(props);
     effects.forEach((effect) => effect());
     return tree;
@@ -60,12 +62,11 @@ function fixture(items = [prompt("q1"), prompt("q2")], extra = {}) {
       if (!React.isValidElement(node)) return;
       found.push(node);
       walk(node.props.children);
-      if (node.type === AnchoredMenu) walk(node.props.trigger({ current: null }));
     };
     walk(render());
     return found;
   };
-  return { calls, props, render, nodes, get menuId() { return menuId; },
+  return { calls, props, render, nodes,
     find: (className, index = 0) => nodes().filter((node) => node.props.className?.split(" ").includes(className))[index],
   };
 }
@@ -80,6 +81,8 @@ test("queue renders one list with a drag handle, three actions and full titles",
   assert.equal((html.match(/role="listitem"/g) ?? []).length, 7);
   assert.equal((html.match(/<button/g) ?? []).length, 28);
   assert.equal((html.match(/data-icon="IconTrash"/g) ?? []).length, 7);
+  assert.equal((html.match(/data-icon="IconPencil"/g) ?? []).length, 7);
+  assert.doesNotMatch(html, /composer-queued-prompt-more|composer-queued-prompt-menu/);
   assert.equal((html.match(/draggable="true"/g) ?? []).length, 7);
   assert.match(html, /title="Long queued message q0 &lt;text&gt;"/);
   assert.match(html, /aria-label="chat.sendNow"/);
@@ -93,17 +96,11 @@ test("attachment-only and empty rows retain the existing label fallback", () => 
   assert.equal(f.find("composer-queued-prompt-text", 1).props.title, "chat.queuedPromptEmpty");
 });
 
-test("send/remove callbacks retain IDs; edit remains the sole menu action", () => {
+test("send/remove/edit callbacks retain IDs; edit is a direct action", () => {
   const f = fixture();
   f.find("composer-queued-prompt-send-now", 1).props.onClick();
   f.find("composer-queued-prompt-remove", 1).props.onClick();
-  for (const action of ["edit"]) {
-    f.find("composer-queued-prompt-more", 1).props.onClick();
-    assert.equal(f.menuId, "q2");
-    assert.equal(f.find("composer-queued-prompt-more", 1).props["aria-expanded"], true);
-    f.find(`composer-queued-prompt-${action}`, 1).props.onClick();
-    assert.equal(f.menuId, null);
-  }
+  f.find("composer-queued-prompt-edit", 1).props.onClick();
   assert.deepEqual(f.calls, [["send", "q2"], ["remove", "q2"], ["edit", "q2"]]);
   assert.equal(f.find("composer-queued-prompt-move-up"), undefined);
   assert.equal(f.find("composer-queued-prompt-move-down"), undefined);
@@ -141,36 +138,6 @@ test("priority is editable/cancelable; receipts remain actionable and inflight r
   assert.equal(single.find("composer-queued-prompt-drag").props.disabled, true);
 });
 
-test("only one menu opens, trigger toggles, scrolling and shared close handler dismiss", () => {
-  const f = fixture();
-  f.find("composer-queued-prompt-more").props.onClick();
-  f.find("composer-queued-prompt-more", 1).props.onClick();
-  assert.equal(f.menuId, "q2");
-  f.find("composer-queued-prompt-more", 1).props.onClick();
-  assert.equal(f.menuId, null);
-  f.find("composer-queued-prompt-more").props.onClick();
-  f.find("composer-queued-prompt-menu-anchor").props.onClose();
-  assert.equal(f.menuId, null);
-  f.find("composer-queued-prompt-more").props.onClick();
-  f.find("composer-queued-prompts").props.onScroll();
-  assert.equal(f.menuId, null);
-});
-
-test("menu uses shared body portal, outside-click/Escape dismissal and fixed viewport bounds", () => {
-  const menu = fixture().find("composer-queued-prompt-menu-anchor").props;
-  assert.equal(menu.role, "menu");
-  assert.equal(menu.side, "top");
-  assert.equal(menu.align, "end");
-  assert.match(anchoredSource, /createPortal\([\s\S]*?document.body/);
-  assert.match(anchoredSource, /event.key !== "Escape"[\s\S]*?onClose\(\)/);
-  assert.match(anchoredSource, /addEventListener\("pointerdown", onPointer, true\)/);
-  assert.match(anchoredSource, /!menuRef.current\?\.contains\(target\)[\s\S]*?onClose\(\)/);
-  const rule = css.match(/\.composer-queued-prompt-menu\s*\{([^}]+)\}/)[1];
-  assert.match(rule, /position: fixed/);
-  assert.match(rule, /max-width: calc\(100vw - 16px\)/);
-  assert.match(rule, /background: var\(--ds-bg-elevated-opaque\)/);
-});
-
 test("queue CSS has one owner, compact shadowless rows and bounded scrolling above shell", () => {
   const rules = (selector) => [...css.matchAll(new RegExp(`^\\.${selector}\\s*\\{([^}]+)\\}`, "gm"))];
   for (const selector of ["composer-queued-prompts", "composer-queued-prompt", "composer-queued-prompt-text"]) assert.equal(rules(selector).length, 1);
@@ -196,76 +163,16 @@ test("queue CSS has one owner, compact shadowless rows and bounded scrolling abo
   assert.match(rules("composer-queued-prompt-action")[0][1], /flex: 0 0 auto;[\s\S]*width: 28px/);
 });
 
-test("menu keyboard navigation uses enabled items and Tab dismisses", () => {
-  const f = fixture();
-  const previousDocument = globalThis.document;
-  const buttons = Array.from({ length: 3 }, () => ({ focus() { globalThis.document.activeElement = this; } }));
-  globalThis.document = { activeElement: buttons[0] };
-  try {
-    const key = (value) => f.find("composer-queued-prompt-menu-anchor").props.onMenuKeyDown({
-      key: value, preventDefault() {}, currentTarget: {
-        querySelectorAll(selector) {
-          assert.equal(selector, "button:not(:disabled)");
-          return buttons;
-        },
-      },
-    });
-    key("ArrowDown");
-    assert.equal(globalThis.document.activeElement, buttons[1]);
-    key("End");
-    assert.equal(globalThis.document.activeElement, buttons[2]);
-    key("ArrowDown");
-    assert.equal(globalThis.document.activeElement, buttons[0]);
-    key("ArrowUp");
-    assert.equal(globalThis.document.activeElement, buttons[2]);
-    key("Home");
-    assert.equal(globalThis.document.activeElement, buttons[0]);
-    f.find("composer-queued-prompt-more").props.onClick();
-    key("Tab");
-    assert.equal(f.menuId, null);
-  } finally {
-    if (previousDocument === undefined) delete globalThis.document;
-    else globalThis.document = previousDocument;
-  }
-});
-
-test("scroll and edit close without restoring focus; Escape close still restores after reopening", () => {
-  const f = fixture();
-  const menu = () => f.find("composer-queued-prompt-menu-anchor").props;
-  const open = () => f.find("composer-queued-prompt-more").props.onClick();
-  for (const action of [
-    () => f.find("composer-queued-prompts").props.onScroll(),
-    () => f.find("composer-queued-prompt-edit").props.onClick(),
-  ]) {
-    open();
-    assert.equal(menu().open, true);
-    action();
-    assert.equal(menu().open, false);
-    assert.equal(menu().restoreFocus, false);
-    open();
-    assert.equal(menu().restoreFocus, true);
-    menu().onClose(); // AnchoredMenu routes Escape through this callback.
-    assert.equal(menu().open, false);
-    assert.equal(menu().restoreFocus, true);
-  }
-  assert.deepEqual(f.calls, [["edit", "q1"]]);
-});
-
 test("receipt rows stay actionable and reconcile before mutation", () => {
   for (const lock of [{ queueStatus: "ambiguous" }, { queueStatus: "delivered" }]) {
     const f = fixture([prompt("q1", lock)]);
-    const trigger = () => f.find("composer-queued-prompt-more").props;
-    const menu = () => f.find("composer-queued-prompt-menu-anchor").props;
-    assert.equal(trigger().disabled, false);
-    trigger().onClick();
-    assert.equal(menu().open, true);
+    assert.equal(f.find("composer-queued-prompt-edit").props.disabled, false);
     f.props.queuedPrompts = [prompt("q1", { queueStatus: "sending" })];
     assert.equal(f.find("composer-queued-prompt"), undefined);
-    assert.equal(f.find("composer-queued-prompt-menu-anchor"), undefined);
   }
 });
 
-test("drag uses only queue MIME, drops before/after target, and rejects files/cross-session/locked rows", () => {
+test("drag uses only queue MIME, drops before/after target, and rejects files/cross-session/locked rows", async () => {
   const f = fixture([prompt("q1"), prompt("q2"), prompt("q3")]);
   const data = new Map();
   const dataTransfer = {
@@ -273,33 +180,37 @@ test("drag uses only queue MIME, drops before/after target, and rejects files/cr
     clearData() { data.clear(); }, setData(key, value) { data.set(key, value); },
     getData(key) { return data.get(key) ?? ""; },
   };
-  const event = { dataTransfer, preventDefault() {}, stopPropagation() {}, clientY: 2,
-    currentTarget: { dataset: {}, getBoundingClientRect: () => ({ top: 0, height: 34 }) } };
+  const event = { dataTransfer, clientY: 12, preventDefault() {}, stopPropagation() {}, currentTarget: {
+    dataset: {}, getBoundingClientRect: () => ({ top: 10, height: 34 }),
+  } };
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
   f.find("composer-queued-prompt-drag", 2).props.onDragStart(event);
   assert.deepEqual(dataTransfer.types, [queuedPrompts.QUEUE_DRAG_MIME]);
   assert.equal(dataTransfer.effectAllowed, "move");
+  f.find("composer-queued-prompt").props.onDragOver(event);
   f.find("composer-queued-prompt").props.onDrop(event);
+  await settle();
   assert.deepEqual(f.calls.pop(), ["move", "q3", { sessionId: "s1", targetId: "q1", placement: "before" }]);
-  event.clientY = 30;
-  f.find("composer-queued-prompt", 1).props.onDrop(event);
-  assert.deepEqual(f.calls.pop(), ["move", "q3", { sessionId: "s1", targetId: "q2", placement: "after" }]);
+  event.clientY = 43;
   f.find("composer-queued-prompt-drag", 0).props.onDragStart(event);
-  f.find("composer-queued-prompts-drop-end").props.onDrop(event);
+  const end = f.nodes().find((node) => node.props["data-testid"] === "queued-prompt-drop-end");
+  end.props.onDragOver(event);end.props.onDrop(event);
+  await settle();
   assert.deepEqual(f.calls.pop(), ["move", "q1", { sessionId: "s1", targetId: "q3", placement: "after" }]);
   f.find("composer-queued-prompt-drag", 0).props.onDragStart(event);
+  f.find("composer-queued-prompt", 1).props.onDragOver(event);
   f.find("composer-queued-prompt", 1).props.onDrop(event);
+  await settle();
   assert.deepEqual(f.calls.pop(), ["move", "q1", { sessionId: "s1", targetId: "q2", placement: "after" }]);
-  data.set(queuedPrompts.QUEUE_DRAG_MIME, JSON.stringify({ sessionId: "s2", id: "q3" }));
-  f.find("composer-queued-prompt").props.onDrop(event);
-  data.set(queuedPrompts.QUEUE_DRAG_MIME, "invalid JSON");
-  f.find("composer-queued-prompt").props.onDrop(event);
-  data.clear(); data.set("Files", "file");
-  f.find("composer-queued-prompt").props.onDrop(event);
-  assert.equal(f.calls.length, 0);
-  f.props.queuedPrompts = [prompt("q1", { priority: 1 }), prompt("q2")];
-  assert.equal(f.find("composer-queued-prompt-drag").props.disabled, true);
-  f.props.queuedPrompts = [prompt("q1", { sendingNow: true })];
-  assert.equal(f.find("composer-queued-prompt"), undefined);
+  data.set(queuedPrompts.QUEUE_DRAG_MIME, JSON.stringify({ sessionId: "other", id: "q3" }));
+  f.find("composer-queued-prompt").props.onDragOver(event);f.find("composer-queued-prompt").props.onDrop(event);
+  await settle();assert.equal(f.calls.length, 0);
+  data.clear(); data.set("Files", "");
+  f.find("composer-queued-prompt").props.onDragOver(event);f.find("composer-queued-prompt").props.onDrop(event);
+  await settle();assert.equal(f.calls.length, 0);
+  assert.equal(fixture([prompt("priority", { priority: 0 })]).find("composer-queued-prompt-drag").props.draggable, false);
+  assert.equal(fixture([prompt("delivered", { queueStatus: "delivered" })]).find("composer-queued-prompt-drag").props.draggable, false);
+
 });
 
 test("handle keyboard Alt+arrows sends a session-scoped target move", () => {

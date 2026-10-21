@@ -21,7 +21,8 @@ test("upstream queue edit/sort is the single composer action path", async () => 
   assert.match(composer, /readLiveDraft\(\)\.trim\(\) \|\| activeFileReferences\.length/);
   assert.doesNotMatch(composer, /const editQueuedPrompt = \(item:/);
   assert.match(status, /onDrop=/);
-  assert.match(status, /moveQueuedPrompt\(source.id, \{/);
+  assert.match(status, /moveQueuedPrompt\(source.id, direction\)/);
+  assert.match(status, /const planned = dragPreviewRef.current/);
   assert.doesNotMatch(status, /composer-queued-prompt-move-(up|down)/);
   assert.equal((status.match(/editQueuedPrompt\(item.id\)/g) ?? []).length, 1);
   assert.match(status, /disabled=\{mutationLocked\}[\s\S]*?editQueuedPrompt\(item.id\)/);
@@ -56,7 +57,7 @@ test("small image lightbox retains download/close and composer previews", async 
   assert.match(shared, /className="image-lightbox-close" onClick=\{onClose\}/);
   assert.doesNotMatch(status, /<ComposerImagePreview/);
   assert.equal((composer.match(/<ComposerImageAttachments\b/g) ?? []).length, 1);
-  assert.match(styles, /\.message-attachment-image \{ max-width: 148px; max-height: 108px;/);
+  assert.match(styles, /\.message-attachment-image\.is-loading\s*\{[^}]*width: 148px;[^}]*height: 108px;/);
   assert.match(styles, /\.hosted-search-sources/);
   assert.match(styles, /\.turn-process-body/);
 });

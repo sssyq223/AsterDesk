@@ -214,7 +214,7 @@ export function TurnProcess({
             status={status}
             count={count}
           />
-          {hasBody ? (
+          {hasBody && !isActive ? (
             <span className="tool-activity-caret" aria-hidden><IconChevronRight size={12} /></span>
           ) : null}
         </button>

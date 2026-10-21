@@ -2,11 +2,14 @@ import { api } from "../../lib/api";
 import {
   activateWorkPanelTabState,
   browserPluginTab,
+  sessionBrowserTab,
+  parsePluginViewRef,
   closeWorkPanelTabState,
   emptyWorkPanelContext,
   fileWorkPanelTab,
   newWorkPanelTab,
   openWorkPanelTabState,
+  reorderWorkPanelTabsState,
   replaceWorkPanelTabState,
   sanitizeWorkPanelTabsState,
   switchWorkPanelContextState,
@@ -104,7 +107,9 @@ export function createWorkPanelSlice({
   | "openNewWorkPanelTab"
   | "replaceWorkPanelTab"
   | "openWorkPanelTabForSession"
+  | "updateWorkPanelBrowserState"
   | "activateWorkPanelTab"
+  | "reorderWorkPanelTabs"
   | "closeWorkPanelTab"
   | "collapseWorkPanel"
   | "resetWorkPanelContext"
@@ -161,6 +166,7 @@ export function createWorkPanelSlice({
 
   openWorkPanelTabForSession: (sessionId, tab) => {
     if (!sessionId) return;
+    tab = sessionBrowserTab(tab, sessionId);
     set((state) => {
       const affectsVisibleSession =
         state.activeSessionId === sessionId &&
@@ -205,6 +211,27 @@ export function createWorkPanelSlice({
       };
     });
   },
+  updateWorkPanelBrowserState: (event) => {
+    const tabId = event.tabId?.trim();
+    if (!tabId || !event.url.trim()) return;
+    set((state) => {
+      for (const [sessionId, retained] of Object.entries(state.workPanelContexts)) {
+        const context = sessionId === state.activeSessionId ? currentWorkPanelContext(state) : retained;
+        const tab = context.tabs.find((item) => item.id === tabId && item.resource === "pi.browser/browser");
+        if (!tab) continue;
+        const title = event.title.trim() || undefined;
+        const favicon = event.favicon?.trim() || undefined;
+        if (tab.location === event.url && tab.title === title && tab.favicon === favicon && tab.agentConnected === (event.agentConnected === true)) return {};
+        const nextTab = { ...tab, location: event.url, title, favicon, agentConnected: event.agentConnected === true };
+        const tabs = context.tabs.map((item) => item === tab ? nextTab : item);
+        return {
+          workPanelContexts: { ...state.workPanelContexts, [sessionId]: { ...context, tabs } },
+          ...(sessionId === state.activeSessionId ? { workPanelTabs: tabs } : {}),
+        };
+      }
+      return {};
+    });
+  },
   openWorkPanelTab: (tab) => {
     const sessionId = get().activeSessionId;
     if (!sessionId) return;
@@ -216,6 +243,8 @@ export function createWorkPanelSlice({
     get().openWorkPanelTabForSession(sessionId, newWorkPanelTab());
   },
   replaceWorkPanelTab: (sourceTabId, tab) => {
+    const owner = get().activeSessionId;
+    if (owner) tab = sessionBrowserTab(tab, owner);
     set((state) => {
       const sessionId = state.activeSessionId;
       if (!sessionId) return {};
@@ -290,7 +319,43 @@ export function createWorkPanelSlice({
       };
     });
   },
+  reorderWorkPanelTabs: (sourceTabId, targetTabId, insertAfter) => {
+    set((state) => {
+      const sessionId = state.activeSessionId;
+      if (!sessionId) return {};
+      const next = reorderWorkPanelTabsState(
+        {
+          tabs: state.workPanelTabs,
+          activeTabId: state.activeWorkPanelTabId,
+        },
+        sourceTabId,
+        targetTabId,
+        insertAfter,
+      );
+      if (next.tabs === state.workPanelTabs) return {};
+      const nextContext: WorkPanelContext = {
+        open: state.workPanelOpen,
+        tabs: next.tabs,
+        activeTabId: next.activeTabId,
+        fileRequest: state.workPanelFileRequest,
+      };
+      return {
+        workPanelTabs: next.tabs,
+        activeWorkPanelTabId: next.activeTabId,
+        workPanelContexts: {
+          ...state.workPanelContexts,
+          [sessionId]: nextContext,
+        },
+      };
+    });
+  },
   closeWorkPanelTab: (tabId) => {
+    const closing = get().workPanelTabs.find((tab) => tab.id === tabId);
+    // Only explicit tab close destroys a guest. Unmount/collapse merely hides it.
+    const plugin = closing?.kind === "plugin" ? parsePluginViewRef(closing.resource) : null;
+    if (plugin) {
+      void api.pluginViewClose(plugin.pluginId, plugin.viewId, tabId).catch(() => undefined);
+    }
     set((state) => {
       const sessionId = state.activeSessionId;
       if (!sessionId) return {};

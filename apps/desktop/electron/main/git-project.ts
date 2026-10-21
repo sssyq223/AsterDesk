@@ -113,8 +113,21 @@ export function parseGitLog(raw: string): GitProjectCommit[] {
     .map((record) => record.trim())
     .filter(Boolean)
     .map((record) => {
-      const [sha, shortSha, author, authoredAt, ...subject] = record.split("\x1f");
-      return { sha, shortSha, author, authoredAt, subject: subject.join("\x1f") };
+      const fields = record.split("\x1f");
+      const [sha, shortSha, author, authoredAt] = fields;
+      const hasParentsField = fields.length >= 6;
+      const parentsField = hasParentsField ? fields[4] : "";
+      const subject = (hasParentsField ? fields.slice(5) : fields.slice(4)).join("\x1f");
+      return {
+        sha,
+        shortSha,
+        author,
+        authoredAt,
+        subject,
+        ...(hasParentsField
+          ? { parents: parentsField.trim() ? parentsField.trim().split(/\s+/) : [] }
+          : {}),
+      };
     })
     .filter((commit) => Boolean(commit.sha && commit.shortSha && commit.subject));
 }
@@ -186,7 +199,7 @@ export async function readGitProjectDetails(root: string): Promise<GitProjectDet
     runGit(repoRoot, ["remote", "get-url", "origin"]),
     runGit(repoRoot, ["symbolic-ref", "--short", "-q", "HEAD"]),
     runGit(repoRoot, ["rev-parse", "HEAD"]),
-    runGit(repoRoot, ["log", `-${MAX_COMMITS}`, "--date=iso-strict", "--format=%H%x1f%h%x1f%an%x1f%ad%x1f%s%x1e"]),
+    runGit(repoRoot, ["log", `-${MAX_COMMITS}`, "--date=iso-strict", "--format=%H%x1f%h%x1f%an%x1f%ad%x1f%P%x1f%s%x1e"]),
     runGit(repoRoot, ["worktree", "list", "--porcelain"]),
   ]);
   const parsedWorktrees = worktrees.code === 0 ? parseGitWorktrees(worktrees.stdout) : [];

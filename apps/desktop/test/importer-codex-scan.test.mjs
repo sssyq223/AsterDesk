@@ -6,12 +6,15 @@ import { register } from "node:module";
 import { dirname, join as joinPath } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { zstdCompressSync } from "node:zlib";
 
 const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(joinPath(here, "helpers/ts-import-hooks.mjs")));
 const {
+  CODEX_IMPORT_PROJECT_PATH,
   CODEX_SCAN_FULL_PARSE_MAX_BYTES,
   CODEX_SCAN_MAX_FILES,
+  codexImporter,
   scanCodexSessions,
   scanCodexSessionsResult,
 } = await import("../electron/main/importers/codex.ts");
@@ -44,6 +47,18 @@ const metaLine = (id, cwd, timestamp) =>
 
 const responseItem = (role, text, timestamp) =>
   JSON.stringify({
+    timestamp,
+    type: "response_item",
+    payload: {
+      type: "message",
+      role,
+      content: [{ type: role === "user" ? "input_text" : "output_text", text }],
+    },
+  });
+
+const responseItemWithOrdinal = (ordinal, role, text, timestamp) =>
+  JSON.stringify({
+    ordinal,
     timestamp,
     type: "response_item",
     payload: {
@@ -466,3 +481,47 @@ test("the default 250-file cap keeps the newest path-dated sessions", async () =
   });
 });
 
+
+test("compressed continuation archives merge into one project-bound session", async () => {
+  const threadId = "01a0e19e-bc66-73a2-8a8d-b2277911f805";
+  const root = [
+    JSON.stringify({
+      ordinal: 0,
+      timestamp: "2026-09-27T06:47:51.656Z",
+      type: "session_meta",
+      payload: { id: threadId, cwd: "C:\\Users\\LENOVO\\Documents\\Codex", timestamp: "2026-09-27T06:47:51.656Z" },
+    }),
+    responseItemWithOrdinal(1, "user", "修复模型重连占位导致对话上下跳动", "2026-09-27T06:47:55.000Z"),
+    responseItemWithOrdinal(2, "assistant", "已完成第一步", "2026-09-27T06:48:00.000Z"),
+  ].join("\n");
+  const continuation = [
+    JSON.stringify({
+      ordinal: 3,
+      timestamp: "2026-10-08T03:06:51.515Z",
+      type: "session_meta",
+      history_base: { thread_id: threadId, end_ordinal_exclusive: 3 },
+      payload: { id: threadId, cwd: "C:\\Users\\LENOVO\\Documents\\Codex", timestamp: "2026-10-08T03:06:51.515Z" },
+    }),
+    responseItemWithOrdinal(2, "assistant", "重复的边界消息", "2026-10-08T03:06:52.000Z"),
+    responseItemWithOrdinal(4, "user", "继续处理今天的改动", "2026-10-20T02:00:00.000Z"),
+  ].join("\n");
+  const compressed = zstdCompressSync(Buffer.from(continuation));
+  await withArchive(
+    [
+      [`2026/09/27/rollout-${threadId}.jsonl`, root],
+      [`2026/10/08/rollout-${threadId}_continuation.jsonl.zst`, compressed],
+    ],
+    async (dir) => {
+      const [summary] = await scanCodexSessions(dir);
+      assert.equal(summary.externalId, threadId);
+      assert.equal(summary.title, "修复模型重连占位导致对话上下跳动");
+      assert.equal(summary.projectPath, CODEX_IMPORT_PROJECT_PATH);
+      const imported = await codexImporter.convert(summary);
+      assert.equal(imported.session.projectPath, CODEX_IMPORT_PROJECT_PATH);
+      assert.deepEqual(
+        imported.messages.map((message) => message.content),
+        ["修复模型重连占位导致对话上下跳动", "已完成第一步", "继续处理今天的改动"],
+      );
+    },
+  );
+});

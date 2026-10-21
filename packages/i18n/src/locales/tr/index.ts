@@ -532,7 +532,7 @@ export const tr = {
     preparingNextRequest: "Sonraki istek hazırlanıyor…",
     compactingContext: "Bağlam sıkıştırılıyor…",
     recoveringTurn: "Boş yanıt kurtarılıyor…",
-    retryingModel: "Geçerli adıma devam ediliyor · {{attempt}}/{{maxAttempts}}. deneme",
+    retryingModel: "Yeniden bağlanılıyor · {{attempt}}/{{maxAttempts}}. deneme",
     retryingElapsed: "{{elapsed}} bekleniyor",
     retryExhausted: "Model isteği yeniden deneme hakkı tükendi ({{attempts}} deneme)",
     retryNow: "Şimdi yeniden dene",

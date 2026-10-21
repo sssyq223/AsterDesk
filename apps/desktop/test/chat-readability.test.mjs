@@ -40,3 +40,10 @@ test('chat typography keeps prose and activity rows aligned while code remains c
   }
   assert.doesNotMatch(css, /--font-scale\s*:/);
 });
+
+test('expanded edit diffs use the same body typography as the transcript', () => {
+  assert.match(
+    css,
+    /\.thread-content \.tool-diff,[\s\S]*?\.thread-content \.tool-diff \.diff-line-text\s*\{[\s\S]*?font-family: var\(--font-sans\);[\s\S]*?font-size: var\(--text-base\);[\s\S]*?line-height: var\(--chat-reading-leading\);[\s\S]*?color: var\(--ds-text-primary\);/,
+  );
+});

@@ -1,6 +1,10 @@
 import type { BrowserState } from "@asterdesk/shared";
 import type { BrowserPane } from "./browser-view";
 import { BrowserCdp } from "./browser-cdp";
+import { planNavigateTab } from "./browser-tab-plan";
+import type { NavigateTabPlan } from "./browser-tab-plan";
+
+export type { NavigateTabPlan, planNavigateTab } from "./browser-tab-plan";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -17,6 +21,14 @@ export type BrowserRect = {
 export type BrowserNavigateInput = {
   url?: string;
   path?: string;
+  /**
+   * Open in a fresh tab instead of the agent's own browsing tab.
+   *
+   * Defaults to reusing one tab: a browsing session is a sequence of pages in
+   * the same place, and a new tab per URL buries the user's own pages under it.
+   * Set this only when the previous page has to stay on screen.
+   */
+  newTab?: boolean;
 };
 
 /**
@@ -76,13 +88,21 @@ type ChromeSurface = {
  */
 export class BrowserHost {
   private readonly pane: BrowserPane;
-  private readonly cdp = new BrowserCdp();
+  private readonly cdp = new BrowserCdp((wc, connected) => {
+    this.pane.setAgentConnected(wc.id, connected);
+  });
   private readonly deps: BrowserHostDeps;
   private chrome: ChromeSurface | null = null;
   private hole: BrowserRect | null = null;
   private holePluginId: string | null = null;
-  private readonly locations = new Map<string, string>();
   private chromeSessionId: string | null = null;
+  private chromeTabId: string | null = null;
+  /**
+   * The tab the agent browses in. Kept stable across navigations so a browsing
+   * session stays one tab and the user's own pages are not pushed aside.
+   */
+  private agentTabId: string | undefined;
+  private readonly locations = new Map<string, string>();
   private started = false;
 
   constructor(deps: BrowserHostDeps) {
@@ -95,11 +115,35 @@ export class BrowserHost {
     this.applyGuest();
   }
 
-  setChromeSession(sessionId: string | undefined): void {
+  ownsChromeSession(sessionId?: string, tabId?: string): boolean {
+    return this.chromeSessionId === (sessionId?.trim() || null) &&
+      this.chromeTabId === (tabId?.trim() || null);
+  }
+
+  isChromeTab(tabId: string): boolean {
+    return this.chromeTabId === tabId.trim();
+  }
+
+  setChromeSession(sessionId: string | undefined, tabId?: string): void {
     const next = sessionId?.trim() || null;
-    if (this.chromeSessionId === next) return;
+    const nextTab = tabId?.trim() || null;
+    if (this.chromeSessionId === next && this.chromeTabId === nextTab) return;
     this.chromeSessionId = next;
-    if (next) void this.rebindSession(next);
+    this.chromeTabId = nextTab;
+    // An agent-opened page loads before the renderer has created its tab, so the
+    // guest is still unnamed at that point. Adopt it here instead of binding the
+    // tab and loading the URL again.
+    if (this.pane.adoptPending(nextTab ?? undefined)) {
+      // This guest is the agent's browsing tab; later navigations load inside it
+      // instead of stacking another tab per URL.
+      if (nextTab) this.agentTabId = nextTab;
+      this.started = true;
+      this.applyGuest();
+      return;
+    }
+    this.pane.setTabId(nextTab ?? undefined);
+    const key = nextTab ?? next;
+    if (key) void this.rebindLocation(key, next ?? undefined);
   }
 
   /**
@@ -117,7 +161,9 @@ export class BrowserHost {
     this.hole = rect;
     this.holePluginId = pluginId;
     this.applyGuest();
-    return this.guestBounds();
+    return rect;
+    this.applyGuest();
+    return rect;
   }
 
   setGuestVisible(pluginId: string, visible: boolean): void {
@@ -127,9 +173,8 @@ export class BrowserHost {
     }
     if (visible) this.applyGuest();
   }
-
-  rememberLocation(sessionId: string | undefined, location: string): void {
-    const id = sessionId?.trim();
+  rememberLocation(sessionId: string | undefined, location: string, tabId?: string): void {
+    const id = tabId?.trim() || sessionId?.trim();
     const value = location.trim();
     if (!id || !value) return;
     this.locations.set(id, value);
@@ -139,19 +184,42 @@ export class BrowserHost {
     input: BrowserNavigateInput,
     sessionId?: string,
     announce = true,
+    tabId?: string,
   ): Promise<BrowserState | null> {
     const target = String(input.path ?? input.url ?? "").trim();
     if (!target) return this.pane.getState();
-    this.rememberLocation(sessionId ?? this.chromeSessionId ?? undefined, target);
-    if (announce) this.deps.onNavigate?.(sessionId, target);
     const background =
       Boolean(sessionId) &&
       Boolean(this.chromeSessionId) &&
       sessionId !== this.chromeSessionId;
+    const locationKey = tabId?.trim() ||
+      (sessionId ? sessionId.trim() : this.chromeTabId ?? this.chromeSessionId ?? undefined);
+    this.rememberLocation(sessionId ?? this.chromeSessionId ?? undefined, target, locationKey);
+    // A browsing session is a run of pages in one place, not one tab per URL:
+    // the agent keeps one tab and navigates inside it, so the user's own pages
+    // are never buried. See `planNavigateTab` for the full rule set.
+    const plan = planNavigateTab({
+      announce,
+      newTab: input.newTab,
+      tabId,
+      chromeTabId: this.chromeTabId,
+      agentTabId: this.agentTabId,
+    });
+    if (plan.announceNewTab) {
+      // The page must exist before the renderer can adopt it, and a fresh guest
+      // keeps whatever the user already had open untouched.
+      this.pane.beginPendingTab(target);
+      this.deps.onNavigate?.(sessionId, target);
+    }
     if (background) return this.pane.getState();
     const root = await this.deps.getFileRoot(sessionId ?? this.chromeSessionId ?? undefined);
     this.started = true;
-    const state = await this.pane.navigateAndWait(target, root);
+    const state = await this.pane.navigateAndWait(
+      target,
+      root,
+      undefined,
+      plan.tab,
+    );
     this.applyGuest();
     if (state) this.deps.onState(state);
     return state;
@@ -199,12 +267,15 @@ export class BrowserHost {
     }
   }
 
-  async click(uid: string): Promise<void> {
-    await this.cdp.click(this.requireWebContents(), uid);
+  async click(uid: string): Promise<{ x: number; y: number; label: string }> {
+    return this.cdp.click(this.requireWebContents(), uid);
   }
 
-  async fill(uid: string, text: string): Promise<void> {
-    await this.cdp.fill(this.requireWebContents(), uid, text);
+  async fill(
+    uid: string,
+    text: string,
+  ): Promise<{ label: string }> {
+    return this.cdp.fill(this.requireWebContents(), uid, text);
   }
 
   async evaluate(expression: string): Promise<unknown> {
@@ -239,6 +310,7 @@ export class BrowserHost {
     this.rememberLocation(sessionId, path);
     const background =
       Boolean(this.chromeSessionId) && this.chromeSessionId !== sessionId;
+    if (!background) this.pane.setTabId(undefined);
     if (!background) {
       this.started = true;
       await this.pane.navigateAndWait(path, root);
@@ -253,6 +325,20 @@ export class BrowserHost {
     this.started = false;
     this.hole = null;
     this.holePluginId = null;
+  }
+
+  /** Release one closed tab's page; the other tabs keep their live state. */
+  disposeTab(tabId: string): void {
+    this.pane.disposeTab(tabId);
+    this.locations.delete(tabId.trim());
+    if (this.chromeTabId === tabId.trim()) {
+      this.chromeTabId = null;
+      this.started = false;
+    }
+    // The agent's browsing tab may be the one that just closed. Forgetting it
+    // makes the next navigation open a tab of its own instead of loading into
+    // a guest that no longer exists.
+    if (this.agentTabId === tabId.trim()) this.agentTabId = undefined;
   }
 
   private guestBounds(): BrowserRect | null {
@@ -272,16 +358,31 @@ export class BrowserHost {
     this.pane.setVisible(true);
   }
 
-  private async rebindSession(sessionId: string): Promise<void> {
-    const location = this.locations.get(sessionId);
+  private async rebindLocation(key: string, sessionId?: string): Promise<void> {
+    const location = this.locations.get(key);
     if (!location) return;
-    const root = await this.deps.getFileRoot(sessionId);
+    // Restoring a tab that already holds its page must not reload it: the live
+    // guest still carries the user's scroll position, form input and script
+    // state, and `navigateAndWait` would throw all of that away.
+    if (this.pane.hasPage()) {
+      this.started = true;
+      this.applyGuest();
+      return;
+    }
+    const root = await this.deps.getFileRoot(sessionId ?? this.chromeSessionId ?? undefined);
+    if (key !== (this.chromeTabId ?? this.chromeSessionId)) return;
     this.started = true;
-    await this.pane.navigateAndWait(location, root);
+    await this.pane.navigateAndWait(location, root, undefined, this.chromeTabId ?? undefined);
     this.applyGuest();
   }
 
   private requireWebContents() {
+    // Agent actions belong to the agent's own tab. Without this, switching tabs
+    // by hand would silently redirect the next click or snapshot onto whatever
+    // page the user happens to be looking at.
+    if (this.agentTabId && this.agentTabId !== this.chromeTabId) {
+      this.pane.setTabId(this.agentTabId);
+    }
     const wc = this.pane.getWebContents();
     if (!wc || wc.isDestroyed()) {
       throw Object.assign(new Error("browser guest is not available"), {

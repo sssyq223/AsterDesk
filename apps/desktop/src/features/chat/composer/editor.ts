@@ -207,6 +207,29 @@ function editorCaretPoint(el: HTMLElement, target: number): { node: Node; offset
   return point ?? { node: el, offset: el.childNodes.length };
 }
 
+/** Preserve the live selection when attachment metadata requires a repaint. */
+export function repaintEditorPreservingSelection(el: HTMLElement, paint: () => void): void {
+  const selection = window.getSelection();
+  const ownsSelection = document.activeElement === el && selection?.anchorNode &&
+    selection.focusNode && el.contains(selection.anchorNode) && el.contains(selection.focusNode);
+  const anchor = ownsSelection ? editorIndexAt(el, selection.anchorNode!, selection.anchorOffset) : null;
+  const focus = ownsSelection ? editorIndexAt(el, selection.focusNode!, selection.focusOffset) : null;
+  paint();
+  if (anchor === null || focus === null || !selection) return;
+  const start = editorCaretPoint(el, anchor);
+  const end = editorCaretPoint(el, focus);
+  selection.setBaseAndExtent(start.node, start.offset, end.node, end.offset);
+}
+
+/** Images outside the editor must not invalidate its token map. */
+export function sameEditorReferences(
+  previous: Map<string, ComposerFileReference> | null,
+  next: Map<string, ComposerFileReference>,
+): boolean {
+  return previous !== null && previous.size === next.size &&
+    Array.from(next).every(([token, reference]) => previous.get(token) === reference);
+}
+
 export function setEditorCaret(el: HTMLElement, index: number): void {
   const point = editorCaretPoint(el, Math.max(0, index));
   const selection = window.getSelection();

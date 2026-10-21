@@ -199,6 +199,13 @@ test("pi.browser keeps its own location channel", () => {
     body,
     /\.\.\.\(isBrowserView \|\| !location \? \{\} : \{ location \}\),/,
   );
-  assert.match(body, /browserHost\.rememberLocation\(sessionId, location\)/);
-  assert.match(body, /void browserHost\.navigate\(/);
+  // The location is remembered per tab: two browser tabs can sit on different
+  // pages, so a session-wide key would let one tab overwrite the other's URL.
+  assert.match(
+    body,
+    /browserHost\.rememberLocation\(sessionId, location, tabId \|\| undefined\)/,
+  );
+  assert.match(body, /browserHost\.setChromeSession\(sessionId, tabId\)/);
+  assert.ok(body.indexOf("browserHost.rememberLocation") < body.indexOf("browserHost.setChromeSession"));
+  assert.doesNotMatch(body, /void browserHost\.navigate\(/);
 });

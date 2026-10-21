@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type UIEvent, type WheelEvent } from "react";
-import { AnchoredMenu } from "../../../components/settings/AnchoredMenu";
 import type { TFunction } from "i18next";
 import { TooltipButton } from "../../../components/ui";
 import {
   IconArrowUp,
   IconFolder,
-  IconMore,
   IconTrash,
   IconPencil,
   IconX,
@@ -14,6 +12,7 @@ import type { ComposerDropItem } from "../../../lib/composer-drop";
 import {
   canReorderQueuedPrompt,
   QUEUE_DRAG_MIME,
+  isPendingQueuedPrompt,
   isPromotedQueuedPrompt,
   readQueueDrag,
   reorderQueuedPrompt,
@@ -83,59 +82,93 @@ export function ComposerStatus({
   // Ctrl+Enter and Send now stay invisible while their transport is in flight;
   // an ambiguous/delivered receipt becomes visible again for reconciliation.
   const queuedPrompts = useMemo(
-    () => allQueuedPrompts.filter((item) =>
-      !item.presentedInTranscript &&
-      !item.sendingNow &&
-      item.queueStatus !== "sending",
-    ),
+    () => {
+      const visible = allQueuedPrompts.filter((item) =>
+        !item.presentedInTranscript &&
+        !item.sendingNow &&
+        item.queueStatus !== "sending",
+      );
+      // Queue admission and the streaming transcript can publish the same
+      // user row in two snapshots (pending id first, durable id second). Keep
+      // one card for the stable message identity and prefer the durable row;
+      // this removes the one-frame duplicate without coalescing two prompts
+      // that merely have identical text.
+      const byMessage = new Map<string, QueuedPrompt>();
+      for (const item of visible) {
+        const key = item.sessionMessageId ?? item.userMessageId ?? `queue:${item.id}`;
+        const previous = byMessage.get(key);
+        if (!previous || (isPendingQueuedPrompt(previous) && !isPendingQueuedPrompt(item))) {
+          byMessage.set(key, item);
+        }
+      }
+      // Array.from keeps this stable under downleveled test transpiles, where
+      // spreading a Map iterator silently yields an empty array.
+      return Array.from(byMessage.values());
+    },
     [allQueuedPrompts],
   );
-  const [menuId, setMenuId] = useState<string | null>(null);
   const [dragPreview, setDragPreview] = useState<QueueDragPreview | null>(null);
   const dragSourceRef = useRef<{ sessionId: string; id: string } | null>(null);
   const dragDropPendingRef = useRef(false);
+  const dragPreviewRef = useRef<QueueDragPreview | null>(null);
+  const [dragging, setDragging] = useState(false);
   const readActiveDragSource = (event: DragEvent<HTMLDivElement>) =>
     readQueueDrag(event.dataTransfer.getData(QUEUE_DRAG_MIME)) ?? dragSourceRef.current;
-  const previewOrder = useMemo(() => {
-    if (!dragPreview) return null;
-    const reordered = reorderQueuedPrompt(
-      { [dragPreview.sessionId]: queuedPrompts },
-      dragPreview.sessionId,
-      dragPreview.sourceId,
-      {
-        sessionId: dragPreview.sessionId,
-        targetId: dragPreview.targetId,
-        placement: dragPreview.placement,
-      },
-    );
-    return reordered[dragPreview.sessionId] ?? queuedPrompts;
-  }, [dragPreview, queuedPrompts]);
-  const dropAfterLast = (event: DragEvent<HTMLDivElement>) => {
+  // Keep hit targets stationary throughout native drag. A reflowed preview can
+  // move the source under the pointer, making drop target itself and undoing it.
+  const renderedPrompts = queuedPrompts;
+  const clearDragPreview = () => {
+    dragPreviewRef.current = null;
+    setDragPreview(null);
+  };
+  const previewDrop = (event: DragEvent<HTMLDivElement>, targetId: string, placement: "before" | "after") => {
     if (!event.dataTransfer.types.includes(QUEUE_DRAG_MIME)) return;
     event.preventDefault();
     event.stopPropagation();
+    if (dragDropPendingRef.current) { event.dataTransfer.dropEffect = "none"; return; }
     const source = readActiveDragSource(event);
-    const target = queuedPrompts.at(-1);
-    dragSourceRef.current = null;
-    if (!source || !target || source.sessionId !== target.sessionId || source.id === target.id || !canReorderQueuedPrompt(target)) return;
+    const queues = source ? { [source.sessionId]: allQueuedPrompts.filter(row => row.sessionId === source.sessionId) } : null;
+    const candidate = source && queues ? reorderQueuedPrompt(queues, source.sessionId, source.id,
+      { sessionId: source.sessionId, targetId, placement }) : queues;
+    if (!source || !queues || candidate === queues || !queuedPrompts.some(row => row.id === source.id && row.sessionId === source.sessionId)) {
+      event.dataTransfer.dropEffect = "none";
+      clearDragPreview();
+      return;
+    }
+    const next = { sourceId: source.id, sessionId: source.sessionId, targetId, placement };
+    dragPreviewRef.current = next;
+    setDragPreview(previous => previous?.sourceId === next.sourceId && previous.targetId === next.targetId &&
+      previous.placement === next.placement && previous.sessionId === next.sessionId ? previous : next);
+    event.dataTransfer.dropEffect = "move";
+  };
+  const commitDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes(QUEUE_DRAG_MIME)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (dragDropPendingRef.current) return;
+    const source = readActiveDragSource(event);
+    const planned = dragPreviewRef.current;
+    if (!source || !planned || planned.sourceId !== source.id || planned.sessionId !== source.sessionId) {
+      clearDragPreview();
+      return;
+    }
+    const queues = { [source.sessionId]: allQueuedPrompts.filter(row => row.sessionId === source.sessionId) };
+    const direction = { sessionId: source.sessionId, targetId: planned.targetId, placement: planned.placement };
+    if (reorderQueuedPrompt(queues, source.sessionId, source.id, direction) === queues) {
+      clearDragPreview();
+      return;
+    }
     dragDropPendingRef.current = true;
-    void moveQueuedPrompt(source.id, {
-      sessionId: source.sessionId,
-      targetId: target.id,
-      placement: "after",
-    }).finally(() => {
+    dragSourceRef.current = null;
+    setDragging(false);
+    clearDragPreview();
+    void Promise.resolve().then(() => moveQueuedPrompt(source.id, direction)).finally(() => {
       dragDropPendingRef.current = false;
-      setDragPreview(null);
     });
   };
-
-  const restoreMenuFocus = useRef(true);
+  const dropAfterLast = commitDrop;
   const queueScrollRef = useRef<HTMLDivElement | null>(null);
   const queueSnapTimer = useRef<number | null>(null);
-  const closeMenu = (restoreFocus = true) => {
-    restoreMenuFocus.current = restoreFocus;
-    setMenuId(null);
-  };
   const scheduleQueueScrollSnap = (element: HTMLDivElement) => {
     if (typeof window === "undefined") return;
     if (queueSnapTimer.current !== null) window.clearTimeout(queueSnapTimer.current);
@@ -145,7 +178,6 @@ export function ComposerStatus({
     }, 80);
   };
   const handleQueueScroll = (event?: UIEvent<HTMLDivElement>) => {
-    closeMenu(false);
     if (event) scheduleQueueScrollSnap(event.currentTarget);
   };
   const handleQueueWheel = (event: WheelEvent<HTMLDivElement>) => {
@@ -154,7 +186,6 @@ export function ComposerStatus({
     const max = Math.max(0, Math.floor((element.scrollHeight - element.clientHeight) / QUEUED_PROMPT_ROW_HEIGHT) * QUEUED_PROMPT_ROW_HEIGHT);
     if (max === 0) return;
     event.preventDefault();
-    closeMenu(false);
     if (typeof window !== "undefined" && queueSnapTimer.current !== null) {
       window.clearTimeout(queueSnapTimer.current);
       queueSnapTimer.current = null;
@@ -177,14 +208,6 @@ export function ComposerStatus({
   useEffect(() => () => {
     if (typeof window !== "undefined" && queueSnapTimer.current !== null) window.clearTimeout(queueSnapTimer.current);
   }, []);
-  useEffect(() => {
-    if (menuId === null) return;
-    const item = queuedPrompts.find((candidate) => candidate.id === menuId);
-    if (!item || isQueueMutationLocked(item)) {
-      restoreMenuFocus.current = false;
-      setMenuId(null);
-    }
-  }, [menuId, queuedPrompts]);
   return (
     <>
       {queuePaused ? (
@@ -208,24 +231,30 @@ export function ComposerStatus({
       {queuedPrompts.length ? (
         <div
           ref={queueScrollRef}
-          className="composer-queued-prompts"
+          className={`composer-queued-prompts${dragging ? " is-reordering" : ""}`}
           role="list"
           aria-label={t("chat.queuedPrompts")}
           onScroll={handleQueueScroll}
           onWheel={handleQueueWheel}
-          onDragEnd={(event) => {
+          onDragEnd={() => {
             dragSourceRef.current = null;
-            if (dragDropPendingRef.current) {
-              dragDropPendingRef.current = false;
-              return;
-            }
-            setDragPreview(null);
-            event.currentTarget.querySelectorAll<HTMLElement>("[data-drop-position]").forEach((row) => {
-              delete row.dataset.dropPosition;
-            });
+            setDragging(false);
+            clearDragPreview();
           }}
+          onDragLeave={(event) => {
+            const target = event.relatedTarget;
+            if (!(target instanceof Node) || !event.currentTarget.contains(target)) clearDragPreview();
+          }}
+          onDragOver={(event) => {
+            // Space between rows still represents the last accepted insertion.
+            if (event.dataTransfer.types.includes(QUEUE_DRAG_MIME) && dragPreviewRef.current) {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = "move";
+            }
+          }}
+          onDrop={commitDrop}
         >
-          {queuedPrompts.map((item) => {
+          {renderedPrompts.map((item) => {
             const label =
               item.content.trim() ||
               item.draft.fileReferences.map((reference) => reference.name).join(", ") ||
@@ -242,64 +271,21 @@ export function ComposerStatus({
               : sending ? t("chat.steeringSubmitting") : t("chat.sendNow");
             const actionLabel = (action: string) =>
               mutationLocked ? `${action} · ${pendingLabel}` : action;
-            const currentIndex = queuedPrompts.indexOf(item);
-            const visualIndex = previewOrder?.findIndex((row) => row.id === item.id) ?? currentIndex;
-            const dragShift =
-              previewOrder && dragPreview?.sourceId !== item.id
-                ? (visualIndex - currentIndex) * QUEUED_PROMPT_ROW_HEIGHT
-                : 0;
             const dragSource = dragPreview?.sourceId === item.id;
             return (
               <div
                 key={item.id}
                 className={`composer-queued-prompt${dragSource ? " is-drag-source" : ""}`}
-                style={dragShift ? { transform: `translateY(${dragShift}px)` } : undefined}
                 role="listitem"
                 data-testid="queued-prompt"
+                data-drop-position={dragPreview?.targetId === item.id ? dragPreview.placement : undefined}
                 data-priority={priority ? "true" : "false"}
                 aria-busy={sending}
                 onDragOver={(event) => {
-                  if (!event.dataTransfer.types.includes(QUEUE_DRAG_MIME)) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  event.dataTransfer.dropEffect = draggable ? "move" : "none";
-                  const source = readActiveDragSource(event);
-                  if (draggable && source && source.id !== item.id && source.sessionId === item.sessionId) {
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setDragPreview({
-                      sourceId: source.id,
-                      targetId: item.id,
-                      sessionId: source.sessionId,
-                      placement: event.clientY < rect.top + rect.height / 2 ? "before" : "after",
-                    });
-                  }
-                }}
-                // Do not clear the preview from a row-level dragleave. The transforms
-                // move row hitboxes while dragging, so clearing here makes an upward
-                // drag oscillate between the original and previewed layouts.
-                onDrop={(event) => {
-                  if (!event.dataTransfer.types.includes(QUEUE_DRAG_MIME)) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const source = readActiveDragSource(event);
-                  if (!draggable || !source || source.sessionId !== item.sessionId) {
-                    dragDropPendingRef.current = false;
-                    dragSourceRef.current = null;
-                    setDragPreview(null);
-                    return;
-                  }
                   const rect = event.currentTarget.getBoundingClientRect();
-                  dragDropPendingRef.current = true;
-                  dragSourceRef.current = null;
-                  void moveQueuedPrompt(source.id, {
-                    sessionId: source.sessionId,
-                    targetId: item.id,
-                    placement: event.clientY < rect.top + rect.height / 2 ? "before" : "after",
-                  }).finally(() => {
-                    dragDropPendingRef.current = false;
-                    setDragPreview(null);
-                  });
+                  previewDrop(event, item.id, event.clientY < rect.top + rect.height / 2 ? "before" : "after");
                 }}
+                onDrop={commitDrop}
               >
                 <button
                   type="button"
@@ -311,10 +297,12 @@ export function ComposerStatus({
                   aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
                   onDragStart={(event) => {
                     if (!draggable) { event.preventDefault(); return; }
-                    closeMenu(false);
                     dragDropPendingRef.current = false;
                     setDragPreview(null);
                     dragSourceRef.current = { sessionId: item.sessionId, id: item.id };
+                    dragDropPendingRef.current = false;
+                    clearDragPreview();
+                    setDragging(true);
                     event.dataTransfer.clearData();
                     event.dataTransfer.setData(QUEUE_DRAG_MIME, JSON.stringify({ sessionId: item.sessionId, id: item.id }));
                     event.dataTransfer.effectAllowed = "move";
@@ -365,63 +353,17 @@ export function ComposerStatus({
                 >
                   <IconTrash size={14} aria-hidden />
                 </TooltipButton>
-                <AnchoredMenu
-                  open={menuId === item.id && !mutationLocked}
-                  restoreFocus={restoreMenuFocus.current && !mutationLocked}
-                  onClose={() => closeMenu()}
-                  className="composer-queued-prompt-menu-anchor"
-                  menuClassName="composer-queued-prompt-menu"
-                  label={t("plugins.moreActions")}
-                  role="menu"
-                  align="end"
-                  side="top"
-                  onMenuKeyDown={(event) => {
-                    if (event.key === "Tab") {
-                      closeMenu(false);
-                      return;
-                    }
-                    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-                    event.preventDefault();
-                    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
-                    const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-                    const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-                      : (current + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
-                    buttons[next]?.focus();
-                  }}
-                  trigger={(ref) => (
-                    <TooltipButton
-                      ref={ref}
-                      type="button"
-                      className="composer-queued-prompt-action composer-queued-prompt-more"
-                      tooltip={actionLabel(t("plugins.moreActions"))}
-                      ariaLabel={actionLabel(t("plugins.moreActions"))}
-                      aria-haspopup="menu"
-                      aria-expanded={menuId === item.id && !mutationLocked}
-                      disabled={mutationLocked}
-                      aria-disabled={mutationLocked}
-                      onClick={() => {
-                        if (mutationLocked) return;
-                        restoreMenuFocus.current = true;
-                        setMenuId(menuId === item.id ? null : item.id);
-                      }}
-                    >
-                      <IconMore size={14} aria-hidden />
-                    </TooltipButton>
-                  )}
+                <TooltipButton
+                  type="button"
+                  className="composer-queued-prompt-action composer-queued-prompt-edit"
+                  tooltip={actionLabel(t("chat.editQueuedPrompt"))}
+                  ariaLabel={actionLabel(t("chat.editQueuedPrompt"))}
+                  disabled={mutationLocked}
+                  aria-disabled={mutationLocked}
+                  onClick={() => editQueuedPrompt(item.id)}
                 >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="composer-queued-prompt-edit"
-                    disabled={mutationLocked}
-                    aria-disabled={mutationLocked}
-                    title={actionLabel(t("chat.editQueuedPrompt"))}
-                    onClick={() => { closeMenu(false); editQueuedPrompt(item.id); }}
-                  >
-                    <IconPencil size={14} aria-hidden />
-                    {actionLabel(t("chat.editQueuedPrompt"))}
-                  </button>
-                </AnchoredMenu>
+                  <IconPencil size={14} aria-hidden />
+                </TooltipButton>
               </div>
             );
           })}
@@ -430,10 +372,8 @@ export function ComposerStatus({
             data-testid="queued-prompt-drop-end"
             aria-hidden="true"
             onDragOver={(event) => {
-              if (!event.dataTransfer.types.includes(QUEUE_DRAG_MIME)) return;
-              event.preventDefault();
-              event.stopPropagation();
-              event.dataTransfer.dropEffect = "move";
+              const last = queuedPrompts.at(-1);
+              if (last) previewDrop(event, last.id, "after");
             }}
             onDrop={dropAfterLast}
           />

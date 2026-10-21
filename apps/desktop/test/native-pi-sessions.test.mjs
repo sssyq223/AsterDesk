@@ -15,11 +15,11 @@ test("native model readiness uses capability instead of Desktop secrets", () => 
 
 test("native abort bypasses smart-stop rewrite and refreshes source detail", () => {
   const abort = transcript.slice(transcript.indexOf("abort: async"));
-  const native = abort.slice(abort.indexOf('source === "pi-native"'), abort.indexOf("const submittedDraft"));
-  assert.match(native, /api\.abort\(sessionId\)/);
-  assert.match(native, /api\.getSession/);
-  assert.match(native, /return;/);
-  assert.doesNotMatch(native, /replaceSessionMessages|resolveComposerSmartStop/);
+  assert.match(abort, /api\.abort\(sessionId\)/);
+  const branch = abort.slice(abort.indexOf("      if (native) {"), abort.indexOf("      if (native ||"));
+  assert.match(branch, /await api\.getSession\(sessionId, \{ conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE/);
+  assert.doesNotMatch(branch, /replaceSessionMessages/);
+
 });
 
 test("native dispatch and events carry durable user acknowledgement", () => {
@@ -69,6 +69,8 @@ test("unsupported native agent IPC never reaches host or queue", async () => {
 
 const user = (id) => ({ id, role: "user", content: "identical prompt", createdAt: "2026-09-14T00:00:00Z", status: "complete" });
 function stateHarness(state) {
+  for (const key of ["latestTurnResults", "transcriptViews", "retainedTranscripts", "sessionHistory", "runningSessions", "agentStatuses"]) state[key] ??= {};
+  state.pendingPermissions ??= [];
   return { get: () => state, set: (update) => { Object.assign(state, typeof update === "function" ? update(state) : update); } };
 }
 
@@ -112,7 +114,7 @@ test("native smart-stop abort keeps one durable user row and never rewrites the 
     cacheSessionTranscript: (_id, rows) => { runtime.cached = rows; },
   };
   try {
-    await createTranscriptSlice({ ...stateHarness(state), runtime }).abort();
+    await createTranscriptSlice({ ...stateHarness(state), runtime, flushPendingSessionConfiguration: async () => {} }).abort();
     assert.equal(calls[0], "abort");
     assert.deepEqual(state.messages, [user("durable-1")]);
     assert.deepEqual(runtime.cached, state.messages);

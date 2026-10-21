@@ -486,6 +486,7 @@ async function handle(method: string, params: any): Promise<unknown> {
         session: nativePiService().detail(String(params.id ?? ""), {
           messageBefore: params.messageBefore,
           messageLimit: params.messageLimit,
+          conversationLimit: params.conversationLimit,
           messageAround: params.messageAround,
           contentLimit: params.contentLimit,
         }),

@@ -14,10 +14,7 @@ import type {
   AgentActivityAgent,
   ProposalKind,
 } from "@asterdesk/shared";
-import {
-  PROVIDER_RETRY_DELAY_MS,
-  PROVIDER_RETRY_MAX_RETRIES,
-} from "@asterdesk/shared";
+import { PROVIDER_RETRY_MAX_RETRIES } from "@asterdesk/shared";
 import type {
   AssistantActivityItem,
 } from "../../../lib/assistant-turns";
@@ -185,16 +182,17 @@ function waitingSubagentsLabel(
   return `${base} · ${details}`;
 }
 
-function retryDelaySeconds(
-  activity: Extract<AgentActivity, { phase: "retrying" }>,
-  now: number,
-): number {
-  const delayMs = PROVIDER_RETRY_DELAY_MS;
-  const elapsedMs = Math.max(0, now - activity.since);
-  return Math.max(0, Math.ceil((delayMs - elapsedMs) / 1000));
-}
-
 const MODEL_RESPONSE_SLOW_AFTER_MS = 30_000;
+
+/** One reconnect wording for both retry phases. The attempt that is waiting to
+ * start and the attempt that is already running are one event to the reader,
+ * so they must not render as two different sentences. */
+function reconnectingLabel(attempt: number, t: Translate): string {
+  return t("chat.retryingModel", {
+    attempt,
+    maxAttempts: PROVIDER_RETRY_MAX_RETRIES,
+  });
+}
 
 export function runActivityLabel(
   activity: AgentActivity,
@@ -206,10 +204,7 @@ export function runActivityLabel(
       return t("chat.startingTurn");
     case "waiting-model":
       return activity.retryAttempt !== undefined
-        ? t("chat.retryingModel", {
-            attempt: activity.retryAttempt,
-            maxAttempts: PROVIDER_RETRY_MAX_RETRIES,
-          })
+        ? reconnectingLabel(activity.retryAttempt, t)
         : now - activity.since >= MODEL_RESPONSE_SLOW_AFTER_MS
           ? t("chat.modelResponseSlow")
           : t("chat.waitingForModel");
@@ -220,11 +215,7 @@ export function runActivityLabel(
     case "recovering":
       return t("chat.recoveringTurn");
     case "retrying":
-      return t("chat.retryingModel", {
-        delaySeconds: retryDelaySeconds(activity, now),
-        attempt: activity.attempt,
-        maxAttempts: PROVIDER_RETRY_MAX_RETRIES,
-      });
+      return reconnectingLabel(activity.attempt, t);
     case "waiting-subagents":
       return waitingSubagentsLabel(activity, t);
   }
@@ -540,7 +531,7 @@ export const ActivityGroup = memo(function ActivityGroup({
         className="tool-activity-thinking-inline active"
         aria-live="polite"
       >
-        {thinkingLiveDetail}
+        <span>{thinkingLiveDetail}</span>
       </div>
     );
   }
@@ -590,7 +581,7 @@ export const ActivityGroup = memo(function ActivityGroup({
     >
       {showThinkingOnly ? (
         <div className="tool-activity-thinking-inline" role="status">
-          {thinkingLiveDetail}
+          <span>{thinkingLiveDetail}</span>
         </div>
       ) : (
         <>

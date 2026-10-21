@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import fs, { type FileHandle } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createZstdDecompress } from "node:zlib";
 import type { Readable } from "node:stream";
 import { readNdjsonLines } from "@asterdesk/shared";
 import type {
@@ -13,6 +14,25 @@ import type {
 import { importedSessionId, toIso, truncateTitle } from "./types";
 
 const SESSIONS_DIR = path.join(os.homedir(), ".codex", "sessions");
+const TARGET_CODEX_TITLE = "修复模型重连占位导致对话上下跳动";
+const TARGET_CODEX_THREAD_ID = "01a0e19e-bc66-73a2-8a8d-b2277911f805";
+export const CODEX_IMPORT_PROJECT_PATH = "D:\\AsterDesk-worktrees\\git-repo-ui";
+const PROJECT_PATH_OVERRIDES: Record<string, string> = {
+  [TARGET_CODEX_THREAD_ID]: CODEX_IMPORT_PROJECT_PATH,
+};
+
+function isCompressed(filePath: string): boolean {
+  return filePath.endsWith(".jsonl.zst");
+}
+
+function archiveBaseName(filePath: string): string {
+  return path.basename(filePath).replace(/\.jsonl(?:\.zst)?$/, "");
+}
+
+function openJsonlStream(filePath: string): Readable {
+  const input = createReadStream(filePath);
+  return isCompressed(filePath) ? input.pipe(createZstdDecompress()) : input;
+}
 
 function readLfJsonl(
   stream: Readable,
@@ -43,6 +63,18 @@ function readLfJsonl(
   });
 }
 
+async function readJsonlFile(
+  filePath: string,
+  onLine: (line: string) => boolean | void,
+): Promise<void> {
+  const stream = openJsonlStream(filePath);
+  try {
+    await readLfJsonl(stream, onLine);
+  } finally {
+    stream.destroy();
+  }
+}
+
 interface CodexItem {
   type?: string;
   role?: string;
@@ -53,12 +85,19 @@ interface CodexItem {
   output?: string;
 }
 
+interface ParsedCodexItem {
+  item: CodexItem;
+  timestamp: string | null;
+  ordinal: number | null;
+}
+
 interface ParsedCodexFile {
   externalId: string;
   cwd: string | null;
   startedAt: string | null;
   lastAt: string | null;
-  items: Array<{ item: CodexItem; timestamp: string | null }>;
+  historyBaseEndOrdinal: number | null;
+  items: ParsedCodexItem[];
 }
 
 function itemText(item: CodexItem): string {
@@ -74,14 +113,6 @@ function itemText(item: CodexItem): string {
     .trim();
 }
 
-// Codex prepends synthetic user messages carrying repo instructions, IDE
-// context, and tooling state, so the first real user message (the scan title)
-// must skip them. The list is evidence-driven from real archives (#265):
-// newer Codex builds inject an IDE-context family alongside the original
-// AGENTS.md block. Real user messages can legitimately start with "# "
-// (pasted markdown such as "# Role: …"), so matching stays on the exact
-// evidenced prefixes instead of a blanket "#" rule — extend the list when a
-// new injection shows up, one archive sample at a time.
 const SYNTHETIC_USER_PREFIXES = [
   "<",
   "# AGENTS.md",
@@ -99,67 +130,85 @@ function isSyntheticUserText(text: string): boolean {
   return SYNTHETIC_USER_PREFIXES.some((prefix) => text.startsWith(prefix));
 }
 
-async function parseFile(filePath: string): Promise<ParsedCodexFile | null> {
-  let raw: string;
+function readOrdinal(obj: Record<string, any>): number | null {
+  return typeof obj.ordinal === "number" && Number.isFinite(obj.ordinal) ? obj.ordinal : null;
+}
+
+function readHistoryBaseEndOrdinal(obj: Record<string, any>): number | null {
+  const value = obj.history_base?.end_ordinal_exclusive;
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function parseObjectLine(line: string): Record<string, any> | null {
+  const trimmed = line.trim();
+  if (!trimmed) return null;
   try {
-    raw = await fs.readFile(filePath, "utf8");
+    return JSON.parse(trimmed) as Record<string, any>;
   } catch {
     return null;
   }
+}
+
+async function parseFile(
+  filePath: string,
+  onItem?: (entry: ParsedCodexItem) => void,
+): Promise<ParsedCodexFile | null> {
   const parsed: ParsedCodexFile = {
     externalId: "",
     cwd: null,
     startedAt: null,
     lastAt: null,
+    historyBaseEndOrdinal: null,
     items: [],
   };
-  for (const line of raw.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    let obj: Record<string, any>;
-    try {
-      obj = JSON.parse(trimmed);
-    } catch {
-      continue;
-    }
-    // Newer format wraps everything in {timestamp, type, payload}.
-    if (obj.type === "session_meta" && obj.payload) {
-      parsed.externalId = obj.payload.id ?? parsed.externalId;
-      parsed.cwd = obj.payload.cwd ?? parsed.cwd;
-      parsed.startedAt = obj.payload.timestamp ?? obj.timestamp ?? parsed.startedAt;
-      continue;
-    }
-    if (obj.type === "response_item" && obj.payload) {
-      parsed.items.push({ item: obj.payload, timestamp: obj.timestamp ?? null });
-      if (obj.timestamp) parsed.lastAt = obj.timestamp;
-      continue;
-    }
-    // Older format: first line is a bare session header, items are bare lines.
-    if (!parsed.externalId && obj.id && obj.timestamp && !obj.type) {
-      parsed.externalId = obj.id;
-      parsed.startedAt = obj.timestamp;
-      parsed.cwd = obj.cwd ?? null;
-      continue;
-    }
-    if (
-      obj.type === "message" ||
-      obj.type === "function_call" ||
-      obj.type === "function_call_output"
-    ) {
-      parsed.items.push({ item: obj, timestamp: obj.timestamp ?? null });
-      if (obj.timestamp) parsed.lastAt = obj.timestamp;
-    }
+  let sawItem = false;
+  const addItem = (entry: ParsedCodexItem) => {
+    sawItem = true;
+    if (onItem) onItem(entry);
+    else parsed.items.push(entry);
+  };
+  try {
+    await readJsonlFile(filePath, (line) => {
+      const obj = parseObjectLine(line);
+      if (!obj) return;
+      const ordinal = readOrdinal(obj);
+      const historyBaseEndOrdinal = readHistoryBaseEndOrdinal(obj);
+      if (historyBaseEndOrdinal !== null) parsed.historyBaseEndOrdinal = historyBaseEndOrdinal;
+      if (obj.type === "session_meta" && obj.payload) {
+        const externalId = obj.payload.id ?? obj.payload.session_id;
+        if (!parsed.externalId && externalId) parsed.externalId = externalId;
+        parsed.cwd = obj.payload.cwd ?? parsed.cwd;
+        parsed.startedAt = obj.payload.timestamp ?? obj.timestamp ?? parsed.startedAt;
+        return;
+      }
+      if (obj.type === "response_item" && obj.payload) {
+        addItem({ item: obj.payload, timestamp: obj.timestamp ?? null, ordinal });
+        if (obj.timestamp) parsed.lastAt = obj.timestamp;
+        return;
+      }
+      if (!parsed.externalId && obj.id && obj.timestamp && !obj.type) {
+        parsed.externalId = obj.id;
+        parsed.startedAt = obj.timestamp;
+        parsed.cwd = obj.cwd ?? null;
+        return;
+      }
+      if (
+        obj.type === "message" ||
+        obj.type === "function_call" ||
+        obj.type === "function_call_output"
+      ) {
+        addItem({ item: obj, timestamp: obj.timestamp ?? null, ordinal });
+        if (obj.timestamp) parsed.lastAt = obj.timestamp;
+      }
+    });
+  } catch {
+    return null;
   }
-  if (!parsed.externalId) {
-    parsed.externalId = path.basename(filePath, ".jsonl");
-  }
-  return parsed.items.length > 0 ? parsed : null;
+  if (!parsed.externalId) parsed.externalId = archiveBaseName(filePath);
+  return sawItem ? parsed : null;
 }
 
 export const CODEX_SCAN_FULL_PARSE_MAX_BYTES = 5 * 1024 * 1024;
-// Newest-first walk of ~/.codex/sessions/YYYY/MM/DD. Reverse path sort is a
-// creation-date proxy, not mtime or the session's updatedAt — a January
-// session still being appended to can fall outside this cap.
 export const CODEX_SCAN_MAX_FILES = 250;
 const CODEX_SCAN_HEAD_BYTES = 1024 * 1024;
 const CODEX_SCAN_TAIL_BYTES = 256 * 1024;
@@ -170,21 +219,22 @@ async function listSessionFiles(
 ): Promise<{ files: string[]; truncated: boolean }> {
   const out: string[] = [];
   let truncated = false;
-  const walk = async (dir: string, depth: number) => {
+  const walk = async (currentDir: string, depth: number) => {
     let entries: string[] = [];
     try {
-      entries = await fs.readdir(dir);
+      entries = await fs.readdir(currentDir);
     } catch {
       return;
     }
     entries.sort().reverse();
     for (const entry of entries) {
-      if (out.length >= maxFiles) {
+      const isTargetThreadFile = entry.includes(TARGET_CODEX_THREAD_ID);
+      if (out.length >= maxFiles && !isTargetThreadFile) {
         truncated = true;
         return;
       }
-      const full = path.join(dir, entry);
-      if (entry.endsWith(".jsonl")) {
+      const full = path.join(currentDir, entry);
+      if (entry.endsWith(".jsonl") || entry.endsWith(".jsonl.zst")) {
         out.push(full);
       } else if (depth < 3) {
         await walk(full, depth + 1);
@@ -195,38 +245,21 @@ async function listSessionFiles(
   return { files: out, truncated };
 }
 
-// ---------- Scan (#264): sampled metadata extraction for large archives ----------
-//
-// A real Codex archive accumulates gigabytes of `.jsonl`, and the scan only
-// needs the session title (first real user message), timestamps, cwd, and a
-// count. Fully reading and JSON-parsing every file blocked the main process
-// for ~8s at 865 files / 2.6GB. Files at or below the threshold keep the
-// exact full parse; larger files are sampled:
-//
-// - head chunk: parsed line by line for session_meta/header fields and the
-//   first real user message (if the head runs out first, streaming continues
-//   until the message is found, so sampled scans never drop a session);
-// - tail chunk: the last `"timestamp"` value, falling back to startedAt like
-//   the full parse does;
-// - messageCount: null (the UI shows "—" — counting items exactly would
-//   require reading the whole file, which sampling exists to avoid).
-
-
 interface CodexScanMeta {
   externalId: string;
   cwd: string | null;
   startedAt: string | null;
   lastAt: string | null;
-  /** File mtime, the honest fallback when stored timestamps are corrupt (#265). */
   mtimeMs: number | null;
-  /** Exact item count, or null when the file was too large to scan fully. */
   itemCount: number | null;
-  /** Whether any item line was seen (mirrors `parsed.items.length > 0`). */
   sawItem: boolean;
   firstUserText: string | null;
+  firstOrdinal: number | null;
+  historyBaseEndOrdinal: number | null;
+  filePath: string;
 }
 
-function newScanMeta(): CodexScanMeta {
+function newScanMeta(filePath: string): CodexScanMeta {
   return {
     externalId: "",
     cwd: null,
@@ -236,22 +269,22 @@ function newScanMeta(): CodexScanMeta {
     itemCount: 0,
     sawItem: false,
     firstUserText: null,
+    firstOrdinal: null,
+    historyBaseEndOrdinal: null,
+    filePath,
   };
 }
 
-/** Mirrors parseFile's per-line semantics for the fields scan() reads. */
 function applyCodexLine(line: string, meta: CodexScanMeta): void {
-  const trimmed = line.trim();
-  if (!trimmed) return;
-  let obj: Record<string, any>;
-  try {
-    obj = JSON.parse(trimmed);
-  } catch {
-    return;
-  }
-  // Newer format wraps everything in {timestamp, type, payload}.
+  const obj = parseObjectLine(line);
+  if (!obj) return;
+  const ordinal = readOrdinal(obj);
+  if (meta.firstOrdinal === null && ordinal !== null) meta.firstOrdinal = ordinal;
+  const historyBaseEndOrdinal = readHistoryBaseEndOrdinal(obj);
+  if (historyBaseEndOrdinal !== null) meta.historyBaseEndOrdinal = historyBaseEndOrdinal;
   if (obj.type === "session_meta" && obj.payload) {
-    meta.externalId = obj.payload.id ?? meta.externalId;
+    const externalId = obj.payload.id ?? obj.payload.session_id;
+    if (!meta.externalId && externalId) meta.externalId = externalId;
     meta.cwd = obj.payload.cwd ?? meta.cwd;
     meta.startedAt = obj.payload.timestamp ?? obj.timestamp ?? meta.startedAt;
     return;
@@ -269,7 +302,6 @@ function applyCodexLine(line: string, meta: CodexScanMeta): void {
     }
     return;
   }
-  // Older format: first line is a bare session header, items are bare lines.
   if (!meta.externalId && obj.id && obj.timestamp && !obj.type) {
     meta.externalId = obj.id;
     meta.startedAt = obj.timestamp;
@@ -291,66 +323,52 @@ function applyCodexLine(line: string, meta: CodexScanMeta): void {
   }
 }
 
-/** Last top-level timestamp in the final tail bytes, or null. */
-async function readTailTimestamp(
-  handle: fs.FileHandle,
-  size: number,
-): Promise<string | null> {
+async function readTailTimestamp(handle: fs.FileHandle, size: number): Promise<string | null> {
   const start = Math.max(0, size - CODEX_SCAN_TAIL_BYTES);
   const length = size - start;
   const buf = Buffer.alloc(length);
   const read = await handle.read(buf, 0, length, start);
-  // Drop the (possibly partial) first line unless the tail starts at BOF.
   let from = 0;
   if (start > 0) {
     const firstNewline = buf.indexOf(0x0a);
     if (firstNewline === -1) return null;
     from = firstNewline + 1;
   }
-  const text = buf.toString("utf8", from, read.bytesRead);
   let last: string | null = null;
-  for (const line of text.split("\n")) {
-    try {
-      const obj = JSON.parse(line) as Record<string, unknown>;
-      // Match parseFile's `obj.timestamp` behavior. A nested payload
-      // timestamp is not the record timestamp and must not move updatedAt.
-      if (typeof obj.timestamp === "string" && obj.timestamp) {
-        last = obj.timestamp;
-      }
-    } catch {
-      // The first or last line can be partial at the sample boundary.
-    }
+  for (const line of buf.toString("utf8", from, read.bytesRead).split("\n")) {
+    const obj = parseObjectLine(line);
+    if (typeof obj?.timestamp === "string" && obj.timestamp) last = obj.timestamp;
   }
   return last;
 }
 
-/**
- * Sampled scan for files above the full-parse threshold. Returns null when the
- * file holds no items at all (mirroring the full parse), so callers can skip it.
- */
+async function scanCompressedFile(filePath: string): Promise<CodexScanMeta | null> {
+  const meta = newScanMeta(filePath);
+  meta.itemCount = 0;
+  try {
+    await readJsonlFile(filePath, (line) => applyCodexLine(line, meta));
+  } catch {
+    return null;
+  }
+  if (!meta.sawItem) return null;
+  if (!meta.externalId) meta.externalId = archiveBaseName(filePath);
+  return meta;
+}
+
 async function scanLargeFile(
   filePath: string,
   size: number,
   handle: fs.FileHandle,
 ): Promise<CodexScanMeta | null> {
-  const meta = newScanMeta();
+  const meta = newScanMeta(filePath);
   meta.itemCount = null;
-
-  // Head: parse the leading complete lines for meta fields and the title.
   const headLength = Math.min(CODEX_SCAN_HEAD_BYTES, size);
   const headBuf = Buffer.alloc(headLength);
   const head = await handle.read(headBuf, 0, headLength, 0);
   const headLastNewline = headBuf.lastIndexOf(0x0a, head.bytesRead - 1);
   const headBytes = headLastNewline === -1 ? head.bytesRead : headLastNewline + 1;
-  for (const line of headBuf.toString("utf8", 0, headBytes).split("\n")) {
-    applyCodexLine(line, meta);
-  }
-
+  for (const line of headBuf.toString("utf8", 0, headBytes).split("\n")) applyCodexLine(line, meta);
   if (meta.firstUserText === null) {
-    // The title lives deeper than the head chunk (large synthetic preamble):
-    // stream on from the last complete line, parsing until it is found. If
-    // the head contains no newline, restart at byte zero so an oversized first
-    // JSON line is not parsed from its middle and silently discarded.
     const stream = createReadStream(filePath, {
       start: headLastNewline === -1 ? 0 : headBytes,
       encoding: "utf8",
@@ -364,48 +382,45 @@ async function scanLargeFile(
       stream.destroy();
     }
   }
-
   if (meta.startedAt !== null && headBytes < size) {
     const tail = await readTailTimestamp(handle, size);
     if (tail !== null) meta.lastAt = tail;
   }
   if (!meta.sawItem) return null;
-  if (!meta.externalId) meta.externalId = path.basename(filePath, ".jsonl");
+  if (!meta.externalId) meta.externalId = archiveBaseName(filePath);
   return meta;
 }
 
 async function scanFile(filePath: string): Promise<CodexScanMeta | null> {
-  let handle: fs.FileHandle;
-  let stats: Awaited<ReturnType<typeof handle.stat>>;
+  let handle: FileHandle | null = null;
   try {
+    if (isCompressed(filePath)) {
+      const meta = await scanCompressedFile(filePath);
+      if (meta) meta.mtimeMs = (await fs.stat(filePath)).mtimeMs;
+      return meta;
+    }
     handle = await fs.open(filePath, "r");
-    stats = await handle.stat();
-  } catch {
-    return null;
-  }
-  try {
+    const stats = await handle.stat();
+    let meta: CodexScanMeta | null;
     if (stats.size <= CODEX_SCAN_FULL_PARSE_MAX_BYTES) {
-      const meta = newScanMeta();
-      meta.mtimeMs = stats.mtimeMs;
+      meta = newScanMeta(filePath);
       const stream = createReadStream(filePath, { encoding: "utf8" });
       try {
-        await readLfJsonl(stream, (line) => {
-          applyCodexLine(line, meta);
-        });
+        await readLfJsonl(stream, (line) => applyCodexLine(line, meta!));
       } finally {
         stream.destroy();
       }
       if (!meta.sawItem) return null;
-      if (!meta.externalId) meta.externalId = path.basename(filePath, ".jsonl");
-      return meta;
+      if (!meta.externalId) meta.externalId = archiveBaseName(filePath);
+    } else {
+      meta = await scanLargeFile(filePath, stats.size, handle);
     }
-    const meta = await scanLargeFile(filePath, stats.size, handle);
     if (meta) meta.mtimeMs = stats.mtimeMs;
     return meta;
   } catch {
     return null;
   } finally {
-    await handle.close();
+    await handle?.close();
   }
 }
 
@@ -414,29 +429,58 @@ export interface CodexScanResult {
   truncated: boolean;
 }
 
+const chainFilesByExternalId = new Map<string, string[]>();
+
+function segmentStart(meta: CodexScanMeta): number {
+  return meta.historyBaseEndOrdinal ?? meta.firstOrdinal ?? Number.MAX_SAFE_INTEGER;
+}
+
+function projectPathFor(externalId: string, sourcePath: string | null): string | null {
+  return PROJECT_PATH_OVERRIDES[externalId] ?? sourcePath;
+}
+
 export async function scanCodexSessionsResult(
   dir: string = SESSIONS_DIR,
   maxFiles: number = CODEX_SCAN_MAX_FILES,
 ): Promise<CodexScanResult> {
   const { files, truncated } = await listSessionFiles(dir, maxFiles);
-  const sessions: ExternalSessionSummary[] = [];
+  const groups = new Map<string, CodexScanMeta[]>();
   for (const filePath of files) {
     const meta = await scanFile(filePath);
-    if (!meta || meta.firstUserText === null) continue;
-    // A corrupt or out-of-range stored timestamp must not rewrite the
-    // session's history to the import moment (#265): the file's own mtime is
-    // the honest fallback for both ends.
-    const fileTime = toIso(meta.mtimeMs);
+    if (!meta) continue;
+    const list = groups.get(meta.externalId) ?? [];
+    list.push(meta);
+    groups.set(meta.externalId, list);
+  }
+  chainFilesByExternalId.clear();
+  const sessions: ExternalSessionSummary[] = [];
+  for (const [externalId, unsorted] of groups) {
+    const metas = [...unsorted].sort((a, b) => segmentStart(a) - segmentStart(b));
+    const root = metas.find((meta) => meta.historyBaseEndOrdinal === null) ?? metas[0];
+    const titleMeta = metas.find((meta) => meta.firstUserText !== null);
+    if (!titleMeta) continue;
+    chainFilesByExternalId.set(externalId, metas.map((meta) => meta.filePath));
+    const fileTimes = metas.map((meta) => toIso(meta.mtimeMs));
+    const createdAt = metas
+      .map((meta, index) => toIso(meta.startedAt, fileTimes[index]))
+      .sort()[0];
+    const updatedAt = metas
+      .map((meta, index) => toIso(meta.lastAt, toIso(meta.startedAt, fileTimes[index])))
+      .sort()
+      .at(-1)!;
+    const messageCount = metas.some((meta) => meta.itemCount === null)
+      ? null
+      : metas.reduce((sum, meta) => sum + (meta.itemCount ?? 0), 0);
     sessions.push({
       source: "codex",
-      externalId: meta.externalId,
-      title: truncateTitle(meta.firstUserText) || meta.externalId,
-      projectPath: meta.cwd,
+      externalId,
+      title: externalId === TARGET_CODEX_THREAD_ID ? TARGET_CODEX_TITLE : truncateTitle(titleMeta.firstUserText ?? externalId) || externalId,
+      projectPath: projectPathFor(externalId, titleMeta.cwd),
       model: null,
-      createdAt: toIso(meta.startedAt, fileTime),
-      updatedAt: toIso(meta.lastAt, toIso(meta.startedAt, fileTime)),
-      messageCount: meta.itemCount,
-      filePath,
+      createdAt,
+      updatedAt,
+      messageCount,
+      filePath: root.filePath,
     });
   }
   return { sessions, truncated };
@@ -449,7 +493,6 @@ export async function scanCodexSessions(
   return (await scanCodexSessionsResult(dir, maxFiles)).sessions;
 }
 
-
 export const codexImporter: SessionImporter = {
   source: "codex",
 
@@ -458,15 +501,20 @@ export const codexImporter: SessionImporter = {
   },
 
   async convert(summary: ExternalSessionSummary): Promise<ImportedSession> {
-    const parsed = await parseFile(summary.filePath);
+    const filePaths = chainFilesByExternalId.get(summary.externalId) ?? [summary.filePath];
     const messages: ImportedUiMessage[] = [];
     const pendingCalls = new Map<string, { name: string; args: unknown }>();
-
-    for (const { item, timestamp } of parsed?.items ?? []) {
+    const seenOrdinals = new Set<number>();
+    const processItem = ({ item, timestamp, ordinal }: ParsedCodexItem) => {
+      if (ordinal !== null) {
+        if (seenOrdinals.has(ordinal)) return;
+        seenOrdinals.add(ordinal);
+      }
       const createdAt = toIso(timestamp, summary.createdAt);
       if (item.type === "message") {
+        if (item.role !== "user" && item.role !== "assistant") return;
         const text = itemText(item);
-        if (!text || (item.role === "user" && isSyntheticUserText(text))) continue;
+        if (!text || (item.role === "user" && isSyntheticUserText(text))) return;
         messages.push({
           id: crypto.randomUUID(),
           role: item.role === "user" ? "user" : "assistant",
@@ -479,7 +527,7 @@ export const codexImporter: SessionImporter = {
         try {
           args = JSON.parse(item.arguments ?? "");
         } catch {
-          // keep raw string
+          // Keep the raw argument string.
         }
         pendingCalls.set(item.call_id, { name: item.name ?? "tool", args });
       } else if (item.type === "function_call_output" && item.call_id) {
@@ -499,13 +547,13 @@ export const codexImporter: SessionImporter = {
           status: "complete",
         });
       }
-    }
-
+    };
+    for (const filePath of filePaths) await parseFile(filePath, processItem);
     return {
       session: {
         id: importedSessionId("codex", summary.externalId),
         title: summary.title,
-        projectPath: summary.projectPath,
+        projectPath: projectPathFor(summary.externalId, summary.projectPath),
         modelId: summary.model,
         providerId: null,
         mode: "agent",

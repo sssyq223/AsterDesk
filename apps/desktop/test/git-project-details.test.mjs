@@ -39,6 +39,10 @@ test("parses commit history and numstat without exposing raw Git formatting", ()
     parseGitLog("abc\u001fabc\u001fAda\u001f2026-10-18 12:00:00 +0800\u001fFix parser\u001e"),
     [{ sha: "abc", shortSha: "abc", author: "Ada", authoredAt: "2026-10-18 12:00:00 +0800", subject: "Fix parser" }],
   );
+  assert.deepEqual(
+    parseGitLog("merge\u001fmerge\u001fAda\u001f2026-10-18 12:00:00 +0800\u001fmain feature\u001fMerge feature\u001e"),
+    [{ sha: "merge", shortSha: "merge", author: "Ada", authoredAt: "2026-10-18 12:00:00 +0800", parents: ["main", "feature"], subject: "Merge feature" }],
+  );
   assert.deepEqual(parseGitNumstat("3\t1\tsrc/app.ts\n-\t-\timage.png\n"), new Map([
     ["src/app.ts", { additions: 3, deletions: 1 }],
     ["image.png", { additions: 0, deletions: 0 }],
@@ -66,4 +70,5 @@ test("project details expose the read-only Git surface through Main IPC", () => 
     assert.match(detailSource, new RegExp(`t\\("project\\.${marker}"`));
   }
   assert.match(gitProjectSource, /--date=iso-strict/);
+  assert.match(gitProjectSource, /%P%x1f%s/);
 });

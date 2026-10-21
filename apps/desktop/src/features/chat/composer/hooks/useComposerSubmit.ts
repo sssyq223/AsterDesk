@@ -1,3 +1,5 @@
+import { loadReferencedImage } from "../../../../lib/referenced-image-cache";
+import { isImageReference } from "../image-attachments";
 import { useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import {
@@ -212,6 +214,20 @@ export function useComposerSubmit({
         showToast(t("chat.nativeSessionBusy"), { variant: "info" });
       }
       return;
+    }
+    // The optimistic user row must have bytes, dimensions and its durable
+    // content-hash alias ready before it replaces the composer preview.
+    const images = submitReferences.filter((reference) => isImageReference(reference) &&
+      (!reference.token || text.includes(reference.token)));
+    if (images.length) {
+      const imageOwner = useAppStore.getState().activeSessionId;
+      const imageRoot = useAppStore.getState().workspace?.path ?? null;
+      const originalReferences = draft.fileReferencesRef.current;
+      await Promise.all(images.map((image) => loadReferencedImage(imageRoot, image.path, image.mimeType)));
+      if (useAppStore.getState().activeSessionId !== imageOwner) return;
+      // Do not send an obsolete draft if the user edited while a cold image read ran.
+      if (draft.ref.current && readEditorValue(draft.ref.current) !== text) return;
+      if (draft.fileReferencesRef.current !== originalReferences) return;
     }
     invalidatePromptEnhancement();
     const submittedDraftKey = draftKey;

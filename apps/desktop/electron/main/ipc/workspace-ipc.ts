@@ -46,6 +46,7 @@ import {
 } from "../workspace-roots";
 import { BROWSER_PLUGIN_ID, type BrowserHost } from "../browser-host";
 import type { AgentSidecar } from "../agent-sidecar";
+import { GitProjectWatcher } from "../git-watch";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
 import type { ClipboardHistory } from "../clipboard-history";
@@ -87,6 +88,7 @@ export type WorkspaceIpcDependencies = {
   currentWorkspacePath: () => string | null;
   setCurrentWorkspacePath: (path: string | null) => void;
   withGitBranch: (workspace: WorkspaceRecord | null) => Promise<unknown>;
+  sendToRenderer: (channel: string, payload?: unknown) => void;
   stripWinLongPrefix: (path: string) => string;
 };
 
@@ -105,8 +107,14 @@ export function registerWorkspaceIpc({
   setCurrentWorkspacePath,
   withGitBranch,
   stripWinLongPrefix,
+  sendToRenderer,
 }: WorkspaceIpcDependencies): void {
   let host: HostProcess | null = null;
+  // One watcher for the process: repositories are keyed by root, so switching
+  // projects keeps the previous watch alive until it is explicitly dropped.
+  const gitWatcher = new GitProjectWatcher((root) =>
+    sendToRenderer(IPC.event.projectGitChanged, { path: root }),
+  );
   const handle = (channel: string, fn: (...args: any[]) => Promise<any>) => {
     registrar.handle(channel, async (...args) => {
       host = getHost();
@@ -350,6 +358,11 @@ export function registerWorkspaceIpc({
   });
   handle(IPC.invoke.projectGitDetails, async (input: { path?: unknown } = {}) => {
     const projectPath = await managedProjectPath(input.path);
+    // The panel asks for details whenever it mounts or the project changes, so
+    // this is also the moment to start watching that repository. From then on
+    // commits, fetches and edits arrive as events instead of waiting for the
+    // slow poll to notice them.
+    gitWatcher.watch(projectPath);
     return readGitProjectDetails(projectPath);
   });
   handle(IPC.invoke.projectOpen, async () => {

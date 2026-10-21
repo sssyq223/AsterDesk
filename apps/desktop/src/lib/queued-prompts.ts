@@ -148,9 +148,11 @@ export function reorderQueuedPrompt(
     ? (direction === "up" ? index - 1 : index + 1)
     : direction.sessionId === sessionId ? queue.findIndex((row) => row.id === direction.targetId) : -1;
   const target = queue[targetIndex];
-  if (!target || !canReorderQueuedPrompt(target) || index === targetIndex) return queues;
-  // Locked/in-flight rows are boundaries, not movable drop targets.
-  if (queue.slice(Math.min(index, targetIndex), Math.max(index, targetIndex) + 1).some((row) => !canReorderQueuedPrompt(row))) return queues;
+  if (!target || index === targetIndex) return queues;
+  // Match the Host: promoted, in-flight and uncertain receipt rows are hard
+  // boundaries. Advertising a drop across them only produces a rejected RPC.
+  if (queue.slice(Math.min(index, targetIndex), Math.max(index, targetIndex) + 1)
+    .some((row) => !canReorderQueuedPrompt(row))) return queues;
   const next = queue.filter((row) => row.id !== promptId);
   const destination = typeof direction === "string" ? targetIndex
     : next.indexOf(target) + (direction.placement === "after" ? 1 : 0);

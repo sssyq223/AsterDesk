@@ -1,3 +1,4 @@
+import { TRANSCRIPT_CONVERSATION_PAGE_SIZE } from "../../lib/transcript-reading";
 import i18n from "i18next";
 import type {
   ReviewRollbackResult,
@@ -442,135 +443,181 @@ export function createTranscriptSlice({
       const stateBeforeAbort = get();
       const sessionId = stateBeforeAbort.activeSessionId;
       if (!sessionId) return;
-      if (stateBeforeAbort.sessions.find((session) => session.id === sessionId)?.source === "pi-native") {
-        await api.abort(sessionId);
-        runtime.submittedComposerDrafts.delete(sessionId);
-        // Bypass in-flight pre-abort detail reads; request settled source state.
-        const detail = await api.getSession(sessionId);
-        const messages = detail.session?.messages;
-        if (messages) runtime.cacheSessionTranscript(sessionId, messages);
-        set((current) => ({
-          runningSessions: { ...current.runningSessions, [sessionId]: false },
-          ...(messages ? { retainedTranscripts: { ...current.retainedTranscripts, [sessionId]: messages } } : {}),
-          ...(current.activeSessionId === sessionId ? { isRunning: false, ...(messages ? { messages } : {}) } : {}),
-        }));
-        return;
-      }
+      const stoppedTurnId = stateBeforeAbort.agentStatuses[sessionId]?.currentTurnId;
       const submittedDraft = runtime.submittedComposerDrafts.get(sessionId);
+      const native = stateBeforeAbort.sessions.find((session) => session.id === sessionId)?.source === "pi-native";
       const preserveSteering = stateBeforeAbort.messages
         .slice(submittedDraft?.messageCountBeforeSend ?? 0)
         .findLast((message) => message.role === "user")?.steering;
-      const stoppedAtMs = Date.now();
       if (submittedDraft && !submittedDraft.abortResolution) {
         submittedDraft.abortResolution = new Promise<boolean>((resolve) => {
           submittedDraft.resolveAbort = resolve;
         });
       }
-      const pendingForSession = sessionPermissions(
-        stateBeforeAbort.pendingPermissions,
-        sessionId,
-      );
-      await Promise.allSettled([
+      const pendingForSession = sessionPermissions(stateBeforeAbort.pendingPermissions, sessionId);
+      const [abortResult] = await Promise.allSettled([
         api.abort(sessionId),
-        ...pendingForSession.map((permission) =>
-          api.resolvePermission({
-            requestId: permission.requestId,
-            decision: "deny",
-          }),
-        ),
+        ...pendingForSession.map((permission) => api.resolvePermission({ requestId: permission.requestId, decision: "deny" })),
       ]);
-      set((current) => ({
-        pendingPermissions: clearSessionPermissions(
-          current.pendingPermissions,
-          sessionId,
-        ),
-      }));
-      const state = get();
-      if (state.activeSessionId !== sessionId) {
+      if (abortResult.status === "rejected") {
         submittedDraft?.resolveAbort?.(false);
-        runtime.submittedComposerDrafts.delete(sessionId);
-        set((current) => ({
-          runningSessions: { ...current.runningSessions, [sessionId]: false },
-        }));
+        if (submittedDraft) {
+          submittedDraft.abortResolution = undefined;
+          submittedDraft.resolveAbort = undefined;
+        }
+        get().showToast(abortResult.reason instanceof Error ? abortResult.reason.message : String(abortResult.reason), { variant: "error" });
         return;
       }
-      const smartStop = preserveSteering
-        ? { kind: "settle" as const }
-        : resolveComposerSmartStop(state.messages, submittedDraft);
+      const isOriginalTurn = () => {
+        const current = get().agentStatuses[sessionId]?.currentTurnId;
+        return !current || current === stoppedTurnId;
+      };
+      if (!isOriginalTurn()) {
+        submittedDraft?.resolveAbort?.(false);
+        return; // A newer queued turn already owns this session.
+      }
+      const stoppedAtMs = Date.now();
+      const stoppedRows = (rows: UiMessage[]) => rows.map((message) => {
+        if (message.role === "assistant" && message.status === "streaming") {
+          return { ...settleStoppedAssistantMetrics(message, stoppedAtMs), status: "aborted" as const };
+        }
+        if (message.role === "tool" && message.status === "streaming") {
+          return { ...message, status: "error" as const, content: message.content ?? "", toolCompletedAt: message.toolCompletedAt ?? new Date(stoppedAtMs).toISOString() };
+        }
+        return message;
+      });
+      // Settle all UI projections together. A coarse running flag alone leaves
+      // currentTurnId/activity and the transcript reconnect latch alive.
+      set((current) => {
+        const status = current.agentStatuses[sessionId];
+        const existing = current.latestTurnResults[sessionId];
+        const turnId = stoppedTurnId ?? existing?.turnId ?? `aborted:${sessionId}:${stoppedAtMs}`;
+        const view = current.transcriptViews[sessionId];
+        const retained = current.retainedTranscripts[sessionId];
+        return {
+          isRunning: current.activeSessionId === sessionId ? false : current.isRunning,
+          runningSessions: { ...current.runningSessions, [sessionId]: false },
+          agentStatuses: status ? { ...current.agentStatuses, [sessionId]: { ...status, isRunning: false, currentTurnId: undefined, turnStartedAt: undefined, activity: undefined } } : current.agentStatuses,
+          latestTurnResults: { ...current.latestTurnResults, [sessionId]: { status: "completed" as const, turnId, finishedAt: stoppedAtMs, errorCode: "TURN_ABORTED" } },
+          messages: current.activeSessionId === sessionId ? stoppedRows(current.messages) : current.messages,
+          retainedTranscripts: retained ? { ...current.retainedTranscripts, [sessionId]: stoppedRows(retained) } : current.retainedTranscripts,
+          transcriptViews: view ? { ...current.transcriptViews, [sessionId]: { ...view, messages: stoppedRows(view.messages) } } : current.transcriptViews,
+          pendingPermissions: clearSessionPermissions(current.pendingPermissions, sessionId),
+        };
+      });
+      const state = get();
+      const visible = state.activeSessionId === sessionId ? state.messages : state.retainedTranscripts[sessionId];
+      if (visible) runtime.cacheSessionTranscript(sessionId, visible, state.sessionHistory[sessionId]);
+      if (native) {
+        // Native Pi is source-owned: refresh, never rewrite its messages.
+        try {
+          const detail = await api.getSession(sessionId, { conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE, contentLimit: 64 * 1024 });
+          if (detail.session && isOriginalTurn()) {
+            const rows = stoppedRows(detail.session.messages ?? []);
+            const window = { messageStart: detail.session.messageStart ?? 0,
+              hasMoreBefore: detail.session.hasMoreBefore === true, contentLimited: true };
+            runtime.cacheSessionTranscript(sessionId, rows, window);
+            set((current) => ({
+              ...(current.activeSessionId === sessionId ? { messages: rows } : {}),
+              retainedTranscripts: current.retainedTranscripts[sessionId]
+                ? { ...current.retainedTranscripts, [sessionId]: rows } : current.retainedTranscripts,
+              sessionHistory: { ...current.sessionHistory, [sessionId]: window },
+            }));
+          }
+        } catch { /* The confirmed stop remains authoritative when refresh fails. */ }
+      }
+      if (native || state.activeSessionId !== sessionId || preserveSteering) {
+        submittedDraft?.resolveAbort?.(false);
+        runtime.submittedComposerDrafts.delete(sessionId);
+        void flushPendingSessionConfiguration(sessionId);
+        return;
+      }
+      const smartStop = resolveComposerSmartStop(state.messages, submittedDraft);
       if (smartStop.kind === "restore") {
-        const fullMessages = await runtime.loadFullSessionMessages(sessionId);
-        if (!fullMessages || get().activeSessionId !== sessionId) {
+        // Only an undo needs a full durable read. Never hydrate that full read
+        // into the bounded UI window (and never truncate unseen history).
+        const fullMessages = await runtime.loadFullSessionMessages(sessionId, false).catch(() => null);
+        if (!fullMessages && get().activeSessionId === sessionId && isOriginalTurn()) {
+          // Offline undo is local only: never rewrite an unseen durable history.
+          const local = resolveComposerSmartStop(get().messages, submittedDraft);
+          if (local.kind === "restore") {
+            const removed = new Set(get().messages.filter(row => !local.kept.some(kept => kept.id === row.id)).map(row => row.id));
+            runtime.cacheSessionTranscript(sessionId, local.kept, get().sessionHistory[sessionId]);
+            set(current => ({
+              messages: local.kept,
+              composerPrefill: { ...local.draft, sessionId },
+              retainedTranscripts: current.retainedTranscripts[sessionId]
+                ? { ...current.retainedTranscripts, [sessionId]: local.kept } : current.retainedTranscripts,
+              transcriptViews: current.transcriptViews[sessionId]
+                ? { ...current.transcriptViews, [sessionId]: { ...current.transcriptViews[sessionId],
+                    messages: current.transcriptViews[sessionId].messages.filter(row => !removed.has(row.id)) } }
+                : current.transcriptViews,
+            }));
+            submittedDraft?.resolveAbort?.(true);
+            runtime.submittedComposerDrafts.delete(sessionId);
+            void flushPendingSessionConfiguration(sessionId);
+            return;
+          }
+        }
+        if (!fullMessages || get().activeSessionId !== sessionId || !isOriginalTurn()) {
           submittedDraft?.resolveAbort?.(false);
           runtime.submittedComposerDrafts.delete(sessionId);
           return;
         }
-        const merged = mergeLiveSessionMessages(fullMessages, get().messages);
-        const fullStop = resolveComposerSmartStop(merged, submittedDraft);
+        const current = get();
+        const merged = mergeLiveSessionMessages(fullMessages, current.messages);
+        const submittedUser = current.messages.slice(submittedDraft?.messageCountBeforeSend ?? 0)
+          .findLast((message) => message.role === "user" && !message.steering);
+        const fullUserIndex = submittedUser ? merged.findIndex((message) => message.id === submittedUser.id) : -1;
+        const fullStop = resolveComposerSmartStop(merged, submittedDraft && fullUserIndex >= 0
+          ? { ...submittedDraft, messageCountBeforeSend: fullUserIndex }
+          : submittedDraft);
         if (fullStop.kind === "restore") {
+          try {
+            if (fullStop.kept.length < merged.length) await api.replaceSessionMessages(sessionId, fullStop.kept);
+          } catch (error) {
+            submittedDraft?.resolveAbort?.(false);
+            runtime.submittedComposerDrafts.delete(sessionId);
+            get().showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
+            return;
+          }
+          if (get().activeSessionId !== sessionId || !isOriginalTurn()) {
+            submittedDraft?.resolveAbort?.(false);
+            return;
+          }
+          const keptIds = new Set(fullStop.kept.map((message) => message.id));
+          const kept = get().messages.filter((message) => keptIds.has(message.id));
+          const window = get().sessionHistory[sessionId];
+          runtime.cacheSessionTranscript(sessionId, kept, window);
           runtime.submittedComposerDrafts.delete(sessionId);
           submittedDraft?.resolveAbort?.(true);
-          const fullWindow = { messageStart: 0, hasMoreBefore: false };
-          runtime.cacheSessionTranscript(sessionId, fullStop.kept, fullWindow);
-          set((current) => ({
-            messages: fullStop.kept,
-            sessionHistory: { ...current.sessionHistory, [sessionId]: fullWindow },
-            composerPrefill: { ...fullStop.draft, sessionId },
-            isRunning: false,
-            runningSessions: { ...current.runningSessions, [sessionId]: false },
-          }));
-          if (fullStop.kept.length < merged.length) {
-            try {
-              await api.replaceSessionMessages(sessionId, fullStop.kept);
-            } catch {
-              // Best effort — the local transcript already reflects the undo.
-            }
-          }
+          set((current) => {
+            const view = current.transcriptViews[sessionId];
+            return {
+              messages: kept,
+              retainedTranscripts: current.retainedTranscripts[sessionId] ? { ...current.retainedTranscripts, [sessionId]: kept } : current.retainedTranscripts,
+              transcriptViews: view ? { ...current.transcriptViews, [sessionId]: { ...view, messages: view.messages.filter((message) => keptIds.has(message.id)) } } : current.transcriptViews,
+              composerPrefill: { ...fullStop.draft, sessionId },
+            };
+          });
           void flushPendingSessionConfiguration(sessionId);
           return;
         }
-        set((current) =>
-          current.activeSessionId === sessionId
-            ? {
-                messages: merged,
-                sessionHistory: {
-                  ...current.sessionHistory,
-                  [sessionId]: { messageStart: 0, hasMoreBefore: false },
-                },
-              }
-            : {},
-        );
+        // The durable read may contain a response absent from the live window.
+        // Keep only its current window before settling, not the whole history.
+        const firstId = get().messages[0]?.id;
+        const start = firstId ? merged.findIndex((message) => message.id === firstId) : -1;
+        if (start >= 0) {
+          const rows = stoppedRows(merged.slice(start));
+          runtime.cacheSessionTranscript(sessionId, rows, get().sessionHistory[sessionId]);
+          set({ messages: rows });
+        }
       }
       submittedDraft?.resolveAbort?.(false);
       runtime.submittedComposerDrafts.delete(sessionId);
-      const stoppedRows = (rows: UiMessage[]) =>
-        rows.map((message) => {
-          if (message.role === "assistant" && message.status === "streaming") {
-            return {
-              ...settleStoppedAssistantMetrics(message, stoppedAtMs),
-              status: "aborted" as const,
-            };
-          }
-          if (message.role === "tool" && message.toolStatus === "running") {
-            return {
-              ...message,
-              toolStatus: "error" as const,
-              status: "aborted" as const,
-              toolCompletedAt:
-                message.toolCompletedAt ?? new Date().toISOString(),
-            };
-          }
-          return message;
-        });
-      set((current) => ({
-        messages:
-          current.activeSessionId === sessionId
-            ? stoppedRows(current.messages)
-            : current.messages,
-        isRunning: false,
-        runningSessions: { ...current.runningSessions, [sessionId]: false },
-      }));
       void flushPendingSessionConfiguration(sessionId);
     },
+
   };
 }
 

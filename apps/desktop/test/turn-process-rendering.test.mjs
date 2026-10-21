@@ -44,7 +44,20 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
         value: recorded ? new Map([["u", { turnId: "runtime", startedAt: start, endedAt: start + 128000, status: "completed" }]]) : new Map(),
       }, h(TranscriptSearchContext.Provider, { value: search }, h(AssistantTurn, { entry, isActive: active })))),
     );
+    // Only inspect the outer timing header, not nested tool disclosures.
+    const processHeader = (html) => html.match(/<section class="turn-process[^>]*><button[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
     const live = render(true);
+    assert.ok(processHeader(live));
+    assert.doesNotMatch(processHeader(live), /tool-activity-caret/);
+    for (const answerStarted of [false, true]) {
+      const streamingMessages = [...messages.slice(0, -1), row("streaming-final", "assistant",
+        answerStarted ? "STREAMING CONCLUSION" : "", { status: "streaming" })];
+      const streaming = renderToStaticMarkup(h(I18nextProvider, { i18n }, h(AssistantTurn, {
+        entry: buildTranscriptEntries(streamingMessages).entries[1], isActive: true,
+      })));
+      assert.ok(processHeader(streaming));
+      assert.doesNotMatch(processHeader(streaming), /tool-activity-caret/);
+    }
     assert.match(live, /用时1分24秒/);
     assert.match(live, /2 个步骤/);
     assert.doesNotMatch(live, /turn-process-preview/);
@@ -53,6 +66,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.match(live, /aria-expanded="false"/);
     assert.doesNotMatch(live, /working-indicator/);
     const collapsed = render(false);
+    assert.match(processHeader(collapsed), /tool-activity-caret/);
     assert.match(collapsed, /用时2分8秒/);
     assert.match(collapsed, /aria-expanded="false"/);
     assert.match(collapsed, /<div[^>]* hidden="" inert="">[\s\S]*data-message-id="a"/);
@@ -79,9 +93,30 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       processPhase: h("span", null, "正在补救空回复…"),
     })));
     assert.doesNotMatch(foldedRuntime, /正在补救空回复/);
+    assert.match(foldedRuntime, /turn-process-step"[\s\S]*上下文自动压缩/);
     assert.match(foldedRuntime, /turn-process-step" hidden="" inert=""[\s\S]*上下文自动压缩/);
+    const renderCheckpoint = (entry, search = null) => renderToStaticMarkup(
+      h(I18nextProvider, { i18n }, h(TranscriptSearchContext.Provider, { value: search },
+        h(AssistantTurn, { entry, isActive: false }))));
+    const finishedCheckpoint = {
+      ...compactionEntry,
+      parts: [...compactionEntry.parts, { kind: "message", message:
+        row("compaction-final", "assistant", "CHECKPOINT FINAL ANSWER", { status: "complete" }) }],
+    };
+    const foldedCheckpoint = renderCheckpoint(finishedCheckpoint);
+    assert.match(foldedCheckpoint, /aria-expanded="false"/);
+    assert.match(foldedCheckpoint, /turn-process-step" hidden="" inert=""[\s\S]*上下文自动压缩/);
+    assert.match(foldedCheckpoint, /<\/section>[\s\S]*CHECKPOINT FINAL ANSWER/);
+    const expandedCheckpoint = renderCheckpoint(finishedCheckpoint, {
+      messageId: "compaction-tool", requestId: 1, query: "result",
+    });
+    assert.match(expandedCheckpoint, /aria-expanded="true"/);
+    assert.match(expandedCheckpoint, /上下文自动压缩/);
+    assert.doesNotMatch(expandedCheckpoint, /turn-process-step" hidden/);
+    assert.equal((expandedCheckpoint.match(/data-compaction-id="checkpoint"/g) ?? []).length, 1);
     const expanded = render(false, { messageId: "a", requestId: 1, query: "REASONING" });
     assert.match(expanded, /aria-expanded="true"/);
+    assert.match(processHeader(expanded), /tool-activity-caret/);
     assert.doesNotMatch(expanded, /<div[^>]* hidden="" inert="">/);
     assert.doesNotMatch(expanded, /thinking-prose/);
     assert.doesNotMatch(expanded, /REASONING/);

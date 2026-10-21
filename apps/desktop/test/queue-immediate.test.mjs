@@ -118,10 +118,16 @@ test("accepted steering with persistence cleanup failure keeps echo and original
   assert.equal(get().queuedPrompts.s1?.length ?? 0, 0);
 });
 
-test("turn-ended/missing-ID fallback retains normal queue and explicitly reports it", async () => {
+test("turn-ended/missing-ID fallback asks the Host to resolve the turn and reports a retained row", async () => {
   const { get, slice, toasts } = fixture();
   get().agentStatuses = {};
-  api.prioritizeQueuedPrompt = async (_id, expected) => { assert.equal(expected, null); return { delivery: "queued" }; };
+  // An unknown turn id must be sent as `undefined` ("resolve it yourself"), not
+  // `null` ("there is no turn"): otherwise the Host parks the row at the queue
+  // head and Ctrl+Enter silently fails to send the first queued message.
+  api.prioritizeQueuedPrompt = async (_id, expected) => {
+    assert.equal(expected, undefined);
+    return { delivery: "queued" };
+  };
   await slice.sendQueuedNow("q1");
   assert.equal(get().messages.length, 1);
   assert.equal(get().messages[0].steering, false);
@@ -168,6 +174,27 @@ test("busy Ctrl+Enter falls back to immediate queue admission while reconnect ha
   assert.equal(await slice.sendPrompt("reconnect message", draft, undefined, true), true);
   assert.equal(queued.content, "reconnect message");
   assert.equal(get().messages[0].content, "reconnect message");
+});
+
+test("Ctrl+Enter dispatches an admitted queue head instead of leaving position zero queued", async () => {
+  const { get, slice, draft } = fixture();
+  get().agentStatuses = {};
+  get().queuedPrompts = {};
+  let prioritized;
+  api.queuePrompt = async (request) => ({
+    ...request,
+    id: "accepted-head",
+    position: 0,
+    createdAt: new Date().toISOString(),
+  });
+  api.prioritizeQueuedPrompt = async (id, expectedTurnId) => {
+    prioritized = { id, expectedTurnId };
+    return { delivery: "steered" };
+  };
+  assert.equal(await slice.sendPrompt("head message", draft, undefined, true), true);
+  assert.deepEqual(prioritized, { id: "accepted-head", expectedTurnId: undefined });
+  assert.equal(get().queuedPrompts.s1?.length ?? 0, 0);
+  assert.equal(get().messages[0].content, "head message");
 });
 
 test("idle Ctrl+Enter uses normal prompt with attachments, no steering", async () => {

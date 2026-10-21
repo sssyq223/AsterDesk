@@ -6,11 +6,16 @@ export type WorkPanelTabKind =
   | "plugin";
 
 export type WorkPanelTab = {
+  agentConnected?: boolean;
   id: string;
   kind: WorkPanelTabKind;
   resource?: string;
   /** Guest URL or workspace path for the Browser plugin view (D333). */
   location?: string;
+  /** Last favicon reported by the browser page for this tab. */
+  favicon?: string;
+  /** Last document title reported by the browser page for this tab. */
+  title?: string;
   /** Stored attachment mimeType for extension-less `attachments/<sha256>` images. */
   mimeType?: string;
 };
@@ -97,6 +102,13 @@ export const BROWSER_PLUGIN_TAB = {
   pluginId: "pi.browser",
   viewId: "browser",
 } as const;
+
+/** Native browser guests are keyed by tab ID, so the owner must be part of it. */
+export function sessionBrowserTab(tab: WorkPanelTab, sessionId: string): WorkPanelTab {
+  if (tab.kind !== "plugin" || tab.resource !== "pi.browser/browser") return tab;
+  const prefix = `session:${encodeURIComponent(sessionId)}:`;
+  return tab.id.startsWith(prefix) ? tab : { ...tab, id: prefix + tab.id };
+}
 
 export function browserPluginTab(location?: string): WorkPanelTab {
   const normalizedLocation = location?.trim();
@@ -303,6 +315,31 @@ export function activateWorkPanelTabState(
   return state.tabs.some((tab) => tab.id === tabId)
     ? { ...state, activeTabId: tabId }
     : state;
+}
+
+/** Move one tab before or after another without changing the active tab. */
+export function reorderWorkPanelTabsState(
+  state: WorkPanelTabsState,
+  sourceTabId: string,
+  targetTabId: string,
+  insertAfter: boolean,
+): WorkPanelTabsState {
+  const sourceIndex = state.tabs.findIndex((tab) => tab.id === sourceTabId);
+  const targetIndex = state.tabs.findIndex((tab) => tab.id === targetTabId);
+  if (
+    sourceIndex < 0 ||
+    targetIndex < 0 ||
+    sourceTabId === targetTabId
+  ) {
+    return state;
+  }
+
+  const tabs = [...state.tabs];
+  const [source] = tabs.splice(sourceIndex, 1);
+  const nextTargetIndex = tabs.findIndex((tab) => tab.id === targetTabId);
+  if (!source || nextTargetIndex < 0) return state;
+  tabs.splice(nextTargetIndex + (insertAfter ? 1 : 0), 0, source);
+  return { tabs, activeTabId: state.activeTabId };
 }
 
 export function closeWorkPanelTabState(

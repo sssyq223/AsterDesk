@@ -14,7 +14,7 @@ import {
   hasRenderableActivity,
   PlanningIndicator,
   RunActivityIndicator,
-  runActivityLabel,
+
 } from "./ActivityGroup";
 import { TranscriptHistory, TranscriptTail } from "./AssistantTurn";
 import { useTranscriptScroll } from "./hooks/useTranscriptScroll";
@@ -37,37 +37,6 @@ import {
   turnProcessStepCount,
   type RuntimeTurnTiming,
 } from "../../../lib/turn-process";
-
-function PersistentReconnectRow({ label }: { label: string }) {
-  return (
-    <div
-      className="working-indicator run-activity-indicator transcript-runtime-reconnect"
-      data-phase="reconnect-persisted"
-      role="status"
-      aria-live="polite"
-    >
-      <span className="working-indicator-phase-icon" aria-hidden="true">
-        <IconWifi size={14} />
-      </span>
-      <span className="working-indicator-label">{label}</span>
-    </div>
-  );
-}
-
-function requestReconnectFingerprint(request: UiMessage): string {
-  // The optimistic user row and its persisted copy can have different ids and
-  // server timestamps. Their revision root/content is the stable identity we
-  // can use while the runtime turn id is temporarily absent.
-  const attachments = (request.attachments ?? [])
-    .map((attachment) => `${attachment.kind}:${attachment.ref}`)
-    .join("|");
-  return [
-    request.revisionRootId ?? "",
-    request.command ?? "",
-    request.content,
-    attachments,
-  ].join("\u001f");
-}
 
 type ChatTranscriptProps = {
   sessionId: string | undefined;
@@ -159,84 +128,6 @@ function TranscriptBody({
     sessionId ? state.latestTurnResults[sessionId] : undefined,
   );
   const request = firstTurnRequest(messages);
-  // Change marker: timing/reconnect persistence boundary. Keep the event
-  // identity outside transient provider activity so the clock and reconnect
-  // row remain in one logical turn while runtime snapshots are rebuilt.
-  // Reconnect is a transcript event in its own right. Keep the last label in
-  // a stable record instead of deriving it only from the transient activity
-  // signal; the signal is cleared as soon as the provider resumes, while the
-  // row must remain above the resumed body/tool output. It is cleared only at
-  // the next user request, so a terminal status update cannot remove the row
-  // and reparent the elapsed header.
-  const reconnectRecordRef = useRef<{
-    sessionId?: string;
-    requestId?: string;
-    requestCreatedAt?: string;
-    requestFingerprint?: string;
-    turnId?: string;
-    label?: string;
-    active: boolean;
-  }>({ sessionId, active: false });
-  if (reconnectRecordRef.current.sessionId !== sessionId) {
-    reconnectRecordRef.current = { sessionId, active: false };
-  }
-  const reconnecting =
-    agentActivity?.phase === "retrying" ||
-    (agentActivity?.phase === "waiting-model" &&
-      agentActivity.retryAttempt !== undefined);
-  if (reconnectRecordRef.current.active && request) {
-    const sameSubmittedRequest =
-      reconnectRecordRef.current.requestCreatedAt !== undefined &&
-      reconnectRecordRef.current.requestCreatedAt === request.createdAt;
-    const sameRequestShape =
-      reconnectRecordRef.current.requestFingerprint !== undefined &&
-      reconnectRecordRef.current.requestFingerprint === requestReconnectFingerprint(request);
-    const changedRuntimeTurn =
-      reconnectRecordRef.current.turnId !== undefined &&
-      runtimeTurnId !== undefined &&
-      reconnectRecordRef.current.turnId !== runtimeTurnId;
-    if (changedRuntimeTurn || (
-      reconnectRecordRef.current.requestId !== undefined &&
-      reconnectRecordRef.current.requestId !== request.id &&
-      !sameSubmittedRequest &&
-      !sameRequestShape
-    )) {
-      reconnectRecordRef.current = { sessionId, active: false };
-    } else if (sameSubmittedRequest && reconnectRecordRef.current.requestId !== request.id) {
-      // The optimistic user row is replaced by its persisted copy during the
-      // same turn. Migrate the id without clearing the reconnect event.
-      reconnectRecordRef.current.requestId = request.id;
-    }
-  }
-  if (reconnecting && agentActivity) {
-    reconnectRecordRef.current.active = true;
-    // Runtime snapshots can briefly omit the request/turn identity while the
-    // provider retry state is being reconciled. Never overwrite a durable
-    // anchor with `undefined`; doing so lets the next snapshot treat the same
-    // reconnect as a new turn and move the timing row again.
-    if (request?.id !== undefined) {
-      reconnectRecordRef.current.requestId = request.id;
-    }
-    if (request?.createdAt !== undefined) {
-      reconnectRecordRef.current.requestCreatedAt = request.createdAt;
-    }
-    if (request) {
-      reconnectRecordRef.current.requestFingerprint = requestReconnectFingerprint(request);
-    }
-    if (runtimeTurnId !== undefined) {
-      reconnectRecordRef.current.turnId = runtimeTurnId;
-    }
-    // The retry runtime publishes several phases for one reconnect attempt
-    // (retrying → waiting-model → resumed). Keep one visible transcript event
-    // instead of replacing its text on every phase, which makes the row look
-    // like it is being removed and reinserted even when its box is stable.
-    if (!reconnectRecordRef.current.label) {
-      reconnectRecordRef.current.label = runActivityLabel(
-        agentActivity,
-        t as (key: string, options?: Record<string, unknown>) => string,
-      );
-    }
-  }
   // A provider reconnect can clear both `runningSessions` and the phase status
   // for one or more commits. Keep the live turn identity across that gap so
   // the layout/effect path does not interpret it as an actual turn end and
@@ -251,8 +142,11 @@ function TranscriptBody({
   if (runtimeTurnLatchRef.current.sessionId !== sessionId) {
     runtimeTurnLatchRef.current = { sessionId, active: false };
   }
-  const runtimeSignal =
-    isRunning || agentActivity !== undefined || runtimeTurnId !== undefined;
+  const confirmedAbort = latestTurnResult?.errorCode === "TURN_ABORTED" &&
+    (runtimeTurnId ? latestTurnResult.turnId === runtimeTurnId : !isRunning);
+  const runtimeSignal = !confirmedAbort &&
+    (isRunning || agentActivity !== undefined || runtimeTurnId !== undefined);
+  if (confirmedAbort) runtimeTurnLatchRef.current.active = false;
   if (runtimeSignal) {
     runtimeTurnLatchRef.current.active = true;
     runtimeTurnLatchRef.current.requestId = request?.id;
@@ -321,10 +215,9 @@ function TranscriptBody({
     onLoadOlder,
     sessionLoading,
     settleInitial,
-    // Keep the current assistant turn as the live tail while a reconnect
-    // record is persisted. A transient provider-error entry may follow the
-    // turn, but it must not re-parent the duration/phase lane underneath it.
-    isRunning: transcriptRunning || reconnectRecordRef.current.active,
+    // A retry phase is transient; the scroll owner follows the live turn
+    // instead of a latched reconnect record.
+    isRunning: transcriptRunning,
     pendingPermission,
     askPending,
     approvalPending,
@@ -371,16 +264,22 @@ function TranscriptBody({
     Boolean((lastTurnPart.message.content || "").trim());
   const specializedActivity = agentActivity;
   const hasSpecializedActivity = specializedActivity !== undefined;
-  const reconnectActivity = reconnecting;
+  // A reconnect is transient: the phase row reports the attempt while it is
+  // happening and empties as soon as the provider resumes, so the resumed
+  // thinking/answer continues where the reconnect text was. A retry outranks
+  // tool activity — a provider that dropped mid-batch must still say so.
+  const reconnecting =
+    agentActivity?.phase === "retrying" ||
+    (agentActivity?.phase === "waiting-model" &&
+      agentActivity.retryAttempt !== undefined);
   const showRunActivity =
     transcriptRunning &&
+    hasSpecializedActivity &&
     !pendingPermission &&
     !askPending &&
     !approvalPending &&
     !assistantIsAnswering &&
-    !activeToolGroup &&
-    hasSpecializedActivity &&
-    !reconnectActivity;
+    (reconnecting || !activeToolGroup);
   // The same request-based clock covers quiet pre-token time and streamed work.
   // Never add a second WorkingIndicator beside the whole-turn header.
   const showPendingTurn = transcriptRunning && lastEntry?.kind !== "assistant-turn";
@@ -397,40 +296,31 @@ function TranscriptBody({
     !assistantIsAnswering &&
     !hasSpecializedActivity;
 
-  // Before an assistant entry exists, runtime feedback owns the pre-stream
-  // Change marker: the shared timing/reconnect lane is the pre-stream slot;
-  // once an assistant turn exists, TurnProcess owns that slot in place.
-  // slot. Once the entry exists, TurnProcess owns the same clock and phase
-  // inside that turn, so settling never reparents the visible timing row.
-  // A retry can publish an error/idle status for one commit before the next
-  // provider attempt publishes its running status. The reconnect record is
-  // the durable bridge for that gap; otherwise the whole lane is removed and
-  // re-added, which is the source of the repeated scroll jump.
+  // The pre-stream lane carries the live runtime phase. Once the assistant
+  // entry exists, its TurnProcess owns the same slot in place, so a retry row
+  // is never re-parented and never outlives the reconnect it describes.
   const hasAssistantTail = tailEntry?.kind === "assistant-turn";
-  // Once the assistant turn exists, its TurnProcess owns both the clock and
-  // the runtime/reconnect row. The outer lane is only the pre-stream slot.
   const runtimeStatusLane =
     !readingWindow &&
-    (transcriptRunning || reconnectRecordRef.current.active) &&
+    transcriptRunning &&
     !hasAssistantTail;
+  // A retry can publish an error/idle status for one commit before the next
+  // provider attempt publishes its running status. Keeping the lane mounted
+  // replaces the row in place instead of removing and re-adding a block.
   const runtimeStatusBeforeError =
     runtimeStatusLane &&
-    reconnectRecordRef.current.active &&
     tailEntry?.kind === "assistant-error";
-
-  const runtimeReconnect = reconnectRecordRef.current.active &&
-    reconnectRecordRef.current.label
-    ? <PersistentReconnectRow label={reconnectRecordRef.current.label} />
-    : null;
-  // A retry is a durable transcript event and stays in the fixed runtime slot.
-  // Other provider phases belong to the turn's collapsible process details;
-  // keeping them out of the outer lane prevents recovery/compaction rows from
-  // appearing beside the elapsed header and then shifting the answer when
-  // that phase changes. Planning keeps its existing goal slot for now.
+  // The live retry/waiting phase is the only reconnect surface. Other provider
+  // phases belong to the turn's collapsible process details; keeping them out
+  // of this lane prevents recovery/compaction rows from appearing beside the
+  // elapsed header and then shifting the answer when that phase changes.
+  // Planning keeps its existing goal slot for now.
   const processRuntimePhase = showRunActivity && specializedActivity
     ? <RunActivityIndicator activity={specializedActivity} />
     : null;
-  const runtimePhase = runtimeReconnect ?? processRuntimePhase ?? (
+  // The live phase is the only reconnect surface: nothing is latched past the
+  // attempt that produced it.
+  const runtimePhase = processRuntimePhase ?? (
     showPlanning ? <PlanningIndicator kind={planningKind} /> : null
   );
   const runtimeStatusRow = runtimeStatusLane ? (
@@ -445,7 +335,7 @@ function TranscriptBody({
         <TurnProcessLabel
           timing={(request && timingRef.current.timings.get(request.id)) ||
             { startedAt: request ? Date.parse(request.createdAt) : undefined }}
-          status={transcriptRunning || reconnectRecordRef.current.active
+          status={transcriptRunning
             ? "running"
             : latestTurnResult?.status === "failed" ? "failed" : "settled"}
           count={runtimeStepCount}
@@ -535,7 +425,6 @@ function TranscriptBody({
           </div>
           <TranscriptHistory entries={historyEntries} isRunning={transcriptRunning} />
           {!readingWindow && !transcriptRunning &&
-          !reconnectRecordRef.current.active &&
           tailEntry?.kind === "assistant-error" &&
           latestTurnResult?.status === "failed" &&
           request &&
@@ -561,8 +450,7 @@ function TranscriptBody({
               entry={tailEntry}
               isRunning={transcriptRunning}
               isActive={transcriptRunning && tailEntry.kind === "assistant-turn"}
-              runtimePhase={runtimeReconnect}
-              processPhase={processRuntimePhase}
+              runtimePhase={processRuntimePhase}
             />
           ) : null}
           {tailAfterEntries.length > 0 ? (

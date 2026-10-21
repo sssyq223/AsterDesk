@@ -2117,6 +2117,12 @@ async fn handle_request(
                 .and_then(|v| v.as_str())
                 .map(str::to_owned);
             let message_limit = params.get("messageLimit").and_then(|v| v.as_i64());
+            let conversation_limit = params.get("conversationLimit").and_then(|v| v.as_i64());
+            if params.get("conversationLimit").is_some() &&
+                (conversation_limit.is_none_or(|value| value <= 0 || value > 50) ||
+                 message_limit.is_some() || message_around.is_some()) {
+                return Err(rpc_err(1002, "conversationLimit must be 1..50 and cannot combine with messageLimit/messageAround", "INVALID_PARAMS"));
+            }
             if message_before.is_some_and(|value| value < 0)
                 || message_limit.is_some_and(|value| value <= 0)
                 || (message_around.is_some()
@@ -2151,6 +2157,7 @@ async fn handle_request(
                     message_around,
                     message_before,
                     message_limit,
+                    conversation_limit,
                     content_limit,
                 },
             )

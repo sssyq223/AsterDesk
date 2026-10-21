@@ -523,7 +523,7 @@ export const de = {
     "compactingContext": "Kontext wird verdichtet…",
     "modelResponseSlow": "Die Modellantwort dauert länger; Verbindung wird geprüft…",
     "recoveringTurn": "Leere Antwort wird nachgeholt…",
-    "retryingModel": "Aktueller Schritt wird fortgesetzt · Versuch {{attempt}}/{{maxAttempts}}",
+    "retryingModel": "Verbindung wird wiederhergestellt · Versuch {{attempt}}/{{maxAttempts}}",
     "retryingElapsed": "Wartezeit {{elapsed}}",
     "retryExhausted": "Modellanforderungen erschöpft ({{attempts}} Versuche)",
     "retryNow": "Jetzt erneut versuchen",

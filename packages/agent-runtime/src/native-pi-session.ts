@@ -1,3 +1,4 @@
+import { conversationWindow } from "./conversation-window.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -607,6 +608,7 @@ export class NativePiSessionService {
       messageBefore?: number;
       messageAround?: string;
       messageLimit?: number;
+      conversationLimit?: number;
       contentLimit?: number;
     } = {},
   ): SessionDetail | null {
@@ -625,12 +627,17 @@ export class NativePiSessionService {
       : Math.max(1, Math.min(options.messageLimit, 500));
     const around = options.messageAround?.trim();
     const aroundIndex = around ? all.findIndex((message) => message.id === around) : -1;
-    const start = aroundIndex >= 0
+    let start = aroundIndex >= 0
       ? Math.max(0, aroundIndex - Math.floor(limit / 2))
       : Math.max(0, Math.min(options.messageBefore ?? all.length, all.length) - limit);
-    const before = aroundIndex >= 0
+    let before = aroundIndex >= 0
       ? Math.min(all.length, start + limit)
       : Math.min(options.messageBefore ?? all.length, all.length);
+    if (options.conversationLimit !== undefined) {
+      const window = conversationWindow(all, options.messageBefore, options.conversationLimit);
+      start = window.start;
+      before = window.end;
+    }
     const messages = all.slice(start, before).map((message) => ({
       ...message,
       content:

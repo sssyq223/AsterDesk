@@ -164,8 +164,21 @@
   line-height: var(--chat-reading-leading);
 }
 
-/* Expanded tool bodies inherit the same 14px transcript scale. Their own
-   monospace declarations in messages.css still control code and file text. */
+/* Expanded tool content follows prose. Keep the rule scoped to tool output:
+   Markdown fenced blocks and semantic error/add/delete colours stay separate. */
+.thread-content .tool-row :is(.tool-row-content, .tool-file-list,
+  .tool-match-list, .tool-fields, .tool-match-line-text, .tool-match-line-no,
+  .tool-chip, .tool-row-section-head, .message-meta-chip) code {
+  font-family: var(--font-sans);
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.thread-content .tool-row :is(.tool-row-content:not(.is-error), .tool-match-line-text) {
+  color: var(--ds-text-primary);
+}
+
 .thread-content :is(.tool-row-content, .tool-file-list, .tool-match-list,
   .tool-fields, .tool-match-line-text, .tool-match-line-no, .tool-chip,
   .tool-row-section-head, .message-meta-chip) {
@@ -173,6 +186,24 @@
   font-size: var(--text-base);
   line-height: var(--chat-reading-leading);
   color: var(--chat-tool-ink);
+}
+
+/* Expanded Edit blocks use the shared diff rails, whose base rule is tuned
+   for the work panel. In the transcript they are part of the response body,
+   so keep their face, scale, line height and ink aligned with normal prose. */
+.thread-content .tool-diff,
+.thread-content .tool-diff .diff-line,
+.thread-content .tool-diff .diff-line-text {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+  color: var(--ds-text-primary);
+}
+
+.thread-content .tool-diff .diff-line-sign {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
 }
 
 .thread-content :is(.tool-row-header, .tool-activity-header) {

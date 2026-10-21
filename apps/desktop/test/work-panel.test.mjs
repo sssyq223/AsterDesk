@@ -79,6 +79,12 @@ test("work panel exposes close and maximize controls with a separate reopen entr
   assert.match(appSource, /onClose=\{togglePresentedWorkPanel\}/);
   assert.match(panelSource, /className="work-panel-close"[\s\S]*?onClick=\{onClose\}/);
   assert.ok(panelSource.indexOf('className="work-panel-close"') < panelSource.indexOf('className="work-panel-maximize"'));
+  assert.match(panelSource, /browserTabActive/);
+  // A browser tab stays maximizable now that restore has a visible control and
+  // Escape exits; the old guard refused to keep the dock maximized, which made a
+  // full-screen page look frozen with no way back.
+  assert.doesNotMatch(panelSource, /if \(browserTabActive && maximized\) onToggleMaximize\?\.\(\)/);
+  assert.match(panelSource, /\{!browserTabActive \|\| maximized \? \(/);
   // Keep upstream shared control spacing; the close button is now in-flow.
   assert.doesNotMatch(globalStyles, /--ds-work-panel-toggle-gap/);
   assert.match(
@@ -173,7 +179,7 @@ test("work panel uses the fixed-window internal dock", () => {
   assert.match(appSource, /commitWorkPanelPresentation/);
   assert.doesNotMatch(appSource, /\.finally\(\(\) => \{[\s\S]*setPresentedWorkPanelOpen/);
   // Mount follows presentation commit; exit keep-alive plays work-panel-out
-  // before unmounting, so MainChat reflows continuously in both directions.
+  // before unmounting. MainChat reflows at the boundary, not every frame.
   assert.match(
     appSource,
     /<\/section>\s*\)\}\s*\{\(presentedWorkPanelOpen \|\| workPanelExiting\) && \(?\s*<WorkPanel/,
@@ -199,7 +205,7 @@ test("work panel uses the fixed-window internal dock", () => {
   assert.match(panelSource, /const renderPanelWidth = layout\.panelWidth/);
   assert.match(panelSource, /setWidth\(drag\.currentWidth\)/);
   // The panel remains a fixed-width in-flow shell sibling; its flex allocation
-  // is animated with the dock so the main pane does not jump before motion.
+  // stays fixed during compositor motion to avoid repeated transcript layout.
   assert.match(globalStyles, /\.work-panel \{[^}]*flex: 0 0 var\(--work-panel-width\)/s);
   assert.match(panelSource, /"--work-panel-width": `\$\{renderPanelWidth\}px`/);
   assert.doesNotMatch(
@@ -208,14 +214,11 @@ test("work panel uses the fixed-window internal dock", () => {
   );
   assert.match(globalStyles, /@keyframes work-panel-out/);
   assert.doesNotMatch(globalStyles, /@keyframes work-panel-out-windows/);
-  assert.match(
-    globalStyles,
-    /@keyframes work-panel-in \{[^}]*flex-basis:\s*0;[^}]*width:\s*0;[^}]*translateX\(8px\)/s,
-  );
-  assert.match(
-    globalStyles,
-    /@keyframes work-panel-out \{[\s\S]*?flex-basis:\s*0;[\s\S]*?width:\s*0;/,
-  );
+  const motion = globalStyles.slice(globalStyles.indexOf("@keyframes work-panel-in"),
+    globalStyles.indexOf(".work-panel-main {", globalStyles.indexOf("@keyframes work-panel-in")));
+  assert.match(motion, /translateX\(8px\)/);
+  assert.doesNotMatch(motion, /(?:width|flex-basis):/);
+
 });
 
 test("work panel header exposes a scrollable tab strip and direct new-page action", () => {
@@ -231,6 +234,10 @@ test("work panel header exposes a scrollable tab strip and direct new-page actio
   assert.match(panelSource, /aria-selected=\{selected\}/);
   assert.match(panelSource, /aria-controls=\{`work-panel-surface-\$\{tab\.id\}`\}/);
   assert.match(panelSource, /className="work-panel-tab-close"/);
+  assert.match(panelSource, /beginTabReorder/);
+  assert.match(panelSource, /data-work-panel-tab-id={tab.id}/);
+  assert.match(panelSource, /workPanelTabReorderScrollDelta/);
+  assert.match(panelSource, /reorderTabs\(sourceTabId,\s*targetTabId,\s*insertAfter\)/);
   assert.match(panelSource, /event\.button !== 1/);
   assert.match(panelSource, /workPanelTools\(t, pluginViews\)/);
   assert.match(panelSource, /toolWorkPanelTab\("review"\)/);

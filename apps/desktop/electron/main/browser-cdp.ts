@@ -59,6 +59,8 @@ export type SnapshotResult = {
   tree: string;
   url: string;
   title: string;
+  /** Human-readable `role "name"` per uid, so a later click can say what it hit. */
+  labels: Map<string, string>;
 };
 
 export function isAllowedCdpMethod(method: string): boolean {
@@ -72,6 +74,7 @@ export function isAllowedCdpMethod(method: string): boolean {
 export function flattenAxTree(nodes: AxNode[]): {
   tree: string;
   uids: Map<string, number>;
+  labels: Map<string, string>;
 } {
   const byId = new Map<string, AxNode>();
   for (const node of nodes) {
@@ -85,6 +88,7 @@ export function flattenAxTree(nodes: AxNode[]): {
     (node) => typeof node.nodeId === "string" && !childIds.has(node.nodeId),
   );
   const uids = new Map<string, number>();
+  const labels = new Map<string, string>();
   const lines: string[] = [];
   let next = 1;
 
@@ -98,6 +102,9 @@ export function flattenAxTree(nodes: AxNode[]): {
         uids.set(uid, node.backendDOMNodeId);
       }
       const label = name ? `${role} ${JSON.stringify(name)}` : role;
+      // Keep the element's own words next to its uid: a click can then be
+      // described as `button "刷新"` instead of the opaque `uid=e12`.
+      labels.set(uid, label);
       lines.push(`${"  ".repeat(depth)}- ${uid} ${label}`);
     }
     for (const childId of node.childIds ?? []) {
@@ -106,7 +113,7 @@ export function flattenAxTree(nodes: AxNode[]): {
     }
   };
   for (const root of roots) walk(root, 0);
-  return { tree: lines.join("\n") || "(empty)", uids };
+  return { tree: lines.join("\n") || "(empty)", uids, labels };
 }
 
 function consoleText(args: unknown): string {
@@ -130,7 +137,13 @@ function consoleText(args: unknown): string {
  */
 export class BrowserCdp {
   private attachedId: number | null = null;
+  private attachedGuest: WebContents | null = null;
+  private onDetach?: () => void;
+
+  constructor(private readonly connectionChanged?: (wc: WebContents, connected: boolean) => void) {}
   private uids = new Map<string, number>();
+  /** `role "name"` per uid from the last snapshot, used to narrate actions. */
+  private labels = new Map<string, string>();
   private messages: BrowserConsoleMessage[] = [];
   private onDebuggerMessage?: (
     event: unknown,
@@ -152,6 +165,11 @@ export class BrowserCdp {
       wc.debugger.attach(BROWSER_CDP_PROTOCOL);
     }
     this.attachedId = wc.id;
+    this.attachedGuest = wc;
+    this.onDetach = () => { if (this.attachedGuest === wc) this.detach(); };
+    wc.debugger.on("detach", this.onDetach);
+    wc.once("destroyed", this.onDetach);
+    this.connectionChanged?.(wc, true);
     this.onDebuggerMessage = (_event, method, params) => {
       if (method !== "Runtime.consoleAPICalled" && method !== "Console.messageAdded") {
         return;
@@ -171,14 +189,27 @@ export class BrowserCdp {
       if (this.messages.length > MAX_CONSOLE_MESSAGES) this.messages.shift();
     };
     wc.debugger.on("message", this.onDebuggerMessage);
-    await wc.debugger.sendCommand("Runtime.enable");
-    await wc.debugger.sendCommand("Console.enable");
-    await wc.debugger.sendCommand("Page.enable");
-    await wc.debugger.sendCommand("DOM.enable");
-    await wc.debugger.sendCommand("Accessibility.enable");
+    try {
+      await wc.debugger.sendCommand("Runtime.enable");
+      await wc.debugger.sendCommand("Console.enable");
+      await wc.debugger.sendCommand("Page.enable");
+      await wc.debugger.sendCommand("DOM.enable");
+      await wc.debugger.sendCommand("Accessibility.enable");
+    } catch (error) {
+      if (this.attachedGuest === wc) this.detach();
+      throw error;
+    }
   }
 
-  detach(wc?: WebContents): void {
+  detach(_wc?: WebContents): void {
+    const wc = this.attachedGuest;
+    this.attachedGuest = null;
+    if (wc && this.onDetach) {
+      wc.debugger.removeListener("detach", this.onDetach);
+      wc.removeListener("destroyed", this.onDetach);
+    }
+    this.onDetach = undefined;
+    if (wc) this.connectionChanged?.(wc, false);
     const target = wc && !wc.isDestroyed() ? wc : null;
     if (target?.debugger.isAttached()) {
       if (this.onDebuggerMessage) {
@@ -215,10 +246,12 @@ export class BrowserCdp {
     };
     const flattened = flattenAxTree(Array.isArray(raw?.nodes) ? raw.nodes : []);
     this.uids = flattened.uids;
+    this.labels = flattened.labels;
     return {
       tree: flattened.tree,
       url: wc.getURL(),
       title: wc.getTitle(),
+      labels: flattened.labels,
     };
   }
 
@@ -250,7 +283,10 @@ export class BrowserCdp {
     return { mimeType: "image/jpeg", data: result.data };
   }
 
-  async click(wc: WebContents, uid: string): Promise<void> {
+  async click(
+    wc: WebContents,
+    uid: string,
+  ): Promise<{ x: number; y: number; label: string }> {
     const backendNodeId = this.requireUid(uid);
     await this.attach(wc);
     // The guest can lose native focus when the work-panel tab or plugin view
@@ -286,9 +322,99 @@ export class BrowserCdp {
       clickCount: 1,
       pointerType: "mouse",
     });
+    // Leave a pointer at the exact CDP target. Native WebContentsView input has
+    // no renderer cursor overlay of its own, so without this the user sees a
+    // page react but never learns where the agent clicked.
+    const label = this.labels.get(uid) ?? "";
+    await this.showClickMarker(wc, x, y, label);
+    return { x: Math.round(x), y: Math.round(y), label };
   }
 
-  async fill(wc: WebContents, uid: string, text: string): Promise<void> {
+  private async showClickMarker(
+    wc: WebContents,
+    x: number,
+    y: number,
+    label = "",
+  ): Promise<void> {
+    const left = Math.max(0, Math.round(Number(x) || 0));
+    const top = Math.max(0, Math.round(Number(y) || 0));
+    const labelJson = JSON.stringify(label);
+    const expression = `(() => {
+      const id = "__asterdesk_ai_pointer";
+      document.getElementById(id)?.remove();
+      document.getElementById("__asterdesk_ai_pointer_ripple")?.remove();
+      const styleId = "__asterdesk_ai_pointer_style";
+      if (!document.getElementById(styleId)) {
+        const style = document.createElement("style");
+        style.id = styleId;
+        style.textContent = [
+          "@keyframes __asterdesk_ai_click_ripple{0%{transform:scale(.4);opacity:.85}70%{transform:scale(1.6);opacity:.35}100%{transform:scale(2.2);opacity:0}}",
+          "@keyframes __asterdesk_ai_cursor_in{0%{transform:scale(.7);opacity:0}100%{transform:scale(1);opacity:1}}",
+          "@keyframes __asterdesk_ai_cursor_press{0%{transform:scale(1)}45%{transform:scale(.82)}100%{transform:scale(1)}}",
+        ].join("");
+        document.documentElement.append(style);
+      }
+      const host = document.body || document.documentElement;
+      // A real cursor silhouette, so the user reads it as a mouse rather than a
+      // highlight ring: an arrow body plus a click ripple at its tip.
+      const cursor = document.createElement("span");
+      cursor.id = id;
+      cursor.setAttribute("aria-hidden", "true");
+      cursor.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;"
+        + "left:${left}px;top:${top}px;width:22px;height:26px;"
+        + "transform-origin:2px 2px;animation:__asterdesk_ai_cursor_in .12s ease-out,"
+        + "__asterdesk_ai_cursor_press .32s ease-out .1s;";
+      const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      arrow.setAttribute("viewBox", "0 0 22 26");
+      arrow.setAttribute("width", "22");
+      arrow.setAttribute("height", "26");
+      arrow.innerHTML = '<path d="M2 1.6 L2 21 L7.1 16.4 L10.4 24.2 L14.2 22.6 L11 15 L17.6 14.6 Z" fill="#111827" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>';
+      arrow.style.cssText = "display:block;filter:drop-shadow(0 1px 3px rgba(15,23,42,.45))";
+      cursor.append(arrow);
+      host.append(cursor);
+      const ripple = document.createElement("span");
+      ripple.id = "__asterdesk_ai_pointer_ripple";
+      ripple.setAttribute("aria-hidden", "true");
+      ripple.style.cssText = "position:fixed;z-index:2147483646;pointer-events:none;"
+        + "left:${left}px;top:${top}px;width:26px;height:26px;margin:-13px 0 0 -13px;"
+        + "border:2px solid #2563eb;border-radius:50%;background:rgba(37,99,235,.18);"
+        + "animation:__asterdesk_ai_click_ripple .65s ease-out forwards;";
+      host.append(ripple);
+      const text = ${labelJson};
+      if (text) {
+        const chip = document.createElement("span");
+        chip.setAttribute("aria-hidden", "true");
+        chip.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;"
+          + "left:${left + 18}px;top:${top + 22}px;max-width:320px;"
+          + "padding:3px 7px;border-radius:6px;background:rgba(17,24,39,.92);color:#f9fafb;"
+          + "font:500 11px/1.45 -apple-system,Segoe UI,Roboto,sans-serif;white-space:nowrap;"
+          + "overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 8px rgba(15,23,42,.35)";
+        chip.textContent = text;
+        cursor.append(chip);
+      }
+      // Keep the pointer long enough to notice, then fade it out with the page.
+      setTimeout(() => {
+        cursor.remove();
+        ripple.remove();
+      }, 2200);
+    })()`;
+    try {
+      await wc.debugger.sendCommand("Runtime.evaluate", {
+        expression,
+        returnByValue: true,
+      });
+    } catch {
+      // A page can navigate immediately after a click; the input itself still
+      // succeeded, so an unavailable visual marker is harmless.
+    }
+  }
+
+  async fill(
+    wc: WebContents,
+    uid: string,
+    text: string,
+  ): Promise<{ label: string }> {
+    const label = this.labels.get(uid) ?? "";
     const backendNodeId = this.requireUid(uid);
     await this.attach(wc);
     const resolved = (await wc.debugger.sendCommand("DOM.resolveNode", { backendNodeId })) as {
@@ -313,6 +439,7 @@ export class BrowserCdp {
       }`,
       arguments: [{ value: text }],
     });
+    return { label };
   }
 
   async evaluate(wc: WebContents, expression: string): Promise<unknown> {

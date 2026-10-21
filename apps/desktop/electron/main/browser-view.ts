@@ -75,17 +75,45 @@ export function resolveLocalFile(raw: string, root: string | null): string | nul
   return resolved;
 }
 
+/**
+ * One live guest per browser tab.
+ *
+ * The work panel can hold several browser tabs at once and each one is a
+ * separate page. A single shared `WebContentsView` made every navigation
+ * destroy the page the user was already on, so opening a page in the
+ * background - which is exactly what an agent navigation does - silently threw
+ * away the previous tab's scroll position, form state and running scripts.
+ * Each tab now owns its guest: switching tabs re-attaches the guest that already
+ * holds that page instead of loading the URL again.
+ */
+type PaneEntry = {
+  agentConnected?: boolean;
+  view: WebContentsView;
+  fileRoot: string | null;
+  favicon: string;
+  watcher: FSWatcher | null;
+  watchedDir: string | null;
+  reloadTimer: NodeJS.Timeout | null;
+};
+
+/** Key for a guest bound to no renderer tab yet. */
+const DEFAULT_TAB_KEY = "\u0000default";
+const PENDING_PREFIX = "\u0000pending:";
+/**
+ * Cap on live guests. Every guest is a renderer process, so a long session that
+ * opens page after page would grow without bound; the least recently used tab
+ * that is not on screen is closed first.
+ */
+const MAX_LIVE_TABS = 8;
+
 export class BrowserPane {
-  private view: WebContentsView | null = null;
+  private readonly entries = new Map<string, PaneEntry>();
+  private activeKey = DEFAULT_TAB_KEY;
+  private pendingSeq = 0;
   private window: BrowserWindow | null = null;
   private visible = false;
   private bounds = { x: 0, y: 0, width: 0, height: 0 };
   private onState: (state: BrowserState) => void;
-  private fileRoot: string | null = null;
-  private watcher: FSWatcher | null = null;
-  private watchedDir: string | null = null;
-  private reloadTimer: NodeJS.Timeout | null = null;
-  private favicon = "";
 
   constructor(onState: (state: BrowserState) => void) {
     this.onState = onState;
@@ -97,13 +125,89 @@ export class BrowserPane {
     this.window = window;
   }
 
+  /**
+   * Bind the guest to a work-panel tab. Switching only re-attaches the guest
+   * that already holds that tab's page - it never navigates, because the page
+   * and its live state have to survive the switch.
+   */
+  setTabId(tabId: string | undefined): void {
+    const next = tabId?.trim() || DEFAULT_TAB_KEY;
+    const changed = next !== this.activeKey;
+    if (changed) {
+      this.detach();
+      this.activeKey = next;
+    }
+    this.touch(next);
+    if (this.visible) {
+      if (this.hasPage()) this.attach();
+      else this.detach();
+    }
+    if (changed) this.publish();
+  }
+
+  /** Load the next page into a guest of its own, leaving every open tab alone. */
+  beginPendingTab(location?: string): void {
+    this.detach();
+    const slot = location?.trim();
+    this.activeKey = slot
+      ? `${PENDING_PREFIX}${slot}`
+      : `${PENDING_PREFIX}${++this.pendingSeq}`;
+  }
+
+  /**
+   * Give the pending guest the name the renderer chose for its tab, so the page
+   * that was just loaded is not loaded a second time.
+   */
+  adoptPending(tabId: string | undefined): boolean {
+    const next = tabId?.trim();
+    if (!next || !this.activeKey.startsWith(PENDING_PREFIX)) return false;
+    const entry = this.entries.get(this.activeKey);
+    if (!entry) return false;
+    this.entries.delete(this.activeKey);
+    this.activeKey = next;
+    if (this.entries.has(next)) this.disposeTab(next);
+    this.entries.set(next, entry);
+    this.publish();
+    return true;
+  }
+
+  /** True when the active tab already holds a live document. */
+  hasPage(): boolean {
+    const wc = this.activeEntry()?.view.webContents;
+    return Boolean(wc && !wc.isDestroyed() && wc.getURL());
+  }
+
+  /** The tab id the renderer can match; a pending guest has no name yet. */
+  private reportedTabId(key = this.activeKey): string | undefined {
+    if (key === DEFAULT_TAB_KEY || key.startsWith(PENDING_PREFIX)) return undefined;
+    return key;
+  }
+
+  setAgentConnected(guestId: number, connected: boolean): void {
+    for (const entry of this.entries.values()) {
+      if (entry.view.webContents.id !== guestId) continue;
+      entry.agentConnected = connected;
+      const state = this.stateFor(entry);
+      if (state) this.onState(state);
+      break;
+    }
+  }
+
   getState(): BrowserState | null {
-    const wc = this.view?.webContents;
-    if (!wc || wc.isDestroyed()) return null;
+    return this.stateFor(this.activeEntry());
+  }
+
+  private stateFor(entry: PaneEntry | undefined): BrowserState | null {
+    const wc = entry?.view.webContents;
+    if (!entry || !wc || wc.isDestroyed()) return null;
+    const key = Array.from(this.entries).find(([, candidate]) => candidate === entry)?.[0];
+    const tabId = key === undefined ? undefined : this.reportedTabId(key);
     return {
+      agentConnected: entry.agentConnected === true,
       url: wc.getURL(),
       title: wc.getTitle(),
-      ...(this.favicon ? { favicon: this.favicon } : {}),
+      ...(entry.favicon ? { favicon: entry.favicon } : {}),
+      ...(tabId ? { tabId } : {}),
       isLoading: wc.isLoading(),
       canGoBack: wc.navigationHistory.canGoBack(),
       canGoForward: wc.navigationHistory.canGoForward(),
@@ -111,31 +215,38 @@ export class BrowserPane {
   }
 
   getWebContents() {
-    const wc = this.view?.webContents;
+    const wc = this.activeEntry()?.view.webContents;
     if (!wc || wc.isDestroyed()) return null;
     return wc;
   }
 
-  navigate(raw: string, fileRoot: string | null = null): BrowserState | null {
-    if (fileRoot) this.fileRoot = fileRoot;
-    const localPath = resolveLocalFile(raw, this.fileRoot);
-    this.favicon = "";
+  /**
+   * Load a target inside one tab's guest.
+   *
+   * `tabKey` names the tab that should own the page. Rebinding the active key
+   * lets the host say "this navigation belongs to the agent's own tab" and
+   * later navigations then reuse that same guest instead of stacking a new tab
+   * per URL.
+   */
+  navigate(
+    raw: string,
+    fileRoot: string | null = null,
+    tabKey?: string,
+  ): BrowserState | null {
+    const entry = this.bindTo(tabKey);
+    if (fileRoot) entry.fileRoot = fileRoot;
+    const localPath = resolveLocalFile(raw, entry.fileRoot);
+    entry.favicon = "";
     if (localPath) {
-      const view = this.ensureView();
-      this.watchDirForReload(dirname(localPath));
-      void view.webContents.loadURL(pathToFileURL(localPath).toString()).catch(() => {
-        // Navigation failures surface through did-fail-load → state push.
-      });
+      this.watchDirForReload(entry, dirname(localPath));
+      this.load(entry, pathToFileURL(localPath).toString());
       if (this.visible) this.attach();
       return this.getState();
     }
     const url = normalizeUrl(raw);
     if (!url) return this.getState();
-    this.clearLiveReload();
-    const view = this.ensureView();
-    void view.webContents.loadURL(url).catch(() => {
-      // Navigation failures surface through did-fail-load → state push.
-    });
+    this.clearLiveReload(entry);
+    this.load(entry, url);
     if (this.visible) this.attach();
     return this.getState();
   }
@@ -144,21 +255,29 @@ export class BrowserPane {
     raw: string,
     fileRoot: string | null = null,
     timeoutMs = 15_000,
+    tabKey?: string,
   ): Promise<BrowserState | null> {
-    if (fileRoot) this.fileRoot = fileRoot;
-    const localPath = resolveLocalFile(raw, this.fileRoot);
-    this.favicon = "";
+    const entry = this.bindTo(tabKey);
+    if (fileRoot) entry.fileRoot = fileRoot;
+    const localPath = resolveLocalFile(raw, entry.fileRoot);
+    entry.favicon = "";
     const target = localPath
       ? pathToFileURL(localPath).toString()
       : normalizeUrl(raw);
     if (!target) return this.getState();
-    if (localPath) this.watchDirForReload(dirname(localPath));
-    else this.clearLiveReload();
-    const view = this.ensureView();
+    if (localPath) this.watchDirForReload(entry, dirname(localPath));
+    else this.clearLiveReload(entry);
+    const wc = entry.view.webContents;
+    // Already showing this page: keep the live document rather than reloading
+    // it, which is what makes an adopted agent navigation cost one load.
+    if (!wc.isDestroyed() && wc.getURL() === target) {
+      if (this.visible) this.attach();
+      return this.getState();
+    }
     if (this.visible) this.attach();
     try {
       await Promise.race([
-        view.webContents.loadURL(target),
+        wc.loadURL(target),
         new Promise<void>((resolve) => {
           setTimeout(resolve, Math.max(1, timeoutMs));
         }),
@@ -170,7 +289,7 @@ export class BrowserPane {
   }
 
   action(action: "back" | "forward" | "reload" | "stop"): void {
-    const wc = this.view?.webContents;
+    const wc = this.activeEntry()?.view.webContents;
     if (!wc || wc.isDestroyed()) return;
     if (action === "back" && wc.navigationHistory.canGoBack()) {
       wc.navigationHistory.goBack();
@@ -191,7 +310,8 @@ export class BrowserPane {
       height: Math.max(0, Math.round(Number(bounds.height) || 0)),
     };
     this.bounds = safe;
-    if (this.view && this.visible) {
+    const entry = this.activeEntry();
+    if (entry && this.visible) {
       // Renderer/plugin surfaces can be reattached while the browser is
       // visible. Re-add the guest here as well as updating its bounds so it
       // remains the top native view and keeps receiving real pointer input.
@@ -201,20 +321,21 @@ export class BrowserPane {
 
   setVisible(visible: boolean): void {
     this.visible = visible;
-    if (!this.view) return;
+    if (!this.activeEntry()) return;
     if (visible) this.attach();
     else this.detach();
   }
 
   openExternal(): void {
-    const url = this.view?.webContents.getURL();
-    if (!url) return;
+    const entry = this.activeEntry();
+    const url = entry?.view.webContents.getURL();
+    if (!entry || !url) return;
     const allowed = parseAllowedExternalUrl(url);
     if (allowed) {
       void shell.openExternal(allowed);
       return;
     }
-    if (this.isAllowedFileUrl(url)) {
+    if (this.isAllowedFileUrl(entry, url)) {
       try {
         void shell.openPath(fileURLToPath(url));
       } catch {
@@ -223,87 +344,163 @@ export class BrowserPane {
     }
   }
 
+  /** Close every guest. */
   dispose(): void {
-    this.clearLiveReload();
-    this.detach();
-    if (this.view) {
-      this.view.webContents.close();
-      this.view = null;
+    for (const key of [...this.entries.keys()]) this.disposeTab(key);
+    this.activeKey = DEFAULT_TAB_KEY;
+    this.visible = false;
+  }
+
+  /** Close one tab's guest, releasing its renderer process. */
+  disposeTab(tabId: string): void {
+    const key = tabId.trim() || DEFAULT_TAB_KEY;
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    this.entries.delete(key);
+    this.clearLiveReload(entry);
+    this.removeFromWindow(entry.view);
+    if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close();
+  }
+
+  private activeEntry(): PaneEntry | undefined {
+    return this.entries.get(this.activeKey);
+  }
+
+  private touch(key: string): void {
+    const entry = this.entries.get(key);
+    if (!entry) return;
+    // Re-insert so the map's insertion order stays a least-recently-used list.
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+  }
+
+  private publish(): void {
+    const state = this.getState();
+    if (state) this.onState(state);
+  }
+
+  /**
+   * Point the pane at `tabKey` and hand back that tab's guest.
+   *
+   * An agent navigation belongs to a tab, not to "whatever is on screen". When
+   * the host names the tab, later navigations must land in the same guest so a
+   * browsing session stays one tab (the user asked for reuse, not a new tab per
+   * URL), while a different tab keeps its own page untouched.
+   */
+  private bindTo(tabKey?: string): PaneEntry {
+    const next = tabKey?.trim();
+    if (next && this.entries.has(next) && this.activeKey !== next) {
+      this.activeKey = next;
     }
+    return this.ensureEntry();
+  }
+
+  private ensureEntry(): PaneEntry {
+    const existing = this.entries.get(this.activeKey);
+    if (existing && !existing.view.webContents.isDestroyed()) {
+      this.touch(this.activeKey);
+      return existing;
+    }
+    const entry = this.createEntry();
+    this.entries.set(this.activeKey, entry);
+    this.evictIfNeeded();
+    return entry;
+  }
+
+  private evictIfNeeded(): void {
+    while (this.entries.size > MAX_LIVE_TABS) {
+      const victim = [...this.entries.keys()].find((key) => key !== this.activeKey);
+      if (!victim) return;
+      this.disposeTab(victim);
+    }
+  }
+
+  /** Load a target unless this guest already shows it. */
+  private load(entry: PaneEntry, target: string): void {
+    const wc = entry.view.webContents;
+    if (wc.isDestroyed() || wc.getURL() === target) return;
+    void wc.loadURL(target).catch(() => {
+      // Navigation failures surface through did-fail-load → state push.
+    });
   }
 
   private attach(): void {
-    if (!this.window || this.window.isDestroyed() || !this.view) return;
+    const entry = this.activeEntry();
+    if (!this.window || this.window.isDestroyed() || !entry) return;
+    const view = entry.view;
     const children = this.window.contentView.children;
     // The guest hole sits on top of plugin chrome. Re-adding a plugin view
     // after this pane is attached would cover the guest unless we keep it last.
-    if (children.includes(this.view) && children[children.length - 1] !== this.view) {
-      this.window.contentView.removeChildView(this.view);
+    if (children.includes(view) && children[children.length - 1] !== view) {
+      this.window.contentView.removeChildView(view);
     }
-    if (!this.window.contentView.children.includes(this.view)) {
-      this.window.contentView.addChildView(this.view);
+    if (!this.window.contentView.children.includes(view)) {
+      this.window.contentView.addChildView(view);
     }
-    this.view.setBounds(this.bounds);
-    // A plugin view can be reattached after the guest during a tab/overlay
-    // transition. Re-assert focus when the guest becomes visible so native
-    // pointer and keyboard events are delivered to the page rather than the
-    // transparent plugin chrome layer sitting underneath it.
-    this.view.webContents.focus();
+    view.setBounds(this.bounds);
+    // Re-adding the guest keeps it above the plugin chrome and restores native
+    // pointer hit testing. Do not focus it here: bounds updates also happen
+    // while the user is typing in the shell or another browser control, and a
+    // programmatic focus on every resize would steal that input. A user click
+    // (or an explicit browser action) can still focus the page naturally.
   }
 
   private detach(): void {
-    if (!this.window || this.window.isDestroyed() || !this.view) return;
-    const children = this.window.contentView.children;
-    if (children.includes(this.view)) {
-      this.window.contentView.removeChildView(this.view);
+    if (!this.window || this.window.isDestroyed()) return;
+    for (const entry of this.entries.values()) this.removeFromWindow(entry.view);
+  }
+
+  private removeFromWindow(view: WebContentsView): void {
+    if (!this.window || this.window.isDestroyed()) return;
+    if (this.window.contentView.children.includes(view)) {
+      this.window.contentView.removeChildView(view);
     }
   }
 
   /** Watch the previewed file's directory so page + asset edits re-render. */
-  private watchDirForReload(dir: string): void {
-    if (this.watcher && this.watchedDir === dir) return;
-    this.clearLiveReload();
+  private watchDirForReload(entry: PaneEntry, dir: string): void {
+    if (entry.watcher && entry.watchedDir === dir) return;
+    this.clearLiveReload(entry);
     try {
-      this.watcher = watch(dir, { persistent: false }, () => this.scheduleReload());
-      this.watchedDir = dir;
+      entry.watcher = watch(dir, { persistent: false }, () => this.scheduleReload(entry));
+      entry.watchedDir = dir;
     } catch {
-      this.watcher = null;
-      this.watchedDir = null;
+      entry.watcher = null;
+      entry.watchedDir = null;
     }
   }
 
-  private scheduleReload(): void {
-    if (this.reloadTimer) clearTimeout(this.reloadTimer);
-    this.reloadTimer = setTimeout(() => {
-      this.reloadTimer = null;
-      const wc = this.view?.webContents;
-      if (wc && !wc.isDestroyed() && wc.getURL().startsWith("file:")) {
+  private scheduleReload(entry: PaneEntry): void {
+    if (entry.reloadTimer) clearTimeout(entry.reloadTimer);
+    entry.reloadTimer = setTimeout(() => {
+      entry.reloadTimer = null;
+      const wc = entry.view.webContents;
+      if (!wc.isDestroyed() && wc.getURL().startsWith("file:")) {
         wc.reloadIgnoringCache();
       }
     }, LIVE_RELOAD_DEBOUNCE_MS);
   }
 
-  private clearLiveReload(): void {
-    if (this.reloadTimer) {
-      clearTimeout(this.reloadTimer);
-      this.reloadTimer = null;
+  private clearLiveReload(entry: PaneEntry): void {
+    if (entry.reloadTimer) {
+      clearTimeout(entry.reloadTimer);
+      entry.reloadTimer = null;
     }
-    this.watcher?.close();
-    this.watcher = null;
-    this.watchedDir = null;
+    entry.watcher?.close();
+    entry.watcher = null;
+    entry.watchedDir = null;
   }
 
-  private isAllowedFileUrl(url: string): boolean {
-    if (!this.fileRoot) return false;
+  private isAllowedFileUrl(entry: PaneEntry, url: string): boolean {
+    if (!entry.fileRoot) return false;
     try {
-      return isWithinRoot(resolve(fileURLToPath(url)), this.fileRoot);
+      return isWithinRoot(resolve(fileURLToPath(url)), entry.fileRoot);
     } catch {
       return false;
     }
   }
 
-  private ensureView(): WebContentsView {
-    if (this.view && !this.view.webContents.isDestroyed()) return this.view;
+  private createEntry(): PaneEntry {
     const view = new WebContentsView({
       webPreferences: {
         sandbox: true,
@@ -312,6 +509,14 @@ export class BrowserPane {
         partition: PARTITION,
       },
     });
+    const entry: PaneEntry = {
+      view,
+      fileRoot: null,
+      favicon: "",
+      watcher: null,
+      watchedDir: null,
+      reloadTimer: null,
+    };
     const wc = view.webContents;
     wc.setWindowOpenHandler(({ url }) => {
       const allowed = parseAllowedExternalUrl(url);
@@ -325,37 +530,38 @@ export class BrowserPane {
       if (isAllowedHttpUrl(url)) return;
       // Relative links inside a previewed page may point at sibling files;
       // anything escaping the workspace root stays blocked.
-      if (/^file:/i.test(url) && this.isAllowedFileUrl(url)) return;
+      if (/^file:/i.test(url) && this.isAllowedFileUrl(entry, url)) return;
       event.preventDefault();
     });
+    const push = () => {
+      // A background tab must not overwrite the visible tab's browser state.
+      if (this.activeEntry() === entry) this.publish();
+    };
     wc.on("did-navigate", (_event, url) => {
       // A new document may not declare a favicon at all. Clear the previous
-      // page's icon before the next page-favicon-updated event arrives.
-      this.favicon = "";
+      // page's icon before the next page-favicon-updated event arrives, and
+      // report it now: otherwise the tab keeps showing the old site's icon
+      // until some unrelated event happens to fire.
+      entry.favicon = "";
+      push();
       if (!/^file:/i.test(url)) return;
       try {
-        this.watchDirForReload(dirname(fileURLToPath(url)));
+        this.watchDirForReload(entry, dirname(fileURLToPath(url)));
       } catch {
         // Non-path file URL — keep the previous watcher.
       }
     });
-    const push = () => {
-      const state = this.getState();
-      if (state) this.onState(state);
-    };
     wc.on("did-start-loading", push);
     wc.on("did-stop-loading", push);
     wc.on("did-navigate", push);
     wc.on("did-navigate-in-page", push);
     wc.on("page-title-updated", push);
     wc.on("page-favicon-updated", (_event, favicons) => {
-      this.favicon = Array.isArray(favicons) && typeof favicons[0] === "string"
-        ? favicons[0]
-        : "";
+      entry.favicon =
+        Array.isArray(favicons) && typeof favicons[0] === "string" ? favicons[0] : "";
       push();
     });
     wc.on("did-fail-load", push);
-    this.view = view;
-    return view;
+    return entry;
   }
 }

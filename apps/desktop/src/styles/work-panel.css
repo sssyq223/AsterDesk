@@ -20,12 +20,8 @@
      `--ds-bg-dock` is a token, not a literal, so a contributed theme can move
      the whole column (D419). */
   background: var(--ds-bg-dock);
-  /*
-   * Animate the allocated dock width as well as its small compositor slide.
-   * Transform-only feedback used to leave the flex item at full width before
-   * the animation painted, which made the chat column jump on every open or
-   * close.
-   */
+  /* Allocate layout once. Animating width/flex-basis reflows every message on
+     every frame and stalls long transcripts. Only composite the dock itself. */
   animation: work-panel-in var(--motion-duration-normal) var(--motion-ease-out)
     both;
 }
@@ -42,33 +38,13 @@
 }
 
 @keyframes work-panel-in {
-  from {
-    opacity: 0;
-    flex-basis: 0;
-    width: 0;
-    transform: translateX(8px);
-  }
-  to {
-    opacity: 1;
-    flex-basis: var(--work-panel-width);
-    width: var(--work-panel-width);
-    transform: translateX(0);
-  }
+  from { opacity: 0; transform: translateX(8px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 @keyframes work-panel-out {
-  from {
-    opacity: 1;
-    flex-basis: var(--work-panel-width);
-    width: var(--work-panel-width);
-    transform: translateX(0);
-  }
-  to {
-    opacity: 0;
-    flex-basis: 0;
-    width: 0;
-    transform: translateX(8px);
-  }
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(8px); }
 }
 
 .work-panel-main {
@@ -167,7 +143,7 @@
 .work-panel-tab-strip-wrap {
   display: flex;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   align-items: center;
   overflow: hidden;
 }
@@ -176,21 +152,30 @@
   display: flex;
   min-width: 0;
   max-width: 100%;
+  width: 0;
   height: 32px;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   align-items: center;
   gap: 6px;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-inline: contain;
-  scroll-padding-inline: 2px;
+  scroll-padding-inline: 2px 28px;
+  scrollbar-width: none;
 }
 
 .work-panel-tab-strip::-webkit-scrollbar {
   display: none;
 }
 
+:root[data-work-panel-tab-reordering="true"],
+:root[data-work-panel-tab-reordering="true"] * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+
 .work-panel-tab {
+  position: relative;
   display: inline-flex;
   min-width: 92px;
   max-width: 180px;
@@ -202,6 +187,35 @@
   transition:
     background var(--motion-duration-fast) var(--motion-ease-out),
     color var(--motion-duration-fast) var(--motion-ease-out);
+}
+
+.work-panel-tab.is-dragging {
+  opacity: 0.5;
+}
+
+.work-panel-tab.is-dragging .work-panel-tab-button {
+  cursor: grabbing;
+}
+
+.work-panel-tab.is-drop-before::before,
+.work-panel-tab.is-drop-after::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: var(--radius-full);
+  background: var(--ds-accent);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.work-panel-tab.is-drop-before::before {
+  left: -4px;
+}
+
+.work-panel-tab.is-drop-after::after {
+  right: -4px;
 }
 
 /* Browser pages use a Chrome-like fixed tab seat: long titles truncate while
@@ -228,6 +242,9 @@
   gap: 6px;
   padding: 0 2px 0 10px;
   color: inherit;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-drag: none;
   text-align: left;
 }
 
@@ -1257,4 +1274,19 @@
 .work-panel-tabpane:not(.is-hidden) {
   min-width: 0;
   overflow: hidden;
+}
+
+/* Distinguish the AI-connected target from the user-selected browser tab. */
+.work-panel-tab.is-agent-connected {
+  box-shadow: inset 0 -2px 0 var(--ds-text-link, #5186d8);
+}
+.work-panel-tab-ai {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  color: var(--ds-text-link, #5186d8);
+  background: color-mix(in srgb, currentColor 12%, transparent);
 }

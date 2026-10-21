@@ -282,12 +282,15 @@ export function useComposerAttachments({
         const result = await api.pasteFiles(sessionId, payload);
         const chips = result.files.map((file, index) => {
           const immediate = immediateChips[index];
+          // The editor sentinel and attachment must share one identity, including
+          // large text pastes which have no optimistic file chip.
+          const token = immediate?.token ?? nextChipToken();
           return {
-            token: immediate?.token ?? nextChipToken(),
+            token,
             reference: createFileReference(file.path, file.name, sessionId, {
               kind: file.kind,
               mimeType: file.mimeType,
-              token: immediate?.token,
+              token,
               ...(immediate?.reference.previewUrl
                 ? { previewUrl: immediate.reference.previewUrl }
                 : {}),

@@ -937,6 +937,24 @@ describe("immediate queued sends steer the existing turn", () => {
     await tick();
     expect(runtime.prompts.map((row) => row.content)).toEqual(["active", "ordinary"]);
   });
+  it("resolves an unknown steer target itself but never steers when told there is none", async () => {
+    // The renderer may not have learned the current turn id yet while the
+    // session is already running. `undefined` means "I do not know, resolve it",
+    // and `null` means "there is deliberately no turn to steer into". Collapsing
+    // the two made Ctrl+Enter park the first queued message instead of sending
+    // it.
+    const { host, runtime } = build();
+    const active = await start(host, "active");
+    const unknown = await start(host, "unknown target");
+    expect((await host.sendQueuedNow(owner, unknown.turn.id)).delivery).toBe("steered");
+    expect(runtime.steers).toMatchObject([{ turnId: active.turn.id, content: "unknown target" }]);
+    expect(host.queueEntries("s1")).toEqual([]);
+
+    const refused = await start(host, "no target");
+    expect((await host.sendQueuedNow(owner, refused.turn.id, null)).delivery).toBe("queued");
+    expect(host.queueEntries("s1").map((row) => row.content)).toEqual(["no target"]);
+    expect(host.getTurn(active.turn.id).status).toBe("running");
+  });
 
   it("serializes concurrent selected messages in click FIFO and coalesces duplicate clicks", async () => {
     const { host, runtime } = build();

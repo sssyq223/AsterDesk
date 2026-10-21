@@ -352,3 +352,15 @@ export function durableCoversLiveSessionMessages(
   const durableIds = new Set(durableMessages.map((message) => message.id));
   return liveMessages.every((message) => durableIds.has(message.id));
 }
+
+/** A bounded history read must not resurrect older cached history. Only the
+ * window's live counterparts and unseen newer tail may participate in merging. */
+export function mergePagedSessionMessages(persisted: UiMessage[], live: UiMessage[]): UiMessage[] {
+  if (!persisted.length) return live;
+  const first = live.findIndex(message => message.id === persisted[0].id);
+  const visible = first >= 0 ? live.slice(first) : live.filter(message => {
+    if (persisted.some(row => row.id === message.id)) return true;
+    return Date.parse(message.createdAt) >= Date.parse(persisted[0].createdAt);
+  });
+  return mergeLiveSessionMessages(persisted, visible);
+}

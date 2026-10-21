@@ -158,6 +158,16 @@ export function createQueueSlice({
   // tombstone for the lifetime of this store (queue IDs are never reused), so
   // an edited prompt cannot reappear beside its replacement after a snapshot.
   const locallyRemovedQueueIds = new Set<string>();
+  // Which admission each local `pending:` row stands for. The host echoes the
+  // same `userMessageId`, so this lets a snapshot recognize its own row instead
+  // of keeping both the mirror and the pending row for one frame - the duplicate
+  // queue card seen while a reply is streaming and refreshes arrive rapidly.
+  const pendingAdmissions = new Map<string, string>();
+  // Track host evidence until the admission RPC settles, even after its local
+  // pending card has been replaced. A late ACK must not resurrect a drained row.
+  const admissionEvidence = new Map<string, {
+    sessionId: string; observed: boolean; retired: boolean; entry?: QueuedTurnSummary;
+  }>();
   const reorderRequests = new Set<string>();
   const removalRequests = new Set<string>();
 
@@ -172,9 +182,14 @@ export function createQueueSlice({
     const item = queuedPromptForSession(get().queuedPrompts, sessionId, promptId);
     if (!item) return false;
     const message = initialMessage ?? optimisticUserMessage(item.sessionMessageId ?? item.userMessageId ?? promptId, item.content, item.draft.fileReferences);
-    const targetTurnId =
-      get().runningSessions[sessionId] === true ? expectedTurnId : null;
-    message.steering = targetTurnId !== null;
+    const running = get().runningSessions[sessionId] === true;
+    // `null` tells the Host "there is definitely no turn to steer into", while
+    // `undefined` asks it to resolve its own active turn. Reporting an unknown
+    // turn id as `null` made the Host refuse to steer, so an immediate send
+    // parked at the head of the queue and was never dispatched - exactly the
+    // first queued message that Ctrl+Enter could not send.
+    const targetTurnId = running ? (expectedTurnId ?? undefined) : null;
+    message.steering = running;
     const transcript = get().activeSessionId === sessionId
       ? get().messages : runtime.sessionTranscriptCache.get(sessionId);
     const inserted = !transcript?.some((row) => row.id === message.id);
@@ -263,7 +278,12 @@ export function createQueueSlice({
     try {
       const result = await api.prioritizeQueuedPrompt(
         promptId,
-        get().agentStatuses[sessionId]?.currentTurnId ?? null,
+        // Same distinction as `sendNow`: an unknown turn id must stay
+        // `undefined` so the Host resolves its own active turn instead of
+        // being told there is nothing to steer into.
+        get().runningSessions[sessionId] === true
+          ? get().agentStatuses[sessionId]?.currentTurnId ?? undefined
+          : null,
       );
       if (result.delivery === "steered" && !result.cleanupPending) {
         locallyRemovedQueueIds.add(promptId);
@@ -335,7 +355,20 @@ export function createQueueSlice({
     sessionId: string,
     entries: QueuedTurnSummary[],
   ): void {
-    const visibleEntries = entries.filter((entry) => !locallyRemovedQueueIds.has(entry.id));
+    const visibleEntries = entries.filter((entry) =>
+      !locallyRemovedQueueIds.has(entry.id) &&
+      !(entry.userMessageId && locallyRemovedQueueIds.has(entry.userMessageId)));
+    for (const [messageId, evidence] of admissionEvidence) {
+      if (evidence.sessionId !== sessionId) continue;
+      const entry = visibleEntries.find((row) => row.userMessageId === messageId);
+      if (entry) {
+        evidence.observed = true;
+        evidence.entry = entry;
+      } else if (evidence.observed) {
+        evidence.retired = true;
+        evidence.entry = undefined;
+      }
+    }
     const promotedIds = new Set(
       visibleEntries
         .filter((entry) => entry.queueStatus === "promoted" || entry.priority !== undefined)
@@ -354,12 +387,42 @@ export function createQueueSlice({
     }
     set((state) => {
       const current = state.queuedPrompts[sessionId] ?? [];
-      const pending = current.filter(isPendingQueuedPrompt);
       const mirrored = visibleEntries.map((entry) => {
         const row = toQueuedPrompt(entry);
         const messageId = entry.sessionMessageId ?? entry.userMessageId;
         return messageId && promotedIds.has(messageId) ? { ...row, presentedInTranscript: true } : row;
       });
+      // Queue-change can race the queuePrompt acknowledgement by one render:
+      // the durable mirror is already in `entries` while the local pending
+      // row is still present. Keep the pending row only when it represents a
+      // genuinely different submission. Matching the stable user message id
+      // prevents one-frame duplicate queue cards without coalescing two
+      const mirroredMessageIds = new Set(
+        mirrored.flatMap((row) =>
+          [row.id, row.sessionMessageId, row.userMessageId].filter(
+            (id): id is string => Boolean(id),
+          ),
+        ),
+      );
+      const pending = current.filter((item) => {
+        if (!isPendingQueuedPrompt(item)) return false;
+        const submitted = pendingAdmissions.get(item.id) ?? item.userMessageId;
+        if (!submitted) return true;
+        if (admissionEvidence.get(submitted)?.retired) return false;
+        // A snapshot can name the durable row before it echoes the user message
+        // id. The local admission map is then the only evidence that the mirror
+        // row IS this submission, so claim it there too instead of leaving both
+        // rows on screen for a frame.
+        if (mirroredMessageIds.has(submitted)) return false;
+        return !mirrored.some((row) => row.id === submitted);
+      });
+      // Once the mirror owns the submission, the local admission no longer has
+      // to be remembered: keeping it would let a later, genuinely new prompt
+      // reuse a stale id.
+      const pendingIds = new Set(pending.map((item) => item.id));
+      for (const id of pendingAdmissions.keys()) {
+        if (!pendingIds.has(id)) pendingAdmissions.delete(id);
+      }
       for (const item of current) {
         if (
           !isPendingQueuedPrompt(item) &&
@@ -386,6 +449,7 @@ export function createQueueSlice({
     if (!item || removalRequests.has(promptId)) return false;
     if (isPendingQueuedPrompt(item)) {
       canceledPendingQueueIds.add(promptId);
+      if (item.userMessageId) locallyRemovedQueueIds.add(item.userMessageId);
       locallyRemovedQueueIds.add(promptId);
       set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
       queuedDrafts.delete(promptId);
@@ -463,6 +527,8 @@ export function createQueueSlice({
       set((state) => ({
         queuedPrompts: enqueueQueuedPrompt(state.queuedPrompts, item),
       }));
+      pendingAdmissions.set(item.id, userMessageId);
+      admissionEvidence.set(userMessageId, { sessionId, observed: false, retired: false });
       let acknowledgedId: string | undefined;
       return api
         .queuePrompt({
@@ -476,13 +542,26 @@ export function createQueueSlice({
           acknowledgedId = entry.id;
           const sendAfterAdmission = immediate || pendingImmediateQueueIds.delete(item.id);
           if (canceledPendingQueueIds.delete(item.id)) {
+            locallyRemovedQueueIds.add(entry.id);
             set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, item.id) }));
             if (optimistic) runtime.retractOptimisticUserMessage(sessionId, optimistic);
             try { await api.removeQueuedPrompt(entry.id); } catch { void get().refreshQueuedPrompts(sessionId); }
             return false;
           }
+          const evidence = admissionEvidence.get(userMessageId);
+          if (evidence?.retired) {
+            pendingAdmissions.delete(item.id);
+            set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, item.id) }));
+            return true;
+          }
+          // Prefer the newer queue event over the admission-time snapshot.
+          entry = evidence?.entry ?? entry;
           if (optimistic) inlineImmediateIds.add(entry.id);
           queuedDrafts.set(entry.id, queuedDraft);
+          // The admission is confirmed under the host id now; remember it so a
+          // snapshot that arrives before `userMessageId` is echoed still claims
+          // this submission instead of drawing a second card.
+          pendingAdmissions.delete(item.id);
           const durableRow = toQueuedPrompt(
             optimistic && !entry.userMessageId ? { ...entry, userMessageId: optimistic.id } : entry,
           );
@@ -553,7 +632,11 @@ export function createQueueSlice({
             }
           }
           void get().refreshQueuedPrompts(sessionId);
-          if (sendAfterAdmission && entry.position > 0) {
+          // An immediate submission must be dispatched even when the Host
+          // admits it at queue position zero. The old position guard treated
+          // the head as ordinary queued work, so Ctrl+Enter appeared to do
+          // nothing precisely for the first queue item.
+          if (sendAfterAdmission) {
             const steered = await sendNow(sessionId, entry.id, expectedTurnId, optimistic);
             // Use the original object: a confirmed Host echo is never retractable.
             if (!steered && optimistic) runtime.retractOptimisticUserMessage(sessionId, optimistic);
@@ -577,6 +660,8 @@ export function createQueueSlice({
         .finally(() => {
           pendingImmediateQueueIds.delete(item.id);
           canceledPendingQueueIds.delete(item.id);
+          pendingAdmissions.delete(item.id);
+          admissionEvidence.delete(userMessageId);
         })
         .finally(() => {
           if (!optimistic) return;
@@ -659,26 +744,33 @@ export function createQueueSlice({
       );
       // A promoted neighbour means the row already sits at its block boundary.
       if (moved === before) return;
-      // Admission has not returned a durable ID yet. Reorder the local mirror
-      // immediately; the acknowledgement path persists its neighbour placement.
-      if (isPendingQueuedPrompt(item)) {
-        set({ queuedPrompts: moved });
-        return;
-      }
-      // Do not optimistically reorder durable rows: failed IPC + failed refresh
-      // must leave the last confirmed order intact, without rolling back newer events.
+      // Paint the new order before IPC completes. The old implementation waited
+      // for the host and immediately refreshed the queue, so the drag preview
+      // disappeared and the old order came back while the request was still in
+      // flight. Keep the confirmed order for rollback if the host rejects it.
+      set({ queuedPrompts: moved });
+      if (isPendingQueuedPrompt(item)) return;
       reorderRequests.add(sessionId);
+      let confirmed = false;
       try {
         const result = await api.reorderQueuedPrompt(promptId, direction);
-        if (!result.moved) get().showToast(i18n.t("chat.queueReorderChanged"), { variant: "info" });
+        confirmed = result.moved;
+        if (!confirmed) {
+          set({ queuedPrompts: before });
+          get().showToast(i18n.t("chat.queueReorderChanged"), { variant: "info" });
+        }
       } catch (error) {
+        set({ queuedPrompts: before });
         const message = queueFailure(error).message;
         const changed = /only a queued turn can be reordered|turn .+ is unknown/i.test(message);
         get().showToast(changed ? i18n.t("chat.queueReorderChanged") : message, {
           variant: changed ? "info" : "error",
         });
       } finally {
-        await get().refreshQueuedPrompts(sessionId);
+        // A successful reorder is already reflected locally and the host emits
+        // the authoritative queue event. Refresh only on failure; an immediate
+        // list call can race the host's write and restore the old order.
+        if (!confirmed) await get().refreshQueuedPrompts(sessionId);
         reorderRequests.delete(sessionId);
       }
     },

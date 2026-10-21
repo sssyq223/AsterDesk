@@ -532,7 +532,7 @@ export const ko = {
     preparingNextRequest: "다음 요청 준비 중…",
     compactingContext: "컨텍스트 압축 중…",
     recoveringTurn: "빈 응답 복구 중…",
-    retryingModel: "현재 단계를 다시 시작하는 중 · {{attempt}}/{{maxAttempts}}번째 시도",
+    retryingModel: "다시 연결하는 중 · {{attempt}}/{{maxAttempts}}번째 시도",
     retryingElapsed: "대기 {{elapsed}}",
     retryExhausted: "모델 요청 재시도 횟수를 모두 사용했습니다({{attempts}}회)",
     retryNow: "지금 다시 시도",

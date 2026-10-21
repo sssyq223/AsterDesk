@@ -246,6 +246,7 @@ export function AppShell() {
 
           {(presentedWorkPanelOpen || workPanelExiting) && (
             <WorkPanel
+              key={activeSessionId ?? "no-session"}
               panelBlocked={searchOpen}
               exiting={workPanelExiting}
               onExitAnimationEnd={() =>
@@ -301,6 +302,7 @@ export function AppShell() {
         showSplash && "is-booting",
       )}
       style={{ "--ds-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
+      {...(workPanelMaximized ? { "data-work-panel-maximized": "true" } : {})}
     >
       <WallpaperBackground />
       {shell}

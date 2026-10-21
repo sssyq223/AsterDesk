@@ -1,3 +1,4 @@
+import { cachedImageSize, rememberImageSize } from "../../../lib/referenced-image-cache";
 import {
   memo,
   useCallback,
@@ -596,6 +597,9 @@ export function MessageAttachmentImage({
   galleryId?: string;
 }) {
   const dataUrl = useReferencedImageDataUrl(attachment.ref, attachment.mimeType);
+  const [measured, setMeasured] = useState<{ src: string; width: number; height: number } | null>(null);
+  const intrinsicSize = cachedImageSize(dataUrl) ??
+    (measured?.src === dataUrl ? measured : null);
   const [preview, setPreview] = useState<{ images: ImageLightboxItem[]; index: number } | null>(null);
   if (!dataUrl) {
     return (
@@ -618,11 +622,16 @@ export function MessageAttachmentImage({
       index: Math.max(0, collected.findIndex((image) => image.dataUrl === dataUrl)),
     });
   };
+  const fitted = intrinsicSize
+    ? fitMessageThumbnail(intrinsicSize.width, intrinsicSize.height)
+    : null;
+  const imageWidth = fitted?.width;
+  const imageHeight = fitted?.height;
   return (
     <>
       <button
         type="button"
-        className="message-attachment-image"
+        className={`message-attachment-image${fitted ? "" : " is-loading"}`}
         role="listitem"
         title={attachment.name}
         onClick={openPreview}
@@ -632,7 +641,18 @@ export function MessageAttachmentImage({
         data-image-ref={attachment.ref}
         data-image-mime={attachment.mimeType}
       >
-        <img src={dataUrl} alt={attachment.name} />
+        <img
+          src={dataUrl}
+          alt={attachment.name}
+          style={imageWidth && imageHeight ? { width: imageWidth, height: imageHeight } : undefined}
+          onLoad={(event) => {
+            const image = event.currentTarget;
+            if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+              rememberImageSize(dataUrl, image.naturalWidth, image.naturalHeight);
+            setMeasured({ src: dataUrl, width: image.naturalWidth, height: image.naturalHeight });
+            }
+          }}
+        />
       </button>
       {preview ? (
         <ImageLightbox
@@ -643,6 +663,16 @@ export function MessageAttachmentImage({
       ) : null}
     </>
   );
+}
+
+const MESSAGE_THUMBNAIL_MAX = 160;
+
+function fitMessageThumbnail(width: number, height: number): { width: number; height: number } {
+  const scale = Math.min(1, MESSAGE_THUMBNAIL_MAX / width, MESSAGE_THUMBNAIL_MAX / height);
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
 }
 
 export type ImageLightboxItem = {

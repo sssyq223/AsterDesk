@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import {register} from 'node:module';
+import test from 'node:test';
+register(new URL('./helpers/ts-import-hooks.mjs',import.meta.url));
+const {createEventsSlice}=await import('../src/stores/slices/events-slice.ts');
+function fixture(){
+ let state={activeSessionId:'other',agentStatuses:{},runningSessions:{},sessionOutcomes:{},latestTurnResults:{},pendingPermissions:{},pendingAsks:{},refreshSessions:async()=>{},refreshQueuedPrompts:async()=>{}};
+ const noop=()=>{};
+ const slice=createEventsSlice({get:()=>state,set:u=>{state={...state,...(typeof u==='function'?u(state):u)};},runtime:{submittedComposerDrafts:new Map(),cacheBackgroundTranscriptEvent:noop},withoutRecordKey:(r,k)=>{const n={...r};delete n[k];return n;},flushPendingSessionConfiguration:async()=>{},triggerAutoTitleSummarization:async()=>{}});
+ let ts=0;
+ const emit=(event,turnId='turn',time=++ts)=>slice.handleAgentEvent({sessionId:'s',turnId,ts:time,event});
+ const status=(attempt,extra={})=>({type:'status',status:{isRunning:true,currentTurnId:'turn',contextGeneration:1,activity:{phase:'retrying',attempt,since:attempt,retryDelayMs:1},...extra}});
+ return {get:()=>state,emit,status};
+}
+test('all twenty retry counts reach the renderer, then terminal failure clears them',()=>{
+ const f=fixture(); f.emit({type:'agent_start'});
+ for(let attempt=1;attempt<=20;attempt++){
+  f.emit(f.status(attempt));assert.equal(f.get().agentStatuses.s.activity.attempt,attempt);
+  f.emit(f.status(attempt,{activity:{phase:'waiting-model',retryAttempt:attempt,since:attempt}}));
+  assert.equal(f.get().agentStatuses.s.activity.retryAttempt,attempt);
+ }
+ f.emit({type:'error',error:{code:'PROVIDER_ERROR',message:'exhausted',details:{retryAttempt:20}}});
+ assert.equal(f.get().agentStatuses.s.activity,undefined);
+ assert.equal(f.get().runningSessions.s,false);
+ f.emit({type:'agent_start'},'next');
+ f.emit(f.status(1,{currentTurnId:'next'}),'next');
+ assert.equal(f.get().agentStatuses.s.activity.attempt,1,'a new request has its own budget');
+});
+test('a late context checkpoint cannot resurrect retry one after exhaustion',()=>{
+ const f=fixture();f.emit({type:'agent_start'});f.emit(f.status(20));
+ f.emit({type:'error',error:{code:'PROVIDER_ERROR',message:'exhausted'}});
+ f.emit(f.status(1,{contextGeneration:2,contextTokens:123}));
+ assert.equal(f.get().agentStatuses.s.contextTokens,123,'durable context still updates');
+ assert.equal(f.get().agentStatuses.s.activity,undefined);
+ assert.equal(f.get().agentStatuses.s.currentTurnId,undefined);
+ assert.equal(f.get().agentStatuses.s.isRunning,false);
+});
+test('out-of-order statuses never rewind the displayed retry count',()=>{
+ const f=fixture();f.emit({type:'agent_start'},'turn',1);
+ f.emit(f.status(12),'turn',100);
+ f.emit(f.status(1),'turn',10);
+ assert.equal(f.get().agentStatuses.s.activity.attempt,12);
+ f.emit(f.status(1,{contextGeneration:2,contextTokens:321}),'turn',11);
+ assert.equal(f.get().agentStatuses.s.contextTokens,321);
+ assert.equal(f.get().agentStatuses.s.activity.attempt,12);
+});
+
+test('background compaction commits its ledger without restoring its cached retry phase',()=>{
+ const f=fixture();f.emit({type:'agent_start'});f.emit(f.status(1));
+ f.emit({type:'compaction_start',reason:'auto',background:true});
+ f.emit(f.status(2,{contextGeneration:2,contextTokens:42}));
+ f.emit(f.status(20,{contextGeneration:1}));
+ f.emit({type:'error',error:{code:'PROVIDER_ERROR',message:'exhausted'}});
+ f.emit({type:'compaction_end',reason:'auto',background:true,ok:true});
+ assert.equal(f.get().agentStatuses.s.contextTokens,42);
+ assert.equal(f.get().agentStatuses.s.activity,undefined);
+ assert.equal(f.get().agentStatuses.s.isRunning,false);
+});
+
+test('an old turn checkpoint cannot replace a new turn activity',()=>{
+ const f=fixture();f.emit({type:'agent_start'});f.emit(f.status(20));
+ f.emit({type:'error',error:{code:'PROVIDER_ERROR',message:'exhausted'}});
+ f.emit({type:'agent_start'},'next');
+ f.emit(f.status(1,{currentTurnId:'next'}),'next');
+ f.emit(f.status(20,{contextGeneration:2,contextTokens:56}),'turn');
+ assert.equal(f.get().agentStatuses.s.currentTurnId,'next');
+ assert.equal(f.get().agentStatuses.s.activity.attempt,1);
+ assert.equal(f.get().agentStatuses.s.contextTokens,56);
+});
+
+test('confirmed abort is terminal evidence even when the sidecar end event is delayed',()=>{
+ const f=fixture();f.emit({type:'agent_start'});f.emit(f.status(3));
+ Object.assign(f.get().agentStatuses.s,{isRunning:false,currentTurnId:undefined,activity:undefined});
+ f.get().runningSessions.s=false;
+ f.get().latestTurnResults.s={turnId:'turn',status:'completed',finishedAt:Date.now(),errorCode:'TURN_ABORTED'};
+ f.emit(f.status(4));f.emit({type:'agent_start'});
+ assert.equal(f.get().agentStatuses.s.activity,undefined);assert.equal(f.get().runningSessions.s,false);
+ f.emit(f.status(4,{contextGeneration:2,contextTokens:88}));
+ assert.equal(f.get().agentStatuses.s.contextTokens,88);assert.equal(f.get().agentStatuses.s.isRunning,false);
+ f.emit({type:'agent_start'},'next');f.emit(f.status(1,{currentTurnId:'next'}),'next');
+ assert.equal(f.get().runningSessions.s,true);assert.equal(f.get().agentStatuses.s.currentTurnId,'next');
+});
+test('TURN_ABORTED records a settled result rather than deleting the clock release signal',()=>{
+ const f=fixture();f.emit({type:'agent_start'});f.emit(f.status(1));
+ f.emit({type:'error',error:{code:'TURN_ABORTED',message:'stopped'}});
+ assert.equal(f.get().latestTurnResults.s.errorCode,'TURN_ABORTED');assert.equal(f.get().latestTurnResults.s.turnId,'turn');
+ assert.equal(f.get().agentStatuses.s.currentTurnId,undefined);
+});

@@ -331,20 +331,16 @@
   overflow: visible;
 }
 
-/* Once the answer/tool stream owns the second line, there is no runtime phase
- * to reserve. Keep only the elapsed row; an empty phase slot was the large
- * white band visible during ordinary streaming. A persisted reconnect row
- * does not take this branch because it supplies real phase content. */
+/* The clock stays mounted, but an empty phase must not reserve a blank row.
+ * Resumed thinking/prose is laid out after this prefix, not inside the slot. */
 .transcript-runtime-status[data-phase-empty="true"] {
   gap: 0;
   height: calc(var(--turn-process-header-height, 34px) + 12px);
   min-height: calc(var(--turn-process-header-height, 34px) + 12px);
 }
 
-.transcript-runtime-status[data-phase-empty="true"] > .transcript-runtime-phase {
-  height: 0;
-  min-height: 0;
-  overflow: hidden;
+.transcript-runtime-phase[data-phase-empty="true"] {
+  display: none;
 }
 
 .transcript-runtime-timing {
@@ -389,24 +385,17 @@
   margin-bottom: 0;
 }
 
-/* Keep the inner runtime slot mounted across retry phase changes. An empty
- * slot has no height and no overflow, but its stable DOM position prevents
- * reconnect text from being inserted above the answer and moving the clock. */
-.turn-process-runtime-phase[data-phase-empty="true"] {
+/* Empty runtime slots remain in the DOM for stable identity, not geometry.
+ * Apply during streaming too: waiting until the turn settles left a blank line
+ * between the clock and resumed content for the entire tool/response run. */
+.turn-process > .turn-process-runtime-phase[data-phase-empty="true"] {
+  display: none;
   height: 0;
   min-height: 0;
-  overflow: hidden;
+  margin: 0;
 }
 
-.turn-process[data-phase-empty="true"] {
-  gap: 0;
-}
-
-.turn-process[data-phase-empty="true"] > .turn-process-runtime-phase {
-  margin-top: 0;
-}
-
-.transcript-runtime-phase > :is(.run-activity-indicator, .planning-state-indicator, .transcript-runtime-reconnect) {
+.transcript-runtime-phase > :is(.run-activity-indicator, .planning-state-indicator) {
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -422,13 +411,6 @@
   overflow: hidden;
 }
 
-/* A reconnect is a completed transcript event, not a transient spinner. It
- * stays in the same phase row after the provider resumes, so the resumed
- * answer/tool content is appended below it without a remove/reinsert jump. */
-.transcript-runtime-phase > .transcript-runtime-reconnect {
-  color: var(--chat-tool-ink, var(--ds-info));
-  opacity: 1;
-}
 
 /* Keep the phase glyph inside the conversation column. It participates in the
  * same inline row as the label so the glyph cannot protrude past the pane's

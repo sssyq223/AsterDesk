@@ -21,7 +21,8 @@ export type TranscriptView = {
 };
 
 export const EMPTY_TRANSCRIPT: UiMessage[] = [];
-export const TRANSCRIPT_PAGE_SIZE = 100;
+export const TRANSCRIPT_PAGE_SIZE = 100; // Explicit message/search windows only.
+export const TRANSCRIPT_CONVERSATION_PAGE_SIZE = 10;
 export const TRANSCRIPT_SEARCH_PAGE_SIZE = 60;
 export const TRANSCRIPT_CONTENT_LIMIT = 64 * 1024;
 

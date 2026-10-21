@@ -33,7 +33,19 @@ test("target order handles both edges, no-ops and all locked boundaries without 
   for (const target of [destination("a"), destination("b"), destination("missing"), destination("c", "after", "s2")]) {
     assert.equal(reorderQueuedPrompt(queues, "s1", "a", target), queues);
   }
-  for (const lock of [{ priority: 1 }, { sendingNow: true }]) {
+  // In-flight transport stays a hard boundary: a move must not jump over a row
+  // whose delivery is still being decided.
+  const busy = { ...queues, s1: [queues.s1[0], { ...queues.s1[1], sendingNow: true }, queues.s1[2]] };
+  assert.equal(reorderQueuedPrompt(busy, "s1", "a", destination("c", "after")), busy);
+  assert.equal(reorderQueuedPrompt(busy, "s1", "c", destination("a")), busy);
+  // Match Host boundaries: priority, transport and uncertain receipt rows cannot
+  // be crossed or used as a drop target. Ordinary neighbours still reorder.
+  for (const lock of [{ priority: 0 }, { sendingNow: true }, { queueStatus: "ambiguous" }, { queueStatus: "delivered" }]) {
+    const locked = { ...queues, s1: [{ ...queues.s1[0], ...lock }, queues.s1[1], queues.s1[2]] };
+    assert.equal(reorderQueuedPrompt(locked, "s1", "b", destination("a")), locked);
+    assert.equal(reorderQueuedPrompt(locked, "s1", "c", destination("a", "after")), locked);
+    assert.equal(reorderQueuedPrompt(locked, "s1", "a", destination("c")), locked);
+    assert.deepEqual(ids(reorderQueuedPrompt(locked, "s1", "c", destination("b")).s1), ["a", "c", "b"]);
   }
 });
 
@@ -46,7 +58,7 @@ test("pending rows reorder locally before Host admission without durable reorder
   assert.deepEqual(ids(f.get().queuedPrompts.s1), ["pending:q1", "a", "c"]);
 });
 
-test("one durable move, refresh on success, and session switches never write into another session", async () => {
+test("one durable move paints locally, avoids a stale refresh, and session switches never write into another session", async () => {
   const f = fixture();
   let release;
   let calls = 0;
@@ -58,7 +70,7 @@ test("one durable move, refresh on success, and session switches never write int
   };
   api.listQueuedPrompts = async (sessionId) => { assert.equal(sessionId, "s1"); return { entries: entries([f.rows[2], f.rows[0], f.rows[1]]) }; };
   const pending = f.slice.moveQueuedPrompt("c", destination("a"));
-  assert.deepEqual(ids(f.get().queuedPrompts.s1), ["a", "b", "c"]);
+  assert.deepEqual(ids(f.get().queuedPrompts.s1), ["c", "a", "b"]);
   await f.slice.moveQueuedPrompt("c", destination("a"));
   assert.equal(calls, 1);
   f.get().activeSessionId = "s2";
@@ -101,13 +113,16 @@ test("full queue gives only localized limit and restores the entire composer dra
   new Function("require", "exports", code)((id) => {
     if (id === "react") return { useRef: (value) => ({ current: value }), useState: (value) => [value, () => {}] };
     if (id === "@asterdesk/shared") return { serializeInlineComposerFileReferences: (text) => text, serializeComposerFileReferences: (text) => text };
+    if (id.endsWith("/image-attachments")) return { isImageReference: (reference) => reference.kind === "image" };
+    if (id.endsWith("/referenced-image-cache")) return { loadReferencedImage: async () => null };
+    if (id.endsWith("/stores/app-store")) return { useAppStore: { getState: f.get } };
     return {}; // Unused enhancement/slash-command imports.
   }, exports);
   let visibleDraft = f.draft;
   const submit = exports.useComposerSubmit({
     value: f.draft.text, draftKey: "session:s1", activeSessionId: "s1", modelReady: true, sendBlocked: false, pasting: false,
     activeFileReferences: f.draft.fileReferences, t: i18n.t.bind(i18n), sendPrompt: f.slice.sendPrompt, showToast: f.get().showToast,
-    draft: { ref: { current: null }, draftSnapshot: () => f.draft,
+    draft: { ref: { current: null }, fileReferencesRef: { current: f.draft.fileReferences }, draftSnapshot: () => f.draft,
       clearDraftForKey: () => { visibleDraft = null; },
       restoreDraftForKey: (key, draft) => { assert.equal(key, "session:s1"); visibleDraft = draft; } },
   });

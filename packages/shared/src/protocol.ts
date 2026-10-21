@@ -333,6 +333,8 @@ export const IPC = {
     pluginLauncherShown: "asterdesk/pluginLauncher/event/shown",
     agentMessage: "asterdesk/agent/event/message",
     agentQueueChanged: "asterdesk/agent/event/queueChanged",
+    /** A watched repository root changed on disk (commit, checkout, edits). */
+    projectGitChanged: "asterdesk/project/event/gitChanged",
     hostStatus: "asterdesk/app/event/hostStatus",
     toast: "asterdesk/app/event/toast",
     browserState: "asterdesk/browser/event/state",

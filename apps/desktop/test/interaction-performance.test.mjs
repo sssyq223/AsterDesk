@@ -152,7 +152,7 @@ test("a new user turn reserves answer space before bottom follow", () => {
   assert.match(turnStartEffect, /submittedTurnActiveRef\.current = true/);
   assert.match(turnStartEffect, /pinnedRef\.current = false/);
   assert.match(turnStartEffect, /userReleasedFollowRef\.current = true/);
-  assert.match(transcript, /if \(runway === 0\) \{/);
+  assert.match(transcript, /if \(runway === 0 && !submittedMotionRef.current\) \{/);
   assert.match(transcript, /userReleasedFollowRef\.current = true/);
   assert.match(transcript, /positionSubmittedTurn/);
   assert.match(transcript, /--submitted-turn-runway/);

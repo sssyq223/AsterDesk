@@ -1,3 +1,5 @@
+import { mergePagedSessionMessages } from "../../lib/session-transcript";
+import { TRANSCRIPT_CONVERSATION_PAGE_SIZE } from "../../lib/transcript-reading";
 import i18n from "i18next";
 import { prepareTranscriptAction } from "../runtime/transcript-action";
 import type {
@@ -322,6 +324,7 @@ export function createSessionSlice({
     prefetchSession: async (id) => {
       if (!id || runtime.sessionTranscriptCache.has(id)) return;
       await runtime.loadSessionDetail(id, {
+        conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
         contentLimit: 64 * 1024,
       });
     },
@@ -403,17 +406,18 @@ export function createSessionSlice({
         if (!runtime.navigationIntentIsCurrent(intent)) return;
         const summary = get().sessions.find((session) => session.id === id);
         const detailPromise = runtime.loadSessionDetail(id, {
+          conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
           contentLimit: 64 * 1024,
         });
         let detail: Awaited<typeof detailPromise> | undefined;
         const retainedMessages =
           runtime.sessionTranscriptCache.get(id) ?? get().retainedTranscripts[id];
-        // Change marker: cold sessions reveal their pane before the uncapped
-        // transcript detail settles; the complete snapshot replaces it later.
+        // Change marker: cold sessions reveal their pane before the bounded
+        // transcript detail settles; the newest complete conversation page replaces it later.
         if (retainedMessages && get().activeSessionId !== id && summary) {
           commitSelection(retainedMessages, true);
         } else if (summary && get().activeSessionId !== id) {
-          // Reveal the destination pane immediately. The full detail request
+          // Reveal the destination pane immediately. The bounded detail request
           // continues in the background and replaces this empty snapshot in
           // one commit; keeping the empty history window closed prevents a
           // top scroll during the read from starting the old 100-row pager.
@@ -485,7 +489,7 @@ export function createSessionSlice({
             : undefined;
         const selectedMessages = detail.session
           ? liveMessages
-            ? mergeLiveSessionMessages(detail.session.messages ?? [], liveMessages)
+            ? mergePagedSessionMessages(detail.session.messages ?? [], liveMessages)
             : detail.session.messages ?? []
           : liveMessages ?? [];
         if (detail.session) {

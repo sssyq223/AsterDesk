@@ -1,3 +1,4 @@
+import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import type {
   AgentEventEnvelope,
   SessionSummary,
@@ -76,6 +77,7 @@ export type SessionRuntime = {
     options?: {
       messageBefore?: number;
       messageLimit?: number;
+      conversationLimit?: number;
       contentLimit?: number;
     },
   ) => ReturnType<typeof api.getSession>;
@@ -132,6 +134,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   const pendingSessionConfigurations = new Map<string, SessionConfiguration>();
   const sessionConfigurationFlushes = new Map<string, Promise<void>>();
   const sessionDetailLoads = new Map<string, ReturnType<typeof api.getSession>>();
+  const displayedDetailRequests = new Map<string, string>();
   const toolStartsByCallId = new Map<string, ToolStart>();
   const optimisticUserMessageIdsBySession = new Map<string, Set<string>>();
   const emptyOptimisticMessageIds = new Set<string>();
@@ -160,13 +163,17 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     options?: {
       messageBefore?: number;
       messageLimit?: number;
+      conversationLimit?: number;
       contentLimit?: number;
     },
   ) {
-    const active = sessionDetailLoads.get(id);
-    if (active && options?.messageBefore === undefined) return active;
+    const requestKey = JSON.stringify([id, options?.messageBefore ?? null,
+      options?.messageLimit ?? null, options?.conversationLimit ?? null, options?.contentLimit ?? null]);
+    const active = sessionDetailLoads.get(requestKey);
+    if (options?.messageBefore === undefined) displayedDetailRequests.set(id, requestKey);
+    if (active) return active;
     const request = api.getSession(id, options).then((detail) => {
-      if (detail.session && options?.messageBefore === undefined) {
+      if (detail.session && options?.messageBefore === undefined && displayedDetailRequests.get(id) === requestKey) {
         const state = get();
         const liveMessages =
           sessionTranscriptCache.get(id) ?? state.retainedTranscripts[id];
@@ -180,7 +187,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
         const messages =
           liveTurn &&
           liveMessages
-            ? mergeLiveSessionMessages(detail.session.messages ?? [], liveMessages)
+            ? (options?.conversationLimit ? mergePagedSessionMessages : mergeLiveSessionMessages)(detail.session.messages ?? [], liveMessages)
             : detail.session.messages ?? [];
         cacheSessionTranscript(id, messages, {
           messageStart: detail.session.messageStart ?? 0,
@@ -190,13 +197,12 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
       }
       return detail;
     });
-    if (options?.messageBefore === undefined) sessionDetailLoads.set(id, request);
+    sessionDetailLoads.set(requestKey, request);
     const clear = () => {
       if (
-        options?.messageBefore === undefined &&
-        sessionDetailLoads.get(id) === request
+        sessionDetailLoads.get(requestKey) === request
       ) {
-        sessionDetailLoads.delete(id);
+        sessionDetailLoads.delete(requestKey);
       }
     };
     void request.then(clear, clear);

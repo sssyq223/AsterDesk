@@ -97,9 +97,12 @@ export async function onLoad() {
       const action = String(args?.action ?? "").trim();
       switch (action) {
         case "navigate": {
+          // Reuse the agent's browsing tab by default; `newTab` keeps the
+          // current page on screen when that page still matters.
           const state = await pi.browser.navigate({
             url: args?.url ? String(args.url) : undefined,
             path: args?.path ? String(args.path) : undefined,
+            newTab: args?.newTab === true,
           });
           return withPage({ ok: true, action, state });
         }
@@ -121,15 +124,15 @@ export async function onLoad() {
           });
         }
         case "click": {
-          await pi.browser.click({ uid: String(args?.uid ?? "") });
+          const pointer = await pi.browser.click({ uid: String(args?.uid ?? "") });
           if (args?.snapshotAfter !== false) {
             try {
-              return withPage({ ok: true, action, uid: args?.uid, ...(await pi.browser.snapshot()) });
+              return withPage({ ok: true, action, uid: args?.uid, pointer, ...(await pi.browser.snapshot()) });
             } catch (error) {
-              return withPage({ ok: true, action, uid: args?.uid, snapshotError: String(error?.message ?? error) });
+              return withPage({ ok: true, action, uid: args?.uid, pointer, snapshotError: String(error?.message ?? error) });
             }
           }
-          return withPage({ ok: true, action, uid: args?.uid });
+          return withPage({ ok: true, action, uid: args?.uid, pointer });
         }
         case "fill": {
           await pi.browser.fill({

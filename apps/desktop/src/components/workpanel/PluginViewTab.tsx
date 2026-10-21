@@ -4,6 +4,19 @@ import { api } from "../../lib/api";
 import { pluginViewIcon } from "../../lib/plugin-view-icons";
 import { IconPlug } from "../icons";
 import { WorkTabEmpty } from "./WorkTabEmpty";
+import { guestBounds } from "../../lib/guest-bounds";
+/**
+ * Height of the floating shell control row that overlaps the dock while it is
+ * maximized. A native view cannot be layered under DOM content, so the guest is
+ * pulled down by this much to keep those controls clickable.
+ */
+function readChromeHeight(): number {
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(
+    "--ds-toolbar-height",
+  );
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
 
 /**
  * A plugin-contributed work panel view (ADR 0104).
@@ -23,6 +36,7 @@ export function PluginViewTab({
   icon,
   blocked = false,
   sessionId,
+  tabId,
   location,
 }: {
   pluginId: string;
@@ -31,11 +45,16 @@ export function PluginViewTab({
   icon?: string;
   blocked?: boolean;
   sessionId?: string;
+  tabId?: string;
   location?: string;
 }) {
   const { t } = useTranslation();
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [failed, setFailed] = useState(false);
+  const latestLocationRef = useRef(location);
+  latestLocationRef.current = location;
+  // Browser URL changes already happened in the guest; do not reopen chrome.
+  const openLocationKey = pluginId === "pi.browser" && viewId === "browser" ? undefined : location;
 
   // Create the view, and re-create it whenever the plugin's lifecycle changed
   // underneath us: a crash, a development reload, or a re-enable all destroy
@@ -43,7 +62,8 @@ export function PluginViewTab({
   useEffect(() => {
     let current = true;
     const open = () => {
-      void api.pluginViewOpen(pluginId, viewId, { sessionId, location }).then(
+      const location = latestLocationRef.current;
+      void api.pluginViewOpen(pluginId, viewId, { sessionId, tabId, location }).then(
         () => {
           if (current) setFailed(false);
         },
@@ -60,17 +80,19 @@ export function PluginViewTab({
     return () => {
       current = false;
       off();
+      // A resource/session switch or collapse is not a permanent tab close.
+      // Guest eviction is bounded by BrowserPane's LRU; explicit close owns disposal.
     };
-  }, [pluginId, viewId, sessionId, location]);
+  }, [pluginId, viewId, sessionId, tabId, openLocationKey]);
 
   useEffect(() => {
     const surface = surfaceRef.current;
     if (!surface || failed) return;
-    void api.pluginViewSetVisible(pluginId, viewId, !blocked, sessionId);
+    void api.pluginViewSetVisible(pluginId, viewId, !blocked, sessionId, tabId);
     return () => {
-      void api.pluginViewSetVisible(pluginId, viewId, false);
+      void api.pluginViewSetVisible(pluginId, viewId, false, sessionId, tabId);
     };
-  }, [pluginId, viewId, blocked, failed, sessionId]);
+  }, [pluginId, viewId, blocked, failed, sessionId, tabId]);
 
   useEffect(() => {
     const surface = surfaceRef.current;
@@ -80,20 +102,37 @@ export function PluginViewTab({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const rect = surface.getBoundingClientRect();
-        void api.pluginViewSetBounds({
-          x: rect.x,
-          y: rect.y,
-          width: rect.width,
-          height: rect.height,
-        });
+        // A native view is painted above the DOM, so any shell control that
+        // overlaps it becomes unclickable. That is what made a maximized browser
+        // tab feel frozen: the pass-through chrome row sits at the top of the
+        // window and the guest covered it. The guest is pulled below that row.
+        const chromeInset = document.querySelector(".app-shell[data-work-panel-maximized]")
+          ? readChromeHeight()
+          : 0;
+        void api.pluginViewSetBounds(
+          guestBounds({
+            rect: {
+              x: rect.x,
+              y: rect.y,
+              width: rect.width,
+              height: rect.height,
+            },
+            chromeHeight: chromeInset,
+          }),
+        );
       });
     };
+    // Compositor-only dock motion does not resize this placeholder. Reconcile
+    // native coordinates once more after it settles, not on every frame.
+    const panel = surface.closest(".work-panel");
+    panel?.addEventListener("animationend", report);
     const observer = new ResizeObserver(report);
     observer.observe(surface);
     window.addEventListener("resize", report);
     report();
     return () => {
       observer.disconnect();
+      panel?.removeEventListener("animationend", report);
       window.removeEventListener("resize", report);
       cancelAnimationFrame(frame);
     };

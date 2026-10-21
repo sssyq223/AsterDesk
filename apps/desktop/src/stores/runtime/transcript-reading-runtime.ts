@@ -6,6 +6,7 @@ import {
   extendTranscriptView,
   TRANSCRIPT_CONTENT_LIMIT,
   TRANSCRIPT_PAGE_SIZE,
+  TRANSCRIPT_CONVERSATION_PAGE_SIZE,
   TRANSCRIPT_SEARCH_PAGE_SIZE,
   transcriptViewFromSession,
   transcriptWasRewritten,
@@ -131,7 +132,9 @@ export function createTranscriptReadingRuntime({ get, set }: StoreAccess, read: 
         const { session } = await read(sessionId, {
           messageBefore:
             direction === "before" ? view.messageStart : (view.messageEnd ?? 0) + limit,
-          messageLimit: limit,
+          ...(view.focus || direction === "after"
+            ? { messageLimit: limit }
+            : { conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE }),
           contentLimit: TRANSCRIPT_CONTENT_LIMIT,
         });
         if (get().transcriptViews[sessionId] !== pending) return;

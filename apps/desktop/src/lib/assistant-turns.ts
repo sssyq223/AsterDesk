@@ -372,7 +372,10 @@ export function buildTranscriptEntries(
     }
     return true;
   });
-  return { entries: insertCompactionRows(projectedEntries, compactions), visible };
+  return {
+    entries: insertCompactionRows(projectedEntries, compactions, messages),
+    visible,
+  };
 }
 
 function entryContainsMessage(entry: TranscriptEntry, messageId: string): boolean {
@@ -431,12 +434,80 @@ function insertCompactionPart(
   return undefined;
 }
 
-/** Keep completed compactions visible at the point where their checkpoint ends. */
+/** First and last durable position of everything one entry renders. */
+function entryMessageBounds(
+  entry: TranscriptEntry,
+  order: ReadonlyMap<string, number>,
+): { first: number; last: number } | undefined {
+  let first = Number.POSITIVE_INFINITY;
+  let last = -1;
+  const consider = (id: string) => {
+    const index = order.get(id);
+    if (index === undefined) return;
+    if (index < first) first = index;
+    if (index > last) last = index;
+  };
+  if (entry.kind === "message" || entry.kind === "assistant-error") {
+    consider(entry.message.id);
+  } else if (entry.kind === "assistant-turn") {
+    for (const part of entry.parts) {
+      if (part.kind === "message") {
+        consider(part.message.id);
+      } else if (part.kind === "activity") {
+        for (const item of part.items) consider(item.message.id);
+      }
+    }
+  }
+  return last < 0 ? undefined : { first, last };
+}
+
+/**
+ * Index of the entry a mark precedes when neither of its anchors renders.
+ *
+ * `0` is a position, not a fallback: a checkpoint whose anchors are older than
+ * the loaded window covers history above everything on screen. Otherwise the
+ * row goes right after the entry that still renders its anchor, so an anchor
+ * the transcript folds away no longer pushes the row to the top of the
+ * transcript.
+ */
+function compactionInsertIndex(
+  entries: readonly TranscriptEntry[],
+  order: ReadonlyMap<string, number>,
+  mark: ContextCompactionMark,
+): number {
+  const anchor =
+    order.get(mark.throughMessageId) ??
+    (mark.firstKeptMessageId ? order.get(mark.firstKeptMessageId) : undefined);
+  if (anchor === undefined) return 0;
+  for (let index = 0; index < entries.length; index += 1) {
+    const bounds = entryMessageBounds(entries[index], order);
+    if (!bounds) continue;
+    if (anchor < bounds.first) return index;
+    if (anchor <= bounds.last) return index + 1;
+  }
+  return entries.length;
+}
+
+/**
+ * Keep completed compactions visible at the point where their checkpoint ends.
+ *
+ * Row positions are resolved against the full message order, not only the
+ * rendered rows. An asynchronous install can anchor a checkpoint to a frame the
+ * transcript folds away (an empty assistant frame, a delegate row) or one a
+ * bounded window cuts off; resolving those against rendered rows alone used to
+ * leave the mark without any anchor and drop it at the very top of the
+ * transcript, so a finished compaction showed up in the wrong place.
+ */
 function insertCompactionRows(
   entries: TranscriptEntry[],
   compactions: readonly ContextCompactionMark[],
+  messages: readonly UiMessage[] = [],
 ): TranscriptEntry[] {
   if (compactions.length === 0) return entries;
+  const messageOrder = new Map<string, number>();
+  messages.forEach((message, index) => {
+    if (!messageOrder.has(message.id)) messageOrder.set(message.id, index);
+  });
   const visibleThroughIds = new Set(
     compactions
       .filter((mark) =>
@@ -445,7 +516,10 @@ function insertCompactionRows(
       .map((mark) => mark.throughMessageId),
   );
   const result: TranscriptEntry[] = [];
+  const insertedMarkIds = new Set<string>();
+  const entryStart: number[] = [];
   for (const entry of entries) {
+    entryStart.push(result.length);
     // A bounded transcript can begin after the message that the checkpoint
     // covered. Anchor the row before the first retained message instead of
     // letting it fall through to the tail.
@@ -456,6 +530,7 @@ function insertCompactionRows(
         entryContainsMessage(entry, mark.firstKeptMessageId)
       ) {
         result.push({ kind: "compaction", mark });
+        insertedMarkIds.add(mark.id);
       }
     }
     const anchoredMarks = compactions.filter((mark) =>
@@ -476,14 +551,38 @@ function insertCompactionRows(
         );
         if (withCheckpoint) {
           segments.splice(index, 1, withCheckpoint);
+          insertedMarkIds.add(mark.id);
           continue;
         }
       }
       segments.splice(index, 1, segment, { kind: "compaction", mark });
+      insertedMarkIds.add(mark.id);
     }
     result.push(...segments);
   }
-  return result;
+  entryStart.push(result.length);
+  // Marks whose turn-internal anchor does not render still get a computed
+  // position, so nothing is prepended just because it could not be anchored.
+  const pending = new Map<number, ContextCompactionMark[]>();
+  for (const mark of compactions) {
+    if (insertedMarkIds.has(mark.id)) continue;
+    const target = compactionInsertIndex(entries, messageOrder, mark);
+    const bucket = pending.get(target);
+    if (bucket) bucket.push(mark);
+    else pending.set(target, [mark]);
+  }
+  if (pending.size === 0) return result;
+  const placed: TranscriptEntry[] = [];
+  for (let index = 0; index <= entries.length; index += 1) {
+    for (const mark of pending.get(index) ?? []) {
+      placed.push({ kind: "compaction", mark });
+    }
+    if (index === entries.length) break;
+    for (let cursor = entryStart[index]; cursor < entryStart[index + 1]; cursor += 1) {
+      placed.push(result[cursor]);
+    }
+  }
+  return placed;
 }
 
 /**

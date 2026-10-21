@@ -118,6 +118,9 @@ pub struct TranscriptRead {
 pub struct TranscriptLayout {
     /// Byte offset of each message line, in file order.
     pub message_offsets: Vec<u64>,
+    /// Top-level non-steering user requests, in physical message coordinates.
+    /// Bodies are not retained by this index.
+    pub request_boundaries: Vec<(usize, String)>,
     /// Byte offset of each compaction line, in file order.
     pub compaction_offsets: Vec<u64>,
     /// Byte length of the file prefix this layout describes.
@@ -316,6 +319,21 @@ pub fn refresh_layout(
 
 /// Scan from `layout.file_len` to the end of the file, appending offsets.
 fn scan_layout(path: &Path, mut layout: TranscriptLayout) -> Result<TranscriptLayout> {
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "camelCase")]
+    struct BoundaryMeta {
+        #[serde(default)]
+        steering: bool,
+        parent_tool_call_id: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Boundary {
+        id: String,
+        role: String,
+        meta: Option<BoundaryMeta>,
+    }
+    let mut request_ids: std::collections::HashSet<String> = layout.request_boundaries
+        .iter().map(|(_, id)| id.clone()).collect();
     let mut file = match File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -343,7 +361,16 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout) -> Result<TranscriptLa
             break;
         }
         match sniff_line_kind(line.trim_end()) {
-            Some("message") => layout.message_offsets.push(offset),
+            Some("message") => {
+                if let Ok(boundary) = serde_json::from_str::<Boundary>(&line) {
+                    let meta = boundary.meta.unwrap_or_default();
+                    if boundary.role == "user" && !meta.steering && meta.parent_tool_call_id.is_none()
+                        && request_ids.insert(boundary.id.clone()) {
+                        layout.request_boundaries.push((layout.message_count(), boundary.id));
+                    }
+                }
+                layout.message_offsets.push(offset);
+            },
             Some("compaction") => layout.compaction_offsets.push(offset),
             _ => {}
         }

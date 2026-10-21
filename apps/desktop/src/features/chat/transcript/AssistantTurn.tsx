@@ -654,6 +654,8 @@ export const AssistantTurn = memo(function AssistantTurn({
                       (part.message.thinking || "").trim() ||
                       part.message.error,
                   );
+                // Persistence does not imply visibility: checkpoints keep their
+                // chronological position, but fold with the turn's process.
                 const showStep = open ||
                   ((isActive || preserveUnfinishedProcess) &&
                     (part.kind === "activity" || hasVisibleMessage));

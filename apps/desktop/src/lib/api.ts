@@ -352,6 +352,8 @@ export type SessionHistoryReadOptions = {
   messageAround?: string;
   /** Return the newest page ending before this zero-based message offset. */
   messageBefore?: number;
+  /** Whole user/assistant groups; steering and tools do not start a new group. */
+  conversationLimit?: number;
   /** Maximum number of messages in the returned page. */
   messageLimit?: number;
   /** Maximum characters per displayed message/value field. */
@@ -1170,10 +1172,10 @@ export const api = {
   pluginViewOpen: (
     pluginId: string,
     viewId: string,
-    extra?: { sessionId?: string; location?: string },
+    extra?: { sessionId?: string; tabId?: string; location?: string },
   ) => invoke(IPC.invoke.pluginViewOpen, { pluginId, viewId, ...extra }),
-  pluginViewClose: (pluginId: string, viewId: string) =>
-    invoke(IPC.invoke.pluginViewClose, { pluginId, viewId }),
+  pluginViewClose: (pluginId: string, viewId: string, tabId?: string) =>
+    invoke(IPC.invoke.pluginViewClose, { pluginId, viewId, tabId }),
   pluginViewSetBounds: (bounds: {
     x: number;
     y: number;
@@ -1185,12 +1187,14 @@ export const api = {
     viewId: string,
     visible: boolean,
     sessionId?: string,
+    tabId?: string,
   ) =>
     invoke(IPC.invoke.pluginViewSetVisible, {
       pluginId,
       viewId,
       visible,
       sessionId,
+      tabId,
     }),
   marketRefresh: (force = true) =>
     invoke<{
@@ -1392,6 +1396,13 @@ export const api = {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.browserState, (payload) =>
       listener(payload as BrowserState),
+    );
+  },
+  /** Fires when a watched repository changed on disk. */
+  onProjectGitChanged: (listener: (event: { path: string }) => void) => {
+    if (!window.piDesktop?.on) return () => undefined;
+    return window.piDesktop.on(IPC.event.projectGitChanged, (payload) =>
+      listener(payload as { path: string }),
     );
   },
   onBrowserPreview: (

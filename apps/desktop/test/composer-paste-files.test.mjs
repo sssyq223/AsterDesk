@@ -25,7 +25,7 @@ test("large text paste repaints the chip when its reference map arrives", () => 
   assert.match(draft, /editorReferenceMapRef\.current = references/);
   assert.match(
     draft,
-    /editorValueRef\.current === value &&[\s\S]*editorReferenceMapRef\.current === referenceByToken/,
+    /editorValueRef\.current === value &&[\s\S]*sameEditorReferences\(editorReferenceMapRef\.current, referenceByToken\)/,
   );
   assert.match(draft, /valueRef\.current = nextText;\s*fileReferencesRef\.current = nextReferences;/);
 });

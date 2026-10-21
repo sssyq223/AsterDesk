@@ -402,7 +402,7 @@ export type PluginHostServices = {
   /** Work-panel guest + CDP, gated by `browser.cdp` in the runtime. */
   browser?: {
     navigate: (
-      input: { url?: string; path?: string },
+      input: { url?: string; path?: string; newTab?: boolean },
       sessionId?: string,
     ) => Promise<unknown>;
     action: (action: "back" | "forward" | "reload" | "stop") => void;
@@ -415,8 +415,8 @@ export type PluginHostServices = {
       input?: { fullPage?: boolean },
       sessionId?: string,
     ) => Promise<unknown>;
-    click: (uid: string) => Promise<void>;
-    fill: (uid: string, text: string) => Promise<void>;
+    click: (uid: string) => Promise<{ x: number; y: number; label: string }>;
+    fill: (uid: string, text: string) => Promise<{ label: string }>;
     evaluate: (expression: string) => Promise<unknown>;
     console: (limit?: number) => unknown;
     cdp: (method: string, params?: unknown) => Promise<unknown>;
@@ -4117,12 +4117,21 @@ export class PluginRuntime {
         return api.snapshot();
       case "screenshot":
         return api.screenshot({ fullPage: payload?.fullPage === true });
-      case "click":
-        await api.click(String(payload?.uid ?? ""));
-        return { ok: true };
-      case "fill":
-        await api.fill(String(payload?.uid ?? ""), String(payload?.text ?? ""));
-        return { ok: true };
+      case "click": {
+        const hit = (await api.click(String(payload?.uid ?? ""))) as
+          | { x?: number; y?: number; label?: string }
+          | undefined;
+        // Carry the element's own name back: the transcript names the control
+        // ("刷新"按钮) instead of echoing the accessibility uid.
+        return { ok: true, ...(hit ?? {}) };
+      }
+      case "fill": {
+        const filled = (await api.fill(
+          String(payload?.uid ?? ""),
+          String(payload?.text ?? ""),
+        )) as { label?: string } | undefined;
+        return { ok: true, ...(filled ?? {}) };
+      }
       case "evaluate":
         return api.evaluate(String(payload?.expression ?? ""));
       case "console":
@@ -5549,7 +5558,9 @@ export class PluginRuntime {
           this.busUnsubscribe(loaded, subscriptionId),
       },
       browser: {
-        navigate: async (input: { url?: string; path?: string } = {}) => {
+        navigate: async (
+          input: { url?: string; path?: string; newTab?: boolean } = {},
+        ) => {
           this.assertPermission(loaded, "browser.cdp");
           if (!this.services.browser) {
             throw apiError("UNAVAILABLE", "browser host missing");
@@ -5639,7 +5650,7 @@ export class PluginRuntime {
             throw apiError("UNAVAILABLE", "browser host missing");
           }
           const uid = typeof input === "string" ? input : String(input?.uid ?? "");
-          await this.services.browser.click(uid);
+          return this.services.browser.click(uid);
         },
         fill: async (
           input: string | { uid?: string; text?: string },

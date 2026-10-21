@@ -264,6 +264,7 @@ export function registerSessionIpc({
             messageBefore?: number;
             messageAround?: string;
             messageLimit?: number;
+            conversationLimit?: number;
             contentLimit?: number;
           },
     ) => {
@@ -283,6 +284,9 @@ export function registerSessionIpc({
             : {}),
           ...(Number.isInteger(request.messageBefore) && request.messageBefore! >= 0
             ? { messageBefore: request.messageBefore }
+            : {}),
+          ...(Number.isInteger(request.conversationLimit) && request.conversationLimit! > 0
+            ? { conversationLimit: request.conversationLimit }
             : {}),
           ...(Number.isInteger(request.messageLimit) && request.messageLimit! > 0
             ? { messageLimit: request.messageLimit }

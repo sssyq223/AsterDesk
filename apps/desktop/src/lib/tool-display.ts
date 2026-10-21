@@ -103,11 +103,117 @@ export function getBrowserToolAction(
     : null;
 }
 
+const AX_ROLE_NAMES: Record<string, string> = {
+  button: "按钮",
+  link: "链接",
+  textbox: "输入框",
+  searchbox: "搜索框",
+  combobox: "下拉框",
+  checkbox: "勾选框",
+  radio: "单选框",
+  tab: "标签页",
+  menuitem: "菜单项",
+  menuitemcheckbox: "菜单项",
+  switch: "开关",
+  slider: "滑块",
+  img: "图片",
+  image: "图片",
+  heading: "标题",
+  listitem: "列表项",
+  StaticText: "文本",
+  RootWebArea: "页面",
+  generic: "元素",
+  Generic: "元素",
+};
+
+/** Turn an accessibility label (`button "刷新"`) into prose (`“刷新”按钮`). */
+export function humanizeBrowserElementLabel(label: string): string {
+  const raw = label.trim();
+  if (!raw) return "";
+  const parsed = raw.match(/^([A-Za-z]+)\s+"(.*)"$/);
+  if (!parsed) return compact(raw, 120);
+  const name = parsed[2].trim();
+  // An unmapped AX role is a raw identifier (`generic`, `nonexistentrole`), not
+  // something to show the reader: fall back to the element's own name.
+  const known = AX_ROLE_NAMES[parsed[1]];
+  const role = known ?? "";
+  if (name && role) return compact(`“${name}”${role}`, 120);
+  if (name) return compact(`“${name}”`, 120);
+  return role || compact(raw, 120);
+}
+
+/**
+ * The element an action touched, in the page's own words.
+ *
+ * A click is identified by a bare accessibility uid (`e12`), which says nothing
+ * to the reader. The snapshot records `role "name"` per uid and the click
+ * response carries that label back, so the row can name the control instead of
+ * echoing the uid. The host result arrives either inline or wrapped in
+ * `details` / `content[].text`, exactly like the other browser summaries.
+ */
+export function getBrowserElementLabel(result: unknown): string {
+  const envelope = recordFromUnknown(result);
+  if (!envelope) return "";
+  const candidates: unknown[] = [
+    envelope,
+    envelope.details,
+    recordFromUnknown(envelope.result),
+  ];
+  if (Array.isArray(envelope.content)) {
+    for (const block of envelope.content) {
+      const record = recordFromUnknown(block);
+      if (!record) continue;
+      candidates.push(record, recordFromUnknown(record.text));
+    }
+  }
+  for (const candidate of candidates) {
+    const record = recordFromUnknown(candidate);
+    if (!record) continue;
+    const label = record.label;
+    if (typeof label === "string" && label.trim()) {
+      return humanizeBrowserElementLabel(label);
+    }
+  }
+  return "";
+}
+
+/** The site an action happened on, so a row names its page as well as its element. */
+export function getBrowserToolSite(args: unknown, result: unknown): string {
+  const fromUrl = (value: unknown): string => {
+    if (typeof value !== "string" || !value.trim()) return "";
+    try {
+      return new URL(value).host.replace(/^www\./, "");
+    } catch {
+      return "";
+    }
+  };
+  const direct = fromUrl(recordFromUnknown(args)?.url);
+  if (direct) return direct;
+  const envelope = recordFromUnknown(result);
+  if (!envelope) return "";
+  const payload = recordFromUnknown(envelope.details) ?? envelope;
+  const page = recordFromUnknown(payload.page) ?? recordFromUnknown(payload.state);
+  return (
+    fromUrl(payload.url) ||
+    fromUrl(page?.url) ||
+    fromUrl(recordFromUnknown(payload.target)?.url)
+  );
+}
+
 export function getBrowserToolTarget(args: unknown): string {
   const record = recordFromUnknown(args);
   if (!record) return "";
   const action = typeof record.action === "string" ? record.action : "";
-  for (const key of ["url", "path", "uid", "method"]) {
+  // `url`/`path` name the page, `uid` names an element on it. Prefer the page so
+  // a row always states which site it is on, even for a click.
+  for (const key of ["url", "path"]) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return compact(value, 180);
+    if (key === "url" && typeof value === "string") return "当前页面";
+  }
+  const uid = record.uid;
+  if (typeof uid === "string" && uid.trim()) return compact(uid, 60);
+  for (const key of ["method"]) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) return compact(value, 180);
   }

@@ -34,6 +34,8 @@ import {
   paintEditorValue,
   readEditorValue,
   setEditorCaret,
+  repaintEditorPreservingSelection,
+  sameEditorReferences,
   type ComposerFileReference,
 } from "../editor";
 import type { ComposerPrefill } from "../model";
@@ -228,11 +230,11 @@ export function useComposerDraft({
     }
     if (
       editorValueRef.current === value &&
-      editorReferenceMapRef.current === referenceByToken
+      sameEditorReferences(editorReferenceMapRef.current, referenceByToken)
     ) {
       return;
     }
-    paintCurrentDraft(element, value);
+    repaintEditorPreservingSelection(element, () => paintCurrentDraft(element, value));
     const pendingCaret = pendingEditorCaretRef.current;
     if (pendingCaret !== null) {
       pendingEditorCaretRef.current = null;

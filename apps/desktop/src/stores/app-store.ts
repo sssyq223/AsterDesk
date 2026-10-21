@@ -444,6 +444,7 @@ const sessionCoordination: SessionCoordination = createSessionCoordination({
 const {
   flushPendingSessionConfiguration,
   rememberSessionCompactions,
+  refreshSessionCompactions,
   commitForkedSession,
   persistSessionAndSelect,
   materializeDraftSession: materializeDraftSessionInternal,
@@ -528,6 +529,7 @@ export const useAppStore = create<AppState>((set, get) => {
     notifyInteractivePrompt,
     triggerAutoTitleSummarization,
     flushPendingSessionConfiguration,
+    refreshSessionCompactions,
     assistantErrorMessage,
     withCompactionMark,
   }),

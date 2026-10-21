@@ -83,10 +83,14 @@ export type WorkspaceDiff = {
 export type BrowserAction = "back" | "forward" | "reload" | "stop";
 
 export type BrowserState = {
+  /** Live AI debugger connection; not an exclusive-control lock. */
+  agentConnected?: boolean;
   url: string;
   title: string;
   /** URL of the page's own favicon, when Chromium reported one. */
   favicon?: string;
+  /** Renderer work-panel tab currently owning the native browser surface. */
+  tabId?: string;
   isLoading: boolean;
   canGoBack: boolean;
   canGoForward: boolean;

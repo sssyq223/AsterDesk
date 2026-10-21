@@ -2025,17 +2025,24 @@
 }
 
 .transcript-completed-changes.is-compact .transcript-completed-changes-totals {
+  display: inline-flex;
   align-items: baseline;
+  align-self: baseline;
   margin-top: 0;
   font: inherit;
+  font-size: inherit;
+  line-height: inherit;
   font-variant-numeric: inherit;
   font-feature-settings: inherit;
+  vertical-align: baseline;
 }
 
 .transcript-completed-changes.is-compact .transcript-completed-changes-totals > .diff-counts,
 .transcript-completed-changes.is-compact .transcript-completed-changes-totals > .diff-counts > span,
 .transcript-completed-changes.is-compact .composer-changes-incomplete {
   font: inherit;
+  font-size: inherit;
+  line-height: inherit;
   font-variant-numeric: inherit;
   font-feature-settings: inherit;
 }
@@ -2355,7 +2362,9 @@
 
 /* Thinking-only activity is a quiet live line. Keep the same box metrics as a
    collapsed activity header so its baseline and text start never jump when the
-   model switches between thinking and a tool call. */
+   model switches between thinking and a tool call. The row is also clamped the
+   same way a run summary is: a flex item only ellipsizes once it can no longer
+   grow, so it needs the explicit shrink + clip that .tool-row-summary carries. */
 .tool-activity-thinking-inline {
   box-sizing: border-box;
   display: flex;
@@ -2370,8 +2379,22 @@
   color: var(--chat-tool-ink, var(--ds-info));
   font-family: var(--font-sans);
   font-size: var(--text-base);
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The line is a bare text node inside a flex container, so the container has to
+   shrink its own inner block to make text-overflow apply at all. This mirrors
+   the width:0 / flex:1 1 0% / min-width:0 chain used by run summaries. */
+.tool-activity-thinking-inline > * {
+  display: block;
+  width: 0;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 0%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The thinking-only row is one transcript step. Its legacy inline margins
@@ -3804,11 +3827,10 @@
   justify-content: center;
   margin-left: 1px;
 }
-/* Reserve the same thumbnail box while the contained image ref is being read.
-   Without a stable box, the fallback file chip paints first and the resolved
-   bitmap replaces it with a larger element, moving the whole user message. */
-.message-attachment-image-slot,
-.message-attachment-image {
+/* Keep the unresolved ref stable, then let the loaded thumbnail use its own
+   intrinsic aspect ratio. The old fixed 140x100 bitmap made a panoramic strip
+   look like a square card because object-fit only changed its contents. */
+.message-attachment-image-slot {
   box-sizing: border-box;
   width: 148px;
   height: 108px;
@@ -3821,8 +3843,28 @@
   border-radius: var(--radius-md);
   background: var(--ds-tile);
 }
-.message-attachment-image { max-width: 148px; max-height: 108px; }
-.message-attachment-image img { width: 140px; height: 100px; max-width: 140px; max-height: 100px; object-fit: contain; }
+.message-attachment-image {
+  box-sizing: border-box;
+  /* Do not stretch a short panorama to the height of its portrait neighbour. */
+  align-self: flex-start;
+  flex: 0 0 auto;
+  width: fit-content;
+  height: fit-content;
+  max-width: min(220px, 100%);
+  max-height: 220px;
+}
+.message-attachment-image.is-loading {
+  width: 148px;
+  height: 108px;
+}
+.message-attachment-image img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 160px;
+  max-height: 160px;
+  object-fit: contain;
+}
 /* Body portal + native top layer: never inherit transcript clipping/thumbnail sizing. */
 dialog.image-lightbox { position:fixed; width:min(78vw, 960px); height:min(78dvh, 720px); max-width:calc(100vw - 48px); max-height:calc(100dvh - 48px); margin:auto; padding:0; box-sizing:border-box; border:1px solid var(--gray-700); border-radius:16px; background:var(--gray-1000); color:var(--gray-0); overflow:hidden; -webkit-app-region:no-drag; }
 dialog.image-lightbox[open] { display:grid; place-items:center; }

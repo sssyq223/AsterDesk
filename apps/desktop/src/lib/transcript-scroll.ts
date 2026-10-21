@@ -37,7 +37,7 @@ export const TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX = 1;
  * Shared by the scroll handler and the history-boundary observer so the two
  * triggers cannot drift apart.
  */
-export const HISTORY_REVEAL_THRESHOLD_PX = 120;
+export const HISTORY_REVEAL_THRESHOLD_PX = 600;
 
 export type TranscriptScrollerGeometry = {
   scrollTop: number;

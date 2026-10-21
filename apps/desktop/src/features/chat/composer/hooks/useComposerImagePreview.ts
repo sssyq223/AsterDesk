@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { api } from "../../../../lib/api";
+import { loadReferencedImage } from "../../../../lib/referenced-image-cache";
 import { useAppStore } from "../../../../stores/app-store";
 import { isImageReference } from "../image-attachments";
 import type { ComposerFileReference } from "../model";
@@ -66,12 +66,13 @@ export function useComposerImagePreview({
     for (const reference of images) {
       if (reference.previewUrl) {
         sources.set(reference.id, { status: "ready", src: reference.previewUrl });
+        if (!reference.path.startsWith("pending-clipboard:")) void loadReferencedImage(workspaceRoot, reference.path, reference.mimeType);
         publish();
         continue;
       }
-      void api.fsReadImageDataUrl(reference.path, reference.mimeType).then(
+      void loadReferencedImage(workspaceRoot, reference.path, reference.mimeType).then(
         (result) => {
-          sources.set(reference.id, result.kind === "image" && result.dataUrl
+          sources.set(reference.id, result?.dataUrl
             ? { status: "ready", src: result.dataUrl }
             : { status: "error" });
           publish();

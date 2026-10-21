@@ -32,10 +32,10 @@ test("reaching the top only loads a genuinely older page", () => {
   assert.doesNotMatch(reachTop, /setWindowSize|growTranscriptWindow/);
 });
 
-test("the complete mount still preserves the prepend anchor for explicit older pages", () => {
+test("history prepends preserve a visible message anchor, not live-tail height changes", () => {
   assert.match(
     transcript,
-    /const delta = el\.scrollHeight - previousHeight;[\s\S]*?\}, \[messages\.length\]\)/,
+    /restoreHistoryAnchor\(el, historyAnchorRef.current\)[\s\S]*?\}, \[messages\]\)/,
   );
   assert.match(transcript, /const hasEarlierHistory = hasMoreBefore;/);
   assert.match(transcript, /onRevealEarlier=\{revealEarlierHistory\}/);

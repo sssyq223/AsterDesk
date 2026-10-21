@@ -80,6 +80,8 @@ export type GitProjectCommit = {
   subject: string;
   author: string;
   authoredAt: string;
+  /** Parent commit SHAs in Git's first-parent order; omitted by older hosts. */
+  parents?: string[];
 };
 
 export type GitProjectWorktree = {

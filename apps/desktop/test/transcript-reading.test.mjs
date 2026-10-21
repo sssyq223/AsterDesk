@@ -169,7 +169,8 @@ test("ordinary history uses the same page ownership and keeps receiving live out
     20,
     "continue the reading cursor, not the live cache cursor",
   );
-  assert.equal(calls[1].messageLimit, 100);
+  assert.equal(calls[1].conversationLimit, 10);
+  assert.equal(calls[1].messageLimit, undefined);
   assert.deepEqual(
     r.visible().map((m) => m.id),
     ["oldest", "older", "tail", "stream"],

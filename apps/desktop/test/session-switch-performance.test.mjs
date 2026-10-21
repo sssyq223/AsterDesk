@@ -29,7 +29,7 @@ const store = [sessionRuntime, sessionSlice, sessionCoordination, events].join("
 const readingRuntime = await readStoreModule("runtime/transcript-reading-runtime.ts");
 const readingView = await read("../src/hooks/use-transcript-view.ts");
 
-test("session activation preloads the complete detail and keeps explicit paging available", () => {
+test("session activation loads ten complete groups and keeps search paging available", () => {
   assert.match(store, /SESSION_TRANSCRIPT_PAGE_SIZE = 100/);
   assert.match(store, /SESSION_TRANSCRIPT_CONTENT_LIMIT = 64 \* 1024/);
   // The shared renderer reader owns history paging; canonical caches remain
@@ -60,19 +60,19 @@ test("session activation preloads the complete detail and keeps explicit paging 
   const prefetch = sessionSlice.match(
     /prefetchSession: async \(id\)[\s\S]*?\n    \},\n\n    selectSession:/,
   )?.[0] ?? "";
-  assert.match(prefetch, /loadSessionDetail\(id, \{\s*contentLimit: 64 \* 1024,/);
+  assert.match(prefetch, /loadSessionDetail\(id, \{\s*conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,\s*contentLimit: 64 \* 1024,/);
   assert.doesNotMatch(prefetch, /messageLimit:/);
   const selection = sessionSlice.match(
     /selectSession: async[\s\S]*?\n    newSession: async/,
   )?.[0] ?? "";
-  assert.match(selection, /loadSessionDetail\(id, \{\s*contentLimit: 64 \* 1024,/);
+  assert.match(selection, /loadSessionDetail\(id, \{\s*conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,\s*contentLimit: 64 \* 1024,/);
   assert.doesNotMatch(selection, /messageLimit:/);
 });
 
 test("session reads are coalesced, bounded, and never globally serialized", () => {
   assert.match(store, /const SESSION_TRANSCRIPT_CACHE_LIMIT = 20/);
   assert.match(store, /const sessionDetailLoads = new Map/);
-  assert.match(store, /const active = sessionDetailLoads\.get\(id\)/);
+  assert.match(store, /const active = sessionDetailLoads\.get\(requestKey\)/);
   assert.match(sessionSlice, /const detailPromise = runtime\.loadSessionDetail\(id, \{/);
   assert.doesNotMatch(store, /sessionSelectionQueue/);
 });
@@ -189,7 +189,7 @@ test("reopening a running session never lets durable detail erase its live tail"
   assert.match(store, /const liveSessionTranscripts = new Set/);
   assert.match(store, /cacheBackgroundTranscriptEvent\(envelope\)/);
   assert.match(store, /const runningAtSelection = stateAtStart\.runningSessions\[id\] === true/);
-  assert.match(store, /mergeLiveSessionMessages\(detail\.session\.messages \?\? \[\], liveMessages\)/);
+  assert.match(store, /mergePagedSessionMessages\(detail\.session\.messages \?\? \[\], liveMessages\)/);
   // The detail reader itself must preserve a live cache: otherwise its promise
   // can erase the partial row before selectSession reaches its final commit.
   assert.match(store, /const liveTurn =\s*state\.runningSessions\[id\] === true \|\|\s*state\.agentStatuses\[id\]\?\.isRunning === true/);

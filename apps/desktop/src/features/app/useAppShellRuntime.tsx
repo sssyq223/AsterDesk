@@ -57,6 +57,14 @@ export function useAppShellRuntime() {
   const closeSubagentPanel = useAppStore((s) => s.closeSubagentPanel);
   const workPanelOpen = useAppStore((s) => s.workPanelOpen);
   const workPanelWidth = useAppStore((s) => s.workPanelWidth);
+  const workPanelTabs = useAppStore((s) => s.workPanelTabs);
+  const activeWorkPanelTabId = useAppStore((s) => s.activeWorkPanelTabId);
+  const browserWorkPanelActive = workPanelTabs.some(
+    (tab) =>
+      tab.id === activeWorkPanelTabId &&
+      tab.kind === "plugin" &&
+      tab.resource === "pi.browser/browser",
+  );
   const subagentPanelOpen = Boolean(
     page === "chat" &&
       subagentPanel &&
@@ -175,11 +183,16 @@ export function useAppShellRuntime() {
     autoCollapsedSidebarRef.current = true;
     setSidebarCollapsed(true);
   }, []);
-  const [presentedWorkPanelOpen, setPresentedWorkPanelOpen] = useState(false);
+  const [presentedWorkPanelOpen, setPresentedWorkPanelOpenState] = useState(false);
   const [workPanelMaximized, setWorkPanelMaximized] = useState(false);
-  const [workPanelExiting, setWorkPanelExiting] = useState(false);
-  workPanelMaximizedRef.current = workPanelMaximized;
+  const [workPanelExiting, setWorkPanelExitingState] = useState(false);
+  // A native browser view must remain docked beside chat. Keep the ref and
+  // returned value guarded in the same render so there is no frame where the
+  // WebContentsView can cover the conversation before the clearing effect.
+  const renderedWorkPanelMaximized = workPanelMaximized && !browserWorkPanelActive;
+  workPanelMaximizedRef.current = renderedWorkPanelMaximized;
   const workPanelReservationRequest = useRef(0);
+  const workPanelPresentationOwnerRef = useRef(activeSessionId);
   const workPanelExitGeneration = useRef(0);
   const workPanelExitClosing = useRef(false);
   const presentedWorkPanelRef = useRef(false);
@@ -208,9 +221,16 @@ export function useAppShellRuntime() {
   );
   const bootstrapStartedRef = useRef(false);
 
-  useEffect(() => {
-    presentedWorkPanelRef.current = presentedWorkPanelOpen;
-  }, [presentedWorkPanelOpen]);
+  // Update transition refs atomically with their state, not from a passive
+  // effect belonging to the previous conversation's render.
+  const setPresentedWorkPanelOpen = useCallback((open: boolean) => {
+    presentedWorkPanelRef.current = open;
+    setPresentedWorkPanelOpenState(open);
+  }, []);
+  const setWorkPanelExiting = useCallback((exiting: boolean) => {
+    workPanelExitingRef.current = exiting;
+    setWorkPanelExitingState(exiting);
+  }, []);
 
   useEffect(() => {
     if (
@@ -231,19 +251,47 @@ export function useAppShellRuntime() {
   }, [page, workPanelMaximized]);
 
   useEffect(() => {
-    workPanelExitingRef.current = workPanelExiting;
-  }, [workPanelExiting]);
+    if (browserWorkPanelActive && workPanelMaximized) {
+      setWorkPanelMaximized(false);
+    }
+  }, [browserWorkPanelActive, workPanelMaximized]);
+
 
   // Preview mode: MainChat is not rendered and the panel takes its width as
   // well, so the user can read a wide plugin view or preview. Transient: it is
   // never persisted and it ends with the panel.
   const toggleWorkPanelMaximize = useCallback(() => {
+    const state = useAppStore.getState();
+    const active = state.workPanelTabs.find(
+      (tab) => tab.id === state.activeWorkPanelTabId,
+    );
+    if (active?.kind === "plugin" && active.resource === "pi.browser/browser") {
+      setWorkPanelMaximized(false);
+      return;
+    }
     setWorkPanelMaximized((current) => !current);
   }, []);
 
+  // Presentation belongs to the selected conversation too. A close animation
+  // from A must never survive into B, even if both logical open flags are equal.
+  useLayoutEffect(() => {
+    if (workPanelPresentationOwnerRef.current === activeSessionId) return;
+    workPanelPresentationOwnerRef.current = activeSessionId;
+    workPanelReservationRequest.current += 1;
+    workPanelExitGeneration.current += 1;
+    workPanelExitClosing.current = false;
+    workPanelExitingRef.current = false;
+    const visible = ready && page !== "settings" && (workPanelOpen || subagentPanelOpen);
+    presentedWorkPanelRef.current = visible;
+    setPresentedWorkPanelOpen(visible);
+    setWorkPanelExiting(false);
+    setWorkPanelMaximized(false);
+  }, [activeSessionId, page, ready, workPanelOpen, subagentPanelOpen]);
+
   const togglePresentedWorkPanel = useCallback(() => {
     const store = useAppStore.getState();
-    if (workPanelExitingRef.current) {
+    const ownsPresentation = workPanelPresentationOwnerRef.current === store.activeSessionId;
+    if (ownsPresentation && workPanelExitingRef.current) {
       store.openWorkPanel();
       return;
     }
@@ -255,7 +303,7 @@ export function useAppShellRuntime() {
     // Prefer the visible presentation over a briefly stale session projection:
     // a second click on the same button must always collapse a panel the user
     // can currently see instead of routing through openWorkPanel again.
-    if (store.workPanelOpen || presentedWorkPanelRef.current) {
+    if (store.workPanelOpen || (ownsPresentation && presentedWorkPanelRef.current)) {
       store.collapseWorkPanel();
       if (presentedWorkPanelRef.current && !workPanelExitingRef.current) {
         workPanelExitGeneration.current += 1;
@@ -272,12 +320,14 @@ export function useAppShellRuntime() {
     if (workPanelExitClosing.current) return;
     if (!workPanelExitingRef.current) return;
     workPanelExitClosing.current = true;
+    const owner = workPanelPresentationOwnerRef.current;
     const request = ++workPanelReservationRequest.current;
     void commitWorkPanelPresentation({
       reservation: api.setWorkPanelReservation(0),
       isCurrent: () =>
         request === workPanelReservationRequest.current &&
-        generation === workPanelExitGeneration.current,
+        generation === workPanelExitGeneration.current &&
+        owner === useAppStore.getState().activeSessionId,
       commit: () => {
         setPresentedWorkPanelOpen(false);
         setWorkPanelMaximized(false);
@@ -291,7 +341,10 @@ export function useAppShellRuntime() {
       },
     }).then((committed) => {
       // Reservation failed or was superseded — allow a later exit retry.
-      if (!committed) workPanelExitClosing.current = false;
+      if (!committed && owner === workPanelPresentationOwnerRef.current &&
+          request === workPanelReservationRequest.current && generation === workPanelExitGeneration.current) {
+        workPanelExitClosing.current = false;
+      }
     });
   }, []);
 
@@ -310,7 +363,8 @@ export function useAppShellRuntime() {
       setWorkPanelExiting(false);
       void commitWorkPanelPresentation({
         reservation: api.setWorkPanelReservation(0),
-        isCurrent: () => request === workPanelReservationRequest.current,
+        isCurrent: () => request === workPanelReservationRequest.current &&
+          activeSessionId === useAppStore.getState().activeSessionId,
         commit: () => setPresentedWorkPanelOpen(shouldPresent),
       });
       return;
@@ -330,10 +384,11 @@ export function useAppShellRuntime() {
 
     void commitWorkPanelPresentation({
       reservation: api.setWorkPanelReservation(0),
-      isCurrent: () => request === workPanelReservationRequest.current,
+      isCurrent: () => request === workPanelReservationRequest.current &&
+          activeSessionId === useAppStore.getState().activeSessionId,
       commit: () => setPresentedWorkPanelOpen(shouldPresent),
     });
-  }, [page, ready, subagentPanelOpen, workPanelOpen]);
+  }, [activeSessionId, page, ready, subagentPanelOpen, workPanelOpen]);
 
   // Fallback if animationend is skipped (display:none mid-flight, etc.).
   useEffect(() => {
@@ -859,7 +914,7 @@ export function useAppShellRuntime() {
     containerWidth: shellWidth,
     workPanelOpen: workPanelVisible || presentedWorkPanelOpen,
     workPanelWidth,
-    workPanelMaximized,
+    workPanelMaximized: renderedWorkPanelMaximized,
   });
 
   return {
@@ -895,7 +950,7 @@ export function useAppShellRuntime() {
     workPanelExitGeneration,
     finishWorkPanelExit,
     togglePresentedWorkPanel,
-    workPanelMaximized,
+    workPanelMaximized: renderedWorkPanelMaximized,
     toggleWorkPanelMaximize,
     backendDown,
     archMismatch,
