@@ -29,14 +29,16 @@ function hasIgnoredSegment(path: string): boolean {
   return false;
 }
 
-/** `git ls-files -co --exclude-standard -z`, null when git is unusable. */
-function gitListFiles(root: string): Promise<string[] | null> {
+/** `git ls-files <mode> --exclude-standard -z`, null when git is unusable. */
+function gitListFiles(
+  root: string,
+  mode: "-co" | "-c" | "-o",
+): Promise<string[] | null> {
   return new Promise((resolve) => {
-    const child = spawn(
-      "git",
-      ["ls-files", "-co", "--exclude-standard", "-z"],
-      { cwd: root, env: process.env },
-    );
+    const child = spawn("git", ["ls-files", mode, "--exclude-standard", "-z"], {
+      cwd: root,
+      env: process.env,
+    });
     let out = "";
     let failed = false;
     const timer = setTimeout(() => {
@@ -125,14 +127,25 @@ function compareEntries(a: FsIndexEntry, b: FsIndexEntry): number {
 }
 
 async function buildIndex(root: string): Promise<FsIndexResult> {
-  const viaGit = await gitListFiles(root);
+  const tracked = await gitListFiles(root, "-c");
+  const untracked = tracked ? await gitListFiles(root, "-co") : null;
   let files: string[];
   let dirs: string[];
   let exhausted = false;
-  if (viaGit) {
-    // -o lists untracked-but-not-ignored files; repos without a .gitignore
-    // would still surface build output, so the panel ignore set applies too.
-    files = viaGit.filter((p) => !hasIgnoredSegment(p));
+  if (tracked && untracked) {
+    // Tracked files are authoritative: the repository already decided they are
+    // source. Applying the panel ignore set on top hid real source that happens
+    // to live under a conventionally generated directory name — this repo keeps
+    // its shipped app icons in `apps/desktop/build/`, so every icon reference
+    // resolved to nothing (no matching file). Only untracked files need the
+    // name-based filter, because a repo without a .gitignore would otherwise
+    // surface genuine build output.
+    const trackedSet = new Set(tracked);
+    const untrackedOnly = untracked.filter((p) => !trackedSet.has(p));
+    files = [
+      ...tracked,
+      ...untrackedOnly.filter((p) => !hasIgnoredSegment(p)),
+    ];
     dirs = dirsFromFilePaths(files);
   } else {
     const walked = await walkFiles(root, FS_INDEX_MAX_ENTRIES + 1);
