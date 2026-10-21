@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
 import { TurnProcessDetailsContext, TurnProcessTimingContext, TurnProcessDisclosureContext, turnProcessDisclosureChoice } from "../../../lib/turn-process-context";
-import { usePhaseTrace } from "./phase-trace";
 import {
   processContainsMessage,
   turnElapsedSeconds,
@@ -179,9 +178,6 @@ export function TurnProcess({
   const hasSteps = count > 0;
   const hasPersistentRows = processParts.some((part) => part.kind === "compaction");
   const hasBody = hasSteps || hasPersistentRows || Boolean(processPhase);
-  // TEMPORARY DIAGNOSTIC: sample the real phase/row geometry while a live turn
-  // streams, so the first-row offset can be measured instead of inferred.
-  usePhaseTrace();
   const processOpen = hasBody && disclosure.open;
   const status = turnProcessStatus(turnParts, isActive, runtime);
   const effectiveStartedAt = derivedTurnStartedAt(turnParts, startedAt);
@@ -238,7 +234,6 @@ export function TurnProcess({
             {processPhase && processOpen ? (
               <div
                 className="transcript-runtime-phase turn-process-runtime-phase"
-                data-phase-debug="inner"
                 aria-live="polite"
               >
                 {processPhase}

@@ -420,6 +420,14 @@
   gap: 0;
 }
 
+/* With the body gap collapsed above, the empty slot's own -4px pull has nothing
+ * to cancel and drags the first resumed row (thinking/tool/prose) up with it.
+ * main neutralises the pull in exactly this state; without it the first line of
+ * a turn sat 4px high while every later handoff stayed put. */
+.turn-process[data-phase-empty="true"] > .turn-process-runtime-phase {
+  margin-top: 0;
+}
+
 .transcript-runtime-phase > :is(.run-activity-indicator, .planning-state-indicator) {
   position: relative;
   box-sizing: border-box;
