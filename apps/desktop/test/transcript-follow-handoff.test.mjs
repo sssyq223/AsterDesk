@@ -27,3 +27,37 @@ test('input takes over during motion; even a queued frame cannot write afterward
 test('composer resize uses readable height without counting the reserve as occlusion',()=>{
  const h=harness();h.run();h.frame(0);h.frame(220);h.setInset(300);h.run();assert.equal(h.el.scrollTop,900);h.run();assert.equal(h.el.scrollTop,900,'repeated measurements must not drift');assert.equal(h.bottom,0);
 });
+test('a steering prompt can anchor the reserve instead of only the older prompt',()=>{
+  // Ctrl+Enter appends a guidance prompt while a turn streams. The anchor
+  // lookup must be able to select that steering prompt; excluding it kept the
+  // reserve on the previous prompt and appended the new one below the fold.
+  const text = readFileSync(
+    new URL('../src/features/chat/transcript/hooks/useTranscriptScroll.ts', import.meta.url),
+    'utf8',
+  );
+  const anchorLines = text
+    .split(/\r?\n/)
+    .filter((line) => line.includes('message.role === "user"'));
+  assert.ok(anchorLines.length >= 1, 'the placement looks up a user anchor');
+  for (const line of anchorLines) {
+    assert.ok(
+      !line.includes('steering'),
+      'a steering prompt is a legitimate anchor; filtering it out hid the new prompt',
+    );
+  }
+});
+
+test('growth during the reserve re-runs the placement so the hand-off can happen',()=>{
+  // The observer used to call only followScrollNow(), which is a no-op while the
+  // reserve phase keeps pinned=false, so the reserve never reached zero and the
+  // answer grew below the composer until the reader pressed the jump arrow.
+  const text = readFileSync(
+    new URL('../src/features/chat/transcript/hooks/useTranscriptScroll.ts', import.meta.url),
+    'utf8',
+  );
+  const observer = text.slice(text.indexOf('new ResizeObserver'));
+  assert.ok(
+    observer.includes('positionSubmittedTurn();'),
+    'growth has to re-evaluate the reserve, not just follow',
+  );
+});

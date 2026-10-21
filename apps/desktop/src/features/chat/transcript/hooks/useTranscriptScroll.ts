@@ -179,16 +179,14 @@ export function useTranscriptScroll({
     if (!paneVisible || userReleasedFollowRef.current || !submittedTurnActiveRef.current) return false;
     const scroller = scrollRef.current;
     const content = contentRef.current;
+    // A steering prompt is still a prompt the reader just sent, so it is the
+    // anchor that must stay above the composer. Excluding it left the reserve
+    // pinned to the previous prompt while the new one was appended below the
+    // fold, which is why a Ctrl+Enter guidance message appeared out of view.
     const latestUser = [...messages]
       .reverse()
-      .find((message) => message.role === "user" && !message.steering && !message.parentToolCallId);
-    if (
-      !scroller ||
-      !content ||
-      !latestUser ||
-      latestUser.steering ||
-      !transcriptHasLayout(scroller)
-    ) {
+      .find((message) => message.role === "user" && !message.parentToolCallId);
+    if (!scroller || !content || !latestUser || !transcriptHasLayout(scroller)) {
       return false;
     }
     const row = content.querySelector<HTMLElement>(
@@ -625,12 +623,14 @@ export function useTranscriptScroll({
   // observation takes over after the initial anchor and detects the hand-off.
   useLayoutEffect(() => {
     if (!paneVisible || !isRunning || !submittedTurnActiveRef.current) return;
+    // Include steering prompts: the anchor must follow the prompt the reader
+    // just sent, including one injected with Ctrl+Enter, or the reserve keeps
+    // pointing at an older row and the new prompt lands below the fold.
     const latestUser = [...messages]
       .reverse()
-      .find((message) => message.role === "user" && !message.steering && !message.parentToolCallId);
+      .find((message) => message.role === "user" && !message.parentToolCallId);
     if (
       !latestUser ||
-      latestUser.steering ||
       positionedSubmittedUserIdRef.current === latestUser.id
     ) {
       return;
@@ -688,6 +688,15 @@ export function useTranscriptScroll({
         current.scrollHeight > previous.scrollHeight ||
         current.clientHeight !== previous.clientHeight
       ) {
+        // While the submitted-prompt reserve is still active, growth is what
+        // consumes it. Re-running the placement is the only thing that can
+        // notice the reserve reached zero and hand the stream back to bottom
+        // follow; followScrollNow alone is a no-op here because the reserve
+        // phase deliberately leaves pinned=false. Without this the answer kept
+        // growing below the composer until the reader pressed the jump arrow.
+        if (submittedTurnActiveRef.current) {
+          positionSubmittedTurn();
+        }
         followScrollNow();
         if (!pinnedRef.current && !submittedTurnActiveRef.current) {
           // A reader who manually left the tail owns the viewport. Only show
@@ -703,7 +712,7 @@ export function useTranscriptScroll({
     ro.observe(content, { box: "border-box" });
     ro.observe(scroller, { box: "border-box" });
     return () => ro.disconnect();
-  }, [followScrollNow, isDisclosureAnchorHeld]);
+  }, [followScrollNow, isDisclosureAnchorHeld, positionSubmittedTurn]);
 
   // Streaming tokens are deferred so the full historical transcript tree does
   // not rebuild at the same priority as the tail. The pane's own first commit is
