@@ -47,7 +47,7 @@ test('queued follow callbacks respect reserve ownership even if pinned was set b
  const active={current:true},frame={current:0};
  const schedule=callback('scheduleFollowScroll',{
  paneVisibleRef:{current:true},pinnedRef:{current:true},followFrameRef:frame,isDisclosureAnchorHeld:()=>false,
- submittedTurnActiveRef:active,positionSubmittedTurn:()=>{protectedCalls++;return true;},scrollToBottom:()=>bottom++,requestAnimationFrame:c.requestFrame,
+ followScrollNow:()=>{if(active.current)protectedCalls++;else bottom++;},requestAnimationFrame:c.requestFrame,
  });
  schedule();c.frame(0);assert.equal(protectedCalls,1);assert.equal(bottom,0,'artificial bottom must not bypass the reserve');
  active.current=false;schedule();c.frame(16);assert.equal(bottom,1);
@@ -80,18 +80,18 @@ test('the actual placement hook animates once and holds the prompt while tokens 
  const motion={current:null},started={current:false},active={current:true},runway={current:0};
  const position=callback('positionSubmittedTurn',{
  scrollRef:{current:scroller},contentRef:{current:content},messages:[{id:'request',role:'user'},{id:'guidance',role:'user',steering:true}],
- transcriptHasLayout:()=>true,CSS:{escape:x=>x},submittedTurnPlacement,
+ paneVisible:true,getComputedStyle:()=>({paddingBottom:String(reserve)}),transcriptHasLayout:()=>true,CSS:{escape:x=>x},submittedTurnPlacement,
  submittedMotionRef:motion,submittedMotionStartedRef:started,submittedTurnActiveRef:active,submittedTurnRunwayRef:runway,
- pinnedRef:{current:false},userReleasedFollowRef:{current:true},setShowJump:()=>{},clearSubmittedTurnRunway:()=>{active.current=false;reserve=0;},
- lastScrollTopRef:{current:0},lastLaidOutScrollTopRef:{current:0},scrollToBottom:()=>bottom++,
+ pinnedRef:{current:false},userReleasedFollowRef:{current:false},setShowJump:()=>{},clearSubmittedTurnRunway:()=>{active.current=false;reserve=0;},
+ lastScrollTopRef:{current:0},lastLaidOutScrollTopRef:{current:0},writeBottom:()=>bottom++,
  window:{matchMedia:()=>({matches:false})},animateSubmittedScroll:options=>{starts++;return animateSubmittedScroll({...options,...c});},
  });
  assert.equal(position(),true);assert.equal(scroller.scrollTop,400,'the send commit must not jump');
- c.frame(0);c.frame(55);assert.ok(scroller.scrollTop>400&&scroller.scrollTop<856);
+ c.frame(0);c.frame(55);assert.ok(scroller.scrollTop>400&&scroller.scrollTop<840);
  const mid=scroller.scrollTop;intrinsic+=60;position();assert.equal(scroller.scrollTop,mid,'token commit must not snap the active animation');
- c.frame(110);c.frame(220);assert.equal(scroller.scrollTop,856);assert.equal(starts,1);
- intrinsic+=60;position();assert.equal(scroller.scrollTop,856);assert.equal(starts,1);assert.equal(bottom,0);
- assert.equal(reserve,336);
+ c.frame(110);c.frame(220);assert.equal(scroller.scrollTop,840);assert.equal(starts,1);
+ intrinsic+=60;position();assert.equal(scroller.scrollTop,840);assert.equal(starts,1);assert.equal(bottom,0);
+ assert.equal(reserve,320);
 });
 test('real reader input cancels placement and releases both held anchors immediately',()=>{
  let canceled=0,released=0;
@@ -99,7 +99,7 @@ test('real reader input cancels placement and releases both held anchors immedia
  const handler=callback('markScrollGesture',{
  readScrollInputContext:()=>({}),scrollRef:{current:null},contentRef:{current:null},
  isScrollGestureInput:()=>true,lastScrollGestureAtRef:{current:0},submittedMotionRef:{current:{}},
- cancelSubmittedMotion:()=>canceled++,submittedTurnActiveRef:active,pinnedRef:pinned,userReleasedFollowRef:manual,
+ cancelFollowScroll:()=>{},refreshJumpVisibility:()=>{},cancelSubmittedMotion:()=>canceled++,submittedTurnActiveRef:active,pinnedRef:pinned,userReleasedFollowRef:manual,
  releaseDisclosureAnchor:()=>released++,settledHistoryAnchorRef:anchor,
  });
  handler({type:'wheel',deltaY:-40});assert.equal(canceled,1);assert.equal(active.current,false);assert.equal(manual.current,true);assert.equal(released,1);assert.equal(anchor.current,null);

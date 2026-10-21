@@ -65,15 +65,19 @@ export function submittedTurnPlacement({
   scrollHeight,
   clientHeight,
   currentRunway = 0,
-  topInsetRatio = 0.18,
+  bottomInset = 0,
+  topInsetRatio = 0.2,
 }: {
   rowTop: number;
   scrollHeight: number;
   clientHeight: number;
   currentRunway?: number;
+  /** Composer occlusion, excluding the temporary answer runway. */
+  bottomInset?: number;
   topInsetRatio?: number;
 }): SubmittedTurnPlacement {
-  const targetTop = Math.max(0, rowTop - clientHeight * topInsetRatio);
+  const readableHeight = Math.max(0, clientHeight - Math.max(0, bottomInset));
+  const targetTop = Math.max(0, rowTop - readableHeight * topInsetRatio);
   const intrinsicHeight = Math.max(0, scrollHeight - currentRunway);
   const intrinsicMaxTop = Math.max(0, intrinsicHeight - clientHeight);
   return {
@@ -257,4 +261,13 @@ export function isScrollGestureInput(
     return context.key !== undefined && SCROLL_GESTURE_KEYS.has(context.key);
   }
   return true;
+}
+
+/** One automatic-scroll owner. A reserve is not a manual release or a bottom. */
+export function transcriptFollowPhase({ manual, reserve, pinned }: {
+  manual: boolean; reserve: boolean; pinned: boolean;
+}): "manual" | "reserve" | "follow" {
+  if (manual) return "manual";
+  if (reserve) return "reserve";
+  return pinned ? "follow" : "manual";
 }

@@ -33,6 +33,7 @@ import {
   reduceTranscriptScroll,
   SCROLL_OWNER_ATTRIBUTE,
   submittedTurnPlacement,
+  transcriptFollowPhase,
   transcriptHasLayout,
   transcriptMeaningfulDistanceFromBottom,
   TRANSCRIPT_REPIN_THRESHOLD_PX,
@@ -135,7 +136,13 @@ export function useTranscriptScroll({
   const previousEntriesRef = useRef<TranscriptEntry[]>([]);
   const previousSessionIdRef = useRef(sessionId);
 
+  const automaticScrollRef = useRef<(behavior?: ScrollBehavior) => void>(() => {});
+  // Every automatic caller, including retained-pane/settle effects, uses this
+  // stable entry. The current render supplies the same three-phase decision.
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "auto") => {
+    automaticScrollRef.current(behavior);
+  }, []);
+  const writeBottom = useCallback((behavior: ScrollBehavior = "auto") => {
     const el = scrollRef.current;
     if (!el || !transcriptHasLayout(el)) return;
     const targetTop = Math.max(0, el.scrollHeight - el.clientHeight);
@@ -169,6 +176,7 @@ export function useTranscriptScroll({
   // once the real transcript consumes that reserve, hand control to the normal
   // bottom-follow path so streamed output stays above the composer.
   const positionSubmittedTurn = useCallback(() => {
+    if (!paneVisible || userReleasedFollowRef.current || !submittedTurnActiveRef.current) return false;
     const scroller = scrollRef.current;
     const content = contentRef.current;
     const latestUser = [...messages]
@@ -195,6 +203,7 @@ export function useTranscriptScroll({
       scrollHeight: scroller.scrollHeight,
       clientHeight: scroller.clientHeight,
       currentRunway: submittedTurnRunwayRef.current,
+      bottomInset: Math.max(0, (Number.parseFloat(getComputedStyle(content).paddingBottom) || 0) - submittedTurnRunwayRef.current),
     });
     submittedTurnRunwayRef.current = runway;
     if (runway === 0 && !submittedMotionRef.current) {
@@ -206,7 +215,7 @@ export function useTranscriptScroll({
       userReleasedFollowRef.current = false;
       setShowJump(false);
       void scroller.scrollHeight;
-      scrollToBottom();
+      writeBottom();
       return true;
     }
     content.style.setProperty("--submitted-turn-runway", `${runway}px`);
@@ -214,6 +223,7 @@ export function useTranscriptScroll({
     // the target to the old bottom and the prompt remains beside the composer.
     void scroller.scrollHeight;
     const write = (top: number) => {
+      if (!paneVisible || userReleasedFollowRef.current || !submittedTurnActiveRef.current) return;
       scroller.scrollTo({ top, behavior: "auto" });
       lastScrollTopRef.current = scroller.scrollTop;
       lastLaidOutScrollTopRef.current = scroller.scrollTop;
@@ -235,7 +245,7 @@ export function useTranscriptScroll({
             clearSubmittedTurnRunway();
             pinnedRef.current = true;
             userReleasedFollowRef.current = false;
-            scrollToBottom();
+            writeBottom();
           }
         },
       });
@@ -244,7 +254,7 @@ export function useTranscriptScroll({
       write(targetTop);
     }
     return true;
-  }, [clearSubmittedTurnRunway, messages, scrollToBottom]);
+  }, [clearSubmittedTurnRunway, messages, paneVisible, writeBottom]);
 
   const cancelFollowScroll = useCallback(() => {
     cancelAnimationFrame(followFrameRef.current);
@@ -273,10 +283,12 @@ export function useTranscriptScroll({
   // restored from the observer below for every frame of the height transition.
   const enterDisclosureReading = useCallback(() => {
     cancelFollowScroll();
+    cancelSubmittedMotion();
     submittedTurnActiveRef.current = false;
     pinnedRef.current = false;
+    userReleasedFollowRef.current = true;
     refreshJumpVisibility();
-  }, [cancelFollowScroll, refreshJumpVisibility]);
+  }, [cancelFollowScroll, cancelSubmittedMotion, refreshJumpVisibility]);
   const recordScrollPosition = useCallback((top: number) => {
     lastScrollTopRef.current = top;
     lastLaidOutScrollTopRef.current = top;
@@ -309,17 +321,17 @@ export function useTranscriptScroll({
       );
       if (!isScrollGestureInput(event.type as ScrollInputType, input)) return;
       lastScrollGestureAtRef.current = performance.now();
-      if (submittedMotionRef.current) {
-        cancelSubmittedMotion();
-        submittedTurnActiveRef.current = false;
-        pinnedRef.current = false;
-        userReleasedFollowRef.current = true;
-      }
+      cancelFollowScroll();
+      cancelSubmittedMotion();
+      submittedTurnActiveRef.current = false;
+      pinnedRef.current = false;
+      userReleasedFollowRef.current = true;
+      refreshJumpVisibility();
       // Real input takes the viewport back from a held disclosure position.
       releaseDisclosureAnchor();
     settledHistoryAnchorRef.current = null;
     },
-    [releaseDisclosureAnchor, cancelSubmittedMotion],
+    [releaseDisclosureAnchor, cancelFollowScroll, cancelSubmittedMotion, refreshJumpVisibility],
   );
 
   useEffect(() => {
@@ -338,6 +350,24 @@ export function useTranscriptScroll({
       el.removeEventListener("keydown", markScrollGesture);
     };
   }, [markScrollGesture]);
+
+
+  automaticScrollRef.current = (behavior = "auto") => {
+    if (!paneVisible || readingWindow || !scrollRef.current || !transcriptHasLayout(scrollRef.current)) return;
+    if (restoreDisclosureAnchor()) return;
+    const phase = transcriptFollowPhase({
+      manual: userReleasedFollowRef.current,
+      reserve: submittedTurnActiveRef.current,
+      pinned: pinnedRef.current,
+    });
+    if (phase === "manual") return;
+    if (phase === "reserve") {
+      // Missing/late user DOM is not permission to fall through to bottom.
+      positionSubmittedTurn();
+      return;
+    }
+    writeBottom(behavior);
+  };
 
   // This instance belongs to one session for its whole lifetime (ADR 0137), so
   // "activation" is its own first layout: settle at the newest turn before the
@@ -393,48 +423,21 @@ export function useTranscriptScroll({
   // while it is out of view. It re-anchors when it is revealed instead.
   const paneVisibleRef = useRef(paneVisible);
   paneVisibleRef.current = paneVisible;
+  // ResizeObserver runs before paint; rAF and retained-pane callers use the
+  // same owner, including a reserve after a short answer has completed.
+  const followScrollNow = useCallback(() => {
+    cancelFollowScroll();
+    scrollToBottom();
+  }, [cancelFollowScroll, scrollToBottom]);
+
   const scheduleFollowScroll = useCallback(() => {
-    if (!paneVisibleRef.current) return;
-    // A held disclosure position wins over a queued follow frame: re-asserting
-    // the bottom here would move the title the reader just toggled even though
-    // the observer below already refuses to.
-    if (!pinnedRef.current || followFrameRef.current !== 0) return;
+    if (!paneVisibleRef.current || followFrameRef.current !== 0) return;
     if (isDisclosureAnchorHeld()) return;
     followFrameRef.current = requestAnimationFrame(() => {
       followFrameRef.current = 0;
-      if (!paneVisibleRef.current) return;
-      if (submittedTurnActiveRef.current && positionSubmittedTurn()) return;
-      if (pinnedRef.current) scrollToBottom();
+      followScrollNow();
     });
-  }, [isDisclosureAnchorHeld, positionSubmittedTurn, scrollToBottom]);
-
-  // Re-pins before the browser paints. A ResizeObserver callback runs after
-  // layout and before paint, so a `requestAnimationFrame` requested from it
-  // lands in the *next* frame: the current frame painted the grown content
-  // unpinned and the next one snapped it back, which read as the transcript
-  // twitching whenever a row changed height after mount (D287). Scrolling from
-  // inside the callback costs nothing extra (layout is already clean) and
-  // cannot resize the observed box, so it never re-triggers the observer.
-  //
-  // A manual disclosure holds the title the reader toggled (#324) and is
-  // restored first: its height can keep changing for several frames, and
-  // re-pinning on any one of them is what dragged that title out of view.
-  const followScrollNow = useCallback(() => {
-    if (paneVisibleRef.current && restoreDisclosureAnchor()) return;
-    if (!paneVisibleRef.current) return;
-    if (isRunning && submittedTurnActiveRef.current) {
-      if (positionSubmittedTurn()) return;
-    }
-    if (!pinnedRef.current) return;
-    cancelFollowScroll();
-    scrollToBottom();
-  }, [
-    cancelFollowScroll,
-    isRunning,
-    positionSubmittedTurn,
-    restoreDisclosureAnchor,
-    scrollToBottom,
-  ]);
+  }, [isDisclosureAnchorHeld, followScrollNow]);
 
   useEffect(() => cancelFollowScroll, [cancelFollowScroll]);
 
@@ -520,7 +523,7 @@ export function useTranscriptScroll({
     ) {
       reachTop();
     }
-    if (readingWindow) {
+    if (readingWindow || userReleasedFollowRef.current) {
       pinnedRef.current = false;
       userReleasedFollowRef.current = true;
       lastScrollTopRef.current = el.scrollTop;
@@ -591,22 +594,10 @@ export function useTranscriptScroll({
     const turnEnded = !isRunning && wasRunningRef.current;
     wasRunningRef.current = isRunning;
     if (!paneVisible) return;
-    if (!isRunning) {
-      // Let a short response finish the placement already in flight.
-      submittedTurnActiveRef.current = false;
-      positionedSubmittedUserIdRef.current = undefined;
-    }
-    if (turnEnded && !userReleasedFollowRef.current) {
-      // Streaming edits may emit a clamp before ResizeObserver sees the final
-      // code block height. Re-anchor once the turn settles, unless the user
-      // actually scrolled away to read history.
-      releaseDisclosureAnchor();
-    settledHistoryAnchorRef.current = null;
-      cancelFollowScroll();
-      pinnedRef.current = true;
-      setShowJump(false);
-      scrollToBottom();
-      scheduleFollowScroll();
+    if (turnEnded) {
+      // A short answer keeps its remaining runway. Never let completion race
+      // the placement animation or turn a manual read back into bottom follow.
+      followScrollNow();
       return;
     }
     if (!turnStarted) return;
@@ -618,11 +609,12 @@ export function useTranscriptScroll({
     submittedTurnActiveRef.current = true;
     positionedSubmittedUserIdRef.current = undefined;
     pinnedRef.current = false;
-    userReleasedFollowRef.current = true;
+    userReleasedFollowRef.current = false;
     setShowJump(false);
   }, [
     cancelFollowScroll,
     cancelSubmittedMotion,
+    followScrollNow,
     isRunning,
     paneVisible,
     releaseDisclosureAnchor,
@@ -648,8 +640,11 @@ export function useTranscriptScroll({
         positionedSubmittedUserIdRef.current = latestUser.id;
       }
     };
-    if (!positionSubmittedTurn()) requestAnimationFrame(position);
-    else positionedSubmittedUserIdRef.current = latestUser.id;
+    if (!positionSubmittedTurn()) {
+      const frame = requestAnimationFrame(position);
+      return () => cancelAnimationFrame(frame);
+    }
+    positionedSubmittedUserIdRef.current = latestUser.id;
   }, [isRunning, messages, paneVisible, positionSubmittedTurn]);
 
   useLayoutEffect(() => {
@@ -688,12 +683,13 @@ export function useTranscriptScroll({
         restoreHistoryAnchor(scroller, settledHistoryAnchorRef.current);
       }
       if (
+        isDisclosureAnchorHeld() ||
+        submittedTurnActiveRef.current ||
         current.scrollHeight > previous.scrollHeight ||
         current.clientHeight !== previous.clientHeight
       ) {
-        if (pinnedRef.current || submittedTurnActiveRef.current) {
-          followScrollNow();
-        } else {
+        followScrollNow();
+        if (!pinnedRef.current && !submittedTurnActiveRef.current) {
           // A reader who manually left the tail owns the viewport. Only show
           // the jump affordance once meaningful transcript text, rather than
           // the composer padding, is below the viewport.
@@ -707,7 +703,7 @@ export function useTranscriptScroll({
     ro.observe(content, { box: "border-box" });
     ro.observe(scroller, { box: "border-box" });
     return () => ro.disconnect();
-  }, [followScrollNow]);
+  }, [followScrollNow, isDisclosureAnchorHeld]);
 
   // Streaming tokens are deferred so the full historical transcript tree does
   // not rebuild at the same priority as the tail. The pane's own first commit is
@@ -827,11 +823,12 @@ export function useTranscriptScroll({
     releaseDisclosureAnchor();
     settledHistoryAnchorRef.current = null;
     cancelFollowScroll();
+    cancelSubmittedMotion();
     submittedTurnActiveRef.current = false;
     pinnedRef.current = false;
     userReleasedFollowRef.current = true;
     refreshJumpVisibility();
-  }, [cancelFollowScroll, refreshJumpVisibility, releaseDisclosureAnchor]);
+  }, [cancelFollowScroll, cancelSubmittedMotion, refreshJumpVisibility, releaseDisclosureAnchor]);
   useTranscriptSearchFocus({
     target: searchTarget,
     source: messages.find((message) => message.id === searchTarget?.messageId)?.content ?? "",
@@ -894,8 +891,10 @@ export function useTranscriptScroll({
     releaseDisclosureAnchor();
     settledHistoryAnchorRef.current = null;
     cancelFollowScroll();
+    cancelSubmittedMotion();
     submittedTurnActiveRef.current = false;
     pinnedRef.current = false;
+    userReleasedFollowRef.current = true;
     refreshJumpVisibility();
     const reduceMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
@@ -906,6 +905,7 @@ export function useTranscriptScroll({
     });
   }, [
     cancelFollowScroll,
+    cancelSubmittedMotion,
     reachTop,
     refreshJumpVisibility,
     releaseDisclosureAnchor,
@@ -946,6 +946,7 @@ export function useTranscriptScroll({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (
+          submittedTurnActiveRef.current ||
           scrollRef.current !== root ||
           !isHistoryRevealPosition(root, pinnedRef.current)
         ) {

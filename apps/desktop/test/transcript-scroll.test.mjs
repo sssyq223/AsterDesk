@@ -30,7 +30,7 @@ test("a submitted turn adds enough runway to reach the upper reading band", () =
       scrollHeight: 1_300,
       clientHeight: 800,
     }),
-    { runway: 406, targetTop: 906 },
+    { runway: 390, targetTop: 890 },
   );
 });
 
@@ -42,7 +42,7 @@ test("a later submitted turn replaces the previous runway measurement", () => {
       clientHeight: 800,
       currentRunway: 400,
     }),
-    { runway: 656, targetTop: 1_456 },
+    { runway: 640, targetTop: 1_440 },
   );
 });
 

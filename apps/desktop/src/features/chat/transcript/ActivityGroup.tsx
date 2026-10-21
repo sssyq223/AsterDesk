@@ -51,7 +51,7 @@ import {
   IconCircleAlert,
   IconSearch,
   IconSparkles,
-  IconTextSelect,
+  IconContextCompaction,
   IconWifi,
   IconWorkflow,
   IconWrench,
@@ -760,7 +760,7 @@ export function RunActivityIndicator({ activity }: { activity: AgentActivity }) 
     >
       {activity.phase === "compacting" ? (
         <span className="working-indicator-phase-icon" aria-hidden="true">
-          <IconTextSelect size={14} />
+          <IconContextCompaction size={15} />
         </span>
       ) : activity.phase === "waiting-model" || retrying ? (
         <span className="working-indicator-phase-icon" aria-hidden="true">

@@ -113,7 +113,7 @@ test("submitted turns reserve answer space before handing off to bottom follow",
   // the regular bottom-follow path keeps streamed output above the composer.
   assert.match(
     transcript,
-    /const followScrollNow = useCallback\(\(\) => \{[\s\S]{0,500}?if \(!paneVisibleRef\.current\) return;[\s\S]*?submittedTurnActiveRef\.current[\s\S]*?positionSubmittedTurn\(\)[\s\S]*?if \(!pinnedRef\.current\) return;[\s\S]*?scrollToBottom\(\);/,
+    /automaticScrollRef\.current = [\s\S]*?const phase = transcriptFollowPhase[\s\S]*?if \(phase === "manual"\) return;[\s\S]*?if \(phase === "reserve"\) \{[\s\S]*?positionSubmittedTurn\(\);\s*return;[\s\S]*?writeBottom\(behavior\);/,
   );
   assert.match(transcript, /const \{ runway, targetTop \} = submittedTurnPlacement\(/);
   assert.match(transcript, /if \(runway === 0 && !submittedMotionRef.current\) \{/);
