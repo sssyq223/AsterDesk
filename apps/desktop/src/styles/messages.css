@@ -3949,18 +3949,30 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
 .turn-process.open > .turn-process-body {
   padding-top: 8px;
 }
+
+/* A live turn keeps its disclosure shut while streaming, but its rows are
+   already rendered inline. Without this the first row (thinking or prose) sits
+   flush against the clock header, and clicking the header — which opens it —
+   visibly drops the row by one row gap. Give the live body the same
+   separation the open state has. */
+.turn-process.active:not(.open) > .turn-process-body {
+  padding-top: var(--chat-transcript-row-gap, 8px);
+}
 .turn-process-step { width: 100%; min-width: 0; }
 .turn-process-step > .transcript-compaction-row { margin-block: 0; }
 .turn-process-step > .tool-activity-group { margin-block: 0; }
 
 /* A tool batch is already grouped by its disclosure; don't indent its
-   summary rows a second time relative to the surrounding prose. */
+   summary rows a second time relative to the surrounding prose. The collapse
+   wrapper clips this box to 0fr while shut, so any top padding here is invisible
+   when collapsed and reappears as extra blank on expand — row rhythm is owned by
+   the gap alone. */
 .turn-process-step > .tool-activity-group:not(.has-subagents) .tool-activity-body {
   display: flex;
   flex-direction: column;
   gap: 6px;
   margin: 0;
-  padding: 6px 0 0;
+  padding: 0;
 }
 .turn-process-step > .tool-activity-group:not(.has-subagents) .tool-activity-body > .tool-row {
   margin-block: 0;
