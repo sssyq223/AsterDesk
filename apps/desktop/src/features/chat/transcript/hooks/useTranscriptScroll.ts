@@ -522,7 +522,26 @@ export function useTranscriptScroll({
     ) {
       reachTop();
     }
-    if (readingWindow || userReleasedFollowRef.current) {
+    if (readingWindow) {
+      pinnedRef.current = false;
+      userReleasedFollowRef.current = true;
+      lastScrollTopRef.current = el.scrollTop;
+      setShowJump(shouldShowJump);
+      return;
+    }
+    if (userReleasedFollowRef.current) {
+      // The reader left the tail, but scrolling back down to the bottom is an
+      // explicit request to resume following. This used to return early for as
+      // long as the released flag was set, so streamed output kept growing under
+      // the composer and only the jump button could recover the follow state.
+      // A reserve is excluded: its bottom is the artificial runway, not content.
+      if (!shouldShowJump && !submittedTurnActiveRef.current) {
+        userReleasedFollowRef.current = false;
+        pinnedRef.current = true;
+        lastScrollTopRef.current = el.scrollTop;
+        setShowJump(false);
+        return;
+      }
       pinnedRef.current = false;
       userReleasedFollowRef.current = true;
       lastScrollTopRef.current = el.scrollTop;
