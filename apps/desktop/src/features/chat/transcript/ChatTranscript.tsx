@@ -300,15 +300,27 @@ function TranscriptBody({
   // entry exists, its TurnProcess owns the same slot in place, so a retry row
   // is never re-parented and never outlives the reconnect it describes.
   const hasAssistantTail = tailEntry?.kind === "assistant-turn";
+  const steeringIsNewest =
+    lastTurnPart?.kind === "message" &&
+    lastTurnPart.message.role === "user" &&
+    lastTurnPart.message.steering === true;
+  const promptAfterTail =
+    steeringIsNewest ||
+    tailAfterEntries.some(
+      (entry) => entry.kind === "message" && entry.message.role === "user",
+    );
   const runtimeStatusLane =
     !readingWindow &&
     transcriptRunning &&
-    !hasAssistantTail;
+    (!hasAssistantTail || promptAfterTail);
+  // Dock the live phase below the prompt that owns it, not above the turn.
+  const runtimeStatusDocked = runtimeStatusLane && promptAfterTail;
   // A retry can publish an error/idle status for one commit before the next
   // provider attempt publishes its running status. Keeping the lane mounted
   // replaces the row in place instead of removing and re-adding a block.
   const runtimeStatusBeforeError =
     runtimeStatusLane &&
+    !runtimeStatusDocked &&
     tailEntry?.kind === "assistant-error";
   // The live retry/waiting phase is the only reconnect surface. Other provider
   // phases belong to the turn's collapsible process details; keeping them out
@@ -444,17 +456,35 @@ function TranscriptBody({
               isActive={false}
             />
           ) : null}
-          {!runtimeStatusBeforeError ? runtimeStatusRow : null}
+          {runtimeStatusLane && !runtimeStatusDocked && !runtimeStatusBeforeError
+            ? runtimeStatusRow
+            : null}
           {tailEntry?.kind === "assistant-turn" ? (
             <TranscriptTail
               entry={tailEntry}
               isRunning={transcriptRunning}
               isActive={transcriptRunning && tailEntry.kind === "assistant-turn"}
-              runtimePhase={processRuntimePhase}
+              runtimePhase={promptAfterTail ? null : processRuntimePhase}
             />
           ) : null}
           {tailAfterEntries.length > 0 ? (
             <TranscriptHistory entries={tailAfterEntries} isRunning={transcriptRunning} />
+          ) : null}
+          {runtimeStatusDocked ? (
+            <div
+              className="transcript-runtime-status"
+              data-docked-prompt="true"
+              data-phase-empty={runtimePhase === null ? "true" : undefined}
+              role="status"
+              aria-live="polite"
+            >
+              <div
+                className="transcript-runtime-phase"
+                aria-hidden={runtimePhase === null}
+              >
+                {runtimePhase}
+              </div>
+            </div>
           ) : null}
           {hasMoreAfter ? (
             <button

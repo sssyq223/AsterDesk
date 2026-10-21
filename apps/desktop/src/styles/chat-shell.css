@@ -339,6 +339,19 @@
   min-height: calc(var(--turn-process-header-height, 34px) + 12px);
 }
 
+/* A docked lane belongs to a steering prompt, not to a turn prefix: the turn
+ * above already renders its own clock, so this copy carries only the phase and
+ * must not reserve the turn-prefix height. */
+.transcript-runtime-status[data-docked-prompt="true"] {
+  height: auto;
+  min-height: 0;
+  padding-block: 0;
+}
+
+.transcript-runtime-status[data-docked-prompt="true"][data-phase-empty="true"] {
+  display: none;
+}
+
 .transcript-runtime-phase[data-phase-empty="true"] {
   display: none;
 }
