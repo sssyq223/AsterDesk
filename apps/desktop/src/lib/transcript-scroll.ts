@@ -1,6 +1,24 @@
 export const TRANSCRIPT_REPIN_THRESHOLD_PX = 48;
 
 /**
+ * Distance at which a reader who left the tail is treated as back at the end.
+ *
+ * One transcript row is `--text-base` (14px) times `--chat-reading-leading`
+ * (1.75) = 24.5px, plus an 8px `--chat-transcript-row-gap`, so a prose row
+ * occupies 32.5px. A queued prompt row is a fixed 34px and a compact
+ * changed-files row is about 31px. Sizing the repin distance to the tallest
+ * trailing row (34px) means "less than one full row still to scroll" counts as
+ * the end, whatever row happens to sit last.
+ *
+ * This is deliberately a pure geometry test rather than a gesture test. The
+ * earlier rule also required a recent input event and a >1px downward step,
+ * which failed exactly when a reader dragged the scrollbar to the bottom:
+ * the 200ms gesture window could expire before the final scroll event, and the
+ * clamped last step is often 0px wide.
+ */
+export const TRANSCRIPT_REPIN_DISTANCE_PX = 34;
+
+/**
  * Distance to the meaningful end of the transcript. The scroller's raw
  * `scrollHeight` also contains the composer dock padding, which is
  * intentionally blank and must not make the latest-message affordance appear.

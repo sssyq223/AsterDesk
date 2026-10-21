@@ -36,6 +36,7 @@ import {
   transcriptFollowPhase,
   transcriptHasLayout,
   transcriptMeaningfulDistanceFromBottom,
+  TRANSCRIPT_REPIN_DISTANCE_PX,
   TRANSCRIPT_REPIN_THRESHOLD_PX,
   TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX,
   type ScrollInputType,
@@ -530,26 +531,21 @@ export function useTranscriptScroll({
       return;
     }
     if (userReleasedFollowRef.current) {
-      // The reader left the tail, but scrolling back down to the bottom is an
+      // The reader left the tail; parking the scroller at the end again is an
       // explicit request to resume following. This used to return early for as
       // long as the released flag was set, so streamed output kept growing under
       // the composer and only the jump button could recover the follow state.
       // A reserve's bottom is an artificial runway, so `meaningfulDistance`
       // keeps reporting the reserve as distance-to-content and the plain
-      // `!shouldShowJump` test never fires while the reserve is alive. Treat a
-      // deliberate downward gesture that parks the scroller at the real bottom
-      // as the same intent the jump button expresses, and retire the runway.
-      const previousScrollTop = lastScrollTopRef.current;
+      // `!shouldShowJump` test never fires while the reserve is alive. Compare
+      // the raw distance instead, so reaching either the real end or the end of
+      // the reserved rail both resume following.
       const atRealBottom =
         el.scrollHeight - el.scrollTop - el.clientHeight <=
-        TRANSCRIPT_REPIN_THRESHOLD_PX;
-      const scrolledDownByGesture =
-        gesturing &&
-        el.scrollTop >
-          previousScrollTop + TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX;
+        TRANSCRIPT_REPIN_DISTANCE_PX;
       if (
         (!shouldShowJump && !submittedTurnActiveRef.current) ||
-        (atRealBottom && scrolledDownByGesture)
+        atRealBottom
       ) {
         userReleasedFollowRef.current = false;
         pinnedRef.current = true;
