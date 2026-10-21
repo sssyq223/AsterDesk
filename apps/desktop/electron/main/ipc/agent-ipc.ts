@@ -563,6 +563,28 @@ export function registerAgentIpc({
         req.attachments ?? [],
         supportsVision,
       );
+      // Temporary vision diagnostic: what the gate decided and whether the
+      // image actually carried pixel data downstream.
+      if ((req.attachments ?? []).length) {
+        logger.app("provider", "info", "attachment probe", {
+          data: JSON.stringify({
+            model: session.modelId,
+            supportsVision,
+            modelConfigModalities:
+              launch.sidecarParams.provider.modelConfig?.modalities?.input ?? null,
+            attachments: (req.attachments ?? []).map((a) => ({
+              name: a.name,
+              mimeType: a.mimeType,
+            })),
+            prepared: preparedAttachments.map((p) => ({
+              kind: p.message?.kind,
+              size: p.message?.size,
+              mimeType: p.message?.mimeType,
+              inlined: Boolean(p.inlineData),
+            })),
+          }),
+        });
+      }
     } catch (error) {
       await finishTurn(req.sessionId, "error", (error as any)?.errorCode, {
         turnId: durableTurnId,
