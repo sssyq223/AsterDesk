@@ -352,8 +352,14 @@
   display: none;
 }
 
-.transcript-runtime-phase[data-phase-empty="true"] {
-  display: none;
+/* An empty phase keeps its box instead of being removed from flow. main lays
+ * the first resumed row out against that reserved slot, so deleting the box
+ * (display:none) also deleted its share of the body gap and moved every
+ * following row up by that amount on each handoff. */
+.transcript-runtime-status[data-phase-empty="true"] > .transcript-runtime-phase {
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .transcript-runtime-timing {
@@ -398,14 +404,20 @@
   margin-bottom: 0;
 }
 
-/* Empty runtime slots remain in the DOM for stable identity, not geometry.
- * Apply during streaming too: waiting until the turn settles left a blank line
- * between the clock and resumed content for the entire tool/response run. */
-.turn-process > .turn-process-runtime-phase[data-phase-empty="true"] {
-  display: none;
+/* Keep the inner runtime slot mounted across retry phase changes. An empty
+ * slot has no height and no overflow, but it stays in flow with its -4px pull,
+ * so the body gap and the first resumed row land exactly where main puts them.
+ * Removing the box (display:none) deleted that share of the gap, which is what
+ * shifted thinking/tool/prose by a couple of pixels on every handoff. */
+.turn-process > .turn-process-runtime-phase[data-phase-empty="true"],
+.turn-process .turn-process-body > .turn-process-runtime-phase[data-phase-empty="true"] {
   height: 0;
   min-height: 0;
-  margin: 0;
+  overflow: hidden;
+}
+
+.turn-process[data-phase-empty="true"] {
+  gap: 0;
 }
 
 .transcript-runtime-phase > :is(.run-activity-indicator, .planning-state-indicator) {
