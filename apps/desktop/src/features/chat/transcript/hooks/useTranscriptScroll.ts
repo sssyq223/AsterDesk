@@ -179,13 +179,14 @@ export function useTranscriptScroll({
     if (!paneVisible || userReleasedFollowRef.current || !submittedTurnActiveRef.current) return false;
     const scroller = scrollRef.current;
     const content = contentRef.current;
-    // A steering prompt is still a prompt the reader just sent, so it is the
-    // anchor that must stay above the composer. Excluding it left the reserve
-    // pinned to the previous prompt while the new one was appended below the
-    // fold, which is why a Ctrl+Enter guidance message appeared out of view.
+    // A steering prompt deliberately does not become the anchor. Re-anchoring
+    // mid-stream jumped the viewport down to the guidance row and rebuilt the
+    // 80% canvas under it; the guidance row already renders inline at its own
+    // chronological position, so it enters view through the normal reserve
+    // hand-off instead.
     const latestUser = [...messages]
       .reverse()
-      .find((message) => message.role === "user" && !message.parentToolCallId);
+      .find((message) => message.role === "user" && !message.steering && !message.parentToolCallId);
     if (!scroller || !content || !latestUser || !transcriptHasLayout(scroller)) {
       return false;
     }
@@ -623,12 +624,11 @@ export function useTranscriptScroll({
   // observation takes over after the initial anchor and detects the hand-off.
   useLayoutEffect(() => {
     if (!paneVisible || !isRunning || !submittedTurnActiveRef.current) return;
-    // Include steering prompts: the anchor must follow the prompt the reader
-    // just sent, including one injected with Ctrl+Enter, or the reserve keeps
-    // pointing at an older row and the new prompt lands below the fold.
+    // Steering prompts are excluded here too: they render inline in the turn
+    // and must not re-anchor the reserve while the answer is still streaming.
     const latestUser = [...messages]
       .reverse()
-      .find((message) => message.role === "user" && !message.parentToolCallId);
+      .find((message) => message.role === "user" && !message.steering && !message.parentToolCallId);
     if (
       !latestUser ||
       positionedSubmittedUserIdRef.current === latestUser.id
