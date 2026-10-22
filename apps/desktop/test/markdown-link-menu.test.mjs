@@ -45,6 +45,22 @@ test("assistant local file links are blue and never underlined", () => {
   );
 });
 
+test("inline-code file refs share the markdown link's blue, with no resting underline", () => {
+  assert.match(
+    chatLinkStyles,
+    /\.chat-code-link code \{\s*color:\s*var\(--ds-file-link\);\s*text-decoration:\s*none;/,
+  );
+  // The grey dotted resting baseline made the same path paint differently
+  // depending on whether the model wrote it as code or as a link.
+  assert.doesNotMatch(chatLinkStyles, /text-decoration:\s*underline dotted/);
+  assert.doesNotMatch(chatLinkStyles, /\.chat-code-link code \{[^}]*--ds-text-secondary/);
+  // A user bubble keeps its own ink regardless of the assistant-local blue.
+  assert.match(
+    chatLinkStyles,
+    /\.message-row\.user \.message-bubble \.chat-code-link code \{\s*color:\s*var\(--ds-user-message-fg\);/,
+  );
+});
+
 test("copy link feedback follows the clipboard result", () => {
   assert.match(markdownSource, /await navigator\.clipboard\.writeText\(target\)/);
   assert.match(markdownSource, /t\("settings\.linkCopied"/);

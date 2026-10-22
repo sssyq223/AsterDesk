@@ -5,7 +5,10 @@
 
 /* ---------- chat → work-panel preview links ---------- */
 
-/* Inline-code file/URL refs: keep the code-chip look, add link affordance. */
+/* Inline-code file/URL refs paint with the same blue file affordance as
+   markdown links: one reference must not look different just because the model
+   chose backticks instead of link syntax. Hover carries the underline, so the
+   resting weight of a path stays equal to a markdown link's. */
 .chat-code-link {
   background: none;
   border: none;
@@ -16,21 +19,20 @@
   cursor: pointer;
 }
 .chat-code-link code {
-  color: var(--ds-text-secondary);
-  text-decoration: underline dotted;
-  text-decoration-color: color-mix(in oklab, var(--ds-text-secondary) 70%, transparent);
-  text-underline-offset: 2px;
+  color: var(--ds-file-link);
+  text-decoration: none;
 }
 .chat-code-link:hover code,
 .chat-code-link:focus-visible code {
-  color: var(--ds-accent);
-  text-decoration-color: var(--ds-accent);
+  color: var(--ds-file-link-hover);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* Source references such as `runtime.ts:2163-2168` use the same compact blue
    affordance as ordinary markdown file links, rather than an inline code chip. */
 .chat-source-link {
-  color: var(--ds-text-secondary);
+  color: var(--ds-file-link);
   font-family: var(--font-sans);
   font-size: inherit;
   line-height: inherit;
@@ -38,18 +40,19 @@
 }
 .chat-source-link:hover,
 .chat-source-link:focus-visible {
-  color: var(--ds-accent);
+  color: var(--ds-file-link-hover);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* A user bubble keeps its own ink: the blue file tone is an assistant-local
+   affordance, so these override the two rules above. */
 .message-row.user .message-bubble .chat-code-link code {
   color: var(--ds-user-message-fg);
-  text-decoration-color: color-mix(in oklab, var(--ds-user-message-fg) 50%, transparent);
 }
 .message-row.user .message-bubble .chat-code-link:hover code,
 .message-row.user .message-bubble .chat-code-link:focus-visible code {
   color: var(--ds-user-message-fg);
-  text-decoration-color: color-mix(in oklab, var(--ds-user-message-fg) 70%, transparent);
+  text-decoration: underline;
 }
 
 /* Sent-message file node: same .composer-chip surface, button reset + hover. */
