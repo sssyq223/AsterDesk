@@ -425,23 +425,24 @@ export function createSessionSlice({
           commitSelection([], true, EMPTY_SESSION_WINDOW);
         }
         if (summary) {
-          if (
-            !(await runtime.queueWorkspaceAlignment(() =>
-              alignWorkspace(summary.projectPath),
-            ))
-          ) {
-            return;
-          }
+          // Align the workspace alongside the switch instead of in front of it.
+          // Awaiting the host round-trip here held the transcript commit, so the
+          // composer stayed inert for as long as `workspace.set` took to answer -
+          // the lag was most visible coming from a session with no project, where
+          // the alignment cannot be skipped. alignWorkspace re-checks the
+          // navigation intent before every write, so an overtaken switch still
+          // cannot let a stale project land.
+          void runtime.queueWorkspaceAlignment(() =>
+            alignWorkspace(summary.projectPath).catch(() => false),
+          );
         } else {
           detail = await detailPromise;
           if (!runtime.navigationIntentIsCurrent(intent)) return;
-          if (
-            !(await runtime.queueWorkspaceAlignment(() =>
-              alignWorkspace(detail?.session?.projectPath),
-            ))
-          ) {
-            return;
-          }
+          // The project path only arrives with the detail, so this alignment
+          // cannot start earlier - but it still must not gate the commit.
+          void runtime.queueWorkspaceAlignment(() =>
+            alignWorkspace(detail?.session?.projectPath).catch(() => false),
+          );
         }
 
         const cachedMessages = runtime.sessionTranscriptCache.get(id);

@@ -89,7 +89,8 @@ test("only the latest navigation may commit a loaded transcript", () => {
   );
   assert.ok(
     selection.indexOf("const detailPromise = runtime.loadSessionDetail(id)") <
-      selection.indexOf("await runtime.queueWorkspaceAlignment"),
+      selection.indexOf("runtime.queueWorkspaceAlignment"),
+    "the detail read must start before workspace alignment",
   );
   // A warm switch must be revealed before any await, otherwise a session that is
   // already fully painted still waits for workspace alignment to show up.
@@ -99,16 +100,16 @@ test("only the latest navigation may commit a loaded transcript", () => {
   );
   assert.ok(
     selection.indexOf("const retainedMessages") <
-      selection.indexOf("await runtime.queueWorkspaceAlignment"),
-    "the retained pane must be revealed before workspace alignment is awaited",
+      selection.indexOf("runtime.queueWorkspaceAlignment"),
+    "the retained pane must be revealed before workspace alignment starts",
   );
   // A cold destination gets the same first-frame reveal: the previous
   // conversation must not linger while the full detail is read.
   assert.match(selection, /commitSelection\(\[\], true, EMPTY_SESSION_WINDOW\)/);
   assert.ok(
     selection.indexOf("commitSelection([], true, EMPTY_SESSION_WINDOW)") <
-      selection.indexOf("await runtime.queueWorkspaceAlignment"),
-    "an empty destination must be revealed before workspace alignment is awaited",
+      selection.indexOf("runtime.queueWorkspaceAlignment"),
+    "an empty destination must be revealed before workspace alignment starts",
   );
   // A cold destination also gets its pane immediately. The uncapped detail
   // read is deliberately allowed to finish in the background, while its
@@ -116,9 +117,17 @@ test("only the latest navigation may commit a loaded transcript", () => {
   assert.match(selection, /runtime\.cacheSessionTranscript\(id, \[\], EMPTY_SESSION_WINDOW\)/);
   assert.ok(
     selection.indexOf("commitSelection([], true, EMPTY_SESSION_WINDOW)") <
-      selection.indexOf("await runtime.queueWorkspaceAlignment"),
-    "cold sessions must reveal their pane before workspace alignment and detail settle",
+      selection.indexOf("runtime.queueWorkspaceAlignment"),
+    "cold sessions must reveal their pane before workspace alignment starts",
   );
+  // Alignment must not be awaited: the host round-trip used to sit between the
+  // reveal and the detail commit, so the composer stayed inert for its duration.
+  assert.doesNotMatch(
+    selection,
+    /await runtime\.queueWorkspaceAlignment/,
+    "workspace alignment must not gate the transcript commit",
+  );
+  assert.match(selection, /void runtime\.queueWorkspaceAlignment/);
 });
 
 test("sidebar owns feedback and prefetch while store owns workspace alignment", () => {
