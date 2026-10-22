@@ -1,5 +1,8 @@
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
-import { TRANSCRIPT_CONVERSATION_PAGE_SIZE } from "../../lib/transcript-reading";
+import {
+  boundTranscriptToConversationPage,
+  TRANSCRIPT_CONVERSATION_PAGE_SIZE,
+} from "../../lib/transcript-reading";
 import i18n from "i18next";
 import { prepareTranscriptAction } from "../runtime/transcript-action";
 import type {
@@ -347,8 +350,16 @@ export function createSessionSlice({
       const commitSelection = (
         messages: UiMessage[],
         revalidating: boolean,
+        // A retained snapshot is only a paint-ahead copy. When the runtime copy of
+        // its window is gone (cache eviction, or an abort that cached rows without
+        // a window), falling back to "messageStart: 0, hasMoreBefore: false"
+        // claimed the whole history was already loaded. That is what turned a
+        // reselect into a full transcript: the pane rendered every cached row and
+        // the pager believed there was nothing older to fetch. The store keeps the
+        // same per-session window across switches, so prefer it over a closed one.
         historyWindow: SessionHistoryWindow =
-          runtime.sessionHistoryCache.get(id) ?? {
+          runtime.sessionHistoryCache.get(id) ??
+          get().sessionHistory[id] ?? {
             messageStart: 0,
             hasMoreBefore: false,
           },
@@ -415,7 +426,13 @@ export function createSessionSlice({
         // Change marker: cold sessions reveal their pane before the bounded
         // transcript detail settles; the newest complete conversation page replaces it later.
         if (retainedMessages && get().activeSessionId !== id && summary) {
-          commitSelection(retainedMessages, true);
+          // Paint-ahead only. The stored snapshot may be a whole live turn's worth
+          // of rows (or the entire history after an abort), so it is clamped to the
+          // conversation page its window describes before it reaches the pane;
+          // otherwise the reselect renders everything and the pager has nothing
+          // left to fetch.
+          const paintAhead = boundTranscriptToConversationPage(retainedMessages);
+          commitSelection(paintAhead, true);
         } else if (summary && get().activeSessionId !== id) {
           // Reveal the destination pane immediately. The bounded detail request
           // continues in the background and replaces this empty snapshot in

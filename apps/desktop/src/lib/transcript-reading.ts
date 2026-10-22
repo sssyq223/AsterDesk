@@ -96,3 +96,26 @@ export function transcriptWasRewritten(previous: UiMessage[], next: UiMessage[])
     );
   });
 }
+
+/**
+ * Keep only the newest conversation groups: one prompt plus every row it
+ * produced. A renderer can accumulate far more than a page while a turn runs
+ * (and an aborted turn leaves all of it in `messages`), so a snapshot handed to
+ * the transcript cache has to be clamped to the page the window describes —
+ * otherwise the next reselect paints the entire history and the pager sees
+ * nothing left to fetch. Steering prompts stay inside the group they steer.
+ */
+export function boundTranscriptToConversationPage(
+  messages: UiMessage[],
+  groups: number = TRANSCRIPT_CONVERSATION_PAGE_SIZE,
+): UiMessage[] {
+  if (groups <= 0 || messages.length === 0) return messages;
+  let seen = 0;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.role !== "user" || message.steering) continue;
+    seen += 1;
+    if (seen === groups) return messages.slice(index);
+  }
+  return messages;
+}

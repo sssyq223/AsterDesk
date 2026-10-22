@@ -1,4 +1,7 @@
-import { TRANSCRIPT_CONVERSATION_PAGE_SIZE } from "../../lib/transcript-reading";
+import {
+  boundTranscriptToConversationPage,
+  TRANSCRIPT_CONVERSATION_PAGE_SIZE,
+} from "../../lib/transcript-reading";
 import i18n from "i18next";
 import type {
   ReviewRollbackResult,
@@ -507,7 +510,20 @@ export function createTranscriptSlice({
       });
       const state = get();
       const visible = state.activeSessionId === sessionId ? state.messages : state.retainedTranscripts[sessionId];
-      if (visible) runtime.cacheSessionTranscript(sessionId, visible, state.sessionHistory[sessionId]);
+      // A stopped turn leaves every historical row in `messages`. Caching that whole
+      // array under a one-page window made the next reselect paint the full history:
+      // `selectSession` reuses this snapshot verbatim and the pager then believes the
+      // window is closed. Clamp the snapshot to the page the window describes.
+      const cachedRows = visible
+        ? boundTranscriptToConversationPage(visible)
+        : undefined;
+      if (cachedRows) {
+        runtime.cacheSessionTranscript(
+          sessionId,
+          cachedRows,
+          state.sessionHistory[sessionId],
+        );
+      }
       if (native) {
         // Native Pi is source-owned: refresh, never rewrite its messages.
         try {

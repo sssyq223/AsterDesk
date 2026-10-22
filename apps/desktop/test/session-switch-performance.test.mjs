@@ -93,11 +93,15 @@ test("only the latest navigation may commit a loaded transcript", () => {
     "the detail read must start before workspace alignment",
   );
   // A warm switch must be revealed before any await, otherwise a session that is
-  // already fully painted still waits for workspace alignment to show up.
+  // already fully painted still waits for workspace alignment to show up. The
+  // retained snapshot is clamped to one conversation page first, so a pane that
+  // accumulated a whole turn (or the entire history after an abort) cannot paint
+  // a full transcript on reselect.
   assert.match(
     selection,
-    /commitSelection\(retainedMessages, true\)/,
+    /const paintAhead = boundTranscriptToConversationPage\(retainedMessages\)/,
   );
+  assert.match(selection, /commitSelection\(paintAhead, true\)/);
   assert.ok(
     selection.indexOf("const retainedMessages") <
       selection.indexOf("runtime.queueWorkspaceAlignment"),
