@@ -531,6 +531,7 @@ export const tr = {
     startingTurn: "Başlatılıyor…",
     preparingNextRequest: "Sonraki istek hazırlanıyor…",
     compactingContext: "Bağlam sıkıştırılıyor…",
+    compactingContextElapsed: "Bağlam sıkıştırılıyor · {{time}}",
     recoveringTurn: "Boş yanıt kurtarılıyor…",
     retryingModel: "Yeniden bağlanılıyor · {{attempt}}/{{maxAttempts}}. deneme",
     retryingElapsed: "{{elapsed}} bekleniyor",

@@ -526,6 +526,7 @@ export const zhTW = {
     startingTurn: "正在開始…",
     preparingNextRequest: "正在準備下一次請求…",
     compactingContext: "正在壓縮上下文…",
+    compactingContextElapsed: "正在壓縮上下文 · {{time}}",
     recoveringTurn: "正在補救空回覆…",
     retryingModel: "正在重新連線 · 第 {{attempt}}/{{maxAttempts}} 次",
     retryingElapsed: "已等待 {{elapsed}}",

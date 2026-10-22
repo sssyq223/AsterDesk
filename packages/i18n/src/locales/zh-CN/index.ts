@@ -526,6 +526,7 @@ export const zhCN = {
     startingTurn: "正在开始…",
     preparingNextRequest: "正在准备下一次请求…",
     compactingContext: "正在压缩上下文…",
+    compactingContextElapsed: "正在压缩上下文 · {{time}}",
     modelResponseSlow: "模型响应较慢，正在检查连接…",
     recoveringTurn: "正在补救空回复…",
     retryingModel: "正在重连 · 第 {{attempt}}/{{maxAttempts}} 次",

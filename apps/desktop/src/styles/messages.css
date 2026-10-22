@@ -339,6 +339,9 @@
   gap: 8px;
 }
 
+/* The elapsed time for compaction is part of the phase label itself
+ * (`chat.compactingContextElapsed`), so the separate counter stays hidden and
+ * the line keeps a single "label · time" phrasing. */
 .run-activity-indicator[data-phase="compacting"] .working-elapsed {
   display: none;
 }

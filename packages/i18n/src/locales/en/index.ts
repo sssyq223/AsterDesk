@@ -530,6 +530,7 @@ export const en = {
     startingTurn: "Starting…",
     preparingNextRequest: "Preparing next request…",
     compactingContext: "Compacting context…",
+    compactingContextElapsed: "Compacting context · {{time}}",
     recoveringTurn: "Recovering empty response…",
     retryingModel: "Reconnecting · attempt {{attempt}}/{{maxAttempts}}",
     retryingElapsed: "waiting {{elapsed}}",

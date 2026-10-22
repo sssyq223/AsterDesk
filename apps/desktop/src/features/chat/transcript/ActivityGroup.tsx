@@ -210,8 +210,17 @@ export function runActivityLabel(
           : t("chat.waitingForModel");
     case "preparing":
       return t("chat.preparingNextRequest");
-    case "compacting":
-      return t("chat.compactingContext");
+    case "compacting": {
+      const seconds = Math.max(0, Math.floor((now - activity.since) / 1000));
+      // Mirror `chat.turnElapsed` so the checkpoint reads like every other
+      // elapsed line instead of introducing a third phrasing.
+      return t("chat.compactingContextElapsed", {
+        time: t(seconds < 60 ? "chat.turnDurationSeconds" : "chat.turnDurationMinutes", {
+          seconds: seconds < 60 ? seconds : seconds % 60,
+          minutes: Math.floor(seconds / 60),
+        }),
+      });
+    }
     case "recovering":
       return t("chat.recoveringTurn");
     case "retrying":

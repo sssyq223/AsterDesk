@@ -531,6 +531,7 @@ export const ko = {
     startingTurn: "시작하는 중…",
     preparingNextRequest: "다음 요청 준비 중…",
     compactingContext: "컨텍스트 압축 중…",
+    compactingContextElapsed: "컨텍스트 압축 중 · {{time}}",
     recoveringTurn: "빈 응답 복구 중…",
     retryingModel: "다시 연결하는 중 · {{attempt}}/{{maxAttempts}}번째 시도",
     retryingElapsed: "대기 {{elapsed}}",
