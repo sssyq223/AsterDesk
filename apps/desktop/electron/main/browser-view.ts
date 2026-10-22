@@ -22,6 +22,8 @@ import { isAllowedHttpUrl, parseAllowedExternalUrl } from "./safe-open-external"
 const PARTITION = "persist:work-browser";
 const LIVE_RELOAD_DEBOUNCE_MS = 250;
 
+
+
 export function normalizeUrl(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
@@ -157,18 +159,50 @@ export class BrowserPane {
   /**
    * Give the pending guest the name the renderer chose for its tab, so the page
    * that was just loaded is not loaded a second time.
+   *
+   * The renderer can report the tab id after an agent navigation has already
+   * moved the active tab elsewhere, so the pending guest is located by the page
+   * it holds instead of by `activeKey`. Keying off `activeKey` stranded the
+   * user's own tab as permanently unnamed: its title fell back to the plugin
+   * name and its agent badge could never be addressed.
    */
   adoptPending(tabId: string | undefined): boolean {
     const next = tabId?.trim();
-    if (!next || !this.activeKey.startsWith(PENDING_PREFIX)) return false;
-    const entry = this.entries.get(this.activeKey);
+    if (!next) return false;
+    const pendingKey = this.matchPendingKey(next);
+    if (pendingKey === undefined) return false;
+    const entry = this.entries.get(pendingKey);
     if (!entry) return false;
-    this.entries.delete(this.activeKey);
-    this.activeKey = next;
+    this.entries.delete(pendingKey);
+    if (this.activeKey === pendingKey) this.activeKey = next;
     if (this.entries.has(next)) this.disposeTab(next);
     this.entries.set(next, entry);
-    this.publish();
+    // Publish this entry, not the active one. A CDP connection can go live while
+    // the guest is still pending, so its connection flag was reported under a
+    // tab id the renderer could not match and got dropped. Re-publishing after
+    // the rename is the only moment that flag becomes addressable; waiting for
+    // the next agent action left the tab looking idle in the meantime.
+    this.publish(entry);
     return true;
+  }
+
+  /**
+   * Pick the pending guest a newly reported tab id belongs to. A tab id may
+   * embed the encoded URL, and pending keys are built from the location, so the
+   * encoded location is the most precise tie-break. Falling back to the only
+   * pending guest keeps the single-tab case working when neither carries a URL.
+   */
+  private matchPendingKey(tabId: string): string | undefined {
+    const pendingKeys = [...this.entries.keys()].filter((key) =>
+      key.startsWith(PENDING_PREFIX),
+    );
+    if (pendingKeys.length === 0) return undefined;
+    if (pendingKeys.length === 1) return pendingKeys[0];
+    const encoded = pendingKeys.filter((key) => {
+      const slot = key.slice(PENDING_PREFIX.length);
+      return slot.length > 0 && tabId.includes(encodeURIComponent(slot));
+    });
+    return encoded.length === 1 ? encoded[0] : pendingKeys[0];
   }
 
   /** True when the active tab already holds a live document. */
@@ -374,8 +408,8 @@ export class BrowserPane {
     this.entries.set(key, entry);
   }
 
-  private publish(): void {
-    const state = this.getState();
+  private publish(entry?: PaneEntry): void {
+    const state = entry ? this.stateFor(entry) : this.getState();
     if (state) this.onState(state);
   }
 

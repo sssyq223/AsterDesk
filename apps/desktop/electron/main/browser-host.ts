@@ -127,20 +127,22 @@ export class BrowserHost {
   setChromeSession(sessionId: string | undefined, tabId?: string): void {
     const next = sessionId?.trim() || null;
     const nextTab = tabId?.trim() || null;
-    if (this.chromeSessionId === next && this.chromeTabId === nextTab) return;
-    this.chromeSessionId = next;
-    this.chromeTabId = nextTab;
-    // An agent-opened page loads before the renderer has created its tab, so the
-    // guest is still unnamed at that point. Adopt it here instead of binding the
-    // tab and loading the URL again.
+    // A pending guest still needs its name when the renderer re-reports the same
+    // session. An agent navigation creates that guest *before* the renderer owns
+    // a tab id, so the first report arrived with no pending guest to adopt; the
+    // second report repeats identical arguments and used to return early,
+    // stranding the guest as permanently unnamed.
     if (this.pane.adoptPending(nextTab ?? undefined)) {
-      // This guest is the agent's browsing tab; later navigations load inside it
-      // instead of stacking another tab per URL.
+      this.chromeSessionId = next;
+      this.chromeTabId = nextTab;
       if (nextTab) this.agentTabId = nextTab;
       this.started = true;
       this.applyGuest();
       return;
     }
+    if (this.chromeSessionId === next && this.chromeTabId === nextTab) return;
+    this.chromeSessionId = next;
+    this.chromeTabId = nextTab;
     this.pane.setTabId(nextTab ?? undefined);
     const key = nextTab ?? next;
     if (key) void this.rebindLocation(key, next ?? undefined);
@@ -160,8 +162,6 @@ export class BrowserHost {
     }
     this.hole = rect;
     this.holePluginId = pluginId;
-    this.applyGuest();
-    return rect;
     this.applyGuest();
     return rect;
   }
@@ -383,6 +383,13 @@ export class BrowserHost {
     if (this.agentTabId && this.agentTabId !== this.chromeTabId) {
       this.pane.setTabId(this.agentTabId);
     }
+    // An agent action is the first moment this guest is known to be the page the
+    // user is looking at, so name the pending guest here. Waiting for the
+    // renderer to re-report the session kept the tab unnamed for the whole turn
+    // - it has no reason to repeat an unchanged session - and an unnamed guest
+    // cannot carry a title or an agent badge.
+    const adoptTarget = this.agentTabId ?? this.chromeTabId;
+    if (adoptTarget) this.pane.adoptPending(adoptTarget);
     const wc = this.pane.getWebContents();
     if (!wc || wc.isDestroyed()) {
       throw Object.assign(new Error("browser guest is not available"), {

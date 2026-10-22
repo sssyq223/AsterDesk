@@ -231,7 +231,9 @@ export class BrowserCdp {
     // Drop the presence cursor with the connection: the page must stop looking
     // agent-controlled the moment the debugger lets go.
     if (wc && !wc.isDestroyed()) void this.removePointer(wc);
-    if (wc) this.connectionChanged?.(wc, false);
+    if (wc) {
+      this.connectionChanged?.(wc, false);
+    }
     const target = wc && !wc.isDestroyed() ? wc : null;
     if (target?.debugger.isAttached()) {
       if (this.onDebuggerMessage) {
