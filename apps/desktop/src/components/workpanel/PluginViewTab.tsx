@@ -19,6 +19,26 @@ function readChromeHeight(): number {
 }
 
 /**
+ * Width the native guest must leave free along the dock's leading edge.
+ *
+ * `.work-panel-resize` is positioned at `left: -5px` with a 10px width, so half
+ * of it overlaps the dock and half hangs outside. Anything wider than that band
+ * would carve a visible notch out of the page, so the inset is measured from
+ * the live element and capped at its own width.
+ */
+function readResizeHandleInset(): number {
+  const handle = document.querySelector(".work-panel-resize");
+  if (!handle) return 0;
+  const rect = handle.getBoundingClientRect();
+  if (!rect.width) return 0;
+  // Only the part that overlaps the surface needs to be reclaimed.
+  const panel = handle.parentElement?.getBoundingClientRect();
+  if (!panel) return 0;
+  const overlap = rect.right - panel.left;
+  return overlap > 0 ? Math.min(overlap, rect.width) : 0;
+}
+
+/**
  * A plugin-contributed work panel view (ADR 0104).
  *
  * The surface itself is a main-process `WebContentsView`, the same isolated
@@ -106,9 +126,15 @@ export function PluginViewTab({
         // overlaps it becomes unclickable. That is what made a maximized browser
         // tab feel frozen: the pass-through chrome row sits at the top of the
         // window and the guest covered it. The guest is pulled below that row.
+        //
+        // The same failure hides the panel's resize handle, which sits at
+        // `left: -5px` on the dock: it is a DOM node underneath this view, so a
+        // guest flush with the dock edge swallows every hover and the splitter
+        // stops responding. Both insets are applied below.
         const chromeInset = document.querySelector(".app-shell[data-work-panel-maximized]")
           ? readChromeHeight()
           : 0;
+        const edgeInset = readResizeHandleInset();
         void api.pluginViewSetBounds(
           guestBounds({
             rect: {
@@ -118,6 +144,7 @@ export function PluginViewTab({
               height: rect.height,
             },
             chromeHeight: chromeInset,
+            leadingInset: edgeInset,
           }),
         );
       });

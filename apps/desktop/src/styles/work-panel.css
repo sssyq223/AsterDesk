@@ -20,7 +20,10 @@
      `--ds-bg-dock` is a token, not a literal, so a contributed theme can move
      the whole column (D419). */
   background: var(--ds-bg-dock);
-  overflow: hidden;
+  /* No `overflow: hidden` here: the resize handle sits at `left: -5px`, so
+     clipping the panel makes it unreachable and the splitter silently stops
+     working. The width animation clips its own contents through
+     `.work-panel-main` instead. */
   animation: work-panel-in var(--motion-duration-normal) var(--motion-ease-out)
     both;
 }
@@ -72,6 +75,10 @@
   min-width: 0;
   min-height: 0;
   flex-direction: column;
+  /* Carries the clipping the panel itself must not do: during the width
+     animation the inner column would otherwise spill past the shrinking dock,
+     while `.work-panel-resize` has to stay outside the box to remain grabbable. */
+  overflow: hidden;
 }
 
 .work-panel-resize {

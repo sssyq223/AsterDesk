@@ -29,6 +29,33 @@ test("a maximized dock pulls the guest below the overlapping chrome row", () => 
   });
 });
 
+test("the guest keeps clear of the dock's resize handle", () => {
+  // `.work-panel-resize` straddles the dock's leading edge at `left: -5px`, so
+  // half of its 10px band sits inside the panel. A guest flush with that edge is
+  // composited on top of the handle and the splitter goes inert: no hover, no
+  // drag. The inset reclaims exactly that overlap.
+  assert.deepEqual(guestBounds({ rect, chromeHeight: 0, leadingInset: 5 }), {
+    x: 5,
+    y: 46,
+    width: 795,
+    height: 600,
+  });
+});
+
+test("the leading inset never collapses the guest or goes negative", () => {
+  const bounds = guestBounds({
+    rect: { x: 0, y: 0, width: 4, height: 300 },
+    chromeHeight: 0,
+    leadingInset: 10,
+  });
+  assert.equal(bounds.width, 0);
+  assert.ok(bounds.width >= 0);
+
+  const absurd = guestBounds({ rect, chromeHeight: 0, leadingInset: -20 });
+  assert.equal(absurd.x, 0);
+  assert.equal(absurd.width, 800);
+});
+
 test("the guest never reports a negative height", () => {
   // A short surface in a maximized dock is degenerate, but the main process
   // rejects a negative height and the panel would be a blank rectangle.

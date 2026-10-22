@@ -332,7 +332,8 @@ export const en = {
     errorProvider: "AI provider",
     errorModel: "Model",
     previewFile: "Preview in the side panel",
-    fileRefMissing: "No file matches {{name}}",
+    fileRefMissing:
+      "No file matches {{name}} (only session attachments, the scratch directory, and files in a bound project can be referenced)",
     previewUrl: "Open in the side browser",
     openFile: "Open with default application",
     retry: "Regenerate",

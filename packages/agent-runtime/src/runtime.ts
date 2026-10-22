@@ -1528,8 +1528,8 @@ export function commandShellGuidance(
 ): string {
   const scratchVariable = shellScratchVariable(shell);
   const scratch = scratchDir
-    ? `The session scratch directory is \`${scratchDir}\`; use ${scratchVariable} for it and keep temporary files there.`
-    : `When PI_SCRATCH_DIR is available, use ${scratchVariable} for the session scratch directory and keep temporary files there.`;
+    ? `The session scratch directory is \`${scratchDir}\`; use ${scratchVariable} for it. It is the one location the user can click to open: any file you want them to see — a rendered image, a chart, a generated report — must be written there and referenced by its path, because files you write elsewhere cannot be opened from the transcript. Scratch files persist for the session.`
+    : `When PI_SCRATCH_DIR is available, use ${scratchVariable} as the session scratch directory. It is the one location the user can click to open, so write any file they should see there and reference it by path.`;
   return [
     `Shell commands run through ${shell.label} (${shell.id}). The protocol tool remains named Bash for compatibility, even when the active shell is PowerShell or cmd.`,
     shellSyntaxGuidance(shell),
