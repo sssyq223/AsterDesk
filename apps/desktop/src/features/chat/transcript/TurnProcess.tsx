@@ -219,14 +219,6 @@ export function TurnProcess({
           ) : null}
         </button>
       ) : null}
-      <div
-        className="transcript-runtime-phase turn-process-runtime-phase"
-        data-phase-empty={runtimePhase ? undefined : "true"}
-        aria-live="polite"
-        aria-hidden={!runtimePhase}
-      >
-        {runtimePhase}
-      </div>
       {/* Individual process chunks collapse, never interleaved user steering. */}
       {hasBody ? (
         <div id={detailsId} className="turn-process-body">
@@ -243,6 +235,19 @@ export function TurnProcess({
           </TurnProcessDetailsContext.Provider>
         </div>
       ) : null}
+      {/* The live phase trails the work it describes instead of sitting under
+          the elapsed clock: a reconnect is the newest event in the turn, so it
+          belongs after the last thinking/tool row the reader can see. It stays
+          a direct child so the empty-slot rules in chat-shell.css still own its
+          height and its 4px pull. */}
+      <div
+        className="transcript-runtime-phase turn-process-runtime-phase"
+        data-phase-empty={runtimePhase ? undefined : "true"}
+        aria-live="polite"
+        aria-hidden={!runtimePhase}
+      >
+        {runtimePhase}
+      </div>
     </section>
   );
 }

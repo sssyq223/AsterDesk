@@ -6,7 +6,10 @@
 
 .thread-item,
 .sidebar-session-group-header {
-  min-height: 24px;
+  /* Taller hover pill only. The text keeps its 3px padding and the 18px
+     leading, so the gap between two titles is unchanged; the extra height is
+     split evenly above and below by flex centering. */
+  min-height: 30px;
   border-radius: var(--radius-sm);
   color: var(--ds-text-secondary);
   transition: background var(--motion-duration-fast) var(--motion-ease-out), color var(--motion-duration-fast) var(--motion-ease-out);
