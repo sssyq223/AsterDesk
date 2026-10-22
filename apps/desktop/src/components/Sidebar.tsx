@@ -75,7 +75,6 @@ import {
   IconChevronRight,
   IconNewSession,
   IconFolder,
-  IconFolderOpen,
   IconMore,
   IconNewProject,
   IconPlus,
@@ -1886,7 +1885,7 @@ export function Sidebar({
                 aria-hidden
               />
             ) : (
-              <IconFolderOpen size={14} aria-hidden />
+              <IconFolder size={15} strokeWidth={2} aria-hidden />
             )}
             <span>{entry.name}</span>
           </TooltipButton>
@@ -2373,7 +2372,7 @@ export function Sidebar({
             <section className="sidebar-session-group" aria-labelledby="sidebar-project-group-label">
               <div className="sidebar-session-group-header">
                 <button type="button" id="sidebar-project-group-label" className="sidebar-session-group-title" onClick={() => void openProjectPicker()}>
-                  <IconFolderOpen size={13} />
+                  <IconFolder size={13} strokeWidth={2} />
                   <span>{t("project.open")}</span>
                 </button>
               </div>

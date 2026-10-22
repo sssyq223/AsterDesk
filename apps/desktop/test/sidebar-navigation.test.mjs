@@ -219,7 +219,7 @@ test("sidebar project and session lists stay coordinated with the global type sc
 test("pinned project rows replace the folder glyph with a filled star", () => {
   assert.match(
     sidebarSource,
-    /entry\.meta\.pinned \? \([\s\S]*?<IconStar\s+size=\{15\}\s+fill="currentColor"[\s\S]*?className="sidebar-project-pin"[\s\S]*?\) : \([\s\S]*?<IconFolderOpen size=\{14\} aria-hidden \/>/,
+    /entry\.meta\.pinned \? \([\s\S]*?<IconStar\s+size=\{15\}\s+fill="currentColor"[\s\S]*?className="sidebar-project-pin"[\s\S]*?\) : \([\s\S]*?<IconFolder size=\{15\} strokeWidth=\{2\}\s+aria-hidden/,
   );
   assert.match(
     globalStyles,
