@@ -180,6 +180,12 @@ test("active turns show immediate and phase-specific feedback without a progress
   );
   assert.match(messagesStyles, /\.turn-process-body \{[\s\S]*?gap: var\(--chat-transcript-row-gap, 8px\);/);
   assert.match(messagesStyles, /\.turn-process-step > \.tool-activity-group \.tool-activity-thinking-inline,[\s\S]*?\.turn-process-step > \.tool-activity-thinking-inline \{[\s\S]*?margin: 0;[\s\S]*?padding: 0;/);
-  assert.match(messagesStyles, /\.turn-process\.open > \.turn-process-body \{[\s\S]*?padding-top: 8px;/);
-  assert.match(chatShellStyles, /\.turn-process-runtime-phase \{[\s\S]*?margin-top: calc\(var\(--runtime-status-gap, 4px\) - var\(--chat-transcript-row-gap, 8px\)\);/);
+  // The open body adds no top padding; the column gap alone spaces it at 8px.
+  assert.match(messagesStyles, /\.turn-process\.open > \.turn-process-body \{[\s\S]*?padding-top: 0;/);
+  // An empty phase row leaves the flow so it cannot add a second flex gap: the
+  // clock-to-first-row distance matches every other transcript step at 8px.
+  assert.match(
+    chatShellStyles,
+    /\.turn-process > \.turn-process-runtime-phase\[data-phase-empty="true"\],[\s\S]*?\{[\s\S]*?display: none;/,
+  );
 });

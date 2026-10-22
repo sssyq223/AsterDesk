@@ -411,6 +411,12 @@
  * shifted thinking/tool/prose by a couple of pixels on every handoff. */
 .turn-process > .turn-process-runtime-phase[data-phase-empty="true"],
 .turn-process .turn-process-body > .turn-process-runtime-phase[data-phase-empty="true"] {
+  /* Out of flow entirely, not merely zero-height. A zero-height row still takes
+     a flex slot, so `.turn-process` contributed gap above it AND below it:
+     8px - 4px + 8px = 12px from the clock to the first row. Every other step
+     in the transcript used 8px, which is why only the first row of a turn
+     looked too far from the clock. Removing the slot leaves one 8px gap. */
+  display: none;
   height: 0;
   min-height: 0;
   overflow: hidden;

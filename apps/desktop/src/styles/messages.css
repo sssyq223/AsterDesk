@@ -3947,7 +3947,10 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
 }
 
 .turn-process.open > .turn-process-body {
-  padding-top: 8px;
+  /* No top padding: `.turn-process` already contributes its 8px row gap above
+     the body. Keeping both here made the expanded clock-to-body distance 16px
+     while the collapsed summary used 8px. */
+  padding-top: 0;
 }
 
 /* A live turn keeps its disclosure shut while streaming, but its rows are
