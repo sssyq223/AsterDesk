@@ -1436,9 +1436,16 @@
   flex: 1 1 auto;
 }
 
-.sidebar-session-groups,
+/* Rows sit close together: the 30px hover pill already separates two sessions,
+   so an 8px gap read as a moat between adjacent pills. `.sidebar-session-groups`
+   keeps 8px, because there the gap separates one project folder from the next
+   rather than two rows inside the same list. */
 .sidebar-session-group-body,
 .sidebar-session-group-list {
+  gap: 2px;
+}
+
+.sidebar-session-groups {
   gap: 8px;
 }
 
