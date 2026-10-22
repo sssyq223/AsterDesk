@@ -18,6 +18,7 @@ import {
 } from "@asterdesk/shared";
 import { useAppStore } from "../stores/app-store";
 import { latestTurnContextInspector } from "../lib/latest-turn-context";
+import { toolWorkPanelTab } from "../lib/work-panel-tabs";
 import { isActivePlanExecution } from "../lib/plan-mode-state";
 import { headAsk, queuedAskCount } from "../lib/pending-asks";
 import type { QueuedPrompt } from "../lib/queued-prompts";
@@ -107,6 +108,7 @@ export function Composer({
   const nativeInputBlocked = nativeReadOnly || (nativeSession && isRunning);
   const workspacePath = useAppStore((s) => s.workspace?.path ?? "");
   const workspaceBranch = useAppStore((s) => s.workspace?.branch);
+  const openGitWorkspace = useAppStore((s) => s.openWorkPanelTab);
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);
   const liveMessages = useAppStore((s) => s.messages);
@@ -637,6 +639,7 @@ export function Composer({
             abort={abort}
             submit={submit}
             projectBranch={activeSessionSummary?.projectPath?.trim() ? workspaceBranch : undefined}
+            openGitWorkspace={() => openGitWorkspace(toolWorkPanelTab("git"))}
           />
         </div>
       </div>

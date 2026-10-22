@@ -551,12 +551,30 @@
   max-width: 150px;
   height: 28px;
   padding: 0 9px;
+  /* A button now, so clear the UA chrome before drawing the chip. */
   border: 1px solid var(--ds-border-default);
   border-radius: 8px;
+  background: none;
+  font: inherit;
   color: var(--ds-text-secondary);
   font-size: 12px;
   white-space: nowrap;
   overflow: hidden;
+  cursor: pointer;
+}
+
+.composer-branch-chip:hover:not(:disabled) {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.composer-branch-chip:disabled {
+  cursor: default;
+}
+
+.composer-branch-chip:focus-visible {
+  outline: 2px solid var(--ds-accent);
+  outline-offset: 1px;
 }
 
 .composer-branch-chip span {

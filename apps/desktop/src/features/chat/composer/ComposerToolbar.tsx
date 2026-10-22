@@ -65,6 +65,8 @@ export type ComposerToolbarProps = {
   abort: AppState["abort"];
   submit: () => Promise<void>;
   projectBranch?: string;
+  /** Opens the Git work panel; the branch chip is the composer's only handle on it. */
+  openGitWorkspace?: () => void;
 };
 
 /** Composer controls: permission, model, enhancement, and send/stop. */
@@ -100,6 +102,7 @@ export function ComposerToolbar({
   abort,
   submit,
   projectBranch,
+  openGitWorkspace,
 }: ComposerToolbarProps) {
   const platform = (window.piDesktop?.platform ?? "darwin") as ShortcutPlatform;
   const steeringShortcut = keybindingDisplayParts("Alt+Enter", platform).join("+");
@@ -122,10 +125,16 @@ export function ComposerToolbar({
           </TooltipButton>
         </div>
         {projectBranch ? (
-          <span className="composer-branch-chip" title={projectBranch}>
+          <button
+            type="button"
+            className="composer-branch-chip"
+            title={projectBranch}
+            onClick={openGitWorkspace}
+            disabled={!openGitWorkspace}
+          >
             <IconBranch size={13} aria-hidden="true" />
             <span>{projectBranch}</span>
-          </span>
+          </button>
         ) : null}
         <AnchoredMenu
           className="composer-permission"

@@ -315,9 +315,6 @@ export function Sidebar({
   const selectingSessionId = useAppStore((s) => s.selectingSessionId);
   const workspace = useAppStore((s) => s.workspace);
   const activeSession = sessions.find((session) => session.id === activeSessionId);
-  const activeProjectSession = Boolean(activeSession?.projectPath?.trim());
-  const [activeGitDetails, setActiveGitDetails] = useState<Awaited<ReturnType<typeof api.projectGitDetails>> | null>(null);
-  const activeGitRequestRef = useRef(0);
   const openProjects = useAppStore((s) => s.openProjects);
   const openProjectPathsState = useAppStore((s) => s.openProjectPaths);
   const activeProjectPathState = useAppStore((s) => s.activeProjectPath);
@@ -354,20 +351,6 @@ export function Sidebar({
   const moveSessionProject = useAppStore((s) => s.moveSessionProject);
   const setSessionArchiveVisibility = useAppStore((s) => s.setSessionArchiveVisibility);
   const toggleProjectPinned = useAppStore((s) => s.toggleProjectPinned);
-
-  useEffect(() => {
-    const projectPath = activeSession?.projectPath?.trim();
-    const requestId = ++activeGitRequestRef.current;
-    if (!projectPath) {
-      setActiveGitDetails(null);
-      return;
-    }
-    void api.projectGitDetails(projectPath).then((details) => {
-      if (requestId === activeGitRequestRef.current) setActiveGitDetails(details);
-    }).catch(() => {
-      if (requestId === activeGitRequestRef.current) setActiveGitDetails(null);
-    });
-  }, [activeSession?.projectPath]);
   const archiveProjectAction = useAppStore((s) => s.archiveProject);
   const restoreProject = useAppStore((s) => s.restoreProject);
   const setProjectCollapsed = useAppStore((s) => s.setProjectCollapsed);
@@ -2474,25 +2457,8 @@ export function Sidebar({
 
       </div>
 
-        <div className="sidebar-footer no-drag">
-          <div className="sidebar-git-status-slot">
-            {activeProjectSession ? (
-              <TooltipButton
-                type="button"
-                className="sidebar-git-status"
-                tooltip={t("project.gitTitle")}
-                ariaLabel={t("project.gitTitle")}
-                onClick={() => onOpenGitWorkspace?.()}
-              >
-                <span className="sidebar-git-status-icon" aria-hidden><IconBranch size={14} /></span>
-                <span className="sidebar-git-status-copy">
-                  <span className="sidebar-git-status-project">{activeGitDetails?.currentWorktree?.path?.split(/[\\/]/).filter(Boolean).at(-1) || workspace?.name || activeSession?.projectPath}</span>
-                  <span className="sidebar-git-status-branch">{activeGitDetails?.currentWorktree?.branch || activeGitDetails?.repository?.branch || workspace?.branch || t("project.gitDetached")}</span>
-                </span>
-              </TooltipButton>
-            ) : null}
-          </div>
-          <div className="sidebar-footer-actions">
+          <div className="sidebar-footer no-drag">
+            <div className="sidebar-footer-actions">
             <TooltipButton
               type="button"
               className={`footer-settings ${page === "settings" ? "active" : ""}`}

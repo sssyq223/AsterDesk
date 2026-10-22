@@ -10,12 +10,16 @@ const shell = await read("../src/features/app/AppShell.tsx");
 const panel = await read("../src/components/workpanel/WorkPanel.tsx");
 const gitPanel = await read("../src/components/workpanel/GitWorkspacePanel.tsx");
 
-test("project chat exposes a branch status entry outside Settings", () => {
-  assert.match(sidebar, /activeSession\?\.projectPath\?\.trim\(\)/);
-  assert.match(sidebar, /className="sidebar-git-status"/);
-  assert.match(sidebar, /onOpenGitWorkspace/);
-  assert.match(shell, /onOpenGitWorkspace=\{openGitWorkspace\}/);
-  assert.match(shell, /toolWorkPanelTab\("git"\)/);
+test("the branch chip opens the Git panel instead of the sidebar footer card", () => {
+  assert.match(composer, /activeSessionSummary\?\.projectPath\?\.trim\(\) \? workspaceBranch : undefined/);
+  // The chip itself is the entry point, so it must be a real button.
+  assert.match(toolbar, /className="composer-branch-chip"/);
+  assert.match(toolbar, /onClick=\{openGitWorkspace\}/);
+  assert.match(composer, /openGitWorkspace=\{\(\) => openGitWorkspace\(toolWorkPanelTab\("git"\)\)\}/);
+  // The footer card it replaced is gone, along with the fetch that fed it.
+  assert.doesNotMatch(sidebar, /className="sidebar-git-status"/);
+  assert.doesNotMatch(sidebar, /sidebar-git-status-slot/);
+  assert.doesNotMatch(sidebar, /api\.projectGitDetails/);
 });
 
 test("temporary chats hide branch chips while project chats show them", () => {
