@@ -1169,7 +1169,7 @@
 /* Match the compact toolbar to the chat pane, not the browser window. The
  * threshold must equal the flattening block in `composer-menus.css`, or the
  * toolbar mixes a grouped and a flattened layout in the gap between them. */
-@container main-pane (max-width: 900px) {
+@container main-pane (max-width: 760px) {
   .composer-toolbar { flex-wrap: nowrap; gap: 4px; }
   /* No `flex` on `.composer-left`/`.composer-right` here: the block above
    * flattens both groups with `display: contents`, so they generate no box and

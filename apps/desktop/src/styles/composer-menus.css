@@ -701,7 +701,7 @@
  * opening the work panel narrows the conversation pane while the window stays
  * wide. Above the threshold the grouped layout is the intended look and is left
  * untouched. */
-@container main-pane (max-width: 900px) {
+@container main-pane (max-width: 760px) {
   .composer-toolbar { flex-wrap: nowrap; gap: 4px; }
   .composer-toolbar .composer-left,
   .composer-toolbar .composer-right { flex-wrap: nowrap; gap: 4px; }
@@ -770,7 +770,7 @@
   height: var(--ds-icon-size-body);
 }
 
-/* Hide secondary text only in the smallest conversation pane. The 900px
+/** Hide secondary text only in the smallest conversation pane. The 760px
  * breakpoint above distributes controls; it must not erase their labels. */
 @container main-pane (max-width: 520px) {
   /* Collapse secondary labels to their icon affordances. Tooltips and aria

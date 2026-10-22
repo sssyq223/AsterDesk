@@ -8,7 +8,7 @@ const composer = readFileSync(new URL("../src/components/Composer.tsx", import.m
 
 /** The narrow-toolbar block, from its threshold to the next unrelated rule. */
 function narrowBlock(source) {
-  const start = source.indexOf("@container main-pane (max-width: 900px)");
+  const start = source.indexOf("@container main-pane (max-width: 760px)");
   assert.notEqual(start, -1, "the narrow toolbar must be a main-pane container query");
   const end = source.indexOf(".composer-toolbar .context-inspector-trigger", start);
   return end === -1 ? source.slice(start) : source.slice(start, end);
@@ -65,5 +65,5 @@ test("the narrow threshold matches between the toolbar files", () => {
   const base = composerCss.match(/@container main-pane \(max-width: (\d+)px\)/g) ?? [];
   assert.ok(menus.length > 0, "composer-menus.css must define the narrow toolbar");
   assert.equal(menus[0], base[0], "layout thresholds must match");
-  assert.deepEqual(menus, ["@container main-pane (max-width: 900px)", "@container main-pane (max-width: 520px)"]);
+  assert.deepEqual(menus, ["@container main-pane (max-width: 760px)", "@container main-pane (max-width: 520px)"]);
 });

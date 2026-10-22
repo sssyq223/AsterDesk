@@ -67,7 +67,7 @@ test("toolbar keeps the wide layout flexible and collapses labels in the narrow 
   // stays wide, and that is the state the rail has to survive.
   assert.match(
     styles,
-    /@container main-pane \(max-width: 900px\)\s*\{[\s\S]*?\.composer-toolbar \{ flex-wrap: nowrap;/,
+    /@container main-pane \(max-width: 760px\)\s*\{[\s\S]*?\.composer-toolbar \{ flex-wrap: nowrap;/,
   );
   for (const side of ["left", "right"]) {
     const blocks = rules.filter(([, selectors]) => selectors.trim().split(/,\s*/).includes(`.composer-toolbar .composer-${side}`)).map(([, , body]) => body).join("\n");
@@ -78,9 +78,9 @@ test("toolbar keeps the wide layout flexible and collapses labels in the narrow 
     assert.doesNotMatch(blocks, /overflow:\s*hidden|max-width:\s*(?:48|52|58)%/);
   }
   assert.match(styles, /\.composer-toolbar \.composer-model-thinking-chip\s*\{[^}]*width: auto;/);
-  assert.match(styles, /@container main-pane \(max-width: 900px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-chip \{ width: 100%;/);
+  assert.match(styles, /@container main-pane \(max-width: 760px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-chip \{ width: 100%;/);
   assert.match(styles, /\.composer-toolbar \.composer-model-thinking-level\s*\{[^}]*flex: 0 0 auto;/);
-  assert.match(styles, /@container main-pane \(max-width: 900px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-level,[\s\S]*?display: none;/);
+  assert.match(styles, /@container main-pane \(max-width: 760px\)[\s\S]*?\.composer-toolbar \.composer-model-thinking-level,[\s\S]*?display: none;/);
   assert.doesNotMatch(styles, /composer-model-thinking-icon/);
   assert.doesNotMatch(styles, /\.composer-right \.composer-model-thinking-chip\s*\{[^{}]*width:\s*32px/);
 });
