@@ -218,12 +218,9 @@ export function getBrowserToolTarget(args: unknown): string {
     if (typeof value === "string" && value.trim()) return compact(value, 180);
   }
   if (action === "evaluate") {
-    const expression = typeof record.expression === "string"
-      ? compact(record.expression, 140)
-      : "";
-    return expression ? `脚本：${expression}` : "当前页面";
-  }
-  if (action === "snapshot" || action === "screenshot" || action === "console") {
+    // The expression is arbitrary JavaScript; printing it made the row read
+    // like a stack trace. The page is the useful part, and the script stays
+    // available in the expanded details.
     return "当前页面";
   }
   return "";
@@ -458,6 +455,11 @@ export function getToolSummary(toolName: string | undefined, args: unknown) {
       }
       return value;
     }
+    // Browser calls describe themselves through `action`, not a path or query,
+    // so they must never fall through to the raw-JSON fallback below: a row
+    // reading `{"action":"evaluate",...}` tells the user nothing.
+    const browserTarget = getBrowserToolTarget(args);
+    if (browserTarget) return browserTarget;
     const fallback = formatToolValue(record);
     if (fallback && fallback !== "{}") return compact(fallback);
   }

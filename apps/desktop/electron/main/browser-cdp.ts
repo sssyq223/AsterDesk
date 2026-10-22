@@ -136,9 +136,18 @@ function consoleText(args: unknown): string {
  * recreated. Snapshot uids are valid only until the next snapshot.
  */
 export class BrowserCdp {
+  /** Keyframes shared by the presence cursor, injected once per document. */
+  private static readonly POINTER_STYLE = [
+    "@keyframes __asterdesk_ai_click_ripple{0%{transform:scale(.4);opacity:.85}70%{transform:scale(1.6);opacity:.35}100%{transform:scale(2.2);opacity:0}}",
+    "@keyframes __asterdesk_ai_cursor_press{0%{transform:scale(1)}45%{transform:scale(.82)}100%{transform:scale(1)}}",
+    "@keyframes __asterdesk_ai_cursor_in{0%{transform:scale(.7);opacity:0}100%{transform:scale(1);opacity:1}}",
+  ].join("");
+
   private attachedId: number | null = null;
   private attachedGuest: WebContents | null = null;
   private onDetach?: () => void;
+  /** Re-installs the presence cursor after the guest commits a navigation. */
+  private onGuestNavigate?: () => void;
 
   constructor(private readonly connectionChanged?: (wc: WebContents, connected: boolean) => void) {}
   private uids = new Map<string, number>();
@@ -169,6 +178,15 @@ export class BrowserCdp {
     this.onDetach = () => { if (this.attachedGuest === wc) this.detach(); };
     wc.debugger.on("detach", this.onDetach);
     wc.once("destroyed", this.onDetach);
+    // Presence marker: while the agent holds a debugger connection the page
+    // keeps a cursor, because a native WebContentsView has no renderer cursor
+    // of its own and the tab otherwise looks identical to an idle one.
+    void this.installPointer(wc);
+    this.onGuestNavigate = () => {
+      if (this.attachedGuest === wc) void this.installPointer(wc);
+    };
+    wc.on("did-navigate", this.onGuestNavigate);
+    wc.on("did-navigate-in-page", this.onGuestNavigate);
     this.connectionChanged?.(wc, true);
     this.onDebuggerMessage = (_event, method, params) => {
       if (method !== "Runtime.consoleAPICalled" && method !== "Console.messageAdded") {
@@ -204,11 +222,15 @@ export class BrowserCdp {
   detach(_wc?: WebContents): void {
     const wc = this.attachedGuest;
     this.attachedGuest = null;
-    if (wc && this.onDetach) {
-      wc.debugger.removeListener("detach", this.onDetach);
-      wc.removeListener("destroyed", this.onDetach);
-    }
     this.onDetach = undefined;
+    if (wc && this.onGuestNavigate) {
+      wc.removeListener("did-navigate", this.onGuestNavigate);
+      wc.removeListener("did-navigate-in-page", this.onGuestNavigate);
+    }
+    this.onGuestNavigate = undefined;
+    // Drop the presence cursor with the connection: the page must stop looking
+    // agent-controlled the moment the debugger lets go.
+    if (wc && !wc.isDestroyed()) void this.removePointer(wc);
     if (wc) this.connectionChanged?.(wc, false);
     const target = wc && !wc.isDestroyed() ? wc : null;
     if (target?.debugger.isAttached()) {
@@ -326,11 +348,91 @@ export class BrowserCdp {
     // no renderer cursor overlay of its own, so without this the user sees a
     // page react but never learns where the agent clicked.
     const label = this.labels.get(uid) ?? "";
-    await this.showClickMarker(wc, x, y, label);
+    await this.movePointer(wc, x, y, label);
     return { x: Math.round(x), y: Math.round(y), label };
   }
 
-  private async showClickMarker(
+  /**
+   * In-page script factory that guarantees the presence cursor exists.
+   *
+   * Declared as a snippet because it is re-run before every move and after
+   * every navigation: a committed navigation wipes injected DOM, and a page
+   * that rewrites `document.body` would otherwise drop the cursor.
+   */
+  private pointerBootstrap(): string {
+    return `const ensurePointer = () => {
+      const id = "__asterdesk_ai_pointer";
+      const styleId = "__asterdesk_ai_pointer_style";
+      if (!document.getElementById(styleId)) {
+        const style = document.createElement("style");
+        style.id = styleId;
+        style.textContent = ${JSON.stringify(BrowserCdp.POINTER_STYLE)};
+        document.documentElement.append(style);
+      }
+      const host = document.body || document.documentElement;
+      let cursor = document.getElementById(id);
+      if (!cursor) {
+        cursor = document.createElement("span");
+        cursor.id = id;
+        cursor.setAttribute("aria-hidden", "true");
+        // Parked off-screen so it does not flash at 0,0 before the first move.
+        cursor.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;"
+          + "left:-9999px;top:-9999px;width:22px;height:26px;transform-origin:2px 2px;"
+          + "transition:left .18s cubic-bezier(.34,1.4,.64,1),top .18s cubic-bezier(.34,1.4,.64,1);";
+        // A real cursor silhouette, so the user reads it as a mouse rather than
+        // a highlight ring: an arrow body plus a click ripple at its tip.
+        const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        arrow.setAttribute("viewBox", "0 0 22 26");
+        arrow.setAttribute("width", "22");
+        arrow.setAttribute("height", "26");
+        arrow.innerHTML = '<path d="M2 1.6 L2 21 L7.1 16.4 L10.4 24.2 L14.2 22.6 L11 15 L17.6 14.6 Z" fill="#111827" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>';
+        arrow.style.cssText = "display:block;filter:drop-shadow(0 1px 3px rgba(15,23,42,.45))";
+        cursor.append(arrow);
+        host.append(cursor);
+      }
+      return cursor;
+    };`;
+  }
+
+  /**
+   * Installs the presence cursor. Idempotent, and safe to call on a page that
+   * has not committed a document yet.
+   */
+  private async installPointer(wc: WebContents): Promise<void> {
+    if (wc.isDestroyed()) return;
+    try {
+      await wc.debugger.sendCommand("Runtime.evaluate", {
+        expression: `(() => { ${this.pointerBootstrap()} ensurePointer(); })()`,
+        returnByValue: true,
+      });
+    } catch {
+      // No document yet (about:blank mid-navigation). did-navigate calls back in.
+    }
+  }
+
+  /** Drops the cursor once the debugger lets go of the guest. */
+  private async removePointer(wc: WebContents): Promise<void> {
+    try {
+      await wc.debugger.sendCommand("Runtime.evaluate", {
+        expression: `(() => {
+          document.getElementById("__asterdesk_ai_pointer")?.remove();
+          document.getElementById("__asterdesk_ai_pointer_ripple")?.remove();
+        })()`,
+        returnByValue: true,
+      });
+    } catch {
+      // Guest is gone; there is nothing left to clean up.
+    }
+  }
+
+  /**
+   * Moves the presence cursor onto the element being driven, then pulses it.
+   *
+   * The cursor lives for as long as the connection does, so this is a move and
+   * not a one-shot marker: the user can always see which control the agent is
+   * about to touch, not only for two seconds after one click.
+   */
+  private async movePointer(
     wc: WebContents,
     x: number,
     y: number,
@@ -340,63 +442,37 @@ export class BrowserCdp {
     const top = Math.max(0, Math.round(Number(y) || 0));
     const labelJson = JSON.stringify(label);
     const expression = `(() => {
-      const id = "__asterdesk_ai_pointer";
-      document.getElementById(id)?.remove();
+      ${this.pointerBootstrap()}
+      const cursor = ensurePointer();
+      cursor.style.left = "${left}px";
+      cursor.style.top = "${top}px";
+      cursor.style.animation = "none";
+      void cursor.offsetWidth;
+      cursor.style.animation = "__asterdesk_ai_cursor_press .32s ease-out";
       document.getElementById("__asterdesk_ai_pointer_ripple")?.remove();
-      const styleId = "__asterdesk_ai_pointer_style";
-      if (!document.getElementById(styleId)) {
-        const style = document.createElement("style");
-        style.id = styleId;
-        style.textContent = [
-          "@keyframes __asterdesk_ai_click_ripple{0%{transform:scale(.4);opacity:.85}70%{transform:scale(1.6);opacity:.35}100%{transform:scale(2.2);opacity:0}}",
-          "@keyframes __asterdesk_ai_cursor_in{0%{transform:scale(.7);opacity:0}100%{transform:scale(1);opacity:1}}",
-          "@keyframes __asterdesk_ai_cursor_press{0%{transform:scale(1)}45%{transform:scale(.82)}100%{transform:scale(1)}}",
-        ].join("");
-        document.documentElement.append(style);
-      }
       const host = document.body || document.documentElement;
-      // A real cursor silhouette, so the user reads it as a mouse rather than a
-      // highlight ring: an arrow body plus a click ripple at its tip.
-      const cursor = document.createElement("span");
-      cursor.id = id;
-      cursor.setAttribute("aria-hidden", "true");
-      cursor.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;"
-        + "left:${left}px;top:${top}px;width:22px;height:26px;"
-        + "transform-origin:2px 2px;animation:__asterdesk_ai_cursor_in .12s ease-out,"
-        + "__asterdesk_ai_cursor_press .32s ease-out .1s;";
-      const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      arrow.setAttribute("viewBox", "0 0 22 26");
-      arrow.setAttribute("width", "22");
-      arrow.setAttribute("height", "26");
-      arrow.innerHTML = '<path d="M2 1.6 L2 21 L7.1 16.4 L10.4 24.2 L14.2 22.6 L11 15 L17.6 14.6 Z" fill="#111827" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>';
-      arrow.style.cssText = "display:block;filter:drop-shadow(0 1px 3px rgba(15,23,42,.45))";
-      cursor.append(arrow);
-      host.append(cursor);
       const ripple = document.createElement("span");
       ripple.id = "__asterdesk_ai_pointer_ripple";
       ripple.setAttribute("aria-hidden", "true");
       ripple.style.cssText = "position:fixed;z-index:2147483646;pointer-events:none;"
-        + "left:${left}px;top:${top}px;width:26px;height:26px;margin:-13px 0 0 -13px;"
-        + "border:2px solid #2563eb;border-radius:50%;background:rgba(37,99,235,.18);"
-        + "animation:__asterdesk_ai_click_ripple .65s ease-out forwards;";
+        + "left:${left - 9}px;top:${top - 9}px;width:40px;height:40px;border-radius:50%;"
+        + "border:2px solid #5186d8;animation:__asterdesk_ai_click_ripple .65s ease-out forwards;";
       host.append(ripple);
+      ripple.addEventListener("animationend", () => ripple.remove(), { once: true });
+      cursor.querySelector(".__asterdesk_ai_chip")?.remove();
       const text = ${labelJson};
       if (text) {
         const chip = document.createElement("span");
+        chip.className = "__asterdesk_ai_chip";
         chip.setAttribute("aria-hidden", "true");
-        chip.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;"
-          + "left:${left + 18}px;top:${top + 22}px;max-width:320px;"
+        chip.style.cssText = "position:absolute;left:18px;top:22px;max-width:320px;"
           + "padding:3px 7px;border-radius:6px;background:rgba(17,24,39,.92);color:#f9fafb;"
           + "font:500 11px/1.45 -apple-system,Segoe UI,Roboto,sans-serif;white-space:nowrap;"
           + "overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 8px rgba(15,23,42,.35)";
         chip.textContent = text;
         cursor.append(chip);
+        setTimeout(() => chip.remove(), 2400);
       }
-      // Keep the pointer long enough to notice, then fade it out with the page.
-      setTimeout(() => {
-        cursor.remove();
-        ripple.remove();
-      }, 2200);
     })()`;
     try {
       await wc.debugger.sendCommand("Runtime.evaluate", {
@@ -405,7 +481,7 @@ export class BrowserCdp {
       });
     } catch {
       // A page can navigate immediately after a click; the input itself still
-      // succeeded, so an unavailable visual marker is harmless.
+      // succeeded, and the did-navigate hook re-installs the cursor.
     }
   }
 

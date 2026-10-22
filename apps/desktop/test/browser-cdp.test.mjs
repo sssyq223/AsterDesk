@@ -120,18 +120,39 @@ test("CDP clicks re-focus the guest and dispatch trusted mouse input", () => {
   assert.match(cdpSource, /Runtime\.evaluate/);
 });
 
-test("an agent click leaves a visible mouse cursor on the page", () => {
-  // A bare highlight ring reads as "something changed here", not "the agent
-  // clicked here". The marker is now a cursor silhouette with a click ripple
-  // and the element's own name, and it lingers long enough to notice.
+test("the agent cursor is a persistent presence marker, not a click flash", () => {
+  // A bare highlight ring reads as "something changed here", not "the agent is
+  // driving this page". The cursor is installed when the debugger connects and
+  // lives until it detaches, so the tab always shows who holds it.
   assert.match(cdpSource, /createElementNS\("http:\/\/www\.w3\.org\/2000\/svg", "svg"\)/);
   assert.match(cdpSource, /__asterdesk_ai_click_ripple/);
   assert.match(cdpSource, /__asterdesk_ai_cursor_press/);
   assert.match(cdpSource, /pointer-events:none/);
-  // The label travels with the pointer, so the user learns what was clicked.
+  // The label travels with the pointer, so the user learns what it targets.
   assert.match(cdpSource, /chip\.textContent = text/);
-  // Long enough to read; the old marker vanished in under a second.
-  assert.match(cdpSource, /\}, 2200\);/);
+});
+
+test("the cursor is installed on connect and removed on detach", () => {
+  // Presence, not per-click decoration: `attach` installs it, `detach` clears
+  // it, and a committed navigation re-installs it because that wipes injected
+  // DOM. Without the navigation hook the cursor silently dies on the first
+  // in-page route change.
+  assert.match(cdpSource, /void this\.installPointer\(wc\)/);
+  assert.match(cdpSource, /void this\.removePointer\(wc\)/);
+  assert.match(cdpSource, /this\.onGuestNavigate = \(\) => \{/);
+  assert.match(cdpSource, /wc\.on\("did-navigate", this\.onGuestNavigate\)/);
+  assert.match(cdpSource, /wc\.on\("did-navigate-in-page", this\.onGuestNavigate\)/);
+});
+
+test("clicking moves the existing cursor instead of respawning it", () => {
+  // A move keeps the same element, so the arrow glides to the new target
+  // rather than blinking out and back in at a new spot.
+  assert.match(cdpSource, /private async movePointer\(/);
+  assert.match(cdpSource, /await this\.movePointer\(wc, x, y, label\)/);
+  assert.match(cdpSource, /const cursor = ensurePointer\(\)/);
+  // The only thing that still expires is the target label.
+  assert.match(cdpSource, /setTimeout\(\(\) => chip\.remove\(\), 2400\)/);
+  assert.doesNotMatch(cdpSource, /cursor\.remove\(\);\s*\n\s*ripple\.remove\(\);/);
 });
 
 test("a click reports which element it hit", () => {

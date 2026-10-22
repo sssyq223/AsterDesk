@@ -280,12 +280,20 @@ export const ToolRow = memo(function ToolRow({
       ? `${elementLabel} · ${browserSite}`
       : elementLabel
     : "";
+  // A row always names the page it acted on. Without this, an action with no
+  // element (evaluate, snapshot, console) would show a bare "当前页面".
+  const browserTarget = browserAction ? getBrowserToolTarget(message.toolArgs) : "";
+  const browserTargetSummary = browserTarget
+    ? browserSite && browserTarget !== browserSite
+      ? `${browserTarget} · ${browserSite}`
+      : browserTarget
+    : browserSite;
   const summary = lifecycle
     ? rosterSummary
     : browserAction
       ? browserSummary ||
         getBrowserToolResultSummary(browserAction, message.toolResult) ||
-        getBrowserToolTarget(message.toolArgs)
+        browserTargetSummary
       : runHead
         ? command
         : argSummary;

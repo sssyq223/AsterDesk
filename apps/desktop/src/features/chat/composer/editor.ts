@@ -38,6 +38,16 @@ export function createFileReference(
   preferredName?: string,
   sessionId = "",
   metadata?: {
+    /**
+     * Reuses the identity of a reference this one replaces.
+     *
+     * A pasted image is previewed from an in-memory blob immediately, then
+     * swapped for a reference pointing at the saved scratch file once the
+     * secure IPC write lands. Minting a fresh id for that swap changes the
+     * image's React identity, which tears the thumbnail down and redecodes it
+     * from disk — the flicker and the IME stall the user sees mid-typing.
+     */
+    id?: string;
     kind?: "image" | "file";
     mimeType?: string;
     token?: string;
@@ -46,7 +56,7 @@ export function createFileReference(
 ): ComposerFileReference {
   composerFileReferenceSequence += 1;
   return {
-    id: `composer-file-${composerFileReferenceSequence}`,
+    id: metadata?.id ?? `composer-file-${composerFileReferenceSequence}`,
     sessionId,
     path,
     name: fileReferenceLabel(path, preferredName),

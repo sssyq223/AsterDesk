@@ -287,7 +287,12 @@ export function useComposerAttachments({
           const token = immediate?.token ?? nextChipToken();
           return {
             token,
+            // Carry the optimistic chip's identity through the swap. The blob
+            // preview is kept, so the thumbnail keeps rendering from memory; the
+            // id keeps the image's React identity stable so the preview hook does
+            // not treat this as a brand-new attachment and decode it again.
             reference: createFileReference(file.path, file.name, sessionId, {
+              ...(immediate ? { id: immediate.reference.id } : {}),
               kind: file.kind,
               mimeType: file.mimeType,
               token,

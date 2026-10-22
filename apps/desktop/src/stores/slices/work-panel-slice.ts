@@ -213,7 +213,12 @@ export function createWorkPanelSlice({
   },
   updateWorkPanelBrowserState: (event) => {
     const tabId = event.tabId?.trim();
-    if (!tabId || !event.url.trim()) return;
+    if (!tabId) return;
+    // A guest reports its state again on every CDP connection change, and a
+    // connection can go live before the page has committed a URL. Dropping the
+    // whole event for a missing URL used to throw that connection flag away, so
+    // the tab never showed that the agent was holding it.
+    const url = event.url.trim();
     set((state) => {
       for (const [sessionId, retained] of Object.entries(state.workPanelContexts)) {
         const context = sessionId === state.activeSessionId ? currentWorkPanelContext(state) : retained;
@@ -221,8 +226,12 @@ export function createWorkPanelSlice({
         if (!tab) continue;
         const title = event.title.trim() || undefined;
         const favicon = event.favicon?.trim() || undefined;
-        if (tab.location === event.url && tab.title === title && tab.favicon === favicon && tab.agentConnected === (event.agentConnected === true)) return {};
-        const nextTab = { ...tab, location: event.url, title, favicon, agentConnected: event.agentConnected === true };
+        const agentConnected = event.agentConnected === true;
+        // Without a URL there is nothing to publish except the connection flag,
+        // so the location keeps its last known value.
+        const location = url || tab.location;
+        if (tab.location === location && tab.title === title && tab.favicon === favicon && tab.agentConnected === agentConnected) return {};
+        const nextTab = { ...tab, location, title, favicon, agentConnected };
         const tabs = context.tabs.map((item) => item === tab ? nextTab : item);
         return {
           workPanelContexts: { ...state.workPanelContexts, [sessionId]: { ...context, tabs } },
