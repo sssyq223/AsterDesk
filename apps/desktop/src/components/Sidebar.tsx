@@ -568,7 +568,13 @@ export function Sidebar({
     setProjectMenu(null);
     setSectionMenu(null);
     setMenuPosition(null);
-    if (restoreFocus && trigger) requestAnimationFrame(() => trigger.focus());
+    // `preventScroll` for the same reason the resize handle asks for it: the
+    // trigger sits above the fold once a long session list is expanded, and a
+    // bare `focus()` makes the browser scroll it back into view - which reads
+    // as the Projects section jumping the instant a menu closes.
+    if (restoreFocus && trigger) {
+      requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
+    }
   }, []);
 
   const placeMenu = useCallback((event: ReactMouseEvent<HTMLButtonElement>) => {

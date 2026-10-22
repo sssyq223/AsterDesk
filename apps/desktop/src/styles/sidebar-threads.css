@@ -178,11 +178,20 @@
    sessions. The standalone Sessions list below owns the remaining scrollable
    space instead of giving Projects a second scrollbar. */
 .sidebar-session-groups.sidebar-project-groups {
+  /* Never shrink, never get a height budget. `flex-basis: auto` keeps the height
+     at content size in both axes of the flex algorithm. */
   flex: 0 0 auto;
   min-height: 0;
   max-height: none;
   overflow: visible;
   overscroll-behavior: auto;
+}
+/* The flex chain inside Projects stops here. A group section keeps its content
+   height even when the column is over budget, so expanding Sessions can never
+   compress the project rows into a tighter pitch. The pinned block has no such
+   inner sections, which is why it never showed the symptom. */
+.sidebar-session-groups.sidebar-project-groups > .sidebar-session-group {
+  flex: 0 0 auto;
 }
 
 .sidebar-session-group {
@@ -409,23 +418,18 @@
   color: var(--ds-text-secondary);
 }
 .sidebar-session-group-body.standalone {
-  /* The standalone list owns the remaining space between the project area and
-     the footer.  A fixed cap here made the session list stop halfway down the
-     sidebar and forced a second, small scrollbar even when the window had
-     plenty of room. */
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
+  /* Full content height, no scroller of its own. The session list moves with the
+     sidebar column instead of carving out a second scrollbar, so it can never
+     squash the sections above it or be squashed by them. */
+  flex: 0 0 auto;
+  overflow: visible;
   /* 2px below the section label, matching every label-to-content pair. */
   padding: 2px 2px 0;
 }
 
 .sidebar-standalone-sessions {
   min-width: 0;
-  min-height: 0;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
 }
 
 .sidebar-session-empty {

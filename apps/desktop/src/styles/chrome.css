@@ -1174,7 +1174,41 @@
   flex: 1 1 auto;
   flex-direction: column;
   padding: 0 8px 6px;
-  overflow: hidden;
+  /* The column scrolls as one surface. Pinned, Projects and Sessions each take
+     their natural content height and none of them rations space against its
+     neighbours, so no section can squash, clip or zero out another. When the
+     three together outgrow the sidebar the whole column scrolls instead.
+     `hidden` was wrong here in two ways: it clipped overflow with no way to
+     reach it, and it stayed programmatically scrollable, so revealing a
+     focused row dragged the sections above out of view. */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  /* `overflow-anchor: none` - Chromium scroll-anchors by default: when content
+     above the scroll position changes size it silently adjusts scrollTop to
+     keep the visible content still. Expanding any section is exactly that
+     event, so the column shifts the Projects rows by a few pixels before the
+     user has scrolled at all. Opting out makes scrollTop change only when the
+     user changes it. */
+  overflow-anchor: none;
+  /* Hide the track entirely: the column still scrolls by wheel, touch and keys,
+     but no bar is drawn over the rows. `scrollbar-gutter` stays so the reserved
+     width is identical whether or not the column overflows, and the rows keep
+     their exact width either way. */
+  scrollbar-gutter: stable;
+  scrollbar-width: none;
+}
+
+.sidebar-body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+/* Every section keeps its own content height. `flex-shrink: 0` is the explicit
+   guard: even if some future rule gives the column a fixed height, no section
+   can be squeezed below its content to make room for a neighbour. */
+.sidebar-body > * {
+  flex-shrink: 0;
 }
 
 .brand {

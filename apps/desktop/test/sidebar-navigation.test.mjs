@@ -183,11 +183,12 @@ test("sidebar shows retained projects before the bounded standalone session list
   );
   assert.match(sidebarSource, /pinnedProjectEntries\.map\(renderProjectGroup\)/);
   assert.match(sidebarSource, /unpinnedProjectEntries\.length > 0 \? unpinnedProjectEntries\.map\(renderProjectGroup\)/);
+  // The session list runs at its natural content height and owns no scroller:
+  // the sidebar column scrolls as one surface, so no section can starve or
+  // squash its neighbours.
   assert.match(
     globalStyles,
-    // `[^}]*`, not `[\s\S]*?`: the assertion must read this block, not a
-    // `max-height` in some later partial of the concatenated stylesheet.
-    /\.sidebar-session-group-body\.standalone\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-x:\s*hidden;[^}]*overflow-y:\s*auto;/,
+    /\.sidebar-session-group-body\.standalone\s*\{[^}]*flex:\s*0 0 auto;[^}]*overflow:\s*visible;/,
   );
   assert.match(
     globalStyles,

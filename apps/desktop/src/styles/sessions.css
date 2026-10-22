@@ -1433,7 +1433,10 @@
 
 .sidebar-standalone-sessions {
   min-height: 0;
-  flex: 1 1 auto;
+  /* Content height only: the section moves with the sidebar column rather than
+     claiming the leftover space, which is what let it zero out the sections
+     above it when the list grew long. */
+  flex: 0 0 auto;
 }
 
 /* Rows sit close together: the 30px hover pill already separates two sessions,
