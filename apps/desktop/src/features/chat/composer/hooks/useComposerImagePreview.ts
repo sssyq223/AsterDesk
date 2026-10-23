@@ -66,7 +66,7 @@ export function useComposerImagePreview({
     for (const reference of images) {
       if (reference.previewUrl) {
         sources.set(reference.id, { status: "ready", src: reference.previewUrl });
-        if (!reference.path.startsWith("pending-clipboard:")) void loadReferencedImage(workspaceRoot, reference.path, reference.mimeType);
+        // A local clipboard preview needs no second disk read or base64 decode.
         publish();
         continue;
       }
@@ -86,8 +86,16 @@ export function useComposerImagePreview({
     return () => { current = false; };
   }, [images, workspaceRoot, generation]);
 
-  const sources = loaded?.images === images && loaded.workspaceRoot === workspaceRoot
+  const loadedSources = loaded?.images === images && loaded.workspaceRoot === workspaceRoot
     ? loaded.sources : undefined;
+  // Keep ready local images mounted during metadata updates, before effects run.
+  const sources = useMemo(() => {
+    const ready = new Map<string, ComposerImageSource>(loadedSources);
+    for (const image of images) {
+      if (image.previewUrl) ready.set(image.id, { status: "ready", src: image.previewUrl });
+    }
+    return ready;
+  }, [images, loadedSources]);
   const visibleImages = images.filter((image) => !image.token || value.includes(image.token));
   const valid = request != null && request.sessionId === currentSessionId &&
     request.sessionId === sessionId && request.workspaceRoot === workspaceRoot &&

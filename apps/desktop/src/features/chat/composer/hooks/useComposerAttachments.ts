@@ -86,7 +86,9 @@ export function useComposerAttachments({
   const isInputBlocked = inputBlocked || pasting;
   const pasteWaitRef = useRef<Promise<void> | null>(null);
   const pasteResolveRef = useRef<(() => void) | null>(null);
+  const pendingPasteCountRef = useRef(0);
   const beginPasteWait = () => {
+    pendingPasteCountRef.current += 1;
     if (pasteWaitRef.current) return;
     pasteWaitRef.current = new Promise<void>((resolve) => {
       pasteResolveRef.current = resolve;
@@ -101,6 +103,8 @@ export function useComposerAttachments({
     // Yield one task so a keystroke that arrives with the save completion is
     // handled before the composer status rerender.
     window.setTimeout(() => {
+      pendingPasteCountRef.current = Math.max(0, pendingPasteCountRef.current - 1);
+      if (pendingPasteCountRef.current > 0) return;
       setPasting(false);
       setPasteBlocksInput(false);
       finishPasteWait();
@@ -183,7 +187,10 @@ export function useComposerAttachments({
   };
 
   const pasteClipboardFiles = async (event: ClipboardEvent<HTMLDivElement>) => {
-    if (isInputBlocked) return;
+    if (inputBlocked || pasteBlocksInput) { event.preventDefault(); return; }
+    // React clears currentTarget after dispatch: capture it before any await.
+    const editor = event.currentTarget;
+    const pasteSessionId = useAppStore.getState().activeSessionId;
     const text = event.clipboardData.getData("text/plain");
     const html = event.clipboardData.getData("text/html");
     let pastedFiles = clipboardFiles(event.clipboardData);
@@ -192,6 +199,7 @@ export function useComposerAttachments({
     // expose only the HTML representation.
     const combinedImageUrl = clipboardImageDataUrl(html);
     if (combinedImageUrl && !pastedFiles.some((file) => isClipboardImage(file))) {
+      event.preventDefault();
       try {
         const response = await fetch(combinedImageUrl);
         if (response.ok) {
@@ -207,6 +215,7 @@ export function useComposerAttachments({
         // Continue with the native clipboard files, if any.
       }
     }
+    if (useAppStore.getState().activeSessionId !== pasteSessionId || draft.ref.current !== editor) return;
     const files = preferClipboardText(text, pastedFiles, api.getDroppedFilePath, html)
       ? []
       : pastedFiles;
@@ -214,7 +223,6 @@ export function useComposerAttachments({
     const isLargeTextPaste = !files.length && textLength > largePasteThreshold;
     if (isLargeTextPaste || files.length) {
       event.preventDefault();
-      const editor = event.currentTarget;
       const { start: selectionStart, end: selectionEnd } = editorSelectionRange(editor);
       const sourceValue = readEditorValue(editor);
       const sourceSessionId = activeSessionId;
@@ -222,8 +230,10 @@ export function useComposerAttachments({
       const previousReferences = snapshotReferences(sourceSessionId ?? "");
       beginPasteWait();
       setPasting(true);
-      const previousDraftReferences = previousReferences.map((reference) =>
-        createFileReference(reference.path, reference.name, sourceSessionId ?? "", reference),
+      // A persistence snapshot omits ids and blob URLs. Reuse live references
+      // so another paste never remounts or revokes an existing thumbnail.
+      const previousDraftReferences = draft.fileReferencesRef.current.filter(
+        (reference) => reference.sessionId === (sourceSessionId ?? ""),
       );
       const immediateChips = files.map((file) => {
         const token = nextChipToken();
@@ -237,26 +247,26 @@ export function useComposerAttachments({
             {
               kind: image ? "image" : "file",
               mimeType: file.type || undefined,
-              token,
-              ...(image ? { previewUrl: URL.createObjectURL(file) } : {}),
+              ...(image ? { previewUrl: URL.createObjectURL(file) } : { token }),
             },
           ),
         };
       });
-      const immediateInserted = immediateChips.map((chip) => chip.token).join("");
-      const immediateText =
-        sourceValue.slice(0, selectionStart) +
-        immediateInserted +
-        sourceValue.slice(selectionEnd);
+      const immediateInserted = immediateChips.map((chip) => chip.reference.token ?? "").join("");
+      const immediateText = immediateInserted
+        ? sourceValue.slice(0, selectionStart) + immediateInserted + sourceValue.slice(selectionEnd)
+        : sourceValue;
       if (files.length) {
         // Paint the clipboard File as soon as the paste event arrives. The
         // secure IPC save continues in the background while the user already
         // sees the thumbnail.
-        draft.applyEditorDraft(
-          immediateText,
-          [...previousDraftReferences, ...immediateChips.map((chip) => chip.reference)],
-          selectionStart + immediateInserted.length,
-        );
+        const references = [...previousDraftReferences, ...immediateChips.map((chip) => chip.reference)];
+        if (immediateInserted) {
+          draft.applyEditorDraft(immediateText, references, selectionStart + immediateInserted.length);
+        } else {
+          // Image-only paste never rewrites text, selection or composing DOM.
+          draft.replaceFileReferences(references);
+        }
       }
       try {
         const payload = files.length
@@ -295,14 +305,14 @@ export function useComposerAttachments({
               ...(immediate ? { id: immediate.reference.id } : {}),
               kind: file.kind,
               mimeType: file.mimeType,
-              token,
+              ...(file.kind === "image" || file.mimeType?.startsWith("image/") ? {} : { token }),
               ...(immediate?.reference.previewUrl
                 ? { previewUrl: immediate.reference.previewUrl }
                 : {}),
             }),
           };
         });
-        const inserted = chips.map((chip) => chip.token).join("");
+        const inserted = chips.map((chip) => chip.reference.token ?? "").join("");
         const nextText =
           sourceValue.slice(0, selectionStart) +
           inserted +
@@ -361,8 +371,9 @@ export function useComposerAttachments({
         }
       } catch (error) {
         if (files.length) {
+          const failedPaths = new Set(immediateChips.map((chip) => chip.reference.path));
           const keptReferences = draft.fileReferencesRef.current.filter(
-            (reference) => !reference.path.startsWith("pending://clipboard/"),
+            (reference) => !failedPaths.has(reference.path),
           );
           draft.replaceFileReferences(keptReferences);
         }
@@ -377,7 +388,7 @@ export function useComposerAttachments({
     event.preventDefault();
     if (!text) return;
     void api.recordClipboardPaste(text).catch(() => undefined);
-    if (!insertClipboardText(event.currentTarget, text)) {
+    if (!insertClipboardText(editor, text)) {
       const selection = window.getSelection();
       if (!selection || selection.rangeCount === 0) return;
       const range = selection.getRangeAt(0);
