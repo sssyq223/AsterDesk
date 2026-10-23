@@ -1,5 +1,8 @@
 export const TRANSCRIPT_REPIN_THRESHOLD_PX = 48;
 
+/** Arrow visibility only; independent of follow ownership and repinning. */
+export const TRANSCRIPT_JUMP_THRESHOLD_PX = 24;
+
 /**
  * Distance at which a reader who left the tail is treated as back at the end.
  *
@@ -85,6 +88,8 @@ export function submittedTurnPlacement({
   currentRunway = 0,
   bottomInset = 0,
   topInsetRatio = 0.2,
+  topInset = 0,
+  anchorTop,
 }: {
   rowTop: number;
   scrollHeight: number;
@@ -93,13 +98,19 @@ export function submittedTurnPlacement({
   /** Composer occlusion, excluding the temporary answer runway. */
   bottomInset?: number;
   topInsetRatio?: number;
+  /** Titlebar occlusion: anchor the prompt TOP within the readable area. */
+  topInset?: number;
+  /** Keep the initial reading position when the dock changes mid-turn. */
+  anchorTop?: number;
 }): SubmittedTurnPlacement {
-  const readableHeight = Math.max(0, clientHeight - Math.max(0, bottomInset));
-  const targetTop = Math.max(0, rowTop - readableHeight * topInsetRatio);
+  const safeTop = Math.max(0, topInset);
+  const readableHeight = Math.max(0, clientHeight - Math.max(0, bottomInset) - safeTop);
+  const promptTopInset = safeTop + readableHeight * topInsetRatio;
+  const targetTop = Math.min(Math.max(0, rowTop), Math.max(0, anchorTop ?? rowTop - promptTopInset));
   const intrinsicHeight = Math.max(0, scrollHeight - currentRunway);
   const intrinsicMaxTop = Math.max(0, intrinsicHeight - clientHeight);
   return {
-    runway: Math.ceil(Math.max(0, targetTop - intrinsicMaxTop)),
+    runway: Math.ceil(Math.max(0, targetTop - intrinsicMaxTop - 1e-7)),
     targetTop,
   };
 }
@@ -288,4 +299,32 @@ export function transcriptFollowPhase({ manual, reserve, pinned }: {
   if (manual) return "manual";
   if (reserve) return "reserve";
   return pinned ? "follow" : "manual";
+}
+
+
+export type TranscriptFollowLayout = {
+  /** Measured content box minus ALL bottom padding (dock and answer runway). */
+  bodyHeight: number;
+  bottomInset: number;
+  clientHeight: number;
+  clientWidth: number;
+};
+
+/**
+ * Only content collapse holds automatic follow. Composer/queue/changed-file
+ * height changes redefine the visible bottom and must release that hold.
+ * Manual ownership is handled by the caller, and reserve placement consumes
+ * remaining runway before handing off to bottom follow.
+ */
+export function holdTranscriptForLayout(
+  previous: TranscriptFollowLayout | null,
+  current: TranscriptFollowLayout,
+  held: boolean,
+): boolean {
+  if (!previous) return false;
+  const contentGrew = current.bodyHeight > previous.bodyHeight;
+  const viewportChanged = current.clientHeight !== previous.clientHeight ||
+    current.clientWidth !== previous.clientWidth;
+  if (contentGrew || viewportChanged || current.bottomInset !== previous.bottomInset) return false;
+  return held || current.bodyHeight < previous.bodyHeight;
 }

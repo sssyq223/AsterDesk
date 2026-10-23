@@ -60,8 +60,23 @@ export function readScrollInputContext(
     const inside =
       owner !== null &&
       (target === owner || target === content || owner.contains(target as Node));
+    // A plain press on prose/background does not move the viewport. Only a
+    // primary press in the native scrollbar gutter may claim mouse scrolling.
+    // Touch scrolling is handled by touchstart/touchmove, not a synthetic click.
+    const pointer = event as PointerEvent;
+    const rect = owner?.getBoundingClientRect();
+    const gutter = owner instanceof HTMLElement
+      ? Math.max(12, owner.offsetWidth - owner.clientWidth)
+      : 12;
+    const scrollbarPress = target === owner && rect !== undefined &&
+      (pointer.pointerType === "mouse" || !pointer.pointerType) &&
+      pointer.button === 0 && consumesVerticalScroll(owner!) &&
+      pointer.clientY >= rect.top && pointer.clientY <= rect.bottom &&
+      ((pointer.clientX >= rect.right - gutter && pointer.clientX <= rect.right) ||
+       (owner instanceof HTMLElement && owner.clientLeft > 0 &&
+        pointer.clientX >= rect.left && pointer.clientX < rect.left + owner.clientLeft));
     context.pointerOnScrollSurface =
-      inside &&
+      inside && scrollbarPress &&
       !(target instanceof Element && target.closest(CONTROL_SELECTOR) !== null);
   }
   return context;

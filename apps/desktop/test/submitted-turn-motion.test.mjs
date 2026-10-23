@@ -56,8 +56,8 @@ test('programmatic reserve animation cannot repin or trigger historical paginati
  let writes=0;
  const el={scrollTop:200};const last={current:0},laid={current:0};
  const handler=callback('handleScroll',{
- scrollRef:{current:el},historyLoadRef:{current:null},messages:[],contentRef:{current:null},
- TRANSCRIPT_REPIN_THRESHOLD_PX:48,meaningfulDistanceFromBottom:()=>0,isRecentScrollGesture:()=>false,lastScrollGestureAtRef:{current:0},
+ transcriptHasLayout:()=>true,userReleasedFollowRef:{current:false},scrollRef:{current:el},historyLoadRef:{current:null},messages:[],contentRef:{current:null},
+ TRANSCRIPT_JUMP_THRESHOLD_PX:24,meaningfulDistanceFromBottom:()=>0,isRecentScrollGesture:()=>false,lastScrollGestureAtRef:{current:0},
  submittedTurnActiveRef:{current:true},lastScrollTopRef:last,lastLaidOutScrollTopRef:laid,
  paneVisibleRef:{current:true},pinnedRef:{current:false},isHistoryRevealPosition:()=>true,reachTop:()=>writes++,
  });
@@ -81,9 +81,9 @@ test('the actual placement hook animates once and holds the prompt while tokens 
  const position=callback('positionSubmittedTurn',{
  scrollRef:{current:scroller},contentRef:{current:content},messages:[{id:'request',role:'user'},{id:'guidance',role:'user',steering:true}],
  paneVisible:true,getComputedStyle:()=>({paddingBottom:String(reserve)}),transcriptHasLayout:()=>true,CSS:{escape:x=>x},submittedTurnPlacement,
- submittedMotionRef:motion,submittedMotionStartedRef:started,submittedTurnActiveRef:active,submittedTurnRunwayRef:runway,
+ submittedMotionRef:motion,submittedMotionStartedRef:started,submittedTurnActiveRef:active,submittedTurnRunwayRef:runway,submittedTurnAnchorOffsetRef:{current:undefined},
  pinnedRef:{current:false},userReleasedFollowRef:{current:false},setShowJump:()=>{},clearSubmittedTurnRunway:()=>{active.current=false;reserve=0;},
- lastScrollTopRef:{current:0},lastLaidOutScrollTopRef:{current:0},writeBottom:()=>bottom++,
+ lastScrollTopRef:{current:0},lastLaidOutScrollTopRef:{current:0},scrollToBottom:()=>bottom++,
  window:{matchMedia:()=>({matches:false})},animateSubmittedScroll:options=>{starts++;return animateSubmittedScroll({...options,...c});},
  });
  assert.equal(position(),true);assert.equal(scroller.scrollTop,400,'the send commit must not jump');

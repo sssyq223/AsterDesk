@@ -120,7 +120,8 @@ test("submitted turns reserve answer space before handing off to bottom follow",
   assert.match(transcript, /removeProperty\("--submitted-turn-runway"\)/);
   assert.match(shell, /--submitted-turn-runway/);
   assert.match(transcript, /const ro = new ResizeObserver\(\(\) => \{/);
-  assert.match(transcript, /current\.scrollHeight > previous\.scrollHeight/);
+  assert.match(transcript, /bodyHeight: content\.getBoundingClientRect\(\)\.height - padding/);
+  assert.match(transcript, /holdTranscriptForLayout\(followLayoutRef\.current, current, layoutHeldRef\.current\)/);
   assert.doesNotMatch(transcript, /new ResizeObserver\(scheduleFollowScroll\)/);
   // The composer publishes its height as the content's bottom padding; only the
   // border box sees that change. The scroller's own box covers window resizes.

@@ -217,7 +217,7 @@ test("SSR shows the running turn's first files, with real counts and truthful sc
   assert.match(runningHtml, /<ul/);
   assert.match(runningHtml, /src\/a.ts/);
   for (const extra of [{ messages: [] }, { messages: [message({ state: "rolledBack" })] },
-    { isRunning: false }, { activeSessionId: undefined }, { selectingSessionId: "session-b" }, { selectingSessionId: "session-a" }]) {
+    { isRunning: false }, { activeSessionId: undefined }, { selectingSessionId: "session-b" }]) {
     const hidden = fixture(extra, true);
     assert.equal(renderToStaticMarkup(React.createElement(hidden.Component)), "");
   }
@@ -360,4 +360,26 @@ test("exact tool statistics recover counts from truncated review previews withou
   const rolledBack = structuredClone(item);
   rolledBack.toolResult.details.review.state = "rolledBack";
   assert.equal(review.summarizeSessionFileChanges([rolledBack, item]).fileCount, 0);
+});
+
+
+test("destination cached summary is present before revalidation completes, with no late insertion", () => {
+  const f = fixture({ selectingSessionId: "session-b" }, true);
+  const render = () => renderToStaticMarkup(React.createElement(f.Component, { compact: true }));
+  assert.equal(render(), "", "outgoing session must not show the target's summary");
+  Object.assign(f.state, { activeSessionId: "session-b", messages: [message()], isRunning: true });
+  const firstPaint = render();
+  assert.match(firstPaint, /composer-changes-summary is-compact/);
+  assert.match(firstPaint, /Files changed: 1/);
+  f.state.selectingSessionId = undefined;
+  assert.equal(render(), firstPaint, "completing revalidation must not insert a new dock row");
+  Object.assign(f.state, { activeSessionId: "session-c", selectingSessionId: "session-c", messages: [] });
+  assert.equal(render(), "", "cold session cannot borrow previous session evidence");
+});
+
+test("showing the target cached summary does not bypass review navigation safety", () => {
+  const f = fixture({ selectingSessionId: "session-a" });
+  assert.ok(f.outer());
+  f.find("composer-changes-review").props.onClick();
+  assert.equal(f.calls.length, 0);
 });

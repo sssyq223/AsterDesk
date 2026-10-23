@@ -400,7 +400,7 @@ test("a compaction checkpoint stays inside its assistant turn at the boundary", 
   assert.equal(entries[1].requestId, "user");
 });
 
-test("compaction rows remain visible when an anchor message is outside the loaded window", () => {
+test("compaction rows outside the loaded window wait for their message page", () => {
   const { entries } = buildTranscriptEntries(
     [
       message("user-1", "user", "First"),
@@ -413,7 +413,7 @@ test("compaction rows remain visible when an anchor message is outside the loade
     ],
   );
 
-  assert.deepEqual(entries.map((entry) => entry.kind), ["compaction", "message", "compaction", "message", "compaction"]);
+  assert.deepEqual(entries.map((entry) => entry.kind), ["message", "compaction", "message", "compaction"]);
 });
 
 test("compaction rows use the retained-message anchor when the covered prefix is not loaded", () => {
@@ -600,4 +600,23 @@ test("reuses unchanged activity parts when only the tail thinking token changes"
   assert.equal(sharedThink.kind, "activity");
   assert.notEqual(sharedThink, firstThink);
   assert.equal(sharedThink.items[0].message, nextThinking);
+});
+
+
+test("paging ten conversations at a time never prepends unanchored compaction placeholders", () => {
+  const messages = Array.from({ length: 40 }, (_, i) => [
+    message(`page-user-${i}`, "user", `Question ${i}`),
+    message(`page-answer-${i}`, "assistant", `Answer ${i}`),
+  ]).flat();
+  const marks = Array.from({ length: 40 }, (_, i) => mark(`page-cp-${i}`, `page-answer-${i}`));
+  const ids = entries => entries.flatMap(entry => entry.kind === "compaction" ? [entry.mark.id]
+    : entry.kind === "assistant-turn" ? entry.parts.filter(p => p.kind === "compaction").map(p => p.mark.id) : []);
+  assert.deepEqual(buildTranscriptEntries([], marks).entries, [], "empty loading window must not render a column of marks");
+  for (const first of [30, 20, 10, 0]) {
+    const { entries } = buildTranscriptEntries(messages.slice(first * 2), marks);
+    assert.equal(entries[0].kind, "message");
+    assert.equal(entries[0].message.id, `page-user-${first}`);
+    assert.deepEqual(ids(entries), marks.slice(first).map(m => m.id));
+    assert.equal(new Set(ids(entries)).size, 40 - first);
+  }
 });

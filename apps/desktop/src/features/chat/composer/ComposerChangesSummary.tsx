@@ -34,7 +34,12 @@ export function ComposerChangesSummary({ compact = false }: { compact?: boolean 
 
   // Show only the live turn's edit evidence. Completed turns are represented by
   // their tool rows, not by a persistent aggregate under the composer.
-  if (!isRunning || !sessionId || selectingSessionId || !summary?.fileCount) return null;
+  // The destination transcript paints its cached snapshot while details are
+  // revalidated. Its changes bar must paint in that SAME commit so the dock
+  // has its final height before reveal. Only suppress evidence while we still
+  // belong to the outgoing session; onReview keeps its navigation guard.
+  const leavingSession = selectingSessionId && selectingSessionId !== sessionId;
+  if (!isRunning || !sessionId || leavingSession || !summary?.fileCount) return null;
   return <ChangesCard key={JSON.stringify([sessionId, workspacePath, compact])} summary={summary}
     onReview={onReview} canReview={!compact && !!workspacePath && summary.hasReview} compact={compact} />;
 }

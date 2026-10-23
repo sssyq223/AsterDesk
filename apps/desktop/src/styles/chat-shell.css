@@ -284,7 +284,7 @@
      same inner edge so tool rows and completion text do not sit wider than
      the input box. */
   padding: 20px 20px calc(
-    var(--composer-dock-height, 228px) + 16px +
+    var(--composer-dock-height, 228px) + 8px +
       var(--submitted-turn-runway, 0px)
   );
 }
@@ -404,11 +404,8 @@
   margin-bottom: 0;
 }
 
-/* Keep the inner runtime slot mounted across retry phase changes. An empty
- * slot has no height and no overflow, but it stays in flow with its -4px pull,
- * so the body gap and the first resumed row land exactly where main puts them.
- * Removing the box (display:none) deleted that share of the gap, which is what
- * shifted thinking/tool/prose by a couple of pixels on every handoff. */
+/* Empty runtime slots stay mounted for state continuity but have no layout
+ * box. Only the slot disappears; the clock-to-body rhythm remains intact. */
 .turn-process > .turn-process-runtime-phase[data-phase-empty="true"],
 .turn-process .turn-process-body > .turn-process-runtime-phase[data-phase-empty="true"] {
   /* Out of flow entirely, not merely zero-height. A zero-height row still takes
@@ -422,14 +419,13 @@
   overflow: hidden;
 }
 
+/* No runtime phase must not also remove the spacing between the clock and
+ * real prose/tool rows. Use the same gap as every step inside the process. */
 .turn-process[data-phase-empty="true"] {
-  gap: 0;
+  gap: var(--chat-transcript-row-gap, 8px);
 }
 
-/* With the body gap collapsed above, the empty slot's own -4px pull has nothing
- * to cancel and drags the first resumed row (thinking/tool/prose) up with it.
- * main neutralises the pull in exactly this state; without it the first line of
- * a turn sat 4px high while every later handoff stayed put. */
+/* A hidden runtime row has no compact clock-to-phase offset to apply. */
 .turn-process[data-phase-empty="true"] > .turn-process-runtime-phase {
   margin-top: 0;
 }

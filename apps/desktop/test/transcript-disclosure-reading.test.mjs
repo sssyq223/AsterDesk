@@ -102,7 +102,7 @@ test("holding a disclosure leaves follow without a delayed grab-back", () => {
   );
   assert.match(
     transcript,
-    /const refreshJumpVisibility = useCallback\(\(\) => \{[\s\S]*?meaningfulDistanceFromBottom\(el, contentRef\.current\) >\s*TRANSCRIPT_REPIN_THRESHOLD_PX/,
+    /const refreshJumpVisibility = useCallback\(\(\) => \{[\s\S]*?meaningfulDistanceFromBottom\(el, contentRef\.current\) >\s*TRANSCRIPT_JUMP_THRESHOLD_PX/,
   );
   assert.match(
     transcript,
@@ -175,7 +175,7 @@ test("scroll input is attributed to the scroller that can consume it", () => {
   assert.match(scrollInput, /target\.closest\(CONTROL_SELECTOR\)/);
   assert.match(
     scrollInput,
-    /context\.pointerOnScrollSurface =\s*inside &&\s*!\(target instanceof Element && target\.closest\(CONTROL_SELECTOR\) !== null\);/,
+    /context\.pointerOnScrollSurface =\s*inside && scrollbarPress &&\s*!\(target instanceof Element && target\.closest\(CONTROL_SELECTOR\) !== null\);/,
   );
 });
 

@@ -12,7 +12,7 @@ function position(deps){let expr;function visit(n){if(ts.isVariableDeclaration(n
 function harness(){let tail=1200,reserve=0,inset=216,bottom=0,frameId=0;const frames=new Map();const active={current:true},manual={current:false},motion={current:null},runway={current:0};const writes=[];
  const el={scrollTop:616,clientHeight:800,get scrollHeight(){return tail+inset+reserve;},getBoundingClientRect:()=>({top:0}),scrollTo({top}){this.scrollTop=Math.min(Math.max(0,top),this.scrollHeight-this.clientHeight);writes.push(this.scrollTop);}};
  const content={style:{setProperty:(_,v)=>reserve=parseFloat(v)},querySelector:sel=>({getBoundingClientRect:()=>({top:(sel.includes('"s"')?1400:1000)-el.scrollTop})})};
- const deps={paneVisible:true,userReleasedFollowRef:manual,submittedTurnActiveRef:active,scrollRef:{current:el},contentRef:{current:content},messages:[{role:'user',id:'u'}],transcriptHasLayout:()=>true,CSS:{escape:x=>x},submittedTurnPlacement,getComputedStyle:()=>({paddingBottom:String(inset+reserve)}),submittedTurnRunwayRef:runway,submittedMotionRef:motion,submittedMotionStartedRef:{current:false},pinnedRef:{current:false},setShowJump:()=>{},clearSubmittedTurnRunway:()=>{motion.current?.cancel();motion.current=null;active.current=false;reserve=0;runway.current=0;},writeBottom:()=>{bottom++;el.scrollTo({top:el.scrollHeight-el.clientHeight});},lastScrollTopRef:{current:0},lastLaidOutScrollTopRef:{current:0},window:{matchMedia:()=>({matches:false})},animateSubmittedScroll:opts=>animateSubmittedScroll({...opts,requestFrame:f=>{frames.set(++frameId,f);return frameId;},cancelFrame:id=>frames.delete(id)})};
+ const deps={paneVisible:true,userReleasedFollowRef:manual,submittedTurnActiveRef:active,scrollRef:{current:el},contentRef:{current:content},messages:[{role:'user',id:'u'}],transcriptHasLayout:()=>true,CSS:{escape:x=>x},submittedTurnPlacement,getComputedStyle:()=>({paddingBottom:String(inset+reserve)}),submittedTurnRunwayRef:runway,submittedTurnAnchorOffsetRef:{current:undefined},submittedMotionRef:motion,submittedMotionStartedRef:{current:false},pinnedRef:{current:false},setShowJump:()=>{},clearSubmittedTurnRunway:()=>{motion.current?.cancel();motion.current=null;active.current=false;reserve=0;runway.current=0;},scrollToBottom:()=>{bottom++;el.scrollTo({top:el.scrollHeight-el.clientHeight});},lastScrollTopRef:{current:0},lastLaidOutScrollTopRef:{current:0},window:{matchMedia:()=>({matches:false})},animateSubmittedScroll:opts=>animateSubmittedScroll({...opts,requestFrame:f=>{frames.set(++frameId,f);return frameId;},cancelFrame:id=>frames.delete(id)})};
  return {deps,run:position(deps),el,writes,active,manual,motion,frame(t){const work=[...frames.values()];frames.clear();work.forEach(f=>f(t));},setTail:v=>tail=v,setInset:v=>inset=v,get reserve(){return reserve;},get bottom(){return bottom;}};
 }
 test('actual hook holds the prompt then hands off at composer edge without a second jump',()=>{
@@ -24,8 +24,8 @@ test('actual hook holds the prompt then hands off at composer edge without a sec
 test('input takes over during motion; even a queued frame cannot write afterward',()=>{
  const h=harness();h.run();h.frame(0);h.frame(90);const before=h.writes.length;h.manual.current=true;h.active.current=false;h.frame(220);assert.equal(h.writes.length,before);assert.equal(h.bottom,0);
 });
-test('composer resize uses readable height without counting the reserve as occlusion',()=>{
- const h=harness();h.run();h.frame(0);h.frame(220);h.setInset(300);h.run();assert.equal(h.el.scrollTop,900);h.run();assert.equal(h.el.scrollTop,900,'repeated measurements must not drift');assert.equal(h.bottom,0);
+test('composer resize consumes reserve without moving the initial reading anchor',()=>{
+ const h=harness();h.run();h.frame(0);h.frame(220);h.setInset(300);h.run();assert.equal(h.el.scrollTop,883.2);h.run();assert.equal(h.el.scrollTop,883.2,'repeated measurements must not drift');assert.equal(h.bottom,0);
 });
 test('a steering prompt never re-anchors the reserve, so streaming never jumps',()=>{
   // Ctrl+Enter appends a guidance prompt mid-turn. It renders inline at its own
@@ -43,17 +43,16 @@ test('a steering prompt never re-anchors the reserve, so streaming never jumps',
   assert.equal(h.active.current, true, 'the reserve still owns the view while streaming');
 });
 
-test('growth during the reserve re-runs the placement so the hand-off can happen',()=>{
-  // The observer used to call only followScrollNow(), which is a no-op while the
-  // reserve phase keeps pinned=false, so the reserve never reached zero and the
-  // answer grew below the composer until the reader pressed the jump arrow.
-  const text = readFileSync(
-    new URL('../src/features/chat/transcript/hooks/useTranscriptScroll.ts', import.meta.url),
-    'utf8',
-  );
-  const observer = text.slice(text.indexOf('new ResizeObserver'));
-  assert.ok(
-    observer.includes('positionSubmittedTurn();'),
-    'growth has to re-evaluate the reserve, not just follow',
-  );
+test('resize observation routes through the common owner without a second placement',()=>{
+  const observer = source.slice(source.indexOf('new ResizeObserver'), source.indexOf('// Streaming tokens are deferred'));
+  assert.ok(observer.includes('followScrollNow();'));
+  assert.ok(!observer.includes('positionSubmittedTurn();'));
+});
+
+test('a late optimistic user row gets its own reading anchor, not the previous prompt target',()=>{
+ const h=harness();h.run();h.frame(0);h.frame(220);
+ h.deps.messages.push({role:'user',id:'s'});h.setTail(1500);h.run();
+ assert.equal(h.el.scrollTop,1283.2);
+ assert.equal(h.active.current,true);
+ assert.equal(h.bottom,0);
 });

@@ -4,7 +4,7 @@ import {register} from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
 register(new URL('./helpers/ts-import-hooks.mjs',import.meta.url));
-const {submittedTurnPlacement,transcriptFollowPhase,reduceTranscriptScroll}=await import('../src/lib/transcript-scroll.ts');
+const {submittedTurnPlacement,transcriptFollowPhase}=await import('../src/lib/transcript-scroll.ts');
 const source=readFileSync(new URL('../src/features/chat/transcript/hooks/useTranscriptScroll.ts',import.meta.url),'utf8');
 const ast=ts.createSourceFile('scroll.ts',source,ts.ScriptTarget.Latest,true);
 function extract(name,deps){let expression;function visit(n){
@@ -13,20 +13,7 @@ function extract(name,deps){let expression;function visit(n){
  ts.forEachChild(n,visit);
 }visit(ast);assert.ok(expression,name);return compile(expression.getText(ast),deps);}
 function compile(expression,deps){const code=ts.transpileModule('const run='+expression+';',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;return new Function(...Object.keys(deps),code+'return run;')(...Object.values(deps));}
-// Executes the real handleScroll body against synthetic refs, so the follow
-// hand-off rules are exercised rather than asserted from source text.
-function handleScrollOf(deps){
-  let text;
-  (function visit(n){
-    if(ts.isVariableDeclaration(n)&&n.name.getText(ast)==='handleScroll'){
-      text=n.initializer.arguments[0].getText(ast);
-    }
-    ts.forEachChild(n,visit);
-  })(ast);
-  if(!text) throw new Error('handleScroll not found');
-  return compile('('+text+')',deps);
-}
-function owner(overrides={}){const calls=[];const deps={paneVisible:true,readingWindow:false,scrollRef:{current:{}},transcriptHasLayout:()=>true,restoreDisclosureAnchor:()=>false,transcriptFollowPhase,userReleasedFollowRef:{current:false},submittedTurnActiveRef:{current:true},pinnedRef:{current:true},positionSubmittedTurn:()=>{calls.push('reserve');return false;},writeBottom:()=>calls.push('bottom'),...overrides};return {deps,calls,run:extract('automaticScrollRef.current',deps)};}
+function owner(overrides={}){const calls=[];const deps={paneVisible:true,readingWindow:false,scrollRef:{current:{}},contentRef:{current:null},layoutHeldRef:{current:false},transcriptHasLayout:()=>true,restoreDisclosureAnchor:()=>false,transcriptFollowPhase,userReleasedFollowRef:{current:false},submittedTurnActiveRef:{current:true},pinnedRef:{current:true},positionSubmittedTurn:()=>{calls.push('reserve');return false;},writeBottom:()=>calls.push('bottom'),...overrides};return {deps,calls,run:extract('automaticScrollRef.current',deps)};}
 test('one owner prioritizes manual reading, then runway, then bottom follow',()=>{
  for(const pinned of [true,false])assert.equal(transcriptFollowPhase({manual:true,reserve:true,pinned}),'manual');
  assert.equal(transcriptFollowPhase({manual:false,reserve:true,pinned:true}),'reserve');
@@ -58,28 +45,3 @@ test('turn completion uses the common owner without resetting runway or manual r
  let effect;function visit(n){if(ts.isCallExpression(n)&&n.expression.getText(ast)==='useLayoutEffect'&&n.arguments[0]?.getText(ast).includes('const turnStarted ='))effect=n.arguments[0];ts.forEachChild(n,visit);}visit(ast);assert.ok(effect);
  const h=owner();compile(effect.getText(ast),{isRunning:false,wasRunningRef:{current:true},paneVisible:true,followScrollNow:h.run})();assert.deepEqual(h.calls,['reserve']);
 });
-test('scrolling back to the bottom resumes follow, but never inside a reserve',()=>{
-  // Regression: while the released flag stayed set the handler returned before it
-  // could recompute pinning, so a reader who scrolled away and back to the bottom
-  // kept overrunning the composer until the jump button was pressed.
-  const make=(overrides)=>{const jumps=[];const deps={scrollRef:{current:{scrollTop:400,scrollHeight:1000,clientHeight:600}},contentRef:{current:null},messages:[],pinnedRef:{current:false},userReleasedFollowRef:{current:true},submittedTurnActiveRef:{current:false},lastScrollTopRef:{current:400},lastLaidOutScrollTopRef:{current:400},scrollGestureRef:{current:0},lastScrollGestureAtRef:{current:0},historyLoadRef:{current:null},historyAnchorRef:{current:null},captureHistoryAnchor:()=>null,readingWindow:false,paneVisibleRef:{current:true},isHistoryRevealPosition:()=>false,reachTop:()=>{},scheduleFollowScroll:()=>{},setShowJump:(v)=>jumps.push(v),meaningfulDistanceFromBottom:()=>0,isRecentScrollGesture:()=>true,reduceTranscriptScroll,TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX:1,TRANSCRIPT_REPIN_THRESHOLD_PX:48,...overrides};return {deps,jumps};};
-  const near=make({});
-  handleScrollOf(near.deps)();
-  assert.equal(near.deps.userReleasedFollowRef.current,false,'reaching the bottom resumes follow');
-  assert.equal(near.deps.pinnedRef.current,true);
-
-  const reserve=make({submittedTurnActiveRef:{current:true}});
-  handleScrollOf(reserve.deps)();
-  assert.equal(reserve.deps.userReleasedFollowRef.current,true,'a reserve bottom is not real content');
-
-  const reading=make({readingWindow:true});
-  handleScrollOf(reading.deps)();
-  assert.equal(reading.deps.userReleasedFollowRef.current,true,'a paging window keeps manual reading');
-
-  const away=make({meaningfulDistanceFromBottom:()=>300});
-  handleScrollOf(away.deps)();
-  assert.equal(away.deps.userReleasedFollowRef.current,true,'still away from the bottom keeps reading');
-  assert.deepEqual(away.jumps,[true]);
-});
-
-

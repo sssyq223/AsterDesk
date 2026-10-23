@@ -499,7 +499,7 @@ export function Composer({
   // Keep the transcript's bottom reserve in sync with the composer's real
   // height (it grows with multi-line input) so the last message sits just
   // above the box instead of far below it.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = dockRef.current;
     if (!el) return;
     // Setting a custom property on documentElement invalidates style for the
@@ -512,13 +512,15 @@ export function Composer({
         "--composer-dock-height",
         `${h}px`,
       );
+      // Reconcile the visible transcript before paint, not at the next token.
+      window.dispatchEvent(new Event("asterdesk:composer-layout"));
     };
     publish();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(publish);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [variant]);
+  }, [variant, activeSessionId]);
 
 
   return (

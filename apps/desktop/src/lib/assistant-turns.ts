@@ -464,21 +464,20 @@ function entryMessageBounds(
 /**
  * Index of the entry a mark precedes when neither of its anchors renders.
  *
- * `0` is a position, not a fallback: a checkpoint whose anchors are older than
- * the loaded window covers history above everything on screen. Otherwise the
- * row goes right after the entry that still renders its anchor, so an anchor
- * the transcript folds away no longer pushes the row to the top of the
- * transcript.
+ * Missing anchors mean the checkpoint is outside the loaded message window,
+ * not that it belongs at index zero. Wait for its page instead of showing all
+ * historical compactions above the current page. Folded-away anchors that ARE
+ * loaded still use their real message order to resolve a visible boundary.
  */
 function compactionInsertIndex(
   entries: readonly TranscriptEntry[],
   order: ReadonlyMap<string, number>,
   mark: ContextCompactionMark,
-): number {
+): number | undefined {
   const anchor =
     order.get(mark.throughMessageId) ??
     (mark.firstKeptMessageId ? order.get(mark.firstKeptMessageId) : undefined);
-  if (anchor === undefined) return 0;
+  if (anchor === undefined) return undefined;
   for (let index = 0; index < entries.length; index += 1) {
     const bounds = entryMessageBounds(entries[index], order);
     if (!bounds) continue;
@@ -567,6 +566,7 @@ function insertCompactionRows(
   for (const mark of compactions) {
     if (insertedMarkIds.has(mark.id)) continue;
     const target = compactionInsertIndex(entries, messageOrder, mark);
+    if (target === undefined) continue;
     const bucket = pending.get(target);
     if (bucket) bucket.push(mark);
     else pending.set(target, [mark]);
