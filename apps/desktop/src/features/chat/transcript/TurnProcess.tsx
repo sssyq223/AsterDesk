@@ -205,10 +205,13 @@ export function TurnProcess({
     >
       {showHeader ? (
         <button type="button" ref={disclosure.titleRef} className="tool-activity-header"
-          aria-expanded={hasBody ? processOpen : undefined}
-          aria-controls={hasBody ? detailsId : undefined}
-          disabled={!hasBody}
-          onClick={() => { if (hasBody) disclosure.toggle(); }}>
+          aria-expanded={hasBody && !isActive ? processOpen : undefined}
+          aria-controls={hasBody && !isActive ? detailsId : undefined}
+          // A running turn owns its own disclosure: the summary updates in place
+          // while rows stream in, and a click there can only fold a list that is
+          // still being written. Hand the control back once the turn settles.
+          disabled={!hasBody || isActive}
+          onClick={() => { if (hasBody && !isActive) disclosure.toggle(); }}>
           <TurnProcessLabel
             timing={timing}
             status={status}
