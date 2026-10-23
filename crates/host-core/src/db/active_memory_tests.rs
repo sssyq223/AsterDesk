@@ -92,3 +92,72 @@ fn daily_memory_v21_migration_preserves_records_fts_and_deleted_revisions() {
     assert_eq!(db.memory_search("migration","daily",&key,false,10).unwrap().len(),1);
     assert_eq!(db.conn().query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");
 }
+
+
+
+#[test]
+fn memory_directory_reads_across_sessions_without_keywords_and_isolates_scopes() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = enabled_db(&dir.path().join("pi.sqlite"));
+    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot","excluded"]})).unwrap();
+    let saved = db.execute_memory_tool("memory_save", &json!({"title":"纸质照片整理计划","content":"按年份分类，不按人物分类"}), "pilot", None).unwrap();
+    // Reproduce the lexical miss, then prove it does not block directory navigation.
+    assert!(db.execute_memory_tool("memory_recall", &json!({"query":"之前怎么处理那些影像 下一步"}), "excluded", None).unwrap().as_array().unwrap().is_empty());
+    let private = db.execute_memory_tool("memory_save", &json!({"scope":"session","title":"Private only","content":"Hidden from other sessions"}), "pilot", None).unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let project_key = canonical_project_path(project.to_str().unwrap()).unwrap();
+    let other = db.memory_save(None,"project",&project_key,"Project only","Project isolation","fact","user",None,false).unwrap();
+    db.execute_memory_tool("memory_save", &json!({"scope":"global","title":"Pending preference","content":"User prefers short answers"}), "pilot", None).unwrap();
+    let global = db.memory_save(None,"global","","Confirmed preference","Confirmed by user","preference","user",None,false).unwrap();
+    let index = db.execute_memory_tool("memory_list", &json!({}), "excluded", None).unwrap();
+    assert_eq!(index["projectAvailable"],false);
+    let serialized = index.to_string();
+    assert!(serialized.contains(saved["id"].as_str().unwrap()));
+    assert!(serialized.contains(&global.id));
+    assert!(!serialized.contains(private["id"].as_str().unwrap()));
+    assert!(!serialized.contains(&other.id));
+    assert!(!serialized.contains("Pending preference"));
+    let record = db.execute_memory_tool("memory_get", &json!({"id":saved["id"]}), "excluded", None).unwrap();
+    assert_eq!(record["content"],"按年份分类，不按人物分类");
+    assert!(db.execute_memory_tool("memory_list", &json!({"view":"directory","scope":"project"}), "excluded", None).is_err());
+    db.execute_memory_tool("memory_forget", &json!({"id":saved["id"]}), "pilot", None).unwrap();
+    assert!(!db.active_memory_directory("excluded",None,None,0,4).unwrap().to_string().contains(saved["id"].as_str().unwrap()));
+    db.conn().execute("UPDATE sessions SET mode='plan' WHERE id='excluded'",[]).unwrap();
+    assert!(db.active_memory_directory("excluded",None,None,0,4).is_err());
+    db.set_setting("activeMemory", &json!({"enabled":false,"sessionIds":["pilot"]})).unwrap();
+    assert!(db.active_memory_directory("pilot",None,None,0,4).is_err());
+}
+
+#[test]
+fn memory_directory_is_bounded_paginated_and_can_browse_older_dates() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = enabled_db(&dir.path().join("pi.sqlite"));
+    let today = chrono::Local::now().date_naive();
+    for day in 0..8 {
+        let date = (today-chrono::Duration::days(day)).to_string();
+        for n in 0..7 {
+            db.execute_memory_tool("memory_save", &json!({"date":date,"title":format!("記録{n}{}","題".repeat(65)),"content":"日本語の記憶と中文以及notes".repeat(200)}), "pilot", None).unwrap();
+        }
+    }
+    let index = db.active_memory_directory("pilot",None,None,0,4).unwrap();
+    assert!(serde_json::to_vec(&index).unwrap().len()<=16_000);
+    assert_eq!(index["recentDays"],7);
+    assert_eq!(index["truncated"],true);
+    let old_date = (today-chrono::Duration::days(7)).to_string();
+    assert!(!index.to_string().contains(&old_date));
+    let page = db.execute_memory_tool("memory_list", &json!({"view":"directory","scope":"daily","date":old_date,"limit":3}),"pilot",None).unwrap();
+    let group = &page["groups"][0];
+    assert_eq!(group["total"],7);
+    assert_eq!(group["entries"].as_array().unwrap().len(),3);
+    assert_eq!(group["nextOffset"],3);
+    let next = db.active_memory_directory("pilot",Some("daily"),Some(&old_date),3,3).unwrap();
+    for entry in group["entries"].as_array().unwrap() {
+        assert!(!next["groups"][0]["entries"].as_array().unwrap().iter().any(|other|other["id"]==entry["id"]));
+        assert!(entry["preview"].as_str().unwrap().chars().count()<=120);
+        assert!(entry.get("content").is_none());
+    }
+    let last = db.active_memory_directory("pilot",Some("daily"),Some(&old_date),6,3).unwrap();
+    assert_eq!(last["groups"][0]["hasMore"],false);
+    assert!(db.active_memory_directory("pilot",Some("daily"),Some("2026-02-30"),0,4).is_err());
+}

@@ -9616,6 +9616,37 @@ describe("DesktopAgentRuntime hosted web search rounds (ADR 0297)", () => {
 
 
 describe("opt-in active memory", () => {
+  it("serializes active memory guidance and tools into the actual provider request", async () => {
+    let active = true;
+    const call = vi.fn(async (method: string) => method === "memory.settings.get" ? { active, directory: { projectAvailable: false, groups: [{ scope: "daily", entries: [{ id: "directory-wire-record", title: "Stored navigation" }] }] } } : {});
+    const runtime = createRuntime({ host: { call, onNotification: vi.fn(() => () => {}) } });
+    const internal = runtime as any;
+    try {
+      for (const enabled of [true, false]) {
+        active = enabled;
+        await internal.refreshActiveMemory();
+        internal.resetDeferredToolsForPrompt();
+        const agent = internal.agent as Agent;
+        const requests: Record<string, unknown>[] = [];
+        const fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+          requests.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+          return new Response("fixture stops after request capture", { status: 400 });
+        });
+        const stream = await agent.streamFunction(agent.state.model, {
+          systemPrompt: agent.state.systemPrompt,
+          messages: [{ role: "user", content: "I am planning a weekly book club; budget 300.", timestamp: Date.now() }],
+          tools: agent.state.tools,
+        }, { fetch });
+        await stream.result();
+        expect(requests).toHaveLength(1);
+        const request = JSON.stringify(requests[0]);
+        expect(request.includes("Active memory is enabled")).toBe(enabled);
+        expect(request.includes("directory-wire-record")).toBe(enabled);
+        expect(request.includes('"name":"memory_save"')).toBe(enabled);
+        expect(request.includes('"name":"memory_recall"')).toBe(enabled);
+      }
+    } finally { await runtime.dispose(); }
+  });
   it("exposes memory tools and guidance only after explicit session authorization", async () => {
     let active = false;
     const call = vi.fn(async (method: string) => method === "memory.settings.get" ? { active } : {});
@@ -9643,5 +9674,41 @@ describe("opt-in active memory", () => {
     expect((runtime as any).activeMemory).toBe(false);
     expect((runtime as any).composeSystemPrompt()).not.toContain("Active memory is enabled");
     await runtime.dispose();
+  });
+});
+
+
+describe("memory directory on prompt entry", () => {
+  it("refreshes the memory directory on real prompt entry without toggling opt-in", async () => {
+    let active = true;
+    let title = "directory-first-record";
+    const call = vi.fn(async (method: string) => method === "memory.settings.get" ? {
+      active, directory: { projectAvailable: false, groups: [{ scope: "daily", entries: [{ id: "record-1", title }] }] },
+    } : {});
+    const runtime = createRuntime({ host: { call, onNotification: vi.fn(() => () => {}) } });
+    const agent = (runtime as any).agent as Agent;
+    const captured: any[] = [];
+    agent.streamFunction = (_model, context) => {
+      captured.push(context);
+      const stream = createAssistantMessageEventStream();
+      const message = assistantMessage({ content: [{ type: "text", text: "done" }] }) as AssistantMessage;
+      stream.push({ type: "done", reason: "stop", message });
+      stream.end();
+      return stream;
+    };
+    try {
+      await runtime.prompt("Continue my earlier task without repeating its original keywords.");
+      expect(call).toHaveBeenCalledWith("memory.settings.get", { sessionId: "session-1", includeDirectory: true });
+      expect(captured.at(-1).systemPrompt).toContain(title);
+      expect(captured.at(-1).systemPrompt).toContain('"projectAvailable":false');
+      title = "directory-updated-record";
+      await runtime.prompt("Continue again.");
+      expect(captured.at(-1).systemPrompt).toContain(title);
+      expect(captured.at(-1).systemPrompt).not.toContain("directory-first-record");
+      active = false;
+      await runtime.prompt("Memory is now disabled.");
+      expect(captured.at(-1).systemPrompt).not.toContain(title);
+      expect(captured.at(-1).tools.some((t: any) => t.name.startsWith("memory_"))).toBe(false);
+    } finally { await runtime.dispose(); }
   });
 });

@@ -208,7 +208,7 @@ import {
   reduceRequestContext,
   type RequestContextReductionDiagnostics,
 } from "./request-context-reduction.js";
-import { ACTIVE_MEMORY_PROMPT, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
+import { ACTIVE_MEMORY_PROMPT, activeMemoryDirectoryPrompt, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
 import {
   mergeProviderHeaders,
   providerHeadersEqual,
@@ -2505,7 +2505,7 @@ Delegation rules:
       this.mode,
       [
         this.baseSystemPrompt,
-        this.activeMemory && this.mode === "agent" ? ACTIVE_MEMORY_PROMPT : "",
+        this.activeMemory && this.mode === "agent" ? [ACTIVE_MEMORY_PROMPT, this.memoryDirectoryPrompt].filter(Boolean).join("\n\n") : "",
         ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
         ...(projectPrompt ? [projectPrompt] : []),
         ...(memoryPrompt ? [memoryPrompt] : []),
@@ -3313,7 +3313,7 @@ Delegation rules:
         case "memory_update":
           return "Update an existing durable memory by id; pass expectedRevision to prevent stale concurrent writes.";
         case "memory_list":
-          return "List active durable memories in the selected scope.";
+          return "Browse memory without keywords. No arguments returns a bounded directory of confirmed user, current project/session and recent daily records. Use view=directory with scope/date/offset to follow nextOffset; use memory_get(id) for full content. Explicit scope without view preserves legacy full-record listing.";
         case "memory_forget":
           return "Forget a durable memory by id. Forgetting is audited and soft-deletes the record.";
         case "memory_restore":
@@ -3537,6 +3537,8 @@ Delegation rules:
         pinned: Type.Optional(Type.Boolean()),
       },
       memory_list: {
+        view: Type.Optional(Type.Union([Type.Literal("directory"), Type.Literal("records")])),
+        offset: Type.Optional(Type.Integer({ minimum: 0, description: "Directory nextOffset for the selected scope/date." })),
         date: Type.Optional(Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Daily memory date in host local time; omitted means today." })),
         scope: Type.Optional(Type.Union([
           Type.Literal("global"),
@@ -9077,21 +9079,28 @@ Delegation rules:
     return { turnId: this.turnId };
   }
   private activeMemory = false;
+  private memoryDirectoryPrompt = "";
 
   private async refreshActiveMemory(): Promise<void> {
     let enabled = false;
+    let directory = "";
     try {
-      enabled = this.mode === "agent" && activeMemoryEnabled(
-        await this.host.call("memory.settings.get", { sessionId: this.sessionId }),
-      );
-    } catch { /* Fail closed when the host does not expose active memory. */ }
-    if (enabled === this.activeMemory) return;
+      if (this.mode === "agent") {
+        const status = await this.host.call("memory.settings.get", { sessionId: this.sessionId, includeDirectory: true });
+        enabled = activeMemoryEnabled(status);
+        directory = activeMemoryDirectoryPrompt(status);
+      }
+    } catch { console.warn("[active-memory] Authorization/directory unavailable; memory disabled for this turn."); }
+    if (enabled === this.activeMemory && directory === this.memoryDirectoryPrompt) return;
+    const toolsChanged = enabled !== this.activeMemory;
     this.activeMemory = enabled;
-    this.rebuildToolCatalog();
-    this.agent.state.tools = this.activeTools();
+    this.memoryDirectoryPrompt = directory;
+    if (toolsChanged) {
+      this.rebuildToolCatalog();
+      this.agent.state.tools = this.activeTools();
+    }
     this.agent.state.systemPrompt = this.composeSystemPrompt();
   }
-
 
   private async promptInternal(
     input: string | RuntimePrompt,

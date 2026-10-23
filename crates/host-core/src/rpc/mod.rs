@@ -3393,8 +3393,13 @@ async fn handle_request(
             let session_id = params.get("sessionId").and_then(Value::as_str).unwrap_or("");
             let active = st.db.active_memory_allowed(session_id)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
-            Ok(json!({"enabled": settings.get("enabled").and_then(Value::as_bool).unwrap_or(false),
-                "sessionIds": settings.get("sessionIds").cloned().unwrap_or(json!([])), "active": active}))
+            let mut result = json!({"enabled": settings.get("enabled").and_then(Value::as_bool).unwrap_or(false),
+                "sessionIds": settings.get("sessionIds").cloned().unwrap_or(json!([])), "active": active});
+            if active && params.get("includeDirectory").and_then(Value::as_bool) == Some(true) {
+                result["directory"] = st.db.active_memory_directory(session_id, None, None, 0, 4)
+                    .map_err(|e| rpc_err(-32602, e.to_string(), "INVALID_PARAMS"))?;
+            }
+            Ok(result)
         }
         "memory.settings.set" => {
             let st = state.lock().await;
@@ -3403,10 +3408,19 @@ async fn handle_request(
             let ids = params.get("sessionIds").and_then(Value::as_array)
                 .ok_or_else(|| rpc_err(-32602, "sessionIds must be an array", "INVALID_PARAMS"))?;
             if ids.len() > 100 { return Err(rpc_err(-32602, "at most 100 test sessions", "INVALID_PARAMS")); }
+            let previous = st.db.get_setting("activeMemory")
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            let previous_ids = previous.as_ref().and_then(|value| value.get("sessionIds"))
+                .and_then(Value::as_array);
             let mut session_ids = Vec::new();
             for id in ids {
                 let id = id.as_str().ok_or_else(|| rpc_err(-32602, "invalid session id", "INVALID_PARAMS"))?;
                 if !sessions::session_exists(&st.db, id).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))? {
+                    // Deleting a session must not prevent all future settings changes.
+                    // Only prune already-authorized stale ids; reject unknown new ids.
+                    if previous_ids.is_some_and(|ids| ids.iter().any(|value| value.as_str() == Some(id))) {
+                        continue;
+                    }
                     return Err(rpc_err(-32602, "test session does not exist", "INVALID_PARAMS"));
                 }
                 if !session_ids.contains(&id) { session_ids.push(id); }
@@ -5567,11 +5581,24 @@ mod tests {
 
         let initial = handle_request(state.clone(), "memory.settings.get", json!({"sessionId": first}), mpsc::unbounded_channel().0).await.unwrap();
         assert_eq!(initial["active"], false);
-        handle_request(state.clone(), "memory.settings.set", json!({"enabled": true, "sessionIds": [first]}), mpsc::unbounded_channel().0).await.unwrap();
+        state.lock().await.db.set_setting("activeMemory", &json!({"enabled": true, "sessionIds": ["deleted-pilot"]})).unwrap();
+        let disabled = handle_request(state.clone(), "memory.settings.set", json!({"enabled": false, "sessionIds": ["deleted-pilot"]}), mpsc::unbounded_channel().0).await.unwrap();
+        assert_eq!(disabled["enabled"], false);
+        assert_eq!(disabled["sessionIds"], json!([]));
+        state.lock().await.db.set_setting("activeMemory", &json!({"enabled": true, "sessionIds": ["deleted-pilot"]})).unwrap();
+        let repaired = handle_request(state.clone(), "memory.settings.set", json!({"enabled": true, "sessionIds": ["deleted-pilot", first]}), mpsc::unbounded_channel().0).await.unwrap();
+        assert_eq!(repaired["sessionIds"], json!([first]));
+        assert!(handle_request(state.clone(), "memory.settings.set", json!({"enabled": true, "sessionIds": [first, "unknown-new-pilot"]}), mpsc::unbounded_channel().0).await.is_err());
         let enabled = handle_request(state.clone(), "memory.settings.get", json!({"sessionId": first}), mpsc::unbounded_channel().0).await.unwrap();
         let excluded = handle_request(state.clone(), "memory.settings.get", json!({"sessionId": second}), mpsc::unbounded_channel().0).await.unwrap();
         assert_eq!(enabled["active"], true);
         assert_eq!(excluded["active"], false);
+        let directory = handle_request(state.clone(), "memory.settings.get", json!({"sessionId":first,"includeDirectory":true}), mpsc::unbounded_channel().0).await.unwrap();
+        assert_eq!(directory["directory"]["projectAvailable"], true);
+        assert!(directory["directory"]["groups"].as_array().unwrap().iter().any(|g|g["scope"]=="project"));
+        assert!(enabled.get("directory").is_none());
+        let hidden = handle_request(state.clone(), "memory.settings.get", json!({"sessionId":second,"includeDirectory":true}), mpsc::unbounded_channel().0).await.unwrap();
+        assert!(hidden.get("directory").is_none());
         let saved = handle_request(state.clone(), "tools.execute", json!({
             "sessionId": first, "toolName": "memory_save", "mode": "agent", "toolCallId": "memory-test-call", "turnId": "memory-test-turn",
             "args": {"scope": "project", "title": "API decision", "content": "Keep the API stable.", "kind": "decision"}

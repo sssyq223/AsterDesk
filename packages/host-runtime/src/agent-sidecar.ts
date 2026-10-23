@@ -51,6 +51,9 @@ const HOST_PROXY_ALLOWED = new Set([
   "tools.execute",
   "tools.abort",
   "tools.list",
+  // Read-only opt-in status is required before each turn. Settings mutations
+  // remain UI-only and must not be exposed through the model sidecar.
+  "memory.settings.get",
   "session.get",
   "session.appendMessage",
   "session.appendCompaction",

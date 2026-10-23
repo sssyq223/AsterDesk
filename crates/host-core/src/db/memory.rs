@@ -697,6 +697,88 @@ impl Database {
         )?;
         Ok(results)
     }
+    /// Small, keyword-free navigation index. Full records remain behind memory_get.
+    pub fn active_memory_directory(
+        &self,
+        session_id: &str,
+        scope: Option<&str>,
+        date: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<Value> {
+        self.require_active_memory(session_id)?;
+        let mode: String = self.conn.query_row("SELECT mode FROM sessions WHERE id=?1 AND deleted_at IS NULL", params![session_id], |row| row.get(0))?;
+        if mode != "agent" { return Err(anyhow!("memory directory requires Agent mode")); }
+        let project = self.memory_project_path(session_id)?;
+        let today = chrono::Local::now().date_naive();
+        let mut partitions: Vec<(String, String, Option<String>)> = Vec::new();
+        let selected_scope = scope.or(if date.is_some() { Some("daily") } else { None });
+        if let Some(scope) = selected_scope {
+            let (key, day) = match scope {
+                "global" => (String::new(), None),
+                "session" => (session_id.to_string(), None),
+                "project" => (project.as_deref().and_then(canonical_project_path).ok_or_else(|| anyhow!("memory tool requires a workspace project"))?, None),
+                "daily" => {
+                    let day = date.map(str::to_string).unwrap_or_else(|| today.to_string());
+                    (daily_memory_key(project.as_deref(), Some(&day))?, Some(day))
+                }
+                _ => return Err(anyhow!("invalid directory scope")),
+            };
+            partitions.push((scope.to_string(), key, day));
+        } else {
+            partitions.push(("global".to_string(), String::new(), None));
+            if let Some(key) = project.as_deref().and_then(canonical_project_path) {
+                partitions.push(("project".to_string(), key, None));
+            }
+            partitions.push(("session".to_string(), session_id.to_string(), None));
+            for days in 0..7 {
+                let day = (today - chrono::Duration::days(days)).to_string();
+                partitions.push(("daily".to_string(), daily_memory_key(project.as_deref(), Some(&day))?, Some(day)));
+            }
+        }
+        if offset > i64::MAX as usize { return Err(anyhow!("directory offset is too large")); }
+        let page_size = limit.clamp(1, 20).min(if selected_scope.is_none() { 4 } else { 20 });
+        let mut groups = Vec::new();
+        // Reserve ample space for at most ten bounded group headers. Count UTF-8
+        // bytes, not characters; long CJK previews cannot overflow this budget.
+        let mut remaining_bytes = 10_000usize;
+        let mut truncated = false;
+        for (scope, key, day) in partitions {
+            let total: i64 = self.conn.query_row("SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND scope_key=?2 AND deleted_at IS NULL", params![scope, key], |row| row.get(0))?;
+            let mut stmt = self.conn.prepare(
+                "SELECT id, substr(title,1,80), substr(content,1,120), kind, updated_at, revision
+                 FROM memory_records WHERE scope=?1 AND scope_key=?2 AND deleted_at IS NULL
+                 ORDER BY pinned DESC, updated_at DESC, id LIMIT ?3 OFFSET ?4"
+            )?;
+            let rows = stmt.query_map(params![scope, key, page_size as i64, offset as i64], |row| {
+                Ok(serde_json::json!({
+                    "id": row.get::<_,String>(0)?, "title": row.get::<_,String>(1)?,
+                    "preview": row.get::<_,String>(2)?, "kind": row.get::<_,String>(3)?,
+                    "updatedAt": row.get::<_,i64>(4)?, "revision": row.get::<_,i64>(5)?
+                }))
+            })?;
+            let mut entries = Vec::new();
+            for entry in rows {
+                let entry = entry?;
+                let bytes = serde_json::to_vec(&entry)?.len() + 1;
+                if bytes > remaining_bytes { truncated = true; break; }
+                remaining_bytes -= bytes;
+                entries.push(entry);
+            }
+            let next = offset + entries.len();
+            let has_more = (next as i64) < total;
+            groups.push(serde_json::json!({"scope":scope,"date":day,"total":total,"offset":offset,
+                "nextOffset":if has_more { Some(next) } else { None },"hasMore":has_more,"entries":entries}));
+        }
+        let directory = serde_json::json!({"version":1,"today":today.to_string(),
+            "projectAvailable":project.is_some(),"recentDays":7,"groups":groups,
+            "truncated":truncated,"readWith":"memory_get","browseWith":"memory_list"});
+        if serde_json::to_vec(&directory)?.len() > 16_000 { return Err(anyhow!("memory directory budget exceeded")); }
+        crate::audit::append(self, "memory_directory_read", None,
+            serde_json::json!({"sessionId":session_id,"scope":selected_scope,"offset":offset,"truncated":truncated}))?;
+        Ok(directory)
+    }
+
     pub fn active_memory_allowed(&self, session_id: &str) -> Result<bool> {
         let value = self.get_setting("activeMemory")?.unwrap_or(serde_json::json!({}));
         Ok(value.get("enabled").and_then(Value::as_bool) == Some(true)
@@ -721,6 +803,13 @@ impl Database {
         project_path: Option<&str>,
     ) -> Result<Value> {
         self.require_active_memory(session_id)?;
+        let directory = args.get("view").and_then(Value::as_str) == Some("directory")
+            || (args.get("view").is_none() && args.get("scope").is_none() && args.get("date").is_none());
+        if tool_name == "memory_list" && directory {
+            return self.active_memory_directory(session_id, args.get("scope").and_then(Value::as_str),
+                args.get("date").and_then(Value::as_str), args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize,
+                args.get("limit").and_then(Value::as_u64).unwrap_or(4) as usize);
+        }
         let target = args.get("id").and_then(Value::as_str)
             .map(|id| self.memory_get(id, true)).transpose()?.flatten();
         let scope = args.get("scope").and_then(Value::as_str)
