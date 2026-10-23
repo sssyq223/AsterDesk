@@ -1,0 +1,403 @@
+# AsterDesk 未修复问题清单
+
+> 生成时间：2026-10-22
+> 分支：`feat/git-repo-ui`
+> 基线提交：`97afa1f4c`（fix(chat): trail the reconnect row after the work it describes）
+> 本文档只记录**当前仍未修复**的问题；末尾附已验证修复项，便于区分。
+
+---
+
+## 阅读说明
+
+每个问题标注了三种确定度，请按此判断可信程度：
+
+| 标记 | 含义 |
+|---|---|
+| **已定根因** | 我在源码里找到了具体位置和成因，能指出文件行号 |
+| **有线索** | 有代码证据指向某个原因，但未实测验证 |
+| **待定位** | 只知道现象，多次尝试均未找到根因 |
+
+---
+
+## 一、滚动体系（最优先，也是历史包袱最重的一块）
+
+这一类问题的共同背景：**「往上顶」和「底部跟随」是两套逻辑，却各自独立决策**，修一处必坏另一处。
+
+### 1.1 「N 个文件已更改」出现时正文往上顶
+
+| 项 | 内容 |
+|---|---|
+| 确定度 | **有线索** |
+| 现象 | 输入框上方出现「1 个文件已更改」的一瞬间，对话区其他消息被整体往上顶一下，之后恢复正常 |
+| 相关文件 | `apps\desktop\src\features\chat\composer\ComposerChangesSummary.tsx`<br>`apps\desktop\src\components\Composer.tsx` |
+| 历史 | 这是 `cc6a01a4c`（已回退）试图修复的问题之一，但那次改动引入了「流式输出不跟随底部」的回归 |
+| 关键教训 | 当时用 `dockGrew = current.clientHeight < previous.clientHeight` 判断输入框变高，**漏掉 `!contentGrew` 条件**，导致「流式内容顶满 + 输入框同时变高」被误判为输入框变高，于是跳过 `followScrollNow()`，正文溢出对话区 |
+| 为什么没修 | 你明确说过「往上顶和底部跟随应该一起修」，不接受单独修这一处 |
+
+### 1.2 手动滚动后，滚回底部不再跟随
+
+| 项 | 内容 |
+|---|---|
+| 确定度 | **已定根因** |
+| 现象 | 只要用户手动滚动过对话区，之后再滚到最底部，新的流式输出也不会自动跟随，而是溢出对话框 |
+| 唯一例外 | 点「到达底部」箭头能恢复；以及「发出消息 → 80% 留白 → 自然输出到底部」这条路径正常 |
+| 相关文件 | `apps\desktop\src\features\chat\transcript\hooks\useTranscriptScroll.ts` |
+| 根因方向 | `pinnedRef` 有约 24 个写入点，`handleScroll` 的重贴底判断（`el.scrollHeight - el.scrollTop - el.clientHeight <= TRANSCRIPT_REPIN_THRESHOLD_PX`）与「手动滚动优先」标志互相覆盖 |
+| 你的要求 | 「箭头先别改」——不能用调阈值的方式绕过 |
+| **修复史（git 实证）** | `git log` 里这条被修过 **4 次**，全体集中在 2026-10-21 晚上约 3 小时内：<br>`bc9e3d616` 19:29 — resume bottom follow when the reader scrolls back down<br>`50265dbe1` 21:10 — ...when the reader scrolls back down **mid-reserve**<br>`134b47c00` 21:40 — ...on **pure scroll geometry, not gesture timing**<br>`bccfd6d47` 22:06 — ...**repin under a live reserve**<br><br>另有 `958b07fe3` fix(transcript): respect manual bottom follow（10-18）属于更早的同类尝试。<br><br>**四次修改，四个不同的判断依据**：首次直接修 → 限定 mid-reserve → 改判手势时序→纯滚动几何 → 再改 live reserve 下的重贴底。每次都在换一种「怎么算到底了」的算法，从未动过 **那张控制跟随开关的状态表**（见 1.3）。随后 `97de96b3f` revert 整块回退。<br><br>**这个模式说明：根因不在判断阈值、不在手势时序、不在滚动几何，而在「谁拥有跟随权」这个所有权没有单一入口。** |
+
+### 1.3 滚动决策分散在 14 处（结构性根因）
+
+这是 1.1 和 1.2 的共同根源，也是我建议一次性重构的目标。
+
+`useTranscriptScroll.ts` 里移动滚动位置的决策点分布：
+
+| 函数 | 位置 | 用途 |
+|---|---|---|
+| `followScrollNow()` | `:438` `:633` `:734` | 三处调用，各自判断是否跟随 |
+| `scrollToBottom()` | 5 处 | 强制到底 |
+| `restoreHistoryAnchor()` | `:479` `:717` | 恢复历史锚点 |
+| `scheduleFollowScroll()` | `:600` `:685` | 延迟跟随 |
+
+**已约定的重构方向**（尚未动手）：
+
+```
+统一为一个滚动控制入口，分三个阶段：
+  留白阶段   —— 只消耗留白，不允许普通底部跟随介入
+  触底阶段   —— 按正文底边是否到达输入框上沿判断，单向切换到跟随
+  手动阅读   —— 用户滚动优先，暂停自动定位
+所有动画帧、尺寸观察器都经过同一判断，不各自设置滚动目标
+```
+
+**另一个必须同时修正的口径问题**：当前定位参数是滚动区顶部的 **18%**，并不是「扣除输入框后的 80% 可读区域」。这两个计算口径不一致，会导致留白判定在不同窗口高度下表现不同。修复时应统一。
+
+---
+
+## 二、侧栏
+
+### 2.1 展开项目分组时，上方项目区域整体被压缩（跳动）——**已修复**
+
+| 项 | 内容 |
+|---|---|
+| 状态 | **已修复**（`e302f1287`，2026-10-22），2026-10-23 复核确认 |
+| 现象（历史） | 点击展开某个项目下的会话列表时，**上方整个项目分栏区域被压缩一下**，然后恢复 |
+| 根因（历史） | `sidebar-threads.css` 用 `grid-template-rows: 0fr → 1fr` 做折叠动画；`1fr` 的含义是「分配剩余空间」。父容器 `.sidebar-session-groups` 是 `flex: 1 1 0`（`min-height: 0`），展开时高度被重新求解，把上方内容挤走 |
+| 修复方式 | 给项目分栏加上 `.sidebar-project-groups` 修饰类，把父容器从 `flex: 1 1 0` 改成 `flex: 0 0 auto`（`overflow: visible`、`max-height: none`），让整列按内容高度撑开、不再参与压缩 |
+| 代码位置 | `apps/desktop/src/styles/sidebar-threads.css:180-192`；注释原文：<br>`/* Never shrink, never get a height budget. flex-basis: auto keeps the height at content size in both axes of the flex algorithm. */`<br>`/* ... so expanding Sessions can never compress the project rows into a tighter pitch. */` |
+| 修复提交 | `e302f1287 fix(sidebar): scroll the column as one surface so no section squashes` |
+| 备注 | 之前记为「建议方案：动画期间固定高度」是绕路；实际采用了更干净的「父容器不参与 flex 压缩」，不需要改 JS 动画控制 |
+
+### 2.2 内联代码的红色虚线下划线（观感问题）
+
+| 项 | 内容 |
+|---|---|
+| 确定度 | **已定根因** |
+| 现象 | 助手消息里每个文件名的内联代码下方都有虚线，密集成片后像满篇报错 |
+| 根因 | `apps\desktop\src\styles\chat-links.css:18-23` |
+| 代码 | ```css
+.chat-code-link code {
+  color: var(--ds-text-secondary);
+  text-decoration: underline dotted;   /* ← 常驻虚线 */
+  text-decoration-color: color-mix(in oklab, var(--ds-text-secondary) 70%, transparent);
+}
+``` |
+| 设计意图 | 文件开头 `:8` 注释：`Inline-code file/URL refs: keep the code-chip look, add link affordance.`<br>即「长得像文件路径的内联代码 = 可点击的预览入口」，点击能在右侧工作区打开文件 |
+| **已排除的误判** | ① 不是拼写检查：`electron/` 里**没有任何** `spellcheck` 配置，且消息正文没有 `contentEditable`<br>② 不是 `spellCheck={false}` 漏加：那 40 多处全在**输入框**上<br>③ 不是 CSS 波浪线：全项目搜 `wavy` **零结果** |
+| 建议方案 | 改为悬停才显示，保留可点击性、消除常驻噪音：<br>```css
+.chat-code-link code { text-decoration: none; }
+.chat-code-link:hover code { text-decoration: underline dotted; }
+``` |
+| 状态 | 你已同意方向（「行」），但我当时转到重连问题，**尚未实施** |
+
+---
+
+## 三、输入框 / 图片
+
+### 3.1 粘贴图片后打字卡顿
+
+| 项 | 内容 |
+|---|---|
+| 确定度 | **待定位** |
+| 现象 | 复制图片到输入框后开始打字，输入法会卡住；图片加载完成时卡顿最明显 |
+| 历史尝试（**全部无效**） | ① 怀疑重复解码 → 无效<br>② 签名含 `value` 短路 → 无效，且引入「新对话粘图看不到预览」「发送后文字残留」<br>③ 改用 token 签名 → 仍卡<br>④ A+B+C 方案（`image-preview.ts` 降采样 / idle 预热 / 400KB 阈值）→ 部分改善，但仍卡 |
+| 当前状态 | 全部回退到 `636551393` 基线，`image-preview.ts` 不存在 |
+| 你的决定 | 「先别修了」 |
+| 下一步需要 | 运行时探针：统计每次按键触发的 effect 次数与耗时。**没有实测数据不应再改**，前四次都是盲改 |
+
+### 3.2 新对话粘图看不到预览，旧对话能看
+
+| 项 | 内容 |
+|---|---|
+| 确定度 | **有线索** |
+| 现象 | 在未绑定会话的新对话里粘贴图片，输入框看不到缩略图；在已有对话里粘贴正常 |
+| 根因方向 | `apps\desktop\src\features\chat\composer\hooks\useComposerDraft.ts`<br>`:126` `const referenceSessionId = activeSessionId ?? "";`<br>`:163` `filter((fileReference) => fileReference.sessionId === referenceSessionId)`<br>而粘贴路径 `useComposerAttachments.ts:138`：<br>`const sessionId = sourceSessionId ?? (await materializeDraftSession());`<br>**新对话会拿到一个新生成的 id，与过滤用的 `""` 不一致** → 引用被过滤掉 → 无预览 |
+| 为什么吻合 | 完美解释「旧对话能看、新对话看不了」这个区分 |
+| 修复方向 | 把 `referenceSessionId` 的 `""` 与 `materializeDraftSession()` 返回的 id 统一（或粘贴后立即把 activeSessionId 落定） |
+| 注意 | 这条与 3.1 的两次失败尝试**同源**（都在 `useComposerDraft` 的引用过滤链上），修改时需一并验证 |
+
+### 3.3 发送后文字残留在输入框
+
+| 项 | 内容 |
+|---|---|
+| 确定度 | **待定位** |
+| 现象 | 消息发出后，输入框里的文字没有被清空 |
+| 相关位置 | `Composer.tsx` `:197` `clearDraftForKey`、`:200`/`:223` `commitEditorDom`、`:438` `clearDraftForKey`<br>`useComposerDraft.ts:619` `clearDraftForKey` 内部执行 `paintCurrentDraft(ref.current, "")` + `setValue("")` |
+| 推测方向 | 调用次序与 React 提交时序冲突——清空后又被一次重绘写回 |
+| 备注 | 此问题在 3.1 的实验版本里出现过，回退后可能已消失，但**未单独验证** |
+
+### 3.4 侧栏拖拽宽度没有记忆
+
+| 项 | 内容 |
+|---|---|
+| 确定度 | **待定位** |
+| 现象 | 对话区和工作区都打开时拖窄对话区，切换会话再回来，宽度恢复默认 |
+| 你的原话 | 「对话区和工作区都打开情况下的拖拽没有记忆能力吗，我都拖拽变窄了，但是切个会话再回来对话区就又恢复了」 |
+| 备注 | 需要确认宽度是否应按会话记忆，还是全局记忆 |
+
+---
+
+## 四、上下文压缩（你正在测的这块）
+
+### 4.1 压缩记录偶发丢失 / 未插入到发起位置
+
+| 项 | 内容 |
+|---|---|
+| 确定度 | **待定位** |
+| 现象 | 异步压缩完成后，对话里有时能看到「上下文自动压缩」记录，有时**直接丢失**；且未插入到发起压缩的那个位置 |
+| 你的原话 | 「不是完全不显示，是有时候会显示，有时候就丢了」 |
+| 已知实现 | 该项目是**异步**压缩：压缩在后台准备，完成后在安全边界安装 |
+| 相关测试 | `test/context-compaction.test.mjs`、`test/retry-status-order.test.mjs`（后半段覆盖「后台压缩提交 ledger 但不恢复缓存的重试状态」） |
+| 相关位置 | `useTranscriptScroll` 的 `enterDisclosureReading`、`AssistantTurn.tsx` 的 `CompactionRow`（`:692`） |
+| 备注 | 已修复的部分：压缩记录能折叠、压缩图标已统一。**丢失问题本身未修** |
+| 验证建议 | 测的时候注意区分「偶发丢失」和「插入位置错误」，这是两个可能独立的问题 |
+
+---
+## 五、Turn 首行间距（用时 / 重连 / 首思考 / 首正文）——**已解决，保留记录**
+
+> 状态：**已修复并在真机验证通过**（`d645b473f`，2026-10-23）。原文的「暂停」状态作废。
+> 下面的 5.1-5.5 是修复前的排查记录，**保留用来说明为什么之前一直修不好**；
+> 5.6 是转折点（用户提出的「两套行间距」洞察），5.8 是最终结论。
+
+### 5.1 现象与目标
+
+| 项 | 内容 |
+|---|---|
+| 现象 | 「用时・N 步骤」下面那条首行，间距和正文行间距不一致。折叠态正常，展开态/首行偏大；调小后首思考行又比正文偏上 |
+| 目标 | 首思考行、首正文行、重连行三者文字起点对齐正文行间距 |
+| 确定度 | **已解决**，见 5.8 |
+
+### 5.2 已确认为事实的部分（别再重新查）
+
+**实测像素（离线，对 built CSS）** —— 以「时钟行底边」到「文字墨迹顶部」为口径：
+
+| 行类型 | 距时钟 |
+|---|---|
+| 重连行 `.working-indicator-label` | **6px** |
+| 首正文行 `.prose-chat p` | **21px** |
+| 首思考行 `.tool-activity-thinking-inline` | **21px**（加上 `padding-top` 后） |
+
+**12px vs 13px**：`padding-top: 12px` 时思考落到 21px（与正文相等）；13px 时 22px（偏下 1px）。但用户观感反馈与这个数字不一致，说明**离线测量口径和真实 DOM 有偏差**，这是没修下去的根本原因。
+
+**结构事实**：
+
+* 思考行有两个来源，**是两个不同节点，不能合并处理**：
+  * 独立思考行：`ActivityGroup.tsx:528-531`，组件直接 return，父级是 `.turn-process-step`
+  * 分组内思考行：`ActivityGroup.tsx:583`，在 `.tool-activity-group` 内
+* `.tool-activity-group` 自带 `margin: 7px 0`（`messages.css:2346`），会与子项 padding 叠加
+* `.message-row` 自带 `padding: 12px 0`（`messages.css:7-10`）
+* `.turn-process` 有 `gap: 8px`（`messages.css:3913`）
+
+### 5.3 已经试过、确认无效或更坏的改法
+
+| 改法 | 结果 |
+|---|---|
+| 只把 `.turn-process.open > .turn-process-body` 的 `padding-top: 8px` 改 0 | 间距变 **4px**，反而更窄 |
+| 给空阶段行加 `display: none` | 展开/折叠对了，但首思考行/正文偏移 2px，且正文从 21px 掉到 13px |
+| 把两种思考行拆成两条规则，独立行加 `padding: 12px` | 用户看「偏下」 |
+| 同上改 `padding: 13px` | 用户看「偏上」 |
+| 加 `align-items: flex-start` + `line-height: var(--leading-prose)` | 无可见效果 |
+
+### 5.4 下次的正确查法（关键）
+
+**不要再靠离线 HTML 模拟。** 这次失败的核心原因是：探测实例每次自行退出（无 `requestSingleInstanceLock`），只能拿模拟结构测，而模拟结构与真实 DOM 有偏差。
+
+下次做法：
+
+1. 在 `TurnProcess.tsx` 与 `ActivityGroup.tsx` 的思考行渲染处临时加 `data-probe-*` 属性（带 `outerHTML` 片段）
+2. 让用户开 DevTools，粘贴一段**只读**脚本，打印真实层级与 `getComputedStyle` 关键值
+3. 拿到真实数据后再改，**一次只改一个变量**
+
+### 5.5 硬约束（用户明确要求）
+
+> 「因为用时重连修了好久，别再把这个修坏了」
+
+* 重连行（`chat-shell.css:400` 附近）与空阶段行的既有逻辑**已稳定，不要动**
+* `chat-shell.css:411` 那段注释明确写了「`display:none` 会让思考/工具/正文偏移几像素」，是历史修复记录
+* 改这个区域前必须先备份，并准备好一键 `git checkout`
+
+### 5.6 2026-10-22 夜：用户提出的关键洞察（**下次从这里开始**）
+
+> 用户原话：「我好像知道为什么首个思考消息和首个正文消息距离用时的间距比较大了，因为用时·步骤展开的行间距就是大的，然后折叠起来是正常正文行间距，然后输出过程中默认是展开态，其实还是能点击收起的，收起就正常了。」
+
+**范围收窄：只看「用时·步骤」行 → 首条消息（首思考或首正文）这一处间距，别碰其他地方。**
+
+这个判断把问题从「首行偏移」重新定义成「展开态与折叠态是两套不同的间距」。
+
+| 状态 | 用户观察 |
+|---|---|
+| 折叠态 | 间距正常，等于正文行间距 |
+| 展开态（流式输出默认） | 间距偏大 |
+| 展开态手动点收起 | 恢复正常 |
+
+**与源码的对应关系**（`messages.css`）：
+
+* `.turn-process.open > .turn-process-body` → `padding-top: 0`（:3952-3957，注释说明已去掉重复的 8px）
+* `.turn-process.active:not(.open) > .turn-process-body` → `padding-top: 8px`（:3964+）
+* `.turn-process` 自带 `gap: 8px`（:3911-3916）
+* `.turn-process-body` 自带 `gap: 8px`（:3948）
+
+按字面：展开态 = 外层 gap 8 + 内层 padding 0 → 8px；流式中 = gap 8 + padding 8 → 16px。
+
+**矛盾点**：用户说展开态更大，但字面计算正好相反（16 vs 8）。说明展开态还有别的贡献没被算进去（`.tool-activity-header` 的高度、`overflow-clip-margin`、或 `--chat-transcript-line-height` 24.5px 的对齐），**这一点没查清，不要凭字面改**。
+
+### 5.7 新需求：输出过程中「用时·步骤」不可点击
+
+> 「顺便输出过程中点击用时·步骤不要有反应」
+
+现状：流式输出期间该行默认展开，但仍可手动收起（用户已确认可点）。
+
+期望：流式期间点击无反应（禁用交互），等输出结束、结论出来后才允许展开/收起。
+
+相关代码：`TurnProcess.tsx:181` `const processOpen = hasBody && disclosure.open;`、`:200` 附近的 `<button className="tool-activity-header">`。
+
+**已实现（`d645b473f`）**：箭头的渲染条件本来就是 `hasBody && !isActive`（`TurnProcess.tsx:220`），按钮的 `disabled` / `onClick` / `aria-expanded` / `aria-controls` 全部改成同一个条件，做到「箭头出现 = 可点击」。
+
+### 5.8 最终结论（`d645b473f`，真机验证通过）
+
+两个独立原因叠在一起，不是一个：
+
+**A. 流式中那一档多了一层 padding（导致偏大）**
+
+| 状态 | 选择器 | 外层 `.turn-process` gap | body `padding-top` | 合计 |
+|---|---|---|---|---|
+| 展开 | `.turn-process.open > .turn-process-body` | 8px | 0 | 8px |
+| **流式中**（原） | `.turn-process.active:not(.open) > .turn-process-body` | 8px | **8px** | **16px** ← 元凶 |
+| 已结束折叠 | 无修饰类 | 8px | 0 | 8px |
+
+修法：把流式中那条的 `padding-top` 从 `8px` 改为 `0`，三态统一为 8px。
+原注释写着「give the live body the same separation the open state has」，但展开态本身就是 8px，再加 8px 反而变成 16px——**注释描述的目标和代码实际效果是反的**。
+
+**B. 思考行比正文高 6px（导致改完 A 后偏上）**
+
+* 正文包在 `.message-row` 里，而 `.message-row.assistant { padding-block: 6px; }`（`messages.css:3899`）自带 6px 上边距
+* 独立思考行是裸的 `tool-activity-thinking-inline`，被 `padding: 0`（`messages.css:2405-2410`）压成 0
+
+修法：`padding: 6px 0 0`——**借用正文行同一个 6px**，而不是再自己编一个「步骤间距」数值。
+
+**为什么之前修不好**：一直在拿离线 HTML 模拟定数值（12px / 13px 来回摆），而真实 DOM 里 A 和 B 是叠加的，单独调任何一个都会让另一边错位。这次拆成两个独立变量、各自对齐各自的参照物（8px 对 gap、6px 对 `.message-row`）才稳定。
+
+**硬约束仍然有效**：`chat-shell.css:400` 附近的重连行与空阶段行逻辑**没动过**，本次两处改动都在 `messages.css` + `TurnProcess.tsx`。
+
+---
+
+## 六、其他待确认项
+
+| 问题 | 状态 |
+|---|---|
+| 队列消息拖拽后不换位，只重叠并弹回原位 | 已修复（`queue-drop-interaction.test.mjs`、`queue-drop-geometry.test.mjs` 覆盖），但**未在真机复测** |
+| Git 界面不实时刷新（提交推送后仍显示有文件、tab 错位） | 部分修复：活动标签可见性已加 `activeTabId` 依赖；**Git 主动刷新未做** |
+| 内置浏览器页签拖动 / 超边界无法关闭 | 页签滚动已修，**拖动重排未实现** |
+| AI 与用户抢浏览器控制权 | 已排查未定位，你当时说「排查不到就算了」 |
+| 队列消息碰上流式输出时闪动、显示两条相同队列消息 | 只做了分析，**未修** |
+
+---
+
+## 附：已完成（区分用，不要再重复修）
+
+下表分为两档，**只有第一档是我在本次会话里亲自改动并验证过的**。
+
+### A. 本次会话亲手改过并验证
+
+| 项 | 提交 | 验证方式 |
+|---|---|---|
+| 重连横幅改到内容末尾（跟随最新） | `97afa1f4c` — `TurnProcess.tsx` | `tsc --noEmit` exit 0；包内 JS 顺序实测 `phase AFTER body: true` |
+| 左侧 hover 条加高到 30px（`padding`/`gap` 未动） | `97afa1f4c` — `sidebar-threads.css` | 包内 CSS 实测 `min-height:30px` / `padding:3px 6px 3px 4px` / `gap:1px`；42 个侧栏测试全过 |
+| Turn 首行间距（流式中 16px→8px）+ 首思考行补 6px 上边距 | `d645b473f` — `messages.css` | 真机重启验证通过（用户确认「完美改好了」）；`tsc` exit 0；包内 CSS 命中 `padding-top:0` 与 `padding:6px 0 0` |
+| 流式输出中「用时·步骤」不可点击 | `d645b473f` — `TurnProcess.tsx` | 与箭头渲染条件 `hasBody && !isActive` 统一；真机验证通过 |
+| 侧栏展开项目不再压缩上方区域 | `e302f1287` — `sidebar-threads.css` | 代码审阅：`flex: 0 0 auto` + 注释明确针对该症状；用户确认已修 |
+
+### B. 来自提交历史，但我**未逐条验证行为**
+
+以下只能证明「有过对应提交」，不能证明「当前行为正确」。你测的时候如需我把某条实测，告诉我。
+
+| 项 | 对应提交（git 实证） |
+|---|---|
+| 常驻光标 + 页签高亮 + 工具行通俗文字 | `636551393` fix(desktop): make agent browser activity visible and readable |
+| 滚动所有权统一 + 压缩图标统一 | `b919cf1d3` fix(desktop): unify transcript scroll ownership and compaction icon |
+| 首个思考消息偏上 4px | `6cc8c7169` fix(chat): stop the first thinking row from sitting 4px high |
+| 空槽位保留在流内（行交接不位移） | `66e691db4` fix(chat): keep the empty runtime slot in flow so row handoffs do not shift |
+| 引导消息不进滚动锚点 | `11f212376` fix(chat): keep steering prompts out of the scroll anchor so streaming never jumps |
+| 提交后预留 80% 空白 | `b28864454` fix(chat): reserve space after prompt submission |
+| 流式消费留白 + 引导消息锚定 | `ce51f3fa2` fix(chat): let streamed output consume the reserve and anchor on steering prompts |
+| 重连阶段停在引导提示下 | `c11bf21e8` fix(chat): dock the live runtime phase under the steering prompt |
+| 浏览器 / 工作区交互修复合集 | `c8bd20276` fix(desktop): checkpoint chat browser and workspace interaction fixes |
+| 工作区拖拽把手在原生视图下可触及 | `8c0de3348` fix(workpanel): keep the dock resize handle reachable under native views |
+| 忽略目录名下的 git 跟踪文件仍可见 | `24e7ceb0e` fix(workspace): keep git-tracked files visible under conventionally ignored dir names |
+
+### C. 历史压缩摘要里提到、但 git 历史搜不到明确提交
+
+这几条你之前确认过效果，但我在当前 `feat/git-repo-ui` 的历史里**没找到对应提交**（可能在被排除的 UI 分支或更早历史）。**不当成已修复对待：**
+
+- 队列直接编辑、Ctrl+Enter 队首发送
+- 按对话组分页（默认 10 组）
+- 工作区按会话绑定
+- 右侧工作区动画对齐左侧
+- 图片粘贴身份（id 复用）
+- 重连文案合并为一条、不持久化
+
+---
+
+## 建议的处理顺序
+
+按「你每天遇到多少次」排，不按「我改起来多容易」排。
+
+### 第一优先：滚动（每天都在用）
+
+1. **1.3 + 1.1 + 1.2 一起改** —— 滚动统一重构。这三条是同一个结构性问题：
+   - 1.2 手动滚动后不跟底 —— 你反馈过多次
+   - 1.1 「N 个文件已更改」往上顶 —— 上一次单修这条，把 1.2 改坏了
+   - 1.3 14 处决策点分散 —— 1.1 和 1.2 的共同根源
+   单修任何一条都会再次弄坏另一条。必须一次做完，并且要先出完整方案再动手。
+
+### 第二优先：能确定性验证的
+
+2. **3.2 新对话粘图无预览** —— 有代码级线索（`useComposerDraft.ts:126` vs `useComposerAttachments.ts:138`），是这批里唯一能靠对照实验确认的
+3. **4.1 压缩记录偶发丢失** —— 你需要先能稳定复现，否则无法验证修没修
+
+### 第三优先：观感，但风险低
+
+4. **2.2 内联代码下划线** —— 纯 CSS 一处，零逻辑风险，随时可做
+
+### 已不在待办（2026-10-23 清理）
+
+* ~~2.1 分组展开跳动~~ → 已由 `e302f1287` 修复
+* ~~五、Turn 首行间距~~ → 已由 `d645b473f` 修复并在真机验证
+* ~~5.7 流式中「用时·步骤」可点击~~ → 已由 `d645b473f` 修复
+
+### 最后：缺数据，不能再盲改
+
+6. **3.1 粘图卡顿** —— 四次尝试全部无效，必须先有运行时探针（每按键 effect 次数与耗时）才有下一步
+
+### 待确认，可能不是 Bug
+
+7. **3.4 拖拽宽度记忆** —— 需先确认：宽度应该按会话记忆，还是全局记忆？
+
+---
+
+## 关键教训（避免重复踩坑）
+
+1. **`dockGrew` 必须带 `!contentGrew`** —— 只按 `clientHeight` 变小判断，会把「流式顶满 + 输入框变高」误判为输入框变高，破坏底部跟随。这是 `cc6a01a4c` 的教训。
+2. **改 CSS 前先确认选择器的作用范围** —— `sessions.css` 的 `gap: 8px` 同时命中分组之间、分栏到首行、以及相邻行；按选择器拆分时以为只影响行间，实际把项目文件夹内的行距也改了。
+3. **改样式前先看 `chat-shell.css` 的空槽位注释** —— 那段注释记录了「`display:none` 会导致首个思考行偏上」的历史修复，直接移动/删除元素会复发。
+4. **不要用 `git stash` 做对照实验** —— 曾导致 5 个文件变成 `UU` 冲突状态，构建报 `Unexpected "<<"`。改用备份副本。
+5. **`electron-vite build` 失败后 `electron-builder` 仍会用旧产物打包** —— 必须检查每步 exit code，否则会给出无效版本。
