@@ -544,10 +544,11 @@ export function registerWorkspaceIpc({
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
-      const session = (await host.call("session.get", { id: sessionId })) as {
-        session?: unknown;
+      // Do not load an old conversation's transcript just to authorize an import.
+      const session = (await host.call("session.exists", { id: sessionId })) as {
+        exists: boolean;
       };
-      if (!session.session) {
+      if (!session.exists) {
         throw Object.assign(new Error("session not found"), {
           errorCode: ErrorCodes.NOT_FOUND,
         });
@@ -622,10 +623,12 @@ export function registerWorkspaceIpc({
           errorCode: ErrorCodes.INVALID_ARGUMENT,
         });
       }
-      const session = (await host.call("session.get", { id: sessionId })) as {
-        session?: unknown;
+      // The optimistic preview is already visible and the user may be typing.
+      // Keep validation independent of the conversation's history size.
+      const session = (await host.call("session.exists", { id: sessionId })) as {
+        exists: boolean;
       };
-      if (!session.session) {
+      if (!session.exists) {
         throw Object.assign(new Error("session not found"), {
           errorCode: ErrorCodes.NOT_FOUND,
         });

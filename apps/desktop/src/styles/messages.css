@@ -3996,6 +3996,13 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
   display: none;
 }
 
+/* A collapsed body whose children are all hidden still occupies a flex slot
+   at height zero. Remove that slot so the final answer gets only the outer
+   row gap. Keep live steps, expanded details and interleaved user rows visible. */
+.turn-process-body:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
 
 .turn-process-step > .assistant-turn-fragment,
 .turn-process-step > .assistant-turn-line > .assistant-turn-fragment {

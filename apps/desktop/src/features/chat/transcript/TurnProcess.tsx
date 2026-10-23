@@ -6,6 +6,7 @@ import { TurnProcessDetailsContext, TurnProcessTimingContext, TurnProcessDisclos
 import {
   processContainsMessage,
   turnElapsedSeconds,
+  resolveTurnProcessTiming,
   turnProcessStatus,
   turnProcessStepCount,
   type TurnTiming,
@@ -182,16 +183,10 @@ export function TurnProcess({
   const status = turnProcessStatus(turnParts, isActive, runtime);
   const effectiveStartedAt = derivedTurnStartedAt(turnParts, startedAt);
   const derivedEndedAt = derivedTurnEndedAt(turnParts, effectiveStartedAt);
-  const timing: TurnTiming = runtime
-    ? {
-        ...runtime,
-        startedAt: runtime.startedAt ?? effectiveStartedAt,
-        endedAt: runtime.endedAt ?? derivedEndedAt,
-      }
-    : {
-        startedAt: effectiveStartedAt,
-        endedAt: derivedEndedAt,
-      };
+  const timing = resolveTurnProcessTiming(runtime, {
+    startedAt: effectiveStartedAt,
+    endedAt: derivedEndedAt,
+  }, isActive);
   // Change marker: the elapsed header and reconnect/runtime phase share this
   // fixed turn slot; phase changes must update in place instead of inserting a
   // new block above the streamed answer.

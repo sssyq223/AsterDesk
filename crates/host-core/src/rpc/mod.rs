@@ -2006,6 +2006,17 @@ async fn handle_request(
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "sessions": sessions }))
         }
+        "session.exists" => {
+            let id = params
+                .get("id")
+                .and_then(|value| value.as_str())
+                .filter(|value| !value.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let exists = sessions::session_exists(&st.db, id)
+                .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
+            Ok(json!({ "exists": exists }))
+        }
         "session.create" => {
             let thinking_level = thinking_level_param(&params)?;
             let permission_parent = permission_parent_param(&params)?;
@@ -5190,6 +5201,49 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn attachment_session_exists_does_not_read_history() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let mut app = AppState::open(data_dir.path()).unwrap();
+        app.handshook = true;
+        let fresh = sessions::create_session(&mut app.db, None, None, None, None, None).unwrap();
+        let old = sessions::create_session(&mut app.db, None, None, None, None, None).unwrap();
+        let state = Arc::new(Mutex::new(app));
+        let tx = mpsc::unbounded_channel().0;
+        let content = "history ".repeat(32 * 1024);
+        for i in 0..32 {
+            handle_request(state.clone(), "session.appendMessage", json!({
+                "sessionId": old.id,
+                "message": { "id": format!("history-{i}"), "role": "user",
+                    "content": content, "createdAt": "2025-05-01T00:00:00Z" }
+            }), tx.clone()).await.unwrap();
+        }
+        for id in [&fresh.id, &old.id] {
+            let start = std::time::Instant::now();
+            let detail = handle_request(state.clone(), "session.get", json!({ "id": id }), tx.clone()).await.unwrap();
+            let bytes = serde_json::to_vec(&detail).unwrap().len();
+            let full_elapsed = start.elapsed();
+            let start = std::time::Instant::now();
+            let result = handle_request(state.clone(), "session.exists", json!({ "id": id }), tx.clone()).await.unwrap();
+            assert_eq!(result, json!({ "exists": true }));
+            println!("attachment-check id={id}: full={bytes} bytes/{full_elapsed:?}; exists={} bytes/{:?}",
+                serde_json::to_vec(&result).unwrap().len(), start.elapsed());
+        }
+        // A directory cannot be read as a transcript. The existence check must
+        // still succeed because it is an indexed query, not a transcript read.
+        let path = crate::transcripts::transcript_path(data_dir.path(), &old.id).unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert_eq!(handle_request(state.clone(), "session.exists", json!({ "id": old.id }), tx.clone()).await.unwrap(), json!({ "exists": true }));
+        fs::remove_dir(&path).unwrap();
+        state.lock().await.db.conn().execute("UPDATE sessions SET deleted_at = 1 WHERE id = ?1", [&old.id]).unwrap();
+        assert_eq!(handle_request(state.clone(), "session.exists", json!({ "id": old.id }), tx.clone()).await.unwrap(), json!({ "exists": false }));
+        assert_eq!(handle_request(state.clone(), "session.exists", json!({ "id": "missing" }), tx.clone()).await.unwrap(), json!({ "exists": false }));
+        for params in [json!({}), json!({ "id": " " }), json!({ "id": 42 })] {
+            assert!(handle_request(state.clone(), "session.exists", params, tx.clone()).await.is_err());
+        }
     }
 
     #[tokio::test]

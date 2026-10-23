@@ -1459,6 +1459,15 @@ fn conversation_window(db: &Database, id: &str, layout: &transcripts::Transcript
     Ok((start, end))
 }
 
+/// Validate a session without loading or serializing its transcript.
+/// Attachment imports only need this indexed lookup, regardless of history size.
+pub fn session_exists(db: &Database, id: &str) -> Result<bool> {
+    Ok(db.conn().query_row(
+        "SELECT EXISTS(SELECT 1 FROM sessions WHERE id = ?1 AND deleted_at IS NULL)",
+        params![id],
+        |row| row.get(0),
+    )?)
+}
 pub fn get_session_with_options(
     db: &Database,
     id: &str,

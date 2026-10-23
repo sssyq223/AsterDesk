@@ -229,6 +229,25 @@ export function turnProcessTiming(
   return { startedAt, endedAt };
 }
 
+/** Invalid runtime cache entries must not mask usable historical timestamps. */
+export function resolveTurnProcessTiming(
+  runtime: TurnTiming | undefined,
+  historical: TurnTiming,
+  active: boolean,
+): TurnTiming {
+  const fallback = turnProcessTiming([], historical);
+  const startedAt = Number.isFinite(runtime?.startedAt)
+    ? runtime!.startedAt : fallback.startedAt;
+  const runtimeEnd = turnProcessTiming([], { startedAt, endedAt: runtime?.endedAt }).endedAt;
+  const endedAt = runtimeEnd ?? turnProcessTiming([], {
+    startedAt, endedAt: fallback.endedAt,
+  }).endedAt;
+  // A stale start can also be later than every persisted terminal timestamp.
+  // Use the coherent historical pair once settled, not a fabricated finish.
+  if (!active && endedAt === undefined && fallback.endedAt !== undefined) return fallback;
+  return { startedAt, endedAt };
+}
+
 export function turnElapsedSeconds(timing: TurnTiming, active: boolean, now: number): number | undefined {
   const { startedAt, endedAt } = turnProcessTiming([], timing);
   const end = active ? now : endedAt;
@@ -304,6 +323,7 @@ export function projectRuntimeTurnTimings(
   activeStartedAt?: number,
 ): ReadonlyMap<string, RuntimeTurnTiming> {
   let next = previous;
+  const validActiveStartedAt = Number.isFinite(activeStartedAt) ? activeStartedAt : undefined;
   if (request) {
     const requestStartedAt = turnProcessTiming([], {
       startedAt: Date.parse(request.createdAt),
@@ -331,20 +351,21 @@ export function projectRuntimeTurnTimings(
       const source = activeTiming ?? requestTiming ?? pendingTiming;
       next = new Map(next).set(request.id, source
         ? source.turnId === requestTurnId
-          ? activeStartedAt === undefined ? source : { ...source, startedAt: activeStartedAt }
+          ? validActiveStartedAt === undefined ? source : { ...source, startedAt: validActiveStartedAt }
           : {
-              ...source,
+              // A new runtime identity must not inherit the previous runtime's
+              // finish/status, even when both belong to the same user request.
               turnId: requestTurnId,
-              ...(activeStartedAt !== undefined ? { startedAt: activeStartedAt } : {}),
+              startedAt: validActiveStartedAt ?? turnProcessTiming([], source).startedAt ?? requestStartedAt,
             }
         : {
             turnId: requestTurnId,
-            startedAt: activeStartedAt ?? requestStartedAt,
+            startedAt: validActiveStartedAt ?? requestStartedAt,
           });
     } else if (!requestTurnId && !requestTiming) {
       next = new Map(next).set(request.id, {
         turnId: `pending:${request.id}`,
-        startedAt: activeStartedAt ?? requestStartedAt,
+        startedAt: validActiveStartedAt ?? requestStartedAt,
       });
     }
   }
