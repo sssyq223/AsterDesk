@@ -2406,11 +2406,9 @@
 .turn-process-step > .tool-activity-thinking-inline {
   min-height: var(--chat-transcript-line-height, 24.5px);
   margin: 0;
-  /* Assistant prose lives in a `.message-row`, which contributes its own 6px
-     block padding. A bare thinking row has no such wrapper, so zeroing every
-     side left it sitting 6px above the prose it should line up with. Borrow the
-     same top inset instead of inventing a transcript-step value. */
-  padding: 6px 0 0;
+  /* The enclosing turn owns message-row padding. Its prose fragments have
+     no separate top inset, so live thinking must not add one either. */
+  padding: 0;
 }
 
 .tool-activity-header {
@@ -3996,10 +3994,12 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
   display: none;
 }
 
-/* A collapsed body whose children are all hidden still occupies a flex slot
-   at height zero. Remove that slot so the final answer gets only the outer
-   row gap. Keep live steps, expanded details and interleaved user rows visible. */
-.turn-process-body:not(:has(> :not([hidden]))) {
+/* Hidden rows and null-rendering activity groups must not occupy flex slots.
+   A completed thinking group can return null while its step stays mounted;
+   both the empty step and a body containing only empty/hidden steps must leave
+   layout. Keep populated live, expanded and interleaved user rows intact. */
+.turn-process-step:empty,
+.turn-process-body:not(:has(> :not([hidden]):not(:empty))) {
   display: none;
 }
 
