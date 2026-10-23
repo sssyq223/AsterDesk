@@ -188,6 +188,14 @@
   color: var(--chat-tool-ink);
 }
 
+/* Collapsed result metadata is a compact badge, not another prose line.
+   Keep paths, expanded tool output and inline code at their readable scale. */
+.thread-content .tool-row-head.is-result .tool-chip {
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  padding: 0 4px;
+}
+
 /* Expanded Edit blocks use the shared diff rails, whose base rule is tuned
    for the work panel. In the transcript they are part of the response body,
    so keep their face, scale, line height and ink aligned with normal prose. */

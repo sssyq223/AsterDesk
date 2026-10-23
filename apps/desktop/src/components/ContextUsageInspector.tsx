@@ -33,7 +33,13 @@ import {
 const CONTEXT_RING_RADIUS = 9;
 const CONTEXT_RING_CIRCUMFERENCE = 2 * Math.PI * CONTEXT_RING_RADIUS;
 
-export function ContextUsageInspector({
+/** A different conversation must not animate from the previous one's capacity. */
+export function ContextUsageInspector(props: Parameters<typeof SessionContextUsageInspector>[0]) {
+  const sessionId = useAppStore((state) => state.activeSessionId);
+  return <SessionContextUsageInspector key={sessionId ?? "home"} {...props} />;
+}
+
+function SessionContextUsageInspector({
   usage,
   turnUsage,
   contextWindow,
