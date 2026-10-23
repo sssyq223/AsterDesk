@@ -334,7 +334,7 @@
   font-size: inherit;
   /* Keep the chip's own line box compact. Inheriting the 1.75 prose leading
      makes the background extend above the surrounding Chinese text. */
-  line-height: 1.35;
+  line-height: var(--leading-compact-plus);
   font-variant-ligatures: none;
   vertical-align: baseline;
   background: color-mix(in oklab, var(--ds-text-primary) 7%, transparent);

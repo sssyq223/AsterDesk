@@ -64,11 +64,11 @@ test("browser results identify the operated page even without a snapshot tree", 
 test("running browser calls expose a readable target instead of argument JSON", () => {
   assert.equal(
     getBrowserToolTarget('{"action":"evaluate","expression":"document.title"}'),
-    "脚本：document.title",
+    "当前页面",
   );
   assert.equal(
     getBrowserToolTarget({ action: "snapshot" }),
-    "当前页面",
+    "",
   );
 });
 

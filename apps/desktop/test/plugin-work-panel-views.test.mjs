@@ -108,7 +108,7 @@ test("the native surface keeps its full bounds while the launcher is active", ()
   // alter the active surface's measured rectangle.
   assert.match(
     viewTabSource,
-    /pluginViewSetVisible\(pluginId, viewId, !blocked, sessionId\)[\s\S]*pluginViewSetBounds/s,
+    /pluginViewSetVisible\(pluginId, viewId, !blocked, sessionId, tabId\)[\s\S]*pluginViewSetBounds/s,
   );
 });
 

@@ -145,8 +145,8 @@ test("active turns show immediate and phase-specific feedback without a progress
   );
   assert.match(chatShellStyles, /\.transcript-runtime-status\[data-phase-empty="true"\]/);
   // An empty phase collapses even while running; the header stays mounted.
-  assert.match(chatShellStyles, /\.turn-process > \.turn-process-runtime-phase\[data-phase-empty="true"\] \{\s*display: none;/);
-  assert.doesNotMatch(chatShellStyles, /\.transcript-runtime-status\[data-phase-empty="true"\] > \.transcript-runtime-phase/);
+  assert.match(chatShellStyles, /\.turn-process > \.turn-process-runtime-phase\[data-phase-empty="true"\],[^{]*\{[^}]*display: none;/);
+  assert.match(chatShellStyles, /\.transcript-runtime-status\[data-phase-empty="true"\] > \.transcript-runtime-phase \{\s*height: 0;\s*min-height: 0;/);
   // The normal-flow status row must not paint a surface of its own.
   const laneRule =
     chatShellStyles.match(/\.transcript-runtime-status \{[\s\S]*?\n\}/)?.[0] ?? "";

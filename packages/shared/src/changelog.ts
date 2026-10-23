@@ -29,6 +29,17 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.16.7",
+    date: "2026-10-23",
+    highlights: [
+      "Browse repository status, worktrees, changes, and compact commit history with continuous branch lines in the Git workspace.",
+      "Reopen frequent websites from the browser new tab page, with local history, one-click navigation, and removal controls.",
+      "Keep streaming replies and manual bottom-follow stable around changed-file summaries, session switches, and ten-turn history pages.",
+      "Paste images without interrupting typing in long conversations and preview scratch files without a workspace.",
+      "Restore elapsed timing and context usage consistently, align tool and review text, and remove duplicate tool-group step counts after interruption.",
+    ],
+  },
+  {
     version: "0.16.4",
     date: "2026-10-06",
     highlights: [
@@ -865,6 +876,17 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.16.7",
+    date: "2026-10-23",
+    highlights: [
+      "在 Git 工作区查看仓库状态、工作树、文件更改及紧凑提交历史，分支连线连续显示。",
+      "浏览器新标签页新增常用网站，支持本地历史推荐、一键打开及移除管理。",
+      "稳定流式输出与手动回到底部后的跟随，修复已更改文件遮挡、会话切换及每页十轮历史加载问题。",
+      "修复长对话中粘贴图片打断输入的问题，并支持无工作区会话预览 scratch 文件。",
+      "统一用时与上下文用量恢复、工具和审核文字间距，移除打断后重复出现的工具分组步骤数。",
+    ],
+  },
+  {
     version: "0.16.4",
     date: "2026-10-06",
     highlights: [
@@ -1700,6 +1722,17 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.16.7",
+    date: "2026-10-23",
+    highlights: [
+      "在 Git 工作區檢視儲存庫狀態、工作樹、檔案變更與精簡提交歷史，分支連線連續顯示。",
+      "瀏覽器新分頁新增常用網站，支援本機歷史推薦、一鍵開啟與移除管理。",
+      "穩定串流輸出與手動回到底部後的跟隨，修正檔案變更摘要遮擋、工作階段切換及每頁十輪歷史載入問題。",
+      "修正長對話中貼上圖片干擾輸入的問題，並支援無工作區工作階段預覽 scratch 檔案。",
+      "統一耗時與上下文用量恢復、工具和審核文字間距，移除中斷後重複出現的工具群組步驟數。",
+    ],
+  },
   {
     version: "0.16.4",
     date: "2026-10-06",

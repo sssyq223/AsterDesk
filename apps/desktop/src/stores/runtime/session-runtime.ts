@@ -139,6 +139,9 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   const optimisticUserMessageIdsBySession = new Map<string, Set<string>>();
   const emptyOptimisticMessageIds = new Set<string>();
   const planSyncGenerations = new Map<string, number>();
+  // Workspace alignment can remain queued after transcript loading settles.
+  // Retain the navigation kind independently of the pending/loading indicator.
+  let sessionSelectionIntent: number | null = null;
 
   function cacheSessionTranscript(
     id: string,
@@ -482,6 +485,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     beginSessionSelection: (id, intent) => {
       const selection = { id, intent };
       pendingSessionSelection = selection;
+      sessionSelectionIntent = intent;
       return selection;
     },
     isCurrentSessionSelection: (selection) =>
@@ -492,7 +496,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
       if (pendingSessionSelection === selection) pendingSessionSelection = null;
     },
     isSessionSelectionForIntent: (intent) =>
-      pendingSessionSelection?.intent === intent,
+      sessionSelectionIntent === intent && navigationIntents.isCurrent(intent),
     recordToolStart,
     getToolStart: (toolCallId) => toolStartsByCallId.get(toolCallId),
     removeToolStart: (toolCallId) => toolStartsByCallId.delete(toolCallId),

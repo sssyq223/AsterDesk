@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile, stat } from "node:fs/promises";
 import test from "node:test";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const packageJson = JSON.parse(
   await readFile(new URL("../package.json", import.meta.url), "utf8"),
@@ -263,11 +265,15 @@ test("macOS DMG is a two-icon install; ZIP keeps the unsigned helper", () => {
   ]);
   assert.equal(dmgBackgroundRetina.readUInt32BE(16), 1440);
   assert.equal(dmgBackgroundRetina.readUInt32BE(20), 880);
-  assert.ok(macOpenScriptStat.mode & 0o111, "opening helper must be executable");
-  assert.match(
-    macOpenFixNote,
-    /xattr -r -d com\.apple\.quarantine \/Applications\/AsterDesk\.app/,
-  );
+  if (process.platform === "win32") {
+    const entry = execFileSync("git", ["ls-files", "--stage", "apps/desktop/AsterDesk-macOS-open.command"], {
+      cwd: fileURLToPath(new URL("../../../", import.meta.url)), encoding: "utf8",
+    });
+    assert.match(entry, /^100755 /, "opening helper must retain its Git executable mode");
+  } else {
+    assert.ok(macOpenScriptStat.mode & 0o111, "opening helper must be executable");
+  }
+  assert.match(macOpenFixNote, /xattr -r -d com\.apple\.quarantine \/Applications\/AsterDesk\.app/);
   assert.match(macOpenFixNote, /trusted AsterDesk source/);
   assert.match(macOpenFixNote, /Signed and\s+notarized\s+builds do not need/);
   assert.match(macOpenFixNote, /AsterDesk-macOS-open\.command/);

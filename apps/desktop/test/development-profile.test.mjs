@@ -128,7 +128,7 @@ test("a development build takes its own userData before the single-instance lock
 });
 
 test("main resolves one data directory and publishes it to everything below", () => {
-  assert.match(indexSource, /const dataDir = desktopDataDir\(isDevelopmentBuild\);/);
+  assert.match(indexSource, /const dataDir = desktopDataDir\(\s*isDevelopmentBuild,\s*readConfiguredDataDir\(app\.getPath\("userData"\)\),\s*\);/);
   // The plugin runtime resolves this root from the environment rather than
   // taking it as a parameter, so the resolved value has to be the one it reads.
   assert.match(indexSource, /process\.env\.ASTERDESK_DATA_DIR = dataDir;/);

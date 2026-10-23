@@ -444,6 +444,12 @@
   /* Shared vertical rhythm between transcript rows and execution states. */
   --chat-transcript-gap: 8px;
   --leading-row: calc(18px * var(--font-scale)); /* sidebar thread titles */
+  /* Fixed-size native/browser chrome and commit SVG alignment. */
+  --radius-favicon: 3px;
+  --text-browser-badge: 10px;
+  --text-branch-chip: 12px;
+  --leading-browser-badge: 14px;
+  --leading-git-graph: 22px;
 
   --tracking-tighter: -0.03em;
   --tracking-tight: -0.02em;

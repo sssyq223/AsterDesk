@@ -143,7 +143,7 @@ test("reconnect retains the clock but releases an empty phase during the running
   // A reconnect is transient, not a transcript event: the row must not survive
   // the attempt. Keep its DOM identity but do not reserve an empty line.
   assert.doesNotMatch(transcript, /reconnectRecordRef|PersistentReconnectRow|transcript-runtime-reconnect/);
-  assert.match(shell, /\.turn-process > \.turn-process-runtime-phase\[data-phase-empty="true"\] \{\s*display: none;/);
-  assert.match(shell, /\.transcript-runtime-phase\[data-phase-empty="true"\] \{\s*display: none;/);
+  assert.match(shell, /\.turn-process > \.turn-process-runtime-phase\[data-phase-empty="true"\],[^{]*\{[^}]*display: none;/);
+  assert.match(shell, /\.transcript-runtime-status\[data-phase-empty="true"\] > \.transcript-runtime-phase \{\s*height: 0;\s*min-height: 0;/);
   assert.doesNotMatch(transcript, /runtimeLaneHeldRef/);
 });

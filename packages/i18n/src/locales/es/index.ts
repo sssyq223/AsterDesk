@@ -521,6 +521,7 @@ export const es = {
     "startingTurn": "Iniciando…",
     "preparingNextRequest": "Preparando la siguiente solicitud…",
     "compactingContext": "Compactando contexto…",
+    "compactingContextElapsed": "Compactando contexto · {{time}}",
     "modelResponseSlow": "La respuesta del modelo tarda más; comprobando la conexión…",
     "recoveringTurn": "Recuperando respuesta vacía…",
     "retryingModel": "Reconectando · intento {{attempt}}/{{maxAttempts}}",
@@ -649,6 +650,11 @@ export const es = {
     "dismiss": "Descartar"
   },
   "settings": {
+    "storage": "Almacenamiento",
+    "dataDirTitle": "Directorio de datos predeterminado",
+    "dataDirDesc": "Sin un proyecto seleccionado, aquí se guardan los espacios temporales, registros y datos de sesión.",
+    "dataDirChoose": "Elegir directorio",
+    "dataDirRestart": "Directorio guardado. Reinicia AsterDesk para aplicar el cambio.",
 
 sklm: {
       browse: "Mercado",

@@ -144,9 +144,9 @@ test("a checkpoint carries a bounded provider-valid recent window", () => {
   assert.match(runtime, /private piWindowPreparation\(/);
   assert.match(
     runtime,
-    /const completeRange = \[\s*\.\.\.preparation\.messagesToSummarize,\s*\.\.\.preparation\.turnPrefixMessages,\s*\.\.\.preparation\.retainedTail,\s*\]/,
+    /const originalRange = \[\s*\.\.\.preparation\.messagesToSummarize,\s*\.\.\.preparation\.turnPrefixMessages,\s*\.\.\.preparation\.retainedTail,\s*\]/,
   );
-  assert.match(runtime, /const baseTail = selectRecentTail\(completeRange, retainedWindowTokens\)/);
+  assert.match(runtime, /const baseTail = selectRecentTail\(originalRange, retainedWindowTokens\)/);
   assert.match(runtime, /latestUserGoal: true/);
   assert.match(runtime, /turnPrefixMessages: \[\],\s*isSplitTurn: false/);
   assert.match(compactionTail, /export function selectRecentTail\(/);
@@ -177,7 +177,7 @@ test("compaction prepares in the background and installs at a safe boundary", ()
   assert.match(runtime, /private async installBackgroundCompactionIfReady\(/);
   assert.match(
     runtime,
-    /let budget = this\.contextBudget\(durableMessages\);[\s\S]*?const hardLimitReached = budget\.tokens >= budget\.hardLimit;/,
+    /let budget = this\.contextBudget\(durableMessages\);[\s\S]*?let hardLimitReached = budget\.tokens >= budget\.hardLimit;/,
   );
   assert.match(runtime, /reduceRequestContext\(durableMessages/);
   assert.match(runtime, /COMPACTION_MEMORY_DECAY_INSTRUCTIONS/);

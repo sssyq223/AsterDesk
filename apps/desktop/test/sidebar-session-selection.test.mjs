@@ -56,6 +56,7 @@ function fixture() {
     activeSessionId: "old", page: "chat", messages: [message("old")],
     retainedSessionIds: ["old"], retainedTranscripts: { old: [message("old")] },
     sessionHistory: {}, runningSessions: { old: true }, isRunning: true,
+    agentStatuses: {}, sessionCompactions: {}, sessionTurnTimings: {},
     pendingPermissions: { old: [{ id: "permission" }] }, pendingAsks: {},
     sessionOutcomes: {}, sessionMeta: {}, projectMeta: {}, projectCollapsed: {},
     sessionView: { sort: "updated", showArchived: false }, projectSort: "manual",
@@ -175,7 +176,8 @@ test("first title click shares focus prefetch, marks selection immediately and c
   assert.equal(f.get().selectingSessionId, "a");
   assert.match(f.row("a").props.className, /\bactive\b/);
   assert.equal(f.main("a").props["aria-current"], "page");
-  assert.equal(f.get().activeSessionId, "old", "cold load retains the old pane while progress is shown");
+  assert.equal(f.get().activeSessionId, "a", "cold load reveals the destination pane immediately");
+  assert.deepEqual(f.get().messages, [], "do not paint the previous session in the new pane");
   assert.deepEqual(f.reads, ["a"]);
   pending.resolve(detail("a"));
   await Promise.all(f.selections);
@@ -277,7 +279,7 @@ test("cross-project selection preserves panes and ignores an old project hover r
   assert.equal(f.get().runningSessions.old, true);
 });
 
-test("failed selection reports the actual error toast and clears pending without discarding the old pane", async () => {
+test("failed detail reports the actual error and retains the previous transcript snapshot", async () => {
   const f = fixture(), pending = f.request("a");
   f.main("a").props.onFocus();
   f.main("a").props.onClick(clickEvent());
@@ -286,11 +288,11 @@ test("failed selection reports the actual error toast and clears pending without
   await flush();
   assert.deepEqual(f.toasts, [{ text: "fixture read failed", variant: "error" }]);
   assert.equal(f.get().selectingSessionId, undefined);
-  assert.equal(f.get().activeSessionId, "old");
-  assert.equal(f.get().retainedSessionIds[0], "old");
+  assert.equal(f.get().activeSessionId, "a");
+  assert.deepEqual(f.get().retainedTranscripts.old, [message("old")]);
 });
 
-test("rapid clicks across two projects keep B pending until its workspace is ready", async () => {
+test("rapid cross-project clicks reveal B without waiting for workspace alignment", async () => {
   const f = fixture(), a = f.request("a"), b = f.request("b");
   const projectA = f.project("D:/a"), projectB = f.project("D:/b");
   f.set({ sessions: [summary("old"), summary("a", "D:/a"), summary("b", "D:/b")],
@@ -302,19 +304,21 @@ test("rapid clicks across two projects keep B pending until its workspace is rea
   a.resolve(detail("a"));
   projectA.resolve({ workspace: { path: "D:/a", name: "a" } });
   await f.selections[0];
-  assert.equal(f.get().selectingSessionId, "b", "A's finally must not clear B's feedback");
-  assert.equal(f.get().activeSessionId, "old");
+  await f.selections[1];
+  assert.equal(f.get().selectingSessionId, undefined);
+  assert.equal(f.get().activeSessionId, "b");
   await flush();
   assert.deepEqual(f.projects, ["D:/a", "D:/b"]);
   projectB.resolve({ workspace: { path: "D:/b", name: "b" } });
   await f.selections[1];
+  await flush();
   assert.equal(f.get().activeSessionId, "b");
   assert.equal(f.get().activeProjectPath, "D:/b");
   assert.equal(f.get().retainedSessionIds[0], "b");
   assert.deepEqual(f.toasts, []);
 });
 
-test("workspace activation failure reaches the row's error toast on the first click", async () => {
+test("background workspace failure does not discard the selected conversation", async () => {
   const f = fixture(), a = f.request("a"), project = f.project("D:/a");
   f.set({ sessions: [summary("old"), summary("a", "D:/a")], openProjectPaths: ["D:/a"] });
   f.main("a").props.onClick(clickEvent());
@@ -323,8 +327,10 @@ test("workspace activation failure reaches the row's error toast on the first cl
   project.reject(new Error("fixture workspace failed"));
   await Promise.allSettled(f.selections);
   await flush();
-  assert.deepEqual(f.toasts, [{ text: "fixture workspace failed", variant: "error" }]);
+  assert.deepEqual(f.toasts, []);
   assert.equal(f.get().selectingSessionId, undefined);
-  assert.equal(f.get().activeSessionId, "old");
+  assert.equal(f.get().activeSessionId, "a");
+  assert.equal(f.get().activeProjectPath, null);
+  assert.deepEqual(f.get().messages, [message("a")]);
   assert.equal(f.get().runningSessions.old, true);
 });

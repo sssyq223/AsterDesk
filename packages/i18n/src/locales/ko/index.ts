@@ -659,6 +659,11 @@ export const ko = {
     dismiss: "닫기",
   },
   settings: {
+    "storage": "저장 공간",
+    "dataDirTitle": "기본 데이터 디렉터리",
+    "dataDirDesc": "프로젝트를 선택하지 않으면 임시 작업 공간, 로그 및 세션 데이터가 여기에 저장됩니다.",
+    "dataDirChoose": "디렉터리 선택",
+    "dataDirRestart": "데이터 디렉터리를 저장했습니다. AsterDesk를 다시 시작하면 적용됩니다.",
 
 sklm: {
       browse: "마켓",

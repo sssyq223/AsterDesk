@@ -521,6 +521,7 @@ export const de = {
     "startingTurn": "Wird gestartet…",
     "preparingNextRequest": "Nächste Anfrage wird vorbereitet…",
     "compactingContext": "Kontext wird verdichtet…",
+    "compactingContextElapsed": "Kontext wird verdichtet · {{time}}",
     "modelResponseSlow": "Die Modellantwort dauert länger; Verbindung wird geprüft…",
     "recoveringTurn": "Leere Antwort wird nachgeholt…",
     "retryingModel": "Verbindung wird wiederhergestellt · Versuch {{attempt}}/{{maxAttempts}}",
@@ -649,6 +650,11 @@ export const de = {
     "dismiss": "Verwerfen"
   },
   "settings": {
+    "storage": "Speicher",
+    "dataDirTitle": "Standard-Datenverzeichnis",
+    "dataDirDesc": "Ohne ausgewähltes Projekt werden temporäre Arbeitsbereiche, Protokolle und Sitzungsdaten hier gespeichert.",
+    "dataDirChoose": "Verzeichnis wählen",
+    "dataDirRestart": "Datenverzeichnis gespeichert. Starten Sie AsterDesk neu, um die Änderung anzuwenden.",
 
 sklm: {
       browse: "Markt",

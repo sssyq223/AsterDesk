@@ -103,7 +103,7 @@ test("a lifecycle row summarizes by agent name, never by delegation id", () => {
   // A lifecycle row is presented as a subagent row, not as "Delegated".
   assert.match(transcriptSource, /LIFECYCLE_RUNNING_KEYS\s*\n?\s*: LIFECYCLE_LABEL_KEYS\)\[lifecycle\]/);
   // It never falls back to its own arguments, so a pending wait shows no ids.
-  assert.match(transcriptSource, /const summary = lifecycle \? rosterSummary : runHead \? command : argSummary;/);
+  assert.match(transcriptSource, /const summary = lifecycle\s*\? rosterSummary\s*: browserAction/);
   // ...and it is still not a topology node.
   assert.match(topologySource, /if \(isDelegationActivityItem\(item\)\) continue;/);
 });
@@ -420,7 +420,7 @@ test("the delegation card keeps inset from its tile and stays live off the tail 
   // Parent Read/Grep/thinking after a Task fan-out is a later activity part, so
   // the card is not the turn's live tail while its delegates are still running.
   assert.match(transcriptSource, /const topologyLive = hasSubagentTopology && subagentSummary\.running > 0/);
-  assert.match(transcriptSource, /const live = isActive \|\| topologyLive/);
+  assert.match(transcriptSource, /const live =\s*topologyLive \|\|\s*toolIsLive \|\|\s*hostedSearchIsLive \|\|\s*thinkingIsLive \|\|\s*\(!responseStarted && isActive && !thinkingHasAnswerText\)/);
   assert.match(transcriptSource, /delegationTimingBounds\(delegateItems, delegationTimings\)/);
   assert.match(
     messagesCss,

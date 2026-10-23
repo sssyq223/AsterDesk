@@ -73,8 +73,8 @@ test("app chrome uses the shared brand asset without branding the composer input
   assert.doesNotMatch(styles, /\.composer-thread-mark/);
   assert.doesNotMatch(styles, /\.composer-input-wrap\s*\{[^}]*\bgap:/s);
   assert.doesNotMatch(composer, /infinity-mark|∞/);
-  assert.match(sidebar, /<BrandLogo\s+size=\{26\}/);
-  assert.match(sidebar, /IconNewSession/);
-  assert.match(app, /<IconNewSession\s+size=\{15\}/);
+  assert.doesNotMatch(sidebar, /<BrandLogo/, "the compact sidebar header does not duplicate the home mascot");
+  assert.doesNotMatch(app, /className="window-brand"/, "the conversation title bar does not duplicate the home mascot");
+  assert.match(await read("../src/components/ComposerAutocomplete.tsx"), /<IconNewSession\s+size=\{14\}/);
   assert.doesNotMatch(sidebar, /IconCompose|IconPiMark|IconPiHome/);
 });

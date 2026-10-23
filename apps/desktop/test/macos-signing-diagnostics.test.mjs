@@ -4,6 +4,10 @@ import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+
+// These fixtures execute Unix shebang scripts and require POSIX process semantics.
+// Keep their full coverage on Linux/macOS; portable tests below still run on Windows.
+const posixFixture = { skip: process.platform === "win32" ? "POSIX executable fixture (covered on Linux/macOS)" : false };
 import { fileURLToPath } from "node:url";
 
 // Both scripts are plain bash / node CLI tools with no dependencies, so these
@@ -233,13 +237,14 @@ async function writeBundleFixture(release) {
   await writeBinaryResource(join(app, "Contents", "Resources", "icudtl.dat"), 64);
   await writeFileWithParents(join(app, "Contents", "Info.plist"), "<plist/>");
   await symlink(
-    "A",
+    process.platform === "win32" ? join(app, "Contents", "Frameworks", "Foo.framework", "Versions", "A") : "A",
     join(app, "Contents", "Frameworks", "Foo.framework", "Versions", "Current"),
+    process.platform === "win32" ? "junction" : "dir",
   );
   return app;
 }
 
-test("diagnostics report an available Developer ID identity", async (t) => {
+test("diagnostics report an available Developer ID identity", posixFixture, async (t) => {
   const root = await tempRoot(t, "asterdesk-signing-diagnostics-");
   const bin = join(root, "bin");
   await writeDiagnosticsShims(bin, { identities: MATCHING_IDENTITY });
@@ -262,7 +267,7 @@ test("diagnostics report an available Developer ID identity", async (t) => {
   assert.doesNotMatch(result.stdout, /is not available/);
 });
 
-test("diagnostics fail closed when --require-identity finds no identity", async (t) => {
+test("diagnostics fail closed when --require-identity finds no identity", posixFixture, async (t) => {
   const root = await tempRoot(t, "asterdesk-signing-required-");
   const bin = join(root, "bin");
   await writeDiagnosticsShims(bin, { identities: NO_IDENTITIES });
@@ -279,7 +284,7 @@ test("diagnostics fail closed when --require-identity finds no identity", async 
   );
 });
 
-test("diagnostics treat a missing identity as a warning by default", async (t) => {
+test("diagnostics treat a missing identity as a warning by default", posixFixture, async (t) => {
   const root = await tempRoot(t, "asterdesk-signing-optional-");
   const bin = join(root, "bin");
   await writeDiagnosticsShims(bin, { identities: NO_IDENTITIES });
@@ -296,7 +301,7 @@ test("diagnostics treat a missing identity as a warning by default", async (t) =
   assert.doesNotMatch(result.stdout, /Developer ID identity available/);
 });
 
-test("diagnostics refuse to run off macOS", async (t) => {
+test("diagnostics refuse to run off macOS", posixFixture, async (t) => {
   const root = await tempRoot(t, "asterdesk-signing-linux-");
   const bin = join(root, "bin");
   await writeDiagnosticsShims(bin, { unameSystem: "Linux" });
@@ -307,7 +312,7 @@ test("diagnostics refuse to run off macOS", async (t) => {
   assert.match(result.stderr, /must run on macOS/);
 });
 
-test("diagnostics never echo signing secrets", async (t) => {
+test("diagnostics never echo signing secrets", posixFixture, async (t) => {
   const root = await tempRoot(t, "asterdesk-signing-redaction-");
   const bin = join(root, "bin");
   await writeDiagnosticsShims(bin, { leaky: true });
@@ -354,7 +359,7 @@ test("inventory counts the signing payload of a release directory", async (t) =>
     /^mach-o: 3 \(dylib: 1, node: 1, framework binaries: 1\)$/m,
   );
   assert.match(result.stdout, /^bundles: frameworks=1 nested-apps=1$/m);
-  assert.match(result.stdout, /^executables: script=1 mach-o=3$/m);
+  assert.match(result.stdout, process.platform === "win32" ? /^executables: script=0 mach-o=0$/m : /^executables: script=1 mach-o=3$/m);
   assert.match(result.stdout, /^binary-resources: 1$/m);
   assert.match(
     result.stdout,
@@ -382,8 +387,8 @@ test("inventory counts the signing payload of a release directory", async (t) =>
   assert.equal(json.nodeModules, 1);
   assert.equal(json.frameworks, 1);
   assert.equal(json.nestedApps, 1);
-  assert.equal(json.executableScripts, 1);
-  assert.equal(json.executableMachO, 3);
+  assert.equal(json.executableScripts, process.platform === "win32" ? 0 : 1);
+  assert.equal(json.executableMachO, process.platform === "win32" ? 0 : 3);
   assert.equal(json.machOOutsideFramework, 2);
   assert.equal(json.binaryResources, 1);
   assert.equal(json.signingCandidates, 5);
@@ -515,10 +520,12 @@ test("inventory survives a symlink cycle without hanging or double counting", as
   await writeFileWithParents(join(app, "Contents", "MacOS", "AsterDesk"), "not-mach-o");
   await mkdir(join(app, "Contents", "Resources"), { recursive: true });
   await symlink(
-    join("..", ".."),
+    process.platform === "win32" ? app : join("..", ".."),
     join(app, "Contents", "Resources", "ancestor-loop"),
+    process.platform === "win32" ? "junction" : "dir",
   );
-  await symlink("self-loop", join(app, "Contents", "Resources", "self-loop"));
+  const selfLink = join(app, "Contents", "Resources", "self-loop");
+  await symlink(process.platform === "win32" ? selfLink : "self-loop", selfLink, process.platform === "win32" ? "junction" : "dir");
 
   const startedAt = Date.now();
   const result = runInventory([app, "--json"]);

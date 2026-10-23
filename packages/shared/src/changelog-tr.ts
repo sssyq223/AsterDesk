@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.16.7",
+    date: "2026-10-23",
+    highlights: [
+      "Git çalışma alanında depo durumunu, çalışma ağaçlarını, değişiklikleri ve kesintisiz dal çizgileriyle kompakt commit geçmişini görüntüleyin.",
+      "Tarayıcının yeni sekmesinde yerel geçmişe dayalı sık ziyaret edilen siteleri tek tıkla açın ve kayıtları kaldırın.",
+      "Değişen dosya özetleri, oturum geçişleri ve on turluk geçmiş sayfaları sırasında akış ve alt kenar takibi kararlı kalır.",
+      "Uzun konuşmalarda yazmayı kesintiye uğratmadan resim yapıştırın ve çalışma alanı olmadan scratch dosyalarını önizleyin.",
+      "Geçen süre ve bağlam kullanımı tutarlı biçimde geri yüklenir; araç ve inceleme metinleri hizalanır, kesinti sonrası yinelenen araç grubu adım sayıları kaldırılır.",
+    ],
+  },
+  {
     version: "0.16.4",
     date: "2026-10-06",
     highlights: [

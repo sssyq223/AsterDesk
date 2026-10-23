@@ -204,8 +204,8 @@ test("work panel uses the fixed-window internal dock", () => {
   assert.match(panelSource, /animationName\.startsWith\("work-panel-out"\)/);
   assert.match(panelSource, /const renderPanelWidth = layout\.panelWidth/);
   assert.match(panelSource, /setWidth\(drag\.currentWidth\)/);
-  // The panel remains a fixed-width in-flow shell sibling; its flex allocation
-  // stays fixed during compositor motion to avoid repeated transcript layout.
+  // The in-flow dock animates its allocation during opening/closing, then
+  // settles at the configured width. Dragging retains the same width owner.
   assert.match(globalStyles, /\.work-panel \{[^}]*flex: 0 0 var\(--work-panel-width\)/s);
   assert.match(panelSource, /"--work-panel-width": `\$\{renderPanelWidth\}px`/);
   assert.doesNotMatch(
@@ -217,7 +217,9 @@ test("work panel uses the fixed-window internal dock", () => {
   const motion = globalStyles.slice(globalStyles.indexOf("@keyframes work-panel-in"),
     globalStyles.indexOf(".work-panel-main {", globalStyles.indexOf("@keyframes work-panel-in")));
   assert.match(motion, /translateX\(8px\)/);
-  assert.doesNotMatch(motion, /(?:width|flex-basis):/);
+  assert.match(motion, /flex-basis: 0;/);
+  assert.match(motion, /flex-basis: var\(--work-panel-width\);/);
+  assert.match(motion, /width: var\(--work-panel-width\);/);
 
 });
 

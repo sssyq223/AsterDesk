@@ -1075,7 +1075,7 @@
   color: var(--ds-text-muted);
   font-family: var(--font-mono);
   font-size: var(--text-xs-plus);
-  line-height: 1;
+  line-height: var(--leading-none);
   white-space: nowrap;
 }
 

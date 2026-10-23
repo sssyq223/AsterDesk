@@ -1,6 +1,6 @@
 import { readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { RacpError, type Principal, type SessionSummary } from "@asterdesk/agent-host";
 import { collectWorkspaceDiff } from "./workspace-diff.js";
@@ -197,9 +197,10 @@ export function createProjectCatalog(deps: HostOperationsDeps): RacpProjectCatal
       return { removed: Boolean(result?.removed), sessionsRemoved: Number(result?.sessionsRemoved ?? 0) };
     },
     async browse(path) {
-      const target = path ? await canonicalDirectory(path) : browseRoot;
       const rootReal = await realpath(browseRoot).catch(() => browseRoot);
-      if (target !== rootReal && !target.startsWith(rootReal.endsWith("/") ? rootReal : `${rootReal}/`)) {
+      const target = path ? await canonicalDirectory(path) : rootReal;
+      const fromRoot = relative(rootReal, target);
+      if (fromRoot === ".." || fromRoot.startsWith(`..${sep}`) || isAbsolute(fromRoot)) {
         throw new RacpError("REMOTE_PATH_FORBIDDEN", "path is outside the browsable root");
       }
       const dirents = await readdir(target, { withFileTypes: true }).catch(() => {
@@ -210,7 +211,7 @@ export function createProjectCatalog(deps: HostOperationsDeps): RacpProjectCatal
         .map((dirent) => ({ name: dirent.name, path: join(target, dirent.name) }))
         .sort((a, b) => a.name.localeCompare(b.name))
         .slice(0, MAX_BROWSE_ENTRIES);
-      const parent = target === rootReal ? undefined : dirname(target);
+      const parent = fromRoot === "" ? undefined : dirname(target);
       return { path: target, ...(parent ? { parent } : {}), entries };
     },
   };

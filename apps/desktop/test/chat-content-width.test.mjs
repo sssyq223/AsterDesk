@@ -53,7 +53,7 @@ test("a squeezed pane keeps min\(100%, preferred\) and does not force 640px", ()
   assert.match(styles, /\.main-pane\s*\{[\s\S]*?container-type:\s*inline-size/);
   assert.match(
     styles,
-    /@container main-pane \(max-width: 760px\)[\s\S]*?\.thread-content,[\s\S]*?padding-inline-start:\s*34px/,
+    /@container main-pane \(max-width: 720px\)[\s\S]*?\.thread-content\s*\{\s*padding-inline-start:\s*34px/,
   );
   assert.match(
     styles,

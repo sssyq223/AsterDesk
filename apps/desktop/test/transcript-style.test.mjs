@@ -248,11 +248,9 @@ test("stopping a turn undoes an unanswered prompt or settles the partial reply",
   assert.match(storeSource, /status:\s*"aborted" as const/);
   // The undo rewrite starts from the full durable transcript merged with the
   // live rows, never from the renderer's paged, display-capped window (D299).
-  assert.match(
-    storeSource,
-    /const merged = fullMessages\s*\? mergeLiveSessionMessages\(fullMessages, get\(\)\.messages\)\s*:\s*get\(\)\.messages/,
-  );
-  assert.match(storeSource, /resolveComposerSmartStop\(merged, submittedDraft\)/);
+  assert.match(storeSource, /if \(!fullMessages \|\| get\(\)\.activeSessionId !== sessionId \|\| !isOriginalTurn\(\)\)/);
+  assert.match(storeSource, /const merged = mergeLiveSessionMessages\(fullMessages, current\.messages\)/);
+  assert.match(storeSource, /resolveComposerSmartStop\(merged, submittedDraft && fullUserIndex >= 0\s*\? \{ \.\.\.submittedDraft, messageCountBeforeSend: fullUserIndex \}\s*: submittedDraft\)/);
   assert.match(
     storeSource,
     /replaceSessionMessages\(sessionId,\s*fullStop\.kept\)/,

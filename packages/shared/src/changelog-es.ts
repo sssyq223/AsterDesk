@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.16.7",
+    date: "2026-10-23",
+    highlights: [
+      "El espacio Git muestra el estado del repositorio, árboles de trabajo, cambios e historial compacto de commits con líneas de ramas continuas.",
+      "Abre sitios frecuentes desde una nueva pestaña del navegador, con historial local, acceso con un clic y controles para eliminar registros.",
+      "El seguimiento de respuestas en curso permanece estable ante resúmenes de archivos modificados, cambios de sesión y páginas de diez turnos.",
+      "Pega imágenes sin interrumpir la escritura en conversaciones largas y previsualiza archivos scratch sin un espacio de trabajo.",
+      "Recupera de forma coherente el tiempo y el uso de contexto, alinea los textos de herramientas y revisión y elimina pasos duplicados tras una interrupción.",
+    ],
+  },
+  {
     version: "0.16.4",
     date: "2026-10-06",
     highlights: [

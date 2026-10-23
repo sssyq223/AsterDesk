@@ -285,7 +285,7 @@
   display: block;
   width: 14px;
   height: 14px;
-  border-radius: 3px;
+  border-radius: var(--radius-favicon);
   object-fit: contain;
 }
 
@@ -1309,10 +1309,10 @@
 .work-panel-tab-ai {
   flex: 0 0 auto;
   padding: 1px 4px;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 14px;
+  border-radius: var(--radius-3xs);
+  font-size: var(--text-browser-badge);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--leading-browser-badge);
   color: var(--ds-text-link, #5186d8);
   background: color-mix(in srgb, currentColor 12%, transparent);
 }

@@ -5,6 +5,10 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 
+// These fixtures execute Unix shebang scripts and require POSIX process semantics.
+// Keep their full coverage on Linux/macOS; portable tests below still run on Windows.
+const posixFixture = { skip: process.platform === "win32" ? "POSIX executable fixture (covered on Linux/macOS)" : false };
+
 const verifyScript = new URL(
   "../../../scripts/verify-macos-release.sh",
   import.meta.url,
@@ -97,7 +101,7 @@ function runNotarize(release, bin, log, extraEnv = {}) {
   });
 }
 
-test("the DMG is submitted to Apple before it is stapled", async (t) => {
+test("the DMG is submitted to Apple before it is stapled", posixFixture, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "asterdesk-macos-dmg-notary-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -119,7 +123,7 @@ test("the DMG is submitted to Apple before it is stapled", async (t) => {
   assert.match(result.stdout, /status.*Accepted/);
 });
 
-test("stapling retries only after Apple accepts the DMG", async (t) => {
+test("stapling retries only after Apple accepts the DMG", posixFixture, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "asterdesk-macos-dmg-retry-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -140,7 +144,7 @@ test("stapling retries only after Apple accepts the DMG", async (t) => {
   );
 });
 
-test("a rejected DMG is never stapled and the Apple log is fetched", async (t) => {
+test("a rejected DMG is never stapled and the Apple log is fetched", posixFixture, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "asterdesk-macos-dmg-rejected-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -159,7 +163,7 @@ test("a rejected DMG is never stapled and the Apple log is fetched", async (t) =
   assert.match(calls, new RegExp(`notarytool log ${SUBMISSION_ID}`));
 });
 
-test("a failed submission fails the run and dumps the Apple log", async (t) => {
+test("a failed submission fails the run and dumps the Apple log", posixFixture, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "asterdesk-macos-dmg-submitfail-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -178,7 +182,7 @@ test("a failed submission fails the run and dumps the Apple log", async (t) => {
   assert.doesNotMatch(calls, /stapler staple/);
 });
 
-test("the notarization step fails closed without team-scoped credentials", async (t) => {
+test("the notarization step fails closed without team-scoped credentials", posixFixture, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "asterdesk-macos-dmg-nocreds-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -214,7 +218,7 @@ test("the notarization step fails closed without team-scoped credentials", async
   );
 });
 
-test("macOS release verification requires a notarized Developer ID app and DMG", async (t) => {
+test("macOS release verification requires a notarized Developer ID app and DMG", posixFixture, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "asterdesk-macos-release-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -261,7 +265,7 @@ test("macOS release verification requires a notarized Developer ID app and DMG",
   );
 });
 
-test("macOS release verification rejects a Developer ID app without notarization", async (t) => {
+test("macOS release verification rejects a Developer ID app without notarization", posixFixture, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "asterdesk-macos-unnotarized-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -291,7 +295,7 @@ test("macOS release verification rejects a Developer ID app without notarization
   assert.match(result.stderr, /did not recognize .* as notarized/);
 });
 
-test("macOS release verification accepts the prefixed identity form", async (t) => {
+test("macOS release verification accepts the prefixed identity form", posixFixture, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "asterdesk-macos-prefixed-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -324,7 +328,7 @@ test("macOS release verification accepts the prefixed identity form", async (t) 
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 });
 
-test("macOS release verification rejects a different signing identity", async (t) => {
+test("macOS release verification rejects a different signing identity", posixFixture, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "asterdesk-macos-wrong-id-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 

@@ -654,6 +654,11 @@ export const zhTW = {
     dismiss: "關閉",
   },
   settings: {
+    "storage": "儲存空間",
+    "dataDirTitle": "預設資料目錄",
+    "dataDirDesc": "未指定專案時，臨時工作區、日誌與工作階段資料會儲存在這裡。",
+    "dataDirChoose": "選擇目錄",
+    "dataDirRestart": "資料目錄已儲存，重新啟動 AsterDesk 後生效。",
 
 sklm: {
       browse: "市場",

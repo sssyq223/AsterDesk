@@ -658,6 +658,11 @@ export const en = {
     dismiss: "Dismiss",
   },
   settings: {
+    "storage": "Storage",
+    "dataDirTitle": "Default data directory",
+    "dataDirDesc": "When no project is selected, temporary workspaces, logs, and session data are saved here.",
+    "dataDirChoose": "Choose directory",
+    "dataDirRestart": "Data directory saved. Restart AsterDesk to apply the change.",
 
 sklm: {
       browse: "Market",

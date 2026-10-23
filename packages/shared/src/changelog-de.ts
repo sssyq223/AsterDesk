@@ -2,6 +2,17 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.16.7",
+    date: "2026-10-23",
+    highlights: [
+      "Der Git-Arbeitsbereich zeigt Repository-Status, Worktrees, Änderungen und einen kompakten Commit-Verlauf mit durchgehenden Zweiglinien.",
+      "Häufig besuchte Websites lassen sich auf neuen Browser-Tabs mit einem Klick öffnen; der lokale Verlauf kann gezielt entfernt oder geleert werden.",
+      "Streaming und das automatische Folgen am unteren Rand bleiben bei Dateiänderungen, Sitzungswechseln und Verlaufsseiten mit zehn Gesprächsrunden stabil.",
+      "Das Einfügen von Bildern unterbricht die Texteingabe in langen Gesprächen nicht mehr; Scratch-Dateien lassen sich auch ohne Arbeitsbereich anzeigen.",
+      "Laufzeit und Kontextnutzung werden zuverlässig wiederhergestellt; Werkzeug- und Prüftexte sind einheitlich, doppelte Schrittzahlen nach Unterbrechungen entfallen.",
+    ],
+  },
+  {
     version: "0.16.4",
     date: "2026-10-06",
     highlights: [

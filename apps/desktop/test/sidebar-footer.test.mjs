@@ -42,10 +42,10 @@ test("settings lives in the footer while search and notifications remain in the 
 
 test("footer sits on the sidebar content grid without a hairline", () => {
   const block = globalStyles.match(/\.sidebar-footer\s*\{[^}]+\}/)?.[0] ?? "";
-  // Zero side padding keeps the chip text and trailing icon aligned with the
-  // nav rows that .sidebar-body already insets by 8px. D297: the footer is set
-  // apart from the nav by `margin-top: auto` and its own padding, not a rule.
-  assert.match(block, /padding:\s*7px 0 2px/);
+  // The footer stacks project status above actions and stays on the 8px grid.
+  assert.match(block, /padding:\s*0;/);
+  assert.match(block, /margin:\s*auto 8px 8px/);
+  assert.match(block, /flex-direction:\s*column/);
   assert.doesNotMatch(block, /border-top/);
   assert.match(globalStyles, /\.footer-settings\s*\{[^}]*color:\s*var\(--ds-text-primary\);[^}]*font-size:\s*var\(--text-base\);[^}]*font-weight:\s*var\(--font-weight-normal\);/s);
 });

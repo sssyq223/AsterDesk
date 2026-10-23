@@ -8,10 +8,8 @@ const toolbar = readFileSync(new URL("../src/features/chat/composer/ComposerTool
 
 test("model and permission chips align glyphs and labels on the same optical center", () => {
   assert.match(css, /\.composer-toolbar :is\(\.composer-model-thinking-chip, \.composer-permission \.mode-chip\)\s*\{[^}]*align-items: center;[^}]*line-height: var\(--leading-none\);/);
-  assert.match(css, /\.composer-toolbar :is\(\.composer-model-thinking-chip, \.composer-permission \.mode-chip\) > span,[\s\S]*?display: inline-flex;[^}]*line-height: var\(--leading-none\);/);
-  // The chips need a line box of exactly 1 to sit on one optical center, so pin
-  // the token's value as well: the stylesheet must use the token, and the token
-  // must still be 1.
+  assert.match(css, /\.composer-toolbar :is\(\.composer-model-thinking-chip, \.composer-permission \.mode-chip\) > span,[\s\S]*?display: inline-flex;[^}]*line-height: var\(--leading-compact\);/);
+  // The parent centers the controls; text retains a line box for descenders.
   assert.match(tokens, /--leading-none:\s*1;/);
   assert.match(css, /\.composer-toolbar :is\(\.composer-model-thinking-chip, \.composer-permission \.mode-chip\) > svg \{ display: block; \}/);
   assert.doesNotMatch(modelPicker, /className="composer-model-thinking-icon"/);

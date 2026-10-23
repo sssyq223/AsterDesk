@@ -13,6 +13,10 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
+// These fixtures execute Unix shebang scripts and require POSIX process semantics.
+// Keep their full coverage on Linux/macOS; portable tests below still run on Windows.
+const posixFixture = { skip: process.platform === "win32" ? "POSIX executable fixture (covered on Linux/macOS)" : false };
+
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const watchdogPath = join(repoRoot, "scripts", "macos-signing-watchdog.mjs");
 
@@ -94,7 +98,7 @@ function summaryNumber(stdout, name) {
   return Number(match[1]);
 }
 
-test("forwards child output with a [sign] prefix and reports a clean exit", async () => {
+test("forwards child output with a [sign] prefix and reports a clean exit", posixFixture, async () => {
   const { status, stdout } = await runWatchdog([
     "--label",
     "clean",
@@ -111,7 +115,7 @@ test("forwards child output with a [sign] prefix and reports a clean exit", asyn
   assert.match(summaryLine(stdout), /exit=0 /);
 });
 
-test("passes a non-zero child exit code through to the caller", async () => {
+test("passes a non-zero child exit code through to the caller", posixFixture, async () => {
   const { status, stdout } = await runWatchdog([
     "--label",
     "failing",
@@ -125,7 +129,7 @@ test("passes a non-zero child exit code through to the caller", async () => {
   assert.match(summaryLine(stdout), /exit=7 /);
 });
 
-test("a silent signing stage produces a stall dump without failing the run", async () => {
+test("a silent signing stage produces a stall dump without failing the run", posixFixture, async () => {
   const { status, stdout, elapsedMs } = await runWatchdog([
     "--label",
     "stall",
@@ -148,7 +152,7 @@ test("a silent signing stage produces a stall dump without failing the run", asy
   assert.ok(elapsedMs < 20_000, `watchdog took ${elapsedMs}ms`);
 });
 
-test("a hard timeout kills the process group, dumps diagnostics and exits 124", async () => {
+test("a hard timeout kills the process group, dumps diagnostics and exits 124", posixFixture, async () => {
   const { status, stdout, elapsedMs } = await runWatchdog([
     "--label",
     "timeout",
@@ -174,7 +178,7 @@ test("a hard timeout kills the process group, dumps diagnostics and exits 124", 
   assert.ok(elapsedMs < 10_000, `timeout took ${elapsedMs}ms`);
 });
 
-test("redacts a short certificate password even below the length guard", async () => {
+test("redacts a short certificate password even below the length guard", posixFixture, async () => {
   // The certificate password is the one value builder-util itself may print
   // unredacted, so it must be redacted at any length.
   const shortPassword = "pw12";
@@ -198,7 +202,7 @@ test("redacts a short certificate password even below the length guard", async (
   assert.match(stdout, /\[redacted\]/);
 });
 
-test("redacts secrets printed by the child and by codesign-style arguments", async () => {
+test("redacts secrets printed by the child and by codesign-style arguments", posixFixture, async () => {
   const cscKeyPassword = "sentinel-csc-key-password-abcdef";
   const appSpecificPassword = "sentinel-apple-app-password-abcdef";
   const cscLink = "sentinel-csc-link-abcdef";
@@ -337,7 +341,7 @@ test(
   },
 );
 
-test("--no-codesign-shim runs the command untouched and reports zero calls", async (t) => {
+test("--no-codesign-shim runs the command untouched and reports zero calls", posixFixture, async (t) => {
   const root = await makeTempDir(t);
   const codesignLog = join(root, "unused-codesign-timing.log");
 
@@ -372,7 +376,7 @@ test("a missing -- separator is a usage error", async () => {
   assert.match(withoutCommand.stderr, /Usage: node scripts\/macos-signing-watchdog\.mjs/);
 });
 
-test("appends a markdown summary to GITHUB_STEP_SUMMARY", async (t) => {
+test("appends a markdown summary to GITHUB_STEP_SUMMARY", posixFixture, async (t) => {
   const root = await makeTempDir(t);
   const stepSummary = join(root, "step-summary.md");
 

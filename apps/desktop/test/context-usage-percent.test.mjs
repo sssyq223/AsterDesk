@@ -8,11 +8,8 @@ test("composer context inspector keeps the visible percentage in normal and narr
   assert.match(component, /className="context-inspector-ring-value"/);
   assert.match(component, /\{display\.percent\}%/);
   assert.doesNotMatch(css, /\.composer-toolbar \.context-inspector-ring-value\s*\{[^}]*display:\s*none/);
-  // The narrow rail is a `main-pane` container query: an open work panel
-  // narrows the conversation pane while the window itself stays wide.
-  assert.match(
-    css,
-    /@container main-pane \(max-width: 900px\)[\s\S]*?\.composer-toolbar \.context-inspector-ring-value\s*\{[\s\S]*?display: inline-flex;/,
-  );
+  // The shared rail rule applies at every width, including narrow panes.
+  assert.match(css, /\.composer-toolbar \.context-inspector-ring-value\s*\{[^}]*display: inline-flex;/);
+  assert.match(css, /\.composer-toolbar \.context-inspector-trigger\s*\{[^}]*flex: 0 0 auto;/);
   assert.match(css, /font-variant-numeric: tabular-nums/);
 });

@@ -1,6 +1,6 @@
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { RacpError } from "@asterdesk/agent-host";
@@ -60,7 +60,7 @@ describe("pi-host operations over host-core", () => {
       browseRoot: root,
     });
     const listed = await operations.sessions.list();
-    expect(listed[0]).toMatchObject({ id: "s1", workspaceLabel: root.split("/").pop() });
+    expect(listed[0]).toMatchObject({ id: "s1", workspaceLabel: basename(root) });
     const created = await operations.sessions.create({ title: "T", projectId: "7", permissionMode: "auto" }, { subject: "d", roles: ["owner"] });
     expect(created.permissionMode).toBe("auto");
     expect(calls.find((call) => call.method === "session.create")?.params).toMatchObject({ projectPath: root });
@@ -74,7 +74,7 @@ describe("pi-host operations over host-core", () => {
   it("registers only existing directories and browses inside the root only", async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "pi-host-ops-")));
     dirs.push(root);
-    const { mkdir } = await import("node:fs/promises");
+    const { mkdir, symlink } = await import("node:fs/promises");
     await mkdir(join(root, "work", "app"), { recursive: true });
     await mkdir(join(root, ".hidden"), { recursive: true });
     const operations = createHostOperations({ getHost: () => fakeHost([], root), runtime: { compact: async () => ({ accepted: true }), isBusy: () => false }, browseRoot: root });
@@ -87,8 +87,15 @@ describe("pi-host operations over host-core", () => {
     expect(top.parent).toBeUndefined();
     const nested = await operations.projects.browse(join(root, "work"));
     expect(nested.entries.map((entry) => entry.name)).toEqual(["app"]);
-    expect(nested.parent).toBeDefined();
-    await expect(operations.projects.browse("/")).rejects.toMatchObject({ code: "REMOTE_PATH_FORBIDDEN" });
+    expect(nested.parent).toBe(root);
+    const sibling = `${root}-sibling`;
+    dirs.push(sibling);
+    await mkdir(sibling);
+    await expect(operations.projects.browse(sibling)).rejects.toMatchObject({ code: "REMOTE_PATH_FORBIDDEN" });
+    const escape = join(root, "escape");
+    await symlink(sibling, escape, process.platform === "win32" ? "junction" : "dir");
+    await expect(operations.projects.browse(escape)).rejects.toMatchObject({ code: "REMOTE_PATH_FORBIDDEN" });
+    await expect(operations.projects.browse(dirname(root))).rejects.toMatchObject({ code: "REMOTE_PATH_FORBIDDEN" });
   });
 
   it("serves workspace reads against the session root and refuses escapes", async () => {

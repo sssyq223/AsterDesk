@@ -151,7 +151,7 @@ test("a new user turn reserves answer space before bottom follow", () => {
   assert.match(turnStartEffect, /cancelFollowScroll\(\)/);
   assert.match(turnStartEffect, /submittedTurnActiveRef\.current = true/);
   assert.match(turnStartEffect, /pinnedRef\.current = false/);
-  assert.match(turnStartEffect, /userReleasedFollowRef\.current = true/);
+  assert.match(turnStartEffect, /userReleasedFollowRef\.current = false/);
   assert.match(transcript, /if \(runway === 0 && !submittedMotionRef.current\) \{/);
   assert.match(transcript, /userReleasedFollowRef\.current = true/);
   assert.match(transcript, /positionSubmittedTurn/);
@@ -208,11 +208,12 @@ test("a revealed pane restores its own scroll position in the layout phase", () 
   // scroller can be clamped while its content grows off screen, and a passive
   // effect would leave one visible frame at the wrong offset (ADR 0137).
   const revealEffect = transcript.match(
-    /useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[cancelFollowScroll, paneVisible, releaseDisclosureAnchor, scrollToBottom\]\);/,
+    /useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[cancelFollowScroll, clearSubmittedTurnRunway, paneVisible, releaseDisclosureAnchor, scrollToBottom\]\);/,
   )?.[1];
   assert.ok(revealEffect, "the reveal must restore position in a layout effect");
   assert.match(revealEffect, /retainedScrollTopRef\.current = lastLaidOutScrollTopRef\.current/);
-  assert.match(revealEffect, /if \(pinnedRef\.current\) \{\s*scrollToBottom\(\);/);
+  assert.match(revealEffect, /if \(!userReleasedFollowRef\.current && \(pinnedRef\.current \|\| submittedTurnActiveRef\.current\)\) \{/);
+  assert.match(revealEffect, /clearSubmittedTurnRunway\(\);\s*pinnedRef\.current = true;\s*scrollToBottom\(\);/);
   assert.match(revealEffect, /el\.scrollTop = retained/);
   assert.match(revealEffect, /lastScrollTopRef\.current = retained/);
 });

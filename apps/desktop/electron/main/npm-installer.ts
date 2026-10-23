@@ -147,9 +147,9 @@ export function defaultDependencyRunner(
   envOverrides?: Record<string, string>,
 ): Promise<{ code: number; stderr: string }> {
   return new Promise((resolve, reject) => {
-    // Shell only where npm is a .cmd shim (Windows); every arg is a literal.
-    // A shell kill on Windows terminates the shim, possibly leaving npm
-    // itself running — the process-tree kill below handles both.
+    // Only Windows batch shims require a shell. Native executables must keep
+    // literal argv (for example Node's -e code may contain shell operators).
+    // The process-tree kill below handles both the shim and its npm child.
     // Explicit minimal environment: npm must not see npm auth tokens,
     // proxy/SSH configuration or anything else from the desktop process.
     const isolatedUserConfig = join(tmpdir(), `.asterdesk-npm-user-${randomUUID()}.npmrc`);
@@ -158,7 +158,7 @@ export function defaultDependencyRunner(
     const isolatedCache = join(cwd, ".npm-cache");
     const child = spawn(command, args, {
       cwd,
-      shell: process.platform === "win32",
+      shell: process.platform === "win32" && (command === "npm" || /\.(?:cmd|bat)$/i.test(command)),
       detached: process.platform !== "win32",
       windowsHide: true,
       stdio: ["ignore", "ignore", "pipe"],

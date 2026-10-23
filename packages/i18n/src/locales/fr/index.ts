@@ -521,6 +521,7 @@ export const fr = {
     "startingTurn": "Démarrage…",
     "preparingNextRequest": "Préparation de la prochaine requête…",
     "compactingContext": "Compactage du contexte…",
+    "compactingContextElapsed": "Compactage du contexte · {{time}}",
     "modelResponseSlow": "La réponse du modèle tarde; vérification de la connexion…",
     "recoveringTurn": "Récupération d’une réponse vide…",
     "retryingModel": "Reconnexion · tentative {{attempt}}/{{maxAttempts}}",
@@ -649,6 +650,11 @@ export const fr = {
     "dismiss": "Ignorer"
   },
   "settings": {
+    "storage": "Stockage",
+    "dataDirTitle": "Répertoire de données par défaut",
+    "dataDirDesc": "Sans projet sélectionné, les espaces temporaires, journaux et données de session sont enregistrés ici.",
+    "dataDirChoose": "Choisir un répertoire",
+    "dataDirRestart": "Répertoire enregistré. Redémarrez AsterDesk pour appliquer la modification.",
 
 sklm: {
       browse: "Marché",

@@ -51,7 +51,7 @@ results.themes={};for(const theme of ['dark','light']){document.documentElement.
  results.widths={};for(const exiting of [false,true]){
   dock.classList.toggle('is-exiting',exiting);dock.style.animationDuration='1000ms';dock.style.animationPlayState='paused';
   const animation=dock.getAnimations()[0];
-  results.widths[exiting?'closing':'opening']=[0,250,500,750,999].map(time=>{animation.currentTime=time;return main.getBoundingClientRect().width;});
+  results.widths[exiting?'closing':'opening']=[0,250,500,750,1000,1500].map(time=>{animation.currentTime=time;return main.getBoundingClientRect().width;});
  }
  document.getElementById('results').textContent=JSON.stringify(results);
 })().catch(e=>{document.getElementById('results').textContent=JSON.stringify({error:String(e)});});
@@ -75,7 +75,12 @@ test('real DOM preserves paste selection, image aspect and stable transition lay
   assert.equal(result.txtLabel,'pasted-text.txt');assert.equal(result.txtToken,'\ue001');assert.equal(result.txtRemoved,true);
   assert.ok(result.images[0].frame.width>result.images[0].frame.height*4,'panorama frame must not stretch to portrait height');
   assert.ok(result.images[1].frame.height>result.images[1].frame.width*4);
-  for(const values of Object.values(result.widths))assert.equal(new Set(values).size,1,'chat width must not animate every frame');
+  for(const [direction,values] of Object.entries(result.widths)){
+   const sign=direction==='opening'?-1:1;
+   assert.ok(values.every((v,i)=>i===0||(v-values[i-1])*sign>=-0.5),'dock width moves monotonically');
+   assert.ok(Math.abs(values.at(-1)-values.at(-2))<0.5,'chat width settles after the dock animation');
+   assert.ok(Math.abs(values.at(-1)-(direction==='opening'?560:900))<1,'dock reaches its expected final allocation');
+  }
   for(const theme of Object.values(result.themes))for(const key of ['font','size','line','color']){
    assert.equal(theme.tool[key],theme.body[key],`tool ${key}`);assert.equal(theme.diff[key],theme.body[key],`diff ${key}`);
   }

@@ -655,6 +655,11 @@ export const zhCN = {
     dismiss: "关闭",
   },
   settings: {
+    "storage": "存储",
+    "dataDirTitle": "默认数据目录",
+    "dataDirDesc": "项目未指定时，临时工作区、日志和会话数据会保存到这里。",
+    "dataDirChoose": "选择目录",
+    "dataDirRestart": "数据目录已保存，重启 AsterDesk 后生效。",
 
 sklm: {
       browse: "市场",

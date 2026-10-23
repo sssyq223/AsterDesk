@@ -558,7 +558,7 @@
   border-radius: var(--radius-xs);
   color: var(--ds-text-primary);
   font-size: var(--text-sm);
-  line-height: 1.35;
+  line-height: var(--leading-compact-plus);
 }
 
 .git-workspace-panel .projects-git-list-row:hover {
@@ -596,7 +596,7 @@
   border-radius: 0;
   font-family: var(--font-sans);
   font-size: var(--text-sm);
-  line-height: 22px;
+  line-height: var(--leading-git-graph);
 }
 
 .git-graph-list .git-commit-graph {
@@ -674,7 +674,7 @@
   white-space: normal;
   overflow-wrap: anywhere;
   word-break: break-word;
-  line-height: 1.3;
+  line-height: var(--leading-compact);
 }
 
 .projects-git-header {

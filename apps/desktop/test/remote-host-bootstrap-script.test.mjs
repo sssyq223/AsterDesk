@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
+// These fixtures execute Unix shebang scripts and require POSIX process semantics.
+// Keep their full coverage on Linux/macOS; portable tests below still run on Windows.
+const posixFixture = { skip: process.platform === "win32" ? "POSIX executable fixture (covered on Linux/macOS)" : false };
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -183,7 +187,7 @@ test("buildBootstrapScript interpolates every input as a quoted literal", () => 
   assert.deepEqual(interpolations, ["HOME:-"]);
 });
 
-test("the generated script is valid POSIX shell, even with hostile inputs", async () => {
+test("the generated script is valid POSIX shell, even with hostile inputs", posixFixture, async () => {
   const { dir, cleanup } = await tempDir("pi-host-script-syntax-");
   try {
     const plain = join(dir, "plain.sh");
@@ -210,7 +214,7 @@ test("the generated script is valid POSIX shell, even with hostile inputs", asyn
   }
 });
 
-test("a hostile version stays one literal value when the assignments run", async () => {
+test("a hostile version stays one literal value when the assignments run", posixFixture, async () => {
   const { dir, cleanup } = await tempDir("pi-host-script-quote-");
   try {
     const hostileVersion = "1.0.0'; touch \"$HOME/pwned\"; echo '";
@@ -232,7 +236,7 @@ test("a hostile version stays one literal value when the assignments run", async
   }
 });
 
-test("the generated script installs, starts, and prints the ready/pairing lines", async () => {
+test("the generated script installs, starts, and prints the ready/pairing lines", posixFixture, async () => {
   const { dir, cleanup } = await tempDir("pi-host-script-run-");
   try {
     const sandbox = await prepareSandbox(dir);
@@ -259,7 +263,7 @@ test("the generated script installs, starts, and prints the ready/pairing lines"
   }
 });
 
-test("a checksum mismatch fails the script before anything is installed", async () => {
+test("a checksum mismatch fails the script before anything is installed", posixFixture, async () => {
   const { dir, cleanup } = await tempDir("pi-host-script-digest-");
   try {
     const sandbox = await prepareSandbox(dir);

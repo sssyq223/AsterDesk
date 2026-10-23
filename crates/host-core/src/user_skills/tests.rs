@@ -236,7 +236,10 @@ fn a_global_skill_moves_into_a_project() {
 
         assert_eq!(moved.id, "review");
         assert_eq!(moved.level.as_deref(), Some("project"));
-        assert_eq!(moved.project_path.as_deref(), Some(project_path.as_str()));
+        assert_eq!(
+            moved.project_path.as_deref(),
+            Some(project_path.replace('\\', "/").as_str())
+        );
         assert!(!home.path().join("skills/review.md").exists());
         let target = project.path().join(".agents/skills/review.md");
         assert_eq!(
@@ -727,9 +730,7 @@ fn imports_a_directory_with_skill_md_in_link_mode() {
     let mut registry = UserSkillRegistry::new(app.path());
     let mut payload = input("Ignored", "project", Some(app.path().to_str().unwrap()));
     payload.mode = Some("link".into());
-    let record = registry
-        .import(source_dir.to_str().unwrap(), payload)
-        .unwrap();
+    let result = registry.import(source_dir.to_str().unwrap(), payload);
     let normalized_project =
         crate::agent_capabilities::normalize_project_path(app.path().to_str().unwrap());
     let expected_root = crate::agent_capabilities::capability_dir(
@@ -739,6 +740,21 @@ fn imports_a_directory_with_skill_md_in_link_mode() {
     )
     .unwrap()
     .join("linked");
+    // Windows without Developer Mode must fail explicitly, never copy silently.
+    #[cfg(windows)]
+    if let Err(error) = &result {
+        if error.chain().any(|cause| {
+            cause.downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.raw_os_error() == Some(1314))
+        }) {
+            assert!(error.to_string().contains("Developer Mode or elevation"));
+            assert!(fs::symlink_metadata(&expected_root).is_err());
+            assert!(source_dir.join("SKILL.md").is_file());
+            eprintln!("verified explicit Windows symlink privilege error (1314)");
+            return;
+        }
+    }
+    let record = result.unwrap();
     let metadata = fs::symlink_metadata(&expected_root).unwrap();
     assert!(
         metadata.file_type().is_symlink(),
@@ -763,7 +779,7 @@ fn imports_a_file_in_link_mode() {
     let mut registry = UserSkillRegistry::new(app.path());
     let mut payload = input("Ignored", "project", Some(app.path().to_str().unwrap()));
     payload.mode = Some("link".into());
-    let record = registry.import(source.to_str().unwrap(), payload).unwrap();
+    let result = registry.import(source.to_str().unwrap(), payload);
     let normalized_project =
         crate::agent_capabilities::normalize_project_path(app.path().to_str().unwrap());
     let expected = crate::agent_capabilities::capability_dir(
@@ -773,6 +789,21 @@ fn imports_a_file_in_link_mode() {
     )
     .unwrap()
     .join("notes.md");
+    // Windows without Developer Mode must fail explicitly, never copy silently.
+    #[cfg(windows)]
+    if let Err(error) = &result {
+        if error.chain().any(|cause| {
+            cause.downcast_ref::<std::io::Error>()
+                .is_some_and(|error| error.raw_os_error() == Some(1314))
+        }) {
+            assert!(error.to_string().contains("Developer Mode or elevation"));
+            assert!(fs::symlink_metadata(&expected).is_err());
+            assert!(source.is_file());
+            eprintln!("verified explicit Windows symlink privilege error (1314)");
+            return;
+        }
+    }
+    let record = result.unwrap();
     let metadata = fs::symlink_metadata(&expected).unwrap();
     assert!(metadata.file_type().is_symlink());
     assert_eq!(record.name, "Notes");

@@ -659,6 +659,11 @@ export const tr = {
     dismiss: "Kapat",
   },
   settings: {
+    "storage": "Depolama",
+    "dataDirTitle": "Varsayılan veri dizini",
+    "dataDirDesc": "Proje seçilmediğinde geçici çalışma alanları, günlükler ve oturum verileri buraya kaydedilir.",
+    "dataDirChoose": "Dizin seç",
+    "dataDirRestart": "Veri dizini kaydedildi. Değişikliği uygulamak için AsterDesk’i yeniden başlatın.",
 
 sklm: {
       browse: "Market",
