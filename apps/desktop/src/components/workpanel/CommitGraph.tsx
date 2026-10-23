@@ -12,7 +12,7 @@ import type { GitCommitGraphRow } from "../../lib/git-commit-graph";
 
 const LANE_GAP = 12;
 const PAD = 8;
-export const GRAPH_HEIGHT = 36;
+export const GRAPH_HEIGHT = 22;
 /** Lane colours are assigned by lane index, so a branch keeps its colour even as
  * neighbours open and close. */
 export const GRAPH_COLORS = [
@@ -42,7 +42,7 @@ export function CommitGraph({ row }: { row: GitCommitGraphRow }) {
     if (destination < 0) {
       // The branch ends here: stop the line at the node.
       paths.push({
-        d: `M ${startX} 0 L ${startX} 18`,
+        d: `M ${startX} 0 L ${startX} ${GRAPH_HEIGHT / 2}`,
         color: GRAPH_COLORS[index % GRAPH_COLORS.length],
       });
       return;
@@ -52,7 +52,7 @@ export function CommitGraph({ row }: { row: GitCommitGraphRow }) {
       d:
         startX === endX
           ? `M ${startX} 0 L ${endX} ${GRAPH_HEIGHT}`
-          : `M ${startX} 0 C ${startX} 12 ${endX} 24 ${endX} ${GRAPH_HEIGHT}`,
+          : `M ${startX} 0 C ${startX} ${GRAPH_HEIGHT / 3} ${endX} ${GRAPH_HEIGHT * 2 / 3} ${endX} ${GRAPH_HEIGHT}`,
       color: GRAPH_COLORS[index % GRAPH_COLORS.length],
     });
   });
@@ -63,7 +63,7 @@ export function CommitGraph({ row }: { row: GitCommitGraphRow }) {
     const startX = x(row.lane);
     const endX = x(index);
     paths.push({
-      d: `M ${startX} 18 C ${startX} 23 ${endX} 27 ${endX} ${GRAPH_HEIGHT}`,
+      d: `M ${startX} ${GRAPH_HEIGHT / 2} C ${startX} ${GRAPH_HEIGHT * 2 / 3} ${endX} ${GRAPH_HEIGHT * 3 / 4} ${endX} ${GRAPH_HEIGHT}`,
       color: GRAPH_COLORS[index % GRAPH_COLORS.length],
     });
   });
@@ -90,12 +90,12 @@ export function CommitGraph({ row }: { row: GitCommitGraphRow }) {
           vectorEffect="non-scaling-stroke"
         />
       ))}
-      <circle cx={x(row.lane)} cy="18" r="4.5" fill={nodeColor} />
+      <circle cx={x(row.lane)} cy={GRAPH_HEIGHT / 2} r="4.5" fill={nodeColor} />
       {row.isMerge ? (
         <circle
           className="git-commit-graph-merge-ring"
           cx={x(row.lane)}
-          cy="18"
+          cy={GRAPH_HEIGHT / 2}
           r="7"
           fill="none"
           stroke={nodeColor}

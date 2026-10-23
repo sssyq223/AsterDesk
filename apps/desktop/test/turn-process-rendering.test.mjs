@@ -47,6 +47,29 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     // Only inspect the outer timing header, not nested tool disclosures.
     const processHeader = (html) => html.match(/<section class="turn-process[^>]*><button[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
     const live = render(true);
+    assert.doesNotMatch(live, /class="tool-activity-count"/);
+    // Stopping flips the turn inactive while its intermediate tool groups
+    // remain visible. Neither that transition nor reloading history should
+    // resurrect per-group counts; the whole-turn count stays authoritative.
+    for (const toolCount of [1, 2]) {
+      const stoppedMessages = [row("u", "user", "request"),
+        row("intro", "assistant", "Partial progress"),
+        ...Array.from({ length: toolCount }, (_, i) => row(`stopped-tool-${i}`, "tool", "done", {
+          toolName: i ? "Write" : "Bash", toolArgs: i ? { path: "test.txt", content: "ok" } : { command: "echo ok" },
+          toolStatus: "done", status: "done",
+        })),
+        row("partial", "assistant", "Partial answer", { status: "done" })];
+      const stoppedEntry = buildTranscriptEntries(stoppedMessages).entries[1];
+      for (const recorded of [false, true]) {
+        const stopped = renderToStaticMarkup(h(I18nextProvider, { i18n },
+          h(TurnProcessTimingContext.Provider, { value: recorded
+            ? new Map([["u", { turnId: "stopped", startedAt: start, endedAt: start + 3000, status: "stopped" }]])
+            : new Map() }, h(AssistantTurn, { entry: stoppedEntry, isActive: false }))));
+        assert.doesNotMatch(stopped, /class="tool-activity-count"/);
+        assert.match(stopped, /tool-activity-label/);
+        assert.match(processHeader(stopped), /\d+ 个步骤/);
+      }
+    }
     assert.ok(processHeader(live));
     assert.doesNotMatch(processHeader(live), /tool-activity-caret/);
     for (const answerStarted of [false, true]) {

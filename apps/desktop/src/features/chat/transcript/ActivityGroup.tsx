@@ -620,11 +620,6 @@ export const ActivityGroup = memo(function ActivityGroup({
                 <span className="transcript-meta-separator" aria-hidden>·</span>
                 {elapsed}
               </span>
-            ) : !turnActive && !isActive && !live && !open && toolStepCount > 0 ? (
-              <span className="tool-activity-count">
-                <span className="transcript-meta-separator" aria-hidden>·</span>
-                {t("chat.processingSteps", { count: toolStepCount })}
-              </span>
             ) : null}
             <span className="tool-activity-caret" aria-hidden>
               <IconChevronRight size={12} />

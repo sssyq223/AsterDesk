@@ -104,8 +104,8 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
     : status === "stopped"
       ? t("chat.turnStopped")
       : undefined;
-  // The outer turn keeps its aggregate clock and step total while running. The
-  // per-tool ActivityGroup hides its own count until that tool has settled.
+  // The outer turn owns the aggregate clock and step total in every state;
+  // per-tool groups do not repeat counts when a turn stops or settles.
   // A user interruption is still a measured turn. Keep its normal elapsed
   // time and step count instead of presenting it as an execution failure.
   // A failed turn still has a useful elapsed duration. Once the terminal

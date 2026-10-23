@@ -2,13 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { GitProjectDetails } from "@asterdesk/shared";
 import { api } from "../../lib/api";
-import { buildGitCommitGraph, type GitCommitGraphRow } from "../../lib/git-commit-graph";
+import { CommitHistory } from "./CommitHistory";
 import { shortenPath } from "../../lib/project-archive";
 import { useAppStore } from "../../stores/app-store";
 import { TooltipButton } from "../ui";
 import { IconBranch, IconRefresh } from "../icons";
 
-import { CommitGraph } from "./CommitGraph";
 
 /** Compare repository roots across separators and trailing slashes. */
 function samePath(left: string, right: string): boolean {
@@ -150,15 +149,7 @@ export function GitWorkspacePanel() {
           <section className="projects-git-card" aria-labelledby="git-workspace-commits">
             <h4 id="git-workspace-commits">{t("project.gitCommits")}</h4>
             {details.commits.length === 0 ? <div className="projects-git-muted">{t("project.gitNoCommits")}</div> : (
-              <div className="projects-git-list git-graph-list">
-                {buildGitCommitGraph(details.commits.slice(0, 8)).map((row) => (
-                  <div className={`projects-git-list-row git-graph-row ${row.isMerge ? "is-merge" : ""}`} key={row.commit.sha}>
-                    <CommitGraph row={row} />
-                    <span className="projects-git-list-primary" title={row.commit.subject}><code>{row.commit.shortSha}</code> {row.commit.subject}</span>
-                    <span className="projects-git-list-secondary">{row.commit.author}</span>
-                  </div>
-                ))}
-              </div>
+              <CommitHistory commits={details.commits} />
             )}
           </section>
         </div>

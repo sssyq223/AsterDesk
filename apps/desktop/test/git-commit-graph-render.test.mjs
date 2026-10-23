@@ -86,6 +86,11 @@ test("the glyph draws curves for lane openings and closings", () => {
   assert.match(graphSource, /className="git-commit-graph-merge-ring"/);
 });
 
+test("ordinary and merge nodes use the compact row midpoint, not legacy coordinates", () => {
+  assert.equal([...graphSource.matchAll(/cy=\{GRAPH_HEIGHT \/ 2\}/g)].length, 2);
+  assert.doesNotMatch(graphSource, /cy="18"/);
+});
+
 test("the details card and the workspace tab draw the same graph component", () => {
   const details = readFileSync(
     new URL("../src/features/projects/ProjectDetailPanel.tsx", import.meta.url),
@@ -95,13 +100,14 @@ test("the details card and the workspace tab draw the same graph component", () 
     new URL("../src/components/workpanel/GitWorkspacePanel.tsx", import.meta.url),
     "utf8",
   );
-  // Both places must render lanes, not a plain text list: the details card used
-  // to fall back to text rows with no branch lines at all.
-  assert.match(details, /<CommitGraph row=\{row\} \/>/);
-  assert.match(workspace, /<CommitGraph row=\{row\} \/>/);
-  // The graph rules must not be scoped to the workspace panel, otherwise the
-  // details card renders an unstyled SVG.
+  assert.match(details, /<CommitHistory commits=\{gitDetails\.commits\.slice\(0, 6\)\} \/>/);
+  assert.match(workspace, /<CommitHistory commits=\{details\.commits\} \/>/);
+  const history = readFileSync(new URL("../src/components/workpanel/CommitHistory.tsx", import.meta.url), "utf8");
+  assert.match(history, /<CommitGraph row=\{row\} \/>/);
+  assert.match(history, /rows\.map\(commitGraphWidth\)/);
   const css = readFileSync(new URL("../src/styles/projects.css", import.meta.url), "utf8");
-  assert.match(css, /\n\.git-graph-row \{/);
+  assert.match(css, /\.projects-git-list\.git-graph-list \{[^}]*gap: 0;/);
+  assert.match(css, /\.projects-git-list\.git-graph-list > \.projects-git-list-row\.git-graph-row \{[^}]*height: 22px;[^}]*padding: 0;/);
+  assert.match(graphSource, /GRAPH_HEIGHT = 22/);
   assert.doesNotMatch(css, /\.git-workspace-panel \.git-graph-row \{/);
 });

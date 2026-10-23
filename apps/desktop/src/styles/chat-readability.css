@@ -214,6 +214,64 @@
   line-height: var(--chat-reading-leading);
 }
 
+/* Recorded Write/Edit changes are transcript details, not the compact work
+   panel list. Align both their disclosure and diff with ordinary tool output. */
+.thread-content .review-change-card:not(.is-compact) {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.thread-content .review-change-card:not(.is-compact) > .review-change-card-header {
+  box-sizing: border-box;
+  min-height: var(--chat-transcript-line-height, 24.5px);
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+  color: var(--chat-tool-ink);
+}
+
+.thread-content .review-change-card:not(.is-compact) :is(
+  .review-change-card-path, .review-change-card-counts.diff-counts
+) {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--chat-reading-leading);
+}
+
+.thread-content .review-change-card:not(.is-compact) .review-change-card-caret {
+  opacity: 1;
+}
+
+.thread-content .review-change-card:not(.is-compact) .review-change-card-mark {
+  width: auto;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--ds-tile);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.thread-content .review-change-card:not(.is-compact) > .review-change-card-body {
+  margin: 4px 0 6px;
+}
+
+.thread-content .review-change-card:not(.is-compact) :is(
+  .review-change-diff, .diff-line, .diff-line-text, .diff-line-sign,
+  .review-change-note, .review-change-rollback, .review-change-rollback-note,
+  .review-change-state
+) {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+}
+
 .thread-content :is(.tool-row-header, .tool-activity-header) {
   color: var(--chat-tool-heading);
 }

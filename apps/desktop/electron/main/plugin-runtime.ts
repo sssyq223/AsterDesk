@@ -409,6 +409,9 @@ export type PluginHostServices = {
     setBounds: (pluginId: string, hole: unknown) => unknown;
     setVisible: (pluginId: string, visible: boolean) => void;
     getState: () => unknown;
+    getHistory?: () => Promise<unknown>;
+    removeHistory?: (url: unknown) => Promise<unknown>;
+    clearHistory?: () => Promise<unknown>;
     openExternal: () => void;
     snapshot: () => Promise<unknown>;
     screenshot: (
@@ -2130,6 +2133,16 @@ export class PluginRuntime {
       case "models.list":
         this.assertPermission(loaded, "models.list");
         return this.dispatchHostCall(loaded, "models.list", []);
+      case "browser.getHistory":
+      case "browser.removeHistory":
+      case "browser.clearHistory": {
+        this.assertPermission(loaded, "browser.cdp");
+        // Only the first-party UI can read or manage private browsing history.
+        if (loaded.manifest.id !== "pi.browser") throw apiError("PERMISSION_DENIED", "browser history is private");
+        if (channel === "browser.getHistory") return this.services.browser?.getHistory?.() ?? [];
+        if (channel === "browser.removeHistory") return this.services.browser?.removeHistory?.(payload?.url) ?? [];
+        return this.services.browser?.clearHistory?.() ?? [];
+      }
       case "browser.navigate":
         return this.invokeBrowser(loaded, "navigate", payload);
       case "browser.action":

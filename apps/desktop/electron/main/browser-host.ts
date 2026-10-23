@@ -233,6 +233,10 @@ export class BrowserHost {
     return this.pane.getState();
   }
 
+  getHistory() { return this.pane.history.list(); }
+  removeHistory(url: unknown) { return this.pane.history.remove(url); }
+  clearHistory() { return this.pane.history.clear(); }
+
   openExternal(): void {
     this.pane.openExternal();
   }

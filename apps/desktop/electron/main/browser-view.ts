@@ -1,4 +1,5 @@
-import { shell, WebContentsView, type BrowserWindow } from "electron";
+import { app, shell, WebContentsView, type BrowserWindow } from "electron";
+import { BrowserHistory } from "./browser-history";
 import { statSync, watch, type FSWatcher } from "node:fs";
 import { dirname, isAbsolute, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -116,6 +117,10 @@ export class BrowserPane {
   private visible = false;
   private bounds = { x: 0, y: 0, width: 0, height: 0 };
   private onState: (state: BrowserState) => void;
+  private historyStore: BrowserHistory | null = null;
+  get history(): BrowserHistory {
+    return this.historyStore ??= new BrowserHistory(resolve(app.getPath("userData"), "browser-history.json"));
+  }
 
   constructor(onState: (state: BrowserState) => void) {
     this.onState = onState;
@@ -571,6 +576,19 @@ export class BrowserPane {
       // A background tab must not overwrite the visible tab's browser state.
       if (this.activeEntry() === entry) this.publish();
     };
+    let failedLoad = false;
+    wc.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => {
+      if (mainFrame && !inPlace) failedLoad = false;
+    });
+    wc.on("did-fail-load", (_event, _code, _description, _url, mainFrame) => {
+      if (mainFrame) failedLoad = true;
+    });
+    wc.on("did-finish-load", () => {
+      if (failedLoad || wc.isDestroyed()) return;
+      void this.history.record(wc.getURL(), wc.getTitle()).catch(() => {
+        // History persistence failure must not interrupt navigation.
+      });
+    });
     wc.on("did-navigate", (_event, url) => {
       // A new document may not declare a favicon at all. Clear the previous
       // page's icon before the next page-favicon-updated event arrives, and
