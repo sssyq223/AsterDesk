@@ -191,6 +191,7 @@ function createRuntime(
     subagentModelKeys: overrides.subagentModelKeys,
     projectInstructions: overrides.projectInstructions,
     projectMemory: overrides.projectMemory,
+
     pluginSkills: overrides.pluginSkills,
     onEvent: overrides.onEvent ?? vi.fn(),
   });
@@ -1842,10 +1843,10 @@ describe("DesktopAgentRuntime live activity", () => {
         ([envelope]) => (envelope as any).event?.type === "status",
       ).length,
     ).toBe(statusCount);
-
     await runtime.dispose();
   });
 });
+
 
 describe("DesktopAgentRuntime deferred tool catalog", () => {
   it("marks OpenAI-compatible requests for parallel tool calls", async () => {
@@ -9610,5 +9611,37 @@ describe("DesktopAgentRuntime hosted web search rounds (ADR 0297)", () => {
       { type: "text", text: "here is the news" },
     ]);
     await restored.dispose();
+  });
+});
+
+
+describe("opt-in active memory", () => {
+  it("exposes memory tools and guidance only after explicit session authorization", async () => {
+    let active = false;
+    const call = vi.fn(async (method: string) => method === "memory.settings.get" ? { active } : {});
+    const runtime = createRuntime({ host: { call, onNotification: vi.fn(() => () => {}) } });
+    const internal = runtime as any;
+    const memoryTools = () => internal.buildToolDefinitions().filter((tool: { name: string }) => tool.name.startsWith("memory_"));
+    expect(memoryTools()).toHaveLength(0);
+    expect(internal.composeSystemPrompt()).not.toContain("Active memory is enabled");
+    active = true;
+    await internal.refreshActiveMemory();
+    expect(memoryTools().map((tool: { name: string }) => tool.name)).toContain("memory_recall");
+    expect(internal.composeSystemPrompt()).toContain("Use the memory tools proactively during work");
+    active = false;
+    await internal.refreshActiveMemory();
+    expect(memoryTools()).toHaveLength(0);
+    expect(internal.composeSystemPrompt()).not.toContain("Active memory is enabled");
+    expect(call).not.toHaveBeenCalledWith("memory.autoSave", expect.anything());
+    await runtime.dispose();
+  });
+
+  it("fails closed if the settings request fails", async () => {
+    const call = vi.fn(async () => { throw new Error("host unavailable"); });
+    const runtime = createRuntime({ host: { call, onNotification: vi.fn(() => () => {}) } });
+    await (runtime as any).refreshActiveMemory();
+    expect((runtime as any).activeMemory).toBe(false);
+    expect((runtime as any).composeSystemPrompt()).not.toContain("Active memory is enabled");
+    await runtime.dispose();
   });
 });

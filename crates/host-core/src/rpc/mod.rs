@@ -3385,11 +3385,370 @@ async fn handle_request(
             Ok(json!({ "runs": runs }))
         }
 
+        "memory.settings.get" => {
+            let st = state.lock().await;
+            let settings = st.db.get_setting("activeMemory")
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                .unwrap_or(json!({"enabled": false, "sessionIds": []}));
+            let session_id = params.get("sessionId").and_then(Value::as_str).unwrap_or("");
+            let active = st.db.active_memory_allowed(session_id)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(json!({"enabled": settings.get("enabled").and_then(Value::as_bool).unwrap_or(false),
+                "sessionIds": settings.get("sessionIds").cloned().unwrap_or(json!([])), "active": active}))
+        }
+        "memory.settings.set" => {
+            let st = state.lock().await;
+            let enabled = params.get("enabled").and_then(Value::as_bool)
+                .ok_or_else(|| rpc_err(-32602, "enabled must be boolean", "INVALID_PARAMS"))?;
+            let ids = params.get("sessionIds").and_then(Value::as_array)
+                .ok_or_else(|| rpc_err(-32602, "sessionIds must be an array", "INVALID_PARAMS"))?;
+            if ids.len() > 100 { return Err(rpc_err(-32602, "at most 100 test sessions", "INVALID_PARAMS")); }
+            let mut session_ids = Vec::new();
+            for id in ids {
+                let id = id.as_str().ok_or_else(|| rpc_err(-32602, "invalid session id", "INVALID_PARAMS"))?;
+                if !sessions::session_exists(&st.db, id).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))? {
+                    return Err(rpc_err(-32602, "test session does not exist", "INVALID_PARAMS"));
+                }
+                if !session_ids.contains(&id) { session_ids.push(id); }
+            }
+            let value = json!({"enabled": enabled, "sessionIds": session_ids});
+            st.db.set_setting("activeMemory", &value)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(value)
+        }
+        "memory.list" | "memory.search" | "memory.get" | "memory.save" | "memory.update"
+        | "memory.forget" | "memory.restore" => {
+            let session_id = params
+                .get("sessionId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let requested_scope = params
+                .get("scope")
+                .and_then(|v| v.as_str())
+                .unwrap_or("project");
+            let st = state.lock().await;
+            let project_path = if session_id.is_empty() {
+                None
+            } else {
+                st.db.memory_project_path(session_id)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            };
+            let scope_key = match requested_scope {
+                "daily" => crate::db::daily_memory_key(project_path.as_deref(), params.get("date").and_then(Value::as_str)).map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?,
+                "global" => String::new(),
+                "session" => session_id.to_string(),
+                "project" => project_path
+                    .and_then(|path| crate::db::canonical_project_path(&path))
+                    .ok_or_else(|| {
+                        rpc_err(
+                            1002,
+                            "project scope requires a session project",
+                            "INVALID_PARAMS",
+                        )
+                    })?,
+                _ => return Err(rpc_err(1002, "invalid memory scope", "INVALID_PARAMS")),
+            };
+            let result = match method {
+                "memory.list" => {
+                    json!({ "memories": st.db.memory_list(requested_scope, &scope_key, params.get("includeDeleted").and_then(|v| v.as_bool()).unwrap_or(false), params.get("limit").and_then(|v| v.as_u64()).unwrap_or(50) as usize).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))? })
+                }
+                "memory.search" => {
+                    json!({ "memories": st.db.memory_search(params.get("query").and_then(|v| v.as_str()).unwrap_or(""), requested_scope, &scope_key, params.get("includeGlobal").and_then(|v| v.as_bool()).unwrap_or(true), params.get("limit").and_then(|v| v.as_u64()).unwrap_or(50) as usize).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))? })
+                }
+                "memory.get" => {
+                    let id = params
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+                    let record = st
+                        .db
+                        .memory_get(
+                            id,
+                            params
+                                .get("includeDeleted")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false),
+                        )
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                        .ok_or_else(|| rpc_err(1007, "memory not found", "NOT_FOUND"))?;
+                    if record.scope != requested_scope || record.scope_key != scope_key {
+                        return Err(rpc_err(
+                            1003,
+                            "memory does not belong to this scope",
+                            "FORBIDDEN",
+                        ));
+                    }
+                    json!({ "memory": record })
+                }
+                "memory.save" => {
+                    json!({ "memory": st.db.memory_save(params.get("id").and_then(|v| v.as_str()), requested_scope, &scope_key, params.get("title").and_then(|v| v.as_str()).unwrap_or(""), params.get("content").and_then(|v| v.as_str()).unwrap_or(""), params.get("kind").and_then(|v| v.as_str()).unwrap_or("fact"), "user", params.get("confidence").and_then(|v| v.as_f64()), params.get("pinned").and_then(|v| v.as_bool()).unwrap_or(false)).map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))? })
+                }
+                "memory.update" => {
+                    let id = params
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+                    let current = st
+                        .db
+                        .memory_get(id, false)
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                        .ok_or_else(|| rpc_err(1007, "memory not found", "NOT_FOUND"))?;
+                    if current.scope != requested_scope || current.scope_key != scope_key {
+                        return Err(rpc_err(
+                            1003,
+                            "memory does not belong to this scope",
+                            "FORBIDDEN",
+                        ));
+                    }
+                    json!({ "memory": st.db.memory_update(id, params.get("expectedRevision").and_then(|v| v.as_i64()), params.get("title").and_then(|v| v.as_str()), params.get("content").and_then(|v| v.as_str()), params.get("kind").and_then(|v| v.as_str()), if params.get("confidence").is_some() { Some(params.get("confidence").and_then(|v| v.as_f64())) } else { None }, params.get("pinned").and_then(|v| v.as_bool())).map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))? })
+                }
+                "memory.forget" => {
+                    let id = params
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+                    let current = st
+                        .db
+                        .memory_get(id, false)
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                        .ok_or_else(|| rpc_err(1007, "memory not found", "NOT_FOUND"))?;
+                    if current.scope != requested_scope || current.scope_key != scope_key {
+                        return Err(rpc_err(
+                            1003,
+                            "memory does not belong to this scope",
+                            "FORBIDDEN",
+                        ));
+                    }
+                    json!({ "forgotten": st.db.memory_forget(id).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))? })
+                }
+                "memory.restore" => {
+                    let id = params
+                        .get("id")
+                        .and_then(|v| v.as_str())
+                        .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+                    let current = st
+                        .db
+                        .memory_get(id, true)
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                        .ok_or_else(|| rpc_err(1007, "memory not found", "NOT_FOUND"))?;
+                    if current.scope != requested_scope || current.scope_key != scope_key {
+                        return Err(rpc_err(
+                            1003,
+                            "memory does not belong to this scope",
+                            "FORBIDDEN",
+                        ));
+                    }
+                    json!({ "memory": st.db.memory_restore(id).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))? })
+                }
+                _ => unreachable!(),
+            };
+            if requested_scope == "project" {
+                st.db
+                    .memory_sync_project_markdown(&scope_key)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            }
+            Ok(result)
+        }
+        "memory.autoSave" => Err(rpc_err(-32602, "Implicit extraction is disabled; use authorized memory tools", "INVALID_PARAMS")),
+        "memory.candidate.create" => {
+            let session_id = params
+                .get("sessionId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let scope = params
+                .get("scope")
+                .and_then(|v| v.as_str())
+                .unwrap_or("global");
+            let st = state.lock().await;
+            st.db.require_active_memory(session_id)
+                .map_err(|e| rpc_err(1003, e.to_string(), "FORBIDDEN"))?;
+            let project_path = st.db.memory_project_path(session_id)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            let scope_key = match scope {
+                "global" => String::new(),
+                "session" => session_id.to_string(),
+                "project" => project_path
+                    .as_deref()
+                    .and_then(crate::db::canonical_project_path)
+                    .ok_or_else(|| {
+                        rpc_err(
+                            1002,
+                            "project scope requires a session project",
+                            "INVALID_PARAMS",
+                        )
+                    })?,
+                _ => return Err(rpc_err(1002, "invalid memory scope", "INVALID_PARAMS")),
+            };
+            let candidate = st
+                .db
+                .memory_candidate_create(
+                    session_id,
+                    scope,
+                    &scope_key,
+                    params.get("title").and_then(|v| v.as_str()).unwrap_or(""),
+                    params.get("content").and_then(|v| v.as_str()).unwrap_or(""),
+                    params
+                        .get("kind")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("fact"),
+                    params
+                        .get("source")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("runtime"),
+                    params.get("confidence").and_then(|v| v.as_f64()),
+                )
+                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            Ok(json!({ "candidate": candidate }))
+        }
+        "memory.candidate.list" => {
+            let session_id = params
+                .get("sessionId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let st = state.lock().await;
+            let candidates = st
+                .db
+                .memory_candidate_list(
+                    session_id,
+                    params.get("scope").and_then(|v| v.as_str()),
+                    params
+                        .get("includeResolved")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false),
+                    params.get("limit").and_then(|v| v.as_u64()).unwrap_or(50) as usize,
+                )
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(json!({ "candidates": candidates }))
+        }
+        "memory.candidate.accept" | "memory.candidate.reject" => {
+            let session_id = params
+                .get("sessionId")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let id = params
+                .get("id")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let existing = st
+                .db
+                .memory_candidate_get(id)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                .ok_or_else(|| rpc_err(1007, "memory candidate not found", "NOT_FOUND"))?;
+            if existing.session_id != session_id {
+                return Err(rpc_err(
+                    1003,
+                    "memory candidate does not belong to this session",
+                    "FORBIDDEN",
+                ));
+            }
+            let scope_key = match existing.scope.as_str() {
+                "global" => String::new(),
+                "session" => session_id.to_string(),
+                "project" => st.db.memory_project_path(session_id)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                    .and_then(|path| crate::db::canonical_project_path(&path))
+                    .ok_or_else(|| {
+                        rpc_err(
+                            1002,
+                            "project scope requires a session project",
+                            "INVALID_PARAMS",
+                        )
+                    })?,
+                _ => return Err(rpc_err(1002, "invalid memory scope", "INVALID_PARAMS")),
+            };
+            let candidate = st
+                .db
+                .memory_candidate_resolve(
+                    session_id,
+                    id,
+                    method == "memory.candidate.accept",
+                    params.get("title").and_then(|v| v.as_str()),
+                    params.get("content").and_then(|v| v.as_str()),
+                    params.get("kind").and_then(|v| v.as_str()),
+                    params.get("confidence").and_then(|v| v.as_f64()),
+                    &scope_key,
+                )
+                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            if existing.scope == "project" {
+                if let Some(path) = st.db.memory_project_path(session_id)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                    .as_deref()
+                    .and_then(crate::db::canonical_project_path)
+                {
+                    st.db
+                        .memory_sync_project_markdown(&path)
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+                }
+            }
+            Ok(json!({ "candidate": candidate }))
+        }
+
+        "memory.audit" => {
+            let st = state.lock().await;
+            let session_id = params.get("sessionId").and_then(|v| v.as_str());
+            let kind = params.get("kind").and_then(|v| v.as_str());
+            let entries = audit::list(
+                &st.db,
+                session_id,
+                kind,
+                params.get("limit").and_then(|v| v.as_u64()).unwrap_or(100) as usize,
+            )
+            .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(json!({ "entries": entries }))
+        }
+
+        "memory.compactionSave" => Err(rpc_err(-32602, "Memory extraction is independent of compaction; use authorized memory tools", "INVALID_PARAMS")),
+
         "tools.list" => Ok(json!({ "tools": tools::builtin_tool_defs() })),
         "tools.execute" => {
             let call_started = std::time::Instant::now();
             let p: ToolsExecuteParams = serde_json::from_value(params.clone())
                 .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            if matches!(
+                p.tool_name.as_str(),
+                "memory_search"
+                    | "memory_recall"
+                    | "memory_get"
+                    | "memory_save"
+                    | "memory_update"
+                    | "memory_list"
+                    | "memory_forget"
+                    | "memory_restore"
+            ) {
+                let outcome = {
+                    let st = state.lock().await;
+                    if p._mode != "agent" || p.permission_scope.is_some()
+                        || sessions::session_mode(&st.db, &p.session_id)
+                            .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?.as_deref() != Some("agent") {
+                        return Err(rpc_err(1003, "Active memory requires the authorized parent session in Agent mode", "FORBIDDEN"));
+                    }
+                    let project_path = st.db.memory_project_path(&p.session_id)
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+                    st.db.execute_memory_tool(
+                        &p.tool_name,
+                        &p.args,
+                        &p.session_id,
+                        project_path.as_deref(),
+                    )
+                };
+                return Ok(match outcome {
+                    Ok(content) => json!({
+                        "toolCallId": p.tool_call_id,
+                        "ok": true,
+                        "content": content,
+                        "durationMs": call_started.elapsed().as_millis() as u64
+                    }),
+                    Err(error) => json!({
+                        "toolCallId": p.tool_call_id,
+                        "ok": false,
+                        "isError": true,
+                        "content": { "error": error.to_string(), "code": "INVALID_ARGUMENT" },
+                        "durationMs": call_started.elapsed().as_millis() as u64,
+                        "errorCode": "INVALID_ARGUMENT"
+                    }),
+                });
+            }
             let execution_timeout_ms = tools::effective_timeout_ms(&p.tool_name, p.timeout_ms);
 
             let command_shell_id = if p.tool_name == "Bash" {
@@ -5180,6 +5539,174 @@ mod tests {
             "## Deployment\n\nUse the staging database."
         );
         assert_eq!(structured["memory"]["entries"][0]["id"], "deployment");
+    }
+
+    #[tokio::test]
+    async fn memory_rpc_candidates_and_auto_save_enforce_scope_and_audit() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let project_dir = data_dir.path().join("memory-project");
+        fs::create_dir_all(&project_dir).unwrap();
+        let mut app_state = AppState::open(data_dir.path()).unwrap();
+        app_state.handshook = true;
+        let first = sessions::create_session_with_options(
+            &app_state.db,
+            sessions::SessionCreateOptions {
+                project_path: Some(project_dir.to_string_lossy().to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .id;
+        let second = sessions::create_session_with_options(
+            &app_state.db,
+            sessions::SessionCreateOptions::default(),
+        )
+        .unwrap()
+        .id;
+        let state = Arc::new(Mutex::new(app_state));
+
+        let initial = handle_request(state.clone(), "memory.settings.get", json!({"sessionId": first}), mpsc::unbounded_channel().0).await.unwrap();
+        assert_eq!(initial["active"], false);
+        handle_request(state.clone(), "memory.settings.set", json!({"enabled": true, "sessionIds": [first]}), mpsc::unbounded_channel().0).await.unwrap();
+        let enabled = handle_request(state.clone(), "memory.settings.get", json!({"sessionId": first}), mpsc::unbounded_channel().0).await.unwrap();
+        let excluded = handle_request(state.clone(), "memory.settings.get", json!({"sessionId": second}), mpsc::unbounded_channel().0).await.unwrap();
+        assert_eq!(enabled["active"], true);
+        assert_eq!(excluded["active"], false);
+        let saved = handle_request(state.clone(), "tools.execute", json!({
+            "sessionId": first, "toolName": "memory_save", "mode": "agent", "toolCallId": "memory-test-call", "turnId": "memory-test-turn",
+            "args": {"scope": "project", "title": "API decision", "content": "Keep the API stable.", "kind": "decision"}
+        }), mpsc::unbounded_channel().0).await.unwrap();
+        assert_eq!(saved["ok"], true);
+
+        let secret = handle_request(
+            state.clone(),
+            "memory.autoSave",
+            json!({
+                "sessionId": first,
+                "title": "Credentials",
+                "content": "api_key=do-not-store"
+            }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(secret.data.unwrap()["errorCode"], "INVALID_PARAMS");
+
+        let created = handle_request(
+            state.clone(),
+            "memory.candidate.create",
+            json!({
+                "sessionId": first,
+                "scope": "global",
+                "title": "Release notes",
+                "content": "Prefer concise release notes.",
+                "kind": "preference",
+                "source": "explicit-directive",
+                "confidence": 0.96
+            }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        let candidate_id = created["candidate"]["id"].as_str().unwrap().to_string();
+
+        let hidden = handle_request(
+            state.clone(),
+            "memory.candidate.list",
+            json!({ "sessionId": second, "scope": "global" }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert!(hidden["candidates"].as_array().unwrap().is_empty());
+
+        let forbidden = handle_request(
+            state.clone(),
+            "memory.candidate.accept",
+            json!({ "sessionId": second, "id": candidate_id }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(forbidden.data.unwrap()["errorCode"], "FORBIDDEN");
+
+        let accepted = handle_request(
+            state.clone(),
+            "memory.candidate.accept",
+            json!({
+                "sessionId": first,
+                "id": candidate_id,
+                "title": "Release note style",
+                "content": "Keep release notes concise.",
+                "confidence": 0.99
+            }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(accepted["candidate"]["status"], "accepted");
+        let repeated = handle_request(
+            state.clone(),
+            "memory.candidate.accept",
+            json!({ "sessionId": first, "id": candidate_id }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(repeated["candidate"]["status"], "accepted");
+
+        let searched = handle_request(
+            state.clone(),
+            "memory.search",
+            json!({ "sessionId": first, "scope": "global", "query": "release notes" }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(searched["memories"][0]["title"], "Release note style");
+
+        let rejected = handle_request(
+            state.clone(),
+            "memory.candidate.create",
+            json!({
+                "sessionId": first,
+                "scope": "global",
+                "title": "Rejected preference",
+                "content": "Do not persist this.",
+                "kind": "preference"
+            }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        let rejected_id = rejected["candidate"]["id"].as_str().unwrap();
+        let rejected = handle_request(
+            state.clone(),
+            "memory.candidate.reject",
+            json!({ "sessionId": first, "id": rejected_id }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(rejected["candidate"]["status"], "rejected");
+
+        let audit = handle_request(
+            state,
+            "memory.audit",
+            json!({ "limit": 50 }),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        let kinds: Vec<&str> = audit["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|entry| entry["kind"].as_str())
+            .collect();
+        assert!(kinds.contains(&"memory_saved"));
+        assert!(kinds.contains(&"memory_candidate_saved"));
+        assert!(kinds.contains(&"memory_candidate_rejected"));
     }
 
     /// Append a user message through the RPC so the session's transcript file

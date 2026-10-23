@@ -92,9 +92,9 @@ fn declaration_manifest(providers: Value, permissions: Value) -> Value {
 fn a_new_database_carries_the_owner_column_at_the_current_schema_version() {
     let (_dir, db, _secrets) = test_context();
     // v17 added the owner column, v18 the turn-queue priority column, v19 session omit,
-    // and v20 SideAsk provenance. A fresh database is stamped with the newest version,
-    // so the column set is the current one.
-    assert_eq!(SCHEMA_VERSION, 20);
+    // v20 SideAsk provenance, v21 durable agent memory, and v22 daily memory. A fresh database is stamped
+    // with the newest version, so the column set is the current one.
+    assert_eq!(SCHEMA_VERSION, 22);
     let version: i64 = db
         .conn()
         .query_row("PRAGMA user_version", [], |row| row.get(0))

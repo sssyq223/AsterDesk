@@ -239,6 +239,124 @@ CREATE TABLE audit_log (
 CREATE INDEX idx_audit_ts ON audit_log(ts);
 CREATE INDEX idx_audit_session ON audit_log(session_id, ts) WHERE session_id IS NOT NULL;
 
+
+CREATE TABLE memory_records (
+  rowid        INTEGER PRIMARY KEY,
+  id           TEXT NOT NULL UNIQUE,
+  scope        TEXT NOT NULL CHECK (scope IN ('global', 'project', 'session', 'daily')),
+  scope_key    TEXT NOT NULL,
+  title        TEXT NOT NULL DEFAULT '',
+  content      TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  source       TEXT NOT NULL,
+  confidence   REAL,
+  pinned       INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  accessed_at  INTEGER NOT NULL,
+  deleted_at   INTEGER,
+  revision     INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX idx_memory_scope ON memory_records(scope, scope_key, deleted_at, updated_at DESC);
+CREATE INDEX idx_memory_updated ON memory_records(updated_at DESC);
+
+CREATE VIRTUAL TABLE memory_records_fts USING fts5(
+  title,
+  content,
+  scope_key,
+  content='memory_records', content_rowid='rowid',
+  tokenize='unicode61'
+);
+CREATE TRIGGER memory_records_ai AFTER INSERT ON memory_records
+  BEGIN INSERT INTO memory_records_fts(rowid, title, content, scope_key)
+    VALUES (new.rowid, new.title, new.content, new.scope_key); END;
+CREATE TRIGGER memory_records_ad AFTER DELETE ON memory_records
+  BEGIN INSERT INTO memory_records_fts(memory_records_fts, rowid, title, content, scope_key)
+    VALUES ('delete', old.rowid, old.title, old.content, old.scope_key); END;
+CREATE TRIGGER memory_records_au AFTER UPDATE OF title, content, scope_key ON memory_records
+  BEGIN
+    INSERT INTO memory_records_fts(memory_records_fts, rowid, title, content, scope_key)
+      VALUES ('delete', old.rowid, old.title, old.content, old.scope_key);
+    INSERT INTO memory_records_fts(rowid, title, content, scope_key)
+      VALUES (new.rowid, new.title, new.content, new.scope_key);
+  END;
+
+CREATE TABLE memory_candidates (
+  id          TEXT PRIMARY KEY,
+  session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  scope       TEXT NOT NULL CHECK (scope IN ('global', 'project', 'session')),
+  scope_key   TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  content     TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  confidence  REAL,
+  source      TEXT NOT NULL,
+  status      TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')) DEFAULT 'pending',
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  resolved_at INTEGER
+);
+CREATE INDEX idx_memory_candidates_session ON memory_candidates(session_id, status, created_at DESC);
+CREATE INDEX idx_memory_candidates_scope ON memory_candidates(scope, scope_key, status, created_at DESC);
+
+"#;
+
+/// Additive memory schema used by the v20 -> v21 migration as well as fresh DBs.
+pub(crate) const MEMORY_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS memory_records (
+  rowid        INTEGER PRIMARY KEY,
+  id           TEXT NOT NULL UNIQUE,
+  scope        TEXT NOT NULL CHECK (scope IN ('global', 'project', 'session', 'daily')),
+  scope_key    TEXT NOT NULL,
+  title        TEXT NOT NULL DEFAULT '',
+  content      TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  source       TEXT NOT NULL,
+  confidence   REAL,
+  pinned       INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL,
+  accessed_at  INTEGER NOT NULL,
+  deleted_at   INTEGER,
+  revision     INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_memory_scope ON memory_records(scope, scope_key, deleted_at, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memory_updated ON memory_records(updated_at DESC);
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_records_fts USING fts5(
+  title, content, scope_key,
+  content='memory_records', content_rowid='rowid', tokenize='unicode61'
+);
+CREATE TRIGGER IF NOT EXISTS memory_records_ai AFTER INSERT ON memory_records
+  BEGIN INSERT INTO memory_records_fts(rowid, title, content, scope_key)
+    VALUES (new.rowid, new.title, new.content, new.scope_key); END;
+CREATE TRIGGER IF NOT EXISTS memory_records_ad AFTER DELETE ON memory_records
+  BEGIN INSERT INTO memory_records_fts(memory_records_fts, rowid, title, content, scope_key)
+    VALUES ('delete', old.rowid, old.title, old.content, old.scope_key); END;
+CREATE TRIGGER IF NOT EXISTS memory_records_au AFTER UPDATE OF title, content, scope_key ON memory_records
+  BEGIN
+    INSERT INTO memory_records_fts(memory_records_fts, rowid, title, content, scope_key)
+      VALUES ('delete', old.rowid, old.title, old.content, old.scope_key);
+    INSERT INTO memory_records_fts(rowid, title, content, scope_key)
+      VALUES (new.rowid, new.title, new.content, new.scope_key);
+  END;
+
+CREATE TABLE IF NOT EXISTS memory_candidates (
+  id          TEXT PRIMARY KEY,
+  session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  scope       TEXT NOT NULL CHECK (scope IN ('global', 'project', 'session')),
+  scope_key   TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  content     TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  confidence  REAL,
+  source      TEXT NOT NULL,
+  status      TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')) DEFAULT 'pending',
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  resolved_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_memory_candidates_session ON memory_candidates(session_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memory_candidates_scope ON memory_candidates(scope, scope_key, status, created_at DESC);
 "#;
 
 /// Approval storage is kept in one batch so fresh databases and migrations

@@ -208,6 +208,7 @@ import {
   reduceRequestContext,
   type RequestContextReductionDiagnostics,
 } from "./request-context-reduction.js";
+import { ACTIVE_MEMORY_PROMPT, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
 import {
   mergeProviderHeaders,
   providerHeadersEqual,
@@ -902,6 +903,14 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   "ReadContext",
   "Write",
   "Bash",
+  "memory_search",
+  "memory_recall",
+  "memory_get",
+  "memory_save",
+  "memory_update",
+  "memory_list",
+  "memory_forget",
+  "memory_restore",
   IMAGE_GENERATION_TOOL_NAME,
   VIEW_IMAGE_TOOL_NAME,
   ASK_TOOL_NAME,
@@ -2496,6 +2505,7 @@ Delegation rules:
       this.mode,
       [
         this.baseSystemPrompt,
+        this.activeMemory && this.mode === "agent" ? ACTIVE_MEMORY_PROMPT : "",
         ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
         ...(projectPrompt ? [projectPrompt] : []),
         ...(memoryPrompt ? [memoryPrompt] : []),
@@ -3292,6 +3302,22 @@ Delegation rules:
           return "Generate a finished raster image with the configured image-capable provider/model. Use this when the user asks for a finished picture, illustration, mockup, icon, or other bitmap output. Return the generated image in the tool result and save a durable copy in the session scratch directory.";
         case VIEW_IMAGE_TOOL_NAME:
           return "Load an existing image artifact into the model's visual context. Use it after Bash, Python, Node, or another tool creates an image file that must be inspected. The result contains the actual image, not only metadata; use this before making visual claims.";
+        case "memory_search":
+          return "Search durable, auditable long-term memory. Results are scope-isolated and exclude forgotten records.";
+        case "memory_recall":
+          return "Recall relevant recent daily, project, session, and user memories visible to this session.";
+        case "memory_get":
+          return "Read one active durable memory by id within the current scope.";
+        case "memory_save":
+          return "Save a concise verified memory. Default scope is daily; stable project knowledge uses project. Global user preferences become pending candidates requiring user confirmation. Never save secrets or raw output.";
+        case "memory_update":
+          return "Update an existing durable memory by id; pass expectedRevision to prevent stale concurrent writes.";
+        case "memory_list":
+          return "List active durable memories in the selected scope.";
+        case "memory_forget":
+          return "Forget a durable memory by id. Forgetting is audited and soft-deletes the record.";
+        case "memory_restore":
+          return "Restore a previously forgotten durable memory by id. This is audited and reversible.";
         case "PluginScaffold":
           return "Create a AsterDesk plugin from a template and load it for development. `directory` is workspace-relative and must be empty or new; `template` is one of panel-basic, agent-tool-basic, skill-pack, full-demo. Use this instead of hand-writing plugin files.";
         case "PluginCheck":
@@ -3456,6 +3482,76 @@ Delegation rules:
       },
       PluginCheck: { directory: Type.String() },
       PluginPack: { directory: Type.String() },
+      memory_search: {
+        date: Type.Optional(Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Daily memory date in host local time; omitted means today." })),
+        query: Type.String({ minLength: 1, description: "Natural-language query for durable memory." }),
+        scope: Type.Optional(Type.Union([
+          Type.Literal("global"),
+          Type.Literal("project"),
+          Type.Literal("session"),
+          Type.Literal("daily"),
+        ])),
+        includeGlobal: Type.Optional(Type.Boolean({ description: "Include global memories when searching project or session scope." })),
+        limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
+      },
+      memory_recall: {
+        query: Type.String({ minLength: 1, description: "Query for visible project, session, and global memories." }),
+        limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
+      },
+      memory_get: {
+        id: Type.String({ minLength: 1 }),
+      },
+      memory_save: {
+        date: Type.Optional(Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Daily memory date in host local time; omitted means today." })),
+        title: Type.String({ minLength: 1, maxLength: 256 }),
+        content: Type.String({ minLength: 1, maxLength: 16_384 }),
+        kind: Type.Optional(Type.Union([
+          Type.Literal("fact"),
+          Type.Literal("preference"),
+          Type.Literal("decision"),
+          Type.Literal("procedure"),
+          Type.Literal("constraint"),
+        ])),
+        scope: Type.Optional(Type.Union([
+          Type.Literal("global"),
+          Type.Literal("project"),
+          Type.Literal("session"),
+          Type.Literal("daily"),
+        ])),
+        confidence: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+        pinned: Type.Optional(Type.Boolean()),
+      },
+      memory_update: {
+        id: Type.String({ minLength: 1 }),
+        expectedRevision: Type.Optional(Type.Number({ minimum: 1 })),
+        title: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+        content: Type.Optional(Type.String({ minLength: 1, maxLength: 16_384 })),
+        kind: Type.Optional(Type.Union([
+          Type.Literal("fact"),
+          Type.Literal("preference"),
+          Type.Literal("decision"),
+          Type.Literal("procedure"),
+          Type.Literal("constraint"),
+        ])),
+        confidence: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+        pinned: Type.Optional(Type.Boolean()),
+      },
+      memory_list: {
+        date: Type.Optional(Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Daily memory date in host local time; omitted means today." })),
+        scope: Type.Optional(Type.Union([
+          Type.Literal("global"),
+          Type.Literal("project"),
+          Type.Literal("session"),
+          Type.Literal("daily"),
+        ])),
+        limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
+      },
+      memory_forget: {
+        id: Type.String({ minLength: 1 }),
+      },
+      memory_restore: {
+        id: Type.String({ minLength: 1 }),
+      },
       [IMAGE_GENERATION_TOOL_NAME]: {
         prompt: Type.String({
           minLength: 1,
@@ -4016,6 +4112,14 @@ Delegation rules:
             "Glob",
             "Grep",
             "BrowserPreview",
+            "memory_search",
+            "memory_recall",
+            "memory_get",
+            "memory_save",
+            "memory_update",
+            "memory_list",
+            "memory_forget",
+            "memory_restore",
             "PluginCheck",
             IMAGE_GENERATION_TOOL_NAME,
             VIEW_IMAGE_TOOL_NAME,
@@ -4023,6 +4127,11 @@ Delegation rules:
         : ["Read", "Glob", "Grep", "BrowserPreview", "Bash"];
     if (this.mode === "agent") {
       tools.push("PluginScaffold", "PluginPack");
+    }
+    if (!this.activeMemory) {
+      for (let index = tools.length - 1; index >= 0; index -= 1) {
+        if (isMemoryTool(tools[index])) tools.splice(index, 1);
+      }
     }
     const builtins = tools.map(exec);
 
@@ -8967,6 +9076,22 @@ Delegation rules:
     await this.resumeAfterDelegations();
     return { turnId: this.turnId };
   }
+  private activeMemory = false;
+
+  private async refreshActiveMemory(): Promise<void> {
+    let enabled = false;
+    try {
+      enabled = this.mode === "agent" && activeMemoryEnabled(
+        await this.host.call("memory.settings.get", { sessionId: this.sessionId }),
+      );
+    } catch { /* Fail closed when the host does not expose active memory. */ }
+    if (enabled === this.activeMemory) return;
+    this.activeMemory = enabled;
+    this.rebuildToolCatalog();
+    this.agent.state.tools = this.activeTools();
+    this.agent.state.systemPrompt = this.composeSystemPrompt();
+  }
+
 
   private async promptInternal(
     input: string | RuntimePrompt,
@@ -8974,6 +9099,8 @@ Delegation rules:
     durableTurnId?: string,
   ): Promise<{ turnId: string }> {
     if (this.disposed) throw new Error("runtime disposed");
+    this.assertNotRunning();
+    await this.refreshActiveMemory();
     this.assertNotRunning();
     const modelInput = typeof input !== "string" && input.sessionMessage
       ? { ...input, text: formatSessionMessage(input.text, input.sessionMessage), sessionMessage: undefined }

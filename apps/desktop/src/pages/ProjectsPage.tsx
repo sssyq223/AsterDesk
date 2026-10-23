@@ -24,6 +24,7 @@ import { collectSessionProjects } from "../lib/session-projects";
 import { normalizeProjectPath } from "../lib/sidebar-session-groups";
 import { ProjectInstructionsDialog } from "../components/ProjectInstructionsDialog";
 import { ProjectMemoryDialog } from "../components/ProjectMemoryDialog";
+import { MemoryManagerDialog } from "../components/MemoryManagerDialog";
 import { ProjectEditDialog } from "../components/ProjectEditDialog";
 import { ProjectDeleteDialog } from "../components/ProjectDeleteDialog";
 import { SessionRenameDialog } from "../components/SessionRenameDialog";
@@ -108,6 +109,7 @@ export function ProjectsPage() {
     name: string;
     path: string;
     groupId?: string;
+    roots: ProjectGroupRecord["roots"];
     legacy?: boolean;
   } | null>(null);
   const [gitDetails, setGitDetails] = useState<{
@@ -646,6 +648,7 @@ export function ProjectsPage() {
                               name: project.name,
                               path: project.path,
                               groupId: project.groupId,
+                              roots: project.roots,
                               legacy: project.legacy,
                             });
                           }}
@@ -749,15 +752,9 @@ export function ProjectsPage() {
         />
       ) : null}
       {memoryFor ? (
-        <ProjectMemoryDialog
-          project={memoryFor}
+        <MemoryManagerDialog
+          sessionId={sessions.find((item) => sessionMatchesIndexProject(item, memoryFor))?.id ?? ""}
           onClose={() => setMemoryFor(null)}
-          onSaved={() => showToast(t("project.memorySaved"), { variant: "success" })}
-          onError={(error) =>
-            showToast(error instanceof Error ? error.message : String(error), {
-              variant: "error",
-            })
-          }
         />
       ) : null}
       {renameFor ? (

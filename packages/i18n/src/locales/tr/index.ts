@@ -148,6 +148,7 @@ export const tr = {
     chatWidth: "Sohbet genişliği: {{width}} piksel",
     sessionActions: "Oturum eylemleri",
     renameTask: "Görevi yeniden adlandır",
+    sessionMemory: "Bellek yönetimi",
     sessionRunning: "Çalışıyor",
     sessionSelected: "Seçili",
     sessionCompleted: "Bitti",

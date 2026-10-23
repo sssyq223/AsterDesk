@@ -506,6 +506,39 @@ function normalizePlansChangedEvent(value: unknown): PlanningStateEvent {
   };
 }
 
+export type DurableMemory = {
+  id: string;
+  scope: "global" | "project" | "session" | "daily";
+  scopeKey: string;
+  title: string;
+  content: string;
+  kind: "fact" | "preference" | "decision" | "procedure" | "constraint";
+  source: string;
+  confidence?: number;
+  pinned: boolean;
+  createdAt: number;
+  updatedAt: number;
+  accessedAt: number;
+  deletedAt?: number;
+  revision: number;
+};
+
+export type MemoryAuditEntry = { id: number; ts: number; kind: string; sessionId?: string; payload: unknown };
+export type MemoryCandidate = {
+  id: string;
+  sessionId: string;
+  scope: DurableMemory["scope"];
+  scopeKey: string;
+  title: string;
+  content: string;
+  kind: DurableMemory["kind"];
+  source: string;
+  confidence?: number;
+  status: "pending" | "accepted" | "rejected";
+  createdAt: number;
+  updatedAt: number;
+  resolvedAt?: number;
+};
 export const api = {
   getVersion: () => invoke<AppVersionInfo>(IPC.invoke.appGetVersion),
   health: () => invoke<HostHealth>(IPC.invoke.appHealth),
@@ -766,6 +799,22 @@ export const api = {
       projectPath,
       entries,
     }),
+  memorySettingsGet: (sessionId: string) => invoke<{ enabled: boolean; sessionIds: string[]; active: boolean }>(IPC.invoke.memorySettingsGet, { sessionId }),
+  memorySettingsSet: (input: { enabled: boolean; sessionIds: string[] }) => invoke<{ enabled: boolean; sessionIds: string[] }>(IPC.invoke.memorySettingsSet, input),
+  listMemories: (sessionId: string, scope: DurableMemory["scope"], includeDeleted = false, date?: string) =>
+    invoke<{ memories: DurableMemory[] }>(IPC.invoke.memoryList, { sessionId, scope, includeDeleted, date }),
+  searchMemories: (sessionId: string, scope: DurableMemory["scope"], query: string, date?: string) =>
+    invoke<{ memories: Array<DurableMemory & { score?: number; snippet?: string }> }>(IPC.invoke.memorySearch, { sessionId, scope, query, date }),
+  saveMemory: (input: Omit<DurableMemory, "id" | "createdAt" | "updatedAt" | "accessedAt" | "revision" | "deletedAt"> & { id?: string; sessionId: string; date?: string }) =>
+    invoke<{ memory: DurableMemory }>(IPC.invoke.memorySave, input),
+  updateMemory: (input: { date?: string; sessionId: string; scope: DurableMemory["scope"]; id: string; expectedRevision?: number; title?: string; content?: string; kind?: DurableMemory["kind"]; confidence?: number | null; pinned?: boolean }) =>
+    invoke<{ memory: DurableMemory }>(IPC.invoke.memoryUpdate, input),
+  forgetMemory: (sessionId: string, scope: DurableMemory["scope"], id: string, date?: string) =>
+    invoke<{ forgotten: boolean }>(IPC.invoke.memoryForget, { sessionId, scope, id, date }),
+  restoreMemory: (sessionId: string, scope: DurableMemory["scope"], id: string, date?: string) =>
+    invoke<{ memory: DurableMemory | null }>(IPC.invoke.memoryRestore, { sessionId, scope, id, date }),
+  listMemoryAudit: (sessionId?: string, kind?: string) =>
+    invoke<{ entries: MemoryAuditEntry[] }>(IPC.invoke.memoryAudit, { sessionId, kind }),
   cloneProject: (url: string) =>
     invoke<{ workspace: ProjectWorkspace | null; canceled?: boolean }>(
       IPC.invoke.projectClone,
@@ -782,6 +831,12 @@ export const api = {
     window.piDesktop?.getDroppedFilePath?.(file) ?? null,
   pickPhotos: () =>
     invoke<{ token: string | null; canceled?: boolean }>(IPC.invoke.composerPickPhotos),
+  listMemoryCandidates: (sessionId: string, includeResolved = false) =>
+    invoke<{ candidates: MemoryCandidate[] }>(IPC.invoke.memoryCandidateList, { sessionId, includeResolved }),
+  acceptMemoryCandidate: (input: { sessionId: string; id: string; title?: string; content?: string; kind?: DurableMemory["kind"]; confidence?: number }) =>
+    invoke<{ candidate: MemoryCandidate | null }>(IPC.invoke.memoryCandidateAccept, input),
+  rejectMemoryCandidate: (sessionId: string, id: string) =>
+    invoke<{ candidate: MemoryCandidate | null }>(IPC.invoke.memoryCandidateReject, { sessionId, id }),
   importFiles: (sessionId: string, token: string) =>
     invoke<{ files: ComposerPastedFile[] }>(IPC.invoke.composerImportFiles, {
       sessionId,

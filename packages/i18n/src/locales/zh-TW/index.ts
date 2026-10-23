@@ -141,6 +141,7 @@ export const zhTW = {
     chatWidth: "對話寬度：{{width}} 畫素",
     sessionActions: "會話操作",
     renameTask: "重新命名任務",
+    sessionMemory: "記憶管理",
     sessionRunning: "進行中",
     sessionSelected: "已選中",
     sessionCompleted: "已完成",

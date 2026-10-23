@@ -141,6 +141,7 @@ export const zhCN = {
     chatWidth: "对话宽度：{{width}} 像素",
     sessionActions: "会话操作",
     renameTask: "重命名任务",
+    sessionMemory: "记忆管理",
     sessionRunning: "进行中",
     sessionSelected: "已选中",
     sessionCompleted: "已完成",

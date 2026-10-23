@@ -2851,6 +2851,78 @@ pub fn builtin_tool_defs() -> Value {
                 "properties": { "command": { "type": "string" } },
                 "required": ["command"]
             }
+        },
+        {
+            "name": "memory_search",
+            "description": "Search audited durable memory by scope; forgotten records are excluded.",
+            "risk": "low",
+            "parameters": { "type": "object", "properties": {
+                "query": { "type": "string" },
+                "scope": { "type": "string", "enum": ["global", "project", "session", "daily"] },
+                "date": { "type": "string", "description": "Daily memory date YYYY-MM-DD; defaults to today in local time." },
+                "includeGlobal": { "type": "boolean" },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+            }, "required": ["query"] }
+        },
+        {
+            "name": "memory_recall",
+            "description": "Recall relevant project, session, and global memories visible to the current session with deterministic scope-aware ranking.",
+            "risk": "low",
+            "parameters": { "type": "object", "properties": {
+                "query": { "type": "string" },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+            }, "required": ["query"] }
+        },
+        {
+            "name": "memory_get",
+            "description": "Read one active durable memory by id within the current scope.",
+            "risk": "low",
+            "parameters": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
+        },
+        {
+            "name": "memory_save",
+            "description": "Save a concise durable memory; secrets, temporary state, and full tool output are rejected.",
+            "risk": "medium",
+            "parameters": { "type": "object", "properties": {
+                "id": { "type": "string" }, "title": { "type": "string" }, "content": { "type": "string" },
+                "kind": { "type": "string", "enum": ["fact", "preference", "decision", "procedure", "constraint"] },
+                "scope": { "type": "string", "enum": ["global", "project", "session", "daily"] },
+                "date": { "type": "string", "description": "Daily memory date YYYY-MM-DD; defaults to today in local time." },
+                "confidence": { "type": "number", "minimum": 0, "maximum": 1 }, "pinned": { "type": "boolean" }
+            }, "required": ["title", "content"] }
+        },
+        {
+            "name": "memory_update",
+            "description": "Update an existing durable memory by id; expectedRevision enables optimistic concurrency and prevents stale writes.",
+            "risk": "medium",
+            "parameters": { "type": "object", "properties": {
+                "id": { "type": "string" }, "expectedRevision": { "type": "integer", "minimum": 1 },
+                "title": { "type": "string" }, "content": { "type": "string" },
+                "kind": { "type": "string", "enum": ["fact", "preference", "decision", "procedure", "constraint"] },
+                "confidence": { "type": "number", "minimum": 0, "maximum": 1 }, "pinned": { "type": "boolean" }
+            }, "required": ["id"] }
+        },
+        {
+            "name": "memory_list",
+            "description": "List active durable memories in a scope.",
+            "risk": "low",
+            "parameters": { "type": "object", "properties": {
+                "scope": { "type": "string", "enum": ["global", "project", "session", "daily"] },
+                "date": { "type": "string", "description": "Daily memory date YYYY-MM-DD; defaults to today in local time." },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 50 }
+            } }
+        },
+        {
+            "name": "memory_forget",
+            "description": "Soft-delete and audit a durable memory by id.",
+            "risk": "medium",
+            "parameters": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
+        },
+        {
+            "name": "memory_restore",
+            "description": "Restore a previously forgotten durable memory by id. The restore is audited and reversible.",
+            "risk": "medium",
+            "parameters": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
         }
     ])
 }

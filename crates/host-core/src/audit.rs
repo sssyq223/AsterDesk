@@ -36,6 +36,51 @@ fn append_to(
     Ok(())
 }
 
+/// Return bounded, already-redacted audit rows for diagnostics and the memory UI.
+pub fn list(
+    db: &Database,
+    session_id: Option<&str>,
+    kind: Option<&str>,
+    limit: usize,
+) -> Result<Vec<Value>> {
+    let limit = limit.clamp(1, 200) as i64;
+    let mut sql =
+        String::from("SELECT id, ts, kind, session_id, payload_json FROM audit_log WHERE 1=1");
+    if session_id.is_some() {
+        sql.push_str(" AND session_id = ?1");
+    }
+    if kind.is_some() {
+        sql.push_str(if session_id.is_some() {
+            " AND kind = ?2"
+        } else {
+            " AND kind = ?1"
+        });
+    }
+    let limit_slot = if session_id.is_some() && kind.is_some() {
+        3
+    } else if session_id.is_some() || kind.is_some() {
+        2
+    } else {
+        1
+    };
+    sql.push_str(&format!(" ORDER BY id DESC LIMIT ?{limit_slot}"));
+    let mut stmt = db.conn().prepare(&sql)?;
+    let mut values = Vec::<rusqlite::types::Value>::new();
+    if let Some(value) = session_id {
+        values.push(value.to_string().into());
+    }
+    if let Some(value) = kind {
+        values.push(value.to_string().into());
+    }
+    values.push(limit.into());
+    let rows = stmt.query_map(rusqlite::params_from_iter(values), |row| {
+        let payload: String = row.get(4)?;
+        let payload = serde_json::from_str::<Value>(&payload).unwrap_or_else(|_| serde_json::json!({ "truncated": true }));
+        Ok(serde_json::json!({ "id": row.get::<_, i64>(0)?, "ts": row.get::<_, i64>(1)?, "kind": row.get::<_, String>(2)?, "sessionId": row.get::<_, Option<String>>(3)?, "payload": payload }))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
 fn redact_value(value: Value) -> Value {
     redact_value_internal(value, 0)
 }

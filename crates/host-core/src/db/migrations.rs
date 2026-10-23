@@ -10,6 +10,25 @@ impl Database {
             "CREATE INDEX IF NOT EXISTS idx_turns_ended_at ON turns(ended_at DESC)",
             [],
         );
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS memory_candidates (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+                scope TEXT NOT NULL CHECK (scope IN ('global', 'project', 'session')),
+                scope_key TEXT NOT NULL,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                confidence REAL,
+                source TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')) DEFAULT 'pending',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                resolved_at INTEGER
+            );
+            CREATE INDEX IF NOT EXISTS idx_memory_candidates_session ON memory_candidates(session_id, status, created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_memory_candidates_scope ON memory_candidates(scope, scope_key, status, created_at DESC);",
+        )?;
         let tx = self.conn.unchecked_transaction()?;
         tx.execute(
             "UPDATE turns
@@ -855,5 +874,38 @@ pub(crate) fn migrate_v19_to_v20(conn: &Connection, path: &Path) -> Result<()> {
             backup.display()
         )
     })?;
+    Ok(())
+}
+
+/// v21 introduces the local-first, scope-isolated active memory store.
+pub(crate) fn migrate_v20_to_v21(conn: &Connection, path: &Path) -> Result<()> {
+    let backup = create_migration_backup(conn, path, 20)?;
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(MEMORY_SCHEMA)?;
+    tx.pragma_update(None, "user_version", 21i64)?;
+    tx.commit().with_context(|| {
+        format!(
+            "commit schema v20 to v21 migration; backup {} remains",
+            backup.display()
+        )
+    })?;
+    Ok(())
+}
+
+/// Add daily scope without changing durable record ids, revisions or soft deletion.
+pub(crate) fn migrate_v21_to_v22(conn: &Connection, path: &Path) -> Result<()> {
+    let backup = create_migration_backup(conn, path, 21)?;
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch("CREATE TEMP TABLE memory_records_v21_backup AS SELECT * FROM memory_records;
+        DROP TRIGGER memory_records_ai;
+        DROP TRIGGER memory_records_ad;
+        DROP TRIGGER memory_records_au;
+        DROP TABLE memory_records_fts;
+        DROP TABLE memory_records;")?;
+    tx.execute_batch(MEMORY_SCHEMA)?;
+    tx.execute_batch("INSERT INTO memory_records SELECT * FROM memory_records_v21_backup;
+        DROP TABLE memory_records_v21_backup;")?;
+    tx.pragma_update(None, "user_version", 22i64)?;
+    tx.commit().with_context(|| format!("commit daily memory migration; backup {} remains", backup.display()))?;
     Ok(())
 }

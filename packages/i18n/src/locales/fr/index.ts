@@ -139,6 +139,7 @@ export const fr = {
     "chatWidth": "Largeur de la conversation : {{width}} pixels",
     "sessionActions": "Actions de session",
     "renameTask": "Renommer la tâche",
+    sessionMemory: "Gestion de la mémoire",
     "sessionRunning": "En cours d'exécution",
     "sessionSelected": "Sélectionné",
     "sessionCompleted": "Terminé",

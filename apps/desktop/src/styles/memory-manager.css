@@ -1,0 +1,26 @@
+.dialog.memory-manager-dialog {
+  width: min(960px, calc(100vw - 40px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.memory-manager-dialog .dialog-header { display: flex; align-items: flex-start; gap: 16px; }
+.memory-manager-dialog .dialog-header > div { flex: 1; }
+.memory-manager-dialog p, .memory-manager-meta { color: var(--ds-text-secondary); }
+.memory-manager-dialog fieldset { border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); padding: 12px; }
+.memory-manager-dialog fieldset label { display: inline-flex; align-items: center; gap: 8px; margin-inline-end: 20px; }
+.memory-manager-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.memory-manager-toolbar input { width: auto; min-width: 140px; }
+.memory-manager-body { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(260px, 1.6fr); gap: 20px; min-height: 250px; }
+.memory-manager-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-height: 420px; overflow: auto; }
+.memory-manager-row { display: flex; flex-direction: column; gap: 4px; text-align: start; padding: 12px; color: var(--ds-text-primary); background: var(--ds-bg-secondary); border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.memory-manager-row:hover { background: var(--ds-bg-hover); }
+.memory-manager-row span { color: var(--ds-text-secondary); }
+.memory-manager-editor { display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-width: 0; }
+.memory-manager-editor textarea { min-height: 150px; resize: vertical; }
+.memory-manager-editor select { padding: 8px; color: var(--ds-text-primary); background: var(--ds-bg-secondary); border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); }
+.memory-manager-audit pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.memory-manager-error { border-inline-start: 3px solid currentColor; padding: 8px; }
+@media (max-width: 680px) { .memory-manager-body { grid-template-columns: 1fr; } .memory-manager-list { max-height: 180px; } }

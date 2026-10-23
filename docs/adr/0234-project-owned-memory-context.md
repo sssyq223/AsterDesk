@@ -41,3 +41,12 @@ application does not implement.
 - ADR 0249 adds an explicit host-owned logical project-group identity and root
   membership model. Path-scoped records remain the compatibility behavior for
   legacy single-root projects.
+
+## Supersession note
+
+The `kv/projectMemory` model above remains the compatibility projection for the
+legacy user-authored editor. For durable layered memory introduced afterward,
+ADR 0247 supersedes `kv` as the authority: SQLite `memory_records` owns
+project/session/global records, while the project-root `MEMORY.md` is a
+readable projection rebuilt by Host. The legacy editor must not bypass scope,
+revision, candidate confirmation, or sensitive-content checks.
