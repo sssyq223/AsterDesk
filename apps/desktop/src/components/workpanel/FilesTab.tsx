@@ -220,15 +220,18 @@ export function FilesTab() {
   // so "back" lands on a tree that reveals it. Attachment blobs and absolute
   // scratch paths live outside the workspace tree.
   useEffect(() => {
-    if (!fileRequest || !root) return;
+    if (!fileRequest) return;
     if (fileRequest.seq === handledFileRequestSeq) return;
-    handledFileRequestSeq = fileRequest.seq;
     const path = fileRequest.path;
     const isExternal =
       path.startsWith("attachments/") ||
       path.startsWith("/") ||
       /^[A-Za-z]:[\\/]/.test(path) ||
       path.startsWith("\\\\");
+    // Resolved scratch/attachment references do not need a workspace. Relative
+    // project paths still do; leave those requests unhandled until one exists.
+    if (!root && !isExternal) return;
+    handledFileRequestSeq = fileRequest.seq;
     if (!isExternal) {
       const parts = path.split("/").slice(0, -1);
       const ancestors: string[] = [];
@@ -305,7 +308,7 @@ export function FilesTab() {
     });
   };
 
-  if (!root) {
+  if (!root && selected === null) {
     return (
       <WorkTabEmpty
         icon={IconFolder}
