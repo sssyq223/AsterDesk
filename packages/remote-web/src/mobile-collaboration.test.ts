@@ -131,7 +131,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
   query("#sideAskOverlay").hidden = true;
   return new Function("document", "$", "transport", `${presentation()};${normalizers};
     const text=v=>String(v??'');let ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
-    const openProjects=new Set(),openToolGroups=new Set(),noop=()=>{},saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=noop,scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
+    const openProjects=new Set(),openToolGroups=new Set(),noop=()=>{},saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=noop,scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
     const startTimer=()=>{},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
     ${section("async function selectSession(", "function projectLabelFor(")}

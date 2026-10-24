@@ -549,6 +549,7 @@ export type MemoryCandidate = {
   resolvedAt?: number;
 };
 export const api = {
+  publishSidebar: (snapshot: import("@asterdesk/shared").SidebarSnapshot) => invoke<{ ok: true }>(IPC.invoke.sidebarPublish, snapshot),
   getVersion: () => invoke<AppVersionInfo>(IPC.invoke.appGetVersion),
   health: () => invoke<HostHealth>(IPC.invoke.appHealth),
   getOnboarding: () => invoke<OnboardingState>(IPC.invoke.appGetOnboarding),

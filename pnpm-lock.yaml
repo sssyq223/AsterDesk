@@ -41,6 +41,9 @@ importers:
       '@asterdesk/agent-runtime':
         specifier: workspace:*
         version: link:../../packages/agent-runtime
+      '@asterdesk/chat-ui':
+        specifier: workspace:*
+        version: link:../../packages/chat-ui
       '@asterdesk/host-runtime':
         specifier: workspace:*
         version: link:../../packages/host-runtime
@@ -280,6 +283,18 @@ importers:
         specifier: ^4.1.10
         version: 4.1.10(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(vite@7.3.6(@types/node@24.13.3)(jiti@2.7.0)(lightningcss@1.32.0)(yaml@2.9.0))
 
+  packages/chat-ui:
+    devDependencies:
+      '@types/react':
+        specifier: ^19.2.18
+        version: 19.2.18
+      react:
+        specifier: ^19.2.8
+        version: 19.2.8
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/host-runtime:
     dependencies:
       '@asterdesk/agent-host':
@@ -377,6 +392,24 @@ importers:
         specifier: workspace:*
         version: link:../shared
     devDependencies:
+      '@asterdesk/chat-ui':
+        specifier: workspace:*
+        version: link:../chat-ui
+      '@types/react':
+        specifier: ^19.2.18
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: ^19.2.4
+        version: 19.2.4(@types/react@19.2.18)
+      esbuild:
+        specifier: ^0.25.0
+        version: 0.25.12
+      react:
+        specifier: ^19.2.8
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.2.8
+        version: 19.2.8(react@19.2.8)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3

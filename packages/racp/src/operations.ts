@@ -1,3 +1,4 @@
+import { filterSidebarSnapshot } from "@asterdesk/shared";
 import type { AgentHost, Principal } from "@asterdesk/agent-host";
 import { RacpError } from "@asterdesk/agent-host";
 import {
@@ -199,7 +200,9 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
 
   handlers.set("session/list", async (context) => {
     const sessions = await context.operations.sessions.list();
-    return { sessions: sessions.map((summary) => context.agentHost.describeSession(summary)) };
+    const sidebar = await context.operations.sidebar?.get();
+    return { sessions: sessions.map((summary) => context.agentHost.describeSession(summary)),
+      ...(sidebar ? { sidebar: filterSidebarSnapshot(sidebar, new Set(sessions.map(s => s.id))) } : {}) };
   });
   handlers.set("session/get", async (context, params) => {
     const input = check(SessionIdParams, params);

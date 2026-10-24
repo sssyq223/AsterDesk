@@ -1,0 +1,26 @@
+{
+  "name": "@asterdesk/chat-ui",
+  "version": "0.16.7",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/sidebar.d.ts",
+      "import": "./dist/sidebar.js",
+      "require": "./dist/sidebar.js"
+    },
+    "./sidebar.css": "./src/sidebar.css"
+  },
+  "peerDependencies": {
+    "react": "^19.2.8"
+  },
+  "devDependencies": {
+    "react": "^19.2.8",
+    "@types/react": "^19.2.18",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

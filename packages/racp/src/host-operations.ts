@@ -111,6 +111,7 @@ export interface RacpTerminalAccess {
 }
 
 export type RacpHostOperations = {
+  sidebar?: { get(): Promise<import("@asterdesk/shared").SidebarSnapshot | null> };
   sessions: RacpSessionCatalog;
   projects: RacpProjectCatalog;
   models?: RacpModelCatalog;

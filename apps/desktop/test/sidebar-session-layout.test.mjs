@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 
 const [threadStyles, sessionStyles] = await Promise.all([
-  readFile(new URL("../src/styles/sidebar-threads.css", import.meta.url), "utf8"),
+  readFile(new URL("../../../packages/chat-ui/src/sidebar.css", import.meta.url), "utf8"),
   readFile(new URL("../src/styles/sessions.css", import.meta.url), "utf8"),
 ]);
 

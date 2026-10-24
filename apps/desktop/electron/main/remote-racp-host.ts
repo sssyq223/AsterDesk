@@ -1,6 +1,7 @@
 import { createHostOperations, type HostRpc } from "@asterdesk/host-runtime";
 import type { AppSettings, ModelBinding, PromptEnhancementRequest, PromptEnhancementResponse, RacpModelSummary } from "@asterdesk/shared";
 
+import { readSidebarSnapshot } from "./sidebar-snapshot";
 import type { AgentHostBridge } from "./agent-host-bridge";
 import { listReadyPluginModels } from "./plugin-agent-complete";
 
@@ -47,6 +48,7 @@ export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceI
       removeProjectPath: (path) => bridge.invoke(bridge.channels.projectRemove, [{ path }]) as Promise<{ removed?: boolean; sessionsRemoved?: number }>,
       revokeDevice,
     }),
+    sidebar: { get: readSidebarSnapshot },
     models: { list: () => listRemoteModels(bridge) },
     prompts: {
       enhance: (request: PromptEnhancementRequest) =>

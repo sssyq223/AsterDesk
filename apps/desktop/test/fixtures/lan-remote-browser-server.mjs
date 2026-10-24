@@ -158,6 +158,16 @@ bridge = createAgentHostBridge({
   },
 });
 
+const { configureSidebarSnapshot, publishSidebarSnapshot } = await import("../../electron/main/sidebar-snapshot.ts");
+configureSidebarSnapshot(dataDir);
+const sidebarView = { version: 1, pinned: ["website-session"], projects: [{ key: projects[0].path, name: "AsterDesk", pinned: false, sessionIds: ["browser-test-session"] }], sessions: [] };
+await publishSidebarSnapshot(sidebarView);
+// Only this isolated fixture exposes a process IPC command to mimic desktop view changes.
+process.on("message", async message => {
+  if (message?.type !== "sidebar-update") return;
+  await publishSidebarSnapshot(message.snapshot);
+  process.send?.({ type: "sidebar-updated" });
+});
 process.env.ASTERDESK_LAN_REMOTE_HOST = "127.0.0.1";
 process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
 const app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });

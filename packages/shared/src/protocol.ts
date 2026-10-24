@@ -117,6 +117,7 @@ export const IPC = {
     settingsSet: "asterdesk/settings/set",
     dataDirGet: "asterdesk/dataDir/get",
     dataDirSet: "asterdesk/dataDir/set",
+    sidebarPublish: "asterdesk/sidebar/publish",
     lanRemoteStatus: "asterdesk/lanRemote/status",
     lanRemoteIssuePairing: "asterdesk/lanRemote/issuePairing",
     lanRemoteDevices: "asterdesk/lanRemote/devices",

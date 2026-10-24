@@ -1,3 +1,4 @@
+import { SidebarProjectContent, SidebarSessionContent, ScrollingThreadTitle } from "@asterdesk/chat-ui";
 import {
   useCallback,
   useEffect,
@@ -92,57 +93,6 @@ import {
   IconX,
 } from "./icons";
 
-function ScrollingThreadTitle({ title }: { title: string }) {
-  const viewportRef = useRef<HTMLSpanElement | null>(null);
-  const movingTextRef = useRef<HTMLSpanElement | null>(null);
-  const [overflow, setOverflow] = useState(0);
-
-  useLayoutEffect(() => {
-    const viewport = viewportRef.current;
-    const movingText = movingTextRef.current;
-    if (!viewport || !movingText) return;
-
-    const measure = () => {
-      setOverflow(Math.max(0, Math.ceil(movingText.scrollWidth - viewport.clientWidth)));
-    };
-    measure();
-
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", measure);
-      return () => window.removeEventListener("resize", measure);
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(viewport);
-    observer.observe(movingText);
-    return () => observer.disconnect();
-  }, [title]);
-
-  const style = {
-    "--thread-title-shift": `${overflow}px`,
-    "--thread-title-scroll-duration": `${Math.min(
-      6000,
-      Math.max(1800, overflow * 35),
-    )}ms`,
-  } as CSSProperties;
-
-  return (
-    <span
-      ref={viewportRef}
-      className="thread-item-title"
-      data-overflow={overflow > 0 ? "true" : undefined}
-      style={style}
-    >
-      <span className="thread-item-title-label">{title}</span>
-      <span
-        ref={movingTextRef}
-        className="thread-item-title-marquee"
-        aria-hidden
-      >
-        {title}
-      </span>
-    </span>
-  );
-}
 
 type ProjectEntry = {
   path: string;
@@ -1077,6 +1027,22 @@ export function Sidebar({
     () => temporarySessions.filter((session) => !pinnedSessionIds.has(session.id)),
     [temporarySessions, pinnedSessionIds],
   );
+  const sidebarReady = useAppStore(state => state.ready);
+  const publishedSidebar = JSON.stringify({
+    version: 1,
+    pinned: pinnedSessions.map(session => session.id),
+    projects: projectEntries.map(entry => ({ key: entry.key, name: entry.name,
+      pinned: Boolean(entry.meta.pinned), sessionIds: entry.sessions.filter(session => !pinnedSessionIds.has(session.id)).map(session => session.id) })),
+    sessions: temporarySessionHistory.map(session => session.id),
+  });
+  useEffect(() => {
+    // Debounce transient store hydration and bursty title updates. Never publish an unready store.
+    const timer = window.setTimeout(() => {
+      if (sidebarReady) void api.publishSidebar(JSON.parse(publishedSidebar)).catch(error => console.warn("Sidebar sync failed", error));
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [publishedSidebar, sidebarReady]);
+
   const renderSessionStatus = (status: SidebarSessionStatus) => {
     const labelKey =
       status === "running"
@@ -1731,20 +1697,20 @@ export function Sidebar({
           aria-current={active ? "page" : undefined}
           aria-describedby={sessionHoverCard?.session.id === session.id ? `session-hover-${session.id}` : undefined}
         >
-          {options?.projectPath ? (
+          <SidebarSessionContent
+            icon={options?.projectPath ? (
             <span className="thread-item-icon-placeholder" aria-hidden />
           ) : (
             <IconChat size={14} className="thread-item-icon" aria-hidden />
           )}
-          {!options?.global && sessionPinned(session, meta) ? (
+            prefix={<>{!options?.global && sessionPinned(session, meta) ? (
             <IconPin size={11} className="thread-item-pin" aria-hidden />
           ) : null}
           {session.source === "pi-native" ? (
             <span className="thread-item-source" title="Native Pi session">Pi</span>
-          ) : null}
-          <span className="thread-item-copy">
-            <ScrollingThreadTitle title={taskTitle(session.title)} />
-            {sideAskParent ? (
+          ) : null}</>}
+            title={<ScrollingThreadTitle title={taskTitle(session.title)} />}
+            detail={sideAskParent ? (
               <span
                 className="thread-item-sideask"
                 aria-label={t("nav.sideAskSource", {
@@ -1755,7 +1721,7 @@ export function Sidebar({
                 {t("chat.sideAsk", { defaultValue: "SideAsk" })}
               </span>
             ) : null}
-          </span>
+          />
         </button>
         <div className="sidebar-row-actions">
           <TooltipButton
@@ -1880,7 +1846,7 @@ export function Sidebar({
               })();
             }}
           >
-            {entry.meta.pinned ? (
+            <SidebarProjectContent name={entry.name} icon={entry.meta.pinned ? (
               <IconStar
                 size={15}
                 fill="currentColor"
@@ -1889,8 +1855,7 @@ export function Sidebar({
               />
             ) : (
               <IconFolder size={15} strokeWidth={2} aria-hidden />
-            )}
-            <span>{entry.name}</span>
+            )} />
           </TooltipButton>
           <span id={`${projectId}-path-description`} className="sr-only">
             {entry.path}

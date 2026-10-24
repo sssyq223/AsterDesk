@@ -1,0 +1,24 @@
+/* Remote host adaptation only. Desktop keeps its original tokens and CSS. */
+#sessionDrawer{background:#f0f4f8;--ds-text-primary:var(--text);--ds-text-secondary:var(--text);--ds-text-muted:var(--muted);--ds-sidebar-icon:#63788e;--ds-bg-hover:#e1e8ef;--radius-sm:8px;--font-sans:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;--text-base:14px;--font-weight-normal:400;--leading-row:18px;--motion-duration-fast:120ms;--motion-ease-out:ease-out}
+:root[data-theme="dark"] #sessionDrawer{background:var(--surface);--ds-bg-hover:var(--surface-raised);--ds-sidebar-icon:var(--muted)}
+.remote-sidebar-list button{border:0;background:transparent;color:inherit;font-weight:400;border-radius:6px;min-height:30px}
+.remote-sidebar-list input{margin:4px 0 12px;background:transparent;font-size:12px;padding:7px 9px}
+.remote-sidebar-list .thread-item-copy{display:block;min-width:0;flex:1}
+.remote-sidebar-list .thread-item-main{min-height:32px}
+.remote-sidebar-list .project-toggle{display:flex;gap:8px;min-height:34px;padding:4px 6px;width:100%;text-align:left}
+.remote-sidebar-list .project-toggle>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.remote-sidebar-list .project-group{margin:0}
+.remote-sidebar-list .sidebar-session-group-body{padding-left:10px}
+.remote-sidebar-list .sidebar-section-collapse-toggle{display:flex;align-items:center;gap:4px;padding:4px 0;margin:13px 0 4px;color:var(--ds-sidebar-icon);font-size:13px}
+.remote-sidebar-list .sidebar-section-collapse-toggle .sidebar-list-label{line-height:18px}
+.remote-sidebar-list .sidebar-section-chevron{display:block;flex:0 0 12px}
+.remote-sidebar-list .mobile-row-delete{padding:0;width:24px;min-height:28px;color:var(--muted);opacity:0}
+.remote-sidebar-list .thread-item:hover .mobile-row-delete,.remote-sidebar-list .thread-item:focus-within .mobile-row-delete{opacity:1}
+@media(hover:none){.remote-sidebar-list .mobile-row-delete{opacity:1}}
+.remote-sidebar-list .mobile-session-state{position:absolute;right:29px;width:6px;height:6px;border-radius:50%;background:var(--warning)}
+.remote-sidebar-list .mobile-session-state.error{background:var(--danger)}
+.remote-sidebar-list .mobile-session-state.running{background:var(--status-connected)}
+.remote-sidebar-list .thread-item:has(.mobile-session-state) .thread-item-main{padding-right:10px}
+#sessionDrawer .drawer-head{font-size:16px;padding:0 4px;margin-bottom:14px}
+#sessionDrawer .drawer-actions #newSessionButton{background:transparent;color:var(--text);border:0;text-align:left;font-weight:400}
+#sessionDrawer .drawer-actions #refresh{flex:0 0 auto;white-space:nowrap;font-size:12px;background:transparent;border:0;color:var(--muted)}

@@ -66,3 +66,5 @@ export * from "./wallpaper-engine.js";
 export * from "./native-web-search.js";
 export * from "./types/lan-remote.js";
 export * from "./types/relay-remote.js";
+
+export * from "./sidebar-snapshot.js";
