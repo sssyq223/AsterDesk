@@ -13,6 +13,16 @@ describe("shared chat views", () => {
     expect(chatView({ kind: "summary", elapsed: "3s", steps: "2 steps" }).children).toHaveLength(3);
     expect(chatView({ kind: "summary" }).children).toHaveLength(0);
   });
+  it("preserves desktop timing typography and original separator spacing", () => {
+    const rule = sharedChatCss.match(/\.turn-process-label > \.chat-process-summary\{([^}]+)\}/)?.[1];
+    expect(rule).toContain("display:inline");
+    expect(rule).toContain("font:inherit");
+    expect(rule).toContain("color:inherit");
+    expect(rule).toContain("gap:0");
+    expect(sharedChatCss).toContain(".turn-process-label .chat-process-separator{opacity:1}");
+    const separator = chatView({ kind: "summary", elapsed: "29s", steps: "6 steps" }).children?.[1];
+    expect(separator?.className).toContain("transcript-meta-separator");
+  });
   it("actions do not default to form submission", () => {
     const view = chatView({ kind: "action", label: "Allow", primary: true });
     expect(view.attributes?.type).toBe("button");

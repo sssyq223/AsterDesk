@@ -11,16 +11,25 @@ let browser;let stderr='';child.stderr.on('data',b=>stderr+=b);
  browser=await chromium.launch({headless:true,...(process.env.ASTERDESK_BROWSER_EXECUTABLE?{executablePath:process.env.ASTERDESK_BROWSER_EXECUTABLE}:{})});
  const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
- const u=new URL(address.url);u.hostname='127.0.0.1';await page.goto(u.href);await page.locator('.project-toggle').filter({hasText:'AsterDesk'}).click();await page.getByText('跨端协作与确认测试',{exact:true}).click();
+ const u=new URL(address.url);u.hostname='127.0.0.1';await page.goto(u.href);
+ await page.locator('#composer:not([hidden])').waitFor();
+ assert.equal(await page.locator('#sessionTitle').innerText(),'新对话');
+ assert.equal(await page.locator('#app').evaluate(n=>n.classList.contains('drawer-open')),false);
+ const centered=await page.locator('#openSessions').evaluate(n=>{const b=n.getBoundingClientRect(),s=n.querySelector('svg').getBoundingClientRect();return Math.abs((b.left+b.right)-(s.left+s.right))<1&&Math.abs((b.top+b.bottom)-(s.top+s.bottom))<1});assert.equal(centered,true);
+ const headerLayout=await page.locator('.conversation-head').evaluate(n=>{const children=[...n.children].map(c=>c.getBoundingClientRect());return {centers:children.map(r=>(r.top+r.bottom)/2),overflow:document.documentElement.scrollWidth>innerWidth}});assert.ok(Math.max(...headerLayout.centers)-Math.min(...headerLayout.centers)<1);assert.equal(headerLayout.overflow,false);
+ await page.screenshot({path:path.join(scratch,'mobile-new-conversation.png'),fullPage:true});
+ await page.locator('#openSessions').click();await page.locator('.project-toggle').filter({hasText:'AsterDesk'}).click();await page.getByText('跨端协作与确认测试',{exact:true}).click();
  await page.getByText('评审通过：消息来源和完成报告已同步。',{exact:true}).waitFor();
  await page.getByRole('button',{name:'来自 独立评审',exact:true}).waitFor();
  assert.equal(await page.locator('#chat').innerText().then(s=>s.includes('"error":null')),false);
  assert.equal(await page.locator('#queueStack').isVisible(),false);
+ const bubble=await page.locator('#chat .message-row.user .message-text').first().evaluate(n=>{const s=getComputedStyle(n);return {radius:s.borderRadius,padding:s.padding,lineHeight:s.lineHeight}});assert.equal(bubble.radius,'12px');assert.equal(bubble.padding,'10px 14px');
+
  await page.screenshot({path:path.join(scratch,'mobile-collaboration-report.png'),fullPage:true});
  await page.locator('#prompt').fill('开始隔离协作测试');await page.locator('#send').click();
  await page.getByRole('button',{name:'允许一次',exact:true}).waitFor();
  // Reload restores the pending approval from Host, without the old socket request id.
- await page.reload();await page.locator('.project-toggle').filter({hasText:'AsterDesk'}).click();await page.getByText('跨端协作与确认测试',{exact:true}).click();await page.getByRole('button',{name:'允许一次',exact:true}).waitFor();
+ await page.reload();await page.locator('#composer:not([hidden])').waitFor();await page.locator('#openSessions').click();await page.locator('.project-toggle').filter({hasText:'AsterDesk'}).click();await page.getByText('跨端协作与确认测试',{exact:true}).click();await page.getByRole('button',{name:'允许一次',exact:true}).waitFor();
  await page.getByRole('button',{name:'允许一次',exact:true}).click();
  await page.getByText('评审后如何继续？',{exact:true}).waitFor();
  await page.locator('.choice-chip').filter({hasText:'继续开发'}).click();await page.getByRole('textbox',{name:'输入其他答案',exact:true}).fill('先做备份');

@@ -54,6 +54,10 @@ export const sharedChatCss = `
 .chat-ui .chat-action:disabled{opacity:.5;cursor:default}
 .chat-ui .chat-action:focus-visible{outline:2px solid var(--chat-ui-muted);outline-offset:2px}
 .chat-process-summary{display:inline-flex;align-items:baseline;flex-wrap:wrap;gap:6px;color:var(--ds-text-muted,var(--muted,#64748b));font-size:var(--font-size-sm,13px);font-weight:400;line-height:1.6;font-variant-numeric:tabular-nums}
+/* The desktop owns typography and middot spacing. Do not stack mobile flex
+   gaps on top of its existing transcript-meta-separator margins. */
+.turn-process-label > .chat-process-summary{display:inline;font:inherit;color:inherit;font-variant-numeric:inherit;gap:0}
+.turn-process-label .chat-process-separator{opacity:1}
 .chat-process-separator{opacity:.8}
 .chat-tool-label{font-size:var(--text-sm,13px);font-weight:400;line-height:1.6;overflow-wrap:anywhere}
 .chat-ui .chat-action.chat-action-primary{background:var(--chat-ui-primary);color:var(--chat-ui-on-primary)}
