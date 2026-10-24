@@ -57,7 +57,7 @@ describe("shared mobile collaboration presentation", () => {
   }
 
   it("history and live events retain the same provenance and replay without duplicate messages", () => {
-    const api = new Function(`${presentation()}; const text=v=>String(v??''),turnState={},transcript=new Map(); ${normalizers}; ${section("function applyMessageEvent(", "function handleSessionEvent(")}; return {normalizeItem,applyMessageEvent,upsertMessage,transcript,displayMessageText}`)();
+    const api = new Function(`${presentation()}; const text=v=>String(v??''),turnState={},transcript=new Map(),hasMoreHistory=false; ${normalizers}; ${section("function applyMessageEvent(", "function handleSessionEvent(")}; return {normalizeItem,applyMessageEvent,upsertMessage,transcript,displayMessageText}`)();
     const message = { id: "callback", role: "user", content: JSON.stringify(report), sessionMessage: origin };
     const history = api.normalizeItem({ id: message.id, itemType: "user_message", content: message });
     api.upsertMessage(history);
@@ -245,5 +245,38 @@ describe("compact mobile queue", () => {
     await api.moveQueueTurn('c',0);
     expect(calls).toEqual([['turn/reorder',{turnId:'c',direction:{sessionId:'s',targetId:'a',placement:'before'}}]]);
     expect(api.get().map((turn:any)=>turn.id)).toEqual(['c','a','b']);
+  });
+});
+
+
+describe("history and live-cache reconciliation", () => {
+  function merger() {
+    return new Function(`const storableMessage=message=>Boolean(message?.id);${section("function messageOrderTime(", "function upsertMessage(")};return mergeTranscriptHistory`)();
+  }
+  const message=(id:string,time:string,text=id)=>({id,role:'user',createdAt:`2026-10-24T${time}:00.000Z`,text});
+  it("does not append an afternoon cached input after the evening history page", () => {
+    const merge=merger();
+    const history=[message('evening','14:06'),message('continue','14:08')];
+    const result=merge(history,[message('afternoon','07:54'),message('stream','14:09')],true);
+    expect([...result.keys()]).toEqual(['evening','continue','stream']);
+  });
+  it("inserts a delayed event inside the visible window and updates matching IDs in place", () => {
+    const merge=merger();
+    const result=merge([message('a','14:00'),message('c','14:06')],[message('b','14:03'),message('c','14:06','updated')],true);
+    expect([...result.keys()]).toEqual(['a','b','c']);
+    expect(result.get('c').text).toBe('updated');
+  });
+  it("keeps history order authoritative and handles empty history and equal or missing times", () => {
+    const merge=merger();
+    expect([...merge([message('a','14:06'),message('b','14:00')],[],false).keys()]).toEqual(['a','b']);
+    expect([...merge([], [message('a','14:00')],true).keys()]).toEqual(['a']);
+    expect([...merge([message('a','14:00')],[message('b','14:00'),{id:'stream'}],true).keys()]).toEqual(['a','b','stream']);
+    expect([...merge([message('b','14:06')],[message('a','07:54')],false).keys()]).toEqual(['a','b']);
+  });
+  it("does not let an older history request change a newly selected session", async () => {
+    let resolve:any;const request=new Promise(done=>resolve=done);
+    const api=new Function('call',`let currentSession='old',sessionSelection=1,ws={},hasMoreHistory=true,loadingHistory=false,oldestItemId='cursor',transcript=new Map();const document={documentElement:{scrollHeight:100}},renderTranscript=()=>{},normalizeItem=item=>item,visibleMessage=()=>true,showToast=()=>{throw Error('stale toast')},requestAnimationFrame=()=>{throw Error('stale scroll')};${section('async function loadOlderHistory(', 'function updateQueuedTurn(')};return {loadOlderHistory,switchSession(){currentSession='new';sessionSelection++;loadingHistory=true;transcript=new Map([['new',{id:'new'}]])},read(){return {ids:[...transcript.keys()],loadingHistory,oldestItemId}}}`)(()=>request);
+    const loading=api.loadOlderHistory();api.switchSession();resolve({items:[{id:'old-message'}],hasMore:false});await loading;
+    expect(api.read()).toEqual({ids:['new'],loadingHistory:true,oldestItemId:'cursor'});
   });
 });

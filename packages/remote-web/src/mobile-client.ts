@@ -217,7 +217,26 @@ function normalizeItem(item){if(!item)return null;const value=item.content&&type
 function storableMessage(message){return message&&['user','assistant','tool'].includes(message.role)&&!isInternalMessage(message)&&(message.role==='tool'||message.text||message.thinking||message.attachments?.length||message.status==='streaming')}
 function isMobileThinkingActive(message){return Boolean(turnState.active&&message?.thinking&&!message.text&&(message.status==='streaming'||message.status==='running'))}
 function visibleMessage(message){return storableMessage(message)&&(message.role==='tool'||message.text||isMobileThinkingActive(message)||message.attachments?.length||message.status==='streaming'&&message.role==='user')}
-function upsertMessage(message){if(!storableMessage(message))return;const previous=transcript.get(message.id)||{};transcript.set(message.id,{...previous,...message})}
+function messageOrderTime(message){const value=message?.createdAt;if(value===undefined||value===null)return null;const time=typeof value==='number'?value:Date.parse(value);return Number.isFinite(time)?time:null}
+function mergeTranscriptHistory(history,overlays,hasEarlierHistory){
+ const ordered=[],byId=new Map();
+ for(const message of history){if(!storableMessage(message))continue;if(byId.has(message.id))continue;ordered.push(message);byId.set(message.id,message)}
+ const firstTime=ordered.map(messageOrderTime).find(time=>time!==null);
+ for(const message of overlays){
+  if(!storableMessage(message))continue;
+  const previous=byId.get(message.id);
+  if(previous){Object.assign(previous,message);continue}
+  const time=messageOrderTime(message);
+  // The live cache survives turns. A paged history window must not resurrect
+  // completed messages from before that window at its end.
+  if(hasEarlierHistory&&firstTime!==undefined&&time!==null&&time<firstTime)continue;
+  const index=time===null?-1:ordered.findIndex(item=>{const other=messageOrderTime(item);return other!==null&&other>time});
+  if(index<0)ordered.push(message);else ordered.splice(index,0,message);
+  byId.set(message.id,message);
+ }
+ return new Map(ordered.map(message=>[message.id,message]));
+}
+function upsertMessage(message){if(!storableMessage(message))return;const previous=transcript.get(message.id);if(previous){transcript.set(message.id,{...previous,...message});return}const merged=mergeTranscriptHistory([...transcript.values()],[message],hasMoreHistory);transcript.clear();for(const [id,item] of merged)transcript.set(id,item)}
 function formatElapsed(ms){const seconds=Math.max(0,Math.ceil(ms/1000));if(seconds<60)return seconds+'秒';return Math.floor(seconds/60)+'分'+String(seconds%60).padStart(2,'0')+'秒'}
 let submittedReading=null,submittedReserve=0,manualTranscriptScroll=false;
 function resetSubmittedReading(){submittedReading=null;submittedReserve=0;manualTranscriptScroll=false;const chat=$('#chat');if(chat)chat.style.paddingBottom=''}
@@ -276,19 +295,23 @@ function renderPendingAttachments(){const root=$('#attachmentList');root.innerHT
 async function loadOlderHistory(){
   if(!currentSession||!hasMoreHistory||loadingHistory)return;
   loadingHistory=true;renderTranscript();
-  const beforeHeight=document.documentElement.scrollHeight;
+  const beforeHeight=document.documentElement.scrollHeight,sessionId=currentSession,selection=sessionSelection,socket=ws;
+  const isCurrent=()=>sessionId===currentSession&&selection===sessionSelection&&socket===ws;
   try{
-    const result=await call('session/history',{sessionId:currentSession,...(oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
+    const result=await call('session/history',{sessionId,...(oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
+    if(!isCurrent())return;
     const older=new Map();
-    for(const item of result.items||[]){const message=normalizeItem(item);if(message&&visibleMessage(message))older.set(message.id,message)}
+    for(const item of result.items||[]){const message=normalizeItem(item);if(message&&storableMessage(message))older.set(message.id,message)}
     for(const [id,message] of transcript)if(!older.has(id))older.set(id,message);
     transcript=older;
     oldestItemId=result.items?.[0]?.id||oldestItemId;
     hasMoreHistory=Boolean(result.hasMore);
-  }catch(error){showToast(error instanceof Error?error.message:String(error))}
+  }catch(error){if(isCurrent())showToast(error instanceof Error?error.message:String(error))}
   finally{
-    loadingHistory=false;renderTranscript();
-    requestAnimationFrame(()=>window.scrollBy(0,document.documentElement.scrollHeight-beforeHeight));
+    if(isCurrent()){
+      loadingHistory=false;renderTranscript();
+      requestAnimationFrame(()=>{if(isCurrent())window.scrollBy(0,document.documentElement.scrollHeight-beforeHeight)});
+    }
   }
 }
 function updateQueuedTurn(turn){
@@ -533,7 +556,7 @@ async function selectSession(session,element){
     // Hydrate before subscribing: replay may arrive before the subscribe response.
     transcript=new Map();
     const historyItems=snapshot.items||[];const activeItems=snapshot.activeItems||[];
-    for(const item of [...historyItems,...activeItems]){const message=normalizeItem(item);if(message)upsertMessage(message)}
+    transcript=mergeTranscriptHistory(historyItems.map(normalizeItem),activeItems.map(normalizeItem),Boolean(snapshot.hasMoreHistory));
     oldestItemId=historyItems[0]?.id||null;hasMoreHistory=Boolean(snapshot.hasMoreHistory);
     queuedTurns=[...(snapshot.queuedTurns||[])].filter(turn=>turn.status==='queued');
     pendingInteractions=pendingInteractions.filter(item=>item.request.sessionId!==session.id);
