@@ -135,6 +135,7 @@ impl Database {
                 tx.execute_batch(SCHEMA_LATEST)?;
                 tx.execute_batch(PLAN_APPROVALS_SCHEMA)?;
                 tx.execute_batch(crate::session_collaboration::SCHEMA)?;
+                tx.execute_batch(MEMORY_SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
                 tx.commit()?;
             }
@@ -183,12 +184,16 @@ impl Database {
             19 => {
                 migrate_v19_to_v20(&conn, path)?;
             }
+            20 => {
+                migrate_v20_to_v21(&conn, path)?;
+            }
             legacy @ 1..=6 => {
                 let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
                 drop(conn);
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
+            21 | 22 => {}
             SCHEMA_VERSION => {}
             other => {
                 return Err(anyhow!(
@@ -217,7 +222,15 @@ impl Database {
         }
         if migrated_version == 19 {
             migrate_v19_to_v20(&conn, path)?;
+            migrated_version = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         }
+        if migrated_version == 20 {
+            migrate_v20_to_v21(&conn, path)?;
+        }
+        let daily_version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if daily_version == 21 { migrate_v21_to_v22(&conn, path)?; }
+        let independent_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if independent_version == 22 { migrate_v22_to_v23(&conn, path)?; }
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;
         crate::session_collaboration::recover(&db)?;

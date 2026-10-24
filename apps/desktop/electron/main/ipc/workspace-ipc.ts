@@ -471,6 +471,24 @@ export function registerWorkspaceIpc({
       sessionsRemoved: Number(result?.sessionsRemoved ?? 0),
     };
   });
+  const memoryRpc = async (method: string, input: unknown) => {
+    if (!host) throw new Error("host unavailable");
+    return host.call(method, input);
+  };
+  handle(IPC.invoke.memorySettingsGet, (input: unknown = {}) => memoryRpc("memory.settings.get", input));
+  handle(IPC.invoke.memorySettingsSet, (input: unknown = {}) => memoryRpc("memory.settings.set", input));
+  handle(IPC.invoke.memoryManage, (input: unknown = {}) => memoryRpc("memory.manage", input));
+  handle(IPC.invoke.memoryList, (input: unknown = {}) => memoryRpc("memory.list", input));
+  handle(IPC.invoke.memorySearch, (input: unknown = {}) => memoryRpc("memory.search", input));
+  handle(IPC.invoke.memoryGet, (input: unknown = {}) => memoryRpc("memory.get", input));
+  handle(IPC.invoke.memorySave, (input: unknown = {}) => memoryRpc("memory.save", input));
+  handle(IPC.invoke.memoryUpdate, (input: unknown = {}) => memoryRpc("memory.update", input));
+  handle(IPC.invoke.memoryForget, (input: unknown = {}) => memoryRpc("memory.forget", input));
+  handle(IPC.invoke.memoryRestore, (input: unknown = {}) => memoryRpc("memory.restore", input));
+  handle(IPC.invoke.memoryAudit, (input: unknown = {}) => memoryRpc("memory.audit", input));
+  handle(IPC.invoke.memoryCandidateList, (input: unknown = {}) => memoryRpc("memory.candidate.list", input));
+  handle(IPC.invoke.memoryCandidateAccept, (input: unknown = {}) => memoryRpc("memory.candidate.accept", input));
+  handle(IPC.invoke.memoryCandidateReject, (input: unknown = {}) => memoryRpc("memory.candidate.reject", input));
 
   handle(
     IPC.invoke.projectMemoryGet,

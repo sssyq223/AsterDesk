@@ -191,6 +191,7 @@ function createRuntime(
     subagentModelKeys: overrides.subagentModelKeys,
     projectInstructions: overrides.projectInstructions,
     projectMemory: overrides.projectMemory,
+
     pluginSkills: overrides.pluginSkills,
     onEvent: overrides.onEvent ?? vi.fn(),
   });
@@ -1842,10 +1843,10 @@ describe("DesktopAgentRuntime live activity", () => {
         ([envelope]) => (envelope as any).event?.type === "status",
       ).length,
     ).toBe(statusCount);
-
     await runtime.dispose();
   });
 });
+
 
 describe("DesktopAgentRuntime deferred tool catalog", () => {
   it("marks OpenAI-compatible requests for parallel tool calls", async () => {
@@ -2988,6 +2989,214 @@ describe("DesktopAgentRuntime plan transitions", () => {
     expect(internal.content).toContain("verify every acceptance criterion");
     expect(internal.content).not.toContain("Execute the approved implementation plan");
 
+    await runtime.dispose();
+  });
+
+  it("restores and persists Goal continuation accounting through Host", async () => {
+    const calls: Array<[string, any]> = [];
+    const host = {
+      call: vi.fn(async (method: string, params: any) => {
+        calls.push([method, params]);
+        if (method === "plans.claimGoalContinuation") {
+          return { admitted: true };
+        }
+        if (method !== "plans.goalProgress") return undefined;
+        if (params.attempt === undefined) {
+          return {
+            executionId: "execution-goal-progress",
+            continuationCount: 6,
+            allowContinuation: true,
+          };
+        }
+        return {
+          executionId: "execution-goal-progress",
+          continuationCount: 7,
+          allowContinuation: false,
+          stopReason: "continuation_budget_exhausted",
+        };
+      }),
+    };
+    const runtime = createRuntime({ host, mode: "goal" });
+    (runtime as any).approvedGoalExecutionId = "execution-goal-progress";
+    (runtime as any).approvedGoalCriteria = ["tests pass"];
+    (runtime as any).turnId = "turn-goal-progress";
+
+    await (runtime as any).restoreGoalProgress("execution-goal-progress");
+    expect((runtime as any).goalContinuationCount).toBe(6);
+    const allowed = await (runtime as any).recordGoalProgress(
+      7,
+      "Still checking the final test.",
+    );
+
+    expect(allowed).toBe(false);
+    // The Host has recorded attempt 7, but no new local continuation is
+    // admitted when it returns allowContinuation=false.
+    expect((runtime as any).goalContinuationCount).toBe(6);
+    expect(await (runtime as any).claimGoalContinuation(7)).toBe(true);
+    expect(calls).toEqual([
+      ["plans.goalProgress", { executionId: "execution-goal-progress" }],
+      [
+        "plans.goalProgress",
+        expect.objectContaining({
+          executionId: "execution-goal-progress",
+          turnId: "turn-goal-progress",
+          attempt: 7,
+          outcome: "progress",
+          checkpoint: expect.objectContaining({
+            phase: "awaiting_completion_audit",
+            criteriaCount: 1,
+          }),
+        }),
+      ],
+      [
+        "plans.claimGoalContinuation",
+        {
+          executionId: "execution-goal-progress",
+          turnId: "turn-goal-progress",
+          attempt: 7,
+        },
+      ],
+    ]);
+
+    await runtime.dispose();
+  });
+
+  it("keeps an approved goal alive until its evidence audit is accepted", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ mode: "goal", onEvent });
+    const agent = (runtime as any).agent;
+    const handleAgentEvent = (runtime as any).handleAgentEvent.bind(runtime);
+    const firstMessage = assistantMessage({
+      content: [{ type: "text", text: "The implementation is in place; I am checking the remaining criterion." }],
+    });
+    const finalMessage = assistantMessage({
+      content: [{ type: "text", text: "All acceptance criteria are met; see the evidence audit above." }],
+    });
+    let attempts = 0;
+    agent.waitForIdle = vi.fn(async () => undefined);
+    agent.continue = vi.fn(async () => {
+      attempts += 1;
+      agent.state.messages = [
+        { role: "user", content: "execute the approved goal", timestamp: 1 },
+      ];
+      if (attempts === 2) {
+        expect(agent.state.systemPrompt).toContain("<goal_continuation>");
+        const tool = (runtime as any).toolCatalog.get("CompleteGoal");
+        const invalid = await tool.execute("goal-audit-invalid", {
+          criteria: [{ id: "build", status: "unmet", evidence: "not checked" }],
+          summary: "Not ready",
+        });
+        expect(invalid.isError).toBe(true);
+        const fabricated = await tool.execute("goal-audit-fabricated", {
+          criteria: [
+            { id: "build", status: "met", evidence: "pnpm test passed" },
+            { id: "invented", status: "met", evidence: "not in the approved goal" },
+          ],
+          summary: "A fabricated criterion must not satisfy the goal.",
+        });
+        expect(fabricated.isError).toBe(true);
+        const accepted = await tool.execute("goal-audit-valid", {
+          criteria: [
+            { id: "build", status: "met", evidence: "pnpm test passed" },
+            { id: "runtime", status: "met", evidence: "runtime.test.ts passed" },
+          ],
+          summary: "Both checks passed.",
+        });
+        expect(accepted.isError).not.toBe(true);
+      }
+      const message = attempts === 1 ? firstMessage : finalMessage;
+      await handleAgentEvent({ type: "agent_start" });
+      await handleAgentEvent({ type: "turn_start" });
+      await handleAgentEvent({ type: "message_start", message: { role: "assistant", content: [] } });
+      await handleAgentEvent({ type: "message_end", message });
+      await handleAgentEvent({ type: "turn_end" });
+      await handleAgentEvent({ type: "agent_end", messages: [] });
+    });
+
+    const execution: PlanExecution = {
+      id: "execution-goal-audit",
+      proposalId: "proposal-goal-audit",
+      sessionId: "session-1",
+      kind: "goal",
+      plan: "# Goal\n\n## Acceptance criteria\n- build\n- runtime\n",
+      title: "Evidence-gated goal",
+      question: "Approve?",
+      artifact: {
+        relativePath: ".pi/goal/proposal-goal-audit.md",
+        sha256: "audit123",
+        sizeBytes: 55,
+      },
+      targetPermissionMode: "auto",
+      state: "running",
+    };
+
+    await runtime.executeApprovedPlan(execution, "execution-turn-goal-audit");
+    const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
+    expect(agent.continue).toHaveBeenCalledTimes(2);
+    expect(events.filter((event) => event.type === "agent_end")).toHaveLength(1);
+    expect(events.filter((event) => event.type === "error")).toHaveLength(0);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "message_end",
+        message: expect.objectContaining({
+          status: "complete",
+          content: "All acceptance criteria are met; see the evidence audit above.",
+        }),
+      }),
+    );
+    expect((runtime as any).approvedGoalExecutionId).toBeUndefined();
+    await runtime.dispose();
+  });
+
+  it("interrupts an approved goal after the bounded completion-audit budget", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ mode: "goal", onEvent });
+    const agent = (runtime as any).agent;
+    const handleAgentEvent = (runtime as any).handleAgentEvent.bind(runtime);
+    const unfinished = assistantMessage({
+      content: [{ type: "text", text: "I am still working on the next criterion." }],
+    });
+    let attempts = 0;
+    agent.waitForIdle = vi.fn(async () => undefined);
+    agent.continue = vi.fn(async () => {
+      attempts += 1;
+      agent.state.messages = [
+        { role: "user", content: "execute the approved goal", timestamp: 1 },
+      ];
+      await handleAgentEvent({ type: "agent_start" });
+      await handleAgentEvent({ type: "turn_start" });
+      await handleAgentEvent({ type: "message_start", message: { role: "assistant", content: [] } });
+      await handleAgentEvent({ type: "message_end", message: unfinished });
+      await handleAgentEvent({ type: "turn_end" });
+      await handleAgentEvent({ type: "agent_end", messages: [] });
+    });
+    const execution: PlanExecution = {
+      id: "execution-goal-budget",
+      proposalId: "proposal-goal-budget",
+      sessionId: "session-1",
+      kind: "goal",
+      plan: "# Goal\n\n## Acceptance criteria\n- keep working\n",
+      title: "Bounded goal",
+      question: "Approve?",
+      artifact: {
+        relativePath: ".pi/goal/proposal-goal-budget.md",
+        sha256: "budget123",
+        sizeBytes: 49,
+      },
+      targetPermissionMode: "auto",
+      state: "running",
+    };
+
+    await runtime.executeApprovedPlan(execution, "execution-turn-goal-budget");
+    const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
+    expect(agent.continue).toHaveBeenCalledTimes(9);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "error",
+        error: expect.objectContaining({ code: "GOAL_COMPLETION_REQUIRED" }),
+      }),
+    );
+    expect((runtime as any).approvedGoalExecutionId).toBeUndefined();
     await runtime.dispose();
   });
 });
@@ -9610,5 +9819,104 @@ describe("DesktopAgentRuntime hosted web search rounds (ADR 0297)", () => {
       { type: "text", text: "here is the news" },
     ]);
     await restored.dispose();
+  });
+});
+
+
+describe("opt-in active memory", () => {
+  it("serializes active memory guidance and tools into the actual provider request", async () => {
+    let active = true;
+    const call = vi.fn(async (method: string) => method === "memory.settings.get" ? { active, directory: { projectAvailable: false, groups: [{ scope: "daily", entries: [{ id: "directory-wire-record", title: "Stored navigation" }] }] } } : {});
+    const runtime = createRuntime({ host: { call, onNotification: vi.fn(() => () => {}) } });
+    const internal = runtime as any;
+    try {
+      for (const enabled of [true, false]) {
+        active = enabled;
+        await internal.refreshActiveMemory();
+        internal.resetDeferredToolsForPrompt();
+        const agent = internal.agent as Agent;
+        const requests: Record<string, unknown>[] = [];
+        const fetch = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+          requests.push(JSON.parse(typeof init?.body === "string" ? init.body : "{}"));
+          return new Response("fixture stops after request capture", { status: 400 });
+        });
+        const stream = await agent.streamFunction(agent.state.model, {
+          systemPrompt: agent.state.systemPrompt,
+          messages: [{ role: "user", content: "I am planning a weekly book club; budget 300.", timestamp: Date.now() }],
+          tools: agent.state.tools,
+        }, { fetch });
+        await stream.result();
+        expect(requests).toHaveLength(1);
+        const request = JSON.stringify(requests[0]);
+        expect(request.includes("Active memory is enabled")).toBe(enabled);
+        expect(request.includes("directory-wire-record")).toBe(enabled);
+        expect(request.includes('"name":"memory_save"')).toBe(enabled);
+        expect(request.includes('"name":"memory_recall"')).toBe(enabled);
+      }
+    } finally { await runtime.dispose(); }
+  });
+  it("exposes memory tools and guidance only after explicit session authorization", async () => {
+    let active = false;
+    const call = vi.fn(async (method: string) => method === "memory.settings.get" ? { active } : {});
+    const runtime = createRuntime({ host: { call, onNotification: vi.fn(() => () => {}) } });
+    const internal = runtime as any;
+    const memoryTools = () => internal.buildToolDefinitions().filter((tool: { name: string }) => tool.name.startsWith("memory_"));
+    expect(memoryTools()).toHaveLength(0);
+    expect(internal.composeSystemPrompt()).not.toContain("Active memory is enabled");
+    active = true;
+    await internal.refreshActiveMemory();
+    expect(memoryTools().map((tool: { name: string }) => tool.name)).toContain("memory_recall");
+    expect(internal.composeSystemPrompt()).toContain("Use the memory tools proactively during work");
+    active = false;
+    await internal.refreshActiveMemory();
+    expect(memoryTools()).toHaveLength(0);
+    expect(internal.composeSystemPrompt()).not.toContain("Active memory is enabled");
+    expect(call).not.toHaveBeenCalledWith("memory.autoSave", expect.anything());
+    await runtime.dispose();
+  });
+
+  it("fails closed if the settings request fails", async () => {
+    const call = vi.fn(async () => { throw new Error("host unavailable"); });
+    const runtime = createRuntime({ host: { call, onNotification: vi.fn(() => () => {}) } });
+    await (runtime as any).refreshActiveMemory();
+    expect((runtime as any).activeMemory).toBe(false);
+    expect((runtime as any).composeSystemPrompt()).not.toContain("Active memory is enabled");
+    await runtime.dispose();
+  });
+});
+
+
+describe("memory directory on prompt entry", () => {
+  it("refreshes the memory directory on real prompt entry without toggling opt-in", async () => {
+    let active = true;
+    let title = "directory-first-record";
+    const call = vi.fn(async (method: string) => method === "memory.settings.get" ? {
+      active, directory: { projectAvailable: false, groups: [{ scope: "daily", entries: [{ id: "record-1", title }] }] },
+    } : {});
+    const runtime = createRuntime({ host: { call, onNotification: vi.fn(() => () => {}) } });
+    const agent = (runtime as any).agent as Agent;
+    const captured: any[] = [];
+    agent.streamFunction = (_model, context) => {
+      captured.push(context);
+      const stream = createAssistantMessageEventStream();
+      const message = assistantMessage({ content: [{ type: "text", text: "done" }] }) as AssistantMessage;
+      stream.push({ type: "done", reason: "stop", message });
+      stream.end();
+      return stream;
+    };
+    try {
+      await runtime.prompt("Continue my earlier task without repeating its original keywords.");
+      expect(call).toHaveBeenCalledWith("memory.settings.get", { sessionId: "session-1", includeDirectory: true });
+      expect(captured.at(-1).systemPrompt).toContain(title);
+      expect(captured.at(-1).systemPrompt).toContain('"projectAvailable":false');
+      title = "directory-updated-record";
+      await runtime.prompt("Continue again.");
+      expect(captured.at(-1).systemPrompt).toContain(title);
+      expect(captured.at(-1).systemPrompt).not.toContain("directory-first-record");
+      active = false;
+      await runtime.prompt("Memory is now disabled.");
+      expect(captured.at(-1).systemPrompt).not.toContain(title);
+      expect(captured.at(-1).tools.some((t: any) => t.name.startsWith("memory_"))).toBe(false);
+    } finally { await runtime.dispose(); }
   });
 });

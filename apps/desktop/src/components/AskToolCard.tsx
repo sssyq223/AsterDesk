@@ -129,10 +129,10 @@ export function AskToolCard({ request, queued = 0 }: { request: PendingAsk; queu
           <div className="asktool-card-title" role="status" aria-live="polite">
             {t("askTool.title")}
           </div>
-          <div className="asktool-card-progress">
+          {(request.questions.length > 1 || queued > 0) && <div className="asktool-card-progress">
             {t("askTool.progress", { current: index + 1, total: request.questions.length })}
             {queued > 0 ? <span> · {t("askTool.queued", { count: queued })}</span> : null}
-          </div>
+          </div>}
         </div>
         <button
           type="button"
@@ -144,7 +144,7 @@ export function AskToolCard({ request, queued = 0 }: { request: PendingAsk; queu
         </button>
       </div>
 
-      <div className="asktool-indicators" aria-label={t("askTool.indicatorLabel")}>
+      {request.questions.length > 1 && <div className="asktool-indicators" aria-label={t("askTool.indicatorLabel")}>
         {statuses.map((status, statusIndex) => (
           <button
             key={`${request.requestId}-${statusIndex}`}
@@ -155,11 +155,11 @@ export function AskToolCard({ request, queued = 0 }: { request: PendingAsk; queu
             onClick={() => setIndex(statusIndex)}
           />
         ))}
-      </div>
+      </div>}
 
-      <div className="asktool-question-number">
+      {request.questions.length > 1 && <div className="asktool-question-number">
         {t("askTool.questionNumber", { number: index + 1 })}
-      </div>
+      </div>}
       <h3 className="asktool-question">{current.question}</h3>
       <div className="asktool-options" role={current.multiSelect ? "group" : "radiogroup"}>
         {current.options.map((option) => {
@@ -174,7 +174,7 @@ export function AskToolCard({ request, queued = 0 }: { request: PendingAsk; queu
               role={current.multiSelect ? "checkbox" : "radio"}
               onClick={() => selectOption(option)}
             >
-              <span className="asktool-option-mark" aria-hidden>{selected ? "✓" : ""}</span>
+              <span className="asktool-option-mark" aria-hidden></span>
               <span>{option}</span>
             </button>
           );
@@ -187,7 +187,7 @@ export function AskToolCard({ request, queued = 0 }: { request: PendingAsk; queu
           role={current.multiSelect ? "checkbox" : "radio"}
           onClick={() => selectOption(CUSTOM_OPTION)}
         >
-          <span className="asktool-option-mark" aria-hidden>{currentDraft.customSelected ? "✓" : ""}</span>
+          <span className="asktool-option-mark" aria-hidden></span>
           <span>{t("askTool.customOption")}</span>
         </button>
       </div>
@@ -197,6 +197,16 @@ export function AskToolCard({ request, queued = 0 }: { request: PendingAsk; queu
           value={currentDraft.customText}
           placeholder={t("askTool.customPlaceholder")}
           aria-label={t("askTool.customOption")}
+          disabled={resolving}
+          onKeyDown={(event) => {
+            if (
+              event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
+              event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+            ) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!resolving && !event.repeat && currentValues(currentDraft).length > 0) next();
+          }}
           onChange={(event) =>
             updateDraft((draft) => ({ ...draft, customText: event.target.value, skipped: false }))
           }

@@ -1,0 +1,26 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import test from "node:test";
+const require = createRequire(import.meta.url);
+const { parse } = createRequire(require.resolve("vite"))("postcss");
+const rules = [];
+for (const name of ["messages", "chat-shell"]) {
+  parse(readFileSync(new URL(`../src/styles/${name}.css`, import.meta.url), "utf8")).walkRules(rule => rules.push(rule));
+}
+const value = (selector, prop) => rules.filter(rule => rule.selectors.includes(selector)).flatMap(rule => rule.nodes.filter(n => n.type === "decl" && n.prop === prop).map(n => n.value)).at(-1);
+test("collaboration and user bubbles share geometry and text rhythm", () => {
+  for (const prop of ["width", "max-width"]) assert.equal(value(".message-row.user .message-col", prop), value(".message-row.session-message .message-col", prop));
+  for (const prop of ["width", "max-width", "padding", "border-radius", "font-size", "line-height"]) {
+    const a = value(".message-row.user .message-bubble", prop);
+    assert.ok(a, prop);
+    assert.equal(value(".message-row.session-message .message-bubble", prop), a, prop);
+  }
+});
+test("collaboration retains distinct colors and source identity", () => {
+  assert.equal(value(".message-row.user .message-bubble", "background"), "var(--ds-user-message-bg)");
+  assert.equal(value(".message-row.session-message .message-bubble", "background"), "var(--ds-bg-sidebar)");
+  const row = readFileSync(new URL("../src/features/chat/transcript/MessageRow.tsx", import.meta.url), "utf8");
+  assert.match(row, /isSessionMessage/);
+  assert.match(row, /sessionCollaboration.agentMessage/);
+});

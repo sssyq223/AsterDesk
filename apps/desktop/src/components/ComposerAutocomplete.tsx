@@ -71,9 +71,8 @@ function CommandIcon({ command }: { command: ComposerCommand }) {
   if (command.kind === "builtin") {
     if (name === "new") return <IconNewSession size={14} />;
     if (name === "compact") return <IconArchive size={14} />;
-    if (name === "goal-mode") return <IconTarget size={14} />;
-    if (name === "plan-mode") return <IconListChecks size={14} />;
-    if (name === "agent-mode") return <IconBot size={14} />;
+    if (name === "goal") return <IconTarget size={14} />;
+    if (name === "plan") return <IconListChecks size={14} />;
   }
 
   // Application commands use their action rather than a shared command glyph.

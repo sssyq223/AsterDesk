@@ -607,6 +607,7 @@ export const AssistantTurn = memo(function AssistantTurn({
       className={`message-row assistant assistant-turn${streaming ? " streaming" : ""}`}
       ref={assistantRowRef}
       data-minimap-id={entry.anchorId}
+      data-turn-settled={!isActive ? "true" : undefined}
       data-row-role="assistant"
       onMouseUp={(event) => {
         // Keep a snapshot before the user clicks the SideAsk action. Clicking

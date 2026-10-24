@@ -148,6 +148,7 @@ export const tr = {
     chatWidth: "Sohbet genişliği: {{width}} piksel",
     sessionActions: "Oturum eylemleri",
     renameTask: "Görevi yeniden adlandır",
+    sessionMemory: "Bellek yönetimi",
     sessionRunning: "Çalışıyor",
     sessionSelected: "Seçili",
     sessionCompleted: "Bitti",
@@ -449,6 +450,48 @@ export const tr = {
     toolFetched: "Alındı",
     toolDelegated: "Devredildi",
     toolUsed: "Kullanılan",
+    memoryTool: {
+      managementDescription: "Tüm konuşmaların anılarını ve bekleyen isteklerini yönetin. Konuşmayı silmek anıları silmez.",
+      notificationBody: "İncelemek ve onaylamak için bildirimleri açın. Onayınıza kadar kaydedilmez.",
+      "scope": {
+        "generic": "bellek",
+        "daily": "günlük bellek",
+        "project": "proje belleği",
+        "session": "oturum belleği",
+        "global": "uzun süreli kullanıcı belleği"
+      },
+      "pending": "{{scope}} · Onay bekliyor",
+      "action": {
+        "read": "{{scope}} · Oku",
+        "write": "{{scope}} · Yaz",
+        "update": "{{scope}} · Güncelle",
+        "search": "{{scope}} · Ara",
+        "recall": "{{scope}} · Hatırla",
+        "list": "{{scope}} · Listele",
+        "forget": "{{scope}} · Sil",
+        "restore": "{{scope}} · Geri yükle"
+      },
+      "running": {
+        "read": "{{scope}} · Okunuyor",
+        "write": "{{scope}} · Yazılıyor",
+        "update": "{{scope}} · Güncelleniyor",
+        "search": "{{scope}} · Aranıyor",
+        "recall": "{{scope}} · Hatırlanıyor",
+        "list": "{{scope}} · Listeleniyor",
+        "forget": "{{scope}} · Siliniyor",
+        "restore": "{{scope}} · Geri yükleniyor"
+      },
+      "done": {
+        "read": "{{scope}} · Okundu",
+        "write": "{{scope}} · Yazıldı",
+        "update": "{{scope}} · Güncellendi",
+        "search": "{{scope}} · Arandı",
+        "recall": "{{scope}} · Hatırlandı",
+        "list": "{{scope}} · Listelendi",
+        "forget": "{{scope}} · Silindi",
+        "restore": "{{scope}} · Geri yüklendi"
+      }
+    },
     toolReading: "Okunuyor",
     toolListing: "Listeleniyor",
     toolSearching: "Aranıyor",
@@ -646,6 +689,7 @@ export const tr = {
     editing: "Hedefi düzenle",
     syncHint: "Eşitleme mevcut çalışmayı kesintiye uğratmaz",
     inProgress: "Devam eden hedef",
+    completed: "Hedef tamamlandı",
     pause: "Hedefi duraklat",
     close: "Hedef durumunu kapat",
   },

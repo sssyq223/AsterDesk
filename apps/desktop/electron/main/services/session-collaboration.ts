@@ -284,8 +284,17 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
             checkCurrent(host, input.signal);
             const models = listReadyPluginModels(listed.providers, settings);
             const requested = text(data, "modelKey", false);
+            // Omission inherits the trusted source session, never catalog ordering.
+            // Do not fetch a transcript when only the session's model is needed.
+            const current = requested ? undefined : await host.call<{
+              session?: { providerId?: string; modelId?: string } | null;
+            }>("session.get", { id: source.sourceSessionId, messageLimit: 1, contentLimit: 1 });
+            checkCurrent(host, input.signal);
+            const inherited = models.find((item) =>
+              item.providerId === current?.session?.providerId && item.modelId === current?.session?.modelId,
+            );
             const chosen = requested ? models.find((item) => item.key === requested)
-              : models.find((item) => item.availableForSubagents) ?? models.find((item) => item.isDefault);
+              : inherited ?? models.find((item) => item.isDefault);
             if (!chosen) fail("MODEL_NOT_CONFIGURED", "No matching configured model is available");
             // A worker the agent starts is AI-driven delegation, so naming a model here
             // needs that model's own `availableForSubagents` opt-in — the gate `Task.model`

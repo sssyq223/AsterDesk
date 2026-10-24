@@ -1,0 +1,56 @@
+.dialog.memory-manager-dialog {
+  width: min(960px, calc(100vw - 40px));
+  height: min(780px, calc(100dvh - 48px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.memory-manager-dialog .dialog-header { display: flex; align-items: flex-start; gap: 16px; }
+.memory-manager-dialog .dialog-header > div { flex: 1; }
+.memory-manager-dialog p, .memory-manager-meta { color: var(--ds-text-secondary); }
+.memory-manager-dialog fieldset { border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); padding: 12px; }
+.memory-manager-dialog fieldset label { display: inline-flex; align-items: center; gap: 8px; margin-inline-end: 20px; }
+.memory-manager-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.memory-manager-toolbar input:not([type="checkbox"]) { width: auto; min-width: 140px; }
+.memory-manager-body { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(260px, 1.6fr); gap: 20px; min-height: 250px; }
+.memory-manager-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-height: 420px; overflow: auto; }
+.memory-manager-row { display: flex; flex-direction: column; gap: 4px; text-align: start; padding: 12px; color: var(--ds-text-primary); background: var(--ds-bg-secondary); border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.memory-manager-row:hover { background: var(--ds-bg-hover); }
+.memory-manager-row span { color: var(--ds-text-secondary); }
+.memory-manager-editor { display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-width: 0; }
+.memory-manager-editor textarea { min-height: 150px; resize: vertical; }
+.memory-manager-editor select { padding: 8px; color: var(--ds-text-primary); background: var(--ds-bg-secondary); border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); }
+.memory-manager-audit pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.memory-manager-error { border-inline-start: 3px solid currentColor; padding: 8px; }
+@media (max-width: 680px) { .memory-manager-body { grid-template-columns: 1fr; } .memory-manager-list { max-height: 180px; } }
+
+.memory-manager-editor fieldset { display: flex; flex-direction: column; gap: 10px; }
+.memory-manager-toolbar select { max-width: 240px; padding: 6px; color: var(--ds-text-primary); background: var(--ds-bg-secondary); border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); }
+.memory-manager-row.active { border-color: var(--ds-text-secondary); }
+.memory-manager-row small { color: var(--ds-text-secondary); overflow-wrap: anywhere; }
+.memory-manager-audit article { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; }
+
+.memory-manager-dialog .dialog-header > .memory-manager-header-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
+.memory-manager-toggle, .memory-manager-pilot, .memory-manager-toolbar > label { display: inline-flex; align-items: center; gap: 6px; }
+.memory-manager-toggle { position: relative; white-space: nowrap; cursor: pointer; }
+.memory-manager-toggle input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.memory-manager-switch-track { width: 30px; height: 18px; padding: 2px; border-radius: 10px; background: var(--ds-text-secondary); }
+.memory-manager-switch-track::after { content: ""; display: block; width: 14px; height: 14px; border-radius: 50%; background: var(--ds-bg-primary); }
+.memory-manager-toggle input:checked + .memory-manager-switch-track { background: var(--ds-text-primary); }
+.memory-manager-toggle input:checked + .memory-manager-switch-track::after { transform: translateX(12px); }
+.memory-manager-toggle input:focus-visible + .memory-manager-switch-track { outline: 2px solid var(--ds-text-primary); outline-offset: 3px; }
+.memory-manager-toggle input:disabled + .memory-manager-switch-track { opacity: .45; }
+.memory-manager-help { position: relative; display: inline-flex; }
+.memory-manager-help > button { border: 0; padding: 4px; background: transparent; color: var(--ds-text-secondary); cursor: help; }
+.memory-manager-help [role="tooltip"] { display: none; position: absolute; z-index: 2; top: 100%; right: 0; width: min(280px, 65vw); padding: 10px 12px; border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); background: var(--ds-bg-secondary); color: var(--ds-text-primary); white-space: normal; }
+.memory-manager-help:hover [role="tooltip"], .memory-manager-help:focus-within [role="tooltip"] { display: block; }
+@media (max-width: 680px) { .memory-manager-dialog .dialog-header { flex-wrap: wrap; } .memory-manager-dialog .dialog-header > .memory-manager-header-actions { margin-inline-start: auto; } }
+
+/* Keep the dialog stable before and after selecting a memory. */
+.memory-manager-dialog > * { flex-shrink: 0; }
+.memory-manager-body { align-items: start; }
+.memory-manager-dialog .memory-manager-confidence { display: flex; margin-inline-end: 0; gap: 10px; }
+.memory-manager-confidence > span { flex: 0 0 auto; white-space: nowrap; }
+.memory-manager-confidence > input { flex: 1 1 0; width: 0; min-width: 0; }

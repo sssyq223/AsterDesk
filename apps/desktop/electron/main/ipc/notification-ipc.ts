@@ -136,12 +136,31 @@ export function registerNotificationIpc({
           releaseNotification();
         }
       });
-      try {
-        notification.show();
-      } catch {
-        releaseNotification();
-      }
-      return { shown: true };
+      // show() queues delivery; only the native show event is an acknowledgement.
+      // Even that cannot guarantee a banner: Windows may route it to Action Center.
+      return await new Promise<{ shown: boolean; reason?: string }>((resolve) => {
+        let settled = false;
+        const finish = (shown: boolean, reason?: string) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (!shown) console.warn("[notification] Native delivery not confirmed", { id, reason });
+          resolve({ shown, ...(reason ? { reason } : {}) });
+        };
+        const timer = setTimeout(() => finish(false, "delivery-timeout"), 5000);
+        notification.once("show", () => finish(true));
+        notification.once("failed", (_event, error) => {
+          // Do not log titles, bodies, or candidate content.
+          console.warn("[notification] Native delivery failed", { id, error });
+          finish(false, "delivery-failed");
+        });
+        try {
+          notification.show();
+        } catch {
+          releaseNotification();
+          finish(false, "show-threw");
+        }
+      });
     },
   );
 }

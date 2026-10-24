@@ -139,6 +139,7 @@ export const de = {
     "chatWidth": "Gesprächsbreite: {{width}} Pixel",
     "sessionActions": "Sitzungsaktionen",
     "renameTask": "Aufgabe umbenennen",
+    sessionMemory: "Speicherverwaltung",
     "sessionRunning": "In Arbeit",
     "sessionSelected": "Ausgewählt",
     "sessionCompleted": "Fertig",
@@ -440,6 +441,48 @@ export const de = {
     "toolFetched": "Abgerufen",
     "toolDelegated": "Delegiert",
     "toolUsed": "Verwendet",
+    memoryTool: {
+      managementDescription: "Erinnerungen und ausstehende Bestätigungen aller Gespräche verwalten. Beim Löschen eines Gesprächs bleiben Erinnerungen erhalten.",
+      notificationBody: "Zum Prüfen und Bestätigen die Benachrichtigungsglocke öffnen. Noch nicht gespeichert.",
+      "scope": {
+        "generic": "Erinnerung",
+        "daily": "Tageserinnerung",
+        "project": "Projekterinnerung",
+        "session": "Sitzungserinnerung",
+        "global": "langfristige Nutzererinnerung"
+      },
+      "pending": "{{scope}} · Bestätigung ausstehend",
+      "action": {
+        "read": "Lesen {{scope}}",
+        "write": "Schreiben {{scope}}",
+        "update": "Aktualisieren {{scope}}",
+        "search": "Suchen {{scope}}",
+        "recall": "Abrufen {{scope}}",
+        "list": "Auflisten {{scope}}",
+        "forget": "Löschen {{scope}}",
+        "restore": "Wiederherstellen {{scope}}"
+      },
+      "running": {
+        "read": "Lese {{scope}}",
+        "write": "Schreibe {{scope}}",
+        "update": "Aktualisiere {{scope}}",
+        "search": "Suche {{scope}}",
+        "recall": "Rufe ab {{scope}}",
+        "list": "Liste auf {{scope}}",
+        "forget": "Lösche {{scope}}",
+        "restore": "Stelle wieder her {{scope}}"
+      },
+      "done": {
+        "read": "Gelesen: {{scope}}",
+        "write": "Geschrieben: {{scope}}",
+        "update": "Aktualisiert: {{scope}}",
+        "search": "Gesucht: {{scope}}",
+        "recall": "Abgerufen: {{scope}}",
+        "list": "Aufgelistet: {{scope}}",
+        "forget": "Gelöscht: {{scope}}",
+        "restore": "Wiederhergestellt: {{scope}}"
+      }
+    },
     "toolReading": "Lesen",
     "toolListing": "Auflisten",
     "toolSearching": "Suchen",
@@ -637,6 +680,7 @@ export const de = {
     "editing": "Ziel bearbeiten",
     "syncHint": "Die Synchronisierung unterbricht die aktuelle Arbeit nicht",
     "inProgress": "Laufendes Ziel",
+    "completed": "Ziel abgeschlossen",
     "pause": "Ziel pausieren",
     "close": "Zielstatus schließen",
   },

@@ -18,6 +18,10 @@ pub struct Notification {
     pub created_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_candidate_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub memory_title: Option<String>,
 }
 
 fn notification_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notification> {
@@ -30,13 +34,24 @@ fn notification_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notificati
         error_code: row.get(5)?,
         created_at: ms_to_ts(row.get(6)?),
         read_at: row.get::<_, Option<i64>>(7)?.map(ms_to_ts),
+        memory_candidate_id: row.get(8)?,
+        memory_title: row.get(9)?,
     })
 }
 
 const NOTIFICATION_SELECT: &str =
     "SELECT n.id, n.kind, n.session_id, n.session_title, n.turn_id, n.error_code,
-            n.created_at, n.read_at
-     FROM notifications n";
+            n.created_at, n.read_at, NULL AS memory_candidate_id, NULL AS memory_title
+     FROM notifications n
+     UNION ALL
+     SELECT 'memory:' || c.id, 'memory.pending', c.session_id, COALESCE(s.title,o.session_title,''), '', NULL,
+            c.created_at, CAST(r.value_json AS INTEGER), c.id, c.title
+     FROM memory_candidates c LEFT JOIN sessions s ON s.id = c.session_id
+     LEFT JOIN memory_origins o ON o.entity_id = c.id
+     LEFT JOIN kv r ON r.ns = 'memory-notification-read' AND r.key = c.id
+     WHERE c.scope = 'global' AND c.status = 'pending'
+       AND NOT EXISTS (SELECT 1 FROM kv d
+         WHERE d.ns = 'memory-notification-dismissed' AND d.key = c.id)";
 
 /// Insert the durable fact for a newly terminal turn. The caller owns the
 /// transaction so the turn update and notification cannot diverge.
@@ -105,50 +120,56 @@ pub fn insert_for_terminal_turn(
         error_code: error_code.map(str::to_string),
         created_at: ms_to_ts(created_at),
         read_at: None,
+        memory_candidate_id: None,
+        memory_title: None,
     }))
 }
 
 pub fn list(db: &Database, unread_only: bool, limit: i64) -> Result<(Vec<Notification>, i64)> {
     let limit = limit.clamp(1, NOTIFICATION_KEEP);
-    let sql = if unread_only {
-        format!(
-            "{NOTIFICATION_SELECT}
-             WHERE n.read_at IS NULL
-             ORDER BY n.created_at DESC, n.id DESC LIMIT ?1"
-        )
-    } else {
-        format!(
-            "{NOTIFICATION_SELECT}
-             ORDER BY n.created_at DESC, n.id DESC LIMIT ?1"
-        )
-    };
+    let filter = if unread_only { "WHERE read_at IS NULL" } else { "" };
+    let sql = format!("SELECT * FROM ({NOTIFICATION_SELECT}) {filter} ORDER BY created_at DESC, id DESC LIMIT ?1");
     let mut stmt = db.conn().prepare_cached(&sql)?;
     let rows = stmt.query_map(params![limit], notification_from_row)?;
     let notifications = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     let unread_count = db.conn().query_row(
-        "SELECT COUNT(*) FROM notifications WHERE read_at IS NULL",
-        [],
-        |row| row.get(0),
+        &format!("SELECT COUNT(*) FROM ({NOTIFICATION_SELECT}) WHERE read_at IS NULL"),
+        [], |row| row.get(0),
     )?;
     Ok((notifications, unread_count))
 }
 
+// Candidate IDs are stable. Read/dismiss state survives restart without copying
+// private memory content into the task-notification table or changing its schema.
+fn mark_memory(db: &Database, namespace: &str, id: Option<&str>) -> Result<usize> {
+    Ok(db.conn().execute(
+        "INSERT OR IGNORE INTO kv (ns, key, value_json, updated_at)
+         SELECT ?1, id, CAST(?2 AS TEXT), ?2 FROM memory_candidates
+         WHERE scope = 'global' AND status = 'pending' AND (?3 IS NULL OR id = ?3)",
+        params![namespace, now_ms(), id],
+    )?)
+}
+
 pub fn mark_read(db: &Database, id: &str) -> Result<bool> {
-    let updated = db
-        .conn()
-        .prepare_cached("UPDATE notifications SET read_at = COALESCE(read_at, ?1) WHERE id = ?2")?
-        .execute(params![now_ms(), id])?;
+    if let Some(candidate_id) = id.strip_prefix("memory:") {
+        mark_memory(db, "memory-notification-read", Some(candidate_id))?;
+        return Ok(db.memory_candidate_get(candidate_id)?.is_some());
+    }
+    let updated = db.conn().prepare_cached(
+        "UPDATE notifications SET read_at = COALESCE(read_at, ?1) WHERE id = ?2"
+    )?.execute(params![now_ms(), id])?;
     Ok(updated > 0)
 }
 
 pub fn mark_all_read(db: &Database) -> Result<()> {
-    db.conn()
-        .prepare_cached("UPDATE notifications SET read_at = ?1 WHERE read_at IS NULL")?
+    mark_memory(db, "memory-notification-read", None)?;
+    db.conn().prepare_cached("UPDATE notifications SET read_at = ?1 WHERE read_at IS NULL")?
         .execute(params![now_ms()])?;
     Ok(())
 }
 
 pub fn clear(db: &Database) -> Result<()> {
+    mark_memory(db, "memory-notification-dismissed", None)?;
     db.conn().execute("DELETE FROM notifications", [])?;
     Ok(())
 }
@@ -237,5 +258,34 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM notifications", [], |row| row.get(0))
             .unwrap();
         assert_eq!(stored_after_restart, NOTIFICATION_KEEP);
+    }
+
+    #[test]
+    fn memory_candidates_have_durable_independent_inbox_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.sqlite");
+        let db = Database::open(&path).unwrap();
+        let session = sessions::create_session(&db, Some("Preferences".into()), None, None, None, None).unwrap();
+        let candidate = db.memory_candidate_create(&session.id, "global", "", "Answer style", "Start with a summary", "preference", "test", None).unwrap();
+        let (items, unread) = list(&db, false, 200).unwrap();
+        assert_eq!(unread, 1);
+        assert_eq!(items[0].kind, "memory.pending");
+        assert_eq!(items[0].memory_candidate_id.as_deref(), Some(candidate.id.as_str()));
+        assert_eq!(list(&db, false, 200).unwrap().0.len(), 1);
+        let id = items[0].id.clone();
+        assert!(mark_read(&db, &id).unwrap());
+        drop(db);
+        let db = Database::open(&path).unwrap();
+        assert_eq!(list(&db, false, 200).unwrap().1, 0);
+        assert_eq!(list(&db, false, 200).unwrap().0.len(), 1);
+        clear(&db).unwrap();
+        assert!(list(&db, false, 200).unwrap().0.is_empty());
+        assert_eq!(db.memory_candidate_get(&candidate.id).unwrap().unwrap().status, "pending");
+        let next = db.memory_candidate_create(&session.id, "global", "", "Another preference", "Use concise replies", "preference", "test", None).unwrap();
+        assert_eq!(list(&db, true, 200).unwrap().1, 1);
+        mark_all_read(&db).unwrap();
+        assert_eq!(list(&db, true, 200).unwrap().1, 0);
+        db.conn().execute("UPDATE memory_candidates SET status = 'rejected' WHERE id = ?1", params![next.id]).unwrap();
+        assert!(list(&db, false, 200).unwrap().0.is_empty());
     }
 }

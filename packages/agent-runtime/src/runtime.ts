@@ -49,6 +49,7 @@ import {
 import { generateImages, getImageModel } from "@earendil-works/pi-ai/compat";
 import {
   DEFAULT_COMMAND_TIMEOUT_MS,
+  ErrorCodes,
   OAUTH_AUTH_KIND,
   PROVIDER_RETRY_DELAY_MS,
   type TrustedExtensionCommand,
@@ -208,6 +209,7 @@ import {
   reduceRequestContext,
   type RequestContextReductionDiagnostics,
 } from "./request-context-reduction.js";
+import { ACTIVE_MEMORY_PROMPT, activeMemoryDirectoryPrompt, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
 import {
   mergeProviderHeaders,
   providerHeadersEqual,
@@ -902,6 +904,14 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   "ReadContext",
   "Write",
   "Bash",
+  "memory_search",
+  "memory_recall",
+  "memory_get",
+  "memory_save",
+  "memory_update",
+  "memory_list",
+  "memory_forget",
+  "memory_restore",
   IMAGE_GENERATION_TOOL_NAME,
   VIEW_IMAGE_TOOL_NAME,
   ASK_TOOL_NAME,
@@ -940,6 +950,9 @@ const SUBMIT_TOOL_NAMES: Record<ProposalKind, string> = {
   plan: "SubmitPlan",
   goal: "SubmitGoal",
 };
+/** Runtime-only completion gate for an approved Goal execution. */
+const GOAL_COMPLETION_TOOL_NAME = "CompleteGoal";
+const MAX_GOAL_CONTINUATIONS = 8;
 /**
  * Every mode transition must be the only call in its assistant message, so the
  * host commits one durable mode change per tool-call batch.
@@ -1021,6 +1034,70 @@ const VISIBLE_PROGRESS_CHECKPOINT = [
   "Tool rows, status indicators, and hidden reasoning are not user communication; do not emit another bare tool batch.",
   "</visible_progress_checkpoint>",
 ].join("\n");
+
+/**
+ * An approved Goal is not complete merely because the model wrote a final
+ * looking paragraph. The model must submit an explicit evidence audit first;
+ * this nudge keeps the autonomous run alive while that audit is still absent.
+ */
+const GOAL_CONTINUATION_NUDGE = [
+  "<goal_continuation>",
+  "The approved Goal is still active. Your last response did not submit a valid completion audit.",
+  "Continue the next concrete work step with the normal tools. Do not end the autonomous run with a final report yet.",
+  `When every acceptance criterion is actually met, call ${GOAL_COMPLETION_TOOL_NAME} with every criterion marked met and concrete evidence for each one.`,
+  "If a criterion is blocked, keep working while an untried approach remains; otherwise explain the blocker through the completion audit.",
+  "</goal_continuation>",
+].join("\n");
+
+/**
+ * The approved Goal markdown is the source of truth for completion. Keep the
+ * parser deliberately small and deterministic: acceptance criteria are the
+ * list items under an `Acceptance criteria` heading, with checkbox/numbering
+ * syntax removed before comparison with the model's audit.
+ */
+export function extractGoalAcceptanceCriteria(markdown: string): string[] {
+  const criteria: string[] = [];
+  let inCriteriaSection = false;
+  for (const rawLine of markdown.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    const heading = line.match(/^#{1,6}\s+(.+)$/);
+    if (heading) {
+      inCriteriaSection = /(?:acceptance\s+criteria|acceptance|验收标准|完成条件)/i.test(
+        heading[1].trim(),
+      );
+      continue;
+    }
+    if (!inCriteriaSection) continue;
+    const item = line.match(/^(?:[-*+]\s+|\d+[.)]\s+)(?:\[[ xX]\]\s+)?(.+?)\s*$/);
+    if (!item) {
+      if (line && criteria.length > 0) break;
+      continue;
+    }
+    const value = item[1].replace(/\s+/g, " ").trim();
+    if (value) criteria.push(value);
+  }
+  return criteria;
+}
+
+function normalizeGoalCriterionId(value: string): string {
+  return value
+    .trim()
+    .replace(/^[-*+]\s+/, "")
+    .replace(/^\[[ xX]\]\s+/, "")
+    .replace(/^\d+[.)]\s+/, "")
+    .replace(/\s+/g, " ")
+    .toLocaleLowerCase();
+}
+
+function goalCriterionIndex(value: string, count: number): number | undefined {
+  const match = value
+    .trim()
+    .toLocaleLowerCase()
+    .match(/^(?:criterion|criteria|item|c)?\s*#?\s*(\d+)$/);
+  if (!match) return undefined;
+  const index = Number(match[1]) - 1;
+  return Number.isInteger(index) && index >= 0 && index < count ? index : undefined;
+}
 
 /**
  * Some OpenAI-style models emit their internal parallel-call wrapper as
@@ -2093,6 +2170,16 @@ export class DesktopAgentRuntime {
   private suppressSilentTurnRunEnd = false;
   /** Autonomous plan/goal execution: one progress-only continue (#43). */
   private autonomousExecution = false;
+  /** Set only while an approved Goal is executing in Agent mode. */
+  private approvedGoalExecutionId?: string;
+  /** Canonical acceptance criteria extracted from the approved Goal contract. */
+  private approvedGoalCriteria: string[] = [];
+  /** A Goal may finish only after CompleteGoal accepts its evidence audit. */
+  private goalCompletionRequested = false;
+  private goalContinuationCount = 0;
+  private pendingGoalContinuation = false;
+  private goalContinuationInProgress = false;
+  private suppressGoalRunEnd = false;
   private pendingProgressTurnRerun = false;
   private progressTurnRerunAttempted = false;
   private progressTurnRerunInProgress = false;
@@ -2496,6 +2583,7 @@ Delegation rules:
       this.mode,
       [
         this.baseSystemPrompt,
+        this.activeMemory && this.mode === "agent" ? [ACTIVE_MEMORY_PROMPT, this.memoryDirectoryPrompt].filter(Boolean).join("\n\n") : "",
         ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
         ...(projectPrompt ? [projectPrompt] : []),
         ...(memoryPrompt ? [memoryPrompt] : []),
@@ -2664,6 +2752,20 @@ Delegation rules:
         block: true,
         reason: `${[...MODE_TRANSITION_TOOL_NAMES].join(", ")} must be the only tool call in the assistant message.`,
       };
+    }
+    if (context.toolCall.name === GOAL_COMPLETION_TOOL_NAME) {
+      if (!this.approvedGoalExecutionId || this.mode !== "agent") {
+        return {
+          block: true,
+          reason: `${GOAL_COMPLETION_TOOL_NAME} is available only during an approved Goal execution.`,
+        };
+      }
+      if (toolCalls.length !== 1) {
+        return {
+          block: true,
+          reason: `${GOAL_COMPLETION_TOOL_NAME} must be the only tool call in the assistant message.`,
+        };
+      }
     }
     if (!transition) return this.extensionToolCall(context);
     const enterKind = enterToolKind(context.toolCall.name);
@@ -3292,12 +3394,30 @@ Delegation rules:
           return "Generate a finished raster image with the configured image-capable provider/model. Use this when the user asks for a finished picture, illustration, mockup, icon, or other bitmap output. Return the generated image in the tool result and save a durable copy in the session scratch directory.";
         case VIEW_IMAGE_TOOL_NAME:
           return "Load an existing image artifact into the model's visual context. Use it after Bash, Python, Node, or another tool creates an image file that must be inspected. The result contains the actual image, not only metadata; use this before making visual claims.";
+        case "memory_search":
+          return "Search durable, auditable long-term memory. Results are scope-isolated and exclude forgotten records.";
+        case "memory_recall":
+          return "Recall relevant recent daily, project, session, and user memories visible to this session.";
+        case "memory_get":
+          return "Read one active durable memory by id within the current scope.";
+        case "memory_save":
+          return "Save a concise verified memory. Default scope is daily; stable project knowledge uses project. Global user preferences become pending candidates requiring user confirmation. Never save secrets or raw output.";
+        case "memory_update":
+          return "Update an existing durable memory by id; pass expectedRevision to prevent stale concurrent writes.";
+        case "memory_list":
+          return "Browse memory without keywords. No arguments returns a bounded directory of confirmed user, current project/session and recent daily records. Use view=directory with scope/date/offset to follow nextOffset; use memory_get(id) for full content. Explicit scope without view preserves legacy full-record listing.";
+        case "memory_forget":
+          return "Forget a durable memory by id. Forgetting is audited and soft-deletes the record.";
+        case "memory_restore":
+          return "Restore a previously forgotten durable memory by id. This is audited and reversible.";
         case "PluginScaffold":
           return "Create a AsterDesk plugin from a template and load it for development. `directory` is workspace-relative and must be empty or new; `template` is one of panel-basic, agent-tool-basic, skill-pack, full-demo. Use this instead of hand-writing plugin files.";
         case "PluginCheck":
           return "Validate a AsterDesk plugin directory against every rule the installer enforces (manifest, entry file, panel, skills, permissions, package limits). `directory` is workspace-relative. Run this before packaging.";
         case "PluginPack":
           return "Package a AsterDesk plugin directory into an installable dist/<id>-<version>.piplug. `directory` is workspace-relative. Runs the same validation as PluginCheck first and refuses to package a plugin with errors. Never build a .piplug with shell tools — the installer only accepts uncompressed archives.";
+        case GOAL_COMPLETION_TOOL_NAME:
+          return "Close the currently approved Goal only after auditing every acceptance criterion. Provide every criterion, mark each one met, and attach concrete verification evidence; a missing, unmet, or evidence-free item is rejected.";
         default:
           return `${toolName} tool via AsterDesk host-core`;
       }
@@ -3456,6 +3576,78 @@ Delegation rules:
       },
       PluginCheck: { directory: Type.String() },
       PluginPack: { directory: Type.String() },
+      memory_search: {
+        date: Type.Optional(Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Daily memory date in host local time; omitted means today." })),
+        query: Type.String({ minLength: 1, description: "Natural-language query for durable memory." }),
+        scope: Type.Optional(Type.Union([
+          Type.Literal("global"),
+          Type.Literal("project"),
+          Type.Literal("session"),
+          Type.Literal("daily"),
+        ])),
+        includeGlobal: Type.Optional(Type.Boolean({ description: "Include global memories when searching project or session scope." })),
+        limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
+      },
+      memory_recall: {
+        query: Type.String({ minLength: 1, description: "Query for visible project, session, and global memories." }),
+        limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
+      },
+      memory_get: {
+        id: Type.String({ minLength: 1 }),
+      },
+      memory_save: {
+        date: Type.Optional(Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Daily memory date in host local time; omitted means today." })),
+        title: Type.String({ minLength: 1, maxLength: 256 }),
+        content: Type.String({ minLength: 1, maxLength: 16_384 }),
+        kind: Type.Optional(Type.Union([
+          Type.Literal("fact"),
+          Type.Literal("preference"),
+          Type.Literal("decision"),
+          Type.Literal("procedure"),
+          Type.Literal("constraint"),
+        ])),
+        scope: Type.Optional(Type.Union([
+          Type.Literal("global"),
+          Type.Literal("project"),
+          Type.Literal("session"),
+          Type.Literal("daily"),
+        ])),
+        confidence: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+        pinned: Type.Optional(Type.Boolean()),
+      },
+      memory_update: {
+        id: Type.String({ minLength: 1 }),
+        expectedRevision: Type.Optional(Type.Number({ minimum: 1 })),
+        title: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
+        content: Type.Optional(Type.String({ minLength: 1, maxLength: 16_384 })),
+        kind: Type.Optional(Type.Union([
+          Type.Literal("fact"),
+          Type.Literal("preference"),
+          Type.Literal("decision"),
+          Type.Literal("procedure"),
+          Type.Literal("constraint"),
+        ])),
+        confidence: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+        pinned: Type.Optional(Type.Boolean()),
+      },
+      memory_list: {
+        view: Type.Optional(Type.Union([Type.Literal("directory"), Type.Literal("records")])),
+        offset: Type.Optional(Type.Integer({ minimum: 0, description: "Directory nextOffset for the selected scope/date." })),
+        date: Type.Optional(Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Daily memory date in host local time; omitted means today." })),
+        scope: Type.Optional(Type.Union([
+          Type.Literal("global"),
+          Type.Literal("project"),
+          Type.Literal("session"),
+          Type.Literal("daily"),
+        ])),
+        limit: Type.Optional(Type.Number({ minimum: 1, maximum: 50 })),
+      },
+      memory_forget: {
+        id: Type.String({ minLength: 1 }),
+      },
+      memory_restore: {
+        id: Type.String({ minLength: 1 }),
+      },
       [IMAGE_GENERATION_TOOL_NAME]: {
         prompt: Type.String({
           minLength: 1,
@@ -4016,6 +4208,14 @@ Delegation rules:
             "Glob",
             "Grep",
             "BrowserPreview",
+            "memory_search",
+            "memory_recall",
+            "memory_get",
+            "memory_save",
+            "memory_update",
+            "memory_list",
+            "memory_forget",
+            "memory_restore",
             "PluginCheck",
             IMAGE_GENERATION_TOOL_NAME,
             VIEW_IMAGE_TOOL_NAME,
@@ -4023,6 +4223,11 @@ Delegation rules:
         : ["Read", "Glob", "Grep", "BrowserPreview", "Bash"];
     if (this.mode === "agent") {
       tools.push("PluginScaffold", "PluginPack");
+    }
+    if (!this.activeMemory) {
+      for (let index = tools.length - 1; index >= 0; index -= 1) {
+        if (isMemoryTool(tools[index])) tools.splice(index, 1);
+      }
     }
     const builtins = tools.map(exec);
 
@@ -4107,6 +4312,9 @@ Delegation rules:
       ...skillTools,
       ...(this.mode === "agent" ? [viewImageTool] : []),
       ...(this.mode === "agent" ? [imageTool] : []),
+      ...(this.mode === "agent" && this.approvedGoalExecutionId
+        ? [this.buildGoalCompletionTool()]
+        : []),
       ...modeTools,
       ...subagentTools,
       ...contextTools,
@@ -4190,6 +4398,7 @@ Delegation rules:
       name === SUBAGENT_STOP_TOOL_NAME ||
       (this.mode === "agent"
         ? AGENT_CORE_TOOL_NAMES.has(name) ||
+          (name === GOAL_COMPLETION_TOOL_NAME && Boolean(this.approvedGoalExecutionId)) ||
           (this.behaviorMode === "fast"
             ? AGENT_FAST_EDIT_TOOL_NAMES.has(name)
             : AGENT_SAFE_EDIT_TOOL_NAMES.has(name))
@@ -5791,6 +6000,113 @@ Delegation rules:
     }
   }
 
+  private buildGoalCompletionTool(): AgentTool {
+    return {
+      name: GOAL_COMPLETION_TOOL_NAME,
+      label: "Complete goal",
+      description:
+        "Close the approved Goal only after auditing every acceptance criterion. Provide every criterion, mark each one met, and attach concrete verification evidence; a missing, unmet, or evidence-free item is rejected.",
+      parameters: Type.Object({
+        criteria: Type.Array(
+          Type.Object({
+            id: Type.String({
+              minLength: 1,
+              description: "Stable id or exact short label of one approved acceptance criterion.",
+            }),
+            status: Type.Literal("met"),
+            evidence: Type.String({
+              minLength: 1,
+              description: "Concrete evidence: command, test, file, artifact, or observed result.",
+            }),
+          }),
+          {
+            minItems: 1,
+            description: "Every acceptance criterion in the approved Goal, each marked met with evidence.",
+          },
+        ),
+        summary: Type.String({
+          minLength: 1,
+          description: "Short completion summary grounded in the submitted evidence.",
+        }),
+      }),
+      executionMode: "sequential",
+      execute: async (_toolCallId, params) => {
+        if (!this.approvedGoalExecutionId) {
+          return {
+            content: [{ type: "text", text: "CompleteGoal is available only during an approved Goal execution." }],
+            details: { errorCode: "GOAL_COMPLETION_NOT_ACTIVE" },
+            isError: true,
+          };
+        }
+        const record = isRecord(params) ? params : undefined;
+        const rawCriteria = record?.criteria;
+        const summary = typeof record?.summary === "string" ? record.summary.trim() : "";
+        const criteria = Array.isArray(rawCriteria)
+          ? rawCriteria
+              .filter(isRecord)
+              .map((criterion) => ({
+                id: typeof criterion.id === "string" ? criterion.id.trim() : "",
+                status: criterion.status,
+                evidence: typeof criterion.evidence === "string" ? criterion.evidence.trim() : "",
+              }))
+          : [];
+        const expectedCriteria = this.approvedGoalCriteria;
+        const expectedById = new Map(
+          expectedCriteria.map((criterion) => [normalizeGoalCriterionId(criterion), criterion]),
+        );
+        const canonicalCriteria = criteria.map((criterion) => {
+          const index = goalCriterionIndex(criterion.id, expectedCriteria.length);
+          const expected = index === undefined
+            ? expectedById.get(normalizeGoalCriterionId(criterion.id))
+            : expectedCriteria[index];
+          return expected ? { ...criterion, id: expected } : criterion;
+        });
+        const submittedIds = new Set(canonicalCriteria.map((criterion) => normalizeGoalCriterionId(criterion.id)));
+        if (
+          !summary ||
+          expectedCriteria.length === 0 ||
+          criteria.length === 0 ||
+          criteria.length !== expectedCriteria.length ||
+          submittedIds.size !== criteria.length ||
+          expectedCriteria.some((criterion) => !submittedIds.has(normalizeGoalCriterionId(criterion))) ||
+          canonicalCriteria.some(
+            (criterion) =>
+              !expectedById.has(normalizeGoalCriterionId(criterion.id)) ||
+              criterion.status !== "met" ||
+              !criterion.evidence,
+          )
+        ) {
+          return {
+            content: [{
+              type: "text",
+              text: `${GOAL_COMPLETION_TOOL_NAME} rejected the audit: include exactly every approved acceptance criterion with status \"met\" and concrete evidence, plus a summary.`,
+            }],
+            details: {
+              errorCode: expectedCriteria.length === 0
+                ? ErrorCodes.GOAL_ACCEPTANCE_CRITERIA_MISSING
+                : ErrorCodes.GOAL_COMPLETION_AUDIT_INVALID,
+              expectedCriteria,
+            },
+            isError: true,
+          };
+        }
+        this.goalCompletionRequested = true;
+        return {
+          content: [{
+            type: "text",
+            text: `Goal completion audit accepted for ${criteria.length} criteria. You may now provide the final report.`,
+          }],
+          details: {
+            goalCompletion: true,
+            executionId: this.approvedGoalExecutionId,
+            criteria: canonicalCriteria,
+            summary,
+          },
+        };
+      },
+    };
+  }
+
   private buildSubmitTool(kind: ProposalKind): AgentTool {
     const name = SUBMIT_TOOL_NAMES[kind];
     return {
@@ -6345,6 +6661,12 @@ Delegation rules:
     this.progressTurnRerunAttempted = false;
     this.progressTurnRerunInProgress = false;
     this.suppressProgressTurnRunEnd = false;
+    this.goalContinuationCount = 0;
+    this.pendingGoalContinuation = false;
+    this.goalContinuationInProgress = false;
+    this.suppressGoalRunEnd = false;
+    this.goalCompletionRequested = false;
+    this.approvedGoalCriteria = [];
     this.providerRetryNowRequested = false;
     this.providerRetryWake = undefined;
     this.providerRetryWaitActive = false;
@@ -6477,7 +6799,8 @@ Delegation rules:
       this.pendingProviderRetry ||
       this.pendingOverflow ||
       this.pendingSilentTurnRerun ||
-      this.pendingProgressTurnRerun
+      this.pendingProgressTurnRerun ||
+      this.pendingGoalContinuation
     ) {
       if (this.pendingProviderRetry) {
         await this.retryPendingProviderFailure();
@@ -6526,6 +6849,10 @@ Delegation rules:
         await this.rerunSilentTurn();
         continue;
       }
+      if (this.pendingGoalContinuation) {
+        await this.rerunGoalContinuation();
+        continue;
+      }
       await this.rerunProgressOnlyTurn();
     }
     return true;
@@ -6566,6 +6893,122 @@ Delegation rules:
       this.applyPendingResumablePrompt();
       this.progressTurnRerunInProgress = false;
       this.suppressProgressTurnRunEnd = false;
+    }
+  }
+
+  /**
+   * Keep an approved Goal alive until it submits its explicit evidence audit.
+   * This is deliberately separate from provider retry/recovery: it is a Goal
+   * lifecycle rule, not a PI transport or compression policy.
+   */
+  private async rerunGoalContinuation(): Promise<void> {
+    if (!this.pendingGoalContinuation) return;
+    this.pendingGoalContinuation = false;
+    this.suppressGoalRunEnd = false;
+    const messages = [...this.agent.state.messages];
+    if (messages.at(-1)?.role === "assistant") messages.pop();
+    this.agent.state.messages = messages;
+    const promptBefore = this.agent.state.systemPrompt;
+    const promptWithNudge = `${promptBefore}\n\n${GOAL_CONTINUATION_NUDGE}`;
+    this.agent.state.systemPrompt = promptWithNudge;
+    this.goalContinuationInProgress = true;
+    this.requestStartedAt = Date.now();
+    this.setAgentActivity({ phase: "recovering", since: Date.now() });
+    try {
+      if (this.disposed) throw new Error("runtime disposed");
+      await this.agent.continue();
+      await this.waitForIdleAndSteering();
+    } finally {
+      if (this.agent.state.systemPrompt === promptWithNudge) {
+        this.agent.state.systemPrompt = promptBefore;
+      }
+      this.applyPendingResumablePrompt();
+      this.goalContinuationInProgress = false;
+      this.suppressGoalRunEnd = false;
+    }
+  }
+
+  /** Restore Goal continuation accounting from Host before a sidecar run. */
+  private async restoreGoalProgress(executionId: string): Promise<void> {
+    try {
+      const state = await this.host.call<unknown>("plans.goalProgress", {
+        executionId,
+      });
+      if (!isRecord(state)) return;
+      const count = state.continuationCount;
+      if (typeof count === "number" && Number.isFinite(count) && count >= 0) {
+        this.goalContinuationCount = Math.max(
+          this.goalContinuationCount,
+          Math.floor(count),
+        );
+      }
+    } catch {
+      // A legacy host may not expose the ledger yet. Keep the local bounded
+      // fallback so an unavailable progress read never turns a valid Goal
+      // execution into an early failure.
+    }
+  }
+
+  /** Persist one text-only Goal boundary before deciding whether to continue. */
+  private async recordGoalProgress(
+    attempt: number,
+    visibleText: string,
+    outcome: "progress" | "no_progress" = "progress",
+  ): Promise<boolean | undefined> {
+    if (!this.approvedGoalExecutionId) return undefined;
+    try {
+      const state = await this.host.call<unknown>("plans.goalProgress", {
+        executionId: this.approvedGoalExecutionId,
+        turnId: this.turnId,
+        attempt,
+        outcome,
+        checkpoint: {
+          phase: "awaiting_completion_audit",
+          criteriaCount: this.approvedGoalCriteria.length,
+          visibleText: boundedText(visibleText, 2_000),
+        },
+      });
+      if (!isRecord(state)) return undefined;
+      const count = state.continuationCount;
+      if (typeof count === "number" && Number.isFinite(count) && count >= 0) {
+        this.goalContinuationCount = Math.max(
+          this.goalContinuationCount,
+          // The caller increments the local counter only after this boundary
+          // is admitted. Keep the durable count one step behind here so a
+          // successful Host write does not consume two continuation turns.
+          Math.max(0, Math.floor(count) - 1),
+        );
+      }
+      return typeof state.allowContinuation === "boolean"
+        ? state.allowContinuation
+        : undefined;
+    } catch {
+      // Host persistence is authoritative when available, but a transient
+      // bridge failure must retain the existing local safety budget.
+      return undefined;
+    }
+  }
+
+  /** Acquire the Host-owned right to issue this continuation request. */
+  private async claimGoalContinuation(
+    attempt: number,
+  ): Promise<boolean | undefined> {
+    if (!this.approvedGoalExecutionId) return undefined;
+    try {
+      const state = await this.host.call<unknown>(
+        "plans.claimGoalContinuation",
+        {
+          executionId: this.approvedGoalExecutionId,
+          turnId: this.turnId,
+          attempt,
+        },
+      );
+      if (!isRecord(state)) return undefined;
+      return typeof state.admitted === "boolean" ? state.admitted : undefined;
+    } catch {
+      // Older hosts do not expose a continuation lease. The local bounded
+      // guard remains the compatibility fallback for those hosts.
+      return undefined;
     }
   }
 
@@ -8123,7 +8566,8 @@ Delegation rules:
         if (
           this.providerRetryInProgress ||
           this.silentTurnRerunInProgress ||
-          this.progressTurnRerunInProgress
+          this.progressTurnRerunInProgress ||
+          this.goalContinuationInProgress
         ) {
           break;
         }
@@ -8146,7 +8590,8 @@ Delegation rules:
           const retryingAssistant =
             this.providerRetryInProgress ||
             this.silentTurnRerunInProgress ||
-            this.progressTurnRerunInProgress
+            this.progressTurnRerunInProgress ||
+            this.goalContinuationInProgress
               ? this.currentAssistant
               : undefined;
           const initialText =
@@ -8410,12 +8855,77 @@ Delegation rules:
               streamMs,
             );
           }
+          // A Goal completion report is not authoritative by itself. Keep the
+          // autonomous run open until the model submits the evidence audit via
+          // CompleteGoal, with a bounded continuation budget as a safety valve.
+          const goalNeedsContinuation =
+            !failed &&
+            !aborted &&
+            !silentTurn &&
+            !classifiedError &&
+            Boolean(this.approvedGoalExecutionId) &&
+            !this.goalCompletionRequested &&
+            !messageRequestsTools(event.message);
+          const goalContinuationAttempt = this.goalContinuationCount + 1;
+          const goalContinuationAllowed = goalNeedsContinuation
+            ? await this.recordGoalProgress(
+                goalContinuationAttempt,
+                nextText,
+                isProgressOnlyAssistantTurn(event.message)
+                  ? "progress"
+                  : "no_progress",
+              )
+            : undefined;
+          const goalContinuationClaimed =
+            goalNeedsContinuation && goalContinuationAllowed !== false
+              ? await this.claimGoalContinuation(goalContinuationAttempt)
+              : undefined;
+          if (
+            goalNeedsContinuation &&
+            goalContinuationAllowed !== false &&
+            goalContinuationClaimed !== false &&
+            this.goalContinuationCount < MAX_GOAL_CONTINUATIONS
+          ) {
+            this.goalContinuationCount += 1;
+            this.pendingGoalContinuation = true;
+            this.suppressGoalRunEnd = true;
+            this.currentAssistant = {
+              ...this.currentAssistant,
+              content: nextText,
+              ...(nextThinking
+                ? { thinking: nextThinking }
+                : content.hasThinking
+                  ? { thinking: undefined }
+                  : {}),
+              status: "streaming",
+              modelId: this.provider.modelId,
+              providerId: this.provider.id,
+              ...(usage ? { usage } : {}),
+            };
+            this.emit({ type: "message_update", message: this.currentAssistant });
+            this.streamStartedAt = undefined;
+            break;
+          }
+          if (goalNeedsContinuation) {
+            classifiedError = this.providerErrorWithDiagnostics(
+              {
+                code: ErrorCodes.GOAL_COMPLETION_REQUIRED,
+                message:
+                  `The approved Goal did not submit a valid ${GOAL_COMPLETION_TOOL_NAME} audit after ${MAX_GOAL_CONTINUATIONS} continuation turns`,
+                retriable: true,
+              },
+              "stream",
+              providerWaitMs,
+              streamMs,
+            );
+          }
           // Autonomous plan/goal: clearly forward-looking text without a tool
           // call is probably progress, not a final answer. Nudge once (#43).
           const progressOnlyTurn =
             !failed &&
             !aborted &&
             !silentTurn &&
+            !classifiedError &&
             this.autonomousExecution &&
             !this.silentTurnRerunAttempted &&
             !this.progressTurnRerunAttempted &&
@@ -8655,6 +9165,7 @@ Delegation rules:
           this.suppressProviderRetryRunEnd ||
           this.suppressSilentTurnRunEnd ||
           this.suppressProgressTurnRunEnd ||
+          this.suppressGoalRunEnd ||
           this.keepTurnOpenForDelegates()
         )
           break;
@@ -8674,6 +9185,7 @@ Delegation rules:
           this.suppressProviderRetryRunEnd ||
           this.suppressSilentTurnRunEnd ||
           this.suppressProgressTurnRunEnd ||
+          this.suppressGoalRunEnd ||
           this.keepTurnOpenForDelegates()
         )
           break;
@@ -8695,6 +9207,13 @@ Delegation rules:
           type: "agent_end",
           messageIds: [],
         });
+        if (this.approvedGoalExecutionId) {
+          this.approvedGoalExecutionId = undefined;
+          this.approvedGoalCriteria = [];
+          this.goalCompletionRequested = false;
+          this.rebuildToolCatalog();
+          this.agent.state.tools = this.activeTools();
+        }
         break;
       default:
         break;
@@ -8915,7 +9434,19 @@ Delegation rules:
     this.currentAssistant = undefined;
     this.requestStartedAt = Date.now();
     this.turnStartedAt = this.requestStartedAt;
+    this.approvedGoalExecutionId = execution.kind === "goal" ? execution.id : undefined;
+    this.approvedGoalCriteria = execution.kind === "goal"
+      ? extractGoalAcceptanceCriteria(execution.plan)
+      : [];
+    if (this.approvedGoalExecutionId) {
+      await this.restoreGoalProgress(this.approvedGoalExecutionId);
+    }
     this.setMode("agent");
+    // setMode is intentionally a no-op when the runtime was already in Agent
+    // mode; the Goal completion tool still depends on this execution-scoped
+    // flag, so refresh the catalog explicitly in that case.
+    this.rebuildToolCatalog();
+    this.agent.state.tools = this.activeTools();
     this.autonomousExecution = true;
 
     const kind = execution.kind === "goal" ? "goal" : "plan";
@@ -8932,6 +9463,7 @@ Delegation rules:
             "</approved-goal-markdown>",
             "Choose your own approach with the normal Agent tools. Then verify every acceptance criterion yourself, running the checks the contract names rather than assuming they pass.",
             "Keep working while a criterion is still unmet and you have an untried approach. Stop early only if a boundary in the contract blocks you or a criterion cannot be verified; say which one and why.",
+            `Before the final report, call ${GOAL_COMPLETION_TOOL_NAME} exactly once with every acceptance criterion marked met and concrete evidence for each. The autonomous run is not complete until that audit is accepted.`,
             "Finish with a report that walks the acceptance criteria one by one, each marked met or unmet with the evidence you observed.",
           ].join("\n")
         : [
@@ -8967,6 +9499,29 @@ Delegation rules:
     await this.resumeAfterDelegations();
     return { turnId: this.turnId };
   }
+  private activeMemory = false;
+  private memoryDirectoryPrompt = "";
+
+  private async refreshActiveMemory(): Promise<void> {
+    let enabled = false;
+    let directory = "";
+    try {
+      if (this.mode === "agent") {
+        const status = await this.host.call("memory.settings.get", { sessionId: this.sessionId, includeDirectory: true });
+        enabled = activeMemoryEnabled(status);
+        directory = activeMemoryDirectoryPrompt(status);
+      }
+    } catch { console.warn("[active-memory] Authorization/directory unavailable; memory disabled for this turn."); }
+    if (enabled === this.activeMemory && directory === this.memoryDirectoryPrompt) return;
+    const toolsChanged = enabled !== this.activeMemory;
+    this.activeMemory = enabled;
+    this.memoryDirectoryPrompt = directory;
+    if (toolsChanged) {
+      this.rebuildToolCatalog();
+      this.agent.state.tools = this.activeTools();
+    }
+    this.agent.state.systemPrompt = this.composeSystemPrompt();
+  }
 
   private async promptInternal(
     input: string | RuntimePrompt,
@@ -8974,6 +9529,8 @@ Delegation rules:
     durableTurnId?: string,
   ): Promise<{ turnId: string }> {
     if (this.disposed) throw new Error("runtime disposed");
+    this.assertNotRunning();
+    await this.refreshActiveMemory();
     this.assertNotRunning();
     const modelInput = typeof input !== "string" && input.sessionMessage
       ? { ...input, text: formatSessionMessage(input.text, input.sessionMessage), sessionMessage: undefined }
@@ -8991,6 +9548,7 @@ Delegation rules:
     this.pathInstructionClaims.clear();
     this.pendingUserMessageId = userMessageId;
     this.resetRunRecoveryState();
+    this.approvedGoalExecutionId = undefined;
     this.autonomousExecution = false;
     // Main resolves this provenance from the Host ledger. Never infer it from
     // prompt text, model output, extension content, or restored history.

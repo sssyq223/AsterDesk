@@ -51,6 +51,8 @@ export type PlanRuntimeDependencies = {
   approvedExecutionIdsBySession: Map<string, string>;
   claimedExecutionSessions: Map<string, string>;
   approvedExecutionTurns: Map<string, any>;
+  approvedGoalCompletions?: Set<string>;
+  approvedGoalCompletionWrites?: Map<string, Promise<void>>;
   startedApprovedExecutions: Set<string>;
   finishedApprovedExecutions: Set<string>;
   dispatchingApprovedExecutions: Set<string>;
@@ -80,6 +82,8 @@ export function createPlanRuntime({
   approvedExecutionIdsBySession,
   claimedExecutionSessions,
   approvedExecutionTurns,
+  approvedGoalCompletions = new Set<string>(),
+  approvedGoalCompletionWrites = new Map<string, Promise<void>>(),
   startedApprovedExecutions,
   finishedApprovedExecutions,
   dispatchingApprovedExecutions,
@@ -347,10 +351,31 @@ async function finishApprovedExecution(
       status,
       errorCode,
     };
+    let finalStatus = pending.status;
+    let finalErrorCode = pending.errorCode;
+    const executionTurn = approvedExecutionTurns.get(executionId);
+    if (finalStatus === "completed" && executionTurn?.kind === "goal") {
+      const completionWrite = approvedGoalCompletionWrites.get(executionId);
+      if (completionWrite) {
+        try {
+          await completionWrite;
+        } catch (error) {
+          logger.app("runtime", "warn", "approved goal completion audit persistence failed", {
+            data: { executionId, error: String(error) },
+          });
+          finalStatus = "interrupted";
+          finalErrorCode = ErrorCodes.GOAL_COMPLETION_REQUIRED;
+        }
+      }
+      if (finalStatus === "completed" && !approvedGoalCompletions.has(executionId)) {
+        finalStatus = "interrupted";
+        finalErrorCode = ErrorCodes.GOAL_COMPLETION_REQUIRED;
+      }
+    }
     await runtimeState.host.call("plans.finishExecution", {
       executionId,
-      status: pending.status,
-      ...(pending.errorCode ? { errorCode: pending.errorCode } : {}),
+      status: finalStatus,
+      ...(finalErrorCode ? { errorCode: finalErrorCode } : {}),
     });
     finishedApprovedExecutions.add(executionId);
     startedApprovedExecutions.delete(executionId);
@@ -361,6 +386,8 @@ async function finishApprovedExecution(
       approvedExecutionIdsBySession.delete(sessionId);
     }
     approvedExecutionTurns.delete(executionId);
+    approvedGoalCompletions.delete(executionId);
+    approvedGoalCompletionWrites.delete(executionId);
     claimedExecutionSessions.delete(executionId);
   } catch (error) {
     logger.app("runtime", "warn", "approved plan execution finalization failed", {
@@ -458,6 +485,7 @@ async function dispatchApprovedPlan(rawExecution: unknown): Promise<void> {
     approvedExecutionTurns.set(execution.id, {
       sessionId: execution.sessionId,
       turnId,
+      kind: execution.kind,
     });
     startedApprovedExecutions.add(execution.id);
     const accepted = await runtimeState.sidecar.call<{ accepted: boolean }>(

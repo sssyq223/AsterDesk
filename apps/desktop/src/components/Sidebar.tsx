@@ -63,6 +63,7 @@ import { ProjectEditDialog } from "./ProjectEditDialog";
 import { useArmedDelete } from "../hooks/use-armed-delete";
 import { ProjectDeleteDialog } from "./ProjectDeleteDialog";
 import { SessionRenameDialog } from "./SessionRenameDialog";
+import { MemoryManagerDialog } from "./MemoryManagerDialog";
 import {
   IconArchive,
   IconArchiveRestore,
@@ -80,6 +81,7 @@ import {
   IconPlus,
   IconPin,
   IconPencil,
+  IconLightbulb,
   IconSearch,
   IconSidebar,
   IconSettings,
@@ -362,6 +364,7 @@ export function Sidebar({
     readSidebarSectionState,
   );
   const [sessionMenu, setSessionMenu] = useState<string | null>(null);
+  const [memoryFor, setMemoryFor] = useState<string | null>(null);
   const [renameFor, setRenameFor] = useState<SessionSummary | null>(null);
   const [editProjectFor, setEditProjectFor] = useState<ProjectEntry | null>(null);
   const [deleteProjectFor, setDeleteProjectFor] = useState<ProjectEntry | null>(null);
@@ -2060,6 +2063,10 @@ export function Sidebar({
                 {t("nav.renameTask", { defaultValue: "Rename task" })}
               </button>
             ) : null}
+            {session.source !== "pi-native" && <button type="button" role="menuitem" data-action="session-memory" onClick={() => { closeMenus(false); setMemoryFor(session.id); }}>
+              <IconLightbulb size={14} />
+              {t("nav.sessionMemory", { defaultValue: "Memory" })}
+            </button>}
             <button
               type="button"
               role="menuitem"
@@ -2506,6 +2513,7 @@ export function Sidebar({
           scheduleHide={scheduleSessionHoverCardHide}
         />
       ) : null}
+      {memoryFor ? <MemoryManagerDialog key={memoryFor} sessionId={memoryFor} onClose={() => setMemoryFor(null)} /> : null}
       {renameFor ? (
         <SessionRenameDialog
           session={renameFor}

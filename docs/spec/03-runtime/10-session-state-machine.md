@@ -247,6 +247,7 @@ transcript-file line first, index transaction second.
 12. Expiry uses `PLAN_APPROVAL_TIMEOUT`; startup interruption, shell failure,
     and process recovery are fail closed, and restart does not replay pending,
     queued, or running work
-13. A Goal execution reports each acceptance criterion's outcome before ending
-    the turn, and a scheduled/unattended Goal run is rejected with
+13. A Goal execution reports each acceptance criterion's outcome through an
+    accepted `CompleteGoal` evidence audit before ending the turn; a text-only
+    final report cannot settle it. A scheduled/unattended Goal run is rejected with
     `PLAN_REQUIRES_INTERACTIVE_SESSION` exactly like Plan

@@ -585,7 +585,8 @@ mod tests {
             db.conn()
                 .execute_batch("ALTER TABLE turn_queue DROP COLUMN priority;")
                 .unwrap();
-            db.conn().pragma_update(None, "user_version", 16).unwrap();
+            db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
+        db.conn().pragma_update(None, "user_version", 16).unwrap();
         }
         let db = Database::open(&path).unwrap();
         let version: i64 = db

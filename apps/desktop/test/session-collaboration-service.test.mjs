@@ -260,13 +260,14 @@ const SPAWN_PROVIDERS = [
   },
 ];
 
-function spawnHost() {
+function spawnHost(source = undefined, defaultModelId = "default-model") {
   const stored = sessionMessage({ id: "spawn-message", status: "completed", kind: "task" });
   return createHost("host-1", (method) => {
     if (method === "providers.list") return { providers: SPAWN_PROVIDERS };
     if (method === "settings.get") {
-      return { defaultProviderId: "provider-a", defaultModelId: "default-model" };
+      return { defaultProviderId: "provider-a", defaultModelId };
     }
+    if (method === "session.get") return { session: source };
     if (method === "session.collaboration.spawn") return { message: stored };
     if (method === "session.collaboration.message") return { message: stored };
     return { messages: [] };
@@ -322,12 +323,32 @@ test("spawn treats the default model's own key as inheritance, not a selection (
   assert.equal(spawns[0].params.modelId, "default-model");
 });
 
-test("spawn without a model key still prefers an enabled model over the default (#386)", async () => {
+test("spawn without a current model falls back to the application default", async () => {
   const host = spawnHost();
 
   await invokeSpawn(spawnService(host), { task: "Review the diff" });
 
   const spawns = methodCalls(host, "session.collaboration.spawn");
   assert.equal(spawns.length, 1);
-  assert.equal(spawns[0].params.modelId, "delegable-model");
+  assert.equal(spawns[0].params.modelId, "default-model");
+});
+
+
+test("spawn inherits current source model even outside the delegation pool", async () => {
+  const host = spawnHost({ providerId: "provider-a", modelId: "private-model" });
+  await invokeSpawn(spawnService(host), { task: "Review the diff" });
+  assert.equal(methodCalls(host, "session.get")[0].params.id, "source-session");
+  assert.equal(methodCalls(host, "session.collaboration.spawn")[0].params.modelId, "private-model");
+});
+
+test("spawn falls back to application default when source model is unavailable", async () => {
+  const host = spawnHost({ providerId: "removed", modelId: "missing" });
+  await invokeSpawn(spawnService(host), { task: "Review the diff" });
+  assert.equal(methodCalls(host, "session.collaboration.spawn")[0].params.modelId, "default-model");
+});
+
+test("spawn never substitutes the first delegation model when current and default are unavailable", async () => {
+  const host = spawnHost({ providerId: "removed", modelId: "missing" }, "missing-default");
+  await assert.rejects(invokeSpawn(spawnService(host), { task: "Review the diff" }), { code: "MODEL_NOT_CONFIGURED" });
+  assert.deepEqual(methodCalls(host, "session.collaboration.spawn"), []);
 });

@@ -139,6 +139,7 @@ export const fr = {
     "chatWidth": "Largeur de la conversation : {{width}} pixels",
     "sessionActions": "Actions de session",
     "renameTask": "Renommer la tâche",
+    sessionMemory: "Gestion de la mémoire",
     "sessionRunning": "En cours d'exécution",
     "sessionSelected": "Sélectionné",
     "sessionCompleted": "Terminé",
@@ -440,6 +441,48 @@ export const fr = {
     "toolFetched": "Récupéré",
     "toolDelegated": "Délégué",
     "toolUsed": "Utilisé",
+    memoryTool: {
+      managementDescription: "Gérez les souvenirs et demandes de toutes les conversations. Supprimer une conversation conserve ses souvenirs.",
+      notificationBody: "Ouvrez les notifications pour vérifier et confirmer. Rien n’est enregistré sans votre accord.",
+      "scope": {
+        "generic": "mémoire",
+        "daily": "mémoire quotidienne",
+        "project": "mémoire du projet",
+        "session": "mémoire de la session",
+        "global": "mémoire utilisateur à long terme"
+      },
+      "pending": "{{scope}} · En attente de confirmation",
+      "action": {
+        "read": "Lire {{scope}}",
+        "write": "Écrire {{scope}}",
+        "update": "Mettre à jour {{scope}}",
+        "search": "Rechercher dans {{scope}}",
+        "recall": "Rappeler {{scope}}",
+        "list": "Parcourir {{scope}}",
+        "forget": "Supprimer {{scope}}",
+        "restore": "Restaurer {{scope}}"
+      },
+      "running": {
+        "read": "Lecture de {{scope}}",
+        "write": "Écriture de {{scope}}",
+        "update": "Mise à jour de {{scope}}",
+        "search": "Recherche dans {{scope}}",
+        "recall": "Rappel de {{scope}}",
+        "list": "Parcours de {{scope}}",
+        "forget": "Suppression de {{scope}}",
+        "restore": "Restauration de {{scope}}"
+      },
+      "done": {
+        "read": "Lecture terminée : {{scope}}",
+        "write": "Écriture terminée : {{scope}}",
+        "update": "Mise à jour terminée : {{scope}}",
+        "search": "Recherche terminée : {{scope}}",
+        "recall": "Rappel terminé : {{scope}}",
+        "list": "Parcours terminé : {{scope}}",
+        "forget": "Suppression terminée : {{scope}}",
+        "restore": "Restauration terminée : {{scope}}"
+      }
+    },
     "toolReading": "Lecture",
     "toolListing": "Liste",
     "toolSearching": "Recherche",
@@ -637,6 +680,7 @@ export const fr = {
     "editing": "Modifier l’objectif",
     "syncHint": "La synchronisation n’interrompt pas le travail en cours",
     "inProgress": "Objectif en cours",
+    "completed": "Objectif terminé",
     "pause": "Suspendre l’objectif",
     "close": "Fermer l’état de l’objectif",
   },

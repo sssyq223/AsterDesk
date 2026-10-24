@@ -36,8 +36,8 @@ builtin.<domain>.<action>
 - `Compact Conversation Context` 在当前会话空闲时可用；活动回合或检查点期间
   继续遵循既有的忙碌与压缩契约。
 - 模式命令使用与 Composer Agent/Plan/Goal 芯片相同的活动会话配置路径，立即更新
-  空闲会话。没有活动会话时，它们更新下一个会话使用的持久化默认值；正在运行的会话
-  或待审批会话不会被修改。
+  空闲会话。没有活动会话时，只更新当前待建会话的草稿配置，保留模型选择，不修改全局默认值。
+  运行中的会话将配置排到下一回合；待审批会话仍阻止新提示进入。
 - `SubmitPlan` 和 `SubmitGoal` 是模型工具，不是命令面板命令。没有 Chat 模式或
   request-changes 别名。
 - 原有的应用、项目、设置、插件和日志操作（仍适用时）通过各自的专用界面提供，
@@ -71,16 +71,16 @@ type CommandExecutionResult =
 |---|---|
 | `/new` | `builtin.session.new` |
 | `/compact` | `builtin.agent.compact` |
-| `/agent-mode` | `builtin.mode.agent` |
-| `/plan-mode` | `builtin.mode.plan` |
-| `/goal-mode` | `builtin.mode.goal` |
+| `/plan` | `builtin.mode.plan` |
+| `/goal` | `builtin.mode.goal` |
 
 别名与模板和插件命令名称共享一个命名空间；冲突时优先使用内置别名，其次是项目模板、
 用户模板和插件命令。选择别名会插入 `/alias `；单独发送 `/new` 或 `/compact` 时，
-会在本地执行，不会创建空提示。Agent/Plan/Goal 别名支持附带提示词：
-`/agent-mode <prompt>`、`/plan-mode <prompt>` 或 `/goal-mode <prompt>` 会切换空闲会话
-（或下一个会话默认值），并通过正常提示路径发送 `<prompt>`。不带正文的模式别名仍然
-只执行本地切换。提示正文仍是可见的用户回合；dispatch 失败不会清除输入框草稿。
+会在本地执行，不会创建空提示。`/plan <prompt>`、`/goal <prompt>` 会切换空闲会话
+（或当前首页草稿），并通过正常提示路径发送正文。不带正文时只执行本地模式切换。
+提交草稿在异步配置、发送前清空；失败时恢复，成功返回时不清除期间输入的新内容。
+Goal 状态条从“正在明确目标”阶段就出现，随后显示审批或执行状态，不提前宣称已批准。
+默认 Agent 不提供斜杠命令，命令面板仍能切回 Agent；不再提供 `/agent-mode`、`/plan-mode`、`/goal-mode`。
 旧的内置别名不再解析，除非由其他命令来源提供，否则会作为普通未知斜杠文本处理。
 
 ## 8. 输入框中的 Skill 项

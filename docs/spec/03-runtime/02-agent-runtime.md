@@ -360,6 +360,36 @@ final report from being misclassified as progress.
 
 See E2E-146a.
 
+### 5e.2. Evidence-gated completion for approved Goal execution
+
+An approved Goal is not complete when the model emits a final-looking text
+message. During the autonomous execution the runtime exposes the internal
+`CompleteGoal` tool. The model must call it as the only tool in its assistant
+batch with every approved acceptance criterion listed, each marked `met`, and
+non-empty concrete evidence, plus a summary. Invalid or incomplete audits are
+returned as tool errors and do not release the execution.
+
+If a Goal produces a successful text-only assistant message without an
+accepted audit, the runtime keeps the same assistant bubble open, removes the
+assistant message before the next provider request, and continues with a Goal-
+specific nudge. Before each continuation boundary the runtime records a
+Host-owned `goal_progress` checkpoint containing the execution id, attempt,
+turn id, outcome, and a bounded recovery snapshot. A new sidecar restores the
+durable continuation count before issuing another provider request, so a
+restart cannot reset the safety budget. It then claims the same attempt through
+the Host; the claim is compare-and-set and idempotent for the owning turn, so
+two concurrent sidecars cannot both call `continue()`. This lifecycle continuation is bounded
+to eight turns; three consecutive text-only boundaries without forward
+progress also stop the run. When
+the bound is exhausted, the runtime emits `GOAL_COMPLETION_REQUIRED` and the
+execution is interrupted rather than being recorded as completed. The main
+process also performs a defensive check: an approved Goal execution can only
+finish as `completed` after a successful `CompleteGoal` tool result has been
+observed.
+
+This rule is independent of provider retry, context compaction, and silent-
+turn recovery; those policies are not used as Goal completion evidence.
+
 ### 5.1 Context checkpoint protection (D158/D203, ADR 0030/0049/0061/0064)
 
 The complete visible transcript and the model context are separate views of
@@ -629,7 +659,9 @@ replayed as steps to follow; an approved goal instructs the Agent to choose its
 own approach, verify every acceptance criterion by running the checks the
 contract names, keep working while a criterion is unmet and an untried approach
 remains, stop early only when a boundary blocks it, and close with a
-criterion-by-criterion report of what was met and the evidence observed.
+criterion-by-criterion report of what was met and the evidence observed. The
+runtime requires an accepted `CompleteGoal` evidence audit before it records
+the execution as completed; a text-only final report cannot satisfy that gate.
 
 ## 5c. Thinking capability and stream contract
 
@@ -1169,13 +1201,17 @@ activation evidence still present in the effective session context:
   looking for is one it will not use, and the delegation lifecycle is worth
   the extra schemas per request
 - Plan: `Read`, `Glob`, `Grep`, `BrowserPreview`, and `Bash`
+- approved Goal execution: `CompleteGoal` is added to the Agent core set only
+  for the active execution, and is the evidence gate for completion
 - both modes: `ToolSearch` when at least one deferred capability exists
 
 In Agent mode, `Glob` and `Grep` join `BrowserPreview`, plugin tools,
 and plugin-development helpers in the deferred set. Both contract modes keep
 their read/inspection core available, while the kind's submit tool
 (`SubmitPlan` or `SubmitGoal`) is exposed only during the planning state, and
-only for the active kind. Deferred tools are registered but their names and
+only for the active kind. `CompleteGoal` is an execution-scoped exception: it
+is available only after an approved Goal enters autonomous Agent mode.
+Deferred tools are registered but their names and
 compact
 one-line descriptions appear in an `# On-demand tools` catalog; parameter
 schemas do not. The catalog is bounded so a plugin with many tools cannot

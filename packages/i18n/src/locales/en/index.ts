@@ -146,6 +146,7 @@ export const en = {
     chatWidth: "Conversation width: {{width}} pixels",
     sessionActions: "Session actions",
     renameTask: "Rename task",
+    sessionMemory: "Memory management",
     sessionRunning: "Working",
     sessionSelected: "Selected",
     sessionCompleted: "Done",
@@ -448,6 +449,48 @@ export const en = {
     toolFetched: "Fetched",
     toolDelegated: "Delegated",
     toolUsed: "Used",
+    memoryTool: {
+      managementDescription: "Manage saved memories and pending requests across all conversations. Deleting a conversation keeps its memories.",
+      notificationBody: "Open the notification bell to review and confirm. Not saved until you approve.",
+      "scope": {
+        "generic": "memory",
+        "daily": "daily memory",
+        "project": "project memory",
+        "session": "session memory",
+        "global": "long-term user memory"
+      },
+      "pending": "{{scope}} · Awaiting confirmation",
+      "action": {
+        "read": "Read {{scope}}",
+        "write": "Write {{scope}}",
+        "update": "Update {{scope}}",
+        "search": "Search {{scope}}",
+        "recall": "Recall {{scope}}",
+        "list": "Browse {{scope}}",
+        "forget": "Delete {{scope}}",
+        "restore": "Restore {{scope}}"
+      },
+      "done": {
+        "read": "Read {{scope}}",
+        "write": "Wrote {{scope}}",
+        "update": "Updated {{scope}}",
+        "search": "Searched {{scope}}",
+        "recall": "Recalled {{scope}}",
+        "list": "Browsed {{scope}}",
+        "forget": "Deleted {{scope}}",
+        "restore": "Restored {{scope}}"
+      },
+      "running": {
+        "read": "Reading {{scope}}",
+        "write": "Writing {{scope}}",
+        "update": "Updating {{scope}}",
+        "search": "Searching {{scope}}",
+        "recall": "Recalling {{scope}}",
+        "list": "Browsing {{scope}}",
+        "forget": "Deleting {{scope}}",
+        "restore": "Restoring {{scope}}"
+      }
+    },
     toolReading: "Reading",
     toolListing: "Listing",
     toolSearching: "Searching",
@@ -645,6 +688,7 @@ export const en = {
     editing: "Edit goal",
     syncHint: "Syncing will not interrupt the current work",
     inProgress: "Goal in progress",
+    completed: "Goal completed",
     pause: "Pause goal",
     close: "Close goal status",
   },

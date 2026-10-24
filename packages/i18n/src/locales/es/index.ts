@@ -139,6 +139,7 @@ export const es = {
     "chatWidth": "Ancho de la conversación: {{width}} píxeles",
     "sessionActions": "Acciones de sesión",
     "renameTask": "Cambiar nombre de tarea",
+    sessionMemory: "Gestión de memoria",
     "sessionRunning": "Trabajando",
     "sessionSelected": "Seleccionado",
     "sessionCompleted": "Listo",
@@ -440,6 +441,48 @@ export const es = {
     "toolFetched": "Obtenido",
     "toolDelegated": "Delegado",
     "toolUsed": "Usado",
+    memoryTool: {
+      managementDescription: "Gestiona recuerdos y solicitudes de todas las conversaciones. Borrar una conversación conserva sus recuerdos.",
+      notificationBody: "Abre las notificaciones para revisar y confirmar. No se guarda sin tu aprobación.",
+      "scope": {
+        "generic": "memoria",
+        "daily": "memoria diaria",
+        "project": "memoria del proyecto",
+        "session": "memoria de la sesión",
+        "global": "memoria del usuario a largo plazo"
+      },
+      "pending": "{{scope}} · Pendiente de confirmación",
+      "action": {
+        "read": "Leer {{scope}}",
+        "write": "Escribir {{scope}}",
+        "update": "Actualizar {{scope}}",
+        "search": "Buscar en {{scope}}",
+        "recall": "Recuperar {{scope}}",
+        "list": "Explorar {{scope}}",
+        "forget": "Eliminar {{scope}}",
+        "restore": "Restaurar {{scope}}"
+      },
+      "running": {
+        "read": "Leyendo {{scope}}",
+        "write": "Escribiendo {{scope}}",
+        "update": "Actualizando {{scope}}",
+        "search": "Buscando en {{scope}}",
+        "recall": "Recuperando {{scope}}",
+        "list": "Explorando {{scope}}",
+        "forget": "Eliminando {{scope}}",
+        "restore": "Restaurando {{scope}}"
+      },
+      "done": {
+        "read": "Leída {{scope}}",
+        "write": "Escrita {{scope}}",
+        "update": "Actualizada {{scope}}",
+        "search": "Buscada {{scope}}",
+        "recall": "Recuperada {{scope}}",
+        "list": "Explorada {{scope}}",
+        "forget": "Eliminada {{scope}}",
+        "restore": "Restaurada {{scope}}"
+      }
+    },
     "toolReading": "Lectura",
     "toolListing": "Listado",
     "toolSearching": "Búsqueda",
@@ -637,6 +680,7 @@ export const es = {
     "editing": "Editar objetivo",
     "syncHint": "La sincronización no interrumpe el trabajo actual",
     "inProgress": "Objetivo en curso",
+    "completed": "Objetivo completado",
     "pause": "Pausar objetivo",
     "close": "Cerrar estado del objetivo",
   },

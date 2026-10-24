@@ -1,3 +1,4 @@
+import { MemoryManagerDialog } from "../../components/MemoryManagerDialog";
 import type {
   AgentBehaviorMode,
   AppSettings,
@@ -79,6 +80,7 @@ type NavItem = {
 };
 
 export function SettingsPage() {
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const { t } = useTranslation();
   const tab = useAppStore((s) => s.settingsTab);
   const navStack = useAppStore((s) => s.navStack);
@@ -343,6 +345,7 @@ export function SettingsPage() {
 
       </aside>
 
+      {memoryOpen ? <MemoryManagerDialog onClose={() => setMemoryOpen(false)} /> : null}
       <div className="settings-content">
         <div className="settings-content-inner">
           <div className="settings-content-enter">
@@ -379,6 +382,11 @@ export function SettingsPage() {
 
           {tab === "general" && settings && (
             <div className="settings-stack settings-general">
+              <SettingsCard title={t("nav.sessionMemory", { defaultValue: "Memory management" })}>
+                <SettingsRow title={t("nav.sessionMemory", { defaultValue: "Memory management" })} description={t("chat.memoryTool.managementDescription")}>
+                  <Button variant="secondary" onClick={() => setMemoryOpen(true)}>{t("nav.sessionMemory", { defaultValue: "Memory management" })}</Button>
+                </SettingsRow>
+              </SettingsCard>
               <SettingsCard title={t("settings.appearance")}>
                 <ThemeRow settings={settings} saveSettings={saveSettings} />
                 <LanguageRow settings={settings} saveSettings={saveSettings} />

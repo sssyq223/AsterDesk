@@ -17,6 +17,7 @@ import {
   readQueueDrag,
   reorderQueuedPrompt,
   isQueueMutationLocked,
+  isUserQueuedPrompt,
   type QueuedPrompt,
   type QueuedPromptDirection,
 } from "../../../lib/queued-prompts";
@@ -84,6 +85,7 @@ export function ComposerStatus({
   const queuedPrompts = useMemo(
     () => {
       const visible = allQueuedPrompts.filter((item) =>
+        isUserQueuedPrompt(item) &&
         !item.presentedInTranscript &&
         !item.sendingNow &&
         item.queueStatus !== "sending",

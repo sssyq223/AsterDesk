@@ -69,6 +69,91 @@ fn project_memory_is_path_scoped_and_bounded() {
     );
 }
 
+#[test]
+fn memory_candidates_require_confirmation_and_reject_secrets() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    db.conn()
+        .execute(
+            "INSERT INTO sessions (id, created_at, updated_at) VALUES ('candidate-session', 1, 1)",
+            [],
+        )
+        .unwrap();
+    let candidate = db
+        .memory_candidate_create(
+            "candidate-session",
+            "global",
+            "",
+            "Preferred editor",
+            "Use the dark theme",
+            "preference",
+            "test",
+            Some(0.98),
+        )
+        .unwrap();
+    assert_eq!(candidate.status, "pending");
+    assert!(db
+        .memory_search("dark theme", "global", "", true, 10)
+        .unwrap()
+        .is_empty());
+    let accepted = db
+        .memory_candidate_resolve(
+            "candidate-session",
+            &candidate.id,
+            true,
+            None,
+            None,
+            None,
+            None,
+            "",
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(accepted.status, "accepted");
+    assert_eq!(
+        db.memory_search("dark theme", "global", "", true, 10)
+            .unwrap()
+            .len(),
+        1
+    );
+    let rejected = db.memory_candidate_create(
+        "candidate-session",
+        "global",
+        "",
+        "Secret",
+        "api_key=do-not-store",
+        "fact",
+        "test",
+        Some(0.99),
+    );
+    assert!(rejected.is_err());
+}
+
+#[test]
+fn automatic_project_memory_is_scoped_and_audited() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let memory = db
+        .memory_auto_save(
+            Some(project.to_str().unwrap()),
+            "API decision",
+            "Keep API stable",
+            "decision",
+            Some(0.97),
+        )
+        .unwrap();
+    assert_eq!(memory.scope, "project");
+    assert_eq!(memory.source, "runtime-auto");
+    assert_eq!(
+        db.memory_search("API stable", "project", project.to_str().unwrap(), true, 10)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
 fn table_exists(conn: &Connection, name: &str) -> bool {
     conn.query_row(
         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
@@ -92,6 +177,7 @@ fn v14_database_migrates_to_v15_with_the_turn_queue() {
                      DROP TABLE turn_queue;",
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 14).unwrap();
     }
     let db = Database::open(&path).unwrap();
@@ -106,6 +192,7 @@ fn v18_database_migrates_session_thinking_omit() {
     let path = dir.path().join("pi.sqlite");
     {
         let db = Database::open(&path).unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 18).unwrap();
     }
     let db = Database::open(&path).unwrap();
@@ -131,6 +218,7 @@ fn v19_database_migrates_side_ask_provenance_column() {
         db.conn()
             .execute_batch("ALTER TABLE sessions DROP COLUMN side_ask_parent_json;")
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 19).unwrap();
     }
     let db = Database::open(&path).unwrap();
@@ -312,6 +400,7 @@ fn migrates_v13_plugin_session_schema() {
                      ALTER TABLE sessions DROP COLUMN deleted_at;",
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 13).unwrap();
     }
 
@@ -453,6 +542,7 @@ fn migrates_v7_chat_modes_settings_and_scheduled_values_to_plan() {
         db.conn()
             .execute_batch("DROP TABLE plan_approvals;")
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 7).unwrap();
     }
 
@@ -593,6 +683,7 @@ fn migrates_v8_approvals_without_expiring_new_work() {
                         'pending plan', 'pending', 11, 21);",
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 8).unwrap();
     }
 
@@ -657,6 +748,7 @@ fn v8_migration_rejects_malformed_app_settings_and_preserves_source() {
             )
             .unwrap();
         insert_raw_app_settings(&db, "{not-json");
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 8).unwrap();
     }
 
@@ -688,6 +780,7 @@ fn v8_migration_rejects_malformed_scheduled_config_and_preserves_source() {
                 [],
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 8).unwrap();
     }
 
@@ -722,6 +815,7 @@ fn v8_migration_rejects_invalid_session_mode_and_preserves_source() {
                 [],
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 8).unwrap();
     }
 
@@ -761,6 +855,7 @@ fn v8_migration_rejects_invalid_shell_and_preserves_source() {
             })
             .to_string(),
         );
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 8).unwrap();
     }
 
@@ -800,6 +895,7 @@ fn v8_migration_rejects_unknown_shell_and_preserves_source() {
             })
             .to_string(),
         );
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 8).unwrap();
     }
 
@@ -1015,6 +1111,7 @@ fn migrates_v9_running_turns_before_creating_single_turn_index() {
                 [],
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 9).unwrap();
     }
 
@@ -1084,6 +1181,7 @@ fn migrates_v10_approvals_by_labelling_them_plan_contracts() {
                              'legacy-call', '# Plan', 'approved', 1, 1);",
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 10).unwrap();
     }
 
@@ -1134,6 +1232,7 @@ fn migrates_v12_by_dropping_a2a_tables() {
                      CREATE TABLE a2a_push_configs (id TEXT PRIMARY KEY);",
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 12).unwrap();
     }
 
@@ -1470,7 +1569,7 @@ fn a_v16_file_gains_the_provider_owner_column() {
             .execute_batch(
                 "DROP INDEX idx_providers_owner;
                  ALTER TABLE providers DROP COLUMN owner_plugin_id;
-                 PRAGMA user_version=16;",
+                 DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins; PRAGMA user_version=16;",
             )
             .unwrap();
     }
@@ -1492,4 +1591,305 @@ fn a_v16_file_gains_the_provider_owner_column() {
         )
         .unwrap();
     assert!(owner.is_none());
+}
+
+#[test]
+fn active_memory_is_scoped_searchable_revisioned_and_soft_deleted() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    let other = dir.path().join("other");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let project_key = project.to_str().unwrap();
+    let other_key = other.to_str().unwrap();
+
+    let global = db
+        .memory_save(
+            None,
+            "global",
+            "",
+            "API policy",
+            "Use stable public APIs",
+            "decision",
+            "agent",
+            Some(0.9),
+            false,
+        )
+        .unwrap();
+    let local = db
+        .memory_save(
+            None,
+            "project",
+            project_key,
+            "Release procedure",
+            "Run cargo test before release",
+            "procedure",
+            "agent",
+            None,
+            false,
+        )
+        .unwrap();
+    db.memory_save(
+        None,
+        "project",
+        other_key,
+        "Other project",
+        "Unrelated context",
+        "fact",
+        "agent",
+        None,
+        false,
+    )
+    .unwrap();
+
+    let results = db
+        .memory_search("release cargo", "project", project_key, true, 10)
+        .unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].memory.id, local.id);
+    assert!(db
+        .memory_search("API policy", "project", project_key, true, 10)
+        .unwrap()
+        .iter()
+        .any(|result| result.memory.id == global.id));
+
+    let updated = db
+        .memory_update(
+            &local.id,
+            None,
+            Some("Release checklist"),
+            None,
+            None,
+            None,
+            Some(true),
+        )
+        .unwrap();
+    assert_eq!(updated.revision, 2);
+    assert!(db
+        .memory_update(
+            &local.id,
+            Some(1),
+            Some("Stale write"),
+            None,
+            None,
+            None,
+            None,
+        )
+        .is_err());
+    assert!(updated.pinned);
+
+    assert!(db.memory_forget(&local.id).unwrap());
+    assert!(db.memory_get(&local.id, false).unwrap().is_none());
+    let deleted = db.memory_get(&local.id, true).unwrap().unwrap();
+    assert!(deleted.deleted_at.is_some());
+    assert_eq!(deleted.revision, 3);
+    assert!(db
+        .memory_list("project", project_key, false, 10)
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn project_memory_markdown_is_sqlite_projection_and_excludes_deleted_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let key = project.to_str().unwrap();
+    let record = db
+        .memory_save(
+            None,
+            "project",
+            key,
+            "Important decision",
+            "Keep the durable decision in SQLite",
+            "decision",
+            "compaction-refiner",
+            Some(0.95),
+            false,
+        )
+        .unwrap();
+    db.memory_sync_project_markdown(key).unwrap();
+    let projection = std::fs::read_to_string(project.join("MEMORY.md")).unwrap();
+    assert!(projection.contains("Important decision"));
+    assert!(projection.contains("Keep the durable decision in SQLite"));
+    assert!(!projection.contains(&record.id));
+    assert!(!projection.contains("compaction-refiner"));
+
+    db.memory_forget(&record.id).unwrap();
+    db.memory_sync_project_markdown(key).unwrap();
+    let projection = std::fs::read_to_string(project.join("MEMORY.md")).unwrap();
+    assert!(!projection.contains("Important decision"));
+    assert!(projection.contains("No durable project memory"));
+}
+
+#[test]
+fn memory_restore_is_scoped_audited_and_reversible() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let project_key = project.to_str().unwrap();
+    db.conn().execute("INSERT INTO sessions (id, created_at, updated_at) VALUES ('session-a', 1, 1)", []).unwrap();
+    assert!(!db.active_memory_allowed("session-a").unwrap());
+    assert!(db.execute_memory_tool("memory_search", &serde_json::json!({"query": "release"}), "session-a", Some(project_key)).is_err());
+    db.set_setting("activeMemory", &serde_json::json!({"enabled": true, "sessionIds": ["session-a"]})).unwrap();
+    assert!(db.active_memory_allowed("session-a").unwrap());
+    assert!(!db.active_memory_allowed("another-session").unwrap());
+    let record = db
+        .memory_save(
+            None,
+            "project",
+            project_key,
+            "Release gate",
+            "Run the full test suite before publishing",
+            "procedure",
+            "agent",
+            Some(0.8),
+            false,
+        )
+        .unwrap();
+
+    let fetched = db
+        .execute_memory_tool(
+            "memory_get",
+            &serde_json::json!({ "id": record.id, "scope": "project" }),
+            "session-a",
+            Some(project_key),
+        )
+        .unwrap();
+    assert_eq!(fetched["id"], record.id);
+    assert!(db
+        .execute_memory_tool(
+            "memory_get",
+            &serde_json::json!({ "id": record.id, "scope": "global" }),
+            "session-a",
+            Some(project_key),
+        )
+        .is_err());
+
+    assert!(db
+        .execute_memory_tool(
+            "memory_forget",
+            &serde_json::json!({ "id": record.id, "scope": "global" }),
+            "session-a",
+            Some(project_key),
+        )
+        .is_err());
+    db.execute_memory_tool(
+        "memory_forget",
+        &serde_json::json!({ "id": record.id, "scope": "project" }),
+        "session-a",
+        Some(project_key),
+    )
+    .unwrap();
+    assert!(db.memory_get(&record.id, false).unwrap().is_none());
+
+    let restored = db
+        .execute_memory_tool(
+            "memory_restore",
+            &serde_json::json!({ "id": record.id, "scope": "project" }),
+            "session-a",
+            Some(project_key),
+        )
+        .unwrap();
+    assert!(!restored.as_object().unwrap().contains_key("deletedAt"));
+    assert!(db.memory_get(&record.id, false).unwrap().is_some());
+
+    let audit_count: i64 = db
+        .conn()
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE kind IN ('memory_forgotten', 'memory_restored')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(audit_count, 2);
+    db.set_setting("activeMemory", &serde_json::json!({"enabled": false, "sessionIds": ["session-a"]})).unwrap();
+    assert!(db.execute_memory_tool("memory_get", &serde_json::json!({"id": record.id}), "session-a", Some(project_key)).is_err());
+    assert!(db.memory_get(&record.id, false).unwrap().is_some());
+}
+
+#[test]
+fn memory_rejects_sensitive_content_and_invalid_scopes() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let key = project.to_str().unwrap();
+
+    let error = db
+        .memory_save(
+            None,
+            "project",
+            key,
+            "Token",
+            "authorization: Bearer abc",
+            "fact",
+            "agent",
+            None,
+            false,
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("secret"));
+    assert!(db.memory_list("workspace", key, false, 10).is_err());
+}
+
+#[test]
+fn memory_recall_is_ranked_and_does_not_cross_projects() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first");
+    let second = dir.path().join("second");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let first_key = first.to_str().unwrap();
+    let second_key = second.to_str().unwrap();
+    let project = db
+        .memory_save(
+            None,
+            "project",
+            first_key,
+            "Local release",
+            "Release uses cargo test",
+            "procedure",
+            "agent",
+            Some(0.95),
+            true,
+        )
+        .unwrap();
+    db.memory_save(
+        None,
+        "project",
+        second_key,
+        "Other release",
+        "Other project secret context",
+        "fact",
+        "agent",
+        Some(1.0),
+        true,
+    )
+    .unwrap();
+    db.memory_save(
+        None,
+        "global",
+        "",
+        "Global release",
+        "Release policy is documented",
+        "decision",
+        "user",
+        Some(0.6),
+        false,
+    )
+    .unwrap();
+    let recalled = db
+        .memory_recall("release", "session-a", Some(first_key), 10)
+        .unwrap();
+    assert!(recalled.iter().any(|item| item.memory.id == project.id));
+    assert!(recalled
+        .iter()
+        .all(|item| item.memory.scope_key != second_key));
+    assert!(recalled.iter().any(|item| item.source_scope == "global"));
+    assert!(recalled.iter().all(|item| !item.sort_reason.is_empty()));
 }

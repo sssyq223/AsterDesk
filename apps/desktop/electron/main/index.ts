@@ -992,6 +992,10 @@ const pendingExecutionFinishes = new Map<
   string,
   { status: PlanExecutionFinishStatus; errorCode?: string }
 >();
+/** execution ids whose runtime submitted an accepted Goal completion audit. */
+const approvedGoalCompletions = new Set<string>();
+/** execution ids whose accepted Goal audit is currently being persisted. */
+const approvedGoalCompletionWrites = new Map<string, Promise<void>>();
 const inFlightExecutionFinishes = new Set<string>();
 let approvedExecutionDrain: Promise<void> | null = null;
 const planRuntimeState: PlanRuntimeState = {
@@ -1107,6 +1111,8 @@ const planRuntime = createPlanRuntime({
   approvedExecutionIdsBySession,
   claimedExecutionSessions,
   approvedExecutionTurns,
+  approvedGoalCompletions,
+  approvedGoalCompletionWrites,
   startedApprovedExecutions,
   finishedApprovedExecutions,
   dispatchingApprovedExecutions,
@@ -1135,6 +1141,8 @@ const eventPersistence = createEventPersistence({
   activeToolCallKey,
   approvedExecutionIdsBySession,
   approvedExecutionTurns,
+  approvedGoalCompletions,
+  approvedGoalCompletionWrites,
   pendingExecutionFinishes,
   planSubmissionTurnIds,
   planSubmissionTurnKey,

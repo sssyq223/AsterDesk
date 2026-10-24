@@ -22,6 +22,7 @@ import {
 import { TooltipButton } from "../../../components/ui";
 import { userMessageMenuItems } from "./menu-items";
 import { SessionMessageOrigin } from "./SessionMessageOrigin";
+import { sessionMessageDisplayText } from "../../../lib/session-message-display";
 import {
   CopyButton,
   FileRefChip,
@@ -48,6 +49,7 @@ export const MessageRow = memo(function MessageRow({
   const deleteMessage = useAppStore((s) => s.deleteMessage);
   const isUser = message.role === "user";
   const isSessionMessage = Boolean(message.sessionMessage);
+  const displayContent = sessionMessageDisplayText(message.content || "", message.sessionMessage, (key) => t(key));
   const editableUserMessage = isUser && !isSessionMessage;
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
   const openFileRef = useOpenChatFileRef();
@@ -64,7 +66,7 @@ export const MessageRow = memo(function MessageRow({
   const deleteLabel = t("chat.deleteMessage");
   // Runtime chunks are already progressive. Rendering that source directly
   // avoids a second per-frame state loop while Markdown memoizes stable blocks.
-  const displayed = message.content || "";
+  const displayed = displayContent;
   const hasAnswer = Boolean((message.content || "").trim());
   const revisionCount = message.revisionCount ?? 0;
   const activeRevision = message.activeRevision ?? revisionCount;
@@ -106,7 +108,7 @@ export const MessageRow = memo(function MessageRow({
       label: t("chat.messageMenu"),
       items: userMessageMenuItems({
         t,
-        text: message.content || "",
+        text: displayContent,
         selectTarget:
           event.currentTarget.querySelector<HTMLElement>(".message-bubble"),
         editable: editableUserMessage,
@@ -136,7 +138,7 @@ export const MessageRow = memo(function MessageRow({
       aria-label={isSessionMessage ? t("sessionCollaboration.agentMessage") : isUser ? t("chat.userMessage") : t("chat.assistantMessage")}
     >
       <div className="message-col">
-        {message.sessionMessage ? <SessionMessageOrigin origin={message.sessionMessage} /> : null}
+
         {isUser || displayed ? (
           <div className="message-line">
             <div
@@ -239,7 +241,7 @@ export const MessageRow = memo(function MessageRow({
                         {message.command}
                       </code>
                     ) : (
-                      <LinkifiedText text={String(message.content || "")} attachments={message.attachments} />
+                      <LinkifiedText text={displayContent} attachments={message.attachments} />
                     )}
                   </div>
                 ) : null}
@@ -254,6 +256,7 @@ export const MessageRow = memo(function MessageRow({
         ) : null}
         {!editing && (hasAnswer || hasImageAttachment || showRevisionPager) ? (
           <div className="message-actions">
+            {message.sessionMessage ? <SessionMessageOrigin origin={message.sessionMessage} /> : null}
             {showRevisionPager ? (
               <div className="message-revision-pager" role="group" aria-label={t("chat.revisions")}>
                 <TooltipButton
@@ -301,11 +304,11 @@ export const MessageRow = memo(function MessageRow({
                 className="copy-btn icon"
                 tooltip={copyLabel}
                 ariaLabel={copyLabel}
-                onClick={() => void copyTextWithImages(message.content || "", messageBubbleRef.current)}
+                onClick={() => void copyTextWithImages(displayContent, messageBubbleRef.current)}
               >
                 <IconCopy size={13} />
               </TooltipButton>
-            ) : hasAnswer ? <CopyButton text={message.content} label={copyLabel} /> : null}
+            ) : hasAnswer ? <CopyButton text={displayContent} label={copyLabel} /> : null}
             {editableUserMessage ? (
               <TooltipButton
                 className="copy-btn icon"

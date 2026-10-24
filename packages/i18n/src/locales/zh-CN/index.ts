@@ -141,6 +141,7 @@ export const zhCN = {
     chatWidth: "对话宽度：{{width}} 像素",
     sessionActions: "会话操作",
     renameTask: "重命名任务",
+    sessionMemory: "记忆管理",
     sessionRunning: "进行中",
     sessionSelected: "已选中",
     sessionCompleted: "已完成",
@@ -442,6 +443,48 @@ export const zhCN = {
     toolFetched: "已获取内容",
     toolDelegated: "已委派子智能体",
     toolUsed: "已调用工具",
+    memoryTool: {
+      managementDescription: "统一查看和维护所有会话的记忆与待确认候选。删除会话不会删除记忆。",
+      notificationBody: "请打开小铃铛查看并确认，批准前不会正式保存。",
+      "scope": {
+        "generic": "记忆",
+        "daily": "日期记忆",
+        "project": "项目记忆",
+        "session": "会话记忆",
+        "global": "长期用户记忆"
+      },
+      "pending": "{{scope}} · 待确认",
+      "action": {
+        "read": "读取{{scope}}",
+        "write": "写入{{scope}}",
+        "update": "更新{{scope}}",
+        "search": "搜索{{scope}}",
+        "recall": "召回{{scope}}",
+        "list": "浏览{{scope}}",
+        "forget": "删除{{scope}}",
+        "restore": "恢复{{scope}}"
+      },
+      "done": {
+        "read": "已读取{{scope}}",
+        "write": "已写入{{scope}}",
+        "update": "已更新{{scope}}",
+        "search": "已搜索{{scope}}",
+        "recall": "已召回{{scope}}",
+        "list": "已浏览{{scope}}",
+        "forget": "已删除{{scope}}",
+        "restore": "已恢复{{scope}}"
+      },
+      "running": {
+        "read": "正在读取{{scope}}",
+        "write": "正在写入{{scope}}",
+        "update": "正在更新{{scope}}",
+        "search": "正在搜索{{scope}}",
+        "recall": "正在召回{{scope}}",
+        "list": "正在浏览{{scope}}",
+        "forget": "正在删除{{scope}}",
+        "restore": "正在恢复{{scope}}"
+      }
+    },
     toolReading: "正在阅读文件",
     toolListing: "正在列出文件",
     toolSearching: "正在搜索文件",
@@ -642,6 +685,7 @@ export const zhCN = {
     editing: "编辑目标内容",
     syncHint: "同步不会中断当前工作",
     inProgress: "进行中的目标",
+    completed: "目标已完成",
     pause: "暂停目标",
     close: "关闭目标状态",
   },

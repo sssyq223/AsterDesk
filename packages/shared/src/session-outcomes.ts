@@ -11,6 +11,7 @@ export function latestSessionOutcomes(
   // you have not looked at yet": once the notification is read — opening the
   // conversation reads it — the session gets no indicator at all.
   for (const notification of notifications) {
+    if (notification.kind === "memory.pending") continue;
     if (seen.has(notification.sessionId)) continue;
     seen.add(notification.sessionId);
     if (notification.readAt) continue;
