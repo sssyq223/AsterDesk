@@ -680,6 +680,7 @@ export const de = {
     "editing": "Ziel bearbeiten",
     "syncHint": "Die Synchronisierung unterbricht die aktuelle Arbeit nicht",
     "inProgress": "Laufendes Ziel",
+    "completed": "Ziel abgeschlossen",
     "pause": "Ziel pausieren",
     "close": "Zielstatus schließen",
   },

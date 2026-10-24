@@ -32,6 +32,17 @@ export function GoalStatusBar() {
   const checkpoint = useAppStore((state) =>
     activeSessionId ? state.planCheckpoints[activeSessionId] : undefined,
   );
+  const pending = useAppStore((state) =>
+    activeSessionId ? state.pendingPlans[activeSessionId] : undefined,
+  );
+  const mode = useAppStore((state) => activeSessionId
+    ? state.sessions.find((session) => session.id === activeSessionId)?.mode
+    : state.draftConfiguration?.mode);
+  const goalPrompt = useAppStore((state) => {
+    if (mode !== "goal") return "";
+    const message = state.messages.findLast((item) => item.role === "user");
+    return message?.content.trim() ?? "";
+  });
   const abort = useAppStore((state) => state.abort);
   const steerPrompt = useAppStore((state) => state.steerPrompt);
   const showToast = useAppStore((state) => state.showToast);
@@ -60,8 +71,44 @@ export function GoalStatusBar() {
     setSynced(false);
   }, [checkpoint?.id, checkpoint?.markdown, checkpoint?.plan, editing]);
 
-  if (!visible || !checkpoint) return null;
-  const elapsed = elapsedLabel(checkpoint.createdAt, now, t);
+  // Keep the latest durable completion visible after execution ends.
+  // A new Goal negotiation/approval supersedes this receipt.
+  if (checkpoint?.kind === "goal" && checkpoint.status === "approved"
+    && checkpoint.executionState === "completed" && mode !== "goal"
+    && pending?.kind !== "goal") {
+    const started = Date.parse(checkpoint.resolvedAt ?? checkpoint.createdAt);
+    const finished = Date.parse(checkpoint.updatedAt);
+    const duration = Number.isFinite(started) && Number.isFinite(finished)
+      ? elapsedLabel(checkpoint.resolvedAt ?? checkpoint.createdAt, finished, t) : null;
+    return (
+      <div className="goal-status-bar" role="status" aria-live="polite" data-goal-phase="completed">
+        <span className="goal-status-icon" aria-hidden><IconCheck size={14} /></span>
+        <span className="goal-status-copy">
+          <strong>{t("goal.completed")}</strong>
+          <span className="goal-status-title" title={checkpoint.title}>{checkpoint.title}</span>
+        </span>
+        {duration !== null ? <time className="goal-status-elapsed">{duration}</time> : null}
+      </div>
+    );
+  }
+
+  // Before approval, show the same compact surface without execution actions.
+  // Subscribe to durable session mode/proposals so no navigation is needed.
+  if (!visible || !checkpoint) {
+    const awaitingApproval = pending?.kind === "goal" && pending.status === "pending";
+    if (mode !== "goal" && !awaitingApproval) return null;
+    const title = awaitingApproval ? pending.title : goalPrompt;
+    return (
+      <div className="goal-status-bar" role="status" aria-live="polite" data-goal-phase={awaitingApproval ? "approval" : "negotiating"}>
+        <span className="goal-status-icon" aria-hidden><IconTarget size={14} /></span>
+        <span className="goal-status-copy">
+          <strong>{t(awaitingApproval ? "goal.approvalRegion" : "goal.planning")}</strong>
+          {title ? <span className="goal-status-title" title={title}>{title}</span> : null}
+        </span>
+      </div>
+    );
+  }
+  const elapsed = elapsedLabel(checkpoint.resolvedAt ?? checkpoint.createdAt, now, t);
   const title = checkpoint.title.trim() || t("goal.untitled", { defaultValue: "未命名目标" });
   const details = (checkpoint.markdown || checkpoint.plan || "").trim();
 

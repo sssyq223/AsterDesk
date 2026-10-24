@@ -4,7 +4,7 @@ pub(crate) use anyhow::{anyhow, Result};
 pub(crate) use chrono::{DateTime, Local};
 pub(crate) use rusqlite::{params, OptionalExtension};
 pub(crate) use serde::{Deserialize, Serialize};
-pub(crate) use serde_json::json;
+pub(crate) use serde_json::{json, Value};
 pub(crate) use sha2::{Digest, Sha256};
 pub(crate) use std::fs::{self, OpenOptions};
 pub(crate) use std::io::Write;

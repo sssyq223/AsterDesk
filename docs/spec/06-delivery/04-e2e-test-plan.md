@@ -6271,6 +6271,39 @@ identify the platform validation still needed.
 - **Status**: Unit-covered (`runtime.test.ts`, `progress-turn.test.ts`); full
   provider/UI journey Draft
 
+#### E2E-146b: Approved Goal completion is evidence-gated
+
+- **Preconditions**: A project-bound session has an approved Goal with at least
+  two acceptance criteria and a deterministic provider fixture. The first
+  response is a text-only apparent final report without a completion audit; a
+  later response calls `CompleteGoal` with one missing or unmet criterion; a
+  final response calls it with every criterion marked `met` and concrete
+  evidence.
+- **Steps**:
+  1. Start the approved Goal and inspect the lifecycle while the first report
+     is followed by the Goal continuation nudge.
+  2. Inspect the invalid audit's tool error and verify the execution remains
+     active.
+  3. Submit the valid audit and inspect the terminal lifecycle and durable
+     execution state.
+  4. Repeat with a fixture that never submits a valid audit until the bounded
+     continuation budget is exhausted.
+- **Expected**:
+  - Text-only final prose never completes the Goal; the same assistant bubble
+    continues and the prior assistant message is removed before the next model
+    request.
+  - `CompleteGoal` rejects incomplete evidence and is the only tool allowed in
+    its assistant batch.
+  - A valid audit is required before the host records `execution_state =
+    completed`; the final report then includes every criterion and its evidence.
+  - Exhausting eight Goal continuations emits `GOAL_COMPLETION_REQUIRED` and
+    records the execution as interrupted, never completed.
+- **Specs linked**: `03-runtime/02-agent-runtime.md` §5e.2/§7,
+  `03-runtime/10-session-state-machine.md`
+- **Acceptance**: C (chat & stream), F (persistence), H (diagnostics), Quality
+- **Milestone**: M5
+- **Status**: Unit-covered (`runtime.test.ts`); full provider/UI journey Draft
+
 #### E2E-147: Scoped search stays inside its budget and the agent narrates
 
 - **Preconditions**: A project-bound Agent session; the workspace contains a

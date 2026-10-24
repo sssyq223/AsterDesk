@@ -19,7 +19,7 @@ const coreIds = [
   "builtin.mode.goal",
 ];
 
-const coreAliases = ["new", "compact", "agent-mode", "plan-mode", "goal-mode"];
+const coreAliases = ["new", "compact", "plan", "goal"];
 
 const removedIds = [
   "builtin.session.delete",

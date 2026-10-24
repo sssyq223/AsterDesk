@@ -280,11 +280,11 @@ test("mode slash prefixes send the trailing prompt and retain failed drafts", ()
   assert.match(submit, /const isModeCommand =/);
   assert.match(
     submit,
-    /if \(isModeCommand && commandBody\)[\s\S]*?await runPaletteCommand\(command\.id\);[\s\S]*?const accepted = await sendPrompt\([\s\S]*?draft\.draftSnapshot\(visibleCommandBody\)[\s\S]*?if \(accepted\) draft\.clearDraftForKey\(submittedDraftKey\);/,
+    /if \(isModeCommand\)[\s\S]*?const bodyDraft = draft\.draftSnapshot\(visibleCommandBody\);[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey\);[\s\S]*?await runPaletteCommand\(command\.id\);[\s\S]*?const accepted = await sendPrompt\([\s\S]*?bodyDraft,[\s\S]*?if \(!accepted\) draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);/,
   );
   assert.match(
     submit,
-    /serializeInlineComposerFileReferences\(\s*visibleCommandBody,\s*submitReferences,\s*\)/,
+    /serializeInlineComposerFileReferences\(\s*visibleCommandBody,\s*submitReferences,?\s*\)/,
   );
   assert.match(
     submit,

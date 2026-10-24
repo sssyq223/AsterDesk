@@ -2991,6 +2991,214 @@ describe("DesktopAgentRuntime plan transitions", () => {
 
     await runtime.dispose();
   });
+
+  it("restores and persists Goal continuation accounting through Host", async () => {
+    const calls: Array<[string, any]> = [];
+    const host = {
+      call: vi.fn(async (method: string, params: any) => {
+        calls.push([method, params]);
+        if (method === "plans.claimGoalContinuation") {
+          return { admitted: true };
+        }
+        if (method !== "plans.goalProgress") return undefined;
+        if (params.attempt === undefined) {
+          return {
+            executionId: "execution-goal-progress",
+            continuationCount: 6,
+            allowContinuation: true,
+          };
+        }
+        return {
+          executionId: "execution-goal-progress",
+          continuationCount: 7,
+          allowContinuation: false,
+          stopReason: "continuation_budget_exhausted",
+        };
+      }),
+    };
+    const runtime = createRuntime({ host, mode: "goal" });
+    (runtime as any).approvedGoalExecutionId = "execution-goal-progress";
+    (runtime as any).approvedGoalCriteria = ["tests pass"];
+    (runtime as any).turnId = "turn-goal-progress";
+
+    await (runtime as any).restoreGoalProgress("execution-goal-progress");
+    expect((runtime as any).goalContinuationCount).toBe(6);
+    const allowed = await (runtime as any).recordGoalProgress(
+      7,
+      "Still checking the final test.",
+    );
+
+    expect(allowed).toBe(false);
+    // The Host has recorded attempt 7, but no new local continuation is
+    // admitted when it returns allowContinuation=false.
+    expect((runtime as any).goalContinuationCount).toBe(6);
+    expect(await (runtime as any).claimGoalContinuation(7)).toBe(true);
+    expect(calls).toEqual([
+      ["plans.goalProgress", { executionId: "execution-goal-progress" }],
+      [
+        "plans.goalProgress",
+        expect.objectContaining({
+          executionId: "execution-goal-progress",
+          turnId: "turn-goal-progress",
+          attempt: 7,
+          outcome: "progress",
+          checkpoint: expect.objectContaining({
+            phase: "awaiting_completion_audit",
+            criteriaCount: 1,
+          }),
+        }),
+      ],
+      [
+        "plans.claimGoalContinuation",
+        {
+          executionId: "execution-goal-progress",
+          turnId: "turn-goal-progress",
+          attempt: 7,
+        },
+      ],
+    ]);
+
+    await runtime.dispose();
+  });
+
+  it("keeps an approved goal alive until its evidence audit is accepted", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ mode: "goal", onEvent });
+    const agent = (runtime as any).agent;
+    const handleAgentEvent = (runtime as any).handleAgentEvent.bind(runtime);
+    const firstMessage = assistantMessage({
+      content: [{ type: "text", text: "The implementation is in place; I am checking the remaining criterion." }],
+    });
+    const finalMessage = assistantMessage({
+      content: [{ type: "text", text: "All acceptance criteria are met; see the evidence audit above." }],
+    });
+    let attempts = 0;
+    agent.waitForIdle = vi.fn(async () => undefined);
+    agent.continue = vi.fn(async () => {
+      attempts += 1;
+      agent.state.messages = [
+        { role: "user", content: "execute the approved goal", timestamp: 1 },
+      ];
+      if (attempts === 2) {
+        expect(agent.state.systemPrompt).toContain("<goal_continuation>");
+        const tool = (runtime as any).toolCatalog.get("CompleteGoal");
+        const invalid = await tool.execute("goal-audit-invalid", {
+          criteria: [{ id: "build", status: "unmet", evidence: "not checked" }],
+          summary: "Not ready",
+        });
+        expect(invalid.isError).toBe(true);
+        const fabricated = await tool.execute("goal-audit-fabricated", {
+          criteria: [
+            { id: "build", status: "met", evidence: "pnpm test passed" },
+            { id: "invented", status: "met", evidence: "not in the approved goal" },
+          ],
+          summary: "A fabricated criterion must not satisfy the goal.",
+        });
+        expect(fabricated.isError).toBe(true);
+        const accepted = await tool.execute("goal-audit-valid", {
+          criteria: [
+            { id: "build", status: "met", evidence: "pnpm test passed" },
+            { id: "runtime", status: "met", evidence: "runtime.test.ts passed" },
+          ],
+          summary: "Both checks passed.",
+        });
+        expect(accepted.isError).not.toBe(true);
+      }
+      const message = attempts === 1 ? firstMessage : finalMessage;
+      await handleAgentEvent({ type: "agent_start" });
+      await handleAgentEvent({ type: "turn_start" });
+      await handleAgentEvent({ type: "message_start", message: { role: "assistant", content: [] } });
+      await handleAgentEvent({ type: "message_end", message });
+      await handleAgentEvent({ type: "turn_end" });
+      await handleAgentEvent({ type: "agent_end", messages: [] });
+    });
+
+    const execution: PlanExecution = {
+      id: "execution-goal-audit",
+      proposalId: "proposal-goal-audit",
+      sessionId: "session-1",
+      kind: "goal",
+      plan: "# Goal\n\n## Acceptance criteria\n- build\n- runtime\n",
+      title: "Evidence-gated goal",
+      question: "Approve?",
+      artifact: {
+        relativePath: ".pi/goal/proposal-goal-audit.md",
+        sha256: "audit123",
+        sizeBytes: 55,
+      },
+      targetPermissionMode: "auto",
+      state: "running",
+    };
+
+    await runtime.executeApprovedPlan(execution, "execution-turn-goal-audit");
+    const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
+    expect(agent.continue).toHaveBeenCalledTimes(2);
+    expect(events.filter((event) => event.type === "agent_end")).toHaveLength(1);
+    expect(events.filter((event) => event.type === "error")).toHaveLength(0);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "message_end",
+        message: expect.objectContaining({
+          status: "complete",
+          content: "All acceptance criteria are met; see the evidence audit above.",
+        }),
+      }),
+    );
+    expect((runtime as any).approvedGoalExecutionId).toBeUndefined();
+    await runtime.dispose();
+  });
+
+  it("interrupts an approved goal after the bounded completion-audit budget", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ mode: "goal", onEvent });
+    const agent = (runtime as any).agent;
+    const handleAgentEvent = (runtime as any).handleAgentEvent.bind(runtime);
+    const unfinished = assistantMessage({
+      content: [{ type: "text", text: "I am still working on the next criterion." }],
+    });
+    let attempts = 0;
+    agent.waitForIdle = vi.fn(async () => undefined);
+    agent.continue = vi.fn(async () => {
+      attempts += 1;
+      agent.state.messages = [
+        { role: "user", content: "execute the approved goal", timestamp: 1 },
+      ];
+      await handleAgentEvent({ type: "agent_start" });
+      await handleAgentEvent({ type: "turn_start" });
+      await handleAgentEvent({ type: "message_start", message: { role: "assistant", content: [] } });
+      await handleAgentEvent({ type: "message_end", message: unfinished });
+      await handleAgentEvent({ type: "turn_end" });
+      await handleAgentEvent({ type: "agent_end", messages: [] });
+    });
+    const execution: PlanExecution = {
+      id: "execution-goal-budget",
+      proposalId: "proposal-goal-budget",
+      sessionId: "session-1",
+      kind: "goal",
+      plan: "# Goal\n\n## Acceptance criteria\n- keep working\n",
+      title: "Bounded goal",
+      question: "Approve?",
+      artifact: {
+        relativePath: ".pi/goal/proposal-goal-budget.md",
+        sha256: "budget123",
+        sizeBytes: 49,
+      },
+      targetPermissionMode: "auto",
+      state: "running",
+    };
+
+    await runtime.executeApprovedPlan(execution, "execution-turn-goal-budget");
+    const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
+    expect(agent.continue).toHaveBeenCalledTimes(9);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "error",
+        error: expect.objectContaining({ code: "GOAL_COMPLETION_REQUIRED" }),
+      }),
+    );
+    expect((runtime as any).approvedGoalExecutionId).toBeUndefined();
+    await runtime.dispose();
+  });
 });
 
 describe("DesktopAgentRuntime thinking configuration", () => {

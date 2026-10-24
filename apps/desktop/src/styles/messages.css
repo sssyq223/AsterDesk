@@ -87,11 +87,9 @@
 }
 
 .asktool-card-title {
-  color: var(--ds-text-muted);
-  font-size: var(--text-xs);
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
   font-weight: var(--font-weight-medium);
-  letter-spacing: var(--tracking-wide);
-  text-transform: uppercase;
 }
 
 .asktool-card-progress {
@@ -153,10 +151,10 @@
 }
 
 .asktool-question {
-  margin: 0;
+  margin: 12px 0 0;
   color: var(--ds-text-primary);
   font-size: var(--text-md);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-normal);
   line-height: var(--leading-normal);
 }
 
@@ -180,36 +178,34 @@
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  padding: 4px 8px;
+  gap: 10px;
+  min-height: 38px;
+  padding: 8px 12px;
   border-radius: var(--radius-sm);
-  background: var(--ds-tile-deep);
-  color: var(--ds-text-secondary);
+  background: var(--ds-bg-sidebar);
+  color: var(--ds-text-primary);
   cursor: pointer;
   font: inherit;
   font-size: var(--text-md);
+  line-height: var(--leading-normal);
   text-align: start;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .asktool-option:hover,
 .asktool-option.selected {
-  background: color-mix(in oklab, var(--ds-accent) 10%, var(--ds-tile-deep));
-  color: var(--ds-text-primary);
+  background: var(--ds-bg-sidebar);
 }
 
 .asktool-option-mark {
   display: grid;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
   flex: none;
   place-items: center;
-  border-radius: var(--radius-2xs);
-  background: var(--ds-tile-deep);
-  color: var(--ds-accent);
-  font-size: var(--text-xs);
-  line-height: var(--leading-none);
+  border: 1px solid var(--ds-text-muted);
+  border-radius: 50%;
+  background: transparent;
 }
 
 .asktool-option[role="radio"] .asktool-option-mark {
@@ -217,7 +213,8 @@
 }
 
 .asktool-option.selected .asktool-option-mark {
-  background: color-mix(in oklab, var(--ds-accent) 18%, transparent);
+  border-color: var(--ds-success);
+  background: transparent;
 }
 
 .asktool-custom-input {
@@ -227,7 +224,7 @@
   padding: 6px 8px;
   border: 0;
   border-radius: var(--radius-sm);
-  background: var(--ds-tile-deep);
+  background: var(--ds-bg-sidebar);
   color: var(--ds-text-primary);
   font: inherit;
   font-size: var(--text-md);
@@ -941,7 +938,7 @@
 }
 
 .permission-card.risk-high {
-  background: color-mix(in oklab, var(--ds-error) 7%, transparent);
+  background: var(--ds-tile);
 }
 
 .permission-card.risk-low {
@@ -961,11 +958,10 @@
 }
 
 .permission-card-title {
-  /* Keeps the risk pill hard right once the queue count joins the header. */
   margin-inline-end: auto;
   color: var(--ds-text-primary);
   font-size: var(--text-md);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-medium);
 }
 
 .permission-card-queued {
@@ -1001,9 +997,11 @@
 }
 
 .permission-card-prompt {
-  margin-top: 6px;
-  color: var(--ds-text-secondary);
+  margin-top: 10px;
+  color: var(--ds-text-primary);
   font-size: var(--text-md);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
 }
 
 .permission-card-reason {
@@ -4232,3 +4230,64 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
   line-height: var(--leading-tight);
 }
 .turn-process-body { gap: var(--chat-transcript-row-gap, 8px); }
+
+/* Compact, theme-aware answer selection; status is also exposed by aria-pressed. */
+.asktool-option-mark::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ds-success);
+  opacity: 0;
+}
+
+.asktool-option.selected .asktool-option-mark::after {
+  opacity: 1;
+}
+
+.asktool-option-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.permission-card-actions .btn {
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  background: var(--ds-bg-sidebar);
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+}
+
+/* Permission surfaces stay neutral; only the risk badge carries warning color. */
+.permission-card {
+  padding: 16px;
+  border: 1px solid var(--ds-border-subtle);
+  background: var(--ds-tile);
+}
+
+.permission-card .tool-row-kv,
+.permission-card .tool-row-text,
+.permission-card .tool-row-code {
+  background: var(--ds-bg-sidebar);
+  color: var(--ds-text-primary);
+}
+
+.permission-card .tool-row-kv-value {
+  color: var(--ds-text-primary);
+}
+
+.permission-card-actions .btn-primary {
+  border-color: var(--ds-text-muted);
+  font-weight: var(--font-weight-medium);
+}
+
+.permission-card-actions .btn:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--ds-bg-sidebar) 92%, var(--ds-text-primary));
+  color: var(--ds-text-primary);
+}
+
+.permission-card-actions .btn:focus-visible {
+  outline: 2px solid var(--ds-text-primary);
+  outline-offset: 2px;
+}

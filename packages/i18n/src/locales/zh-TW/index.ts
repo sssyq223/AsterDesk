@@ -684,6 +684,7 @@ export const zhTW = {
     editing: "編輯目標內容",
     syncHint: "同步不會中斷目前工作",
     inProgress: "進行中的目標",
+    completed: "目標已完成",
     pause: "暫停目標",
     close: "關閉目標狀態",
   },

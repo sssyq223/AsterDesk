@@ -685,6 +685,7 @@ export const zhCN = {
     editing: "编辑目标内容",
     syncHint: "同步不会中断当前工作",
     inProgress: "进行中的目标",
+    completed: "目标已完成",
     pause: "暂停目标",
     close: "关闭目标状态",
   },
