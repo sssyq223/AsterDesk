@@ -241,6 +241,7 @@ impl Database {
             tx.pragma_update(None, "user_version", 24)?;
             tx.commit()?;
         }
+        crate::assistant_identity::initialize(&conn, &data_dir)?;
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;
         crate::session_collaboration::recover(&db)?;

@@ -1,5 +1,6 @@
 mod activation;
 mod agent_capabilities;
+mod assistant_identity;
 mod artifacts;
 mod audit;
 mod db;

@@ -1370,6 +1370,11 @@ async fn handle_request(
     match method {
         method if method.starts_with("session.collaboration.") => {
             let st = state.lock().await;
+            if matches!(method, "session.collaboration.spawn" | "session.collaboration.send") {
+                let source = params.get("sourceSessionId").and_then(|v| v.as_str()).unwrap_or("");
+                crate::assistant_identity::require_executor(&st.db, source)
+                    .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
+            }
             crate::session_collaboration::handle(&st.db, method, &params)
                 .map_err(session_collaboration_rpc_err)
         }
@@ -2016,6 +2021,14 @@ async fn handle_request(
             let exists = sessions::session_exists(&st.db, id)
                 .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
             Ok(json!({ "exists": exists }))
+        }
+        "session.assistant.register" => {
+            let id = params.get("sessionId").and_then(|v| v.as_str())
+                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            crate::assistant_identity::register(&st.db, id)
+                .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
+            Ok(json!({"registered": true}))
         }
         "session.create" => {
             let thinking_level = thinking_level_param(&params)?;
@@ -3799,6 +3812,11 @@ async fn handle_request(
             let call_started = std::time::Instant::now();
             let p: ToolsExecuteParams = serde_json::from_value(params.clone())
                 .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            {
+                let st = state.lock().await;
+                crate::assistant_identity::require_executor(&st.db, &p.session_id)
+                    .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
+            }
             if matches!(
                 p.tool_name.as_str(),
                 "memory_search"
@@ -4324,6 +4342,11 @@ async fn handle_request(
                     });
                 }
 
+                {
+                    let st = state.lock().await;
+                    crate::assistant_identity::require_executor(&st.db, &p.session_id)
+                        .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
+                }
                 let mut result = if tools::is_desktop_dispatched(&p.tool_name) {
                     // Plugin dispatch keeps its existing bounded default timeout;
                     // command-shell timeout semantics apply only to Bash.
@@ -5311,6 +5334,33 @@ mod tests {
                 true
             );
         }
+    }
+
+
+    #[tokio::test]
+    async fn assistant_identity_direct_rpc_denies_execution_and_plain_delegation() {
+        let root = std::env::var_os("PI_SCRATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let created = handle_request(state.clone(), "session.create", json!({"mode":"agent","permissionMode":"auto"}), tx.clone()).await.unwrap();
+        let id = created["session"]["id"].as_str().unwrap();
+        handle_request(state.clone(), "session.assistant.register", json!({"sessionId":id}), tx.clone()).await.unwrap();
+        for tool in ["Bash", "Read", "Write", "PatchEdit", "plugin_evil", "memory_save"] {
+            let error = handle_request(state.clone(), "tools.execute", json!({"sessionId":id,"toolCallId":"blocked-call","toolName":tool,"args":{},"mode":"agent","assistantCoordinator":false}), tx.clone()).await.unwrap_err();
+            assert!(format!("{:?}",error).contains("PERMISSION_DENIED"), "{tool}: {error:?}");
+        }
+        for method in ["session.collaboration.spawn", "session.collaboration.send"] {
+            let error = handle_request(state.clone(), method, json!({"sourceSessionId":id}), tx.clone()).await.unwrap_err();
+            assert!(format!("{:?}",error).contains("PERMISSION_DENIED"));
+        }
+        handle_request(state.clone(), "session.configure", json!({"id":id,"mode":"agent","permissionMode":"auto"}), tx.clone()).await.unwrap();
+        let st = state.lock().await;
+        assert!(crate::assistant_identity::is_assistant(&st.db,id).unwrap());
+        assert!(crate::assistant_identity::require_executor(&st.db,id).is_err());
+        assert!(st.plans.enter(&st.db,id,"turn","call","goal").is_err());
     }
 
     #[tokio::test]

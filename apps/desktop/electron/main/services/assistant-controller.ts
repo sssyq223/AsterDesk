@@ -120,9 +120,10 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       let found = false; for (const item of projects.projects) { try { if (await canonical(item.path) === project) found = true; } catch {} }
       if (!found) throw Error("请先在 AsterDesk 中打开该项目");
       const existing = state.sessions.find(s => s.projectPath === project);
-      if (existing) { const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, messageLimit: 1, contentLimit: 1 }); if (value.session) return existing; throw Error("助理会话已被删除；请先处理关联任务，暂不自动创建替代会话"); }
+      if (existing) { const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, messageLimit: 1, contentLimit: 1 }); if (value.session) { await host().call("session.assistant.register", {sessionId:existing.sessionId}); return existing; } throw Error("助理会话已被删除；请先处理关联任务，暂不自动创建替代会话"); }
       const { session } = await host().call<{ session: { id: string } }>("session.create", { projectPath, title: "私人助理", mode: "agent", permissionMode: "ask" });
       if (!session?.id) throw Error("创建助理会话失败");
+      await host().call("session.assistant.register", {sessionId:session.id});
       const next = structuredClone(state), entry = { projectPath: project, sessionId: session.id }; next.sessions.push(entry); await save(next); deps.changed(); return entry;
     }),
     create: (raw: Input) => serial(async () => {
