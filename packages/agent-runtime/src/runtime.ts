@@ -362,6 +362,7 @@ function mutationTerminationAdvice(
   return "Re-read the live file, regenerate a narrower Edit, and avoid repeating the same payload.";
 }
 export const TOOL_SEARCH_NAME = "ToolSearch";
+import { assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy";
 /** Stands in for a persisted tool row that never recorded a result. */
 const MISSING_TOOL_RESULT_PLACEHOLDER = "[no tool result recorded]";
 
@@ -1282,6 +1283,7 @@ export type AgentRuntimeOptions = {
    * `ASTERDESK_COMPACTION_STRATEGY` and otherwise summarizes.
    */
   compactionStrategy?: CompactionStrategy;
+  assistantCoordinator?: boolean;
   /** Plugin agent tools to expose to the model this session. */
   pluginTools?: PluginToolDef[];
   /** Plugin skills advertised in the system prompt and loaded via `Skill`. */
@@ -1317,6 +1319,7 @@ export type AgentRuntimeOptions = {
 };
 
 export type RuntimeMatchConfig = {
+  assistantCoordinator?: boolean;
   mode: Mode;
   behaviorMode?: AgentBehaviorMode;
   provider: RuntimeProviderConfig;
@@ -2032,6 +2035,7 @@ export class DesktopAgentRuntime {
   private pendingPlanId?: string;
   private currentAssistant?: UiMessage;
   private pluginTools: PluginToolDef[];
+  private readonly assistantCoordinator: boolean;
   private pluginSkills: PluginSkillDef[];
   private trustedExtensionSpecs: TrustedExtensionSpec[];
   private extensionRunner?: TrustedExtensionRunner;
@@ -2265,8 +2269,9 @@ export class DesktopAgentRuntime {
     this.streamSink = createStreamCoalescer(opts.onEvent);
     this.onEvent = (envelope) => this.streamSink.push(envelope);
     this.pluginTools = opts.pluginTools ?? [];
-    this.pluginSkills = opts.pluginSkills ?? [];
-    this.trustedExtensionSpecs = opts.trustedExtensions ?? [];
+    this.assistantCoordinator = opts.assistantCoordinator === true;
+    this.pluginSkills = this.assistantCoordinator ? [] : opts.pluginSkills ?? [];
+    this.trustedExtensionSpecs = this.assistantCoordinator ? [] : opts.trustedExtensions ?? [];
     this.allowSubagents = opts.allowSubagents !== false;
     this.subagents = opts.subagents ?? [];
     this.subagentProviders = opts.subagentProviders ?? {};
@@ -2382,6 +2387,7 @@ Delegation rules:
           .filter(Boolean)
           .join("\n\n")
       : defaultSystemPrompt;
+    if (this.assistantCoordinator) this.baseSystemPrompt += "\n\n你是用户的私人助理，是协调者而非代码执行者。只使用管理工具查询真实状态，简短回应。当前仅接入任务状态查询，聊天派工尚未接入；需要安排工作时请引导用户打开任务管理卡片，不得声称已派工、已提醒或已完成。不得让用户代你执行命令绕过限制。";
     this.agent = new Agent({
       streamFn: (m, context, options) => {
         this.setAgentActivity({
@@ -2810,6 +2816,7 @@ Delegation rules:
 
   /** True when this runtime can be reused for a prompt with the given config. */
   matches(config: RuntimeMatchConfig): boolean {
+    if (this.assistantCoordinator !== (config.assistantCoordinator === true)) return false;
     const requestedPluginTools = config.pluginTools ?? [];
     const requestedPluginSkills = config.pluginSkills ?? [];
     const current = this.pluginTools.map((t) => t.name).sort().join(",");
@@ -3675,6 +3682,7 @@ Delegation rules:
         signal,
         onUpdate,
       ) => {
+        if (this.assistantCoordinator && !assistantToolAllowed(toolName)) throw new Error("PERMISSION_DENIED: assistant management tools only");
         await this.loadPathInstructions(toolName, params);
         const hostCall = hostToolParams(toolName, params);
         const hostToolName = hostCall.toolName;
@@ -4329,7 +4337,7 @@ Delegation rules:
    */
   private rebuildToolCatalog(): void {
     const catalog = new Map<string, AgentTool>();
-    for (const tool of this.buildToolDefinitions()) {
+    for (const tool of restrictAssistantTools(this.buildToolDefinitions(), this.assistantCoordinator)) {
       if (!this.isToolAllowedInMode(tool.name)) continue;
       // Keep reads/searches parallel so one assistant response can fan out
       // independent inspection work. Mutations, shell commands and mode
@@ -4368,6 +4376,7 @@ Delegation rules:
   }
 
   private isToolAllowedInMode(name: string): boolean {
+    if (this.assistantCoordinator) return assistantToolAllowed(name);
     const kind = proposalKindForMode(this.mode);
     if (!kind) return true;
     // Contract modes are read-only: inspection tools, plan-safe plugin
@@ -4386,6 +4395,7 @@ Delegation rules:
   }
 
   private isCoreTool(name: string): boolean {
+    if (this.assistantCoordinator) return assistantToolAllowed(name);
     return (
       name === CONTEXT_COMPACTION_TOOL_NAME ||
       MODE_TRANSITION_TOOL_NAMES.has(name) ||

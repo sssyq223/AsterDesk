@@ -32,3 +32,11 @@ test('corrupt controller ledger fails closed; cancelled pending registrations ne
 test('request IDs reject payload conflicts and unregistered source sessions',async t=>{
  const f=await fixture(t);await f.controller.create(f.input);await assert.rejects(f.controller.create({...f.input,objective:'different'}),/编号/);await assert.rejects(f.controller.create({...f.input,requestId:'other',sourceSessionId:'untrusted'}),/助理会话/);
 });
+
+test('management status is scoped to a durable assistant identity and survives restart',async t=>{
+ const f=await fixture(t);assert.equal(await f.controller.isAssistantSession('assistant'),true);assert.equal(await f.controller.isAssistantSession('worker'),false);
+ await assert.rejects(f.controller.managementStatus('worker'),/PERMISSION_DENIED/);
+ await f.controller.create(f.input);let status=await f.controller.managementStatus('assistant');assert.equal(status.tasks.length,1);assert.equal(status.tasks[0].id,'task1');assert.equal('objective' in status.tasks[0],false);assert.equal('registrations' in status,false);
+ f.restart();assert.equal(await f.controller.isAssistantSession('assistant'),true);status=await f.controller.managementStatus('assistant');assert.equal(status.tasks.length,1);
+ await writeFile(join(f.dir,'assistant','controller.json'),'{broken');f.restart();await assert.rejects(f.controller.isAssistantSession('assistant'));await assert.rejects(f.controller.managementStatus('assistant'));
+});

@@ -100,6 +100,7 @@ type RuntimeParams = {
   provider: RuntimeProviderConfig;
   commandShell: CommandShellOption;
   pluginTools?: PluginToolDef[];
+  assistantCoordinator?: boolean;
   pluginSkills?: PluginSkillDef[];
   /** Trusted extensions enabled for this session (D387). */
   trustedExtensions?: TrustedExtensionSpec[];
@@ -336,6 +337,7 @@ async function runtimeFor(
     pluginTools,
     pluginSkills,
     trustedExtensions,
+    assistantCoordinator: params.assistantCoordinator === true,
     allowSubagents,
     subagents,
     subagentProviders,
@@ -383,6 +385,7 @@ async function runtimeFor(
   }
   const runtime = new DesktopAgentRuntime({
     host: hostProxy,
+    assistantCoordinator: params.assistantCoordinator === true,
     sessionId,
     mode,
     behaviorMode: params.behaviorMode,

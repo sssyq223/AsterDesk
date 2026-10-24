@@ -103,6 +103,16 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     await load(); return { tasks: (await tasks()).sort((a,b) => b.createdAt-a.createdAt).slice(0,100), sessions: state.sessions, pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
   }
   const api = {
+    // Launch may run inside a task tick: never wait on that same scheduling queue.
+    isAssistantSession: async (sessionId: string) => { if (!loaded) await serial(load); return state.sessions.some(s=>s.sessionId===sessionId); },
+    managementStatus: (sessionId: string) => serial(async () => {
+      await load(); const source=state.sessions.find(s=>s.sessionId===sessionId);
+      if(!source) throw Error("PERMISSION_DENIED: not a registered assistant session");
+      return {projectPath:source.projectPath,
+        tasks:(await tasks()).filter(t=>t.sourceSessionId===sessionId).slice(-20).map(t=>({id:t.id,title:t.title,state:t.state,phase:t.phase,summary:t.reason?.slice(0,1600),workerSessionId:t.receipt?.sessionId})),
+        reports:state.reports.filter(r=>r.sourceSessionId===sessionId).slice(-5).map(r=>({taskId:r.taskId,summary:r.summary?.slice(0,1600)})),
+        notice:"仅查询已登记任务；聊天派工尚未接入，请通过任务管理卡片登记，不能声称已安排。"};
+    }),
     snapshot: () => serial(snapshot),
     open: (projectPath: string) => serial(async () => {
       await load(); const project = await canonical(clean(projectPath,4096));

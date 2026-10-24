@@ -49,6 +49,7 @@ const ErrorCodes = {
 } as const;
 
 export type SessionLaunchRuntimeDependencies = {
+  isAssistantSession?: (sessionId: string) => Promise<boolean>;
   runtimeState: RuntimeState;
   logger: Logger;
   userMcp: UserMcpRuntime;
@@ -96,6 +97,7 @@ export function createSessionLaunchRuntime({
   modelsDevModelFor,
   effectiveSubagentModelConfig,
   normalizeThinkingLevel,
+  isAssistantSession,
 }: SessionLaunchRuntimeDependencies) {
   const isHostUnavailable = (error: unknown): boolean =>
     (error as { errorCode?: string } | null | undefined)?.errorCode ===
@@ -267,6 +269,7 @@ export function createSessionLaunchRuntime({
     } = {},
   ) {
     if (!runtimeState.host) throw new Error("host unavailable");
+    const assistantCoordinator = await isAssistantSession?.(sessionId) === true;
     await modelsDevCatalog.ensureLoaded();
     const commandShell = (await resolveEffectiveCommandShell()).effective!;
     const providers = await runtimeState.host!.call<{ providers: RuntimeProvider[] }>(
@@ -277,6 +280,7 @@ export function createSessionLaunchRuntime({
     const extensionAgentKey = requestedProviderId
       ? trustedExtensionAgentKeyFromProviderId(requestedProviderId)
       : undefined;
+    if (assistantCoordinator && extensionAgentKey) throw new Error("私人助理暂不支持扩展 Agent，请选择原生模型");
     const provider: RuntimeProvider = extensionAgentKey
       ? {
           id: requestedProviderId!,
@@ -618,6 +622,7 @@ export function createSessionLaunchRuntime({
       modelId,
       projectPath,
       sidecarParams: {
+        assistantCoordinator,
         sessionId,
         mode: normalizeMode(
           overrides.mode ?? session.mode ?? settings.defaultMode ?? "agent",
@@ -647,7 +652,7 @@ export function createSessionLaunchRuntime({
           supportedThinkingLevels: [...thinkingCapabilities.supportedThinkingLevels],
           ...(modelConfig ? { modelConfig } : {}),
         },
-        pluginTools: [
+        pluginTools: assistantCoordinator ? [{name:"AssistantStatus",description:"查询当前助理已登记任务和最近汇报的有限摘要，不会创建任务或授予权限。",parameters:{type:"object",properties:{},additionalProperties:false}}] : [
           ...plugins
             .getTools()
             .filter((tool) => pluginActiveInProject(tool.pluginId, projectPath))
@@ -672,10 +677,10 @@ export function createSessionLaunchRuntime({
         ],
         // Plugin skills (D174): only the catalog crosses to the sidecar; the
         // document body is fetched on demand through the local `Skill` tool.
-        pluginSkills,
+        pluginSkills: assistantCoordinator ? [] : pluginSkills,
         // Trusted extensions enabled for this project (spec 16 §3.2). The set
         // is part of the runtime match, so a toggle retires the runtime.
-        trustedExtensions: plugins
+        trustedExtensions: assistantCoordinator ? [] : plugins
           .getAgentExtensions()
           .filter((extension) => pluginActiveInProject(extension.pluginId, projectPath))
           .map((extension) => ({
@@ -685,7 +690,7 @@ export function createSessionLaunchRuntime({
             source: "plugin" as const,
             root: extension.root,
           })),
-        allowSubagents: settings.allowSubagents !== false,
+        allowSubagents: !assistantCoordinator && settings.allowSubagents !== false,
         subagents: subagentCatalog.definitions,
         subagentProviders: subagentBindings.providers,
         subagentModelKeys,

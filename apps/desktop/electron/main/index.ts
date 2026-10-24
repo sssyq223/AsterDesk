@@ -722,6 +722,7 @@ const {
 } = providerCatalogRuntime;
 
 const createdSessionLaunchRuntime = createSessionLaunchRuntime({
+  isAssistantSession: sessionId => assistantController.isAssistantSession(sessionId),
   runtimeState,
   logger,
   userMcp,
@@ -1166,6 +1167,7 @@ const eventPersistence = createEventPersistence({
 const { persistAgentEvent } = eventPersistence;
 
 const sidecarRuntime = createSidecarRuntime({
+  assistantManagementStatus: sessionId => assistantController.managementStatus(sessionId),
   runtimeState,
   steeringReplies,
   logger,

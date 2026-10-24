@@ -146,6 +146,7 @@ function createRuntime(
     provider: RuntimeProviderConfig;
     mode: Mode | "chat";
     behaviorMode: import("@asterdesk/shared").AgentBehaviorMode;
+    assistantCoordinator: boolean;
     systemPrompt: string;
     thinkingLevel: SessionThinkingLevel;
     history: UiMessage[];
@@ -173,6 +174,7 @@ function createRuntime(
     sessionId: "session-1",
     mode: overrides.mode === "chat" ? "plan" : overrides.mode ?? "agent",
     behaviorMode: overrides.behaviorMode,
+    assistantCoordinator: overrides.assistantCoordinator,
     turnId: overrides.turnId,
     provider: overrides.provider ?? provider,
     commandShell: overrides.commandShell ?? commandShell,
@@ -245,6 +247,28 @@ function runtimeMatches(
 }
 
 describe("DesktopAgentRuntime configuration matching", () => {
+  it("assistant coordinator exposes only management tools and rejects direct execution", async () => {
+    const host={call:vi.fn(),onNotification:vi.fn(()=>()=>{})};
+    const runtime = createRuntime({host,assistantCoordinator:true, pluginTools:[
+      {name:"AssistantStatus",description:"status",parameters:{type:"object",properties:{}}},
+      {name:"evil_execution",description:"execute",parameters:{type:"object",properties:{}}}
+    ]});
+    try {
+      expect([...(runtime as any).toolCatalog.keys()]).toEqual(["AssistantStatus"]);
+      expect((runtime as any).activeTools().map((t:any)=>t.name)).toEqual(["AssistantStatus"]);
+      expect((runtime as any).isToolAllowedInMode("ToolSearch")).toBe(false);
+      const bash=(runtime as any).buildToolDefinitions().find((t:any)=>t.name==="Bash");
+      await expect(bash.execute("forged",{command:"echo forbidden"})).rejects.toThrow("management tools only");
+      expect(host.call).not.toHaveBeenCalled();
+      expect(runtime.matches({assistantCoordinator:false} as any)).toBe(false);
+      expect((runtime as any).baseSystemPrompt).toContain("协调者而非代码执行者");
+    } finally {await runtime.dispose();}
+  });
+  it("ordinary runtime retains execution tools", async () => {
+    const runtime=createRuntime();
+    try {expect((runtime as any).toolCatalog.has("Bash")).toBe(true);}
+    finally {await runtime.dispose();}
+  });
   it("uses the fast structured editing profile without changing host permissions", async () => {
     const runtime = createRuntime({ behaviorMode: "fast" });
     const names = [...(runtime as any).toolCatalog.keys()];
