@@ -20,8 +20,8 @@
    The global selection foreground follows the page theme and can become
    nearly black on this dark message surface. */
 .message-row.user .message-bubble {
-  background: var(--ds-user-message-bg);
-  color: var(--ds-user-message-fg);
+  background: var(--appearance-user-bg, var(--ds-user-message-bg));
+  color: var(--appearance-user-fg, var(--ds-user-message-fg));
 }
 
 .message-row.user .message-bubble::selection,

@@ -694,6 +694,23 @@ export const fr = {
     "dismiss": "Ignorer"
   },
   "settings": {
+    appearanceColors: {
+      userMessageColor: "Messages utilisateur",
+      sessionMessageColor: "Messages intersessions",
+      sidebarColor: "Barre latérale gauche",
+      default: "Par défaut",
+      blue: "Bleu",
+      green: "Vert",
+      yellow: "Jaune",
+      pink: "Rose",
+      orange: "Orange",
+      purple: "Violet",
+      black: "Noir",
+      custom: "Personnalisé",
+      hex: "Code couleur HEX",
+      invalid: "Saisissez un code HEX à six chiffres, ex. #3A83F7.",
+      saveError: "Échec de l’enregistrement. Réessayez.",
+    },
     "storage": "Stockage",
     "dataDirTitle": "Répertoire de données par défaut",
     "dataDirDesc": "Sans projet sélectionné, les espaces temporaires, journaux et données de session sont enregistrés ici.",

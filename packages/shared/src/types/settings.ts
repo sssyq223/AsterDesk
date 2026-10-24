@@ -69,6 +69,10 @@ export type AppSettings = {
   promptEnhancementThinkingLevel?: ThinkingLevel;
   defaultPermissionMode?: GlobalPermissionMode;
   theme: ThemePreference;
+  /** Named palette, default (theme), or a six-digit HEX background. */
+  userMessageColor?: string;
+  sessionMessageColor?: string;
+  sidebarColor?: string;
   /** UI language; `auto` (and absent) follows the OS locale. */
   language?: "auto" | "en" | "zh-CN" | "zh-TW" | "tr" | "de" | "es" | "fr" | "ko";
   /**

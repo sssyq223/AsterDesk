@@ -694,6 +694,23 @@ export const es = {
     "dismiss": "Descartar"
   },
   "settings": {
+    appearanceColors: {
+      userMessageColor: "Mensajes del usuario",
+      sessionMessageColor: "Mensajes entre sesiones",
+      sidebarColor: "Barra lateral izquierda",
+      default: "Predeterminado",
+      blue: "Azul",
+      green: "Verde",
+      yellow: "Amarillo",
+      pink: "Rosa",
+      orange: "Naranja",
+      purple: "Morado",
+      black: "Negro",
+      custom: "Personalizado",
+      hex: "Código de color HEX",
+      invalid: "Introduce un código HEX de seis dígitos, p. ej. #3A83F7.",
+      saveError: "No se pudo guardar. Inténtalo de nuevo.",
+    },
     "storage": "Almacenamiento",
     "dataDirTitle": "Directorio de datos predeterminado",
     "dataDirDesc": "Sin un proyecto seleccionado, aquí se guardan los espacios temporales, registros y datos de sesión.",

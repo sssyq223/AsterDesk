@@ -32,6 +32,7 @@ import { AgentSubagentsPage } from "../../components/settings/AgentSubagentsPage
 import { FontFamilyRow } from "../../components/settings/FontFamilyRow";
 import { FontSizeRow } from "../../components/settings/FontSizeRow";
 import { ThemeRow } from "../../components/settings/ThemeRow";
+import { AppearanceColorRows } from "../../components/settings/AppearanceColorRows";
 import { KeyboardShortcutsSection } from "../../components/settings/KeyboardShortcutsSection";
 import { LanguageRow } from "../../components/settings/LanguageRow";
 import { ModelConfigPage } from "../../components/settings/ModelConfigPage";
@@ -190,8 +191,9 @@ export function SettingsPage() {
   }, [settingsAnchor, tab, t, setSettingsAnchor]);
 
   const saveSettings = async (patch: Partial<AppSettings>) => {
-    if (!settings) return;
-    const nextSettings = { ...settings, ...patch };
+    const latest = useAppStore.getState().settings;
+    if (!latest) return;
+    const nextSettings = { ...latest, ...patch };
     await api.setSettings(nextSettings);
     useAppStore.setState({ settings: nextSettings });
     await refreshProviders();
@@ -389,6 +391,7 @@ export function SettingsPage() {
               </SettingsCard>
               <SettingsCard title={t("settings.appearance")}>
                 <ThemeRow settings={settings} saveSettings={saveSettings} />
+                <AppearanceColorRows settings={settings} saveSettings={saveSettings} />
                 <LanguageRow settings={settings} saveSettings={saveSettings} />
                 <FontFamilyRow settings={settings} saveSettings={saveSettings} />
                 <FontSizeRow settings={settings} saveSettings={saveSettings} />

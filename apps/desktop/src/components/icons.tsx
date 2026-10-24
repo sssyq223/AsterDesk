@@ -198,6 +198,29 @@ export const IconGlobe = icon(Globe2);
 export const IconBranch = icon(GitFork);
 export const IconTerminal = icon(Terminal);
 export const IconSquareTerminal = icon(SquareTerminal);
+
+/** Softer terminal outline with a separated prompt/cursor for transcript run rows. */
+export function IconCommandTerminal({ size = 16, style, ...props }: IconProps) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+      style={withScaledIconStyle(size, style)}
+    >
+      <rect x="3" y="3.5" width="18" height="17" rx="4.5" />
+      <path d="m7.5 8.5 3 3-3 3" />
+      <path d="M14 15h3" />
+    </svg>
+  );
+}
 export const IconWifi = icon(Wifi);
 export const IconPencil = icon(PencilLine);
 export const IconLightbulb = icon(Lightbulb);

@@ -694,6 +694,23 @@ export const de = {
     "dismiss": "Verwerfen"
   },
   "settings": {
+    appearanceColors: {
+      userMessageColor: "Benutzernachrichten",
+      sessionMessageColor: "Sitzungsübergreifende Nachrichten",
+      sidebarColor: "Linke Seitenleiste",
+      default: "Standard",
+      blue: "Blau",
+      green: "Grün",
+      yellow: "Gelb",
+      pink: "Rosa",
+      orange: "Orange",
+      purple: "Violett",
+      black: "Schwarz",
+      custom: "Benutzerdefiniert",
+      hex: "HEX-Farbcode",
+      invalid: "Sechsstelligen HEX-Code eingeben, z. B. #3A83F7.",
+      saveError: "Speichern fehlgeschlagen. Bitte erneut versuchen.",
+    },
     "storage": "Speicher",
     "dataDirTitle": "Standard-Datenverzeichnis",
     "dataDirDesc": "Ohne ausgewähltes Projekt werden temporäre Arbeitsbereiche, Protokolle und Sitzungsdaten hier gespeichert.",

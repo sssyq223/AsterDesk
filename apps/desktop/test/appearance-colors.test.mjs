@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { register } from 'node:module';
+import { readFileSync } from 'node:fs';
+register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
+const { APPEARANCE_PRESETS, normalizeHex, resolveAppearanceColor, resolveAppearanceForeground, resolveSendButtonColor, contrastText, applyAppearanceColors } = await import('../src/lib/appearance-colors.ts');
+
+test('custom colors accept only complete six-digit HEX, not arbitrary CSS or partial input', () => {
+  assert.equal(normalizeHex(' #3a83f7 '), '#3A83F7');
+  for (const value of ['#123', '#12345', '#12345678', 'red', 'url(test)', 'var(--x)', '#GGGGGG', '']) assert.equal(normalizeHex(value), null);
+  assert.equal(resolveAppearanceColor('default'), null);
+  assert.equal(resolveAppearanceColor(undefined), null);
+  assert.equal(resolveAppearanceColor('blue'), '#E7F2FF');
+});
+test('every preset chooses the more readable black or white foreground', () => {
+  assert.equal(contrastText('#000000'), '#FFFFFF');
+  assert.equal(contrastText('#FFFFFF'), '#000000');
+  for (const color of Object.values(APPEARANCE_PRESETS)) {
+    const channels = [1,3,5].map(i => parseInt(color.slice(i,i+2),16)/255).map(c => c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4);
+    const luminance = channels[0]*0.2126+channels[1]*0.7152+channels[2]*0.0722;
+    const ratio = contrastText(color)==='#000000'?(luminance+0.05)/0.05:1.05/(luminance+0.05);
+    assert.ok(ratio>=4.5, color);
+  }
+});
+test('three independently scoped colors apply, survive serialization, and reset to theme defaults', () => {
+  const vars = new Map(), attrs = new Set();
+  const root = { style: { setProperty: (k,v)=>vars.set(k,v), removeProperty:k=>vars.delete(k) }, toggleAttribute:(k,on)=>on?attrs.add(k):attrs.delete(k) };
+  const settings=JSON.parse(JSON.stringify({userMessageColor:'black', sessionMessageColor:'#3A83F7', sidebarColor:'yellow'}));
+  applyAppearanceColors(root,settings);
+  assert.equal(vars.get('--appearance-user-bg'),'#000000');
+  assert.equal(vars.get('--appearance-session-bg'),'#3A83F7');
+  assert.equal(vars.get('--appearance-sidebar-bg'),'#FCF5DC');
+  assert.equal(vars.get('--appearance-user-fg'),'#FFFFFF');
+  applyAppearanceColors(root,{...settings,sessionMessageColor:'default'});
+  assert.equal(vars.has('--appearance-session-bg'),false);
+  assert.equal(attrs.has('data-color-session'),false);
+  assert.equal(vars.get('--appearance-sidebar-bg'),'#FCF5DC');
+  applyAppearanceColors(root,{});
+  assert.equal(vars.size,0);assert.equal(attrs.size,0);
+});
+test('settings expose independent menus and a HEX text input, never a native palette', () => {
+  const source=readFileSync(new URL('../src/components/settings/AppearanceColorRows.tsx',import.meta.url),'utf8');
+  assert.match(source,/type="text"/);assert.doesNotMatch(source,/type="color"/);
+  assert.match(source,/role="menuitemradio"/);assert.match(source,/aria-checked/);
+  assert.match(source,/while \(queued.current !== null\)/);
+  const css=readFileSync(new URL('../src/styles/settings.css',import.meta.url),'utf8');
+  assert.match(css,/:root\[data-color-sidebar\] :is\(\.sidebar, \.sidebar-surface, \.sidebar-rail\)/);
+  const messages=readFileSync(new URL('../src/styles/messages.css',import.meta.url),'utf8');
+  assert.match(messages,/var\(--appearance-session-bg, var\(--ds-bg-sidebar\)\)/);
+});
+
+
+test('soft yellow bubbles pair with a gold send button; custom colors and resets stay linked', () => {
+  const vars = new Map();
+  const root = { style: { setProperty: (k,v)=>vars.set(k,v), removeProperty:k=>vars.delete(k) }, toggleAttribute:()=>{} };
+  applyAppearanceColors(root,{userMessageColor:'yellow'});
+  assert.equal(vars.get('--appearance-user-bg'),'#FCF5DC');
+  assert.equal(vars.get('--appearance-send-bg'),'#F8C83E');
+  assert.equal(vars.get('--appearance-send-fg'),contrastText('#F8C83E'));
+  for (const color of ['blue', '#123456', '#FCF5DC']) {
+    applyAppearanceColors(root,{userMessageColor:color,sidebarColor:'black',sessionMessageColor:'pink'});
+    assert.equal(vars.get('--appearance-send-bg'),resolveSendButtonColor(color));
+    assert.equal(vars.get('--appearance-send-fg'),contrastText(resolveSendButtonColor(color)));
+  }
+  applyAppearanceColors(root,{userMessageColor:'default',sidebarColor:'yellow',sessionMessageColor:'blue'});
+  assert.equal(vars.has('--appearance-send-bg'),false);
+  assert.equal(vars.has('--appearance-send-fg'),false);
+  const css=readFileSync(new URL('../src/styles/composer.css',import.meta.url),'utf8');
+  assert.match(css, /:root\[data-color-user\] \.composer-toolbar \.send-btn:not\(:disabled\) \{\s*background: var\(--appearance-send-bg\);\s*color: var\(--appearance-send-fg\);\s*\}/);
+});

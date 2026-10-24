@@ -72,7 +72,7 @@ import {
   IconSearch,
   IconSheet,
   IconSparkles,
-  IconSquareTerminal,
+  IconCommandTerminal,
   IconVideo,
   IconWrench,
   IconX,
@@ -405,7 +405,7 @@ export function ToolActionIcon({
     case "edit":
       return <IconPencil {...props} />;
     case "run":
-      return <IconSquareTerminal {...props} />;
+      return <IconCommandTerminal {...props} />;
     case "fetch":
       return <IconGlobe {...props} />;
     case "fork":

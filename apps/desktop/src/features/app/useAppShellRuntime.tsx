@@ -1,3 +1,4 @@
+import { applyAppearanceColors } from "../../lib/appearance-colors";
 import {
   type AppMenuCommand,
   isActiveInProject,
@@ -560,6 +561,9 @@ export function useAppShellRuntime() {
       const resolvedTheme =
         base === "system" ? (mq.matches ? "light" : "dark") : base;
       document.documentElement.dataset.theme = resolvedTheme;
+      // Read current choices here too: OS theme events can fire long after the
+      // preference effect was installed, including after a color was changed.
+      applyAppearanceColors(document.documentElement, useAppStore.getState().settings);
       // A contributed theme may name the native window background for this
       // palette. Deriving it here (rather than remembering an applied value) is
       // what restores the host default on a switch, a disable, or an uninstall:
@@ -575,6 +579,10 @@ export function useAppShellRuntime() {
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, [settings?.theme, pluginThemes]);
+
+  useEffect(() => {
+    applyAppearanceColors(document.documentElement, settings);
+  }, [settings?.userMessageColor, settings?.sessionMessageColor, settings?.sidebarColor]);
 
   // Global UI font: the Settings picker stores a CSS `font-family` stack in
   // `AppSettings.fontFamily`; absent means the built-in token stack.

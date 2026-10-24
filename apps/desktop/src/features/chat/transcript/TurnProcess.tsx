@@ -12,6 +12,7 @@ import {
   type TurnTiming,
 } from "../../../lib/turn-process";
 import { IconChevronRight } from "../../../components/icons";
+import { useProcessDisclosureMotion } from "../../../lib/use-process-disclosure-motion";
 
 function derivedTurnEndedAt(
   parts: readonly AssistantTurnPart[],
@@ -180,6 +181,7 @@ export function TurnProcess({
   const hasPersistentRows = processParts.some((part) => part.kind === "compaction");
   const hasBody = hasSteps || hasPersistentRows || Boolean(processPhase);
   const processOpen = hasBody && disclosure.open;
+  const motion = useProcessDisclosureMotion(processOpen);
   const status = turnProcessStatus(turnParts, isActive, runtime);
   const effectiveStartedAt = derivedTurnStartedAt(turnParts, startedAt);
   const derivedEndedAt = derivedTurnEndedAt(turnParts, effectiveStartedAt);
@@ -192,6 +194,7 @@ export function TurnProcess({
   // new block above the streamed answer.
   return (
     <section
+      ref={motion.ref}
       className={`turn-process${processOpen ? " open" : ""}${isActive ? " active" : ""}${hasPersistentRows ? " has-persistent-rows" : ""}`}
       // This flag describes only the outer, persistent runtime slot. A
       // transient process phase can exist inside the disclosure without
@@ -206,7 +209,12 @@ export function TurnProcess({
           // while rows stream in, and a click there can only fold a list that is
           // still being written. Hand the control back once the turn settles.
           disabled={!hasBody || isActive}
-          onClick={() => { if (hasBody && !isActive) disclosure.toggle(); }}>
+          onClick={() => {
+            if (hasBody && !isActive) {
+              motion.prepare();
+              disclosure.toggle();
+            }
+          }}>
           <TurnProcessLabel
             timing={timing}
             status={status}
