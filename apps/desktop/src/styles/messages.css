@@ -21,8 +21,15 @@
   overflow-clip-margin: 8px;
 }
 
-.message-row.user {
+.message-row.user,
+.message-row.session-message {
   justify-content: flex-end;
+}
+
+/* Separate new user/collaboration turns from settled answers, not in-turn steering. */
+.assistant-turn[data-turn-settled="true"] + .message-row.user,
+.assistant-turn[data-turn-settled="true"] + .message-row.session-message {
+  margin-top: 16px;
 }
 
 .message-col {
@@ -33,7 +40,8 @@
   gap: 4px;
 }
 
-.message-row.user .message-col {
+.message-row.user .message-col,
+.message-row.session-message .message-col {
   /* `min(max-content, …)` is a definite shrink-wrap. `fit-content` includes
      the stretch size, so a descendant with `max-width: 100%` (file chips)
      inflated the plate to the 82%/600px cap after a paste. */
@@ -1078,7 +1086,8 @@
   transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
 }
 
-.message-row.user .message-actions {
+.message-row.user .message-actions,
+.message-row.session-message .message-actions {
   justify-content: flex-end;
 }
 
@@ -1788,11 +1797,13 @@
   min-width: 0;
 }
 
-.message-row.user .message-line {
+.message-row.user .message-line,
+.message-row.session-message .message-line {
   justify-content: flex-end;
 }
 
-.message-row.user .message-line > .message-bubble {
+.message-row.user .message-line > .message-bubble,
+.message-row.session-message .message-line > .message-bubble {
   flex: 0 1 auto;
 }
 
@@ -1813,67 +1824,64 @@
 }
 
 .message-row.session-message .message-col {
-  width: min(100%, var(--chat-prose-max-width, 720px));
-  max-width: 100%;
-  align-items: stretch;
+  align-items: flex-end;
 }
-
 .message-row.session-message .message-bubble {
-  background: var(--ds-bg-hover);
-  border-radius: var(--radius-md-plus);
+  background: var(--ds-bg-sidebar);
   color: var(--ds-text-primary);
 }
-
+/* Provenance stays beside the timestamp, never above the bubble. */
+.message-row.session-message .message-actions {
+  width: max-content;
+  max-width: 100%;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.message-row.session-message .message-action-timestamp,
+.message-row.session-message .message-actions > .copy-btn {
+  flex-shrink: 0;
+}
 .session-message-origin {
   display: flex;
   min-width: 0;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-  margin-bottom: 6px;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-sm);
+  justify-content: flex-end;
+  gap: 6px;
+  color: var(--ds-text-muted);
+  font-size: var(--text-xs);
+  line-height: var(--leading-compact);
+  white-space: nowrap;
 }
-
 .session-message-kind {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
-  gap: 5px;
-  font-weight: var(--font-weight-medium);
+  gap: 4px;
 }
-
 .session-message-source {
   padding: 2px 0;
   min-width: 0;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background: transparent;
   border: 0;
-  color: var(--ds-accent);
+  color: inherit;
   font: inherit;
   text-align: start;
-  overflow-wrap: anywhere;
   cursor: pointer;
 }
-
 .session-message-source:hover {
+  color: var(--ds-accent);
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-
 .session-message-source:focus-visible {
   outline: 2px solid var(--ds-accent);
-  outline-offset: 3px;
+  outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
-
-.session-message-session-id {
-  flex-basis: 100%;
-  color: var(--ds-text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: var(--leading-compact);
-  overflow-wrap: anywhere;
-}
-
 .message-attachments {
   display: flex;
   max-width: 100%;
@@ -4254,8 +4262,8 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
   min-height: 34px;
   padding: 6px 12px;
   border: 1px solid transparent;
-  background: var(--ds-bg-sidebar);
-  color: var(--ds-text-primary);
+  background: var(--ds-accent);
+  color: var(--ds-bg-primary);
   font-size: var(--text-md);
 }
 
@@ -4277,14 +4285,10 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
   color: var(--ds-text-primary);
 }
 
-.permission-card-actions .btn-primary {
-  border-color: var(--ds-text-muted);
-  font-weight: var(--font-weight-medium);
-}
-
 .permission-card-actions .btn:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--ds-bg-sidebar) 92%, var(--ds-text-primary));
-  color: var(--ds-text-primary);
+  background: var(--ds-accent-hover);
+  color: var(--ds-bg-primary);
+  opacity: 1;
 }
 
 .permission-card-actions .btn:focus-visible {

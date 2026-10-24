@@ -186,10 +186,10 @@ test("asktool card is a stepwise, non-expiring composer question surface", () =>
     /\.composer-stack > \.asktool-card \{[^}]*box-shadow: var\(--ds-shadow-composer\)/,
   );
   assert.doesNotMatch(messageStyleSource, /\.asktool-option \{[^}]*--ds-raised/);
-  assert.match(messageStyleSource, /\.asktool-option \{[^}]*background: var\(--ds-tile-deep\)/);
+  assert.match(messageStyleSource, /\.asktool-option \{[^}]*background: var\(--ds-bg-sidebar\)/);
   assert.match(
     messageStyleSource,
-    /\.asktool-custom-input \{[^}]*background: var\(--ds-tile-deep\)/,
+    /\.asktool-custom-input \{[^}]*background: var\(--ds-bg-sidebar\)/,
   );
 });
 

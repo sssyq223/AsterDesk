@@ -188,6 +188,11 @@
   color: var(--chat-tool-ink);
 }
 
+/* Model and behavior labels are one type step below the response body. */
+.thread-content .message-meta-chip:is(.model, .mode) {
+  font-size: var(--text-md);
+}
+
 /* Collapsed result metadata is a compact badge, not another prose line.
    Keep paths, expanded tool output and inline code at their readable scale. */
 .thread-content .tool-row-head.is-result .tool-chip {

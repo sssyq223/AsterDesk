@@ -236,3 +236,18 @@ test("Ctrl+Enter transport mirrors do not flash in the queue; fallback and recei
     assert.equal((renderToStaticMarkup(shown.render()).match(/role="listitem"/g) ?? []).length, 1);
   }
 });
+
+
+test("collaboration deliveries never receive user queue controls", () => {
+  const callback = prompt("callback", { sessionMessageId: "delivery-id", content: '{"error":null,"result":"finished"}' });
+  assert.equal(renderToStaticMarkup(fixture([callback]).render()), "");
+  const user = prompt("user-json", { content: '{"error":null,"result":"my input"}' });
+  const f = fixture([callback, user]);
+  const html = renderToStaticMarkup(f.render());
+  assert.doesNotMatch(html, /finished/);
+  assert.match(html, /my input/);
+  assert.equal((html.match(/class="composer-queued-prompt-text"/g) ?? []).length, 1);
+  f.find("composer-queued-prompt-remove").props.onClick();
+  assert.deepEqual(f.calls, [["remove", "user-json"]]);
+  assert.equal(callback.content, '{"error":null,"result":"finished"}');
+});

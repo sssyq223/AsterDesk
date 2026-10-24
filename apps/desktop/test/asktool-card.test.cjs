@@ -18,3 +18,26 @@ test('single select replaces previous answer and exposes pressed state',()=>{con
 test('multi select retains both answers',()=>{const h=harness([{...q,multiSelect:true}]);options(h.render())[0].props.onClick();options(h.render())[1].props.onClick();assert.ok(options(h.render()).every(n=>n.props['aria-pressed']));});
 test('custom answer retains input and submits text',async()=>{const h=harness([q]);const custom=all(h.render()).filter(n=>n.type==='button'&&n.props?.className?.includes('asktool-option')).at(-1);custom.props.onClick();const input=all(h.render()).find(n=>n.type==='input');assert.ok(input);input.props.onChange({target:{value:'自定义答案'}});const tree=h.render();assert.equal(all(tree).find(n=>n.type==='input').props.value,'自定义答案');const submit=all(tree).find(n=>n.props?.variant==='primary');assert.ok(submit);await submit.props.onClick();assert.equal(h.sent.length,1);assert.match(JSON.stringify(h.sent),/自定义答案/);});
 test('radio is decorative and CSS uses theme colors and a green center',()=>{const t=harness([q]).render();const marks=all(t).filter(n=>n.props?.className==='asktool-option-mark');assert.equal(marks.length,3);assert.ok(marks.every(n=>n.props['aria-hidden']&& !n.props.children));const css=fs.readFileSync(root+'styles/messages.css','utf8');assert.match(css,/\.asktool-option \{[^}]*background: var\(--ds-bg-sidebar\);[^}]*color: var\(--ds-text-primary\);/);assert.match(css,/\.asktool-option-mark::after \{[^}]*background: var\(--ds-success\)/);assert.match(css,/\.asktool-option.selected \.asktool-option-mark::after \{\s*opacity: 1/);});
+
+const customInput=h=>all(h.render()).find(n=>n.type==='input');
+function enterEvent(overrides={}) {return {key:'Enter',nativeEvent:{isComposing:false,keyCode:13},prevented:false,stopped:false,preventDefault(){this.prevented=true},stopPropagation(){this.stopped=true},...overrides};}
+function openCustom(h,text='custom answer') {all(h.render()).find(n=>n.props?.className?.includes('asktool-custom-option')).props.onClick();customInput(h).props.onChange({target:{value:text}});}
+test('custom Enter confirms without bubbling or repeated submission',()=>{
+ const h=harness([q]);openCustom(h);
+ const e=enterEvent();customInput(h).props.onKeyDown(e);
+ assert.equal(e.prevented,true);assert.equal(e.stopped,true);
+ assert.equal(h.sent.length,1);assert.deepEqual(h.sent[0][1].answers,[['custom answer']]);
+ const input=customInput(h);assert.equal(input.props.disabled,true);input.props.onKeyDown(enterEvent());assert.equal(h.sent.length,1);
+});
+test('Enter advances multi-question cards and submits only the last question',()=>{
+ const h=harness([q,q]);openCustom(h,'first');customInput(h).props.onKeyDown(enterEvent());assert.equal(h.sent.length,0);
+ openCustom(h,'second');customInput(h).props.onKeyDown(enterEvent());assert.equal(h.sent.length,1);assert.deepEqual(h.sent[0][1].answers,[['first'],['second']]);
+});
+test('IME confirmation, modifiers, other keys and key repeat do not submit',()=>{
+ for(const overrides of [{nativeEvent:{isComposing:true,keyCode:13}},{nativeEvent:{isComposing:false,keyCode:229}},{shiftKey:true},{ctrlKey:true},{altKey:true},{metaKey:true},{key:'a'},{repeat:true}]) {
+  const h=harness([q]);openCustom(h);customInput(h).props.onKeyDown(enterEvent(overrides));assert.equal(h.sent.length,0,JSON.stringify(overrides));
+ }
+});
+test('empty custom Enter does not silently skip the question',()=>{
+ const h=harness([q]);openCustom(h,'   ');customInput(h).props.onKeyDown(enterEvent());assert.equal(h.sent.length,0);
+});

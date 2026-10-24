@@ -197,6 +197,16 @@ export function AskToolCard({ request, queued = 0 }: { request: PendingAsk; queu
           value={currentDraft.customText}
           placeholder={t("askTool.customPlaceholder")}
           aria-label={t("askTool.customOption")}
+          disabled={resolving}
+          onKeyDown={(event) => {
+            if (
+              event.key !== "Enter" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
+              event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229
+            ) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!resolving && !event.repeat && currentValues(currentDraft).length > 0) next();
+          }}
           onChange={(event) =>
             updateDraft((draft) => ({ ...draft, customText: event.target.value, skipped: false }))
           }

@@ -6,13 +6,12 @@
   (78% × 78%) is what previously wrapped short prompts at ~60% of the
   thread width.
 */
-.message-row.user .message-bubble {
+.message-row.user .message-bubble,
+.message-row.session-message .message-bubble {
   width: max-content;
   max-width: 100%;
   border-radius: var(--radius-md);
-  background: var(--ds-user-message-bg);
   padding: 10px 15px;
-  color: var(--ds-user-message-fg);
   font-size: var(--text-base);
   line-height: var(--leading-chat);
 }
@@ -20,6 +19,11 @@
 /* Keep selected user text readable against the intentionally black bubble.
    The global selection foreground follows the page theme and can become
    nearly black on this dark message surface. */
+.message-row.user .message-bubble {
+  background: var(--ds-user-message-bg);
+  color: var(--ds-user-message-fg);
+}
+
 .message-row.user .message-bubble::selection,
 .message-row.user .message-bubble *::selection {
   background: #858585;
