@@ -938,7 +938,7 @@
 }
 
 .permission-card.risk-high {
-  background: color-mix(in oklab, var(--ds-error) 7%, transparent);
+  background: var(--ds-tile);
 }
 
 .permission-card.risk-low {
@@ -958,11 +958,10 @@
 }
 
 .permission-card-title {
-  /* Keeps the risk pill hard right once the queue count joins the header. */
   margin-inline-end: auto;
   color: var(--ds-text-primary);
   font-size: var(--text-md);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-medium);
 }
 
 .permission-card-queued {
@@ -998,9 +997,11 @@
 }
 
 .permission-card-prompt {
-  margin-top: 6px;
-  color: var(--ds-text-secondary);
+  margin-top: 10px;
+  color: var(--ds-text-primary);
   font-size: var(--text-md);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
 }
 
 .permission-card-reason {
@@ -4247,4 +4248,46 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
 .asktool-option-label {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.permission-card-actions .btn {
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  background: var(--ds-bg-sidebar);
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
+}
+
+/* Permission surfaces stay neutral; only the risk badge carries warning color. */
+.permission-card {
+  padding: 16px;
+  border: 1px solid var(--ds-border-subtle);
+  background: var(--ds-tile);
+}
+
+.permission-card .tool-row-kv,
+.permission-card .tool-row-text,
+.permission-card .tool-row-code {
+  background: var(--ds-bg-sidebar);
+  color: var(--ds-text-primary);
+}
+
+.permission-card .tool-row-kv-value {
+  color: var(--ds-text-primary);
+}
+
+.permission-card-actions .btn-primary {
+  border-color: var(--ds-text-muted);
+  font-weight: var(--font-weight-medium);
+}
+
+.permission-card-actions .btn:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--ds-bg-sidebar) 92%, var(--ds-text-primary));
+  color: var(--ds-text-primary);
+}
+
+.permission-card-actions .btn:focus-visible {
+  outline: 2px solid var(--ds-text-primary);
+  outline-offset: 2px;
 }
