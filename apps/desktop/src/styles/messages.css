@@ -87,11 +87,9 @@
 }
 
 .asktool-card-title {
-  color: var(--ds-text-muted);
-  font-size: var(--text-xs);
+  color: var(--ds-text-primary);
+  font-size: var(--text-md);
   font-weight: var(--font-weight-medium);
-  letter-spacing: var(--tracking-wide);
-  text-transform: uppercase;
 }
 
 .asktool-card-progress {
@@ -153,10 +151,10 @@
 }
 
 .asktool-question {
-  margin: 0;
+  margin: 12px 0 0;
   color: var(--ds-text-primary);
   font-size: var(--text-md);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--font-weight-normal);
   line-height: var(--leading-normal);
 }
 
@@ -180,36 +178,34 @@
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 8px;
-  min-height: 30px;
-  padding: 4px 8px;
+  gap: 10px;
+  min-height: 38px;
+  padding: 8px 12px;
   border-radius: var(--radius-sm);
-  background: var(--ds-tile-deep);
-  color: var(--ds-text-secondary);
+  background: var(--ds-bg-sidebar);
+  color: var(--ds-text-primary);
   cursor: pointer;
   font: inherit;
   font-size: var(--text-md);
+  line-height: var(--leading-normal);
   text-align: start;
-  transition: background-color var(--motion-duration-fast) var(--motion-ease-out);
 }
 
 .asktool-option:hover,
 .asktool-option.selected {
-  background: color-mix(in oklab, var(--ds-accent) 10%, var(--ds-tile-deep));
-  color: var(--ds-text-primary);
+  background: var(--ds-bg-sidebar);
 }
 
 .asktool-option-mark {
   display: grid;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
   flex: none;
   place-items: center;
-  border-radius: var(--radius-2xs);
-  background: var(--ds-tile-deep);
-  color: var(--ds-accent);
-  font-size: var(--text-xs);
-  line-height: var(--leading-none);
+  border: 1px solid var(--ds-text-muted);
+  border-radius: 50%;
+  background: transparent;
 }
 
 .asktool-option[role="radio"] .asktool-option-mark {
@@ -217,7 +213,8 @@
 }
 
 .asktool-option.selected .asktool-option-mark {
-  background: color-mix(in oklab, var(--ds-accent) 18%, transparent);
+  border-color: var(--ds-success);
+  background: transparent;
 }
 
 .asktool-custom-input {
@@ -227,7 +224,7 @@
   padding: 6px 8px;
   border: 0;
   border-radius: var(--radius-sm);
-  background: var(--ds-tile-deep);
+  background: var(--ds-bg-sidebar);
   color: var(--ds-text-primary);
   font: inherit;
   font-size: var(--text-md);
@@ -4232,3 +4229,22 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
   line-height: var(--leading-tight);
 }
 .turn-process-body { gap: var(--chat-transcript-row-gap, 8px); }
+
+/* Compact, theme-aware answer selection; status is also exposed by aria-pressed. */
+.asktool-option-mark::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ds-success);
+  opacity: 0;
+}
+
+.asktool-option.selected .asktool-option-mark::after {
+  opacity: 1;
+}
+
+.asktool-option-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
