@@ -644,6 +644,49 @@ describe("native fork children", () => {
     } finally { service.disposeAll(); }
   });
 
+  it("aligns a bounded native detail page to the start of a long turn", async () => {
+    const root = mkdtempSync(join(tmpdir(), "asterdesk-native-turn-page-"));
+    roots.push(root);
+    const agentDir = join(root, "agent");
+    const sessionRoot = join(agentDir, "sessions");
+    const project = join(root, "project");
+    const group = join(sessionRoot, "--project--");
+    mkdirSync(group, { recursive: true });
+    mkdirSync(project);
+    const file = join(group, "long-turn.jsonl");
+    const entries: any[] = [
+      { type: "session", version: 3, id: "long-turn", timestamp: "2026-09-14T00:00:00.000Z", cwd: project },
+      { type: "message", id: "u0", parentId: null, timestamp: "2026-09-14T00:00:01.000Z", message: { role: "user", content: [{ type: "text", text: "run" }], timestamp: 1 } },
+    ];
+    let parentId = "u0";
+    for (let index = 0; index < 130; index += 1) {
+      const id = `a${index}`;
+      entries.push({
+        type: "message",
+        id,
+        parentId,
+        timestamp: new Date(1_700_000_000_000 + index * 1_000).toISOString(),
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: `step ${index}` }],
+          stopReason: "stop",
+          timestamp: index,
+        },
+      });
+      parentId = id;
+    }
+    writeFileSync(file, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+    const f = await configureModelFiles({ root, agentDir, sessionRoot, project, file, text: "", group });
+    const service = new NativePiSessionService(f);
+    try {
+      const [summary] = await service.list();
+      const detail = service.detail(summary.id);
+      expect(detail?.messageStart).toBe(0);
+      expect(detail?.hasMoreBefore).toBe(false);
+      expect(detail?.messages).toHaveLength(131);
+    } finally { service.disposeAll(); }
+  });
+
   it("normalizes the child cwd from the SDK header instead of the raw parent string", async () => {
     const root = mkdtempSync(join(tmpdir(), "asterdesk-native-cwdfork-"));
     roots.push(root);

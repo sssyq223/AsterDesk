@@ -1468,6 +1468,46 @@ pub fn session_exists(db: &Database, id: &str) -> Result<bool> {
         |row| row.get(0),
     )?)
 }
+
+fn record_is_nested(record: &MessageRecord) -> bool {
+    record
+        .meta
+        .as_ref()
+        .and_then(|value| value.get("parentToolCallId"))
+        .and_then(Value::as_str)
+        .is_some()
+}
+
+/// A renderer page must start at a logical turn boundary. Tool and assistant
+/// rows are persisted as separate message lines, so a physical page can land
+/// in the middle of one turn and make its duration/step count grow every time
+/// the reader prepends another page. User requests (excluding steering rows)
+/// and system rows are the boundaries used by the renderer's turn projection.
+fn record_starts_turn(record: &MessageRecord) -> bool {
+    if record.role == "system" {
+        return true;
+    }
+    if record.role != "user" {
+        return false;
+    }
+    let meta = record.meta.as_ref();
+    let steering = meta
+        .and_then(|value| value.get("steering"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    !steering && !record_is_nested(record)
+}
+
+fn page_starts_turn_boundary(messages: &[MessageRecord]) -> bool {
+    messages
+        .first()
+        .is_some_and(|record| !record_is_nested(record) && record_starts_turn(record))
+}
+
+/// Load a session detail with an optional renderer-facing message window.
+/// The uncapped default is intentionally retained for the sidecar and for
+/// mutation paths that need the canonical transcript. Renderer callers should
+/// request a bounded tail and a display content limit.
 pub fn get_session_with_options(
     db: &Database,
     id: &str,
@@ -1514,7 +1554,7 @@ pub fn get_session_with_options(
                     None => total,
                 }
             };
-            let start = before.saturating_sub(limit);
+            let mut start = before.saturating_sub(limit);
             let read = transcripts::read_transcript_window_with_layout(
                 db.data_dir(),
                 id,
@@ -1522,8 +1562,34 @@ pub fn get_session_with_options(
                 start,
                 Some(before.saturating_sub(start)),
             )?;
+            let mut messages = read.messages;
+            // The page size is a minimum for the first/latest page and for
+            // every older page. Extend its start backwards until the first
+            // top-level user/system row is present, so one logical turn is
+            // never split across two renderer pages. A single long turn may
+            // therefore exceed `message_limit`, which is preferable to
+            // publishing partial elapsed/step aggregates.
+            if options.message_around.is_none() {
+                while start > 0 && !page_starts_turn_boundary(&messages) {
+                    let prefix_start = start.saturating_sub(limit);
+                    let prefix = transcripts::read_transcript_window_with_layout(
+                        db.data_dir(),
+                        id,
+                        &layout,
+                        prefix_start,
+                        Some(start.saturating_sub(prefix_start)),
+                    )?;
+                    if prefix.messages.is_empty() {
+                        break;
+                    }
+                    let mut combined = prefix.messages;
+                    combined.extend(messages);
+                    messages = combined;
+                    start = prefix_start;
+                }
+            }
             (
-                dedupe_records(read.messages),
+                dedupe_records(messages),
                 read.compactions,
                 Some(start as i64),
                 Some(start > 0),
@@ -4526,6 +4592,46 @@ mod tests {
 
         let full = get_session(&db, &session.id).unwrap().unwrap();
         assert_eq!(full.messages[1].content.len(), 80_000);
+    }
+
+    #[test]
+    fn bounded_session_reads_keep_a_long_turn_together() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &user_msg("request", "run", "2025-05-01T00:00:00Z"),
+            None,
+        )
+        .unwrap();
+        for index in 0..3 {
+            let mut assistant = user_msg(
+                &format!("assistant-{index}"),
+                &format!("step {index}"),
+                &format!("2025-05-01T00:00:0{}Z", index + 1),
+            );
+            assistant.role = "assistant".into();
+            assistant.response_duration_ms = Some(1_000);
+            append_message(&db, &session.id, &assistant, None).unwrap();
+        }
+
+        let page = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                message_around: None,
+                message_before: None,
+                message_limit: Some(2),
+                conversation_limit: None,
+                content_limit: None,
+            },
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(page.message_start, Some(0));
+        assert_eq!(page.has_more_before, Some(false));
+        assert_eq!(page.messages.len(), 4);
     }
 
     #[test]

@@ -172,6 +172,11 @@ function visibleMessages(manager: SessionManager): UiMessage[] {
   return messages;
 }
 
+function startsTranscriptTurn(message: UiMessage): boolean {
+  return message.role === "system" ||
+    (message.role === "user" && !message.steering && !message.parentToolCallId);
+}
+
 function thinkingLevel(value: string): ThinkingLevel {
   return value === "minimal" || value === "low" || value === "medium" || value === "high" || value === "xhigh"
     ? value
@@ -630,6 +635,14 @@ export class NativePiSessionService {
     let start = aroundIndex >= 0
       ? Math.max(0, aroundIndex - Math.floor(limit / 2))
       : Math.max(0, Math.min(options.messageBefore ?? all.length, all.length) - limit);
+    // Native sessions expose the same flat message stream as the host. Do not
+    // let the initial/latest page or an older page begin halfway through one
+    // assistant turn: the renderer aggregates all tool/thinking rows between
+    // user boundaries, so a split page makes elapsed time and step count grow
+    // every time history is prepended.
+    if (aroundIndex < 0) {
+      while (start > 0 && !startsTranscriptTurn(all[start])) start -= 1;
+    }
     let before = aroundIndex >= 0
       ? Math.min(all.length, start + limit)
       : Math.min(options.messageBefore ?? all.length, all.length);

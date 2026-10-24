@@ -860,7 +860,7 @@ fn plan_rpc_err(error: impl ToString) -> JsonRpcError {
     let error_code = message
         .split_whitespace()
         .next()
-        .filter(|code| code.starts_with("PLAN_"))
+        .filter(|code| code.starts_with("PLAN_") || code.starts_with("GOAL_"))
         .unwrap_or("PLAN_INTERNAL")
         .to_string();
     rpc_err(1015, message, &error_code)
@@ -3195,6 +3195,72 @@ async fn handle_request(
                 }),
             )
             .await;
+            Ok(json!({ "execution": execution }))
+        }
+        "plans.goalProgress" => {
+            let execution_id = params
+                .get("executionId")
+                .and_then(|v| v.as_str())
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "executionId required", "INVALID_PARAMS"))?;
+            let progress = {
+                let st = state.lock().await;
+                if let Some(attempt) = params.get("attempt").and_then(|v| v.as_i64()) {
+                    st.plans
+                        .record_goal_progress(
+                            &st.db,
+                            execution_id,
+                            params.get("turnId").and_then(|v| v.as_str()).unwrap_or(""),
+                            attempt,
+                            params.get("outcome").and_then(|v| v.as_str()).unwrap_or(""),
+                            params.get("checkpoint").cloned().unwrap_or(Value::Null),
+                        )
+                        .map_err(plan_rpc_err)?
+                } else {
+                    st.plans
+                        .goal_progress(&st.db, execution_id)
+                        .map_err(plan_rpc_err)?
+                }
+            };
+            Ok(progress)
+        }
+        "plans.claimGoalContinuation" => {
+            let execution_id = params
+                .get("executionId")
+                .and_then(|v| v.as_str())
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "executionId required", "INVALID_PARAMS"))?;
+            let turn_id = params
+                .get("turnId")
+                .and_then(|v| v.as_str())
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "turnId required", "INVALID_PARAMS"))?;
+            let attempt = params
+                .get("attempt")
+                .and_then(|v| v.as_i64())
+                .ok_or_else(|| rpc_err(1002, "attempt required", "INVALID_PARAMS"))?;
+            let claim = {
+                let st = state.lock().await;
+                st.plans
+                    .claim_goal_continuation(&st.db, execution_id, turn_id, attempt)
+                    .map_err(plan_rpc_err)?
+            };
+            Ok(claim)
+        }
+        "plans.recordGoalCompletion" => {
+            let execution_id = params
+                .get("executionId")
+                .and_then(|v| v.as_str())
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "executionId required", "INVALID_PARAMS"))?;
+            let criteria = params.get("criteria").cloned().unwrap_or(Value::Null);
+            let summary = params.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+            let execution = {
+                let st = state.lock().await;
+                st.plans
+                    .record_goal_completion(&st.db, execution_id, criteria, summary)
+                    .map_err(plan_rpc_err)?
+            };
             Ok(json!({ "execution": execution }))
         }
         "plans.finishExecution" => {

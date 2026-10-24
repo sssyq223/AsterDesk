@@ -96,6 +96,11 @@ does not turn temporary thread pressure into a host process exit.
 | `CONTEXT_COMPACTION_FAILED` | no | automatic retained-tail recovery could not prepare, persist, or fit a checkpoint, or manual checkpoint summary generation / durable append failed; the guarded next provider request does not start |
 | `STREAM_FAILED` | yes | provider stream was terminated, closed prematurely, or otherwise ended before a complete response; up to twenty consecutive retries may precede the terminal event |
 | `EMPTY_MODEL_RESPONSE` | yes | the model ended its turn with no tool call and no visible text twice: once as streamed, once after the automatic re-run; the first reply to a Host-ledger completion notice is exempt (spec 02-agent-runtime §5e, D446) |
+| `GOAL_COMPLETION_REQUIRED` | yes | an approved Goal exhausted its bounded continuation budget without an accepted `CompleteGoal` evidence audit; the execution is interrupted instead of being recorded as completed (spec 02-agent-runtime §5e.2) |
+| `GOAL_ACCEPTANCE_CRITERIA_MISSING` | yes | the approved Goal has no parseable acceptance-criteria section, so completion cannot be audited safely |
+| `GOAL_COMPLETION_AUDIT_INVALID` | yes | `CompleteGoal` omitted an approved criterion, repeated one, marked one unmet, or supplied no concrete evidence |
+| `GOAL_PROGRESS_INVALID` | no | a Goal progress checkpoint omitted its execution identity, turn attempt, or supported progress outcome |
+| `MEMORY_MANAGEMENT_FAILED` | no | host-owned memory management failed; inspect the returned error and current state before retrying |
 | `PROMPT_ENHANCEMENT_EMPTY` | no | the one-shot enhancement model returned no text |
 | `SPEECH_NOT_CONFIGURED` | no | host speech ASR or TTS is not bound in settings |
 | `SPEECH_PROTOCOL_UNSUPPORTED` | no | the speech protocol is unknown or does not support this role |

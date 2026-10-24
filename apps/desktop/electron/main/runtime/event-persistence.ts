@@ -1,4 +1,4 @@
-import { applyMessageUpdate, IPC, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
+import { applyMessageUpdate, ErrorCodes, IPC, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
 import type { FinishTurn } from "./plans";
 import type { RuntimeState } from "./context";
 import type { InflightCheckpointer } from "@asterdesk/host-runtime";
@@ -13,6 +13,8 @@ export type EventPersistenceDependencies = {
   activeToolCallKey: (sessionId: string, toolCallId: string) => string;
   approvedExecutionIdsBySession: Map<string, string>;
   approvedExecutionTurns: Map<string, any>;
+  approvedGoalCompletions?: Set<string>;
+  approvedGoalCompletionWrites?: Map<string, Promise<void>>;
   pendingExecutionFinishes: Map<string, any>;
   planSubmissionTurnIds: Set<string>;
   planSubmissionTurnKey: (sessionId: string, turnId: string) => string;
@@ -39,6 +41,8 @@ export function createEventPersistence({
   activeToolCallKey,
   approvedExecutionIdsBySession,
   approvedExecutionTurns,
+  approvedGoalCompletions = new Set<string>(),
+  approvedGoalCompletionWrites = new Map<string, Promise<void>>(),
   pendingExecutionFinishes,
   planSubmissionTurnIds,
   planSubmissionTurnKey,
@@ -149,6 +153,10 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
     // renderer, but persistence is a separate call: without this check the
     // finalizer below would still settle a turn this event does not own.
     if (isStaleTerminalEvent(envelope)) return;
+    if (executionId) {
+      approvedGoalCompletions.delete(executionId);
+      approvedGoalCompletionWrites.delete(executionId);
+    }
     const turnFinalization = finishTurn(
       envelope.sessionId,
       event.error.code === "TURN_ABORTED" ? "aborted" : "error",
@@ -173,15 +181,39 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
     // A late terminal event must not close a newer turn, nor restate the
     // regenerate branch archive below on its behalf.
     if (isStaleTerminalEvent(envelope)) return;
-    const turnFinalization = finishTurn(envelope.sessionId, "completed", undefined, {
-      turnId: envelope.turnId ?? "",
-    });
+    const approvedGoal = executionId
+      ? approvedExecutionTurns.get(executionId)?.kind === "goal"
+      : false;
+    const goalCompletionRecorded = executionId
+      ? approvedGoalCompletions.has(executionId) || approvedGoalCompletionWrites.has(executionId)
+      : true;
+    const completionBlocked = approvedGoal && !goalCompletionRecorded;
+    if (completionBlocked) {
+      logger.app("runtime", "warn", "approved goal ended without completion audit", {
+        sessionId: envelope.sessionId,
+        data: { executionId, errorCode: ErrorCodes.GOAL_COMPLETION_REQUIRED },
+      });
+    }
+    const turnFinalization = finishTurn(
+      envelope.sessionId,
+      completionBlocked ? "error" : "completed",
+      completionBlocked ? ErrorCodes.GOAL_COMPLETION_REQUIRED : undefined,
+      {
+        turnId: envelope.turnId ?? "",
+      },
+    );
     // The finalizer's promise can reject — its body attempts the durable end and
     // its release handler no longer swallows a throwing body — so the chain is
     // observed even when no approved execution follows this turn.
     void turnFinalization
       .then(() =>
-        executionId ? finishApprovedExecution(executionId, "completed") : undefined,
+        executionId
+          ? finishApprovedExecution(
+              executionId,
+              completionBlocked ? "interrupted" : "completed",
+              completionBlocked ? ErrorCodes.GOAL_COMPLETION_REQUIRED : undefined,
+            )
+          : undefined,
       )
       .catch((error: unknown) => {
         logger.app("persistence", "warn", "turn finalization failed", {
@@ -189,6 +221,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
           data: String(error),
         });
       });
+    if (completionBlocked) return;
     // Persist the completed branch as the active regenerate revision when the
     // latest user turn carries revision metadata (ChatGPT-style history).
     void (async () => {
@@ -323,6 +356,34 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
     const key = activeToolCallKey(envelope.sessionId, event.toolCallId);
     const started = activeToolCalls.get(key);
     activeToolCalls.delete(key);
+    if (
+      executionId &&
+      approvedExecutionTurns.get(executionId)?.kind === "goal" &&
+      started?.toolName === "CompleteGoal" &&
+      !event.isError
+    ) {
+      const result = isRecord(event.result) ? event.result : {};
+      const details = isRecord(result.details) ? result.details : {};
+      const criteria = Array.isArray(details.criteria) ? details.criteria : [];
+      const summary = typeof details.summary === "string" ? details.summary : "";
+      if (runtimeState.host) {
+        const write = runtimeState.host
+          .call("plans.recordGoalCompletion", {
+            executionId,
+            criteria,
+            summary,
+          })
+          .then(() => undefined);
+        approvedGoalCompletionWrites.set(executionId, write);
+        void write.catch((error: unknown) => {
+          logger.app("persistence", "warn", "approved goal completion audit write failed", {
+            sessionId: envelope.sessionId,
+            data: { executionId, error: String(error) },
+          });
+        });
+      }
+      approvedGoalCompletions.add(executionId);
+    }
     const message: UiMessage = {
       id: event.toolCallId,
       role: "tool",
@@ -371,4 +432,8 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
   }
 }
   return { subagentTagged, persistAgentEvent };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
