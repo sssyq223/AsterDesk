@@ -90,6 +90,10 @@ export function resolveLocalFile(raw: string, root: string | null): string | nul
  * holds that page instead of loading the URL again.
  */
 type PaneEntry = {
+  pendingSessionId?: string;
+  pendingLocation?: string;
+  navigationSequence?: number;
+  failedNavigation?: { url: string; error: Error };
   agentConnected?: boolean;
   view: WebContentsView;
   fileRoot: string | null;
@@ -149,16 +153,24 @@ export class BrowserPane {
       if (this.hasPage()) this.attach();
       else this.detach();
     }
-    if (changed) this.publish();
+    if (changed) {
+      // The plugin chrome is shared. An empty tab must clear the previous URL
+      // and home-page visibility instead of silently leaving the old state up.
+      this.onState(this.getState() ?? {
+        url: "", title: "", isLoading: false,
+        canGoBack: false, canGoForward: false,
+        ...(this.reportedTabId() ? { tabId: this.reportedTabId() } : {}),
+      });
+    }
   }
 
   /** Load the next page into a guest of its own, leaving every open tab alone. */
-  beginPendingTab(location?: string): void {
+  beginPendingTab(location?: string, sessionId?: string): void {
     this.detach();
-    const slot = location?.trim();
-    this.activeKey = slot
-      ? `${PENDING_PREFIX}${slot}`
-      : `${PENDING_PREFIX}${++this.pendingSeq}`;
+    this.activeKey = PENDING_PREFIX + ++this.pendingSeq;
+    const entry = this.ensureEntry();
+    entry.pendingSessionId = sessionId?.trim();
+    entry.pendingLocation = location?.trim();
   }
 
   /**
@@ -171,16 +183,15 @@ export class BrowserPane {
    * user's own tab as permanently unnamed: its title fell back to the plugin
    * name and its agent badge could never be addressed.
    */
-  adoptPending(tabId: string | undefined): boolean {
+  adoptPending(tabId: string | undefined, sessionId?: string): boolean {
     const next = tabId?.trim();
-    if (!next) return false;
-    const pendingKey = this.matchPendingKey(next);
+    if (!next || this.entries.has(next)) return false;
+    const pendingKey = this.matchPendingKey(next, sessionId);
     if (pendingKey === undefined) return false;
     const entry = this.entries.get(pendingKey);
     if (!entry) return false;
     this.entries.delete(pendingKey);
     if (this.activeKey === pendingKey) this.activeKey = next;
-    if (this.entries.has(next)) this.disposeTab(next);
     this.entries.set(next, entry);
     // Publish this entry, not the active one. A CDP connection can go live while
     // the guest is still pending, so its connection flag was reported under a
@@ -193,21 +204,22 @@ export class BrowserPane {
 
   /**
    * Pick the pending guest a newly reported tab id belongs to. A tab id may
-   * embed the encoded URL, and pending keys are built from the location, so the
-   * encoded location is the most precise tie-break. Falling back to the only
-   * pending guest keeps the single-tab case working when neither carries a URL.
+   * embed the encoded URL. Match the owning session first, then the exact
+   * location; only an unqualified tab may adopt its owner's sole pending page.
    */
-  private matchPendingKey(tabId: string): string | undefined {
+  private matchPendingKey(tabId: string, sessionId?: string): string | undefined {
+    const owner = sessionId?.trim();
     const pendingKeys = [...this.entries.keys()].filter((key) =>
-      key.startsWith(PENDING_PREFIX),
+      key.startsWith(PENDING_PREFIX) && this.entries.get(key)?.pendingSessionId === owner,
     );
-    if (pendingKeys.length === 0) return undefined;
-    if (pendingKeys.length === 1) return pendingKeys[0];
     const encoded = pendingKeys.filter((key) => {
-      const slot = key.slice(PENDING_PREFIX.length);
-      return slot.length > 0 && tabId.includes(encodeURIComponent(slot));
+      const location = this.entries.get(key)?.pendingLocation;
+      return Boolean(location && tabId.endsWith(":" + encodeURIComponent(location)));
     });
-    return encoded.length === 1 ? encoded[0] : pendingKeys[0];
+    if (encoded.length === 1) return encoded[0];
+    // A location-keyed tab must never adopt an unrelated pending navigation.
+    if (tabId.includes("plugin:pi.browser/browser:")) return undefined;
+    return pendingKeys.length === 1 ? pendingKeys[0] : undefined;
   }
 
   /** True when the active tab already holds a live document. */
@@ -253,6 +265,11 @@ export class BrowserPane {
     };
   }
 
+  assertNavigationReady(): void {
+    const failure = this.activeEntry()?.failedNavigation;
+    if (failure) throw failure.error;
+  }
+
   getWebContents() {
     const wc = this.activeEntry()?.view.webContents;
     if (!wc || wc.isDestroyed()) return null;
@@ -273,6 +290,8 @@ export class BrowserPane {
     tabKey?: string,
   ): BrowserState | null {
     const entry = this.bindTo(tabKey);
+    entry.navigationSequence = (entry.navigationSequence ?? 0) + 1;
+    entry.failedNavigation = undefined;
     if (fileRoot) entry.fileRoot = fileRoot;
     const localPath = resolveLocalFile(raw, entry.fileRoot);
     entry.favicon = "";
@@ -297,34 +316,60 @@ export class BrowserPane {
     tabKey?: string,
   ): Promise<BrowserState | null> {
     const entry = this.bindTo(tabKey);
+    const retryFailedNavigation = Boolean(entry.failedNavigation);
+    entry.navigationSequence = (entry.navigationSequence ?? 0) + 1;
+    entry.failedNavigation = undefined;
     if (fileRoot) entry.fileRoot = fileRoot;
     const localPath = resolveLocalFile(raw, entry.fileRoot);
     entry.favicon = "";
     const target = localPath
       ? pathToFileURL(localPath).toString()
       : normalizeUrl(raw);
-    if (!target) return this.getState();
+    if (!target) throw new Error("Unsupported or invalid browser navigation URL");
     if (localPath) this.watchDirForReload(entry, dirname(localPath));
     else this.clearLiveReload(entry);
     const wc = entry.view.webContents;
     // Already showing this page: keep the live document rather than reloading
     // it, which is what makes an adopted agent navigation cost one load.
-    if (!wc.isDestroyed() && wc.getURL() === target) {
+    if (!retryFailedNavigation && !wc.isDestroyed() && wc.getURL() === target) {
       if (this.visible) this.attach();
       return this.getState();
     }
     if (this.visible) this.attach();
+    const sequence = entry.navigationSequence;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
         wc.loadURL(target),
-        new Promise<void>((resolve) => {
-          setTimeout(resolve, Math.max(1, timeoutMs));
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("Navigation timed out")), Math.max(1, timeoutMs));
         }),
       ]);
-    } catch {
-      // Load failures surface through did-fail-load → state push.
+      if (sequence !== entry.navigationSequence) throw new Error("Navigation superseded by a newer request");
+    } catch (cause) {
+      if (sequence !== entry.navigationSequence || wc.isDestroyed()) throw cause;
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      const error = Object.assign(new Error(
+        "Navigation to " + target + " failed: " + detail +
+        ". The retained embedded page is not the requested page; this is not evidence of a redirect.",
+      ), { code: "BROWSER_NAVIGATION_FAILED" });
+      entry.failedNavigation = { url: target, error };
+      wc.stop();
+      if (this.activeEntry() === entry) this.publish();
+      // Fall back only to the original web URL, never an old page or a file/protocol handler.
+      if (/^https?:\/\//i.test(target)) {
+        try {
+          await shell.openExternal(target);
+          error.message += " Opened the requested URL in the system default browser. This tool cannot control that external window.";
+        } catch (externalError) {
+          error.message += " System browser fallback also failed: " + String(externalError);
+        }
+      }
+      throw error;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
-    return this.getState();
+    return this.stateFor(entry);
   }
 
   action(action: "back" | "forward" | "reload" | "stop"): void {
@@ -367,7 +412,7 @@ export class BrowserPane {
 
   openExternal(): void {
     const entry = this.activeEntry();
-    const url = entry?.view.webContents.getURL();
+    const url = entry?.failedNavigation?.url ?? entry?.view.webContents.getURL();
     if (!entry || !url) return;
     const allowed = parseAllowedExternalUrl(url);
     if (allowed) {
@@ -428,9 +473,7 @@ export class BrowserPane {
    */
   private bindTo(tabKey?: string): PaneEntry {
     const next = tabKey?.trim();
-    if (next && this.entries.has(next) && this.activeKey !== next) {
-      this.activeKey = next;
-    }
+    if (next && this.activeKey !== next) this.setTabId(next);
     return this.ensureEntry();
   }
 

@@ -513,8 +513,12 @@ export function createPluginServices({
   const sessionProjects = new Map<string, string | null>();
   const emitBrowserState = (state: BrowserState) => {
     sendToRenderer(IPC.event.browserState, state);
-    pluginPanels.broadcast("browser:state", state);
-    pluginViews.broadcast("browser:state", state);
+    // Renderer stores all named tab states, but the singleton plugin chrome
+    // must only paint the visible tab, not a background agent's late event.
+    if (!state.tabId || browserHost.isChromeTab(state.tabId)) {
+      pluginPanels.broadcast("browser:state", state);
+      pluginViews.broadcast("browser:state", state);
+    }
   };
   /**
    * Tell the plugin surfaces that a host turn reached a terminal state. The
@@ -610,7 +614,7 @@ export function createPluginServices({
     agentExtensionsChanged: () =>
       sendToRenderer(IPC.event.pluginChanged, { reason: "agentExtensions" }),
     browser: {
-      navigate: (input, sessionId) => browserHost.navigate(input, sessionId),
+      navigate: (input, sessionId, announce) => browserHost.navigate(input, sessionId, announce),
       action: (action) => browserHost.action(action),
       setBounds: (pluginId, hole) => browserHost.setGuestHole(pluginId, hole),
       setVisible: (pluginId, visible) => browserHost.setGuestVisible(pluginId, visible),

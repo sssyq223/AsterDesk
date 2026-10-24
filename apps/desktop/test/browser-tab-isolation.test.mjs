@@ -44,11 +44,11 @@ test("switching tabs re-attaches a page instead of reloading it", () => {
 test("an agent-opened page gets its own guest and is adopted, not reloaded", () => {
   // The agent navigates before the renderer has created the tab, so the guest
   // is unnamed at that point. Adopting it keeps the cost at one load.
-  assert.match(hostSource, /this\.pane\.beginPendingTab\(target\)/);
-  assert.match(hostSource, /this\.pane\.adoptPending\(nextTab \?\? undefined\)/);
-  assert.match(paneSource, /adoptPending\(tabId: string \| undefined\): boolean \{/);
-  // A load that already shows the target must not restart it.
-  assert.match(paneSource, /if \(!wc\.isDestroyed\(\) && wc\.getURL\(\) === target\)/);
+  assert.match(hostSource, /this\.pane\.beginPendingTab\(target, sessionId \?\? owner \?\? undefined\)/);
+  assert.match(hostSource, /this\.pane\.adoptPending\(nextTab \?\? undefined, next \?\? undefined\)/);
+  assert.match(paneSource, /adoptPending\(tabId: string \| undefined, sessionId\?: string\): boolean \{/);
+  // A successful target is reused; a failed target must actually retry the load.
+  assert.match(paneSource, /if \(!retryFailedNavigation && !wc\.isDestroyed\(\) && wc\.getURL\(\) === target\)/);
 });
 
 test("closing a tab releases its guest", () => {

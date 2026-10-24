@@ -42,18 +42,24 @@ export function switchWorkPanelContextState(
   currentVisible: WorkPanelContext,
   nextSessionId: string | undefined,
 ): { contexts: Record<string, WorkPanelContext>; visible: WorkPanelContext } {
-  const sanitizeContext = (context: WorkPanelContext): WorkPanelContext => {
+  const sanitizeContext = (context: WorkPanelContext, sessionId?: string): WorkPanelContext => {
     const sanitized = sanitizeWorkPanelTabsState(context);
+    // Older retained contexts used a global browser ID. Scope restored guests
+    // too, preserving the selected tab and all non-browser resources.
+    const tabs = sessionId
+      ? sanitized.tabs.map((tab) => sessionBrowserTab(tab, sessionId))
+      : sanitized.tabs;
+    const activeIndex = sanitized.tabs.findIndex((tab) => tab.id === sanitized.activeTabId);
     return {
       ...context,
-      tabs: sanitized.tabs,
-      activeTabId: sanitized.activeTabId,
+      tabs,
+      activeTabId: activeIndex >= 0 ? tabs[activeIndex].id : sanitized.activeTabId,
     };
   };
   // A background artifact can update the retained context while an async
   // session selection still renders the older projection. Retained state wins.
   const retainedCurrent = currentSessionId
-    ? sanitizeContext(contexts[currentSessionId] ?? currentVisible)
+    ? sanitizeContext(contexts[currentSessionId] ?? currentVisible, currentSessionId)
     : sanitizeContext(currentVisible);
   const nextContexts = currentSessionId
     ? { ...contexts, [currentSessionId]: retainedCurrent }
@@ -61,7 +67,7 @@ export function switchWorkPanelContextState(
   return {
     contexts: nextContexts,
     visible: nextSessionId
-      ? sanitizeContext(nextContexts[nextSessionId] ?? emptyWorkPanelContext())
+      ? sanitizeContext(nextContexts[nextSessionId] ?? emptyWorkPanelContext(), nextSessionId)
       : emptyWorkPanelContext(),
   };
 }

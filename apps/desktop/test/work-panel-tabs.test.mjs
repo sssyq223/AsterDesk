@@ -219,8 +219,16 @@ test("switching work panel contexts isolates session tabs and visible state", ()
     sessionA,
     "session-b",
   );
-  assert.deepEqual(toB.contexts["session-a"], sessionA);
-  assert.deepEqual(toB.visible, sessionB);
+  const scopedA = { ...sessionA, tabs: [
+    { ...sessionA.tabs[0], id: "session:session-a:" + sessionA.tabs[0].id },
+    sessionA.tabs[1],
+  ] };
+  const scopedB = { ...sessionB,
+    tabs: [{ ...sessionB.tabs[0], id: "session:session-b:" + sessionB.tabs[0].id }],
+    activeTabId: "session:session-b:" + sessionB.activeTabId,
+  };
+  assert.deepEqual(toB.contexts["session-a"], scopedA);
+  assert.deepEqual(toB.visible, scopedB);
 
   const backToA = switchWorkPanelContextState(
     toB.contexts,
@@ -228,8 +236,8 @@ test("switching work panel contexts isolates session tabs and visible state", ()
     toB.visible,
     "session-a",
   );
-  assert.deepEqual(backToA.contexts["session-b"], sessionB);
-  assert.deepEqual(backToA.visible, sessionA);
+  assert.deepEqual(backToA.contexts["session-b"], scopedB);
+  assert.deepEqual(backToA.visible, scopedA);
   assert.notEqual(backToA.visible.tabs, toB.visible.tabs);
 });
 

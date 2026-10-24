@@ -5,7 +5,7 @@ import test from 'node:test';
 import ts from 'typescript';
 register(new URL('./helpers/ts-import-hooks.mjs',import.meta.url));
 const {createWorkPanelSlice,switchWorkPanelSession}=await import('../src/stores/slices/work-panel-slice.ts');
-const {browserPluginTab}=await import('../src/lib/work-panel-tabs.ts');
+const {browserPluginTab,switchWorkPanelContextState}=await import('../src/lib/work-panel-tabs.ts');
 const {api}=await import('../src/lib/api.ts');
 const {IPC}=await import('@asterdesk/shared');
 const {commitWorkPanelPresentation}=await import('../src/lib/work-panel-presentation.ts');
@@ -89,4 +89,19 @@ test('unmount hides the session view without disposing its tab or reopening on U
  assert.equal(calls.some(call=>call[0]==='close'),false);
  assert.deepEqual(calls.at(-1),['visible','pi.browser','browser',false,'A','tab-A']);
  assert.equal(effects[0].deps.includes('https://a.test'),false,'URL metadata is not an open/close lifecycle dependency');
+});
+
+
+test('legacy retained browser IDs are migrated per owner without losing selection or other tools',()=>{
+ const browser=browserPluginTab('http://127.0.0.1:5173/');
+ const tool={id:'git',kind:'git'};
+ const context={open:true,tabs:[tool,browser],activeTabId:browser.id,fileRequest:null};
+ const contexts={A:context,B:{...context}};
+ const a=switchWorkPanelContextState(contexts,undefined,context,'A').visible;
+ const b=switchWorkPanelContextState(contexts,undefined,context,'B').visible;
+ assert.notEqual(a.tabs[1].id,b.tabs[1].id);
+ assert.equal(a.activeTabId,a.tabs[1].id);assert.equal(b.activeTabId,b.tabs[1].id);
+ assert.equal(a.tabs[1].location,browser.location);assert.deepEqual(a.tabs[0],tool);
+ const again=switchWorkPanelContextState({A:a},undefined,context,'A').visible;
+ assert.deepEqual(again,a,'restoring an already scoped ID is idempotent');
 });

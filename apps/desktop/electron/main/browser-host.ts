@@ -101,7 +101,15 @@ export class BrowserHost {
    * The tab the agent browses in. Kept stable across navigations so a browsing
    * session stays one tab and the user's own pages are not pushed aside.
    */
-  private agentTabId: string | undefined;
+  private readonly agentTabs = new Map<string, string>();
+  private get agentTabId(): string | undefined {
+    return this.agentTabs.get(this.chromeSessionId ?? "");
+  }
+  private set agentTabId(tabId: string | undefined) {
+    const owner = this.chromeSessionId ?? "";
+    if (tabId) this.agentTabs.set(owner, tabId);
+    else this.agentTabs.delete(owner);
+  }
   private readonly locations = new Map<string, string>();
   private started = false;
 
@@ -132,18 +140,20 @@ export class BrowserHost {
     // a tab id, so the first report arrived with no pending guest to adopt; the
     // second report repeats identical arguments and used to return early,
     // stranding the guest as permanently unnamed.
-    if (this.pane.adoptPending(nextTab ?? undefined)) {
-      this.chromeSessionId = next;
-      this.chromeTabId = nextTab;
+    // Publish adoption under its new visible owner, never the previous tab.
+    this.chromeSessionId = next;
+    this.chromeTabId = nextTab;
+    if (this.pane.adoptPending(nextTab ?? undefined, next ?? undefined)) {
       if (nextTab) this.agentTabId = nextTab;
+      this.pane.setTabId(nextTab ?? undefined);
       this.started = true;
       this.applyGuest();
       return;
     }
-    if (this.chromeSessionId === next && this.chromeTabId === nextTab) return;
-    this.chromeSessionId = next;
-    this.chromeTabId = nextTab;
-    this.pane.setTabId(nextTab ?? undefined);
+    // Reconcile even an unchanged chrome ID: an agent may have selected a pending guest.
+    this.pane.setTabId(nextTab ?? (next ? `session:${encodeURIComponent(next)}:browser` : undefined));
+    this.started = this.pane.hasPage();
+    this.applyGuest();
     const key = nextTab ?? next;
     if (key) void this.rebindLocation(key, next ?? undefined);
   }
@@ -205,23 +215,28 @@ export class BrowserHost {
       chromeTabId: this.chromeTabId,
       agentTabId: this.agentTabId,
     });
-    if (plan.announceNewTab) {
-      // The page must exist before the renderer can adopt it, and a fresh guest
-      // keeps whatever the user already had open untouched.
-      this.pane.beginPendingTab(target);
+    if (background) {
+      // Queue the owning session's tab, never rebind the visible session's guest.
       this.deps.onNavigate?.(sessionId, target);
+      return null;
     }
-    if (background) return this.pane.getState();
-    const root = await this.deps.getFileRoot(sessionId ?? this.chromeSessionId ?? undefined);
+    const owner = this.chromeSessionId;
+    const chromeTab = this.chromeTabId;
+    const root = await this.deps.getFileRoot(sessionId ?? owner ?? undefined);
+    if (owner !== this.chromeSessionId || chromeTab !== this.chromeTabId) {
+      throw new Error("Browser session changed before navigation started");
+    }
+    if (plan.announceNewTab) this.pane.beginPendingTab(target, sessionId ?? owner ?? undefined);
     this.started = true;
-    const state = await this.pane.navigateAndWait(
-      target,
-      root,
-      undefined,
-      plan.tab,
-    );
-    this.applyGuest();
-    if (state) this.deps.onState(state);
+    // Bind/create the guest before announcing it; renderer adoption may race
+    // with load completion, but must never create a second guest for the URL.
+    const loading = this.pane.navigateAndWait(target, root, undefined, plan.tab);
+    if (plan.announceNewTab) this.deps.onNavigate?.(sessionId ?? owner ?? undefined, target);
+    const state = await loading;
+    if (owner === this.chromeSessionId) {
+      this.applyGuest();
+      if (state) this.deps.onState(state);
+    }
     return state;
   }
 
@@ -326,6 +341,7 @@ export class BrowserHost {
   disposeGuest(): void {
     this.cdp.detach(this.pane.getWebContents() ?? undefined);
     this.pane.dispose();
+    this.agentTabs.clear();
     this.started = false;
     this.hole = null;
     this.holePluginId = null;
@@ -342,7 +358,9 @@ export class BrowserHost {
     // The agent's browsing tab may be the one that just closed. Forgetting it
     // makes the next navigation open a tab of its own instead of loading into
     // a guest that no longer exists.
-    if (this.agentTabId === tabId.trim()) this.agentTabId = undefined;
+    for (const [owner, agentTab] of this.agentTabs) {
+      if (agentTab === tabId.trim()) this.agentTabs.delete(owner);
+    }
   }
 
   private guestBounds(): BrowserRect | null {
@@ -393,7 +411,8 @@ export class BrowserHost {
     // - it has no reason to repeat an unchanged session - and an unnamed guest
     // cannot carry a title or an agent badge.
     const adoptTarget = this.agentTabId ?? this.chromeTabId;
-    if (adoptTarget) this.pane.adoptPending(adoptTarget);
+    if (adoptTarget) this.pane.adoptPending(adoptTarget, this.chromeSessionId ?? undefined);
+    this.pane.assertNavigationReady();
     const wc = this.pane.getWebContents();
     if (!wc || wc.isDestroyed()) {
       throw Object.assign(new Error("browser guest is not available"), {

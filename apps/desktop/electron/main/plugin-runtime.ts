@@ -404,6 +404,7 @@ export type PluginHostServices = {
     navigate: (
       input: { url?: string; path?: string; newTab?: boolean },
       sessionId?: string,
+      announce?: boolean,
     ) => Promise<unknown>;
     action: (action: "back" | "forward" | "reload" | "stop") => void;
     setBounds: (pluginId: string, hole: unknown) => unknown;
@@ -4100,10 +4101,13 @@ export class PluginRuntime {
     const api = this.hostApi(loaded).browser;
     switch (method) {
       case "navigate":
-        return api.navigate({
+        // UI address-bar requests belong to the visible tab, not the agent's
+        // retained tab (which may belong to a different conversation).
+        if (!this.services.browser) throw apiError("UNAVAILABLE", "browser host missing");
+        return this.services.browser.navigate({
           url: payload?.url != null ? String(payload.url) : undefined,
           path: payload?.path != null ? String(payload.path) : undefined,
-        });
+        }, undefined, false);
       case "action": {
         const action = String(payload?.action ?? "");
         if (
