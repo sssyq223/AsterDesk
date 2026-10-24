@@ -18,8 +18,8 @@ test("collaboration and user bubbles share geometry and text rhythm", () => {
   }
 });
 test("collaboration retains distinct colors and source identity", () => {
-  assert.equal(value(".message-row.user .message-bubble", "background"), "var(--ds-user-message-bg)");
-  assert.equal(value(".message-row.session-message .message-bubble", "background"), "var(--ds-bg-sidebar)");
+  assert.equal(value(".message-row.user .message-bubble", "background"), "var(--appearance-user-bg, var(--ds-user-message-bg))");
+  assert.equal(value(".message-row.session-message .message-bubble", "background"), "var(--appearance-session-bg, var(--ds-bg-sidebar))");
   const row = readFileSync(new URL("../src/features/chat/transcript/MessageRow.tsx", import.meta.url), "utf8");
   assert.match(row, /isSessionMessage/);
   assert.match(row, /sessionCollaboration.agentMessage/);
