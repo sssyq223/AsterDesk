@@ -162,7 +162,7 @@ function renderStatus(state) {
   const store = (selector) => selector(state);
   const { GoalStatusBar } = load('../src/components/GoalStatusBar.tsx', {
     react, 'react/jsx-runtime': { jsx: element, jsxs: element },
-    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    'react-i18next': { useTranslation: () => ({ t: (key, options) => options ? `${key}:${JSON.stringify(options)}` : key }) },
     './icons': new Proxy({}, { get: (_, key) => key }),
     '../stores/app-store': { useAppStore: store },
     '../lib/plan-mode-state': { isActivePlanExecution: (p) => ['queued', 'running'].includes(p.executionState) },
@@ -185,12 +185,25 @@ test('pending approval is not rendered as approved execution', () => {
   assert.match(JSON.stringify(result), /Review this goal/);
 });
 
-test('active approved execution keeps its existing controls, finished goals do not reappear', () => {
+test('active execution controls become a persistent completion receipt', () => {
   const state = statusState(); state.sessions[0].mode = 'agent';
   state.planCheckpoints.s = { kind: 'goal', status: 'approved', executionState: 'running', title: 'Approved goal' };
   assert.match(JSON.stringify(renderStatus(state)), /goal.inProgress/);
   state.planCheckpoints.s.executionState = 'completed';
+  state.planCheckpoints.s.resolvedAt = '2026-10-24T03:00:00Z';
+  state.planCheckpoints.s.updatedAt = '2026-10-24T03:07:12Z';
+  const receipt = renderStatus(state);
+  assert.equal(receipt.props['data-goal-phase'], 'completed');
+  assert.match(JSON.stringify(receipt), /goal.completed/);
+  assert.match(JSON.stringify(receipt), /7/);
+  assert.match(JSON.stringify(receipt), /12/);
+  assert.doesNotMatch(JSON.stringify(receipt), /goal.stop|goal.edit|goal.clear/);
+  assert.deepEqual(renderStatus(structuredClone(state)), receipt);
+  state.planCheckpoints.s.executionState = 'interrupted';
   assert.equal(renderStatus(state), null);
+  state.planCheckpoints.s.executionState = 'completed';
+  state.sessions[0].mode = 'goal';
+  assert.equal(renderStatus(state).props['data-goal-phase'], 'negotiating');
 });
 
 test('switching to another ordinary session does not leak the goal bar', () => {

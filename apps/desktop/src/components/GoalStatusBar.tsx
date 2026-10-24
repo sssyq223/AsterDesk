@@ -71,6 +71,27 @@ export function GoalStatusBar() {
     setSynced(false);
   }, [checkpoint?.id, checkpoint?.markdown, checkpoint?.plan, editing]);
 
+  // Keep the latest durable completion visible after the execution leaves
+  // Agent mode. A new Goal negotiation/approval supersedes this receipt.
+  if (checkpoint?.kind === "goal" && checkpoint.status === "approved"
+    && checkpoint.executionState === "completed" && mode !== "goal"
+    && pending?.kind !== "goal") {
+    const started = Date.parse(checkpoint.resolvedAt ?? checkpoint.createdAt);
+    const finished = Date.parse(checkpoint.updatedAt);
+    const duration = Number.isFinite(started) && Number.isFinite(finished)
+      ? elapsedLabel(checkpoint.resolvedAt ?? checkpoint.createdAt, finished, t) : null;
+    return (
+      <div className="goal-status-bar" role="status" aria-live="polite" data-goal-phase="completed">
+        <span className="goal-status-icon" aria-hidden><IconCheck size={14} /></span>
+        <span className="goal-status-copy">
+          <strong>{t("goal.completed")}</strong>
+          <span className="goal-status-title" title={checkpoint.title}>{checkpoint.title}</span>
+        </span>
+        {duration !== null ? <span className="goal-status-time">{duration}</span> : null}
+      </div>
+    );
+  }
+
   // Before approval, show the same compact surface without execution actions.
   // Subscribe to durable session mode/proposals so no navigation is needed.
   if (!visible || !checkpoint) {

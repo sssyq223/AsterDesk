@@ -689,6 +689,7 @@ export const ko = {
     editing: "목표 편집",
     syncHint: "동기화해도 현재 작업은 중단되지 않습니다",
     inProgress: "진행 중인 목표",
+    completed: "목표 완료",
     pause: "목표 일시 중지",
     close: "목표 상태 닫기",
   },

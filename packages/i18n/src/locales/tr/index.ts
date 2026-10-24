@@ -689,6 +689,7 @@ export const tr = {
     editing: "Hedefi düzenle",
     syncHint: "Eşitleme mevcut çalışmayı kesintiye uğratmaz",
     inProgress: "Devam eden hedef",
+    completed: "Hedef tamamlandı",
     pause: "Hedefi duraklat",
     close: "Hedef durumunu kapat",
   },

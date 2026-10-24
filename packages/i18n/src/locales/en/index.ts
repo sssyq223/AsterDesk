@@ -688,6 +688,7 @@ export const en = {
     editing: "Edit goal",
     syncHint: "Syncing will not interrupt the current work",
     inProgress: "Goal in progress",
+    completed: "Goal completed",
     pause: "Pause goal",
     close: "Close goal status",
   },
