@@ -2,7 +2,7 @@ const {createRequire}=require('node:module');
 const req=createRequire(require('node:path').join(__dirname, '../package.json'));
 const ts=req('typescript');const fs=require('node:fs');const assert=require('node:assert/strict');const test=require('node:test');
 const root=require('node:path').join(__dirname, '../src/');
-const src=fs.readFileSync(root+'components/AskToolCard.tsx','utf8');
+const src=fs.readFileSync(require('node:path').join(__dirname,'../../../packages/chat-ui/src/question-card.tsx'),'utf8');
 function harness(questions,queued=0){
  let state=[],cursor=0,sent=[];
  const element=(type,props)=>typeof type==='function'?type(props):({type,props});
@@ -10,10 +10,10 @@ function harness(questions,queued=0){
  const viewExports={};
  mocks.react.createElement=(type,props,...children)=>element(type,{...props,children});
  const sharedUi=require('../../../packages/shared/dist/chat-ui.js');
- new Function('require','exports',ts.transpileModule(fs.readFileSync(root+'lib/shared-chat-view.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2023}}).outputText)(id=>id==='@asterdesk/shared'?sharedUi:mocks[id],viewExports);
- mocks['../lib/shared-chat-view']=viewExports;
+ new Function('require','exports',ts.transpileModule(fs.readFileSync(require('node:path').join(__dirname,'../../../packages/chat-ui/src/shared-chat-view.tsx'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2023}}).outputText)(id=>id==='@asterdesk/shared'?sharedUi:mocks[id],viewExports);
+ mocks['./shared-chat-view.js']=viewExports;mocks['./button.js']={Button:'button'};
  const exp={};new Function('require','exports',ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2023}}).outputText)(id=>{assert.ok(id in mocks,id);return mocks[id]},exp);
- return {render(){cursor=0;return exp.AskToolCard({request:{id:'fixture',questions},queued})},sent};
+ return {render(){cursor=0;return exp.QuestionCard({request:{requestId:'fixture',questions},queued,t:k=>k,onSubmit:async answers=>{sent.push(['session',{answers}])},onError:()=>{}})},sent};
 }
 function all(node){if(!node||typeof node!=='object')return[];if(Array.isArray(node))return node.flatMap(all);return[node,...all(node.props?.children)]}
 const q={question:'请选择',options:['选项一','选项二']};

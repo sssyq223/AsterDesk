@@ -1,3 +1,4 @@
+import { MessageFrame } from "@asterdesk/chat-ui/transcript";
 import {
   memo,
   useRef,
@@ -127,27 +128,15 @@ export const MessageRow = memo(function MessageRow({
       }),
     });
   };
-  return (
-    <div
-      className={`message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}`}
-      data-minimap-id={message.id}
-      data-message-id={message.id}
-      data-row-role={isSessionMessage ? undefined : "user"}
-      onContextMenu={onContextMenu}
-      role="article"
-      aria-label={isSessionMessage ? t("sessionCollaboration.agentMessage") : isUser ? t("chat.userMessage") : t("chat.assistantMessage")}
-    >
-      <div className="message-col">
-
-        {isUser || displayed ? (
-          <div className="message-line">
-            <div
-              className="message-bubble"
-              ref={messageBubbleRef}
-              data-message-image-ref={message.attachments?.find((attachment) => attachment.kind === "image")?.ref}
-              data-message-image-mime={message.attachments?.find((attachment) => attachment.kind === "image")?.mimeType}
-            >
-            {editing && editableUserMessage ? (
+  return <MessageFrame
+    rowProps={{ className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}`,
+      "data-minimap-id": message.id, "data-message-id": message.id, "data-row-role": isSessionMessage ? undefined : "user",
+      onContextMenu, role: "article", "aria-label": isSessionMessage ? t("sessionCollaboration.agentMessage") : isUser ? t("chat.userMessage") : t("chat.assistantMessage") }}
+    bubbleProps={{ ref: messageBubbleRef,
+      "data-message-image-ref": message.attachments?.find(attachment => attachment.kind === "image")?.ref,
+      "data-message-image-mime": message.attachments?.find(attachment => attachment.kind === "image")?.mimeType }}
+    showBubble={Boolean(isUser || displayed)}
+    content={editing && editableUserMessage ? (
               <form
                 className="message-edit"
                 aria-busy={retryingEdit || undefined}
@@ -251,10 +240,7 @@ export const MessageRow = memo(function MessageRow({
                 <Markdown source={displayed} />
               </div>
             )}
-            </div>
-          </div>
-        ) : null}
-        {!editing && (hasAnswer || hasImageAttachment || showRevisionPager) ? (
+    actions={        !editing && (hasAnswer || hasImageAttachment || showRevisionPager) ? (
           <div className="message-actions">
             {message.sessionMessage ? <SessionMessageOrigin origin={message.sessionMessage} /> : null}
             {showRevisionPager ? (
@@ -335,8 +321,5 @@ export const MessageRow = memo(function MessageRow({
               </TooltipButton>
             ) : null}
           </div>
-        ) : null}
-      </div>
-    </div>
-  );
+        ) : null} />;
 });

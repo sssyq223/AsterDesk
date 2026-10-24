@@ -226,6 +226,24 @@
         "type": "string",
         "minLength": 1
       },
+      "queuedInput": {
+        "type": "object",
+        "required": [
+          "text",
+          "attachmentNames"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "attachmentNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "effectivePermissionMode": {
         "anyOf": [
           {
@@ -731,6 +749,24 @@
             "type": "string",
             "minLength": 1
           },
+          "queuedInput": {
+            "type": "object",
+            "required": [
+              "text",
+              "attachmentNames"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "attachmentNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "effectivePermissionMode": {
             "anyOf": [
               {
@@ -858,6 +894,24 @@
             "sessionMessageId": {
               "type": "string",
               "minLength": 1
+            },
+            "queuedInput": {
+              "type": "object",
+              "required": [
+                "text",
+                "attachmentNames"
+              ],
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "attachmentNames": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
             },
             "effectivePermissionMode": {
               "anyOf": [

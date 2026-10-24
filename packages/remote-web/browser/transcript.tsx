@@ -1,0 +1,145 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { flushSync } from "react-dom";
+import { MessageFrame, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button } from "@asterdesk/chat-ui/transcript";
+import type { AskToolQuestion } from "@asterdesk/shared";
+import "@asterdesk/chat-ui/messages.css";
+import "./transcript.css";
+
+// Protocol projection belongs to the remote client; no Electron/store dependencies.
+type Message = { id: string; role: string; text?: string; status?: string; createdAt?: string; modelId?: string; providerId?: string; toolName?: string; toolArgs?: unknown; toolResult?: unknown; toolStatus?: string; isError?: boolean; thinking?: string; attachments?: { name?: string; id?: string }[]; sessionMessage?: { sourceSessionId: string; sourceTitle?: string } };
+type Group = { request: Message | null; responses: Message[]; metrics: { steps: number; durationMs: number } };
+type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string };
+type Props = {
+ groups: Group[]; turnState: TurnState; expandTools: boolean; hasMoreHistory: boolean; loadingHistory: boolean;
+ displayText(message: Message): string; renderMarkdown(root: HTMLElement, value: string): void;
+ modelLabel(modelId?: string, providerId?: string): string;
+ timestamp(value?: string): {dateTime: string; short: string; full: string} | null;
+ onSource(id: string): void; onSideAsk(id: string): void; onHistory(): void;
+ toolAction(name?: string): string; toolLabel(action: string, running: boolean): string;
+};
+const roots = new Map<HTMLElement, Root>();
+function mount(element: HTMLElement, node: ReactNode) {
+ let root = roots.get(element); if (!root) { root = createRoot(element); roots.set(element, root); }
+ flushSync(() => root!.render(node));
+}
+export function clearTranscript(element: HTMLElement) {
+ const root = roots.get(element); if (root) { flushSync(() => root.unmount()); roots.delete(element); }
+}
+function Chevron() { return <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>; }
+function Clock({ state }: { state: TurnState }) {
+ const [now, setNow] = useState(Date.now);
+ useEffect(() => { if (!state.active) return; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [state.active]);
+ return <>用时{elapsed(Math.max(0, (state.active ? state.visibleEndedAt || now : state.endedAt) - state.startedAt))}</>;
+}
+function elapsed(ms: number) { const seconds = Math.max(0, Math.ceil(ms / 1000)); return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`; }
+function Markdown({ text, render }: { text: string; render: Props['renderMarkdown'] }) {
+ const ref = useRef<HTMLDivElement>(null);
+ useLayoutEffect(() => { if (ref.current) render(ref.current, text); }, [text, render]);
+ return <div ref={ref} className="message-text prose-chat markdown-content" />;
+}
+function MessageView({ message, metadata, props }: { message: Message; metadata?: Message; props: Props }) {
+ const user = message.role === 'user', origin = message.sessionMessage;
+ const time = props.timestamp(message.createdAt), model = !user ? props.modelLabel(message.modelId || metadata?.modelId, message.providerId || metadata?.providerId) : '';
+ const sideAsk = !user && message.status !== 'streaming' && !!message.text?.trim();
+ return <MessageFrame rowProps={{ className: `message-row ${origin ? 'session-message' : message.role}${message.status === 'streaming' ? ' streaming' : ''}${message.status === 'queued' ? ' queued' : ''}${message.status === 'canceled' ? ' canceled' : ''}`, 'data-message-id': message.id, role: 'article', 'aria-label': origin ? 'Agent 消息' : user ? '用户消息' : '助手消息' }}
+  showBubble={!!(message.text || message.attachments?.length)}
+  before={['error','queued','canceled'].includes(message.status || '') ? <div className="message-state">{message.status === 'queued' ? '已加入队列' : message.status === 'canceled' ? '已取消' : '发送失败'}</div> : null}
+  content={<>
+   {message.attachments?.length ? <div className="message-attachments" role="list">{message.attachments.map((a, i) => <span className="message-attachment" role="listitem" key={a.id || i}>附件 · {a.name || '文件'}</span>)}</div> : null}
+   {user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <Markdown text={props.displayText(message)} render={props.renderMarkdown} />}
+  </>}
+  actions={<div className="message-actions message-meta">
+   {model ? <span className="message-meta-model">{model}</span> : null}
+   {origin ? <button type="button" className="message-meta-source" onClick={() => props.onSource(origin.sourceSessionId)}>来自 {origin.sourceTitle?.trim() || 'Agent 消息'}</button> : null}
+   {time ? <time className="message-meta-time" dateTime={time.dateTime} title={time.full}>{time.short}</time> : null}
+   {sideAsk ? <button type="button" className="message-meta-sideask" aria-label="针对这条回复发起 Side Ask" onClick={() => props.onSideAsk(message.id)}>↗</button> : null}
+  </div>} />;
+}
+function ToolDetails({ message }: { message: Message }) {
+ const [open, setOpen] = useState(false);
+ const stringify = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+ return <ToolRowView className={`tool-row status-${message.isError ? 'error' : message.toolStatus || 'success'}${open ? ' open' : ''}`} data-message-id={message.id} role="region" aria-label={message.toolName || '工具调用'} detailsId={'tool-' + message.id}
+   header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-name">{message.toolName || '工具调用'}</span><span className="tool-row-caret"><Chevron /></span><span className="tool-row-status">{message.toolStatus === 'running' ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
+   details={open ? <>{message.toolArgs !== undefined ? <><div>参数</div><pre>{stringify(message.toolArgs)}</pre></> : null}{message.toolResult !== undefined || message.text ? <><div>结果</div><pre>{stringify(message.toolResult ?? message.text)}</pre></> : null}</> : undefined} />;
+}
+function Tools({ messages, props }: { messages: Message[]; props: Props }) {
+ const [open, setOpen] = useState(props.expandTools);
+ const running = messages.some(m => m.toolStatus === 'running' || m.status === 'streaming');
+ const actions = [...new Set(messages.map(m => props.toolAction(m.toolName)))];
+ return <ActivityGroupView className={`tool-activity-group${open ? ' open' : ''}${running ? ' active' : ''}`} open={open} detailsId={'tools-' + messages[0].id} onToggle={() => setOpen(!open)}
+  header={<><span className="tool-activity-icon" aria-hidden>{running ? <span className="tool-spinner" /> : '⌘'}</span><SharedChatView kind="activity" label={actions.map(a => props.toolLabel(a, running)).join('、')} running={running} /><span className="tool-activity-caret"><Chevron /></span></>}>
+  {messages.map(message => <ToolDetails key={message.id} message={message} />)}
+ </ActivityGroupView>;
+}
+function Parts({ messages, props }: { messages: Message[]; props: Props }) {
+ const nodes: ReactNode[] = [];
+ for (let i = 0; i < messages.length;) {
+  const message = messages[i];
+  if (message.role !== 'tool') { nodes.push(<MessageView key={message.id} message={message} props={props} />); i++; continue; }
+  const tools: Message[] = []; while (i < messages.length && messages[i].role === 'tool') tools.push(messages[i++]);
+  nodes.push(<Tools key={message.id} messages={tools} props={props} />);
+ }
+ return <>{nodes}</>;
+}
+function Turn({ group, latest, props }: { group: Group; latest: boolean; props: Props }) {
+ const [open, setOpen] = useState(props.expandTools);
+ const active = latest && props.turnState.active;
+ // Only a successfully completed turn can promote its last reply to a conclusion.
+ const concluded = !active && (!latest || props.turnState.status === '已完成' || !props.turnState.status);
+ let finalIndex = -1;
+ if (concluded) for (let i = group.responses.length - 1; i >= 0; i--) if (group.responses[i].role === 'assistant' && group.responses[i].text) { finalIndex = i; break; }
+ const processOpen = active || finalIndex < 0 || open;
+ const final = finalIndex >= 0 ? group.responses[finalIndex] : undefined;
+ const parts = group.responses.filter((_, i) => i !== finalIndex);
+ const metadata = [...group.responses].reverse().find(m => m.modelId || m.providerId);
+ const measured = latest && props.turnState.endedAt ? props.turnState.endedAt - props.turnState.startedAt : group.metrics.durationMs;
+ const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{group.metrics.steps ? <><span className="transcript-meta-separator">·</span>{group.metrics.steps} 个步骤</> : null}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={measured ? '用时' + elapsed(measured) : undefined} steps={group.metrics.steps ? `${group.metrics.steps} 个步骤` : undefined} /></span>;
+ return <section className="turn-group">
+  {group.request ? <MessageView message={group.request} props={props} /> : null}
+  <div className="turn-response assistant-turn" data-turn-settled={!active ? 'true' : undefined}>
+   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!group.metrics.steps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active ? props.turnState.status || '正在工作' : undefined}>
+    {processOpen ? <Parts messages={parts} props={props} /> : null}
+   </TurnProcessView>
+   {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}
+  </div>
+ </section>;
+}
+export function renderTranscript(element: HTMLElement, props: Props) {
+ mount(element, <>{props.hasMoreHistory ? <button type="button" className="history-load" disabled={props.loadingHistory} onClick={props.onHistory}>{props.loadingHistory ? '正在加载…' : '加载更早消息'}</button> : null}{!props.groups.length && !props.turnState.active ? <div className="empty">当前会话还没有可显示的历史消息。</div> : (props.groups.length ? props.groups : [{request:null,responses:[],metrics:{steps:0,durationMs:0}}]).map((group, i) => <Turn key={group.request?.id || group.responses[0]?.id || 'empty'} group={group} latest={i === props.groups.length - 1 || !props.groups.length} props={props} />)}</>);
+}
+
+const labels: Record<string, string> = {
+ 'askTool.title':'需要回答几个问题','askTool.progress':'第 {{current}} / {{total}} 题','askTool.queued':'还有 {{count}} 项','askTool.decline':'全部拒绝','askTool.indicatorLabel':'问题进度','askTool.questionNumber':'问题 {{number}}',
+ 'askTool.status.answered':'问题 {{number}} 已回答','askTool.status.unanswered':'问题 {{number}} 未回答','askTool.status.skipped':'问题 {{number}} 已跳过','askTool.customOption':'输入其他答案','askTool.customPlaceholder':'输入你的回答','askTool.skip':'跳过','askTool.submit':'提交答案','askTool.next':'下一题',
+ 'permission.title':'需要权限','permission.queued':'还有 {{count}} 项','permission.risk.low':'低风险','permission.risk.medium':'中风险','permission.risk.high':'高风险','permission.fromSubagent':'来自 {{agent}}','permission.workspace':'项目：{{workspace}}','permission.temporarySession':'临时会话',
+};
+function translate(key: string, vars: Record<string, unknown> = {}) { return (labels[key] || key).replace(/\{\{(\w+)\}\}/g, (_, name) => String(vars[name] ?? '')); }
+type Request = { id: string; sessionId?: string; kind?: string; title?: string; summary?: string; question?: string; toolName?: string; agentName?: string; reason?: string; risk?: string; expiresAt?: string; allowedDecisions?: string[]; allowedPermissionModes?: string[]; questions?: AskToolQuestion[]; artifact?: { relativePath?: string }; argsPreview?: unknown };
+type Item = { key: string; type: string; request: Request };
+type InteractionProps = { item: Item | null; queued: number; busy: boolean; connected: boolean; workspace?: string; resolve(payload: unknown): Promise<boolean>; onError(error: unknown): void };
+function Interaction({ item, queued, busy, connected, workspace, resolve, onError }: InteractionProps & { item: Item }) {
+ const request = item.request;
+ const [now, setNow] = useState(Date.now);
+ const [mode, setMode] = useState(request.allowedPermissionModes?.includes('ask') ? 'ask' : request.allowedPermissionModes?.[0] || 'ask');
+ useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+ const expiry = request.expiresAt ? Date.parse(request.expiresAt) : NaN;
+ const expired = Number.isFinite(expiry) && expiry <= now;
+ const disabled = busy || expired || !connected;
+ const context = () => ({ requestId: 'mobile-' + Date.now() });
+ if (item.type !== 'approval') return <QuestionCard request={{ requestId: request.id, questions: request.questions || [] }} queued={queued} t={translate} disabled={disabled}
+  onSubmit={async answers => { if (!await resolve({ inputId:request.id, answers, context:context() })) throw new Error('回答未提交，请重试'); }} onError={onError} />;
+ const plan = request.kind === 'plan' || request.kind === 'goal';
+ const allowed = request.allowedDecisions || [];
+ const decisions = plan ? ['reject','approve'] : ['deny','allow-session','allow-once'].filter(d => allowed.includes(d));
+ const decisionLabels: Record<string,string> = {reject:'拒绝',approve:'批准执行',deny:'拒绝','allow-session':'允许本次对话','allow-once':'允许一次'};
+ const risk = request.risk === 'low' || request.risk === 'medium' ? request.risk : 'high';
+ return <PermissionCardView permission={request} risk={risk} queued={queued} workspace={workspace} t={(key, vars) => key === 'permission.title' && plan ? request.kind === 'goal' ? '批准目标执行' : '批准执行计划' : translate(key, vars)}
+  prompt={[request.title,request.summary || request.question,request.toolName ? `允许 ${request.toolName} 运行吗？` : '',request.artifact?.relativePath ? `文件：${request.artifact.relativePath}` : ''].filter(Boolean).join('\n')}
+  details={<>{request.argsPreview !== undefined ? <pre>{typeof request.argsPreview === 'string' ? request.argsPreview : JSON.stringify(request.argsPreview,null,2)}</pre> : null}{plan ? <div className="approval-modes">{(request.allowedPermissionModes || ['ask']).map(value => <label key={value}><input type="radio" name={'mode-' + request.id} value={value} checked={value === mode} disabled={disabled} onChange={() => setMode(value)} />{{ask:'请求批准','accept-edits':'自动编辑',auto:'完全访问'}[value] || value}</label>)}</div> : null}</>}
+  countdown={!connected ? '连接已断开' : expired ? '已过期' : Number.isFinite(expiry) ? `剩余 ${Math.ceil((expiry - now) / 1000)} 秒` : '等待处理'}
+  actions={decisions.map(decision => <Button key={decision} variant="primary" className="chat-action chat-action-primary" disabled={disabled} onClick={() => void resolve({approvalId:request.id,decision,...(plan && decision === 'approve' ? {permissionMode:mode} : {}),context:context()})}>{decisionLabels[decision]}</Button>)} />;
+}
+export function renderInteractions(element: HTMLElement, props: InteractionProps) {
+ mount(element, props.item ? <Interaction key={props.item.key} {...props} item={props.item} /> : null);
+}

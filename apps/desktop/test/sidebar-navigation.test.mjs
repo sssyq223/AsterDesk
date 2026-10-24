@@ -52,7 +52,7 @@ test("settings lives in the footer while search and notifications remain in the 
 });
 
 test("sidebar footer stays fixed below the scrollable body with bottom breathing room", () => {
-  assert.match(sidebarSource, /<\/section>\s*<\/div>\s*<div className="sidebar-footer no-drag">/);
+  assert.match(sidebarSource, /<\/SidebarSection>\s*<\/div>\s*<div className="sidebar-footer no-drag">/);
   assert.match(globalStyles, /\.sidebar-footer\s*\{[^}]*flex:\s*0 0 auto;[^}]*margin:\s*auto 8px 8px;/s);
 });
 
@@ -164,10 +164,10 @@ test("destination history is available through shortcuts without titlebar button
 
 test("sidebar shows retained projects before the bounded standalone session list", () => {
   const newProjectAction = sidebarSource.match(
-    /<div[\s\S]*?className="sidebar-list-toolbar"[\s\S]*?data-action="new-project"[\s\S]*?<\/div>/,
+    /<SidebarSectionHeader[\s\S]*?className="sidebar-list-toolbar"[\s\S]*?data-action="new-project"[\s\S]*?<\/SidebarSectionHeader>/,
   )?.[0] ?? "";
   const standaloneSessions = sidebarSource.match(
-    /data-sidebar-session-section="temporary"[\s\S]*?<\/section>/,
+    /data-sidebar-session-section="temporary"[\s\S]*?<\/SidebarSection>/,
   )?.[0] ?? "";
 
   assert.match(newProjectAction, /t\("nav\.projects"\)/);

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { SidebarSessionRow, SidebarSessionButton, SidebarSessionContent, SidebarProjectContent, ScrollingThreadTitle } from "@asterdesk/chat-ui";
+import { SidebarSection, SidebarSectionHeader, SidebarSectionToggle, SidebarSectionBody, SidebarSessionRow, SidebarSessionButton, SidebarSessionContent, SidebarProjectContent, ScrollingThreadTitle } from "@asterdesk/chat-ui";
 import type { SidebarSnapshot, RacpSession } from "@asterdesk/shared";
 import "@asterdesk/chat-ui/sidebar.css";
 import "./sidebar.css";
@@ -46,10 +46,12 @@ function Sidebar({ snapshot, sessions, selected, onSelect, onDelete }: Props) {
       <div className="sidebar-session-group-body" hidden={!expanded}>{rows(project.sessionIds, true)}</div>
     </section>;
   });
-  const section = (key: string, title: string, children: React.ReactNode) => <section data-sidebar-section={key}>
-    <button type="button" className="sidebar-section-collapse-toggle" aria-expanded={!closed.has(key)} onClick={() => toggle(closed,key,setClosed)}><span className="sidebar-list-label">{title}</span><svg className="sidebar-section-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={closed.has(key) ? 'm9 6 6 6-6 6' : 'm6 9 6 6 6-6'}/></svg></button>
-    <div hidden={closed.has(key)}>{children}</div>
-  </section>;
+  const section = (key: string, title: string, children: React.ReactNode) => <SidebarSection data-sidebar-section={key} aria-labelledby={'mobile-sidebar-' + key + '-label'}>
+    <SidebarSectionHeader>
+      <SidebarSectionToggle label={title} labelId={'mobile-sidebar-' + key + '-label'} aria-expanded={!closed.has(key)} aria-controls={'mobile-sidebar-' + key + '-content'} onClick={() => toggle(closed,key,setClosed)} icon={<svg className="sidebar-section-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={closed.has(key) ? 'm9 6 6 6-6 6' : 'm6 9 6 6 6-6'}/></svg>} />
+    </SidebarSectionHeader>
+    <SidebarSectionBody id={'mobile-sidebar-' + key + '-content'} hidden={closed.has(key)}>{children}</SidebarSectionBody>
+  </SidebarSection>;
   return <div className="remote-sidebar-list">
     <input type="search" aria-label="搜索会话和项目" placeholder="搜索会话和项目" value={query} onChange={event => setQuery(event.target.value)}/>
     {!snapshot ? <p role="status" className="empty">等待桌面侧栏同步…</p> : <>
@@ -64,3 +66,5 @@ export function renderSidebar(element: HTMLElement, props: Props) {
   let root = roots.get(element); if (!root) { root = createRoot(element); roots.set(element, root); }
   flushSync(() => root.render(<Sidebar {...props}/>));
 }
+
+export { renderTranscript, renderInteractions, clearTranscript } from "./transcript";

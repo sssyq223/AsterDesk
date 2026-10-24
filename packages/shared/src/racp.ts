@@ -144,6 +144,11 @@ export const RacpTurnSchema = Type.Object({
   queuePosition: Type.Optional(Type.Integer({ minimum: 1 })),
   /** Host-owned collaboration delivery identity; not an authorization grant. */
   sessionMessageId: Type.Optional(Type.String({ minLength: 1 })),
+  /** Pending human input, independent of transcript pagination. Never includes attachment paths. */
+  queuedInput: Type.Optional(Type.Object({
+    text: Type.String(),
+    attachmentNames: Type.Array(Type.String()),
+  })),
   effectivePermissionMode: RacpPermissionModeSchema,
   idempotencyKey: Type.Optional(Type.String()),
   startedAt: Type.Optional(Type.String()),

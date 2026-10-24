@@ -1,3 +1,4 @@
+import { TurnProcessView } from "@asterdesk/chat-ui/transcript";
 import { SharedChatView } from "../../../lib/shared-chat-view";
 import { Fragment, memo, useContext, useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -186,68 +187,14 @@ export function TurnProcess({
   // Change marker: the elapsed header and reconnect/runtime phase share this
   // fixed turn slot; phase changes must update in place instead of inserting a
   // new block above the streamed answer.
-  return (
-    <section
-      ref={motion.ref}
-      className={`turn-process${processOpen ? " open" : ""}${isActive ? " active" : ""}${hasPersistentRows ? " has-persistent-rows" : ""}`}
-      // This flag describes only the outer, persistent runtime slot. A
-      // transient process phase can exist inside the disclosure without
-      // reserving a second row beside the clock while the disclosure is shut.
-      data-phase-empty={runtimePhase ? undefined : "true"}
-    >
-      {showHeader ? (
-        <button type="button" ref={disclosure.titleRef} className="tool-activity-header"
-          aria-expanded={hasBody && !isActive ? processOpen : undefined}
-          aria-controls={hasBody && !isActive ? detailsId : undefined}
-          // A running turn owns its own disclosure: the summary updates in place
-          // while rows stream in, and a click there can only fold a list that is
-          // still being written. Hand the control back once the turn settles.
-          disabled={!hasBody || isActive}
-          onClick={() => {
-            if (hasBody && !isActive) {
-              motion.prepare();
-              disclosure.toggle();
-            }
-          }}>
-          <TurnProcessLabel
-            timing={timing}
-            status={status}
-            count={count}
-          />
-          {hasBody && !isActive ? (
-            <span className="tool-activity-caret" aria-hidden><IconChevronRight size={12} /></span>
-          ) : null}
-        </button>
-      ) : null}
-      {/* Individual process chunks collapse, never interleaved user steering. */}
-      {hasBody ? (
-        <div id={detailsId} className="turn-process-body">
-          <TurnProcessDetailsContext.Provider value={true}>
-            {processPhase && processOpen ? (
-              <div
-                className="transcript-runtime-phase turn-process-runtime-phase"
-                aria-live="polite"
-              >
-                {processPhase}
-              </div>
-            ) : null}
-            {children(processOpen)}
-          </TurnProcessDetailsContext.Provider>
-        </div>
-      ) : null}
-      {/* The live phase trails the work it describes instead of sitting under
-          the elapsed clock: a reconnect is the newest event in the turn, so it
-          belongs after the last thinking/tool row the reader can see. It stays
-          a direct child so the empty-slot rules in chat-shell.css still own its
-          height and its 4px pull. */}
-      <div
-        className="transcript-runtime-phase turn-process-runtime-phase"
-        data-phase-empty={runtimePhase ? undefined : "true"}
-        aria-live="polite"
-        aria-hidden={!runtimePhase}
-      >
-        {runtimePhase}
-      </div>
-    </section>
-  );
+  return <TurnProcessView sectionRef={motion.ref} titleRef={disclosure.titleRef} processOpen={processOpen}
+    isActive={isActive} hasPersistentRows={hasPersistentRows} runtimePhase={runtimePhase} showHeader={showHeader}
+    hasBody={hasBody} detailsId={detailsId}
+    onToggle={() => { if (hasBody && !isActive) { motion.prepare(); disclosure.toggle(); } }}
+    label={<TurnProcessLabel timing={timing} status={status} count={count} />} caret={<IconChevronRight size={12} />}>
+    <TurnProcessDetailsContext.Provider value={true}>
+      {processPhase && processOpen ? <div className="transcript-runtime-phase turn-process-runtime-phase" aria-live="polite">{processPhase}</div> : null}
+      {children(processOpen)}
+    </TurnProcessDetailsContext.Provider>
+  </TurnProcessView>;
 }

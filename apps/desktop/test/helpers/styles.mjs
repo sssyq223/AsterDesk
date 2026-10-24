@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 const SHARED_SIDEBAR = new URL("../../../../packages/chat-ui/src/sidebar.css", import.meta.url);
-const expandShared = value => value.replace('@import "@asterdesk/chat-ui/sidebar.css";', () => readFileSync(SHARED_SIDEBAR, "utf8"));
+const expandShared = value => value.replace(/@import "@asterdesk\/chat-ui\/(sidebar|messages)\.css";/g, (_, name) => readFileSync(new URL(`../../../../packages/chat-ui/src/${name}.css`, import.meta.url), "utf8"));
 
 const ENTRY = new URL("../../src/styles/globals.css", import.meta.url);
 const IMPORT_RE = /^@import "\.\/([A-Za-z0-9-]+\.css)";$/gm;

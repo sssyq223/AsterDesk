@@ -1,3 +1,4 @@
+import { ActivityGroupView } from "@asterdesk/chat-ui/transcript";
 import { SharedChatView } from "../../../lib/shared-chat-view";
 import { memoryToolDisplay } from "../../../lib/memory-tool-display";
 import {
@@ -592,27 +593,10 @@ export const ActivityGroup = memo(function ActivityGroup({
       );
     });
   };
-  return (
-    <div
-      className={`tool-activity-group ${hasSubagentTopology ? "has-subagents" : ""} ${
-        open ? "open" : ""
-      } ${live ? "active" : ""}${
-        runtimeActivity ? ` phase-${runtimeActivity.phase}` : ""
-      }`}
-    >
-      {showThinkingOnly ? (
-        <div className="tool-activity-thinking-inline" role="status">
-          <span>{thinkingLiveDetail}</span>
-        </div>
-      ) : (
-        <>
-          <button
-            ref={titleRef}
-            className="tool-activity-header"
-            aria-expanded={open}
-            aria-controls={detailsId}
-            onClick={() => toggleDisclosure()}
-          >
+  return <ActivityGroupView className={`tool-activity-group ${hasSubagentTopology ? "has-subagents" : ""} ${open ? "open" : ""} ${live ? "active" : ""}${runtimeActivity ? ` phase-${runtimeActivity.phase}` : ""}`}
+    open={open} titleRef={titleRef} detailsId={detailsId} onToggle={toggleDisclosure}
+    thinking={showThinkingOnly ? <span>{thinkingLiveDetail}</span> : undefined}
+    header={<>
             <span className={`tool-activity-icon${hasMixedToolActions ? " mixed" : ""}${
               hideThinkingHeaderIcon ? " is-hidden" : ""
             }`} aria-hidden>
@@ -634,24 +618,10 @@ export const ActivityGroup = memo(function ActivityGroup({
             <span className="tool-activity-caret" aria-hidden>
               <IconChevronRight size={12} />
             </span>
-          </button>
-
-          <div
-            className="tool-activity-collapse"
-            aria-hidden={!open}
-            inert={!open}
-          >
-            <div className="tool-activity-collapse-inner">
-              <div className="tool-activity-body" id={detailsId}>
+    </>}>
                 {!live ? <DisclosureCollapseRail label={t("chat.collapseDetails")} onCollapse={collapseDisclosure} /> : null}
                 {renderActivityItems()}
-              </div>
-            </div>
-          </div>
-        </>
-      )}
-    </div>
-  );
+  </ActivityGroupView>;
 }, activityGroupPropsEqual);
 
 /** Keep the transcript responsive while the model waits for its first event. */

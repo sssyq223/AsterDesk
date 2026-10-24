@@ -360,8 +360,8 @@ test("disclosure memory is owned above both transcript lanes and reset on sessio
 test("clicking process contents does not permanently pin the outer turn open", async () => {
   const process = await read("../src/features/chat/transcript/TurnProcess.tsx");
   const activity = await read("../src/features/chat/transcript/ActivityGroup.tsx");
-  assert.match(process, /onClick=\{\(\) => \{\s*if \(hasBody && !isActive\) \{\s*motion\.prepare\(\);\s*disclosure\.toggle\(\);\s*\}\s*\}\}/);
-  assert.match(process, /aria-expanded=\{hasBody && !isActive \? processOpen : undefined\}/);
+  assert.match(process, /onToggle=\{\(\) => \{\s*if \(hasBody && !isActive\) \{\s*motion\.prepare\(\);\s*disclosure\.toggle\(\);\s*\}\s*\}\}/);
+  assert.match(await read("../../../packages/chat-ui/src/transcript.tsx"), /aria-expanded=\{hasBody && !isActive \? processOpen : undefined\}/);
   assert.match(process, /children\(processOpen\)/);
   assert.match(process, /const processOpen = hasBody && disclosure\.open/);
   assert.match(process, /processPhase && processOpen/);

@@ -36,11 +36,11 @@ const [appSource, chatSurfaceSource, sessionPaneSource, composerSource, transcri
     read("../src/components/SessionPane.tsx"),
     readComposerSource(),
     readTranscriptSource(),
-    read("../src/components/PermissionCard.tsx"),
-    read("../src/components/AskToolCard.tsx"),
+    Promise.all([read("../src/components/PermissionCard.tsx"), read("../../../packages/chat-ui/src/transcript.tsx")]).then(parts => parts.join("\n")),
+    read("../../../packages/chat-ui/src/question-card.tsx"),
     readStoreSource(),
     read("../src/components/workpanel/PluginViewTab.tsx"),
-    read("../src/styles/messages.css"),
+    read("../../../packages/chat-ui/src/messages.css"),
     read("../src/styles/composer.css"),
   ]);
 

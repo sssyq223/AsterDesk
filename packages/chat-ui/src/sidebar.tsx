@@ -66,3 +66,17 @@ export function ScrollingThreadTitle({ title }: { title: string }) {
     </span>
   );
 }
+
+/** Structural primitives preserve desktop markup; platform-specific behavior stays in props. */
+export function SidebarSection({ children, ...props }: HTMLAttributes<HTMLElement>) {
+  return <section {...props}>{children}</section>;
+}
+export function SidebarSectionHeader({ children, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div {...props}>{children}</div>;
+}
+export function SidebarSectionToggle({ label, labelId, icon, ...props }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & { label: ReactNode; labelId?: string; icon: ReactNode }) {
+  return <button type="button" className="sidebar-section-collapse-toggle" {...props}><span id={labelId} className="sidebar-list-label">{label}</span>{icon}</button>;
+}
+export function SidebarSectionBody({ children, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div {...props}>{children}</div>;
+}

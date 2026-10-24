@@ -78,33 +78,25 @@ describe("shared mobile collaboration presentation", () => {
     expect(root.children).toHaveLength(1); expect(root.querySelectorAll("button")).toHaveLength(2);
   });
 
-  it("source precedes time, has a readable fallback, and handles deleted source sessions", async () => {
-    const notices: string[] = [], navigated: string[] = [];
-    const append = new Function("document", "showToast", "selectSession", `const sessions=[],refresh=async()=>{},formatMessageTimestamp=()=>({dateTime:'now',short:'今天',full:'今天'}),messageModelLabel=()=>'',openSideAskForMessage=()=>{}; ${section("function appendMessageMeta(", "function buildMessageNode(")}; return appendMessageMeta`)(documentStub, (value: string) => notices.push(value), (session: any) => navigated.push(session.id));
-    const row = new Element(); append(row, { id: "c", role: "user", sessionMessage: { ...origin, sourceTitle: "" } });
-    expect(row.children[0].children.map(n => n.tag)).toEqual(["button", "time"]);
-    const button = row.querySelector("button")!;
-    expect(button.textContent).toBe("来自 Agent 消息"); expect(button.textContent).not.toContain("worker");
-    await button.onclick!(); expect(notices).toEqual(["来源会话已删除或当前无权访问"]); expect(navigated).toEqual([]);
+  it("shared transcript adapter navigates provenance without exposing an unavailable source", async () => {
+    let props: any;const notices: string[]=[];
+    const render = new Function("AsterDeskSidebar", "showToast", `const currentSession='s',transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=[],chat={},refresh=async()=>{},selectSession=()=>{};
+      const $=()=>chat,viewportNearBottom=()=>true,visibleMessage=()=>true,groupTranscriptTurns=()=>[],turnProcessMetrics=()=>({}),displayMessageText=()=>'',renderMarkdown=()=>{},messageModelLabel=()=>'',formatMessageTimestamp=()=>null,mobileToolAction=()=>'',mobileToolActionLabel=()=>'',loadOlderHistory=()=>{},openSideAskForMessage=()=>{},renderContext=()=>{},scrollIfPinned=()=>{};
+      ${section("function renderTranscript(){", "function formatTokens(")};return renderTranscript`)({renderTranscript: (_: unknown,p: any)=>{props=p}},(value: string)=>notices.push(value));
+    render();await props.onSource('deleted');expect(notices).toEqual(['来源会话已删除或当前无权访问']);
   });
 
-  it("input cards allow custom answers with options, and multi-select preserves both", async () => {
-    const submitted: any[] = [];
-    const make = new Function("document", "resolveInteraction", `${presentation()}; const resolvingInteractions=new Set(),interactionMeta=()=>{},interactionButton=(label,cls,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}; ${section("function inputCard(", "function renderInteractions(")}; return inputCard`)(documentStub, (_: unknown, payload: any) => submitted.push(payload));
-    for (const multiSelect of [false, true]) {
-      const card = make({ key: "input:q", request: { id: "q", questions: [{ question: "如何继续", options: ["继续", "暂停"], multiSelect }] } });
-      const block = card.querySelector(".question-block")!, custom = block.querySelector(".question-input")!, option = block.querySelector("input")!;
-      option.checked = true; custom.value = "先做备份"; custom.oninput!();
-      await card.querySelectorAll("button").at(-1)!.onclick!();
-      expect(submitted.at(-1).answers).toEqual([multiSelect ? ["继续", "先做备份"] : ["先做备份"]]);
-    }
+  it("input adapter keeps the durable request and queued count for the shared question card", () => {
+    let props: any;const request={id:'q',questions:[{question:'如何继续',options:['继续'],multiSelect:true}]};
+    const render=new Function("AsterDeskSidebar","item", `const root={},$=()=>root,currentSession='s',pendingInteractions=[item],resolvingInteractions=new Set(),ws={readyState:1},WebSocket={OPEN:1},currentSessionMeta={},resolveInteraction=()=>{},showToast=()=>{},syncComposerInset=()=>{};${section("function renderInteractions(){", "function tickInteractions(")};return renderInteractions`)({renderInteractions:(_:unknown,p:any)=>{props=p}},{key:'input:q',type:'input',request});
+    render();expect(props.item.request).toBe(request);expect(props.connected).toBe(true);expect(props.queued).toBe(0);
   });
 });
 
 describe("remote confirmation transport", () => {
   function harness(fail = false) {
     const sent: any[] = [], calls: any[] = [], socket = { readyState: 1 };
-    const api = new Function("sendSocket", "call", "ws", `const WebSocket={OPEN:1},resolvingInteractions=new Set();let pendingInteractions=[];const renderInteractions=()=>{},showToast=()=>{};${section("async function resolveInteraction(", "function approvalCard(")};return {resolveInteraction,set:item=>pendingInteractions=[item],pending:()=>pendingInteractions}`)(async (_: unknown, body: string) => { if (fail) throw Error("offline"); sent.push(JSON.parse(body)); }, async (...args: any[]) => calls.push(args), socket);
+    const api = new Function("sendSocket", "call", "ws", `const WebSocket={OPEN:1},resolvingInteractions=new Set();let pendingInteractions=[];const renderInteractions=()=>{},showToast=()=>{};${section("async function resolveInteraction(", "function renderInteractions(")};return {resolveInteraction,set:item=>pendingInteractions=[item],pending:()=>pendingInteractions}`)(async (_: unknown, body: string) => { if (fail) throw Error("offline"); sent.push(JSON.parse(body)); }, async (...args: any[]) => calls.push(args), socket);
     return { ...api, sent, calls };
   }
   it("server requests use the encryption-aware send wrapper; failures retain the card", async () => {
@@ -131,7 +123,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
   query("#sideAskOverlay").hidden = true;
   return new Function("document", "$", "transport", `${presentation()};${normalizers};
     const text=v=>String(v??'');let ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
-    const openProjects=new Set(),openToolGroups=new Set(),noop=()=>{},saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=noop,scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
+    const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),noop=()=>{},saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=noop,scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
     const startTimer=()=>{},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
     ${section("async function selectSession(", "function projectLabelFor(")}
@@ -179,5 +171,32 @@ describe("snapshot and subscription recovery", () => {
       ${section("async function connect(){", "async function selectSession(")}; return {connect};`)(Socket, (id: string) => restored.push(id));
     const connected = api.connect(); await sockets[0].onopen(); await connected;
     expect(restored).toEqual(["s"]);
+  });
+});
+
+
+describe("steering retains the original execution clock", () => {
+  it("preserves steering through message normalization", () => {
+    const normalize = new Function(`${presentation()};const text=value=>typeof value==='string'?value:JSON.stringify(value??'');${normalizers};return normalizeMessage`)();
+    expect(normalize({id:'guide',role:'user',text:'继续',steering:true}).steering).toBe(true);
+  });
+  it("keeps guides in one turn, but a later independent request starts another", () => {
+    const group = new Function(`${section("function groupTranscriptTurns(", "function turnProcessMetrics(")};return groupTranscriptTurns`)();
+    const messages=[{id:'request',role:'user'},{id:'progress',role:'assistant'},{id:'guide1',role:'user',steering:true},{id:'reply',role:'assistant'},{id:'guide2',role:'user',steering:true},{id:'final',role:'assistant'},{id:'next',role:'user'}];
+    const groups=group(messages);
+    expect(groups).toHaveLength(2);expect(groups[0].request.id).toBe('request');
+    expect(groups[0].responses.map((m:any)=>m.id)).toEqual(['progress','guide1','reply','guide2','final']);
+    expect(groups[1].request.id).toBe('next');
+  });
+});
+
+
+describe("queued prompt text", () => {
+  it("shows complete Host input without loaded transcript, including line breaks and attachments", () => {
+    const copy=new Function(`const transcript=new Map();${section("function queuedTurnCopy(","async function prioritizeQueuedTurn(")};return queuedTurnCopy`)();
+    const text='第一行\n'+'完整消息'.repeat(100);
+    expect(copy({id:'queued',queuedInput:{text,attachmentNames:['说明.txt']}})).toBe(text+'\n附件：说明.txt');
+    expect(copy({id:'attachment',queuedInput:{text:'',attachmentNames:['图片.png']}})).toBe('附件：图片.png');
+    expect(copy({id:'legacy'})).toBe('等待执行的消息');
   });
 });

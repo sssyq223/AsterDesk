@@ -1316,7 +1316,8 @@ export class AgentHost {
 
   private toRacpTurn(state: SessionState, turn: TurnRecord): RacpTurn {
     const position = turn.status === "queued" ? this.queue.position(state.id, turn.id) : undefined;
-    const sessionMessageId = turn.sessionMessageId ?? this.queue.find(turn.id)?.sessionMessageId;
+    const queued = this.queue.find(turn.id);
+    const sessionMessageId = turn.sessionMessageId ?? queued?.sessionMessageId;
     return {
       id: turn.id,
       sessionId: turn.sessionId,
@@ -1324,6 +1325,9 @@ export class AgentHost {
       admission: turn.admission,
       ...(position ? { queuePosition: position } : {}),
       ...(sessionMessageId ? { sessionMessageId } : {}),
+      ...(turn.status === "queued" && queued && !sessionMessageId ? {
+        queuedInput: { text: queued.content, attachmentNames: (queued.attachments ?? []).map((attachment) => attachment.name) },
+      } : {}),
       effectivePermissionMode: turn.effectivePermissionMode,
       ...(turn.idempotencyKey ? { idempotencyKey: turn.idempotencyKey } : {}),
       ...(turn.startedAt ? { startedAt: turn.startedAt } : {}),

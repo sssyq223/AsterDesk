@@ -1,4 +1,4 @@
-import { SidebarProjectContent, SidebarSessionContent, ScrollingThreadTitle } from "@asterdesk/chat-ui";
+import { SidebarSection, SidebarSectionHeader, SidebarSectionToggle, SidebarSectionBody, SidebarProjectContent, SidebarSessionContent, ScrollingThreadTitle } from "@asterdesk/chat-ui";
 import {
   useCallback,
   useEffect,
@@ -2249,26 +2249,23 @@ export function Sidebar({
       <div className="sidebar-body no-drag">
 
         {pinnedSessions.length > 0 || pinnedProjectEntries.length > 0 ? (
-          <section
+          <SidebarSection
             className="sidebar-pinned-sessions"
             aria-labelledby="sidebar-pinned-label"
             data-sidebar-session-section="pinned"
           >
-            <div className="sidebar-list-toolbar sidebar-list-toolbar-secondary">
-              <button
-                type="button"
-                className="sidebar-section-collapse-toggle"
+            <SidebarSectionHeader className="sidebar-list-toolbar sidebar-list-toolbar-secondary">
+              <SidebarSectionToggle
                 aria-expanded={!collapsedSections.pinned}
                 aria-controls="sidebar-pinned-content"
                 onClick={() => toggleSidebarSection("pinned")}
-              >
-                <span id="sidebar-pinned-label" className="sidebar-list-label">
-                  {t("nav.pinnedSessions")}
-                </span>
-                <IconChevronRight size={12} aria-hidden />
-              </button>
-            </div>
-            <div
+
+                labelId="sidebar-pinned-label"
+                label={t("nav.pinnedSessions")}
+                icon={<IconChevronRight size={12} aria-hidden />}
+              />
+            </SidebarSectionHeader>
+            <SidebarSectionBody
               id="sidebar-pinned-content"
               className="sidebar-session-group-body pinned"
               hidden={collapsedSections.pinned}
@@ -2276,11 +2273,11 @@ export function Sidebar({
             >
               {renderSessionRows(pinnedSessions, { global: true })}
               {pinnedProjectEntries.map(renderProjectGroup)}
-            </div>
-          </section>
+            </SidebarSectionBody>
+          </SidebarSection>
         ) : null}
 
-        <div
+        <SidebarSectionHeader
           className="sidebar-list-toolbar"
           data-sidebar-section="projects"
           onContextMenu={(event) => {
@@ -2292,16 +2289,13 @@ export function Sidebar({
             if (event.button === 2) event.preventDefault();
           }}
         >
-          <button
-            type="button"
-            className="sidebar-section-collapse-toggle"
+          <SidebarSectionToggle
             aria-expanded={!collapsedSections.projects}
             aria-controls="sidebar-projects-content"
             onClick={() => toggleSidebarSection("projects")}
-          >
-            <span className="sidebar-list-label">{t("nav.projects")}</span>
-            <IconChevronRight size={12} aria-hidden />
-          </button>
+            label={t("nav.projects")}
+            icon={<IconChevronRight size={12} aria-hidden />}
+          />
           <TooltipButton
             type="button"
             className="sidebar-toolbar-button"
@@ -2312,9 +2306,9 @@ export function Sidebar({
           >
             <IconPlus size={14} />
           </TooltipButton>
-        </div>
+        </SidebarSectionHeader>
 
-        <div
+        <SidebarSectionBody
           id="sidebar-projects-content"
           className={`sidebar-session-groups sidebar-project-groups px-0.5 ${projectsDropActive ? "is-drop-target" : ""}`}
           hidden={collapsedSections.projects}
@@ -2344,20 +2338,20 @@ export function Sidebar({
             <section className="sidebar-session-group" aria-labelledby="sidebar-project-group-label">
               <div className="sidebar-session-group-header">
                 <button type="button" id="sidebar-project-group-label" className="sidebar-session-group-title" onClick={() => void openProjectPicker()}>
-                  <IconFolder size={13} strokeWidth={2} />
+                  <IconFolder size={14} />
                   <span>{t("project.open")}</span>
                 </button>
               </div>
             </section>
           )}
-        </div>
+        </SidebarSectionBody>
 
-        <section
+        <SidebarSection
           className="sidebar-standalone-sessions"
           aria-labelledby="sidebar-standalone-sessions-label"
           data-sidebar-session-section="temporary"
         >
-          <div
+          <SidebarSectionHeader
             className="sidebar-list-toolbar sidebar-list-toolbar-secondary"
             data-sidebar-section="sessions"
             onContextMenu={(event) => {
@@ -2370,18 +2364,15 @@ export function Sidebar({
               if (event.button === 2) event.preventDefault();
             }}
           >
-            <button
-              type="button"
-              className="sidebar-section-collapse-toggle"
+            <SidebarSectionToggle
               aria-expanded={!collapsedSections.sessions}
               aria-controls="sidebar-sessions-content"
               onClick={() => toggleSidebarSection("sessions")}
-            >
-              <span id="sidebar-standalone-sessions-label" className="sidebar-list-label">
-                {t("nav.sessions", { defaultValue: "Sessions" })}
-              </span>
-              <IconChevronRight size={12} aria-hidden />
-            </button>
+
+                labelId="sidebar-standalone-sessions-label"
+                label={t("nav.sessions", { defaultValue: "Sessions" })}
+                icon={<IconChevronRight size={12} aria-hidden />}
+              />
             <div className="sidebar-toolbar-actions">
               <div className="sidebar-menu-wrap">
                 <TooltipButton
@@ -2409,8 +2400,8 @@ export function Sidebar({
                 </TooltipButton>
               </div>
             </div>
-          </div>
-          <div
+          </SidebarSectionHeader>
+          <SidebarSectionBody
             id="sidebar-sessions-content"
             className="sidebar-session-group-body standalone"
             hidden={collapsedSections.sessions}
@@ -2429,8 +2420,8 @@ export function Sidebar({
             ) : temporarySessions.length === 0 ? (
               <div className="sidebar-session-empty">{t("nav.noTemporarySessions")}</div>
             ) : null}
-          </div>
-        </section>
+          </SidebarSectionBody>
+        </SidebarSection>
 
       </div>
 

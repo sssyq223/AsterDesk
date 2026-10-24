@@ -9,7 +9,12 @@
       "import": "./dist/sidebar.js",
       "require": "./dist/sidebar.js"
     },
-    "./sidebar.css": "./src/sidebar.css"
+    "./sidebar.css": "./src/sidebar.css",
+    "./transcript": {
+      "types": "./dist/transcript.d.ts",
+      "import": "./dist/transcript.js"
+    },
+    "./messages.css": "./src/messages.css"
   },
   "peerDependencies": {
     "react": "^19.2.8"
@@ -22,5 +27,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@asterdesk/shared": "workspace:*"
   }
 }

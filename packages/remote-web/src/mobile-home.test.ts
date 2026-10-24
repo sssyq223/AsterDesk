@@ -20,11 +20,11 @@ function harness(fail = false) {
   }, (key:string,value:string)=>{drafts[key]=value}, ()=>{}) };
 }
 describe("mobile new conversation",()=>{
-  it("shows branding only inside the drawer and status beside the session title",()=>{
+  it("shows branding only inside the drawer and status outside the centered title",()=>{
     expect(html).not.toContain('<header class="app-header">');
     expect(html.match(/class="brand-mark"/g)).toHaveLength(1);
     expect(html).toMatch(/class="drawer-head"><img class="brand-mark"/);
-    expect(html).toMatch(/id="sessionTitle">新对话<\/strong><span class="status disconnected" id="status"/);
+    expect(html).toMatch(/id="sessionTitle">新对话<\/strong><\/div><span class="status disconnected" id="status"/);
     expect(html.match(/id="status"/g)).toHaveLength(1);
   });
 
