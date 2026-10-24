@@ -19,7 +19,7 @@ test('pastel presets use readable tonal ink and leave black unchanged', () => {
     assert.ok((Math.max(bg,fg)+0.05)/(Math.min(bg,fg)+0.05)>=4.5,key);
     if(key!=='black') {
       assert.ok(bg>0.8,`${key} has a light background`);
-      assert.notEqual(resolveSendButtonColor(key),color,`${key} retains an accent send action`);
+      assert.equal(resolveSendButtonColor(key),color,`${key} uses the pastel bubble color for actions`);
     }
   }
   assert.equal(resolveAppearanceForeground('black'),'#FFFFFF');

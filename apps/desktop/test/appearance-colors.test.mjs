@@ -50,21 +50,23 @@ test('settings expose independent menus and a HEX text input, never a native pal
 });
 
 
-test('soft yellow bubbles pair with a gold send button; custom colors and resets stay linked', () => {
+test('send and stop share the soft bubble background and ink; custom colors and resets stay linked', () => {
   const vars = new Map();
   const root = { style: { setProperty: (k,v)=>vars.set(k,v), removeProperty:k=>vars.delete(k) }, toggleAttribute:()=>{} };
   applyAppearanceColors(root,{userMessageColor:'yellow'});
   assert.equal(vars.get('--appearance-user-bg'),'#FCF5DC');
-  assert.equal(vars.get('--appearance-send-bg'),'#F8C83E');
-  assert.equal(vars.get('--appearance-send-fg'),contrastText('#F8C83E'));
-  for (const color of ['blue', '#123456', '#FCF5DC']) {
+  assert.equal(vars.get('--appearance-send-bg'),'#FCF5DC');
+  assert.equal(vars.get('--appearance-send-fg'),'#6B4F2A');
+  for (const color of [...Object.keys(APPEARANCE_PRESETS), '#123456', '#FCF5DC']) {
     applyAppearanceColors(root,{userMessageColor:color,sidebarColor:'black',sessionMessageColor:'pink'});
     assert.equal(vars.get('--appearance-send-bg'),resolveSendButtonColor(color));
-    assert.equal(vars.get('--appearance-send-fg'),contrastText(resolveSendButtonColor(color)));
+    assert.equal(vars.get('--appearance-send-fg'),resolveAppearanceForeground(color));
+    assert.equal(vars.get('--appearance-send-bg'),vars.get('--appearance-user-bg'));
+    assert.equal(vars.get('--appearance-send-fg'),vars.get('--appearance-user-fg'));
   }
   applyAppearanceColors(root,{userMessageColor:'default',sidebarColor:'yellow',sessionMessageColor:'blue'});
   assert.equal(vars.has('--appearance-send-bg'),false);
   assert.equal(vars.has('--appearance-send-fg'),false);
   const css=readFileSync(new URL('../src/styles/composer.css',import.meta.url),'utf8');
-  assert.match(css, /:root\[data-color-user\] \.composer-toolbar \.send-btn:not\(:disabled\) \{\s*background: var\(--appearance-send-bg\);\s*color: var\(--appearance-send-fg\);\s*\}/);
+  assert.match(css, /:root\[data-color-user\] \.composer-toolbar \.send-btn:not\(:disabled\),\s*:root\[data-color-user\] \.composer-toolbar \.stop-btn:not\(:disabled\) \{\s*background: var\(--appearance-send-bg\);\s*color: var\(--appearance-send-fg\);\s*\}/);
 });

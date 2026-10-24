@@ -727,9 +727,10 @@
   color: var(--gray-0);
 }
 
-/* User-message palette follows through to the enabled composer send action.
-   Stop, disabled send and historical message-edit buttons keep their styling. */
-:root[data-color-user] .composer-toolbar .send-btn:not(:disabled) {
+/* Enabled composer actions share the user bubble palette, including stop hover.
+   Disabled actions and historical message-edit buttons keep their styling. */
+:root[data-color-user] .composer-toolbar .send-btn:not(:disabled),
+:root[data-color-user] .composer-toolbar .stop-btn:not(:disabled) {
   background: var(--appearance-send-bg);
   color: var(--appearance-send-fg);
 }

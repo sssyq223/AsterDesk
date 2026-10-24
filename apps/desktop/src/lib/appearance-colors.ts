@@ -8,10 +8,6 @@ const PRESET_INKS: Record<keyof typeof APPEARANCE_PRESETS, string> = {
   blue: "#274766", green: "#34543E", yellow: "#6B4F2A", pink: "#684354",
   orange: "#6B4933", purple: "#48376C", black: "#FFFFFF",
 };
-const PRESET_ACCENTS: Record<keyof typeof APPEARANCE_PRESETS, string> = {
-  blue: "#3A83F7", green: "#00B89C", yellow: "#F8C83E", pink: "#F064AD",
-  orange: "#F58A46", purple: "#A259F7", black: "#000000",
-};
 export type AppearanceTarget = "userMessageColor" | "sessionMessageColor" | "sidebarColor";
 export const APPEARANCE_TARGETS: AppearanceTarget[] = ["userMessageColor", "sessionMessageColor", "sidebarColor"];
 export function normalizeHex(value: string): string | null {
@@ -32,9 +28,7 @@ export function resolveAppearanceForeground(value: string | undefined): string |
     : contrastText(background);
 }
 export function resolveSendButtonColor(value: string | undefined): string | null {
-  return value && Object.hasOwn(PRESET_ACCENTS, value)
-    ? PRESET_ACCENTS[value as keyof typeof PRESET_ACCENTS]
-    : resolveAppearanceColor(value);
+  return resolveAppearanceColor(value);
 }
 export function contrastText(hex: string): string {
   const color = normalizeHex(hex);
@@ -63,9 +57,9 @@ export function applyAppearanceColors(root: HTMLElement, settings?: Pick<AppSett
     }
     root.toggleAttribute(`data-color-${prefix}`, Boolean(color));
   }
-  // Pastel presets use an accent action; custom HEX is used literally.
+  // Send and stop actions use the same background and ink as the user bubble.
   const sendColor = resolveSendButtonColor(colors?.userMessageColor);
-  for (const [suffix, value] of [["bg", sendColor], ["fg", sendColor ? contrastText(sendColor) : null]] as const) {
+  for (const [suffix, value] of [["bg", sendColor], ["fg", resolveAppearanceForeground(colors?.userMessageColor)]] as const) {
     const variable = `--appearance-send-${suffix}`;
     if (value) root.style.setProperty(variable, value);
     else root.style.removeProperty(variable);
