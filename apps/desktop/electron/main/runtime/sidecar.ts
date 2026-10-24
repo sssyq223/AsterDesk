@@ -24,6 +24,7 @@ import type { FinishTurn } from "./plans";
 
 export type SidecarRuntimeDependencies = {
   assistantManagementStatus?: (sessionId: string) => Promise<unknown>;
+  isAssistantSession: (sessionId: string) => Promise<boolean>;
   runtimeState: RuntimeState;
   steeringReplies: Set<string>;
   logger: Logger;
@@ -60,6 +61,7 @@ export type SidecarRuntimeDependencies = {
 
 export function createSidecarRuntime({
   assistantManagementStatus,
+  isAssistantSession,
   runtimeState,
   steeringReplies,
   logger,
@@ -168,6 +170,7 @@ export function createSidecarRuntime({
     }
   };
   const wireSidecar = (s: AgentSidecar) => {
+    s.setAssistantSessionResolver(isAssistantSession);
 
   s.onNotification((method, params) => {
     if (method === "native.agent.event") {

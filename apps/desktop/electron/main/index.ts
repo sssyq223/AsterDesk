@@ -1168,6 +1168,7 @@ const { persistAgentEvent } = eventPersistence;
 
 const sidecarRuntime = createSidecarRuntime({
   assistantManagementStatus: sessionId => assistantController.managementStatus(sessionId),
+  isAssistantSession: sessionId => assistantController.isAssistantSession(sessionId),
   runtimeState,
   steeringReplies,
   logger,

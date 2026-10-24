@@ -92,10 +92,22 @@ export class ParentHostProxy {
     return () => this.closeHandlers.delete(handler);
   }
 
+  /** The runtime cannot choose its caller identity through tool arguments. */
+  forSession(sessionId: string) {
+    if (!sessionId.trim()) throw new Error("session identity required");
+    return {
+      call: <T = unknown>(method: string, params: unknown = {}, timeoutMs?: number) =>
+        this.call<T>(method, params, timeoutMs, sessionId),
+      onNotification: this.onNotification.bind(this),
+      onClose: this.onClose.bind(this),
+    };
+  }
+
   async call<T = unknown>(
     method: string,
     params: unknown = {},
     timeoutOverrideMs?: number,
+    sourceSessionId?: string,
   ): Promise<T> {
     if (this.closed) throw new Error("parent host process is unavailable");
     const id = randomUUID();
@@ -105,7 +117,7 @@ export class ParentHostProxy {
         jsonrpc: "2.0",
         id,
         method: "host.proxy",
-        params: { method, params },
+        params: { method, params, ...(sourceSessionId ? { sourceSessionId } : {}) },
       }) + "\n";
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {

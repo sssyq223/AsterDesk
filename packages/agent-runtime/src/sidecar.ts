@@ -144,7 +144,7 @@ function withVendorAuth<T extends RuntimeProviderConfig>(
   return {
     ...provider,
     resolveAuth: () =>
-      hostProxy.call<ModelAuth>("provider.resolveAuth", {
+      hostProxy.forSession(sessionId).call<ModelAuth>("provider.resolveAuth", {
         sessionId,
         providerId: provider.id,
       }),
@@ -362,7 +362,7 @@ async function runtimeFor(
   let history: UiMessage[] = [];
   let compaction: ContextCompactionRecord | undefined;
   try {
-    const detail = await hostProxy.call<{
+    const detail = await hostProxy.forSession(sessionId).call<{
       session?: {
         messages?: UiMessage[];
         compaction?: ContextCompactionRecord;
@@ -384,7 +384,7 @@ async function runtimeFor(
     }
   }
   const runtime = new DesktopAgentRuntime({
-    host: hostProxy,
+    host: hostProxy.forSession(sessionId),
     assistantCoordinator: params.assistantCoordinator === true,
     sessionId,
     mode,
@@ -643,10 +643,10 @@ async function handle(method: string, params: any): Promise<unknown> {
         const settlement = runtime.waitForSettlement();
         await runtime.abort();
         // Signal cancellation before potentially slow Host plan bookkeeping.
-        await hostProxy.call("plans.abort", { sessionId, ...(turnId ? { turnId } : {}) }).catch(() => undefined);
+        await hostProxy.forSession(sessionId).call("plans.abort", { sessionId, ...(turnId ? { turnId } : {}) }).catch(() => undefined);
         await settlement;
       } else if (!runtime && !turnId) {
-        await hostProxy.call("plans.abort", { sessionId }).catch(() => undefined);
+        await hostProxy.forSession(sessionId).call("plans.abort", { sessionId }).catch(() => undefined);
       }
       return { ok: true };
     }
