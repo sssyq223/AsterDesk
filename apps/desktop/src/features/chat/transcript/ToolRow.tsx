@@ -1,3 +1,4 @@
+import { memoryToolDisplay } from "../../../lib/memory-tool-display";
 import {
   Fragment,
   memo,
@@ -176,7 +177,8 @@ export const ToolRow = memo(function ToolRow({
     onUserInteraction?.();
     collapseDisclosure();
   }, [collapseDisclosure, onUserInteraction]);
-  const actionLabel = browserAction
+  const memoryDisplay = memoryToolDisplay(message, t);
+  const actionLabel = memoryDisplay?.label ?? (browserAction
     ? t(
         status === "running"
           ? `chat.browserActionRunning.${browserAction}`
@@ -188,7 +190,7 @@ export const ToolRow = memo(function ToolRow({
           : status === "running"
             ? TOOL_RUNNING_KEYS[action]
             : TOOL_ACTION_KEYS[action],
-      );
+      ));
   const rawName = getToolDisplayName(message.toolName) || t("chat.tool");
   // Delegation descriptions are prose, not compact command previews.
   const argSummary = action === "delegate"
@@ -288,7 +290,7 @@ export const ToolRow = memo(function ToolRow({
       ? `${browserTarget} · ${browserSite}`
       : browserTarget
     : browserSite;
-  const summary = lifecycle
+  const summary = memoryDisplay ? memoryDisplay.summary : lifecycle
     ? rosterSummary
     : browserAction
       ? browserSummary ||

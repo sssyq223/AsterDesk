@@ -442,6 +442,48 @@ export const zhTW = {
     toolFetched: "獲取",
     toolDelegated: "委派",
     toolUsed: "呼叫",
+    memoryTool: {
+      managementDescription: "統一檢視和維護所有對話的記憶與待確認候選。刪除對話不會刪除記憶。",
+      notificationBody: "請開啟通知鈴鐺檢視並確認，批准前不會正式儲存。",
+      "scope": {
+        "generic": "記憶",
+        "daily": "日期記憶",
+        "project": "項目記憶",
+        "session": "會話記憶",
+        "global": "長期用戶記憶"
+      },
+      "pending": "{{scope}} · 待確認",
+      "action": {
+        "read": "讀取{{scope}}",
+        "write": "寫入{{scope}}",
+        "update": "更新{{scope}}",
+        "search": "搜索{{scope}}",
+        "recall": "召回{{scope}}",
+        "list": "浏覽{{scope}}",
+        "forget": "刪除{{scope}}",
+        "restore": "恢復{{scope}}"
+      },
+      "done": {
+        "read": "已讀取{{scope}}",
+        "write": "已寫入{{scope}}",
+        "update": "已更新{{scope}}",
+        "search": "已搜索{{scope}}",
+        "recall": "已召回{{scope}}",
+        "list": "已浏覽{{scope}}",
+        "forget": "已刪除{{scope}}",
+        "restore": "已恢復{{scope}}"
+      },
+      "running": {
+        "read": "正在讀取{{scope}}",
+        "write": "正在寫入{{scope}}",
+        "update": "正在更新{{scope}}",
+        "search": "正在搜索{{scope}}",
+        "recall": "正在召回{{scope}}",
+        "list": "正在浏覽{{scope}}",
+        "forget": "正在刪除{{scope}}",
+        "restore": "正在恢復{{scope}}"
+      }
+    },
     toolReading: "正在讀取",
     toolListing: "正在列出",
     toolSearching: "正在搜尋",

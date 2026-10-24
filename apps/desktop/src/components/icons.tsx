@@ -10,6 +10,7 @@ import {
   ArrowUpRight,
   AtSign,
   Bell,
+  Lightbulb,
   BookOpen,
   Bot,
   Camera,
@@ -199,6 +200,7 @@ export const IconTerminal = icon(Terminal);
 export const IconSquareTerminal = icon(SquareTerminal);
 export const IconWifi = icon(Wifi);
 export const IconPencil = icon(PencilLine);
+export const IconLightbulb = icon(Lightbulb);
 export const IconWrench = icon(Wrench);
 export const IconPullRequest = icon(GitPullRequestArrow);
 export const IconClock = icon(Clock);

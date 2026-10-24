@@ -1,3 +1,6 @@
+import { MemoryManagerDialog } from "./MemoryManagerDialog";
+import { MEMORY_CONFIRM_EVENT, type MemoryConfirmationTarget } from "../lib/memory-notification";
+import { useMemoryNotifications } from "../features/app/useMemoryNotifications";
 import {
   useCallback,
   useEffect,
@@ -17,6 +20,7 @@ import {
 } from "../lib/notification-inbox";
 import {
   IconBell,
+  IconLightbulb,
   IconCheckCheck,
   IconCircleAlert,
   IconCircleCheck,
@@ -85,6 +89,16 @@ export function NotificationCenter({
   const openNotification = useAppStore((state) => state.openNotification);
   const showToast = useAppStore((state) => state.showToast);
 
+  useMemoryNotifications();
+  const [memoryTarget, setMemoryTarget] = useState<MemoryConfirmationTarget | null>(null);
+  useEffect(() => {
+    const onConfirm = (event: Event) => {
+      const target = (event as CustomEvent<MemoryConfirmationTarget>).detail;
+      if (target?.sessionId && target?.candidateId) { setOpen(false); setMemoryTarget(target); }
+    };
+    window.addEventListener(MEMORY_CONFIRM_EVENT, onConfirm);
+    return () => window.removeEventListener(MEMORY_CONFIRM_EVENT, onConfirm);
+  }, []);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<NotificationFilter>("all");
@@ -247,13 +261,19 @@ export function NotificationCenter({
       >
         <IconBell size={14} aria-hidden />
         {unreadCount > 0 ? (
-          <span className="notification-badge" aria-hidden />
+          <span className="notification-badge" aria-hidden>{unreadCount > 99 ? "99+" : unreadCount}</span>
         ) : null}
       </TooltipButton>
       <span className="sr-only" role="status" aria-live="polite">
         {unreadLabel}
       </span>
 
+      {memoryTarget ? <MemoryManagerDialog
+        key={memoryTarget.candidateId}
+        sessionId={memoryTarget.sessionId}
+        candidateId={memoryTarget.candidateId}
+        onClose={() => { setMemoryTarget(null); void refreshNotifications().catch(() => undefined); }}
+      /> : null}
       {open && popoverPos && typeof document !== "undefined"
         ? createPortal(
             <div
@@ -318,15 +338,16 @@ export function NotificationCenter({
           {visibleNotifications.length > 0 ? (
             <ul className="notification-list">
               {visibleNotifications.map((notification) => {
+                const memory = notification.kind === "memory.pending";
                 const failed = notification.kind === "task.failed";
                 const sessionTitle = notification.sessionTitle || t("chat.untitledTask");
-                const title = t(
+                const title = memory ? t("chat.memoryTool.pending", { scope: t("chat.memoryTool.scope.global") }) : t(
                   failed
                     ? "notifications.failedTitle"
                     : "notifications.completedTitle",
                   { sessionTitle },
                 );
-                const body = failed
+                const body = memory ? notification.memoryTitle || t("chat.memoryTool.notificationBody") : failed
                   ? notification.errorCode
                     ? t("notifications.failedBodyWithCode", {
                         code: notification.errorCode,
@@ -346,7 +367,7 @@ export function NotificationCenter({
                         className={`notification-kind-icon ${failed ? "failed" : ""}`}
                         aria-hidden
                       >
-                        {failed ? (
+                        {memory ? (<IconLightbulb size={17} />) : failed ? (
                           <IconCircleAlert size={17} />
                         ) : (
                           <IconCircleCheck size={17} />

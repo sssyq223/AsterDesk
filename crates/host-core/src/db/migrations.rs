@@ -909,3 +909,51 @@ pub(crate) fn migrate_v21_to_v22(conn: &Connection, path: &Path) -> Result<()> {
     tx.commit().with_context(|| format!("commit daily memory migration; backup {} remains", backup.display()))?;
     Ok(())
 }
+
+/// Preserve pending memory and source names independently of conversation lifetime.
+pub(crate) fn migrate_v22_to_v23(conn: &Connection, path: &Path) -> Result<()> {
+    let _backup = create_migration_backup(conn, path, 22)?;
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(r#"CREATE TEMP TABLE memory_candidates_v22 AS SELECT * FROM memory_candidates;
+DROP TABLE memory_candidates;
+CREATE TABLE memory_candidates (
+  id          TEXT PRIMARY KEY,
+  session_id  TEXT NOT NULL ,
+  scope       TEXT NOT NULL CHECK (scope IN ('global', 'project', 'session')),
+  scope_key   TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  content     TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  confidence  REAL,
+  source      TEXT NOT NULL,
+  status      TEXT NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected')) DEFAULT 'pending',
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  resolved_at INTEGER
+);
+CREATE INDEX idx_memory_candidates_session ON memory_candidates(session_id, status, created_at DESC);
+CREATE INDEX idx_memory_candidates_scope ON memory_candidates(scope, scope_key, status, created_at DESC);
+
+INSERT INTO memory_candidates SELECT * FROM memory_candidates_v22;
+DROP TABLE memory_candidates_v22;
+CREATE TABLE memory_origins (
+ entity_id TEXT PRIMARY KEY,
+ session_id TEXT NOT NULL,
+ session_title TEXT NOT NULL DEFAULT ''
+);
+INSERT OR IGNORE INTO memory_origins SELECT c.id,c.session_id,COALESCE(s.title,'') FROM memory_candidates c LEFT JOIN sessions s ON s.id=c.session_id;
+INSERT OR IGNORE INTO memory_origins SELECT m.id,substr(m.source,7),COALESCE(s.title,'') FROM memory_records m LEFT JOIN sessions s ON s.id=substr(m.source,7) WHERE m.source LIKE 'agent:%';
+INSERT OR IGNORE INTO memory_origins SELECT json_extract(a.payload_json,'$.memoryId'),c.session_id,COALESCE(s.title,'') FROM audit_log a JOIN memory_candidates c ON c.id=json_extract(a.payload_json,'$.candidateId') LEFT JOIN sessions s ON s.id=c.session_id WHERE a.kind='memory_candidate_saved' AND json_extract(a.payload_json,'$.memoryId') IS NOT NULL;
+CREATE TRIGGER memory_candidate_origin AFTER INSERT ON memory_candidates BEGIN
+ INSERT OR IGNORE INTO memory_origins VALUES(NEW.id,NEW.session_id,COALESCE((SELECT title FROM sessions WHERE id=NEW.session_id),'')); END;
+CREATE TRIGGER memory_record_origin AFTER INSERT ON memory_records WHEN NEW.source LIKE 'agent:%' BEGIN
+ INSERT OR IGNORE INTO memory_origins VALUES(NEW.id,substr(NEW.source,7),COALESCE((SELECT title FROM sessions WHERE id=substr(NEW.source,7)),'')); END;
+CREATE TRIGGER memory_confirmation_origin AFTER INSERT ON audit_log WHEN NEW.kind='memory_candidate_saved' BEGIN
+ INSERT OR IGNORE INTO memory_origins SELECT json_extract(NEW.payload_json,'$.memoryId'),session_id,session_title FROM memory_origins WHERE entity_id=json_extract(NEW.payload_json,'$.candidateId'); END;
+CREATE TRIGGER memory_origin_before_session_delete BEFORE DELETE ON sessions BEGIN
+ UPDATE memory_origins SET session_title=OLD.title WHERE session_id=OLD.id; END;
+
+PRAGMA user_version = 23;"#)?;
+    tx.commit()?;
+    Ok(())
+}

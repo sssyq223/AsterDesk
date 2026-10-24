@@ -74,12 +74,13 @@ fn daily_memory_v21_migration_preserves_records_fts_and_deleted_revisions() {
         let old = initialized.conn();
         old.execute_batch("DROP TRIGGER memory_records_ai; DROP TRIGGER memory_records_ad; DROP TRIGGER memory_records_au; DROP TABLE memory_records_fts; DROP TABLE memory_records;").unwrap();
         old.execute_batch(&MEMORY_SCHEMA.replace("'session', 'daily'", "'session'")).unwrap();
+        old.execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         old.pragma_update(None,"user_version",21i64).unwrap();
         old.execute("INSERT INTO memory_records (id,scope,scope_key,title,content,kind,source,pinned,created_at,updated_at,accessed_at,revision) VALUES ('old','global','','Migration','Keep migration knowledge','fact','user',1,1,2,3,4)",[]).unwrap();
         old.execute("INSERT INTO memory_records (id,scope,scope_key,title,content,kind,source,pinned,created_at,updated_at,accessed_at,deleted_at,revision) VALUES ('deleted','global','','Deleted','Forgotten knowledge','fact','user',0,1,2,3,4,5)",[]).unwrap();
     }
     let db = Database::open(&path).unwrap();
-    assert_eq!(db.conn().query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),22);
+    assert_eq!(db.conn().query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),SCHEMA_VERSION);
     let old = db.memory_get("old",false).unwrap().unwrap();
     assert_eq!(old.revision,4);
     assert!(old.pinned);
@@ -160,4 +161,70 @@ fn memory_directory_is_bounded_paginated_and_can_browse_older_dates() {
     let last = db.active_memory_directory("pilot",Some("daily"),Some(&old_date),6,3).unwrap();
     assert_eq!(last["groups"][0]["hasMore"],false);
     assert!(db.active_memory_directory("pilot",Some("daily"),Some("2026-02-30"),0,4).is_err());
+}
+
+#[test]
+fn memory_management_survives_conversation_deletion() {
+    let dir=tempfile::tempdir().unwrap();
+    let db=enabled_db(&dir.path().join("pi.sqlite"));
+    db.conn().execute("UPDATE sessions SET title='Original name' WHERE id='pilot'",[]).unwrap();
+    let daily=db.execute_memory_tool("memory_save",&json!({"title":"Daily fact","content":"A verified fact"}),"pilot",None).unwrap();
+    let c=db.memory_candidate_create("pilot","global","","Reply preference","Prefer short replies","preference","agent:pilot",Some(0.8)).unwrap();
+    db.conn().execute("UPDATE sessions SET title='Latest name' WHERE id='pilot'",[]).unwrap();
+    assert!(crate::sessions::delete_session(&db,"pilot").unwrap());
+    assert!(db.memory_candidate_get(&c.id).unwrap().is_some());
+    let list=db.memory_manage(&json!({"action":"list"})).unwrap();
+    assert_eq!(list["total"],1); assert_eq!(list["candidateTotal"],1);
+    assert_eq!(list["sources"][0]["title"],"Latest name");
+    assert_eq!(list["sources"][0]["deleted"],true);
+    assert!(serde_json::to_string(&crate::notifications::list(&db,false,50).unwrap().0).unwrap().contains("Reply preference"));
+    let accepted=db.memory_manage(&json!({"action":"accept","id":c.id})).unwrap();
+    assert_eq!(accepted["memory"]["content"],"Prefer short replies");
+    assert_eq!(accepted["origin"]["title"],"Latest name");
+    assert_eq!(accepted["origin"]["deleted"],true);
+    assert!(db.memory_manage(&json!({"action":"accept","id":c.id})).is_err());
+    db.set_setting("activeMemory",&json!({"enabled":false,"sessionIds":[]})).unwrap();
+    let id=daily["id"].as_str().unwrap();
+    let old=db.memory_get(id,true).unwrap().unwrap();
+    assert!(db.memory_manage(&json!({"action":"update","id":id,"revision":old.revision+1,"content":"wrong"})).is_err());
+    let updated=db.memory_manage(&json!({"action":"update","id":id,"revision":old.revision,"content":"Corrected verified fact"})).unwrap();
+    assert_eq!(updated["origin"]["title"],"Latest name");
+    db.memory_manage(&json!({"action":"forget","id":id})).unwrap();
+    assert_eq!(db.memory_manage(&json!({"scope":"daily"})).unwrap()["total"],0);
+    assert_eq!(db.memory_manage(&json!({"scope":"daily","includeDeleted":true})).unwrap()["total"],1);
+    assert!(db.memory_manage(&json!({"action":"restore","id":id})).unwrap()["memory"].is_object());
+    assert!(db.execute_memory_tool("memory_get",&json!({"id":id}),"excluded",None).is_err());
+}
+
+#[test]
+fn memory_management_paginates_and_filters_without_live_sessions() {
+    let dir=tempfile::tempdir().unwrap(); let db=enabled_db(&dir.path().join("pi.sqlite"));
+    for i in 0..55 { db.memory_save(None,"global","",&format!("Record {i}"),&format!("Content {i}"),"fact","agent:pilot",None,false).unwrap(); }
+    assert_eq!(db.memory_manage(&json!({})).unwrap()["memories"].as_array().unwrap().len(),50);
+    assert_eq!(db.memory_manage(&json!({"offset":50})).unwrap()["memories"].as_array().unwrap().len(),5);
+    assert_eq!(db.memory_manage(&json!({"sourceSessionId":"excluded"})).unwrap()["total"],0);
+    assert_eq!(db.memory_manage(&json!({"query":"Record 54"})).unwrap()["total"],1);
+    assert_eq!(db.memory_manage(&json!({"scope":"project"})).unwrap()["total"],0);
+}
+
+#[test]
+fn memory_management_v22_migration_preserves_pending_and_confirmed_origins() {
+    let dir=tempfile::tempdir().unwrap(); let path=dir.path().join("pi.sqlite"); let db=enabled_db(&path);
+    db.conn().execute("UPDATE sessions SET title='Migration source' WHERE id='pilot'",[]).unwrap();
+    let a=db.memory_candidate_create("pilot","global","","Existing preference","A retained preference","preference","agent:pilot",None).unwrap();
+    db.memory_candidate_resolve("pilot",&a.id,true,None,None,None,None,"").unwrap();
+    let p=db.memory_candidate_create("pilot","global","","Pending preference","A pending preference","preference","agent:pilot",None).unwrap();
+    // Recreate the exact old candidate schema, retaining rows and the old FK.
+    let sql:String=db.conn().query_row("SELECT sql FROM sqlite_master WHERE name='memory_candidates'",[],|r|r.get(0)).unwrap();
+    db.conn().execute_batch("DROP TRIGGER memory_candidate_origin; DROP TRIGGER memory_record_origin; DROP TRIGGER memory_confirmation_origin; DROP TRIGGER memory_origin_before_session_delete; DROP TABLE memory_origins; CREATE TEMP TABLE old_candidates AS SELECT * FROM memory_candidates; DROP TABLE memory_candidates;").unwrap();
+    db.conn().execute_batch(&sql.replace("session_id  TEXT NOT NULL", "session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE")).unwrap();
+    db.conn().execute_batch("INSERT INTO memory_candidates SELECT * FROM old_candidates; DROP TABLE old_candidates; PRAGMA user_version=22;").unwrap();
+    drop(db);
+    let migrated=Database::open(&path).unwrap();
+    assert_eq!(migrated.conn().query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),23);
+    crate::sessions::delete_session(&migrated,"pilot").unwrap();
+    let all=migrated.memory_manage(&json!({})).unwrap(); assert_eq!(all["total"],1); assert_eq!(all["candidateTotal"],1);
+    assert_eq!(all["origins"][0]["title"],"Migration source");
+    assert_eq!(migrated.memory_candidate_get(&p.id).unwrap().unwrap().status,"pending");
+    assert!(migrated.memory_manage(&json!({"action":"accept","id":p.id})).unwrap()["memory"].is_object());
 }

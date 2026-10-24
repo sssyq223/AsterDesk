@@ -12,6 +12,7 @@ import {
   IconFileText,
   IconMore,
   IconPencil,
+  IconLightbulb,
   IconPin,
   IconPlus,
   IconSearch,
@@ -653,7 +654,7 @@ export function ProjectsPage() {
                             });
                           }}
                         >
-                          <IconSparkles size={14} />
+                          <IconLightbulb size={14} />
                           {t("project.editMemory")}
                         </button>
                         <button

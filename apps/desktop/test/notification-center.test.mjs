@@ -26,7 +26,7 @@ test("notification center exposes an accessible header dot trigger and dialog", 
   assert.match(componentSource, /aria-expanded=\{open\}/);
   assert.match(componentSource, /role="dialog"/);
   assert.match(componentSource, /aria-labelledby="notification-title"/);
-  assert.match(componentSource, /unreadCount > 0[\s\S]*?<span className="notification-badge" aria-hidden \/>/);
+  assert.match(componentSource, /unreadCount > 99 \? "99\+" : unreadCount/);
 });
 
 test("notification center supports filtering, bulk actions, and session navigation", () => {

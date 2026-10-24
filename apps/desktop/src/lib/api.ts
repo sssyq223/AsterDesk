@@ -523,6 +523,15 @@ export type DurableMemory = {
   revision: number;
 };
 
+export type MemoryOrigin = { entityId?: string; sessionId: string; title: string; deleted: boolean };
+export type MemoryManagementResult = {
+  memories: DurableMemory[]; candidates: MemoryCandidate[]; origins: MemoryOrigin[];
+  sources: MemoryOrigin[]; partitions: Array<{ scope: DurableMemory["scope"]; scopeKey: string }>;
+  total: number; candidateTotal: number; exportWarning?: boolean;
+  memory?: DurableMemory | null; candidate?: MemoryCandidate | null; origin?: MemoryOrigin | null;
+  entries?: Array<{ id: number; ts: number; kind: string }>;
+};
+
 export type MemoryAuditEntry = { id: number; ts: number; kind: string; sessionId?: string; payload: unknown };
 export type MemoryCandidate = {
   id: string;
@@ -831,6 +840,7 @@ export const api = {
     window.piDesktop?.getDroppedFilePath?.(file) ?? null,
   pickPhotos: () =>
     invoke<{ token: string | null; canceled?: boolean }>(IPC.invoke.composerPickPhotos),
+  manageMemory: (input: Record<string, unknown>) => invoke<MemoryManagementResult>(IPC.invoke.memoryManage, input),
   listMemoryCandidates: (sessionId: string, includeResolved = false) =>
     invoke<{ candidates: MemoryCandidate[] }>(IPC.invoke.memoryCandidateList, { sessionId, includeResolved }),
   acceptMemoryCandidate: (input: { sessionId: string; id: string; title?: string; content?: string; kind?: DurableMemory["kind"]; confidence?: number }) =>

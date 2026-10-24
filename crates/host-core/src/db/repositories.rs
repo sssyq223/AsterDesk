@@ -193,7 +193,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21 => {}
+            21 | 22 => {}
             SCHEMA_VERSION => {}
             other => {
                 return Err(anyhow!(
@@ -229,6 +229,8 @@ impl Database {
         }
         let daily_version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
         if daily_version == 21 { migrate_v21_to_v22(&conn, path)?; }
+        let independent_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if independent_version == 22 { migrate_v22_to_v23(&conn, path)?; }
         let db = Self { conn, data_dir };
         db.boot_maintenance()?;
         crate::session_collaboration::recover(&db)?;

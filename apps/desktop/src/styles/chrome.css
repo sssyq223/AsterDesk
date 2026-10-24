@@ -740,12 +740,20 @@
 
 .notification-badge {
   position: absolute;
-  top: 1px;
-  right: 1px;
-  width: 8px;
-  height: 8px;
+  top: 0;
+  right: 0;
+  min-width: 11px;
+  height: 11px;
+  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  line-height: 1;
+  font-weight: 500;
+  color: #fff;
   pointer-events: none;
-  border: 2px solid var(--ds-bg-sidebar);
+  border: 1px solid var(--ds-bg-sidebar);
   border-radius: var(--radius-full);
   background: var(--ds-info);
 }

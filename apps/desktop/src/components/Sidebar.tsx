@@ -81,6 +81,7 @@ import {
   IconPlus,
   IconPin,
   IconPencil,
+  IconLightbulb,
   IconSearch,
   IconSidebar,
   IconSettings,
@@ -2063,7 +2064,7 @@ export function Sidebar({
               </button>
             ) : null}
             {session.source !== "pi-native" && <button type="button" role="menuitem" data-action="session-memory" onClick={() => { closeMenus(false); setMemoryFor(session.id); }}>
-              <IconPencil size={14} />
+              <IconLightbulb size={14} />
               {t("nav.sessionMemory", { defaultValue: "Memory" })}
             </button>}
             <button

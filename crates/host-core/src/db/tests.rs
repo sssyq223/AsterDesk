@@ -177,6 +177,7 @@ fn v14_database_migrates_to_v15_with_the_turn_queue() {
                      DROP TABLE turn_queue;",
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 14).unwrap();
     }
     let db = Database::open(&path).unwrap();
@@ -191,6 +192,7 @@ fn v18_database_migrates_session_thinking_omit() {
     let path = dir.path().join("pi.sqlite");
     {
         let db = Database::open(&path).unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 18).unwrap();
     }
     let db = Database::open(&path).unwrap();
@@ -216,6 +218,7 @@ fn v19_database_migrates_side_ask_provenance_column() {
         db.conn()
             .execute_batch("ALTER TABLE sessions DROP COLUMN side_ask_parent_json;")
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 19).unwrap();
     }
     let db = Database::open(&path).unwrap();
@@ -397,6 +400,7 @@ fn migrates_v13_plugin_session_schema() {
                      ALTER TABLE sessions DROP COLUMN deleted_at;",
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 13).unwrap();
     }
 
@@ -538,6 +542,7 @@ fn migrates_v7_chat_modes_settings_and_scheduled_values_to_plan() {
         db.conn()
             .execute_batch("DROP TABLE plan_approvals;")
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 7).unwrap();
     }
 
@@ -678,6 +683,7 @@ fn migrates_v8_approvals_without_expiring_new_work() {
                         'pending plan', 'pending', 11, 21);",
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 8).unwrap();
     }
 
@@ -742,6 +748,7 @@ fn v8_migration_rejects_malformed_app_settings_and_preserves_source() {
             )
             .unwrap();
         insert_raw_app_settings(&db, "{not-json");
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 8).unwrap();
     }
 
@@ -773,6 +780,7 @@ fn v8_migration_rejects_malformed_scheduled_config_and_preserves_source() {
                 [],
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 8).unwrap();
     }
 
@@ -807,6 +815,7 @@ fn v8_migration_rejects_invalid_session_mode_and_preserves_source() {
                 [],
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 8).unwrap();
     }
 
@@ -846,6 +855,7 @@ fn v8_migration_rejects_invalid_shell_and_preserves_source() {
             })
             .to_string(),
         );
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 8).unwrap();
     }
 
@@ -885,6 +895,7 @@ fn v8_migration_rejects_unknown_shell_and_preserves_source() {
             })
             .to_string(),
         );
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 8).unwrap();
     }
 
@@ -1100,6 +1111,7 @@ fn migrates_v9_running_turns_before_creating_single_turn_index() {
                 [],
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 9).unwrap();
     }
 
@@ -1169,6 +1181,7 @@ fn migrates_v10_approvals_by_labelling_them_plan_contracts() {
                              'legacy-call', '# Plan', 'approved', 1, 1);",
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 10).unwrap();
     }
 
@@ -1219,6 +1232,7 @@ fn migrates_v12_by_dropping_a2a_tables() {
                      CREATE TABLE a2a_push_configs (id TEXT PRIMARY KEY);",
             )
             .unwrap();
+        db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
         db.conn().pragma_update(None, "user_version", 12).unwrap();
     }
 
@@ -1555,7 +1569,7 @@ fn a_v16_file_gains_the_provider_owner_column() {
             .execute_batch(
                 "DROP INDEX idx_providers_owner;
                  ALTER TABLE providers DROP COLUMN owner_plugin_id;
-                 PRAGMA user_version=16;",
+                 DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins; PRAGMA user_version=16;",
             )
             .unwrap();
     }

@@ -283,7 +283,7 @@ CREATE TRIGGER memory_records_au AFTER UPDATE OF title, content, scope_key ON me
 
 CREATE TABLE memory_candidates (
   id          TEXT PRIMARY KEY,
-  session_id  TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  session_id  TEXT NOT NULL ,
   scope       TEXT NOT NULL CHECK (scope IN ('global', 'project', 'session')),
   scope_key   TEXT NOT NULL,
   title       TEXT NOT NULL,
@@ -298,6 +298,23 @@ CREATE TABLE memory_candidates (
 );
 CREATE INDEX idx_memory_candidates_session ON memory_candidates(session_id, status, created_at DESC);
 CREATE INDEX idx_memory_candidates_scope ON memory_candidates(scope, scope_key, status, created_at DESC);
+
+CREATE TABLE memory_origins (
+ entity_id TEXT PRIMARY KEY,
+ session_id TEXT NOT NULL,
+ session_title TEXT NOT NULL DEFAULT ''
+);
+INSERT OR IGNORE INTO memory_origins SELECT c.id,c.session_id,COALESCE(s.title,'') FROM memory_candidates c LEFT JOIN sessions s ON s.id=c.session_id;
+INSERT OR IGNORE INTO memory_origins SELECT m.id,substr(m.source,7),COALESCE(s.title,'') FROM memory_records m LEFT JOIN sessions s ON s.id=substr(m.source,7) WHERE m.source LIKE 'agent:%';
+INSERT OR IGNORE INTO memory_origins SELECT json_extract(a.payload_json,'$.memoryId'),c.session_id,COALESCE(s.title,'') FROM audit_log a JOIN memory_candidates c ON c.id=json_extract(a.payload_json,'$.candidateId') LEFT JOIN sessions s ON s.id=c.session_id WHERE a.kind='memory_candidate_saved' AND json_extract(a.payload_json,'$.memoryId') IS NOT NULL;
+CREATE TRIGGER memory_candidate_origin AFTER INSERT ON memory_candidates BEGIN
+ INSERT OR IGNORE INTO memory_origins VALUES(NEW.id,NEW.session_id,COALESCE((SELECT title FROM sessions WHERE id=NEW.session_id),'')); END;
+CREATE TRIGGER memory_record_origin AFTER INSERT ON memory_records WHEN NEW.source LIKE 'agent:%' BEGIN
+ INSERT OR IGNORE INTO memory_origins VALUES(NEW.id,substr(NEW.source,7),COALESCE((SELECT title FROM sessions WHERE id=substr(NEW.source,7)),'')); END;
+CREATE TRIGGER memory_confirmation_origin AFTER INSERT ON audit_log WHEN NEW.kind='memory_candidate_saved' BEGIN
+ INSERT OR IGNORE INTO memory_origins SELECT json_extract(NEW.payload_json,'$.memoryId'),session_id,session_title FROM memory_origins WHERE entity_id=json_extract(NEW.payload_json,'$.candidateId'); END;
+CREATE TRIGGER memory_origin_before_session_delete BEFORE DELETE ON sessions BEGIN
+ UPDATE memory_origins SET session_title=OLD.title WHERE session_id=OLD.id; END;
 
 "#;
 

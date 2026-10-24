@@ -477,6 +477,7 @@ export function registerWorkspaceIpc({
   };
   handle(IPC.invoke.memorySettingsGet, (input: unknown = {}) => memoryRpc("memory.settings.get", input));
   handle(IPC.invoke.memorySettingsSet, (input: unknown = {}) => memoryRpc("memory.settings.set", input));
+  handle(IPC.invoke.memoryManage, (input: unknown = {}) => memoryRpc("memory.manage", input));
   handle(IPC.invoke.memoryList, (input: unknown = {}) => memoryRpc("memory.list", input));
   handle(IPC.invoke.memorySearch, (input: unknown = {}) => memoryRpc("memory.search", input));
   handle(IPC.invoke.memoryGet, (input: unknown = {}) => memoryRpc("memory.get", input));

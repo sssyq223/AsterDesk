@@ -134,6 +134,7 @@ export const IPC = {
     projectOpen: "asterdesk/project/open",
     projectPickFolders: "asterdesk/project/pickFolders",
     projectMemoryGet: "asterdesk/project/memory/get",
+    memoryManage: "memory_manage",
     memorySettingsGet: "memory_settings_get",
     memorySettingsSet: "memory_settings_set",
     memoryList: "asterdesk/memory/list",

@@ -313,7 +313,7 @@ fn schema_v15_upgrade_preserves_sessions_and_adds_the_ledger() {
         db.conn()
             .execute_batch(
                 "DROP TABLE session_collaboration_messages; DROP TABLE session_collaboration_links;
-            ALTER TABLE turn_queue DROP COLUMN session_message_id; PRAGMA user_version=15;",
+            ALTER TABLE turn_queue DROP COLUMN session_message_id; DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins; PRAGMA user_version=15;",
             )
             .unwrap();
     }

@@ -450,6 +450,48 @@ export const ko = {
     toolFetched: "가져옴",
     toolDelegated: "위임함",
     toolUsed: "사용됨",
+    memoryTool: {
+      managementDescription: "모든 대화의 기억과 확인 요청을 관리합니다. 대화를 삭제해도 기억은 유지됩니다.",
+      notificationBody: "알림을 열어 검토하고 확인하세요. 승인 전에는 저장되지 않습니다.",
+      "scope": {
+        "generic": "메모리",
+        "daily": "날짜별 메모리",
+        "project": "프로젝트 메모리",
+        "session": "세션 메모리",
+        "global": "장기 사용자 메모리"
+      },
+      "pending": "{{scope}} · 확인 대기 중",
+      "action": {
+        "read": "{{scope}} · 읽기",
+        "write": "{{scope}} · 쓰기",
+        "update": "{{scope}} · 업데이트",
+        "search": "{{scope}} · 검색",
+        "recall": "{{scope}} · 회상",
+        "list": "{{scope}} · 목록 보기",
+        "forget": "{{scope}} · 삭제",
+        "restore": "{{scope}} · 복원"
+      },
+      "running": {
+        "read": "{{scope}} · 읽는 중",
+        "write": "{{scope}} · 쓰는 중",
+        "update": "{{scope}} · 업데이트 중",
+        "search": "{{scope}} · 검색 중",
+        "recall": "{{scope}} · 회상 중",
+        "list": "{{scope}} · 목록 조회 중",
+        "forget": "{{scope}} · 삭제 중",
+        "restore": "{{scope}} · 복원 중"
+      },
+      "done": {
+        "read": "{{scope}} · 읽기 완료",
+        "write": "{{scope}} · 쓰기 완료",
+        "update": "{{scope}} · 업데이트 완료",
+        "search": "{{scope}} · 검색 완료",
+        "recall": "{{scope}} · 회상 완료",
+        "list": "{{scope}} · 목록 조회 완료",
+        "forget": "{{scope}} · 삭제 완료",
+        "restore": "{{scope}} · 복원 완료"
+      }
+    },
     toolReading: "읽는 중",
     toolListing: "목록 확인 중",
     toolSearching: "검색 중",

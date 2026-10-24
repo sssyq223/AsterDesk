@@ -1,3 +1,4 @@
+import { memoryToolDisplay } from "../../../lib/memory-tool-display";
 import {
   Fragment,
   memo,
@@ -479,10 +480,20 @@ export const ActivityGroup = memo(function ActivityGroup({
       ? (isActive ? "正在思考" : "已思考")
       : t("chat.processedFor", { time: elapsed });
   }
+  if (!hasSubagentTopology && !showThinkingOnly) {
+    const currentMemory = lastItem?.kind === "tool" ? memoryToolDisplay(lastItem.message, t) : null;
+    if (live && currentMemory) {
+      label = [currentMemory.label, currentMemory.summary].filter(Boolean).join(" · ");
+    } else if (!live && renderedItems.some((item) => item.kind === "tool" && memoryToolDisplay(item.message, t))) {
+      label = [...new Set(renderedItems.flatMap((item) => item.kind === "tool"
+        ? [memoryToolDisplay(item.message, t)?.label ?? t(TOOL_ACTION_KEYS[getToolAction(item.message.toolName)])] : []))].join("、");
+    }
+  }
   // While a batch is live, the collapsed header is a live ticker: show the
   // current thinking/tool operation. Once the batch settles, switch back to
   // the compact completed-action summary.
   const headerLabel = !live && !open && !hasSubagentTopology && !onlyThinking && batchActions.length > 0
+    && !renderedItems.some((item) => item.kind === "tool" && memoryToolDisplay(item.message, t))
     ? batchActions.map((action) => t(TOOL_ACTION_KEYS[action])).join("、")
     : label;
   // While a batch is live, use the latest concrete tool action icon. This keeps

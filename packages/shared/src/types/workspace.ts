@@ -1,7 +1,7 @@
 import type { ProjectMemory } from "./filesystem.js";
 
 /** Shared public types grouped by the owning application domain. */
-export type AppNotificationKind = "task.completed" | "task.failed";
+export type AppNotificationKind = "task.completed" | "task.failed" | "memory.pending";
 
 export type AppNotification = {
   id: string;
@@ -10,6 +10,8 @@ export type AppNotification = {
   sessionTitle: string;
   turnId: string;
   errorCode?: string;
+  memoryCandidateId?: string;
+  memoryTitle?: string;
   createdAt: string;
   readAt?: string | null;
 };

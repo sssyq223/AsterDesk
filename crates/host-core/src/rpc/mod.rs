@@ -3385,6 +3385,10 @@ async fn handle_request(
             Ok(json!({ "runs": runs }))
         }
 
+        "memory.manage" => {
+            let st = state.lock().await;
+            st.db.memory_manage(&params).map_err(|e| rpc_err(1003, e.to_string(), "MEMORY_MANAGEMENT_FAILED"))
+        }
         "memory.settings.get" => {
             let st = state.lock().await;
             let settings = st.db.get_setting("activeMemory")

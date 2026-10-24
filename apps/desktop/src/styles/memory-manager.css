@@ -24,3 +24,9 @@
 .memory-manager-audit pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .memory-manager-error { border-inline-start: 3px solid currentColor; padding: 8px; }
 @media (max-width: 680px) { .memory-manager-body { grid-template-columns: 1fr; } .memory-manager-list { max-height: 180px; } }
+
+.memory-manager-editor fieldset { display: flex; flex-direction: column; gap: 10px; }
+.memory-manager-toolbar select { max-width: 240px; padding: 6px; color: var(--ds-text-primary); background: var(--ds-bg-secondary); border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); }
+.memory-manager-row.active { border-color: var(--ds-text-secondary); }
+.memory-manager-row small { color: var(--ds-text-secondary); overflow-wrap: anywhere; }
+.memory-manager-audit article { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; }

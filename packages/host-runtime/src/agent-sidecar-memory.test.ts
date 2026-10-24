@@ -22,7 +22,7 @@ describe("active memory through the real sidecar Host boundary", () => {
     } });
   });
 
-  it.each(["memory.settings.set", "memory.save", "memory.candidate.accept", "memory.autoSave", "memory.compactionSave"])(
+  it.each(["memory.manage", "memory.settings.set", "memory.save", "memory.candidate.accept", "memory.autoSave", "memory.compactionSave"])(
     "keeps %s unavailable to the model sidecar", async (method) => {
       const { sidecar, call, write } = proxyFixture();
       await sidecar.onLine(JSON.stringify({ jsonrpc: "2.0", id: "blocked", method: "host.proxy", params: {

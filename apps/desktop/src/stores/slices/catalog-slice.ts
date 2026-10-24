@@ -1,3 +1,4 @@
+import { openMemoryConfirmation } from "../../lib/memory-notification";
 import type {
   AppNotification,
   ModelInfo,
@@ -196,8 +197,7 @@ export function createCatalogSlice({
           notifications,
           sessionOutcomes: {
             ...state.sessionOutcomes,
-            [notification.sessionId]:
-              notification.kind === "task.failed" ? "failed" : "completed",
+            ...latestSessionOutcomes([notification]),
           },
           unreadNotificationCount: notifications.reduce(
             (count, item) => count + (item.readAt ? 0 : 1),
@@ -243,6 +243,10 @@ export function createCatalogSlice({
       if (!notification) return;
       await get().markNotificationRead(id);
       if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
+      if (notification.kind === "memory.pending" && notification.memoryCandidateId) {
+        openMemoryConfirmation(notification.sessionId, notification.memoryCandidateId);
+        return;
+      }
       await get().selectSession(notification.sessionId, {
         navigationIntent: intent,
       });
@@ -255,7 +259,7 @@ export function createCatalogSlice({
           : {},
       );
       const unread = get().notifications.filter(
-        (item) => item.sessionId === sessionId && !item.readAt,
+        (item) => item.sessionId === sessionId && !item.readAt && item.kind !== "memory.pending",
       );
       for (const item of unread) {
         await get().markNotificationRead(item.id);
