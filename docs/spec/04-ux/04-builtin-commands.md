@@ -3,7 +3,8 @@
 ## 1. Goal
 
 Define the five first-party command palette entries available without plugins.
-The same entries are available in the composer `/` menu.
+Plan and Goal also have short mode commands in the composer `/` menu; Agent
+remains a palette action without a slash alias.
 
 Shortcut: **Cmd/Ctrl + Shift + P** (D014)
 
@@ -42,8 +43,9 @@ builtin command contracts.
   contract.
 - Mode commands use the same active-session configuration path as the Composer
   Agent/Plan/Goal chip. They update an idle session immediately. With no active
-  session, they update the persisted default for the next session; a running
-  session or pending approval is not changed.
+  session, they configure only the current draft, preserving model choices and
+  global defaults. A running session queues configuration for its next turn;
+  pending approval still blocks prompt admission.
 - `SubmitPlan` and `SubmitGoal` are model tools, not palette commands. There is
   no Chat mode or request-changes alias.
 - The former app/project/settings/plugin/log commands remain available through
@@ -81,20 +83,22 @@ in the same registry that feeds palette search
 |---|---|
 | `/new` | `builtin.session.new` |
 | `/compact` | `builtin.agent.compact` |
-| `/agent-mode` | `builtin.mode.agent` |
-| `/plan-mode` | `builtin.mode.plan` |
-| `/goal-mode` | `builtin.mode.goal` |
+| `/plan` | `builtin.mode.plan` |
+| `/goal` | `builtin.mode.goal` |
 
 Aliases share one namespace with template and plugin command names; builtin
 aliases win collisions, then project templates, then user templates, then
 plugin commands. Selecting an alias inserts `/alias `; sending `/new` or
 `/compact` alone executes locally without creating an empty prompt. The
-Agent/Plan/Goal aliases also support a prompt body:
-`/agent-mode <prompt>`, `/plan-mode <prompt>`, or `/goal-mode <prompt>` switches
-the idle session (or the next-session default) and sends `<prompt>` through the
-normal prompt path. A mode alias sent with no body remains a local mode switch.
-The prompt body remains the visible user turn; a failed dispatch does not clear
-the composer draft. Former builtin aliases are no longer resolved and are
+Plan/Goal aliases also support a prompt body: `/plan <prompt>` or `/goal <prompt>`
+switches the idle session (or current home draft) and sends `<prompt>` through
+the normal prompt path. A mode alias without a body remains a local switch.
+The submitted draft clears before asynchronous configuration/send; failed
+admission restores it, and successful admission never erases newer typing.
+The prompt body is the visible user turn. The Goal bar appears during goal
+negotiation, then shows pending approval or approved execution as applicable;
+it does not imply approval or bypass the permission policy. `/agent-mode`,
+`/plan-mode`, and `/goal-mode` are no longer builtin slash aliases. Former builtin aliases are no longer resolved and are
 handled as ordinary unknown slash text unless supplied by another command
 source.
 

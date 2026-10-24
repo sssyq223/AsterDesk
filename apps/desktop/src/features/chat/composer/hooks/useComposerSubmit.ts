@@ -231,15 +231,20 @@ export function useComposerSubmit({
     }
     invalidatePromptEnhancement();
     const submittedDraftKey = draftKey;
+    const submittedSessionId = useAppStore.getState().activeSessionId;
     // Slash dispatch stays local for builtin and extension commands, while
     // templates, skills, and unknown aliases continue as normal prompt text.
-    if (!steering && !immediate && serializedContent.startsWith("/")) {
+    if (!steering && serializedContent.startsWith("/")) {
       const commandEnd = serializedContent.search(/\s/);
       const name = serializedContent.slice(
         1,
         commandEnd === -1 ? undefined : commandEnd,
       );
       const command = name ? await resolveComposerCommand(name) : null;
+      // Resolving a cold command menu must not target a newly selected session
+      // or discard typing that happened while its IPC request was pending.
+      if (useAppStore.getState().activeSessionId !== submittedSessionId) return;
+      if (draft.ref.current && readEditorValue(draft.ref.current) !== text) return;
       if (command && command.kind !== "template" && command.id) {
         const commandBody =
           commandEnd === -1 ? "" : serializedContent.slice(commandEnd).trim();
@@ -247,24 +252,41 @@ export function useComposerSubmit({
           command.id === "builtin.mode.agent" ||
           command.id === "builtin.mode.plan" ||
           command.id === "builtin.mode.goal";
-        if (isModeCommand && commandBody) {
+        if (isModeCommand) {
+          if (commandBody && !modelReady) {
+            showToast(t("errors.MODEL_NOT_CONFIGURED"), { variant: "error" });
+            return;
+          }
+          const submittedDraft = draft.draftSnapshot(text);
+          const visibleDraft = text.trim();
+          const visibleCommandEnd = visibleDraft.search(/\s/);
+          const visibleCommandBody = visibleCommandEnd === -1
+            ? "" : visibleDraft.slice(visibleCommandEnd).trim();
+          const bodyDraft = draft.draftSnapshot(visibleCommandBody);
+          // Match ordinary sends: clear before asynchronous mode admission,
+          // never after the provider response (which may take minutes).
+          draft.clearDraftForKey(submittedDraftKey);
           try {
             await runPaletteCommand(command.id);
-            const visibleDraft = text.trim();
-            const visibleCommandEnd = visibleDraft.search(/\s/);
-            const visibleCommandBody =
-              visibleCommandEnd === -1
-                ? ""
-                : visibleDraft.slice(visibleCommandEnd).trim();
-            const accepted = await sendPrompt(
-              serializeInlineComposerFileReferences(
-                visibleCommandBody,
-                submitReferences,
-              ),
-              draft.draftSnapshot(visibleCommandBody),
-            );
-            if (accepted) draft.clearDraftForKey(submittedDraftKey);
+            if (commandBody) {
+              // An existing session remains the owner even after navigation.
+              // A home draft has no durable owner yet, so do not send it into
+              // a different session selected during configure/IPC.
+              if (!submittedSessionId && useAppStore.getState().activeSessionId) {
+                draft.restoreDraftForKey(submittedDraftKey, submittedDraft);
+                return;
+              }
+              const accepted = await sendPrompt(
+                serializeInlineComposerFileReferences(visibleCommandBody, submitReferences),
+                bodyDraft,
+                submittedSessionId ?? undefined,
+                // A mode change takes effect next turn, never as same-turn steering.
+                immediate && !(submittedSessionId && useAppStore.getState().runningSessions[submittedSessionId]),
+              );
+              if (!accepted) draft.restoreDraftForKey(submittedDraftKey, submittedDraft);
+            }
           } catch (error) {
+            draft.restoreDraftForKey(submittedDraftKey, submittedDraft);
             showToast(error instanceof Error ? error.message : String(error), {
               variant: "error",
             });

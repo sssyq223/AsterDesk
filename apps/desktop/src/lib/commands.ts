@@ -1,7 +1,8 @@
 import i18n from "i18next";
 import { api } from "./api";
 import { useAppStore } from "../stores/app-store";
-import { trustedExtensionCommandName, type Mode } from "@asterdesk/shared";
+import { initialThinkingLevelForBinding, modelIdsMatch, trustedExtensionCommandName, type Mode } from "@asterdesk/shared";
+import { inheritedSessionModelBinding } from "./session-model";
 
 /**
  * First-party command execution shared by the command palette and the
@@ -35,12 +36,22 @@ export async function runPaletteCommand(commandId: string): Promise<void> {
           modelId: activeSession.modelId,
           thinkingLevel: activeSession.thinkingLevel,
         });
-      } else if (store.settings) {
-        // Keep the command useful from the empty home, where no session has
-        // been created yet. The next session will inherit this default.
-        const next = { ...store.settings, defaultMode: mode };
-        await api.setSettings(next);
-        useAppStore.setState({ settings: next });
+      } else if (!store.activeSessionId) {
+        // A slash mode belongs to this draft, not the global default. Preserve
+        // any model/thinking choices already made on the empty home screen.
+        const inherited = inheritedSessionModelBinding({
+          draft: store.draftConfiguration,
+          settings: store.settings,
+          providers: store.providers,
+        });
+        const provider = store.providers.find((item) => item.id === inherited.providerId);
+        const binding = provider?.models.find((item) => modelIdsMatch(item.id, inherited.modelId ?? ""));
+        await store.configureActiveSession({
+          ...store.draftConfiguration,
+          mode,
+          thinkingLevel: store.draftConfiguration?.thinkingLevel
+            ?? initialThinkingLevelForBinding(binding, provider?.supportedThinkingLevels),
+        });
       }
       break;
     }

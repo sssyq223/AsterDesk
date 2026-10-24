@@ -237,7 +237,9 @@ test("mode commands configure the active session instead of only changing defaul
   assert.match(modeCommandBlock, /activeSession/);
   assert.match(modeCommandBlock, /await store\.configureActiveSession\(/);
   assert.match(modeCommandBlock, /thinkingLevel: activeSession\.thinkingLevel/);
-  assert.match(modeCommandBlock, /else if \(store\.settings\)/);
+  assert.match(modeCommandBlock, /else if \(!store\.activeSessionId\)/);
+  assert.match(modeCommandBlock, /\.\.\.store\.draftConfiguration/);
+  assert.doesNotMatch(modeCommandBlock, /api\.setSettings/);
 });
 
 test("pending approval keeps the draft while gating every composer control", () => {
