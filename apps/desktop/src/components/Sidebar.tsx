@@ -65,6 +65,7 @@ import { useArmedDelete } from "../hooks/use-armed-delete";
 import { ProjectDeleteDialog } from "./ProjectDeleteDialog";
 import { SessionRenameDialog } from "./SessionRenameDialog";
 import { MemoryManagerDialog } from "./MemoryManagerDialog";
+import { AssistantPanel } from "./AssistantPanel";
 import {
   IconArchive,
   IconArchiveRestore,
@@ -282,6 +283,10 @@ export function Sidebar({
   const page = useAppStore((s) => s.page);
   const settings = useAppStore((s) => s.settings);
   const prefetchSession = useAppStore((s) => s.prefetchSession);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantOpening, setAssistantOpening] = useState(false);
+  const assistantOpeningRef = useRef(false);
+  const [assistantEntryError, setAssistantEntryError] = useState("");
   const selectSession = useAppStore((s) => s.selectSession);
   const navigateTranscript = useAppStore((s) => s.navigateTranscript);
   const newSession = useAppStore((s) => s.newSession);
@@ -512,6 +517,19 @@ export function Sidebar({
         .filter((path): path is string => Boolean(path)),
     [openProjectPathsState],
   );
+
+  const openAssistantChat = async () => {
+    if (assistantOpeningRef.current) return;
+    const projectPath = activeProjectPath || openProjectPaths[0];
+    if (!projectPath) { setAssistantEntryError("请先打开一个项目，再进入私人助理。"); return; }
+    assistantOpeningRef.current = true; setAssistantOpening(true); setAssistantEntryError("");
+    try {
+      const source = await api.assistantOpen(projectPath);
+      await selectSession(source.sessionId);
+      setPage("chat"); setAssistantOpen(false);
+    } catch (error) { setAssistantEntryError(error instanceof Error ? error.message : String(error)); }
+    finally { assistantOpeningRef.current = false; setAssistantOpening(false); }
+  };
 
   const closeMenus = useCallback((restoreFocus = true) => {
     const trigger = menuTriggerRef.current;
@@ -2244,6 +2262,11 @@ export function Sidebar({
           <IconPlus size={14} aria-hidden />
           <span>{t("nav.newChat")}</span>
         </button>
+        <div className="sidebar-assistant-entry">
+          <button type="button" className="sidebar-primary-action" data-nav="assistant" disabled={assistantOpening} onClick={() => void openAssistantChat()}><IconStar size={14} aria-hidden /><span>{assistantOpening ? "正在打开助理…" : "私人助理"}</span></button>
+          <button type="button" className="sidebar-assistant-tasks" aria-label="助理任务管理" title="任务与汇报" aria-expanded={assistantOpen} aria-controls="assistant-task-panel" onClick={() => setAssistantOpen(value => !value)}><IconMore size={14} aria-hidden /></button>
+        </div>
+        {assistantEntryError ? <div className="sidebar-assistant-error" role="alert">{assistantEntryError}</div> : null}
       </div>
 
       <div className="sidebar-body no-drag">
@@ -2469,6 +2492,7 @@ export function Sidebar({
           scheduleHide={scheduleSessionHoverCardHide}
         />
       ) : null}
+      {assistantOpen ? <AssistantPanel onClose={() => setAssistantOpen(false)} /> : null}
       {memoryFor ? <MemoryManagerDialog key={memoryFor} sessionId={memoryFor} onClose={() => setMemoryFor(null)} /> : null}
       {renameFor ? (
         <SessionRenameDialog

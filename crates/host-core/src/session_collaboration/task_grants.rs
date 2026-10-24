@@ -89,10 +89,16 @@ fn target(db: &Database, grant: &Grant, id: &str) -> Result<(String, String)> {
             .ok_or_else(|| anyhow!("MODEL_NOT_CONFIGURED: worker model missing"))?,
     ))
 }
+const DESKTOP_ASSISTANT: &str = "asterdesk.desktop-assistant";
 fn create(db: &Database, input: &Value) -> Result<Value> {
+    create_authorized(db, input, false)
+}
+// Only the trusted desktop IPC adapter calls this Host RPC; never a plugin operation.
+fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Value> {
     let source = string(input, "sourceSessionId", 256)?;
-    let turn = string(input, "sourceTurnId", 256)?;
-    let plugin = string(input, "pluginId", 256)?;
+    let turn = if desktop { "" } else { string(input, "sourceTurnId", 256)? };
+    let plugin = if desktop { DESKTOP_ASSISTANT } else { string(input, "pluginId", 256)? };
+    if !desktop && plugin == DESKTOP_ASSISTANT { return Err(anyhow!("PERMISSION_DENIED: reserved desktop principal")); }
     let task = string(input, "taskId", 128)?;
     let provider = string(input, "providerId", 256)?;
     let model = string(input, "modelId", 512)?;
@@ -121,20 +127,19 @@ fn create(db: &Database, input: &Value) -> Result<Value> {
         params![source],
         |r| r.get(0),
     )?;
-    if !live || worker {
+    if (!desktop && !live) || worker {
         return Err(anyhow!(
             "PERMISSION_DENIED: grant requires an active assistant source turn"
         ));
     }
-    let hops = repository::remaining_hops(db, source, Some(turn))?;
+    let hops = repository::remaining_hops(db, source, if desktop { None } else { Some(turn) })?;
     let ceiling = permissions::effective_mode(db, source)?;
     permissions::check_target(db, source, &ceiling)?;
     let path = session_scope(db, source)?.0;
     let existing:Option<String>=db.conn().query_row("SELECT id FROM assistant_task_grants WHERE plugin_id=?1 AND source_session_id=?2 AND task_id=?3",params![plugin,source,task],|r|r.get(0)).optional()?;
     if let Some(id) = existing {
         let grant = get(db, &id)?;
-        if grant.provider_id != provider
-            || grant.model_id != model
+        if (!desktop && (grant.provider_id != provider || grant.model_id != model))
             || grant.expires_at != expires
             || grant.max_deliveries != maximum
             || grant.project_path != path
@@ -233,8 +238,14 @@ pub(super) fn check_begin(
 pub(super) fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
     match method {
         "session.collaboration.taskGrant.create" => create(db, input),
+        "session.collaboration.taskGrant.createDesktop" => create_authorized(db, input, true),
         "session.collaboration.taskGrant.get" => {
             Ok(json!({"grant":get(db,string(input,"grantId",256)?)?}))
+        }
+        "session.collaboration.taskGrant.ownsReceipt" => {
+            let grant = get(db, string(input, "grantId", 256)?)?;
+            let owned: bool = db.conn().query_row("SELECT EXISTS(SELECT 1 FROM assistant_task_deliveries WHERE grant_id=?1 AND message_id=?2)", params![grant.id, string(input,"messageId",256)?], |r| r.get(0))?;
+            Ok(json!({"owned":owned}))
         }
         "session.collaboration.taskGrant.dispatch" => dispatch(db, input),
         "session.collaboration.taskGrant.revoke" => {

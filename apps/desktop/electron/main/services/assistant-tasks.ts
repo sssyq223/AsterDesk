@@ -113,11 +113,18 @@ export class AssistantTasks {
     task.state = state; task.reason = note.slice(0, 2000);
     task.events.push({ at: this.ports.now(), state, note: task.reason });
   }
-  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "reportAt">): Promise<AssistantTask> {
+  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "reportAt">, registrationId?: string): Promise<AssistantTask> {
     return this.serial(async () => {
       await this.load();
-      const id = randomUUID(), now = this.ports.now();
-      if (input.reportAt !== undefined && (!Number.isFinite(input.reportAt) || input.reportAt < now)) throw new Error("reportAt must be a future absolute timestamp");
+      const id = registrationId ? bounded(registrationId, "registration id", 80) : randomUUID(), now = this.ports.now();
+      const existing = this.ledger.tasks.find(task => task.id === id);
+      if (existing) {
+        for (const key of ["sourceSessionId", "projectPath", "title", "objective", "acceptance", "reportAt"] as const) {
+          if (existing[key] !== input[key]) throw new Error("Task registration idempotency conflict");
+        }
+        return copy(existing);
+      }
+      if (input.reportAt !== undefined && (!Number.isFinite(input.reportAt) || (input.reportAt < now && !registrationId))) throw new Error("reportAt must be a future absolute timestamp");
       const task: AssistantTask = {
         id, sourceSessionId: bounded(input.sourceSessionId, "source session", 200), projectPath: bounded(input.projectPath, "project", 4096),
         title: bounded(input.title, "title", 200), objective: bounded(input.objective, "objective", 16000), acceptance: bounded(input.acceptance, "acceptance", 8000),

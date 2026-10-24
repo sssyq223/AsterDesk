@@ -1,0 +1,21 @@
+/* Presentation only: never applies to worker/review or ordinary sessions. */
+.assistant-conversation .message-row.assistant .assistant-turn-fragment {
+  width: fit-content;
+  max-width: min(86%, 680px);
+  min-width: 0;
+  padding: 12px 16px;
+  border-radius: 5px 18px 18px 18px;
+  background: var(--ds-bg-secondary);
+  color: var(--ds-text-primary);
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+.assistant-conversation .assistant-turn-line { justify-content: flex-start; margin: 8px 0; }
+.assistant-conversation .message-row.user .message-bubble { border-radius: 18px 5px 18px 18px; }
+.assistant-conversation .transcript-runtime-timing { display: none; }
+.assistant-conversation .assistant-execution-details { margin: 8px 0 12px; color: var(--ds-text-secondary); }
+.assistant-conversation .assistant-execution-details > summary { cursor: pointer; font-size: 12px; width: fit-content; padding: 4px 0; }
+.assistant-conversation .assistant-execution-details[open] { border-left: 2px solid var(--ds-border-subtle); padding-left: 12px; }
+.assistant-conversation .assistant-chat-status { font-size: 13px; color: var(--ds-text-muted); padding: 6px 0; }
+.assistant-conversation .message-row.assistant .message-meta-actions { justify-content: flex-start; }
+@media (max-width: 640px) { .assistant-conversation .message-row.assistant .assistant-turn-fragment { max-width: 94%; } }

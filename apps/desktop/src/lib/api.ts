@@ -549,6 +549,10 @@ export type MemoryCandidate = {
   resolvedAt?: number;
 };
 export const api = {
+  assistantSnapshot: () => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantSnapshot),
+  assistantOpen: (projectPath: string) => invoke<{projectPath:string;sessionId:string}>(IPC.invoke.assistantOpen, projectPath),
+  assistantCreate: (input: import("@asterdesk/shared").AssistantCreateInput) => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantCreate, input),
+  assistantControl: (input: import("@asterdesk/shared").AssistantControlInput) => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantControl, input),
   publishSidebar: (snapshot: import("@asterdesk/shared").SidebarSnapshot) => invoke<{ ok: true }>(IPC.invoke.sidebarPublish, snapshot),
   getVersion: () => invoke<AppVersionInfo>(IPC.invoke.appGetVersion),
   health: () => invoke<HostHealth>(IPC.invoke.appHealth),

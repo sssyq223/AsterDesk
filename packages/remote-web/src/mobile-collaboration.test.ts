@@ -209,7 +209,7 @@ describe("queued prompt text", () => {
 describe("first-request reserve eligibility and context authority", () => {
   function contextHarness() {
     const nodes = new Map<string, any>();
-    const query = (key: string) => { if (!nodes.has(key)) nodes.set(key, {style:{setProperty:()=>{}},textContent:''});return nodes.get(key); };
+    const query = (key: string) => { if (!nodes.has(key)) nodes.set(key, {dataset:{},style:{setProperty:()=>{}},textContent:''});return nodes.get(key); };
     return new Function('$', `let hasMoreHistory=false,transcript=new Map();const selectedModel=()=>({contextWindow:100000}),formatTokens=String;
       ${section("let remoteContextUsage=null;", "function renderPendingAttachments(")}
       return {first:isFirstConversationRequest,apply:applyRemoteContextUsage,render:renderContext,state:()=>remoteContextUsage,messages:transcript,more:()=>{hasMoreHistory=true}};`)(query) as any & {nodes: typeof nodes};

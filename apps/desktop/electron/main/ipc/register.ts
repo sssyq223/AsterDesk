@@ -33,6 +33,7 @@ import { createComposerTemplateLoader, registerWorkspaceIpc } from "./workspace-
 import { registerComposerIpc } from "./composer-ipc";
 import { registerSpeechIpc } from "./speech-ipc";
 import type { IpcRegistrar } from "./types";
+import type { createAssistantController } from "../services/assistant-controller";
 import type { createTraySessions } from "../tray-sessions";
 
 export type RegisterIpcDependencies = {
@@ -226,6 +227,17 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     handleWithEvent,
     assertMainWindowSender,
   };
+
+  // Deliberately event-only: not installed in the internal/plugin invoke map or RACP.
+  const assistant = dependencies.assistantController as ReturnType<typeof createAssistantController> | undefined;
+  if (assistant) {
+    for (const [channel, action] of [
+      [IPC.invoke.assistantSnapshot, () => assistant.snapshot()],
+      [IPC.invoke.assistantOpen, (value: any) => assistant.open(value)],
+      [IPC.invoke.assistantCreate, (value: any) => assistant.create(value)],
+      [IPC.invoke.assistantControl, (value: any) => assistant.control(value)],
+    ] as const) handleWithEvent(channel, async (event, value) => { assertMainWindowSender(event); return action(value); });
+  }
 
   registerAppIpc({
     registrar,

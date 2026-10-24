@@ -225,3 +225,28 @@ fn task_grant_v23_migration_preserves_existing_sessions() {
         0
     );
 }
+
+#[test]
+fn desktop_grant_has_no_fabricated_turn_and_cannot_be_forged_by_plugin() {
+    let dir = tempfile::tempdir_in(std::env::var("PI_SCRATCH_DIR").unwrap()).unwrap();
+    let db = Database::open(&dir.path().join("desktop.sqlite")).unwrap();
+    let source = session(&db, dir.path());
+    let input = json!({"taskId":"desktop-test","sourceSessionId":source,"expiresAt":now_ms()+60000,"maxDeliveries":8,"providerId":"provider","modelId":"model"});
+    let value = handle(&db,"session.collaboration.taskGrant.createDesktop",&input).unwrap();
+    let grant: Grant = serde_json::from_value(value["grant"].clone()).unwrap();
+    assert_eq!(grant.plugin_id, DESKTOP_ASSISTANT);
+    assert_eq!(grant.source_turn_id, "");
+    assert_eq!(grant.permission_ceiling, "ask");
+    let replay = handle(&db,"session.collaboration.taskGrant.createDesktop",&input).unwrap();
+    assert_eq!(replay["grant"]["id"], value["grant"]["id"]);
+    let mut forged = input.clone();
+    forged["sourceTurnId"] = json!("fake");
+    forged["pluginId"] = json!(DESKTOP_ASSISTANT);
+    assert!(create(&db,&forged).unwrap_err().to_string().contains("reserved"));
+    let work = dispatch(&db,&json!({"grantId":grant.id,"idempotencyKey":"work","content":"implement"})).unwrap();
+    let target = work["message"]["targetSessionId"].as_str().unwrap();
+    let child = json!({"taskId":"child","sourceSessionId":target,"expiresAt":now_ms()+60000,"providerId":"provider","modelId":"model"});
+    assert!(handle(&db,"session.collaboration.taskGrant.createDesktop",&child).is_err());
+    handle(&db,"session.collaboration.taskGrant.revoke",&json!({"grantId":grant.id,"pluginId":DESKTOP_ASSISTANT,"sourceSessionId":source})).unwrap();
+    assert!(dispatch(&db,&json!({"grantId":grant.id,"idempotencyKey":"again","content":"implement"})).is_err());
+}

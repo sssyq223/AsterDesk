@@ -1,0 +1,21 @@
+export type AssistantTaskState = "pending" | "selecting" | "dispatching" | "running" | "reviewing" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
+export type AssistantTaskPhase = "work" | "review";
+export type AssistantCandidate = { sessionId: string; projectPath: string; summary: string; reusable: boolean };
+export type AssistantReceipt = { sessionId: string; messageId: string };
+export type AssistantOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean };
+export type AssistantReport = { taskId: string; sourceSessionId: string; title: string; state: AssistantTaskState; summary?: string; reason?: string; observedAt: number };
+export type AssistantTaskView = {
+  id: string; sourceSessionId: string; projectPath: string; title: string; objective: string; acceptance: string;
+  state: AssistantTaskState; phase: AssistantTaskPhase; createdAt: number; updatedAt: number;
+  attempt: number; retryAt?: number; dispatchKey: string; selectedSessionId?: string;
+  workSessionId?: string; receipt?: AssistantReceipt; candidates?: AssistantCandidate[];
+  summary?: string; workSummary?: string; reviewSummary?: string; reason?: string; reportAt?: number; reported?: boolean;
+  resumeState?: AssistantTaskState; transportFailures?: number; transportRetryAt?: number; lastError?: string;
+  reportFailures?: number; reportRetryAt?: number; reportError?: string; preparedReport?: AssistantReport;
+  pausedState?: AssistantTaskState; pausedReason?: string;
+  events: { at: number; state: AssistantTaskState; note: string }[];
+};
+
+export type AssistantCreateInput = { requestId:string; sourceSessionId:string; title:string; objective:string; acceptance:string; reportAt?:number };
+export type AssistantControlInput = { id:string; action:"pause"|"resume"|"complete"|"cancel"; sessionId?:string };
+export type AssistantSnapshot = { available:boolean; tasks:AssistantTaskView[]; sessions:{projectPath:string;sessionId:string}[]; pending:{id:string;title:string;error:string;cancelled?:boolean}[]; reports:(AssistantReport & {key:string})[] };

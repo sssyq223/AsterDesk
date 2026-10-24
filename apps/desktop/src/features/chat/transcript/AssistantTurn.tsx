@@ -5,6 +5,7 @@ import {
   useRef,
   useEffect,
   useState,
+  useContext,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
@@ -57,6 +58,7 @@ import {
   useTranscriptMenu,
 } from "./TranscriptMenu";
 import { TurnProcess } from "./TurnProcess";
+import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
 import { useStreamingText } from "../../../lib/streaming-text";
 
 type AssistantTurnProps = {
@@ -347,6 +349,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   runtimePhase,
   processPhase,
 }: AssistantTurnProps) {
+  const assistant = useContext(AssistantPresentationContext);
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, selectText } = useChatTextActions();
@@ -624,7 +627,25 @@ export const AssistantTurn = memo(function AssistantTurn({
         {/* Change marker: live process rows and the runtime phase stay under
             one assistant turn so retry/output reconciliation cannot reparent
             the timing lane or shrink the transcript between snapshots. */}
-        {groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current) ? (
+        {assistant ? (
+          <>
+            {entry.parts.map((part, index) => part.kind === "message" ? renderPart(part, index) : null)}
+            {isActive ? <div className="assistant-chat-status" role="status">{runtimePhase || "正在处理…"}</div> : null}
+            <details className="assistant-execution-details" open={hasError || undefined}>
+              <summary>{hasError ? "执行遇到问题 · 查看详情" : "查看执行详情"}</summary>
+              <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
+                turnKey={entry.requestId ? `request:${entry.requestId}` : `turn:${entry.id}`}
+                requestId={entry.requestId} startedAt={entry.startedAt}
+                thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted}
+                stepCountOverride={stableStepCount}>
+                {() => entry.parts.map((part, index) => part.kind !== "message" ? renderPart(part, index) : null)}
+              </TurnProcess>
+              <MessageMeta modelId={metaMessage?.modelId} providerId={metaMessage?.providerId}
+                usage={usage} responseDurationMs={responseDurationMs} responseOutputTokens={responseOutputTokens} />
+            </details>
+            {metaActions}
+          </>
+        ) : groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current) ? (
           <>
             <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
               turnKey={entry.requestId ? `request:${entry.requestId}` : `turn:${entry.id}`}
@@ -670,7 +691,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         ) : (
           entry.parts.map((part, index) => renderPart(part, index))
         )}
-        {!isActive && (metaMessage || complete || metaActions) ? (
+        {!assistant && !isActive && (metaMessage || complete || metaActions) ? (
           <MessageMeta
             modelId={metaMessage?.modelId}
             providerId={metaMessage?.providerId}

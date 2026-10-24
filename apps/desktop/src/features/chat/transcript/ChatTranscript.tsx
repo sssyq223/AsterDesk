@@ -1,4 +1,6 @@
-import { memo, useRef, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
+import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
+import "./assistant-conversation.css";
 import { useTranslation } from "react-i18next";
 import type { AgentActivity, PlanningState, UiMessage } from "@asterdesk/shared";
 import { proposalKindForMode } from "@asterdesk/shared";
@@ -75,10 +77,13 @@ type ChatTranscriptProps = {
 export const ChatTranscript = memo(function ChatTranscript(
   props: ChatTranscriptProps,
 ) {
+  const assistant = useAssistantPresentation(props.sessionId);
   return (
+    <AssistantPresentationContext.Provider value={assistant}>
     <TranscriptMenuProvider>
       <TranscriptBody {...props} />
     </TranscriptMenuProvider>
+    </AssistantPresentationContext.Provider>
   );
 });
 
@@ -102,6 +107,7 @@ function TranscriptBody({
   sessionLoading = false,
   settleInitial = false,
 }: ChatTranscriptProps) {
+  const assistant = useContext(AssistantPresentationContext);
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, selectText } = useChatTextActions();
@@ -394,7 +400,7 @@ function TranscriptBody({
     <TurnProcessTimingContext.Provider value={timingRef.current.timings}>
     <DisclosureAnchorContext.Provider value={disclosureAnchorNotifier}>
     <div
-      className="thread-wrap"
+      className={`thread-wrap${assistant ? " assistant-conversation" : ""}`}
       ref={wrapRef}
       data-transcript-settling={veilCovering ? "true" : undefined}
     >
