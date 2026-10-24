@@ -71,8 +71,8 @@ export function GoalStatusBar() {
     setSynced(false);
   }, [checkpoint?.id, checkpoint?.markdown, checkpoint?.plan, editing]);
 
-  // Keep the latest durable completion visible after the execution leaves
-  // Agent mode. A new Goal negotiation/approval supersedes this receipt.
+  // Keep the latest durable completion visible after execution ends.
+  // A new Goal negotiation/approval supersedes this receipt.
   if (checkpoint?.kind === "goal" && checkpoint.status === "approved"
     && checkpoint.executionState === "completed" && mode !== "goal"
     && pending?.kind !== "goal") {
@@ -87,7 +87,7 @@ export function GoalStatusBar() {
           <strong>{t("goal.completed")}</strong>
           <span className="goal-status-title" title={checkpoint.title}>{checkpoint.title}</span>
         </span>
-        {duration !== null ? <span className="goal-status-time">{duration}</span> : null}
+        {duration !== null ? <time className="goal-status-elapsed">{duration}</time> : null}
       </div>
     );
   }
@@ -108,7 +108,7 @@ export function GoalStatusBar() {
       </div>
     );
   }
-  const elapsed = elapsedLabel(checkpoint.createdAt, now, t);
+  const elapsed = elapsedLabel(checkpoint.resolvedAt ?? checkpoint.createdAt, now, t);
   const title = checkpoint.title.trim() || t("goal.untitled", { defaultValue: "未命名目标" });
   const details = (checkpoint.markdown || checkpoint.plan || "").trim();
 

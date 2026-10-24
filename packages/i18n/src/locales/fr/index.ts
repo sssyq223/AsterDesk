@@ -680,6 +680,7 @@ export const fr = {
     "editing": "Modifier l’objectif",
     "syncHint": "La synchronisation n’interrompt pas le travail en cours",
     "inProgress": "Objectif en cours",
+    "completed": "Objectif terminé",
     "pause": "Suspendre l’objectif",
     "close": "Fermer l’état de l’objectif",
   },
