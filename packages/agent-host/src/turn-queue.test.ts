@@ -174,3 +174,29 @@ describe("TurnQueue", () => {
     expect(queue.size("s1")).toBe(100);
   });
 });
+
+
+describe("queued text editing", () => {
+  it("preserves identity, attachments, order and durable edited content", async () => {
+    const store=new MemoryQueueStore(),queue=new TurnQueue(store,8);
+    const attachment={kind:"image" as const,name:"image.png",path:"/image.png",mimeType:"image/png",size:4};
+    await queue.push({...record("a"),attachments:[attachment]});
+    await queue.push(record("b","s1",2));
+    await queue.editText("s1","a","changed\ntext");
+    expect(queue.find("a")).toMatchObject({content:"changed\ntext",attachments:[attachment]});
+    const restored=new TurnQueue(store,8);await restored.restore();
+    expect(restored.list("s1").map(row=>[row.id,row.content])).toEqual([["a","changed\ntext"],["b","prompt b"]]);
+    await queue.editText("s1","a","");
+    await expect(queue.editText("s1","b","")).rejects.toMatchObject({code:"INVALID_ARGUMENT"});
+  });
+  it("rejects callbacks, missing turns and failed persistence without mutating input", async () => {
+    const store=new MemoryQueueStore(),queue=new TurnQueue(store,8);
+    await queue.push({...record("callback"),sessionMessageId:"origin"});
+    await expect(queue.editText("s1","callback","changed")).rejects.toMatchObject({code:"CONFLICT"});
+    await expect(queue.editText("s1","missing","changed")).rejects.toMatchObject({code:"CONFLICT"});
+    await queue.push(record("plain"));
+    store.editText=async()=>{throw Error("disk failed")};
+    await expect(queue.editText("s1","plain","changed")).rejects.toThrow("disk failed");
+    expect(queue.find("plain")?.content).toBe("prompt plain");
+  });
+});

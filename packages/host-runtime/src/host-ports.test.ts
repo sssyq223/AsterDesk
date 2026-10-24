@@ -54,6 +54,23 @@ describe("host ports", () => {
     expect(await createHostSessionPort(() => null).get("s1")).toBeNull();
   });
 
+  it("restores context independently of pages, excluding pre-compaction and delegate usage", async () => {
+    const messages = [
+      { id: "old", usage: { inputTokens: 90000 } },
+      { id: "checkpoint" },
+      { id: "peak", usage: { inputTokens: 42000 } },
+      { id: "delegate", parentToolCallId: "task", usage: { inputTokens: 99999 } },
+      { id: "last", usage: { inputTokens: 31000 } },
+    ].map(message => ({ ...message, role: "assistant", content: message.id, createdAt: "2026-10-24T00:00:00Z", status: "complete" }));
+    const port = createHostSessionPort(() => ({async call<T>(method: string) {
+      return (method === "settings.get" ? {contextUsageDisplay: "remaining"} : {session: {id: "s", messages, compaction: {throughMessageId: "checkpoint"}}}) as T;
+    }}));
+    const page = await port.history("s", {limit: 1});
+    expect(page.items.map(item => item.id)).toEqual(["last"]);
+    expect(page.contextUsage).toEqual({contextTokens: 42000, display: "remaining"});
+    expect((await port.history("s", {limit: 100})).contextUsage).toEqual(page.contextUsage);
+  });
+
   it("round-trips queue records through the host-core RPC shape", async () => {
     const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
     const store = createHostQueueStore(() => ({

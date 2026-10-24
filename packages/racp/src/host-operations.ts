@@ -117,6 +117,7 @@ export type RacpHostOperations = {
   models?: RacpModelCatalog;
   prompts?: RacpPromptAccess;
   attachments?: RacpAttachmentAccess;
+  attachmentPreviews?: { read(input: { sessionId: string; messageId: string; attachmentIndex: number }): Promise<{ dataUrl: string }> };
   workspace: RacpWorkspaceAccess;
   terminal?: RacpTerminalAccess;
   /** Owner-only: revoke a paired device (spec `session/revoke`). */

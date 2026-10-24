@@ -100,6 +100,41 @@ let browser;let stderr='';child.stderr.on('data',b=>stderr+=b);
   for(const colors of bubbleColors){assert.equal(colors.background,theme==='dark'?'rgb(0, 0, 0)':'rgb(23, 23, 23)');assert.equal(colors.color,'rgb(255, 255, 255)')}
   await page.screenshot({path:path.join(scratch,'mobile-attachment-'+theme+'.png'),fullPage:false});
  }
+ await page.evaluate(()=>{queuedTurns=[];renderQueue();transcript.clear();transcript.set('scroll-user',{id:'scroll-user',role:'user',text:'滚动位置测试'});transcript.set('scroll-body',{id:'scroll-body',role:'assistant',text:'长会话输出\n'.repeat(100),status:'streaming'});turnState={active:true,startedAt:Date.now(),status:'正在工作'};renderTranscript()});
+ await page.waitForTimeout(150);await page.evaluate(()=>scrollToLatest());await page.waitForTimeout(150);
+ for(const position of ['bottom','history']){
+  if(position==='history')await page.evaluate(()=>window.scrollBy(0,-350));
+  const before=await page.locator('[data-message-id="scroll-body"]').evaluate(e=>e.getBoundingClientRect().top);
+  await page.evaluate(()=>{queuedTurns=[{id:'queue-scroll',status:'queued',queuePosition:1,queuedInput:{text:'排队消息不应顶动正文',attachmentNames:[]}}];renderQueue()});
+  await page.waitForTimeout(100);await page.evaluate(()=>{renderTranscript();updateElapsed()});await page.waitForTimeout(150);
+  const queued=await page.locator('[data-message-id="scroll-body"]').evaluate(e=>e.getBoundingClientRect().top);assert.ok(Math.abs(queued-before)<1,JSON.stringify({position,before,queued}));
+  await page.evaluate(()=>{queuedTurns=[];renderQueue();renderTranscript()});await page.waitForTimeout(150);
+  const removed=await page.locator('[data-message-id="scroll-body"]').evaluate(e=>e.getBoundingClientRect().top);assert.ok(Math.abs(removed-before)<1,JSON.stringify({position,before,removed}));
+ }
+ await page.evaluate(()=>{transcript.set('runway-user',{id:'runway-user',role:'user',text:'新请求留白测试'});beginSubmittedReading('runway-user');renderTranscript()});await page.waitForTimeout(200);
+ const runway=await page.evaluate(()=>({top:document.querySelector('[data-message-id="runway-user"]').getBoundingClientRect().top,header:document.querySelector('.conversation-head').getBoundingClientRect().bottom,reserve:submittedReserve}));assert.ok(runway.reserve>100);assert.ok(Math.abs(runway.top-runway.header-16)<2,JSON.stringify(runway));
+ await page.evaluate(()=>{transcript.set('runway-reply',{id:'runway-reply',role:'assistant',text:'正在处理你的请求',status:'streaming'});renderTranscript()});await page.waitForTimeout(150);
+ const grown=await page.evaluate(()=>({top:document.querySelector('[data-message-id="runway-user"]').getBoundingClientRect().top,reserve:submittedReserve}));assert.ok(grown.reserve<runway.reserve);assert.ok(Math.abs(grown.top-runway.top)<2);
+ await page.screenshot({path:path.join(scratch,'mobile-submitted-runway.png'),fullPage:false});
+ await page.evaluate(()=>{queuedTurns=[{id:'runway-queue',status:'queued',queuedInput:{text:'留白期间排队',attachmentNames:[]}}];renderQueue();renderTranscript()});await page.waitForTimeout(150);
+ assert.ok(Math.abs(await page.locator('[data-message-id="runway-user"]').evaluate(e=>e.getBoundingClientRect().top)-grown.top)<2);
+ await page.evaluate(()=>{releaseSubmittedReading({target:document.querySelector('#chat')});window.scrollBy(0,-200)});
+ const manual=await page.evaluate(()=>scrollY);await page.evaluate(()=>{transcript.get('runway-reply').text+='继续输出'.repeat(30);renderTranscript()});await page.waitForTimeout(150);assert.ok(Math.abs(await page.evaluate(()=>scrollY)-manual)<2);
+ await page.evaluate(async()=>{queuedTurns=[];renderQueue();turnState.active=false;clearInterval(timerHandle);const savedCall=call;call=async method=>{if(method==='turn/start')return {turn:{id:'second-turn',status:'running'}};throw new Error('Unexpected RPC '+method)};try{$('#prompt').value='第二条请求应底部跟随';await $('#send').onclick()}finally{call=savedCall}});await page.waitForTimeout(200);
+ assert.deepEqual(await page.evaluate(()=>({reading:submittedReading,reserve:submittedReserve})),{reading:null,reserve:0});
+ await page.evaluate(()=>{transcript.set('second-reply',{id:'second-reply',role:'assistant',text:'后续回答 '.repeat(120),status:'streaming'});renderTranscript()});await page.waitForTimeout(200);
+ const following=await page.evaluate(()=>({bottom:document.querySelector('[data-message-id="second-reply"]').getBoundingClientRect().bottom,composer:document.querySelector('#composer').getBoundingClientRect().top}));assert.ok(following.bottom<=following.composer+2,JSON.stringify(following));
+ await page.evaluate(()=>{applyRemoteContextUsage({contextTokens:42000,contextWindow:100000,display:'remaining',contextGeneration:2});renderContext()});assert.equal(await page.locator('#contextValue').innerText(),'58%');
+ await page.evaluate(()=>{applyRemoteContextUsage({contextTokens:90000,contextGeneration:1});renderContext()});assert.equal(await page.locator('#contextValue').innerText(),'58%');
+ await page.evaluate(async()=>{const snapshot=(await call('session/attach',{sessionId:'website-session',includeSnapshot:true})).snapshot;resetSubmittedReading();turnState={active:false,status:'已完成'};transcript.clear();for(const item of snapshot.items){const m=normalizeItem(item);if(m)upsertMessage(m)}renderTranscript();scrollToLatest()});
+ await page.waitForFunction(()=>{const image=document.querySelector('[data-message-id="preview-image-message"] img');return image?.complete&&image.naturalWidth>0});
+ await page.locator('[data-message-id="preview-image-message"] .remote-image-thumbnail').click();await page.locator('.remote-image-overlay').waitFor();
+ assert.equal(await page.locator('.remote-image-overlay img').evaluate(image=>image.complete&&image.naturalWidth>0),true);
+ await page.getByRole('button',{name:'关闭图片预览',exact:true}).click();assert.equal(await page.locator('.remote-image-overlay').count(),0);
+ await page.screenshot({path:path.join(scratch,'mobile-image-preview.png'),fullPage:false});
+ await page.evaluate(()=>{transcript.set('missing-image-message',{id:'missing-image-message',role:'user',text:'丢失图片应显示重试',attachments:[{kind:'image',name:'missing.png'}]});renderTranscript();scrollToLatest()});
+ await page.locator('[data-message-id="missing-image-message"]').getByText('图片加载失败，点击重试',{exact:false}).waitFor();
+ assert.equal(await page.evaluate(async()=>{try{await call('session/attachment/preview',{sessionId:'website-session',messageId:'preview-image-message',attachmentIndex:0,ref:'C:/secret.txt'});return false}catch{return true}}),true,'client paths must be rejected');
  assert.deepEqual(errors,[]);
  const output={passed:true,viewport:'390x844',checks:['shared React sidebar','desktop pinned identity','closed projects never resurrect from history','desktop project rename and close sync while drawer is open','readable collaboration completion','source footer and navigation','no callback in human queue','approval restored after reload','approval resumes Host execution','custom multi-select answer','automatic reconnect restores pending input','confirmation resumes execution','reconnect retains result without duplicate callback'],errors};
  fs.writeFileSync(path.join(scratch,'mobile-browser-verification.json'),JSON.stringify(output,null,2));console.log(JSON.stringify(output));

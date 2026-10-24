@@ -1,4 +1,6 @@
 import { createHostOperations, type HostRpc } from "@asterdesk/host-runtime";
+import { IPC } from "@asterdesk/shared";
+import { createRemoteAttachmentPreviews } from "./remote-attachment-previews";
 import type { AppSettings, ModelBinding, PromptEnhancementRequest, PromptEnhancementResponse, RacpModelSummary } from "@asterdesk/shared";
 
 import { readSidebarSnapshot } from "./sidebar-snapshot";
@@ -47,6 +49,23 @@ export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceI
       },
       removeProjectPath: (path) => bridge.invoke(bridge.channels.projectRemove, [{ path }]) as Promise<{ removed?: boolean; sessionsRemoved?: number }>,
       revokeDevice,
+    }),
+    attachmentPreviews: createRemoteAttachmentPreviews({
+      getHost: bridge.getHost as () => HostRpc | null,
+      readImage: input => bridge.invoke(IPC.invoke.fsReadImageDataUrl, [input]) as Promise<{kind: string; dataUrl?: string}>,
+      resize: async dataUrl => {
+        const { nativeImage } = await import("electron");
+        const image = nativeImage.createFromDataURL(dataUrl);
+        if (image.isEmpty()) throw new Error("Image could not be decoded");
+        const size = image.getSize();
+        for (const edge of [1600, 1200, 900, 640, 400]) {
+          const ratio = Math.min(1, edge / Math.max(size.width, size.height));
+          const resized = image.resize({width: Math.max(1, Math.round(size.width * ratio)),height: Math.max(1, Math.round(size.height * ratio))});
+          const preview = 'data:image/jpeg;base64,' + resized.toJPEG(80).toString('base64');
+          if (preview.length <= 192 * 1024) return preview;
+        }
+        throw new Error("Image preview exceeds size limit");
+      },
     }),
     sidebar: { get: readSidebarSnapshot },
     models: { list: () => listRemoteModels(bridge) },

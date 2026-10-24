@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { RemoteAttachment } from "./attachment-image";
+import { mobileToolName } from "../src/tool-label";
 import { flushSync } from "react-dom";
 import { MessageFrame, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button } from "@asterdesk/chat-ui/transcript";
 import type { AskToolQuestion } from "@asterdesk/shared";
@@ -7,7 +9,7 @@ import "@asterdesk/chat-ui/messages.css";
 import "./transcript.css";
 
 // Protocol projection belongs to the remote client; no Electron/store dependencies.
-type Message = { id: string; role: string; text?: string; status?: string; createdAt?: string; modelId?: string; providerId?: string; toolName?: string; toolArgs?: unknown; toolResult?: unknown; toolStatus?: string; isError?: boolean; thinking?: string; attachments?: { name?: string; id?: string }[]; sessionMessage?: { sourceSessionId: string; sourceTitle?: string } };
+type Message = { id: string; role: string; text?: string; status?: string; createdAt?: string; modelId?: string; providerId?: string; toolName?: string; toolArgs?: unknown; toolResult?: unknown; toolStatus?: string; isError?: boolean; thinking?: string; attachments?: { name?: string; id?: string; kind?: string; mimeType?: string; ref?: string }[]; sessionMessage?: { sourceSessionId: string; sourceTitle?: string } };
 type Group = { request: Message | null; responses: Message[]; metrics: { steps: number; durationMs: number } };
 type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string };
 type Props = {
@@ -15,6 +17,7 @@ type Props = {
  displayText(message: Message): string; renderMarkdown(root: HTMLElement, value: string): void;
  modelLabel(modelId?: string, providerId?: string): string;
  timestamp(value?: string): {dateTime: string; short: string; full: string} | null;
+ loadAttachmentImage?(messageId: string, index: number): Promise<string>;
  onSource(id: string): void; onSideAsk(id: string): void; onHistory(): void;
  toolAction(name?: string): string; toolLabel(action: string, running: boolean): string;
 };
@@ -38,7 +41,7 @@ function Markdown({ text, render }: { text: string; render: Props['renderMarkdow
  useLayoutEffect(() => { if (ref.current) render(ref.current, text); }, [text, render]);
  return <div ref={ref} className="message-text prose-chat markdown-content" />;
 }
-function MessageView({ message, metadata, props }: { message: Message; metadata?: Message; props: Props }) {
+function MessageView({ message, metadata, props, showMetadata = true }: { message: Message; metadata?: Message; props: Props; showMetadata?: boolean }) {
  const user = message.role === 'user', origin = message.sessionMessage;
  const time = props.timestamp(message.createdAt), model = !user ? props.modelLabel(message.modelId || metadata?.modelId, message.providerId || metadata?.providerId) : '';
  const sideAsk = !user && message.status !== 'streaming' && !!message.text?.trim();
@@ -46,21 +49,21 @@ function MessageView({ message, metadata, props }: { message: Message; metadata?
   showBubble={!!(message.text || message.attachments?.length)}
   before={['error','queued','canceled'].includes(message.status || '') ? <div className="message-state">{message.status === 'queued' ? '已加入队列' : message.status === 'canceled' ? '已取消' : '发送失败'}</div> : null}
   content={<>
-   {message.attachments?.length ? <div className="message-attachments" role="list">{message.attachments.map((a, i) => <span className="message-attachment" role="listitem" key={a.id || i}>附件 · {a.name || '文件'}</span>)}</div> : null}
+   {message.attachments?.length ? <div className="message-attachments" role="list">{message.attachments.map((a, i) => <RemoteAttachment attachment={a} messageId={message.id} index={i} load={props.loadAttachmentImage} key={`${a.id || i}:${a.ref || ""}`} />)}</div> : null}
    {user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <Markdown text={props.displayText(message)} render={props.renderMarkdown} />}
   </>}
-  actions={<div className="message-actions message-meta">
+  actions={showMetadata ? <div className="message-actions message-meta">
    {model ? <span className="message-meta-model">{model}</span> : null}
    {origin ? <button type="button" className="message-meta-source" onClick={() => props.onSource(origin.sourceSessionId)}>来自 {origin.sourceTitle?.trim() || 'Agent 消息'}</button> : null}
    {time ? <time className="message-meta-time" dateTime={time.dateTime} title={time.full}>{time.short}</time> : null}
    {sideAsk ? <button type="button" className="message-meta-sideask" aria-label="针对这条回复发起 Side Ask" onClick={() => props.onSideAsk(message.id)}>↗</button> : null}
-  </div>} />;
+  </div> : undefined} />;
 }
 function ToolDetails({ message }: { message: Message }) {
  const [open, setOpen] = useState(false);
  const stringify = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
- return <ToolRowView className={`tool-row status-${message.isError ? 'error' : message.toolStatus || 'success'}${open ? ' open' : ''}`} data-message-id={message.id} role="region" aria-label={message.toolName || '工具调用'} detailsId={'tool-' + message.id}
-   header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-name">{message.toolName || '工具调用'}</span><span className="tool-row-caret"><Chevron /></span><span className="tool-row-status">{message.toolStatus === 'running' ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
+ return <ToolRowView className={`tool-row status-${message.isError ? 'error' : message.toolStatus || 'success'}${open ? ' open' : ''}`} data-message-id={message.id} role="region" aria-label={mobileToolName(message.toolName)} detailsId={'tool-' + message.id}
+   header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-name">{mobileToolName(message.toolName)}</span><span className="tool-row-caret"><Chevron /></span><span className="tool-row-status">{message.toolStatus === 'running' ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
    details={open ? <>{message.toolArgs !== undefined ? <><div>参数</div><pre>{stringify(message.toolArgs)}</pre></> : null}{message.toolResult !== undefined || message.text ? <><div>结果</div><pre>{stringify(message.toolResult ?? message.text)}</pre></> : null}</> : undefined} />;
 }
 function Tools({ messages, props }: { messages: Message[]; props: Props }) {
@@ -76,7 +79,7 @@ function Parts({ messages, props }: { messages: Message[]; props: Props }) {
  const nodes: ReactNode[] = [];
  for (let i = 0; i < messages.length;) {
   const message = messages[i];
-  if (message.role !== 'tool') { nodes.push(<MessageView key={message.id} message={message} props={props} />); i++; continue; }
+  if (message.role !== 'tool') { nodes.push(<MessageView key={message.id} message={message} props={props} showMetadata={message.role === 'user'} />); i++; continue; }
   const tools: Message[] = []; while (i < messages.length && messages[i].role === 'tool') tools.push(messages[i++]);
   nodes.push(<Tools key={message.id} messages={tools} props={props} />);
  }

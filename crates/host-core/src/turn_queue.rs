@@ -198,6 +198,20 @@ pub fn list(db: &Database, session_id: Option<&str>) -> Result<Vec<QueuedTurn>> 
 
 /// Remove one entry; `false` when it was not queued. Positions of the
 /// remaining entries keep their relative order.
+/// Edit only pending human input; preserve identity, attachments and queue position.
+pub fn edit_text(db: &Database, id: &str, content: &str) -> Result<bool> {
+    let conn = db.conn();
+    let attachments: Option<String> = conn.query_row(
+        "SELECT COALESCE(attachments_json, '[]') FROM turn_queue WHERE id = ?1 AND session_message_id IS NULL",
+        params![id], |row| row.get(0),
+    ).optional()?;
+    let Some(attachments) = attachments else { return Ok(false); };
+    if content.trim().is_empty() && serde_json::from_str::<Vec<serde_json::Value>>(&attachments)?.is_empty() {
+        return Err(anyhow!("queued input cannot be empty"));
+    }
+    Ok(conn.execute("UPDATE turn_queue SET content = ?2 WHERE id = ?1 AND session_message_id IS NULL", params![id, content])? > 0)
+}
+
 pub fn remove(db: &Database, id: &str) -> Result<bool> {
     let removed = db
         .conn()
@@ -385,6 +399,24 @@ mod tests {
             attachments: None,
             permission_mode: "ask".into(),
         }
+    }
+
+    #[test]
+    fn edit_preserves_order_and_attachments_and_rejects_empty_plain_input() {
+        let (_dir, db, session_id) = open_with_session();
+        let mut attached = input(&session_id, "original", None);
+        attached.attachments = Some(serde_json::json!([{ "name": "image.png" }]));
+        let first = push(&db, attached).unwrap();
+        let second = push(&db, input(&session_id, "second", None)).unwrap();
+        assert!(edit_text(&db, &first.id, "edited\ntext").unwrap());
+        let rows = list(&db, Some(&session_id)).unwrap();
+        assert_eq!(rows[0].id, first.id);
+        assert_eq!(rows[0].content, "edited\ntext");
+        assert_eq!(rows[0].attachments, first.attachments);
+        assert_eq!(rows[1].id, second.id);
+        assert!(edit_text(&db, &first.id, "").unwrap());
+        assert!(edit_text(&db, &second.id, " ").is_err());
+        assert!(!edit_text(&db, "missing", "edited").unwrap());
     }
 
     #[test]

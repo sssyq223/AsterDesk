@@ -29,6 +29,8 @@ export type HostSessionRecord = {
   createdAt?: string;
   updatedAt?: string;
   messages?: UiMessage[];
+  compaction?: { throughMessageId: string };
+  compactions?: { throughMessageId: string }[];
 };
 
 export function requireHostRpc(getHost: () => HostRpc | null): HostRpc {
@@ -91,10 +93,24 @@ export function createHostSessionPort(getHost: () => HostRpc | null): SessionPor
     async history(sessionId, { limit, beforeItemId }) {
       const record = await fetchSession(sessionId);
       const messages = record?.messages ?? [];
+      const checkpoint = record?.compactions?.at(-1) ?? record?.compaction;
+      const parentMessages = messages.filter(message => !message.parentToolCallId);
+      const checkpointIndex = checkpoint ? parentMessages.findIndex(message => message.id === checkpoint.throughMessageId) : -1;
+      let contextTokens = 0;
+      for (const message of parentMessages.slice(checkpointIndex + 1)) {
+        const usage = message.usage;
+        if (!usage) continue;
+        const positive = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+        const occupancy = positive(usage.inputTokens) + positive(usage.outputTokens) + positive(usage.reasoningTokens) + positive(usage.cacheReadTokens) + positive(usage.cacheWriteTokens);
+        contextTokens = Math.max(contextTokens, occupancy || positive(usage.totalTokens));
+      }
+      const settings = await requireHostRpc(getHost).call<{contextUsageDisplay?: string}>("settings.get");
+      const contextUsage = { ...(contextTokens > 0 ? { contextTokens } : {}), display: settings?.contextUsageDisplay === "used" ? "used" as const : "remaining" as const };
       const end = beforeItemId ? messages.findIndex((message) => message.id === beforeItemId) : messages.length;
       const cut = end === -1 ? messages.length : end;
       const start = Math.max(0, cut - limit);
       return {
+        contextUsage,
         items: messages.slice(start, cut).map(toRacpItem),
         hasMore: start > 0,
       };
@@ -142,6 +158,10 @@ export function fromHostQueueEntry(entry: HostQueueEntry): QueuedTurnRecord {
 /** The Host-owned turn queue persisted by host-core (schema v15, ADR 0213). */
 export function createHostQueueStore(getHost: () => HostRpc | null, maxPerSession?: number): QueueStore {
   return {
+    async editText(id, content) {
+      const result = await requireHostRpc(getHost).call<{updated: boolean}>("session.queueEditText", {id, content});
+      return result.updated;
+    },
     async listAll() {
       const host = getHost();
       if (!host) return [];

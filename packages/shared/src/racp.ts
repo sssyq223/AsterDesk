@@ -398,6 +398,12 @@ export const RacpModelSummarySchema = Type.Object({
 export type RacpModelSummary = Static<typeof RacpModelSummarySchema>;
 
 export const RacpSessionSnapshotSchema = Type.Object({
+  contextUsage: Type.Optional(Type.Object({
+    display: Type.Optional(Type.Union([Type.Literal("used"), Type.Literal("remaining")])),
+    contextTokens: Type.Optional(Type.Number({ minimum: 0 })),
+    contextWindow: Type.Optional(Type.Number({ minimum: 1 })),
+    contextGeneration: Type.Optional(Type.Number({ minimum: 0 })),
+  })),
   session: RacpSessionSchema,
   activeTurn: Type.Optional(RacpTurnSchema),
   queuedTurns: Type.Array(RacpTurnSchema),
@@ -554,6 +560,7 @@ export const RACP_OPERATIONS = {
   "session/create": { role: "controller", profile: "v1", mutation: true },
   "session/attach": { role: "viewer", profile: "v1", mutation: false },
   "session/history": { role: "viewer", profile: "v1", mutation: false },
+  "session/attachment/preview": { role: "viewer", profile: "v1", mutation: false },
   "events/subscribe": { role: "viewer", profile: "v1", mutation: false },
   "events/unsubscribe": { role: "viewer", profile: "v1", mutation: false },
   "events/ack": { role: "viewer", profile: "v1", mutation: false },
@@ -563,6 +570,8 @@ export const RACP_OPERATIONS = {
   "turn/interrupt": { role: "controller", profile: "v1", mutation: true },
   "turn/cancel": { role: "controller", profile: "v1", mutation: true },
   "turn/prioritize": { role: "controller", profile: "v1", mutation: true },
+  "turn/edit": { role: "controller", profile: "v1", mutation: true },
+  "turn/reorder": { role: "controller", profile: "v1", mutation: true },
   "approval/respond": { role: "approver", profile: "v1", mutation: true },
   "input/respond": { role: "controller", profile: "v1", mutation: true },
   "attachment/create": { role: "controller", profile: "v1", mutation: true },
@@ -645,6 +654,7 @@ export const RACP_HTTP_ROUTES: Partial<Record<RacpOperation, { method: "GET" | "
   "session/get": { method: "GET", path: "/v1/sessions/{sessionId}" },
   "session/attach": { method: "POST", path: "/v1/sessions/{sessionId}:attach" },
   "session/history": { method: "GET", path: "/v1/sessions/{sessionId}/history" },
+  "session/attachment/preview": { method: "GET", path: "/v1/sessions/{sessionId}/messages/{messageId}/attachments/{attachmentIndex}/preview" },
   "turn/start": { method: "POST", path: "/v1/sessions/{sessionId}/turns" },
   "turn/get": { method: "GET", path: "/v1/turns/{turnId}" },
   "turn/stop": { method: "POST", path: "/v1/turns/{turnId}:stop" },

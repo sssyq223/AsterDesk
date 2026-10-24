@@ -100,6 +100,7 @@ export type QueueReorderDirection = "up" | "down" | {
 /** Durable queue storage. The first implementation is in memory; host-core
  * persists the same records under its own ADR (D375). */
 export interface QueueStore {
+  editText?(id: string, content: string): Promise<boolean>;
   listAll(): Promise<QueuedTurnRecord[]>;
   push(record: QueuedTurnRecord): Promise<void>;
   remove(id: string): Promise<boolean>;
@@ -131,7 +132,7 @@ export interface SessionPort {
   history(
     sessionId: string,
     options: { limit: number; beforeItemId?: string },
-  ): Promise<{ items: RacpItemSummary[]; hasMore: boolean }>;
+  ): Promise<{ items: RacpItemSummary[]; hasMore: boolean; contextUsage?: { contextTokens?: number; display?: "used" | "remaining" } }>;
 }
 
 export class SystemClock implements Clock {
@@ -164,6 +165,13 @@ export class MemoryQueueStore implements QueueStore {
 
   async push(record: QueuedTurnRecord): Promise<void> {
     this.records.set(record.id, record);
+  }
+
+  async editText(id: string, content: string): Promise<boolean> {
+    const record = this.records.get(id);
+    if (!record || record.sessionMessageId) return false;
+    this.records.set(id, {...record, content});
+    return true;
   }
 
   async remove(id: string): Promise<boolean> {

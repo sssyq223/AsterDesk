@@ -92,7 +92,8 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 .message-meta-source:hover,.message-meta-source:focus-visible{text-decoration:underline}
 @media(hover:none){.message-row.session-message .message-meta{opacity:1}}
 :root[data-theme="dark"] .message-row.user.session-message .message-text{background:#25343f;color:#e5eef5}
-</style><style>${sidebarCss}</style>
+</style><style>${sidebarCss}.queue-stack{min-width:0;max-width:100%;overflow-x:hidden;grid-template-columns:minmax(0,1fr)}.queue-card{padding:5px 8px;min-width:0;width:100%;box-sizing:border-box}.queue-row{width:100%;box-sizing:border-box}.queue-row{display:flex;align-items:center;gap:6px;min-width:0}.queue-copy{font-size:14px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:24px}.queue-actions{flex:none;display:flex;gap:4px}.queue-actions button{min-height:28px}.queue-drag{flex:none;touch-action:none;cursor:grab;border:0;background:transparent;color:var(--muted);padding:4px;min-width:28px;min-height:28px}.queue-card.dragging{opacity:.6}.queue-card.drop-target{outline:1px solid var(--text);outline-offset:-1px}.queue-editor{width:min(440px,calc(100vw - 32px));box-sizing:border-box;border:1px solid var(--line);border-radius:16px;padding:18px;color:var(--text);background:var(--surface)}.queue-editor::backdrop{background:#0008}.queue-editor h3{margin:0 0 12px;font-size:16px}.queue-editor textarea{box-sizing:border-box;width:100%;min-height:140px;max-height:50vh;resize:vertical;background:var(--page);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}.queue-editor p{font-size:12px;white-space:pre-wrap}.queue-editor-actions{display:flex;justify-content:flex-end;gap:8px}.queue-editor button{padding:6px 12px}
+</style>
 </head>
 <body>
 <main id="main">
@@ -200,7 +201,7 @@ function loadDraft(sessionId){try{return localStorage.getItem(draftKey(sessionId
 function saveDraft(sessionId,value){if(!sessionId)return;try{if(value)localStorage.setItem(draftKey(sessionId),value);else localStorage.removeItem(draftKey(sessionId))}catch{}}
 function saveCurrentDraft(){saveDraft(currentSession||NEW_CONVERSATION_DRAFT,$('#prompt').value)}
 function applyDraft(value){const prompt=$('#prompt');prompt.value=value||'';prompt.style.height='auto';prompt.style.height=Math.min(prompt.scrollHeight,126)+'px';renderSubmitControl()}
-function syncComposerInset(){requestAnimationFrame(()=>{const composer=$('#composer');if(!composer||composer.hidden)return;document.documentElement.style.setProperty('--composer-height',Math.ceil(composer.getBoundingClientRect().height)+'px')})}
+function syncComposerInset(){requestAnimationFrame(()=>{const composer=$('#composer');if(!composer||composer.hidden)return;const root=scrollRoot(),top=root.scrollTop,height=Math.ceil(composer.getBoundingClientRect().height),previous=document.documentElement.style.getPropertyValue('--composer-height');if(previous===height+'px')return;document.documentElement.style.setProperty('--composer-height',height+'px');window.scrollTo(0,top)})}
 function statusLabel(value){return value==='running'?'运行中':value==='waiting_approval'?'等待审批':value==='waiting_input'?'等待输入':value==='queued'?'排队中':value==='error'?'出错':value==='idle'?'就绪':value||'就绪'}
 function safeJson(value){if(value===undefined||value===null)return '';if(typeof value==='string')return value;try{return JSON.stringify(value,null,2)}catch{return String(value)}}
 function appendInlineMarkdown(parent,value){const source=text(value);const tick=String.fromCharCode(96);let cursor=0;while(cursor<source.length){const candidates=[['strong','**'],['code',tick],['link','['],['em','*']].map(([kind,marker])=>({kind,marker,index:source.indexOf(marker,cursor)})).filter(candidate=>candidate.index>=0).sort((a,b)=>a.index-b.index||b.marker.length-a.marker.length);const next=candidates[0];if(!next){parent.appendChild(document.createTextNode(source.slice(cursor)));break}if(next.index>cursor)parent.appendChild(document.createTextNode(source.slice(cursor,next.index)));if(next.kind==='strong'){const end=source.indexOf('**',next.index+2);if(end>=0){const node=document.createElement('strong');node.textContent=source.slice(next.index+2,end);parent.appendChild(node);cursor=end+2;continue}}else if(next.kind==='code'){const end=source.indexOf(tick,next.index+1);if(end>=0){const node=document.createElement('code');node.textContent=source.slice(next.index+1,end);parent.appendChild(node);cursor=end+1;continue}}else if(next.kind==='link'){const middle=source.indexOf('](',next.index+1);const end=middle>=0?source.indexOf(')',middle+2):-1;if(middle>=0&&end>=0){const label=source.slice(next.index+1,middle);const href=source.slice(middle+2,end);if(/^(https?:|mailto:)/i.test(href)){const node=document.createElement('a');node.textContent=label;node.href=href;node.target='_blank';node.rel='noreferrer noopener';parent.appendChild(node);cursor=end+1;continue}}}else{const end=source.indexOf('*',next.index+1);if(end>=0){const node=document.createElement('em');node.textContent=source.slice(next.index+1,end);parent.appendChild(node);cursor=end+1;continue}}parent.appendChild(document.createTextNode(next.marker));cursor=next.index+next.marker.length}}
@@ -218,10 +219,26 @@ function isMobileThinkingActive(message){return Boolean(turnState.active&&messag
 function visibleMessage(message){return storableMessage(message)&&(message.role==='tool'||message.text||isMobileThinkingActive(message)||message.attachments?.length||message.status==='streaming'&&message.role==='user')}
 function upsertMessage(message){if(!storableMessage(message))return;const previous=transcript.get(message.id)||{};transcript.set(message.id,{...previous,...message})}
 function formatElapsed(ms){const seconds=Math.max(0,Math.ceil(ms/1000));if(seconds<60)return seconds+'秒';return Math.floor(seconds/60)+'分'+String(seconds%60).padStart(2,'0')+'秒'}
+let submittedReading=null,submittedReserve=0,manualTranscriptScroll=false;
+function resetSubmittedReading(){submittedReading=null;submittedReserve=0;manualTranscriptScroll=false;const chat=$('#chat');if(chat)chat.style.paddingBottom=''}
+function beginSubmittedReading(messageId){resetSubmittedReading();submittedReading={sessionId:currentSession,messageId,basePadding:parseFloat(getComputedStyle($('#chat')).paddingBottom)||0}}
+function positionSubmittedReading(settle=true){
+ const reading=submittedReading;if(!reading||manualTranscriptScroll||reading.sessionId!==currentSession)return false;
+ const chat=$('#chat'),row=[...chat.querySelectorAll('[data-message-id]')].find(element=>element.dataset.messageId===reading.messageId);if(!row)return false;
+ const root=scrollRoot(),header=$('.conversation-head'),readingTop=(header?.getBoundingClientRect().bottom||0)+16;
+ const target=Math.max(0,root.scrollTop+row.getBoundingClientRect().top-readingTop),naturalHeight=root.scrollHeight-submittedReserve;
+ submittedReserve=Math.max(0,target+root.clientHeight-naturalHeight);chat.style.paddingBottom=(reading.basePadding+submittedReserve)+'px';
+ if(settle)requestAnimationFrame(()=>{if(submittedReading===reading&&!manualTranscriptScroll)positionSubmittedReading(false)});
+ window.scrollTo(0,target);const remaining=row.getBoundingClientRect().top-readingTop;if(remaining>1&&submittedReserve>0){submittedReserve+=remaining;chat.style.paddingBottom=(reading.basePadding+submittedReserve)+'px';window.scrollTo(0,target)}if(submittedReserve===0){submittedReading=null;scrollToLatest()}return true;
+}
+let lastTranscriptScrollTop=0;
+function releaseSubmittedReading(event){if(event.target instanceof Element&&event.target.closest('#composer,.drawer,.modal'))return;lastTranscriptScrollTop=scrollRoot().scrollTop;manualTranscriptScroll=true}
+window.addEventListener('scroll',()=>{const top=scrollRoot().scrollTop,down=top>lastTranscriptScrollTop+1;lastTranscriptScrollTop=top;if(manualTranscriptScroll&&down&&viewportNearBottom()){resetSubmittedReading();scrollToLatest()}},{passive:true});
+window.addEventListener('wheel',releaseSubmittedReading,{passive:true});window.addEventListener('touchstart',releaseSubmittedReading,{passive:true});
 function scrollRoot(){return document.scrollingElement||document.documentElement}
-function viewportNearBottom(){const root=scrollRoot();return root.scrollHeight-root.scrollTop-root.clientHeight<120}
+function viewportNearBottom(){const chat=$('#chat'),last=chat?.lastElementChild,composer=$('#composer');if(!last)return true;const bottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;return last.getBoundingClientRect().bottom-bottom<120}
 function scrollToLatest(){requestAnimationFrame(()=>requestAnimationFrame(()=>{const chat=$('#chat'),last=chat?.lastElementChild;if(!last)return;const composer=$('#composer'),visibleBottom=composer&&!composer.hidden?composer.getBoundingClientRect().top:window.innerHeight;const bottom=last.getBoundingClientRect().bottom;if(bottom>visibleBottom-16)window.scrollBy(0,bottom-visibleBottom+16)}))}
-function scrollIfPinned(wasPinned){if(wasPinned)scrollToLatest()}
+function scrollIfPinned(wasPinned){if(submittedReading&&!manualTranscriptScroll){requestAnimationFrame(()=>requestAnimationFrame(positionSubmittedReading));return}if(wasPinned&&!manualTranscriptScroll)scrollToLatest()}
 function formatMessageTimestamp(value,now=Date.now()){const millis=Date.parse(value);if(!Number.isFinite(millis))return null;const date=new Date(millis),current=new Date(now);if(!Number.isFinite(current.getTime()))return null;const dateDay=new Date(date.getFullYear(),date.getMonth(),date.getDate()).getTime(),currentDay=new Date(current.getFullYear(),current.getMonth(),current.getDate()).getTime(),days=Math.round((dateDay-currentDay)/86400000);const clock=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);const day=days===0?'今天':days===-1?'昨天':new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit'}).format(date);const full=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(date);return {dateTime:date.toISOString(),short:day+' '+clock,full}}
 function formatModelDisplayName(value){const name=text(value).trim();if(!name)return '';return name.replace(/^gpt(?=[-.\\s])/i,'GPT').replace(/-(sol|astra|luna|terra)$/i,(_,variant)=>' '+variant.charAt(0).toUpperCase()+variant.slice(1).toLowerCase())}
 function messageModelLabel(modelId,providerId){if(!modelId)return '';const selected=models.find(model=>model.modelId===modelId&&(!providerId||model.providerId===providerId))||models.find(model=>model.modelId===modelId);return formatModelDisplayName(selected?.label||modelId)}
@@ -229,19 +246,32 @@ function mobileToolAction(toolName){const value=String(toolName||'').toLowerCase
 function mobileToolActionLabel(action,running){const labels={run:running?'正在运行命令':'已运行命令',search:running?'正在搜索内容':'已搜索内容',fetch:running?'正在获取内容':'已获取内容',edit:running?'正在编辑文件':'已编辑文件',tool:running?'正在调用工具':'已调用工具'};return labels[action]||labels.tool}
 function groupTranscriptTurns(values){const groups=[];let currentGroup=null;for(const message of values){if(message.role==='user'&&message.steering&&currentGroup){currentGroup.responses.push(message);continue}if(message.role==='user'){currentGroup={request:message,responses:[]};groups.push(currentGroup);continue}if(!currentGroup){currentGroup={request:null,responses:[]};groups.push(currentGroup)}currentGroup.responses.push(message)}return groups}
 function turnProcessMetrics(group){const responses=group.responses||[];let finalAnswer=-1;for(let index=responses.length-1;index>=0;index-=1){const message=responses[index];if(message.role==='assistant'&&message.text&&message.status!=='streaming'){finalAnswer=index;break}}let steps=0;for(let index=0;index<responses.length;index+=1){const message=responses[index];if(message.role==='tool'||index!==finalAnswer&&message.role==='assistant'&&Boolean(message.text||message.thinking))steps+=1}const all=[group.request,...responses].filter(Boolean),starts=all.map(message=>Date.parse(message.createdAt)).filter(Number.isFinite),ends=responses.map(message=>{const created=Date.parse(message.createdAt);return Number.isFinite(created)?created+Math.max(0,Number(message.responseDurationMs)||0):0}).filter(value=>value>0);const startedAt=starts.length?Math.min(...starts):0,endedAt=ends.length?Math.max(...ends):0;return {steps,durationMs:startedAt&&endedAt>startedAt?endedAt-startedAt:0}}
+let transcriptScrollSignature='';
+function transcriptContentSignature(values){return JSON.stringify([currentSession,values.map(message=>[message.id,message.role,message.text,message.thinking,message.status,message.toolArgs,message.toolResult,message.toolStatus,message.attachments])])}
 function renderTranscript(){
- if(!currentSession)return;const chat=$('#chat'),wasPinned=viewportNearBottom();chat.className='timeline';
- const groups=groupTranscriptTurns([...transcript.values()].filter(visibleMessage)).map(group=>({...group,metrics:turnProcessMetrics(group)}));
+ if(!currentSession)return;if(submittedReading&&submittedReading.sessionId!==currentSession)resetSubmittedReading();const chat=$('#chat'),wasPinned=viewportNearBottom();chat.className='timeline';
+ const values=[...transcript.values()].filter(visibleMessage),signature=transcriptContentSignature(values),contentChanged=signature!==transcriptScrollSignature;transcriptScrollSignature=signature;
+ const groups=groupTranscriptTurns(values).map(group=>({...group,metrics:turnProcessMetrics(group)}));
  AsterDeskSidebar.renderTranscript(chat,{groups,turnState,expandTools:mobilePreferences.expandTools,hasMoreHistory,loadingHistory,
  displayText:displayMessageText,renderMarkdown,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
- toolAction:mobileToolAction,toolLabel:mobileToolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
+ loadAttachmentImage:loadMobileAttachmentImage,toolAction:mobileToolAction,toolLabel:mobileToolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
  onSource:async id=>{try{let target=sessions.find(item=>item.id===id);if(!target){await refresh();target=sessions.find(item=>item.id===id)}if(target)await selectSession(target,null);else showToast('来源会话已删除或当前无权访问')}catch(error){showToast(error instanceof Error?error.message:String(error))}}});
- renderContext();scrollIfPinned(wasPinned);
+ renderContext();if(contentChanged)scrollIfPinned(wasPinned);
+}
+const mobileImageCache=new Map();
+function loadMobileAttachmentImage(messageId,attachmentIndex){
+ const sessionId=currentSession,key=JSON.stringify([sessionId,messageId,attachmentIndex]);
+ if(mobileImageCache.has(key))return mobileImageCache.get(key);
+ const pending=call('session/attachment/preview',{sessionId,messageId,attachmentIndex}).then(result=>{if(!['png','jpeg','gif','webp'].some(type=>(result?.dataUrl||'').startsWith('data:image/'+type+';base64,')))throw new Error('图片预览不可用');return result.dataUrl}).catch(error=>{mobileImageCache.delete(key);throw error});
+ mobileImageCache.set(key,pending);while(mobileImageCache.size>24)mobileImageCache.delete(mobileImageCache.keys().next().value);return pending;
 }
 function formatTokens(value){const amount=Math.max(0,Number(value)||0);return amount>=1000000?(amount/1000000).toFixed(1)+'M':amount>=1000?Math.round(amount/1000)+'K':String(amount)}
 function selectedModel(){const config=currentSessionMeta||newConversationConfig;return models.find(model=>model.providerId===config.providerId&&model.modelId===config.modelId)||models.find(model=>model.isDefault)||models[0]||null}
-function latestUsage(){return [...transcript.values()].reverse().find(message=>message.role==='assistant'&&message.usage)?.usage||null}
-function renderContext(){const model=selectedModel();const usage=latestUsage();const windowSize=Number(model?.contextWindow)||128000;const componentTotal=usage?['inputTokens','outputTokens','reasoningTokens','cacheReadTokens','cacheWriteTokens'].reduce((sum,key)=>sum+(Number(usage[key])||0),0):0;const used=componentTotal||Number(usage?.totalTokens)||0;const percent=used?Math.min(100,Math.round(used/windowSize*100)):0;$('#contextValue').textContent=usage?percent+'%':'--';$('#contextRing').style.setProperty('--context-percent',percent+'%');$('#contextPercent').textContent=usage?percent+'%':'--';$('#contextMeter').style.width=percent+'%';$('#contextDetail').textContent=usage?formatTokens(used)+' / '+formatTokens(windowSize)+'，剩余 '+formatTokens(Math.max(0,windowSize-used)):'等待模型返回用量数据'}
+let remoteContextUsage=null;
+function applyRemoteContextUsage(value){if(!value)return;const epoch=Number(value.contextGeneration??remoteContextUsage?.contextGeneration??0);if(epoch<Number(remoteContextUsage?.contextGeneration??0))return;const fresh=epoch>Number(remoteContextUsage?.contextGeneration??0);const tokens=value.contextTokens??value.contextDiagnostics?.durableTokens;remoteContextUsage={...(fresh?{display:remoteContextUsage?.display}:remoteContextUsage),...(value.display?{display:value.display}:{}),contextGeneration:epoch,...(Number.isFinite(tokens)&&tokens>=0?{contextTokens:tokens}:{}),...(Number.isFinite(value.contextWindow)&&value.contextWindow>0?{contextWindow:value.contextWindow}:{})}}
+function isFirstConversationRequest(){return !hasMoreHistory&&![...transcript.values()].some(message=>message.role==='user'||message.role==='assistant')}
+function latestUsage(){return [...transcript.values()].reverse().find(message=>!message.parentToolCallId&&message.usage)?.usage||null}
+function renderContext(){const model=selectedModel();const usage=latestUsage();const windowSize=Number(remoteContextUsage?.contextWindow)||Number(model?.contextWindow)||128000;const componentTotal=usage?['inputTokens','outputTokens','reasoningTokens','cacheReadTokens','cacheWriteTokens'].reduce((sum,key)=>sum+(Number(usage[key])||0),0):0;const used=remoteContextUsage?.contextTokens??(componentTotal||Number(usage?.totalTokens)||0);const hasUsage=Boolean(usage)||remoteContextUsage?.contextTokens!==undefined;const usedPercent=used?Math.min(100,Math.max(1,Math.round(used/windowSize*100))):0;const percent=remoteContextUsage?.display==='used'?usedPercent:100-usedPercent;$('#contextValue').textContent=hasUsage?percent+'%':'--';$('#contextValue').title=remoteContextUsage?.display==='used'?'上下文已用':'上下文剩余';$('#contextRing').style.setProperty('--context-percent',percent+'%');$('#contextPercent').textContent=hasUsage?percent+'%':'--';$('#contextMeter').style.width=percent+'%';$('#contextDetail').textContent=hasUsage?formatTokens(used)+' / '+formatTokens(windowSize)+'，剩余 '+formatTokens(Math.max(0,windowSize-used)):'等待模型返回用量数据'}
 function renderPendingAttachments(){const root=$('#attachmentList');root.innerHTML='';root.hidden=!pendingAttachments.length;pendingAttachments.forEach((attachment,index)=>{const chip=document.createElement('div');chip.className='attachment-chip';const label=document.createElement('span');label.textContent=attachment.name;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+attachment.name);remove.onclick=()=>{pendingAttachments.splice(index,1);renderPendingAttachments()};chip.append(label,remove);root.appendChild(chip)});renderSubmitControl()}
 async function loadOlderHistory(){
   if(!currentSession||!hasMoreHistory||loadingHistory)return;
@@ -280,22 +310,38 @@ async function cancelQueuedTurn(turn){
   try{await call('turn/cancel',{turnId:turn.id});removeQueuedTurn(turn.id);for(const message of transcript.values())if(message.turnId===turn.id&&message.status==='queued')message.status='canceled';renderTranscript();showToast('已取消排队消息')}
   catch(error){showToast(error instanceof Error?error.message:String(error))}
 }
+let queueBusy=false;
+function queueSummary(turn){const message=[...transcript.values()].find(item=>item.role==='user'&&item.turnId===turn.id);const input=turn.queuedInput;const body=input?.text??message?.text??'';const names=input?.attachmentNames??(message?.attachments||[]).map(item=>item.name);return (names.length?'[附件] ':'')+String(body).split(String.fromCharCode(10)).join(' ').split(String.fromCharCode(13)).join(' ')}
+function openQueueEditor(turn){
+ if(queueBusy)return;const sessionId=currentSession,dialog=document.createElement('dialog');dialog.className='queue-editor';
+ const title=document.createElement('h3');title.textContent='编辑消息';const input=document.createElement('textarea');input.value=turn.queuedInput?.text??[...transcript.values()].find(item=>item.turnId===turn.id&&item.role==='user')?.text??'';input.setAttribute('aria-label','编辑队列消息');
+ const note=document.createElement('p');note.textContent=turn.queuedInput?.attachmentNames?.length?'原附件将保留':'';
+ const error=document.createElement('p');error.setAttribute('role','alert');const actions=document.createElement('div');actions.className='queue-editor-actions';
+ const close=document.createElement('button');close.type='button';close.textContent='返回';const save=document.createElement('button');save.type='button';save.textContent='保存';
+ close.onclick=()=>dialog.close();dialog.onclose=()=>dialog.remove();dialog.addEventListener('cancel',event=>{if(save.disabled)event.preventDefault()});
+ save.onclick=async()=>{if(currentSession!==sessionId){dialog.close();return}save.disabled=true;close.disabled=true;queueBusy=true;try{const result=await call('turn/edit',{turnId:turn.id,text:input.value});if(currentSession===sessionId){updateQueuedTurn(result.turn);const message=[...transcript.values()].find(item=>item.turnId===turn.id&&item.role==='user');if(message)message.text=input.value;renderTranscript()}dialog.close()}catch(failure){error.textContent=failure instanceof Error?failure.message:String(failure)}finally{queueBusy=false;save.disabled=false;close.disabled=false;renderQueue()}};
+ actions.append(close,save);dialog.append(title,input,note,error,actions);document.body.appendChild(dialog);dialog.showModal();input.focus();
+}
+async function moveQueueTurn(turnId,targetIndex){
+ if(queueBusy)return;const sessionId=currentSession,turns=queuedTurns.filter(isUserQueuedPrompt),index=turns.findIndex(turn=>turn.id===turnId),target=turns[targetIndex];if(index<0||index===targetIndex||!target)return;queueBusy=true;
+ try{const result=await call('turn/reorder',{turnId,direction:{sessionId,targetId:target.id,placement:index>targetIndex?'before':'after'}});if(currentSession!==sessionId)return;if(result.queuedTurns)queuedTurns=result.queuedTurns;if(!result.moved)showToast('队列已变化，当前消息无法移动到该位置')}catch(error){showToast(error instanceof Error?error.message:String(error))}finally{queueBusy=false;renderQueue()}
+}
+function bindQueueDrag(handle,card,turn){
+ handle.onkeydown=event=>{if(event.key!=='ArrowUp'&&event.key!=='ArrowDown')return;event.preventDefault();const turns=queuedTurns.filter(isUserQueuedPrompt),index=turns.findIndex(item=>item.id===turn.id);void moveQueueTurn(turn.id,Math.max(0,Math.min(turns.length-1,index+(event.key==='ArrowUp'?-1:1))))};
+ handle.onpointerdown=event=>{if(queueBusy||event.button!==0)return;event.preventDefault();const root=$('#queueStack'),cards=[...root.querySelectorAll('.queue-card')],origin=cards.indexOf(card);let target=origin;handle.setPointerCapture(event.pointerId);card.classList.add('dragging');
+ const clear=()=>{cards.forEach(item=>item.classList.remove('drop-target','dragging'));handle.onpointermove=null;handle.onpointerup=null;handle.onpointercancel=null};
+ handle.onpointermove=move=>{let distance=Infinity;cards.forEach((item,index)=>{const box=item.getBoundingClientRect(),next=Math.abs(move.clientY-(box.top+box.height/2));if(next<distance){distance=next;target=index}});cards.forEach((item,index)=>item.classList.toggle('drop-target',index===target));const box=root.getBoundingClientRect();if(move.clientY<box.top+24)root.scrollTop-=12;else if(move.clientY>box.bottom-24)root.scrollTop+=12};
+ handle.onpointerup=()=>{clear();if(target!==origin)void moveQueueTurn(turn.id,target)};handle.onpointercancel=clear;
+ };
+}
 function renderQueue(){
-  const root=$('#queueStack');root.replaceChildren();
-  const userTurns=queuedTurns.filter(isUserQueuedPrompt);
-  root.hidden=!userTurns.length;
-  for(const turn of userTurns){
-    const card=document.createElement('div');card.className='queue-card';
-    const row=document.createElement('div');row.className='queue-row';
-    const copy=document.createElement('div');copy.className='queue-copy';
-    const title=document.createElement('strong');title.textContent='排队中 · '+(turn.queuePosition||queuedTurns.indexOf(turn)+1);
-    const body=document.createElement('span');body.textContent=queuedTurnCopy(turn);
-    copy.append(title,body);
-    const first=document.createElement('button');first.type='button';first.className='queue-action';first.textContent='置前';first.disabled=Number(turn.queuePosition)===1;first.onclick=()=>void prioritizeQueuedTurn(turn);
-    const cancel=document.createElement('button');cancel.type='button';cancel.className='queue-action danger';cancel.textContent='取消';cancel.onclick=()=>void cancelQueuedTurn(turn);
-    row.append(copy,first,cancel);card.appendChild(row);root.appendChild(card);
-  }
-  syncComposerInset();
+ const root=$('#queueStack');root.replaceChildren();const userTurns=queuedTurns.filter(isUserQueuedPrompt);root.hidden=!userTurns.length;
+ for(const turn of userTurns){const card=document.createElement('div');card.className='queue-card';card.dataset.turnId=turn.id;
+ const row=document.createElement('div');row.className='queue-row';const handle=document.createElement('button');handle.type='button';handle.className='queue-drag';handle.textContent='⠿';handle.title='拖动排序（或用上下方向键）';handle.setAttribute('aria-label','拖动排序');bindQueueDrag(handle,card,turn);
+ const copy=document.createElement('div');copy.className='queue-copy';copy.textContent=queueSummary(turn);copy.title=queuedTurnCopy(turn);
+ const actions=document.createElement('div');actions.className='queue-actions';const edit=document.createElement('button');edit.type='button';edit.className='queue-action';edit.textContent='编辑';edit.disabled=queueBusy;edit.onclick=()=>openQueueEditor(turn);
+ const cancel=document.createElement('button');cancel.type='button';cancel.className='queue-action danger';cancel.textContent='取消';cancel.disabled=queueBusy;cancel.onclick=()=>cancelQueuedTurn(turn);actions.append(edit,cancel);row.append(handle,copy,actions);card.appendChild(row);root.appendChild(card);
+ }syncComposerInset();
 }
 function interactionKey(type,request){return type+':'+request.id}
 function enqueueInteraction(type,request,responseId=null){
@@ -380,6 +426,7 @@ function handleSessionEvent(envelope){
   if(envelope.scope==='host'){if(['session.created','session.changed','session.archived'].includes(envelope.kind))void refresh();return}
   if(envelope.sessionId!==currentSession)return;
   const event=envelope.payload?.event;
+  if(event?.type==='status'){applyRemoteContextUsage(event.status);renderContext()}
   if(envelope.kind==='approval.requested'){enqueueInteraction('approval',envelope.payload);return}
   if(envelope.kind==='approval.resolved'){removeInteraction('approval',envelope.payload?.approvalId||envelope.payload?.id);return}
   if(envelope.kind==='input.requested'){enqueueInteraction('input',envelope.payload);return}
@@ -465,6 +512,7 @@ async function connect(){
   })
 }
 async function selectSession(session,element){
+  resetSubmittedReading();remoteContextUsage=null;
   saveCurrentDraft();
   const selection=++sessionSelection,socket=ws;
   const isCurrent=()=>selection===sessionSelection&&socket===ws;
@@ -481,7 +529,7 @@ async function selectSession(session,element){
     const attached=await rpc(socket,'session/attach',{sessionId:session.id,includeSnapshot:true});
     if(!isCurrent())return;
     currentSessionMeta=attached.session||session;
-    const snapshot=attached.snapshot||{};
+    const snapshot=attached.snapshot||{};remoteContextUsage=null;applyRemoteContextUsage(snapshot.contextUsage);
     // Hydrate before subscribing: replay may arrive before the subscribe response.
     transcript=new Map();
     const historyItems=snapshot.items||[];const activeItems=snapshot.activeItems||[];
@@ -515,6 +563,7 @@ function swipeRow(content,items,kind){const row=document.createElement('div');co
 function persistPinnedSessions(){localStorage.setItem(PINNED_SESSIONS_KEY,JSON.stringify([...pinnedSessions]))}
 function toggleSessionPinned(session){const pinned=!pinnedSessions.has(session.id);if(pinned)pinnedSessions.add(session.id);else pinnedSessions.delete(session.id);persistPinnedSessions();renderProjects();showToast(pinned?'会话已置顶':'已取消置顶')}
 function showNewConversation(){
+  resetSubmittedReading();remoteContextUsage=null;
   $('#sessionTitle').textContent='新对话';
   const chat=$('#chat');AsterDeskSidebar.clearTranscript(chat);chat.className='timeline placeholder new-conversation';chat.textContent='有什么我可以帮你的吗？';
   $('#composer').hidden=false;$('#main').classList.add('with-composer');
@@ -567,19 +616,22 @@ $('#send').onclick=async()=>{
   if(!value&&!attachments.length)return;
   if(creatingConversation)return;
   if(!currentSession&&!await prepareConversation(value))return;
-  const wasActive=turnState.active;
+  const wasActive=turnState.active,firstRequest=isFirstConversationRequest();
   const optimistic=normalizeMessage({id:mobileUuid(),role:'user',content:value,attachments:attachments.map(item=>({id:item.id,name:item.name,kind:item.mimeType?.startsWith('image/')?'image':'file'})),createdAt:new Date().toISOString(),status:'complete'});
+  if(!wasActive){if(firstRequest)beginSubmittedReading(optimistic.id);else resetSubmittedReading()}else optimistic.status='queued';
   upsertMessage(optimistic);renderTranscript();applyDraft('');saveDraft(currentSession,'');
-  if(!wasActive)startTimer(Date.now());
+  if(!wasActive){startTimer(Date.now());if(!firstRequest)scrollToLatest()}
   try{
     const result=await call('turn/start',{sessionId:currentSession,idempotencyKey:'mobile-'+optimistic.id,admission:'queue',input:{text:value,messageId:optimistic.id,...(attachments.length?{attachments:attachments.map(item=>({id:item.id}))}:{})},context:{requestId:'mobile-'+optimistic.id}});
     const turn=result.turn||{};optimistic.turnId=turn.id;optimistic.status=turn.status==='queued'?'queued':'complete';upsertMessage({...optimistic});
     if(turn.status==='queued'){
+      if(!wasActive)resetSubmittedReading();
       updateQueuedTurn(turn);
       if(!wasActive){turnState={active:false,startedAt:0,endedAt:0,visibleEndedAt:0,status:'',activity:''};activeTurnId=null;clearInterval(timerHandle)}
     }else activeTurnId=turn.id||activeTurnId;
     pendingAttachments=[];renderPendingAttachments();renderTranscript();
   }catch(error){
+    if(!wasActive)resetSubmittedReading();
     optimistic.status='error';upsertMessage({...optimistic});if(!wasActive)finishTimer('发送失败',Date.now());else renderTranscript();
     applyDraft(value);saveDraft(currentSession,value);showToast(error instanceof Error?error.message:String(error))
   }

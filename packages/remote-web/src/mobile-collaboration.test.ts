@@ -71,16 +71,19 @@ describe("shared mobile collaboration presentation", () => {
 
   it("only human queued turns receive reorder/cancel controls", () => {
     const root = new Element();
-    const render = new Function("document", "$", `${presentation()}; let queuedTurns=[]; const queuedTurnCopy=()=>"消息",prioritizeQueuedTurn=()=>{},cancelQueuedTurn=()=>{},syncComposerInset=()=>{}; ${section("function renderQueue(){", "function interactionKey(")}; return turns=>{queuedTurns=turns;renderQueue()}`)(documentStub, () => root);
+    const render = new Function("document", "$", `${presentation()}; let queuedTurns=[]; const queueSummary=()=>"[附件] 消息",queuedTurnCopy=()=>"消息",bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{},syncComposerInset=()=>{},queueBusy=false; ${section("function renderQueue(){", "function interactionKey(")}; return turns=>{queuedTurns=turns;renderQueue()}`)(documentStub, () => root);
     render([{ id: "c", sessionMessageId: "callback", queuePosition: 1 }]);
     expect(root.hidden).toBe(true); expect(root.children).toHaveLength(0);
     render([{ id: "c", sessionMessageId: "callback" }, { id: "u", queuePosition: 2 }]);
-    expect(root.children).toHaveLength(1); expect(root.querySelectorAll("button")).toHaveLength(2);
+    expect(root.children).toHaveLength(1); expect(root.querySelectorAll("button")).toHaveLength(3);
+    expect(root.querySelectorAll("button").map(button=>button.textContent)).toEqual(["⠿", "编辑", "取消"]);
+    expect(root.querySelector(".queue-copy")?.textContent).toBe("[附件] 消息");
   });
 
   it("shared transcript adapter navigates provenance without exposing an unavailable source", async () => {
     let props: any;const notices: string[]=[];
     const render = new Function("AsterDeskSidebar", "showToast", `const currentSession='s',transcript=new Map(),turnState={},mobilePreferences={},hasMoreHistory=false,loadingHistory=false,sessions=[],chat={},refresh=async()=>{},selectSession=()=>{};
+      let submittedReading=null,transcriptScrollSignature='';const transcriptContentSignature=()=>'',resetSubmittedReading=()=>{};
       const $=()=>chat,viewportNearBottom=()=>true,visibleMessage=()=>true,groupTranscriptTurns=()=>[],turnProcessMetrics=()=>({}),displayMessageText=()=>'',renderMarkdown=()=>{},messageModelLabel=()=>'',formatMessageTimestamp=()=>null,mobileToolAction=()=>'',mobileToolActionLabel=()=>'',loadOlderHistory=()=>{},openSideAskForMessage=()=>{},renderContext=()=>{},scrollIfPinned=()=>{};
       ${section("function renderTranscript(){", "function formatTokens(")};return renderTranscript`)({renderTranscript: (_: unknown,p: any)=>{props=p}},(value: string)=>notices.push(value));
     render();await props.onSource('deleted');expect(notices).toEqual(['来源会话已删除或当前无权访问']);
@@ -123,6 +126,7 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
   query("#sideAskOverlay").hidden = true;
   return new Function("document", "$", "transport", `${presentation()};${normalizers};
     const text=v=>String(v??'');let ws={},currentSession=null,currentSessionMeta=null,currentSubscription=null,pendingAttachments=[],queuedTurns=[],hasMoreHistory=false,oldestItemId=null,loadingHistory=false,activeTurnId=null,timerHandle=null,turnState={},transcript=new Map(),pendingInteractions=[];
+    const resetSubmittedReading=()=>{},applyRemoteContextUsage=()=>{};let remoteContextUsage=null;
     const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),noop=()=>{},saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=noop,scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
     const startTimer=()=>{},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
@@ -198,5 +202,48 @@ describe("queued prompt text", () => {
     expect(copy({id:'queued',queuedInput:{text,attachmentNames:['说明.txt']}})).toBe(text+'\n附件：说明.txt');
     expect(copy({id:'attachment',queuedInput:{text:'',attachmentNames:['图片.png']}})).toBe('附件：图片.png');
     expect(copy({id:'legacy'})).toBe('等待执行的消息');
+  });
+});
+
+
+describe("first-request reserve eligibility and context authority", () => {
+  function contextHarness() {
+    const nodes = new Map<string, any>();
+    const query = (key: string) => { if (!nodes.has(key)) nodes.set(key, {style:{setProperty:()=>{}},textContent:''});return nodes.get(key); };
+    return new Function('$', `let hasMoreHistory=false,transcript=new Map();const selectedModel=()=>({contextWindow:100000}),formatTokens=String;
+      ${section("let remoteContextUsage=null;", "function renderPendingAttachments(")}
+      return {first:isFirstConversationRequest,apply:applyRemoteContextUsage,render:renderContext,state:()=>remoteContextUsage,messages:transcript,more:()=>{hasMoreHistory=true}};`)(query) as any & {nodes: typeof nodes};
+  }
+  it("only an empty, fully loaded conversation qualifies", () => {
+    const h=contextHarness();expect(h.first()).toBe(true);
+    h.messages.set('old',{role:'user'});expect(h.first()).toBe(false);
+    h.messages.clear();h.more();expect(h.first()).toBe(false);
+  });
+  it("keeps runtime occupancy across history changes and rejects stale generations", () => {
+    const h=contextHarness();h.apply({contextTokens:58000,contextWindow:100000,contextGeneration:1});
+    h.messages.set('last',{role:'assistant',usage:{inputTokens:31000}});h.render();
+    expect(h.state().contextTokens).toBe(58000);
+    h.apply({contextTokens:10000,contextWindow:100000,contextGeneration:2});
+    h.apply({contextTokens:99000,contextGeneration:1});expect(h.state().contextTokens).toBe(10000);
+    h.apply({contextGeneration:3});expect(h.state().contextTokens).toBeUndefined();
+  });
+});
+
+
+describe("compact mobile queue", () => {
+  it("uses one-line attachment prefix without changing original text", () => {
+    const summary = new Function(`const transcript=new Map();${section("function queueSummary(", "function openQueueEditor(")};return queueSummary`)();
+    const turn={queuedInput:{text:"第一行\n第二行",attachmentNames:["image.png"]}};
+    expect(summary(turn)).toBe("[附件] 第一行 第二行");
+    expect(turn.queuedInput.text).toBe("第一行\n第二行");
+    expect(summary({queuedInput:{text:"纯文本"}})).toBe("纯文本");
+    expect(mobileClientHtml({appVersion:"test",subprotocol:"racp.v1"})).toContain("text-overflow:ellipsis");
+  });
+  it("moves once relative to target identity and accepts Host order", async () => {
+    const calls:any[]=[];
+    const api=new Function("call",`${presentation()};let queueBusy=false,currentSession='s',queuedTurns=[{id:'a'},{id:'b'},{id:'c'}];const renderQueue=()=>{},showToast=()=>{};${section("async function moveQueueTurn(","function bindQueueDrag(")};return {moveQueueTurn,get:()=>queuedTurns}`)(async(...args:any[])=>{calls.push(args);return{moved:true,queuedTurns:[{id:'c'},{id:'a'},{id:'b'}]}});
+    await api.moveQueueTurn('c',0);
+    expect(calls).toEqual([['turn/reorder',{turnId:'c',direction:{sessionId:'s',targetId:'a',placement:'before'}}]]);
+    expect(api.get().map((turn:any)=>turn.id)).toEqual(['c','a','b']);
   });
 });

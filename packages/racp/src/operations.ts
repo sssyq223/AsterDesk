@@ -225,6 +225,14 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
       ...(input.includeSnapshot !== undefined ? { includeSnapshot: input.includeSnapshot } : {}),
     });
   });
+  handlers.set("session/attachment/preview", async (context, params) => {
+    const input = check(Type.Object({
+      sessionId: Type.String({ minLength: 1 }), messageId: Type.String({ minLength: 1 }),
+      attachmentIndex: Type.Integer({ minimum: 0, maximum: 99 }),
+    }, { additionalProperties: false }), params);
+    if (!context.operations.attachmentPreviews) throw new RacpError("CAPABILITY_UNAVAILABLE", "image previews are unavailable");
+    return context.operations.attachmentPreviews.read(input);
+  });
   handlers.set("session/history", async (context, params) => {
     const input = check(HistoryParams, params);
     return context.agentHost.history(context.principal, input);
@@ -307,6 +315,16 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
   handlers.set("turn/cancel", async (context, params) => ({
     turn: await context.agentHost.cancelTurn(context.principal, check(TurnIdParams, params).turnId),
   }));
+  handlers.set("turn/edit", async (context, params) => {
+    const input = check(Type.Object({turnId: Type.String({minLength: 1}), text: Type.String()}, {additionalProperties: false}), params);
+    if (Buffer.byteLength(input.text, "utf8") > context.limits.maxPromptBytes) throw new RacpError("PAYLOAD_TOO_LARGE", "prompt exceeds maxPromptBytes");
+    return {turn: await context.agentHost.editQueuedTurn(context.principal, input.turnId, input.text)};
+  });
+  handlers.set("turn/reorder", async (context, params) => {
+    const input = check(Type.Object({turnId: Type.String({minLength: 1}), direction: Type.Union([Type.Literal("up"), Type.Literal("down"), Type.Object({sessionId: Type.String({minLength: 1}), targetId: Type.String({minLength: 1}), placement: Type.Union([Type.Literal("before"), Type.Literal("after")])}, {additionalProperties: false})])}, {additionalProperties: false}), params);
+    const result = await context.agentHost.reorderTurn(context.principal, input.turnId, input.direction);
+    return {...result, queuedTurns: context.agentHost.queuedTurns(context.agentHost.getTurn(input.turnId).sessionId)};
+  });
   handlers.set("turn/prioritize", async (context, params) => ({
     turn: await context.agentHost.prioritizeTurn(context.principal, check(TurnIdParams, params).turnId),
   }));

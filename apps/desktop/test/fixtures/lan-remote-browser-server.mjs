@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { register } from "node:module";
@@ -12,6 +12,9 @@ const { startLanRemoteServer } = await import("../../electron/main/lan-remote-se
 const { IPC } = await import("@asterdesk/shared");
 
 const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-browser-"));
+const fixtureImage=join(dataDir,'preview.png');
+await writeFile(fixtureImage,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=','base64'));
+const {readOpenableImage}=await import('@asterdesk/host-runtime');
 const projects = [
   { id: 1, path: "C:\\work\\asterdesk", name: "AsterDesk" },
   { id: 2, path: "C:\\work\\website", name: "官网" },
@@ -46,6 +49,7 @@ const sessions = [
     messages: [],
   },
 ];
+sessions[1].messages.push({id:'preview-image-message',role:'user',content:'图片预览测试',status:'complete',createdAt:new Date(0).toISOString(),attachments:[{kind:'image',ref:fixtureImage,name:'preview.png',mimeType:'image/png'}]});
 // Optional isolated browser acceptance scenario; never accesses user data or real models.
 const collaborationScenario = process.env.ASTERDESK_LAN_BROWSER_SCENARIO === "collaboration";
 const scenarioRuns = new Map();
@@ -65,6 +69,7 @@ function finishScenario(run, content) {
   scenarioEvent(run, { type: "message_end", message });
   scenarioEvent(run, { type: "agent_end", messageIds: [message.id] });
 }
+const fixtureQueue = [];
 const host = {
   async call(method, params = {}) {
     if (method === "providers.list") return { providers: [{ id: "openai", name: "OpenAI", enabled: true, authKind: "none", defaultModelId: "gpt-test", supportsReasoning: true, supportsVision: true, supportedThinkingLevels: ["off", "medium", "high"], models: [{ id: "gpt-test", alias: "GPT Test", contextWindow: 128000, maxTokens: 4096, thinkingLevels: ["off", "medium", "high"], defaultThinkingLevel: "medium", supportsImages: true }] }] };
@@ -87,7 +92,18 @@ const host = {
       if (index >= 0) sessions.splice(index, 1);
       return { ok: true };
     }
-    if (method.startsWith("session.queue")) return { entries: [] };
+    if (method === "session.queueList") return {entries: fixtureQueue};
+    if (method === "session.queuePush") { fixtureQueue.push({...params,createdAt:new Date().toISOString(),position:fixtureQueue.length+1});return {}; }
+    if (method === "session.queueEditText") {const entry=fixtureQueue.find(item=>item.id===params.id);if(entry)entry.content=params.content;return {updated:Boolean(entry)};}
+    if (method === "session.queueRemove") {const index=fixtureQueue.findIndex(item=>item.id===params.id);if(index>=0)fixtureQueue.splice(index,1);return {removed:index>=0};}
+    if (method === "session.queueReorder") {
+      const index=fixtureQueue.findIndex(item=>item.id===params.id);if(index<0)return {moved:false};
+      const direction=params.direction;
+      if(typeof direction==='object') {const target=fixtureQueue.findIndex(item=>item.id===direction.targetId&&item.sessionId===direction.sessionId);if(target<0)return {moved:false};const [entry]=fixtureQueue.splice(index,1),at=fixtureQueue.findIndex(item=>item.id===direction.targetId);fixtureQueue.splice(at+(direction.placement==='after'?1:0),0,entry);}
+      else {const target=index+(direction==='up'?-1:1);if(target<0||target>=fixtureQueue.length)return {moved:false};[fixtureQueue[index],fixtureQueue[target]]=[fixtureQueue[target],fixtureQueue[index]];}
+      fixtureQueue.forEach((entry,position)=>entry.position=position+1);return {moved:true};
+    }
+    if (method === "session.queuePrioritize") return {};
     if (method === "permissions.pending") return { requests: [] };
     throw new Error(`unexpected host call: ${method}`);
   },
@@ -99,6 +115,7 @@ bridge = createAgentHostBridge({
   isSessionBusy: () => false,
   log: () => undefined,
   invoke: async (channel, args) => {
+    if(channel===IPC.invoke.fsReadImageDataUrl)return readOpenableImage(args[0].ref,dataDir,[dataDir],args[0].mimeType);
     if (collaborationScenario && channel === IPC.invoke.toolResolvePermission) {
       const run = scenarioRuns.get(args[0].requestId);
       if (!run) throw new Error("unknown fixture approval");

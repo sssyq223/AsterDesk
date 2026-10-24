@@ -2675,6 +2675,16 @@ async fn handle_request(
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "entries": entries }))
         }
+        "session.queueEditText" => {
+            let id = params.get("id").and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "missing id", "INVALID_PARAMS"))?;
+            let content = params.get("content").and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "missing content", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let updated = turn_queue::edit_text(&st.db, id, content)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(serde_json::json!({"updated": updated}))
+        }
         "session.queueRemove" => {
             let id = params
                 .get("id")
