@@ -22,10 +22,7 @@ export type QueuedPrompt = {
   priority?: number;
 };
 
-/** Collaboration deliveries remain Host-owned; never offer user edit/send/delete controls. */
-export function isUserQueuedPrompt(prompt: Pick<QueuedPrompt, "sessionMessageId">): boolean {
-  return !prompt.sessionMessageId;
-}
+export { isUserQueuedPrompt } from "@asterdesk/shared";
 
 export type QueuedPromptDirection = "up" | "down" | {
   sessionId: string;

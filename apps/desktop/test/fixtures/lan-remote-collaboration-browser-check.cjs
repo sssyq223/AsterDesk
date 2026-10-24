@@ -1,0 +1,43 @@
+const {chromium}=require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || 'playwright');
+const {spawn}=require('node:child_process');
+const fs=require('node:fs');const path=require('node:path');const assert=require('node:assert/strict');
+const scratch=process.env.PI_SCRATCH_DIR;
+if(!scratch)throw new Error('PI_SCRATCH_DIR is required');
+fs.mkdirSync(scratch,{recursive:true});
+const child=spawn(process.execPath,['apps/desktop/test/fixtures/lan-remote-browser-server.mjs'],{cwd:path.resolve(__dirname,'../../../..'),env:{...process.env,ASTERDESK_LAN_BROWSER_SCENARIO:'collaboration',TEMP:scratch,TMP:scratch},stdio:['ignore','pipe','pipe']});
+let browser;let stderr='';child.stderr.on('data',b=>stderr+=b);
+(async()=>{
+ const address=await new Promise((resolve,reject)=>{let s='';const timer=setTimeout(()=>reject(Error('fixture timeout '+stderr)),30000);child.stdout.on('data',b=>{s+=b;const line=s.split('\n').find(x=>x.startsWith('{'));if(line){clearTimeout(timer);resolve(JSON.parse(line))}});child.once('exit',code=>{clearTimeout(timer);reject(Error('fixture exited '+code+' '+stderr))})});
+ browser=await chromium.launch({headless:true,...(process.env.ASTERDESK_BROWSER_EXECUTABLE?{executablePath:process.env.ASTERDESK_BROWSER_EXECUTABLE}:{})});
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});const page=await context.newPage();
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
+ const u=new URL(address.url);u.hostname='127.0.0.1';await page.goto(u.href);await page.locator('.project-toggle').filter({hasText:'AsterDesk'}).click();await page.getByText('跨端协作与确认测试',{exact:true}).click();
+ await page.getByText('评审通过：消息来源和完成报告已同步。',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'来自 独立评审',exact:true}).waitFor();
+ assert.equal(await page.locator('#chat').innerText().then(s=>s.includes('"error":null')),false);
+ assert.equal(await page.locator('#queueStack').isVisible(),false);
+ await page.screenshot({path:path.join(scratch,'mobile-collaboration-report.png'),fullPage:true});
+ await page.locator('#prompt').fill('开始隔离协作测试');await page.locator('#send').click();
+ await page.getByRole('button',{name:'允许一次',exact:true}).waitFor();
+ // Reload restores the pending approval from Host, without the old socket request id.
+ await page.reload();await page.locator('.project-toggle').filter({hasText:'AsterDesk'}).click();await page.getByText('跨端协作与确认测试',{exact:true}).click();await page.getByRole('button',{name:'允许一次',exact:true}).waitFor();
+ await page.getByRole('button',{name:'允许一次',exact:true}).click();
+ await page.getByText('评审后如何继续？',{exact:true}).waitFor();
+ await page.locator('.choice-chip').filter({hasText:'继续开发'}).click();await page.getByRole('textbox',{name:'输入其他答案',exact:true}).fill('先做备份');
+ // Force a genuine socket disconnect; the page must automatically reattach this session.
+ await page.evaluate(()=>{ws.close()});
+ await page.waitForFunction(()=>Boolean(currentSubscription)&&ws?.readyState===1&&pendingInteractions.some(x=>x.type==='input'),null,{timeout:15000});
+ await page.locator('.choice-chip').filter({hasText:'继续开发'}).click();await page.getByRole('textbox',{name:'输入其他答案',exact:true}).fill('先做备份');
+ await page.screenshot({path:path.join(scratch,'mobile-collaboration-confirm.png'),fullPage:true});
+ await page.getByRole('button',{name:'提交回答',exact:true}).click();
+ await page.getByText(/已收到手机确认并继续执行/).waitFor();
+ const result=await page.locator('#chat').innerText();assert.match(result,/继续开发/);assert.match(result,/先做备份/);
+ const oldCount=await page.locator('.session-message').count();
+ await page.evaluate(()=>ws.close());await page.waitForFunction(()=>Boolean(currentSubscription)&&ws?.readyState===1,null,{timeout:15000});
+ await page.getByText(/已收到手机确认并继续执行/).waitFor();assert.equal(await page.locator('.session-message').count(),oldCount);
+ await page.screenshot({path:path.join(scratch,'mobile-collaboration-complete.png'),fullPage:true});
+ await page.getByRole('button',{name:'来自 独立评审',exact:true}).click();await page.waitForFunction(()=>currentSession==='website-session'&&Boolean(currentSubscription));
+ assert.deepEqual(errors,[]);
+ const output={passed:true,viewport:'390x844',checks:['readable collaboration completion','source footer and navigation','no callback in human queue','approval restored after reload','approval resumes Host execution','custom multi-select answer','automatic reconnect restores pending input','confirmation resumes execution','reconnect retains result without duplicate callback'],errors};
+ fs.writeFileSync(path.join(scratch,'mobile-browser-verification.json'),JSON.stringify(output,null,2));console.log(JSON.stringify(output));
+})().catch(async e=>{console.error(e.stack);if(browser){for(const c of browser.contexts())for(const p of c.pages()){console.error((await p.locator('body').innerText()).slice(0,5000));await p.screenshot({path:path.join(scratch,'mobile-browser-failure.png'),fullPage:true})}}process.exitCode=1}).finally(async()=>{if(browser)await browser.close();child.kill()});

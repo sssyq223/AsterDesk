@@ -6,7 +6,7 @@ const src=fs.readFileSync(root+'components/AskToolCard.tsx','utf8');
 function harness(questions,queued=0){
  let state=[],cursor=0,sent=[];
  const element=(type,props)=>({type,props});
- const mocks={'react':{useMemo:f=>f(),useState:init=>{const i=cursor++;if(!(i in state))state[i]=typeof init==='function'?init():init;return[state[i],v=>state[i]=typeof v==='function'?v(state[i]):v]}},'react/jsx-runtime':{jsx:element,jsxs:element},'react-i18next':{useTranslation:()=>({t:k=>k})},'../stores/app-store':{useAppStore:fn=>fn({resolveAsk:async(...a)=>sent.push(a),showToast:()=>{}})},'./ui':{Button:'button'}};
+ const mocks={'@asterdesk/shared':require('../../../packages/shared/dist/chat-presentation.js'),'react':{useMemo:f=>f(),useState:init=>{const i=cursor++;if(!(i in state))state[i]=typeof init==='function'?init():init;return[state[i],v=>state[i]=typeof v==='function'?v(state[i]):v]}},'react/jsx-runtime':{jsx:element,jsxs:element},'react-i18next':{useTranslation:()=>({t:k=>k})},'../stores/app-store':{useAppStore:fn=>fn({resolveAsk:async(...a)=>sent.push(a),showToast:()=>{}})},'./ui':{Button:'button'}};
  const exp={};new Function('require','exports',ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2023}}).outputText)(id=>{assert.ok(id in mocks,id);return mocks[id]},exp);
  return {render(){cursor=0;return exp.AskToolCard({request:{id:'fixture',questions},queued})},sent};
 }

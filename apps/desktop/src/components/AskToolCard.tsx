@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AskToolQuestion } from "@asterdesk/shared";
+import { questionAnswerValues, type AskToolQuestion } from "@asterdesk/shared";
 import type { PendingAsk } from "../lib/pending-asks";
 import { useAppStore } from "../stores/app-store";
 import { Button } from "./ui";
@@ -33,12 +33,8 @@ export function AskToolCard({ request, queued = 0 }: { request: PendingAsk; queu
   const current = request.questions[index];
   const currentDraft = drafts[index];
 
-  const currentValues = (draft: DraftAnswer): string[] => [
-    ...draft.values,
-    ...(draft.customSelected && draft.customText.trim()
-      ? [draft.customText.trim()]
-      : []),
-  ];
+  const currentValues = (draft: DraftAnswer): string[] =>
+    questionAnswerValues(draft.values, draft.customText, draft.customSelected);
 
   const statuses = useMemo(
     () =>

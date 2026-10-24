@@ -46,6 +46,25 @@ const sessions = [
     messages: [],
   },
 ];
+// Optional isolated browser acceptance scenario; never accesses user data or real models.
+const collaborationScenario = process.env.ASTERDESK_LAN_BROWSER_SCENARIO === "collaboration";
+const scenarioRuns = new Map();
+const collaborationOrigin = { kind: "completion", sourceSessionId: "website-session", sourceTitle: "独立评审", messageId: "fixture-callback", replyToMessageId: "fixture-task" };
+if (collaborationScenario) {
+  sessions[0].title = "跨端协作与确认测试";
+  sessions[1].title = "独立评审";
+  sessions[0].messages.push({ id: "fixture-callback", role: "user", status: "complete", createdAt: new Date().toISOString(), sessionMessage: collaborationOrigin, content: JSON.stringify({ sessionId: "website-session", messageId: "fixture-task", status: "completed", result: "评审通过：消息来源和完成报告已同步。", error: null }) });
+}
+function scenarioEvent(run, event) {
+  if (event.type === "message_end") sessions.find(session => session.id === run.sessionId)?.messages.push(event.message);
+  bridge.ingest({ sessionId: run.sessionId, turnId: run.turnId, ts: Date.now(), event });
+}
+function finishScenario(run, content) {
+  const message = { id: `result-${run.turnId}`, role: "assistant", content, createdAt: new Date().toISOString(), status: "complete" };
+  scenarioEvent(run, { type: "message_start", message });
+  scenarioEvent(run, { type: "message_end", message });
+  scenarioEvent(run, { type: "agent_end", messageIds: [message.id] });
+}
 const host = {
   async call(method, params = {}) {
     if (method === "providers.list") return { providers: [{ id: "openai", name: "OpenAI", enabled: true, authKind: "none", defaultModelId: "gpt-test", supportsReasoning: true, supportsVision: true, supportedThinkingLevels: ["off", "medium", "high"], models: [{ id: "gpt-test", alias: "GPT Test", contextWindow: 128000, maxTokens: 4096, thinkingLevels: ["off", "medium", "high"], defaultThinkingLevel: "medium", supportsImages: true }] }] };
@@ -80,6 +99,20 @@ bridge = createAgentHostBridge({
   isSessionBusy: () => false,
   log: () => undefined,
   invoke: async (channel, args) => {
+    if (collaborationScenario && channel === IPC.invoke.toolResolvePermission) {
+      const run = scenarioRuns.get(args[0].requestId);
+      if (!run) throw new Error("unknown fixture approval");
+      if (args[0].decision === "deny") setTimeout(() => finishScenario(run, "已拒绝，未执行操作。"), 50);
+      else setTimeout(() => scenarioEvent(run, { type: "asktool_request", request: { requestId: `input-${run.turnId}`, sessionId: run.sessionId, toolCallId: "fixture-input", questions: [{ question: "评审后如何继续？", options: ["继续开发", "只汇报"], multiSelect: true }] } }), 50);
+      scenarioRuns.set(`input-${run.turnId}`, run);
+      return { accepted: true };
+    }
+    if (collaborationScenario && channel === IPC.invoke.askToolResolve) {
+      const run = scenarioRuns.get(args[0].requestId);
+      if (!run) throw new Error("unknown fixture input");
+      setTimeout(() => finishScenario(run, "已收到手机确认并继续执行。回答：" + JSON.stringify(args[0].answers)), 50);
+      return { accepted: true };
+    }
     if (channel === IPC.invoke.agentCompact) return { accepted: true };
     if (channel === IPC.invoke.promptEnhance) return { enhancedDraft: `请清晰、具体地完成以下任务：${args[0]?.draft ?? ""}` };
     if (channel === IPC.invoke.projectRemove) {
@@ -95,7 +128,17 @@ bridge = createAgentHostBridge({
     }
     if (channel !== IPC.invoke.agentPrompt) return {};
     const sessionId = args[0].sessionId;
-    const turnId = "rt_browser";
+    const turnId = collaborationScenario ? `rt_browser_${Date.now()}` : "rt_browser";
+    if (collaborationScenario) {
+      const run = { sessionId, turnId };
+      const requestId = `approval-${turnId}`;
+      scenarioRuns.set(requestId, run);
+      setTimeout(() => {
+        scenarioEvent(run, { type: "agent_start" });
+        scenarioEvent(run, { type: "tool_permission_request", request: { requestId, sessionId, toolCallId: "fixture-permission", toolName: "Review", argsPreview: { task: "隔离协作测试" }, risk: "low", reason: "确认后继续测试，无文件操作" } });
+      }, 100);
+      return { accepted: true, turnId };
+    }
     const assistant = { id: `live-${Date.now()}`, role: "assistant", content: "", createdAt: new Date().toISOString(), status: "streaming" };
     const events = [
       { delay: 120, event: { type: "agent_start" } },

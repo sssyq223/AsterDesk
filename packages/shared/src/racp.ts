@@ -142,6 +142,8 @@ export const RacpTurnSchema = Type.Object({
   status: RacpTurnStatusSchema,
   admission: RacpTurnAdmissionSchema,
   queuePosition: Type.Optional(Type.Integer({ minimum: 1 })),
+  /** Host-owned collaboration delivery identity; not an authorization grant. */
+  sessionMessageId: Type.Optional(Type.String({ minLength: 1 })),
   effectivePermissionMode: RacpPermissionModeSchema,
   idempotencyKey: Type.Optional(Type.String()),
   startedAt: Type.Optional(Type.String()),

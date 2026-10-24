@@ -295,6 +295,9 @@ describe("AgentHost turns", () => {
     const [started, queued] = await Promise.all([first, second]);
     expect(started.turn.status).toBe("running");
     expect(queued.turn.status).toBe("queued");
+    expect(queued.turn.sessionMessageId).toBe("m2");
+    expect(host.queuedTurns("s1")[0]?.sessionMessageId).toBe("m2");
+    expect(started.turn.sessionMessageId).toBe("m1");
     expect(runtime.prompts.filter((request) => request.sessionId === "s1").map((request) => request.sessionMessageId)).toEqual(["m1"]);
     expect(host.queueEntries("s1")[0]?.sessionMessageId).toBe("m2");
     host.ingest(envelope("s1", started.turn.id, { type: "agent_end", messageIds: [] }));

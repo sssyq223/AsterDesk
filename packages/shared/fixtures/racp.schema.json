@@ -222,6 +222,10 @@
         "type": "integer",
         "minimum": 1
       },
+      "sessionMessageId": {
+        "type": "string",
+        "minLength": 1
+      },
       "effectivePermissionMode": {
         "anyOf": [
           {
@@ -723,6 +727,10 @@
             "type": "integer",
             "minimum": 1
           },
+          "sessionMessageId": {
+            "type": "string",
+            "minLength": 1
+          },
           "effectivePermissionMode": {
             "anyOf": [
               {
@@ -846,6 +854,10 @@
             "queuePosition": {
               "type": "integer",
               "minimum": 1
+            },
+            "sessionMessageId": {
+              "type": "string",
+              "minLength": 1
             },
             "effectivePermissionMode": {
               "anyOf": [
