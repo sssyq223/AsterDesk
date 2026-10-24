@@ -221,7 +221,7 @@ fn memory_management_v22_migration_preserves_pending_and_confirmed_origins() {
     db.conn().execute_batch("INSERT INTO memory_candidates SELECT * FROM old_candidates; DROP TABLE old_candidates; PRAGMA user_version=22;").unwrap();
     drop(db);
     let migrated=Database::open(&path).unwrap();
-    assert_eq!(migrated.conn().query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),23);
+    assert_eq!(migrated.conn().query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),SCHEMA_VERSION);
     crate::sessions::delete_session(&migrated,"pilot").unwrap();
     let all=migrated.memory_manage(&json!({})).unwrap(); assert_eq!(all["total"],1); assert_eq!(all["candidateTotal"],1);
     assert_eq!(all["origins"][0]["title"],"Migration source");

@@ -14,6 +14,8 @@ mod projections;
 mod provenance;
 mod repository;
 mod settlement;
+mod task_grants;
+pub const TASK_GRANTS_SCHEMA: &str = task_grants::SCHEMA;
 pub use provenance::{prepare_append, validate_replacement};
 pub use repository::{get, Message};
 pub use settlement::{begin_turn, recover, settle_turn};
@@ -33,6 +35,11 @@ pub(super) fn string<'a>(input: &'a Value, key: &str, limit: usize) -> Result<&'
 }
 
 fn send_record(db: &Database, input: &Value, target: &str, kind: &str) -> Result<Message> {
+    send_record_with_hops(db, input, target, kind, None)
+}
+
+// Only the validated durable-grant path may supply a saved hop budget.
+fn send_record_with_hops(db: &Database, input: &Value, target: &str, kind: &str, saved_hops: Option<i64>) -> Result<Message> {
     let source = string(input, "sourceSessionId", 256)?;
     let plugin = string(input, "pluginId", 256)?;
     let content = string(input, "content", 65_536)?;
@@ -94,11 +101,11 @@ fn send_record(db: &Database, input: &Value, target: &str, kind: &str) -> Result
         error: None,
         created_at: at.clone(),
         updated_at: at,
-        remaining_hops: repository::remaining_hops(
-            db,
-            source,
-            input.get("sourceTurnId").and_then(Value::as_str),
-        )?,
+        remaining_hops: match saved_hops {
+            Some(hops) if (1..=8).contains(&hops) => hops,
+            Some(_) => return Err(anyhow!("LIMIT_EXCEEDED: invalid task communication budget")),
+            None => repository::remaining_hops(db, source, input.get("sourceTurnId").and_then(Value::as_str))?,
+        },
         permission_ceiling,
     };
     repository::insert(db, &message, key)?;
@@ -106,6 +113,13 @@ fn send_record(db: &Database, input: &Value, target: &str, kind: &str) -> Result
 }
 
 fn spawn(db: &Database, input: &Value) -> Result<Value> {
+    let tx = db.conn().unchecked_transaction()?;
+    let result = spawn_record(db, input, None)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+fn spawn_record(db: &Database, input: &Value, saved_hops: Option<i64>) -> Result<Value> {
     let source = string(input, "sourceSessionId", 256)?;
     let plugin = string(input, "pluginId", 256)?;
     let key = string(input, "idempotencyKey", 256)?;
@@ -118,7 +132,6 @@ fn spawn(db: &Database, input: &Value) -> Result<Value> {
     }
     // Worker limits are read inside the transaction so the counts cannot go
     // stale between the check and the session/link inserts below.
-    let tx = db.conn().unchecked_transaction()?;
     let is_worker: bool = db.conn().query_row(
         "SELECT EXISTS(SELECT 1 FROM session_collaboration_links WHERE session_id=?1)",
         params![source],
@@ -170,13 +183,13 @@ fn spawn(db: &Database, input: &Value) -> Result<Value> {
         },
     )?;
     db.conn().execute("INSERT INTO session_collaboration_links(session_id,created_by_session_id,plugin_id,created_at) VALUES(?1,?2,?3,?4)",params![created.id,source,plugin,now_ms()])?;
-    let message = send_record(db, input, &created.id, "task")?;
-    tx.commit()?;
+    let message = send_record_with_hops(db, input, &created.id, "task", saved_hops)?;
     Ok(json!({"sessionId":created.id,"message":message}))
 }
 
 pub fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
     match method {
+        method if method.starts_with("session.collaboration.taskGrant.") => task_grants::handle(db, method, input),
         "session.collaboration.spawn" => spawn(db, input),
         "session.collaboration.send" => {
             let target = string(input, "sessionId", 256)?;

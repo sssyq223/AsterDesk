@@ -1,0 +1,257 @@
+//! Host-only durable authority. Never accept source identity from an Agent payload:
+//! the desktop adapter authenticates the live tool invocation before grant creation.
+use super::{permissions, repository, string, Message};
+use crate::{
+    db::{canonical_project_path, now_ms, Database},
+    sessions,
+};
+use anyhow::{anyhow, Result};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+pub const SCHEMA: &str = include_str!("task_grants.sql");
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Grant {
+    pub id: String,
+    pub task_id: String,
+    pub source_session_id: String,
+    pub source_turn_id: String,
+    pub plugin_id: String,
+    pub project_path: String,
+    pub permission_ceiling: String,
+    pub provider_id: String,
+    pub model_id: String,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub max_deliveries: i64,
+    pub revoked_at: Option<i64>,
+    pub remaining_hops: i64,
+}
+fn get(db: &Database, id: &str) -> Result<Grant> {
+    db.conn().query_row("SELECT id,task_id,source_session_id,source_turn_id,plugin_id,project_path,permission_ceiling,provider_id,model_id,created_at,expires_at,max_deliveries,revoked_at,remaining_hops FROM assistant_task_grants WHERE id=?1",params![id],|r|Ok(Grant {
+        id:r.get(0)?, task_id:r.get(1)?, source_session_id:r.get(2)?, source_turn_id:r.get(3)?, plugin_id:r.get(4)?, project_path:r.get(5)?, permission_ceiling:r.get(6)?, provider_id:r.get(7)?, model_id:r.get(8)?, created_at:r.get(9)?, expires_at:r.get(10)?, max_deliveries:r.get(11)?, revoked_at:r.get(12)?, remaining_hops:r.get(13)?,
+    })).optional()?.ok_or_else(||anyhow!("NOT_FOUND: task grant"))
+}
+fn session_scope(db: &Database, id: &str) -> Result<(String, Option<String>, Option<String>)> {
+    let row = sessions::get_session_with_options(
+        db,
+        id,
+        sessions::SessionReadOptions {
+            message_limit: Some(1),
+            content_limit: Some(1),
+            ..Default::default()
+        },
+    )?
+    .ok_or_else(|| anyhow!("NOT_FOUND: task session"))?;
+    let path = row
+        .summary
+        .project_path
+        .as_deref()
+        .and_then(canonical_project_path)
+        .ok_or_else(|| anyhow!("PERMISSION_DENIED: task requires a project workspace"))?;
+    Ok((path, row.summary.provider_id, row.summary.model_id))
+}
+fn active(db: &Database, grant: &Grant) -> Result<()> {
+    if grant.revoked_at.is_some() || grant.expires_at <= now_ms() {
+        return Err(anyhow!("PERMISSION_DENIED: task grant revoked or expired"));
+    }
+    permissions::check_target(db, &grant.source_session_id, &grant.permission_ceiling)?;
+    if session_scope(db, &grant.source_session_id)?.0 != grant.project_path {
+        return Err(anyhow!("PERMISSION_DENIED: source workspace changed"));
+    }
+    Ok(())
+}
+fn target(db: &Database, grant: &Grant, id: &str) -> Result<(String, String)> {
+    if id == grant.source_session_id {
+        return Err(anyhow!(
+            "PERMISSION_DENIED: assistant cannot execute its own work task"
+        ));
+    }
+    permissions::check_target(db, id, &grant.permission_ceiling)?;
+    permissions::check_target(
+        db,
+        id,
+        &permissions::effective_mode(db, &grant.source_session_id)?,
+    )?;
+    let (path, provider, model) = session_scope(db, id)?;
+    if path != grant.project_path {
+        return Err(anyhow!("PERMISSION_DENIED: target outside task workspace"));
+    }
+    Ok((
+        provider
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| anyhow!("MODEL_NOT_CONFIGURED: worker provider missing"))?,
+        model
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| anyhow!("MODEL_NOT_CONFIGURED: worker model missing"))?,
+    ))
+}
+fn create(db: &Database, input: &Value) -> Result<Value> {
+    let source = string(input, "sourceSessionId", 256)?;
+    let turn = string(input, "sourceTurnId", 256)?;
+    let plugin = string(input, "pluginId", 256)?;
+    let task = string(input, "taskId", 128)?;
+    let provider = string(input, "providerId", 256)?;
+    let model = string(input, "modelId", 512)?;
+    let expires = input
+        .get("expiresAt")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| anyhow!("INVALID_ARGUMENT: expiresAt required"))?;
+    let maximum = input
+        .get("maxDeliveries")
+        .and_then(Value::as_i64)
+        .unwrap_or(8);
+    let now = now_ms();
+    if expires <= now || expires > now + 24 * 60 * 60 * 1000 || !(1..=8).contains(&maximum) {
+        return Err(anyhow!(
+            "INVALID_ARGUMENT: grant lifetime or delivery budget out of bounds"
+        ));
+    }
+    let tx = db.conn().unchecked_transaction()?;
+    let live: bool = db.conn().query_row(
+        "SELECT EXISTS(SELECT 1 FROM turns WHERE id=?1 AND session_id=?2 AND status='running')",
+        params![turn, source],
+        |r| r.get(0),
+    )?;
+    let worker: bool = db.conn().query_row(
+        "SELECT EXISTS(SELECT 1 FROM session_collaboration_links WHERE session_id=?1)",
+        params![source],
+        |r| r.get(0),
+    )?;
+    if !live || worker {
+        return Err(anyhow!(
+            "PERMISSION_DENIED: grant requires an active assistant source turn"
+        ));
+    }
+    let hops = repository::remaining_hops(db, source, Some(turn))?;
+    let ceiling = permissions::effective_mode(db, source)?;
+    permissions::check_target(db, source, &ceiling)?;
+    let path = session_scope(db, source)?.0;
+    let existing:Option<String>=db.conn().query_row("SELECT id FROM assistant_task_grants WHERE plugin_id=?1 AND source_session_id=?2 AND task_id=?3",params![plugin,source,task],|r|r.get(0)).optional()?;
+    if let Some(id) = existing {
+        let grant = get(db, &id)?;
+        if grant.provider_id != provider
+            || grant.model_id != model
+            || grant.expires_at != expires
+            || grant.max_deliveries != maximum
+            || grant.project_path != path
+            || grant.permission_ceiling != ceiling
+        {
+            return Err(anyhow!(
+                "IDEMPOTENCY_CONFLICT: task authorization already registered"
+            ));
+        }
+        active(db, &grant)?;
+        tx.commit()?;
+        return Ok(json!({"grant":grant}));
+    }
+    let id = Uuid::new_v4().to_string();
+    db.conn().execute("INSERT INTO assistant_task_grants(id,task_id,source_session_id,source_turn_id,plugin_id,project_path,permission_ceiling,provider_id,model_id,created_at,expires_at,max_deliveries,remaining_hops) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",params![id,task,source,turn,plugin,path,ceiling,provider,model,now,expires,maximum,hops])?;
+    let grant = get(db, &id)?;
+    tx.commit()?;
+    Ok(json!({"grant":grant}))
+}
+fn dispatch(db: &Database, input: &Value) -> Result<Value> {
+    let id = string(input, "grantId", 256)?;
+    let key = string(input, "idempotencyKey", 80)?;
+    let content = string(input, "content", 65_536)?;
+    let session = input
+        .get("sessionId")
+        .map(|_| string(input, "sessionId", 256))
+        .transpose()?;
+    let title = input
+        .get("title")
+        .map(|_| string(input, "title", 80))
+        .transpose()?;
+    let request = json!({"content":content,"sessionId":session,"title":title}).to_string();
+    let tx = db.conn().unchecked_transaction()?;
+    let grant = get(db, id)?;
+    let prior:Option<(String,String)>=db.conn().query_row("SELECT message_id,request_json FROM assistant_task_deliveries WHERE grant_id=?1 AND delivery_key=?2",params![id,key],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+    if let Some((message_id, saved)) = prior {
+        if saved != request {
+            return Err(anyhow!("IDEMPOTENCY_CONFLICT: delivery payload changed"));
+        }
+        // Read-only reconciliation remains possible after revocation. begin_turn
+        // still denies executing a queued receipt whose grant is no longer valid.
+        let message =
+            repository::get(db, &message_id)?.ok_or_else(|| anyhow!("NOT_FOUND: task delivery"))?;
+        tx.commit()?;
+        return Ok(json!({"message":message}));
+    }
+    active(db, &grant)?;
+    let used: i64 = db.conn().query_row(
+        "SELECT COUNT(*) FROM assistant_task_deliveries WHERE grant_id=?1",
+        params![id],
+        |r| r.get(0),
+    )?;
+    if used >= grant.max_deliveries {
+        return Err(anyhow!("LIMIT_EXCEEDED: task delivery budget exhausted"));
+    }
+    let args = json!({"sourceSessionId":grant.source_session_id,"sourceTurnId":grant.source_turn_id,"pluginId":grant.plugin_id,"content":content,"idempotencyKey":format!("task:{}:{}",id,key),"notifyOnCompletion":false,"title":title,"providerId":grant.provider_id,"modelId":grant.model_id});
+    let message = if let Some(target_id) = session {
+        target(db, &grant, target_id)?;
+        super::send_record_with_hops(db, &args, target_id, "task", Some(grant.remaining_hops))?
+    } else {
+        let result = super::spawn_record(db, &args, Some(grant.remaining_hops))?;
+        repository::get(db, string(&result["message"], "id", 256)?)?
+            .ok_or_else(|| anyhow!("NOT_FOUND: spawned task delivery"))?
+    };
+    let (provider, model) = target(db, &grant, &message.target_session_id)?;
+    db.conn().execute("INSERT INTO assistant_task_deliveries(grant_id,delivery_key,message_id,request_json,provider_id,model_id) VALUES(?1,?2,?3,?4,?5,?6)",params![id,key,message.id,request,provider,model])?;
+    let persisted = repository::get(db, &message.id)?
+        .ok_or_else(|| anyhow!("NOT_FOUND: persisted task delivery"))?;
+    tx.commit()?;
+    Ok(json!({"message":persisted}))
+}
+/// This is called in the actual turn-admission transaction, not just at enqueue.
+pub(super) fn check_begin(
+    db: &Database,
+    message: &Message,
+    provider: Option<&str>,
+    model: Option<&str>,
+) -> Result<()> {
+    let link:Option<(String,String,String)>=db.conn().query_row("SELECT grant_id,provider_id,model_id FROM assistant_task_deliveries WHERE message_id=?1",params![message.id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?;
+    if let Some((id, saved_provider, saved_model)) = link {
+        let grant = get(db, &id)?;
+        active(db, &grant)?;
+        let (current_provider, current_model) = target(db, &grant, &message.target_session_id)?;
+        if current_provider != saved_provider
+            || current_model != saved_model
+            || provider != Some(saved_provider.as_str())
+            || model != Some(saved_model.as_str())
+        {
+            return Err(anyhow!(
+                "PERMISSION_DENIED: worker model changed after task admission"
+            ));
+        }
+    }
+    Ok(())
+}
+pub(super) fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
+    match method {
+        "session.collaboration.taskGrant.create" => create(db, input),
+        "session.collaboration.taskGrant.get" => {
+            Ok(json!({"grant":get(db,string(input,"grantId",256)?)?}))
+        }
+        "session.collaboration.taskGrant.dispatch" => dispatch(db, input),
+        "session.collaboration.taskGrant.revoke" => {
+            let grant = get(db, string(input, "grantId", 256)?)?;
+            if grant.plugin_id != string(input, "pluginId", 256)?
+                || grant.source_session_id != string(input, "sourceSessionId", 256)?
+            {
+                return Err(anyhow!("PERMISSION_DENIED: task grant owner mismatch"));
+            }
+            db.conn().execute(
+                "UPDATE assistant_task_grants SET revoked_at=COALESCE(revoked_at,?2) WHERE id=?1",
+                params![grant.id, now_ms()],
+            )?;
+            Ok(json!({"grant":get(db,&grant.id)?}))
+        }
+        _ => Err(anyhow!("NOT_FOUND: unknown task grant operation")),
+    }
+}
+#[cfg(test)]
+mod tests;
