@@ -1,3 +1,4 @@
+import { SharedChatView } from "../../../lib/shared-chat-view";
 import { memoryToolDisplay } from "../../../lib/memory-tool-display";
 import {
   Fragment,
@@ -617,9 +618,7 @@ export const ActivityGroup = memo(function ActivityGroup({
             }`} aria-hidden>
               {headerIcon}
             </span>
-            <span className={`tool-activity-label ${live ? "running" : ""}`}>
-              {headerLabel}
-            </span>
+            <SharedChatView kind="activity" label={headerLabel} running={live} />
             {hasSubagentTopology && !live ? (
               <span className="subagent-activity-metrics">
                 {t("chat.subagentCount", { count: subagentSummary.total })}

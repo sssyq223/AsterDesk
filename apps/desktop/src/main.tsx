@@ -9,6 +9,11 @@ import { PluginLauncher } from "./components/PluginLauncher";
 import { initLanguageSync, resolveOsLocale } from "./lib/app-language";
 import { installScrollbarReveal } from "./lib/scrollbar-reveal";
 import "./styles/globals.css";
+import { sharedChatCss } from "@asterdesk/shared";
+const chatStyle = document.createElement("style");
+chatStyle.dataset.sharedChat = "true";
+chatStyle.textContent = sharedChatCss;
+document.head.appendChild(chatStyle);
 
 const rendererSurface = new URLSearchParams(window.location.search).get("surface");
 if (rendererSurface) document.documentElement.dataset.surface = rendererSurface;

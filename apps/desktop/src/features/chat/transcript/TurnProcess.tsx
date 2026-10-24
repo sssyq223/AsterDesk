@@ -1,3 +1,4 @@
+import { SharedChatView } from "../../../lib/shared-chat-view";
 import { Fragment, memo, useContext, useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
@@ -119,14 +120,7 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
       ? [terminalStatus]
       : [elapsed, steps].filter((value): value is string => Boolean(value));
   return <span className="tool-activity-label turn-process-label">
-    {segments.length
-      ? segments.map((segment, index) => (
-          <Fragment key={`${segment}-${index}`}>
-            {index > 0 ? <span className="transcript-meta-separator" aria-hidden>·</span> : null}
-            {segment}
-          </Fragment>
-        ))
-      : null}
+    <SharedChatView kind="summary" elapsed={segments[0]} steps={segments[1]} />
   </span>;
 });
 

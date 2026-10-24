@@ -80,7 +80,7 @@ export function PermissionCard({
 
   return (
     <section
-      className={`permission-card risk-${risk}`}
+      className={`permission-card chat-ui risk-${risk}`}
       role="region"
       aria-label={t("permission.title")}
     >
@@ -130,6 +130,7 @@ export function PermissionCard({
       <div className="permission-card-actions">
         <Button
           variant="ghost"
+          className="chat-action chat-action-primary"
           disabled={resolving}
           onClick={() => void resolve("deny")}
         >
@@ -137,6 +138,7 @@ export function PermissionCard({
         </Button>
         <Button
           variant="secondary"
+          className="chat-action chat-action-primary"
           disabled={resolving}
           onClick={() => void resolve("allow-session")}
         >
@@ -144,6 +146,7 @@ export function PermissionCard({
         </Button>
         <Button
           variant="primary"
+          className="chat-action chat-action-primary"
           disabled={resolving}
           onClick={() => void resolve("allow-once")}
         >

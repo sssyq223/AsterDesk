@@ -4,6 +4,7 @@ import { questionAnswerValues, type AskToolQuestion } from "@asterdesk/shared";
 import type { PendingAsk } from "../lib/pending-asks";
 import { useAppStore } from "../stores/app-store";
 import { Button } from "./ui";
+import { SharedChatView } from "../lib/shared-chat-view";
 
 type DraftAnswer = {
   values: string[];
@@ -119,7 +120,7 @@ export function AskToolCard({ request, queued = 0 }: { request: PendingAsk; queu
   };
 
   return (
-    <section className="asktool-card" role="region" aria-label={t("askTool.title")}>
+    <section className="asktool-card chat-ui chat-confirm-card" role="region" aria-label={t("askTool.title")}>
       <div className="asktool-card-header">
         <div>
           <div className="asktool-card-title" role="status" aria-live="polite">
@@ -164,27 +165,25 @@ export function AskToolCard({ request, queued = 0 }: { request: PendingAsk; queu
             <button
               key={option}
               type="button"
-              className={`asktool-option ${selected ? "selected" : ""}`}
+              className={`asktool-option chat-choice-button ${selected ? "selected" : ""}`}
               aria-pressed={current.multiSelect ? selected : undefined}
               aria-checked={!current.multiSelect ? selected : undefined}
               role={current.multiSelect ? "checkbox" : "radio"}
               onClick={() => selectOption(option)}
             >
-              <span className="asktool-option-mark" aria-hidden></span>
-              <span>{option}</span>
+              <SharedChatView kind="choice" label={option} selected={selected} multiple={current.multiSelect} />
             </button>
           );
         })}
         <button
           type="button"
-          className={`asktool-option asktool-custom-option ${currentDraft.customSelected ? "selected" : ""}`}
+          className={`asktool-option chat-choice-button asktool-custom-option ${currentDraft.customSelected ? "selected" : ""}`}
           aria-pressed={current.multiSelect ? currentDraft.customSelected : undefined}
           aria-checked={!current.multiSelect ? currentDraft.customSelected : undefined}
           role={current.multiSelect ? "checkbox" : "radio"}
           onClick={() => selectOption(CUSTOM_OPTION)}
         >
-          <span className="asktool-option-mark" aria-hidden></span>
-          <span>{t("askTool.customOption")}</span>
+          <SharedChatView kind="choice" label={t("askTool.customOption")} selected={currentDraft.customSelected} />
         </button>
       </div>
       {currentDraft.customSelected ? (
@@ -214,7 +213,7 @@ export function AskToolCard({ request, queued = 0 }: { request: PendingAsk; queu
         <Button variant="ghost" disabled={resolving} onClick={skip}>
           {t("askTool.skip")}
         </Button>
-        <Button variant="primary" disabled={resolving} onClick={next}>
+        <Button variant="primary" className="chat-action chat-action-primary" disabled={resolving} onClick={next}>
           {index === request.questions.length - 1 ? t("askTool.submit") : t("askTool.next")}
         </Button>
       </div>
