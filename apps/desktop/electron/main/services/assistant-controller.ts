@@ -133,7 +133,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     snapshot: () => serial(snapshot),
     open: (projectPath: string) => serial(async () => {
       await load(); const project = await canonical(clean(projectPath,4096));
-      const projects = await host().call<{ projects: { path: string }[] }>("project.list");
+      const projects = await host().call<{ projects: { path: string }[] }>("projects.list");
       let found = false; for (const item of projects.projects) { try { if (await canonical(item.path) === project) found = true; } catch {} }
       if (!found) throw Error("请先在 AsterDesk 中打开该项目");
       const existing = state.sessions.find(s => s.projectPath === project);
