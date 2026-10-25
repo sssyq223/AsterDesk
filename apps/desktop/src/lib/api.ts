@@ -549,6 +549,7 @@ export type MemoryCandidate = {
   resolvedAt?: number;
 };
 export const api = {
+  onAssistantTasksChanged: (listener: () => void) => window.piDesktop?.on(IPC.event.assistantTasksChanged, () => listener()) ?? (() => undefined),
   assistantSnapshot: () => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantSnapshot),
   assistantOpen: (projectPath: string) => invoke<{projectPath:string;sessionId:string}>(IPC.invoke.assistantOpen, projectPath),
   assistantCreate: (input: import("@asterdesk/shared").AssistantCreateInput) => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantCreate, input),

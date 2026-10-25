@@ -8,7 +8,7 @@ function fixture() {
   const local = vi.fn(async () => ({ ok: true, content: "scoped status" }));
   Object.assign(sidecar, {
     host: { call }, child: { stdin: { write, writable: true, destroyed: false } },
-    localTools: new Map([['AssistantStatus',local],['BrowserPreview',local],['plugin_evil',local]]),
+    localTools: new Map([['AssistantStatus',local],['AssistantProposeTask',local],['BrowserPreview',local],['plugin_evil',local]]),
     localToolTimers: new Set(),
   });
   sidecar.setAssistantSessionResolver(async (id: string) => id === "assistant");
@@ -34,6 +34,13 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
       expect(result.error.data.errorCode).toBe("PERMISSION_DENIED");expect(f.call).not.toHaveBeenCalled();expect(f.local).not.toHaveBeenCalled();
     },
   );
+  it("proposal tool requires assistant provenance and stays local",async()=>{
+    const f=fixture();const args={title:"Task",objective:"Goal",acceptance:"Tests pass"};
+    expect((await f.request("tools.execute",{sessionId:"worker",toolName:"AssistantProposeTask",args},"worker")).error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(f.local).not.toHaveBeenCalled();
+    expect((await f.request("tools.execute",{sessionId:"assistant",toolName:"AssistantProposeTask",args})).result.ok).toBe(true);
+    expect(f.local).toHaveBeenCalledOnce();expect(f.call).not.toHaveBeenCalled();
+  });
   it("allows the scoped status handler but never forwards it to Rust",async()=>{
     const f=fixture();expect((await f.request("tools.execute",{sessionId:"assistant",toolName:"AssistantStatus",args:{}})).result.ok).toBe(true);
     expect(f.local).toHaveBeenCalledOnce();expect(f.call).not.toHaveBeenCalled();

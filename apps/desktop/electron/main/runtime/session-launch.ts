@@ -652,7 +652,7 @@ export function createSessionLaunchRuntime({
           supportedThinkingLevels: [...thinkingCapabilities.supportedThinkingLevels],
           ...(modelConfig ? { modelConfig } : {}),
         },
-        pluginTools: assistantCoordinator ? [{name:"AssistantStatus",description:"查询当前助理已登记任务和最近汇报的有限摘要，不会创建任务或授予权限。",parameters:{type:"object",properties:{},additionalProperties:false}}] : [
+        pluginTools: assistantCoordinator ? [{name:"AssistantStatus",description:"查询当前助理已登记任务和最近汇报的有限摘要，不会创建任务或授予权限。",parameters:{type:"object",properties:{},additionalProperties:false}}, {name:"AssistantProposeTask",description:"将用户明确交办的工作保存为待确认提案，不授予权限、不派工。用户须在聊天任务确认卡或任务与汇报中核对并确认。不要凭空填写验收标准或时间；缺少重要信息先询问。",parameters:{type:"object",additionalProperties:false,required:["title","objective","acceptance"],properties:{title:{type:"string",maxLength:200},objective:{type:"string",maxLength:16000},acceptance:{type:"string",maxLength:8000},reportAt:{type:"number",description:"可选，未来24小时内的Unix毫秒时间戳；仅在用户明确要求且时区已知时填写"}}}}] : [
           ...plugins
             .getTools()
             .filter((tool) => pluginActiveInProject(tool.pluginId, projectPath))

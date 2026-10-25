@@ -1104,7 +1104,7 @@ const sessionCollaboration = createSessionCollaborationService({
 const assistantController = createAssistantController({
   dataDir, host: () => host, available: () => !!host && !!agentHostBridge && !quitting,
   collaboration: sessionCollaboration,
-  changed: () => undefined, // The bounded desktop task projection is polled only while the panel is open.
+  changed: () => sendToRenderer(IPC.event.assistantTasksChanged, {}),
   log: (error) => logger.app("runtime", "warn", "Assistant scheduler", { data: String(error) }),
 });
 
@@ -1168,6 +1168,7 @@ const { persistAgentEvent } = eventPersistence;
 
 const sidecarRuntime = createSidecarRuntime({
   assistantManagementStatus: sessionId => assistantController.managementStatus(sessionId),
+  assistantProposeTask: (sessionId, toolCallId, args) => assistantController.proposeTask(sessionId, toolCallId, args),
   isAssistantSession: sessionId => assistantController.isAssistantSession(sessionId),
   runtimeState,
   steeringReplies,

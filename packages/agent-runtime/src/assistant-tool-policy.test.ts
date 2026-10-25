@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy";
 
-describe("assistant management tool policy (not yet wired to runtime)", () => {
+describe("assistant management tool policy", () => {
   it("allows only exact registered management names", () => {
     expect(assistantToolAllowed("AssistantStatus")).toBe(true);
+    expect(assistantToolAllowed("AssistantProposeTask")).toBe(true);
     for (const name of ["Bash", "Read", "Write", "Edit", "PatchEdit", "ToolSearch", "Skill", "SessionTask", "AssistantStatus ", "assistantstatus", "AssistantDispatch", "plugin_pi_browser_Browser", "mcp_execute", ""]) {
       expect(assistantToolAllowed(name)).toBe(false);
     }

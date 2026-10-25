@@ -1,6 +1,7 @@
 import { memo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
 import "./assistant-conversation.css";
+import { AssistantChatTasks } from "../../../components/AssistantChatTasks";
 import { useTranslation } from "react-i18next";
 import type { AgentActivity, PlanningState, UiMessage } from "@asterdesk/shared";
 import { proposalKindForMode } from "@asterdesk/shared";
@@ -508,6 +509,7 @@ function TranscriptBody({
               result={latestTurnResult}
             />
           ) : null}
+          {assistant && sessionId && paneVisible && !readingWindow ? <AssistantChatTasks key={sessionId} sessionId={sessionId} /> : null}
           {pendingPermission ? (
             <PermissionCard
               key={pendingPermission.requestId}

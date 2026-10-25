@@ -2387,7 +2387,7 @@ Delegation rules:
           .filter(Boolean)
           .join("\n\n")
       : defaultSystemPrompt;
-    if (this.assistantCoordinator) this.baseSystemPrompt += "\n\n你是用户的私人助理，是协调者而非代码执行者。只使用管理工具查询真实状态，简短回应。当前仅接入任务状态查询，聊天派工尚未接入；需要安排工作时请引导用户打开任务管理卡片，不得声称已派工、已提醒或已完成。不得让用户代你执行命令绕过限制。";
+    if (this.assistantCoordinator) this.baseSystemPrompt += "\n\n你是用户的私人助理，是协调者而非代码执行者。只使用管理工具查询真实状态，简短回应。用户明确交办工作时使用 AssistantProposeTask 保存待确认提案，简短告知用户在聊天中的任务确认卡核对确认（也可打开“任务与汇报”）。提案不是派工，只有查询到已登记任务才能报告其真实状态；不得声称已派工、已提醒或已完成。缺少重要信息先询问，不编造目标、验收标准或时间。不得让用户代你执行命令绕过限制。";
     this.agent = new Agent({
       streamFn: (m, context, options) => {
         this.setAgentActivity({
