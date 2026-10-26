@@ -1,4 +1,7 @@
 import { memo, useMemo } from "react";
+import { useAssistantPresentation } from "../lib/assistant-presentation";
+import { AssistantContactHeader } from "./AssistantContactHeader";
+import { AssistantChatIdentity, AssistantWelcome } from "./AssistantChatIdentity";
 import { useTranslation } from "react-i18next";
 import { Composer } from "./Composer";
 import { HomeMascotLogo } from "./HomeMascotLogo";
@@ -129,6 +132,7 @@ export const ChatSurface = memo(function ChatSurface() {
   // Keep a pane in the tree for that interval as well; otherwise the first
   // render falls through to the home hero and looks like a blank page until
   // the full transcript read completes.
+  const assistant = useAssistantPresentation(activeSessionId);
   const paneSessionIds =
     retainedSessionIds.length > 0
       ? retainedSessionIds
@@ -156,7 +160,7 @@ export const ChatSurface = memo(function ChatSurface() {
     (!visibleSessionId || visibleSessionId === activeSessionId);
   return (
     <div
-      className={`chat-surface route-surface${sessionSwitching ? " session-switching" : ""}`}
+      className={`chat-surface route-surface${assistant ? " assistant-chat-surface" : ""}${sessionSwitching ? " session-switching" : ""}`}
       aria-busy={sessionSwitching}
     >
       {sessionSwitching ? (
@@ -164,6 +168,8 @@ export const ChatSurface = memo(function ChatSurface() {
           <span />
         </div>
       ) : null}
+      {assistant ? <AssistantChatIdentity key={activeSessionId} sessionId={activeSessionId} /> : null}
+      {assistant ? <AssistantContactHeader /> : null}
       <ConversationWidthHandles />
       {showEmptyState ? (
         <div
@@ -176,6 +182,7 @@ export const ChatSurface = memo(function ChatSurface() {
           <div className="home-scroll">
             <div className="home-stack-inner">
               <div className="empty-hero">
+                {assistant ? <AssistantWelcome /> : <>
                 <div
                   className="empty-hero-icon"
                   data-testid="home-icon"
@@ -196,8 +203,9 @@ export const ChatSurface = memo(function ChatSurface() {
                     t("chat.emptyTitle")
                   )}
                 </h1>
+                </>}
               </div>
-              <OnboardingChecklist />
+              {!assistant ? <OnboardingChecklist /> : null}
             </div>
           </div>
           <div className="home-composer-wrap">

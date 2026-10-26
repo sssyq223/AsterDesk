@@ -25,3 +25,8 @@ describe("assistant management tool policy", () => {
     expect(restrictAssistantTools([{name:"Bash"}],true)).toEqual([]);
   });
 });
+
+it("allows only the bounded memory API, not memory administration or execution", () => {
+  for (const name of ["memory_search", "memory_recall", "memory_get", "memory_save", "memory_update", "memory_list", "memory_forget", "memory_restore"]) expect(assistantToolAllowed(name)).toBe(true);
+  for (const name of ["memory_execute", "memory.settings.set", "memory_manage", "memory_save ", "plugin_memory_save"]) expect(assistantToolAllowed(name)).toBe(false);
+});

@@ -1,3 +1,4 @@
+import { AssistantTimeMarker } from "./AssistantTimeMarker";
 import {
   Fragment,
   memo,
@@ -400,7 +401,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         kind="assistant"
         className="message-action-timestamp"
       />
-      {complete ? (
+      {!assistant && complete ? (
         <>
           <CopyButton text={content} label={t("chat.copy")} />
           <TooltipButton
@@ -457,6 +458,7 @@ export const AssistantTurn = memo(function AssistantTurn({
     owned by a single message part could not offer them honestly.
   */
   const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (assistant) return;
     // The native/context menu interaction clears the browser selection before
     // its action item is clicked. Capture the selected phrase now, while the
     // right-click event still carries the original range.
@@ -629,20 +631,19 @@ export const AssistantTurn = memo(function AssistantTurn({
             the timing lane or shrink the transcript between snapshots. */}
         {assistant ? (
           <>
-            {entry.parts.map((part, index) => part.kind === "message" ? renderPart(part, index) : null)}
-            {isActive ? <div className="assistant-chat-status" role="status">{runtimePhase || "正在处理…"}</div> : null}
-            <details className="assistant-execution-details" open={hasError || undefined}>
-              <summary>{hasError ? "执行遇到问题 · 查看详情" : "查看执行详情"}</summary>
-              <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
-                turnKey={entry.requestId ? `request:${entry.requestId}` : `turn:${entry.id}`}
-                requestId={entry.requestId} startedAt={entry.startedAt}
-                thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted}
-                stepCountOverride={stableStepCount}>
-                {() => entry.parts.map((part, index) => part.kind !== "message" ? renderPart(part, index) : null)}
-              </TurnProcess>
-              <MessageMeta modelId={metaMessage?.modelId} providerId={metaMessage?.providerId}
-                usage={usage} responseDurationMs={responseDurationMs} responseOutputTokens={responseOutputTokens} />
-            </details>
+          <div className="assistant-chat-replies">
+            {entry.parts.filter((part) => part.kind === "message").map((part, index) =>
+              part.kind === "message" && part.message.role === "assistant" && part.message.content.trim()
+                ? <Fragment key={part.message.id}><AssistantTimeMarker messageId={part.message.id} /><div className="assistant-chat-bubble">{renderPart(part, index)}</div></Fragment>
+                : renderPart(part, index))}
+            {isActive && !entry.parts.some((part) => part.kind === "message" && part.message.role === "assistant" && part.message.content.trim())
+              ? <div className="assistant-chat-bubble assistant-chat-typing" role="status" aria-label="助理正在回复"><span aria-hidden="true">•••</span></div> : null}
+          </div>
+          {entry.parts.flatMap(part => part.kind === "activity" ? part.items : []).filter(item =>
+            item.message.status === "error" || item.message.toolStatus === "error" || item.message.toolStatus === "denied" || Boolean(item.message.error)
+          ).map(item => <div className="assistant-chat-bubble assistant-chat-error" role="alert" key={item.message.id}>
+            {item.message.error?.message || item.message.content || "这一步未能完成，请重试或查看任务与汇报。"}
+          </div>)}
             {metaActions}
           </>
         ) : groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current) ? (

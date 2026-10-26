@@ -1,5 +1,5 @@
 /** Trusted runtime policy, never a model-supplied permission grant. */
-export const ASSISTANT_MANAGEMENT_TOOLS = ["AssistantStatus", "AssistantProposeTask"] as const;
+export const ASSISTANT_MANAGEMENT_TOOLS = ["AssistantStatus", "AssistantProposeTask", "memory_search", "memory_recall", "memory_get", "memory_save", "memory_update", "memory_list", "memory_forget", "memory_restore"] as const;
 export function assistantToolAllowed(name: string): boolean {
   return (ASSISTANT_MANAGEMENT_TOOLS as readonly string[]).includes(name);
 }

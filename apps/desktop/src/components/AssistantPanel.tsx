@@ -6,6 +6,7 @@ import { Button } from "./ui";
 import type { AssistantSnapshot, AssistantTaskView, ProjectRecord } from "@asterdesk/shared";
 import "./assistant-panel.css";
 import { ProposalCard } from "./AssistantProposalCard";
+import { AssistantEnvironmentSettings } from "./AssistantChatIdentity";
 
 const labels: Record<string,string> = {pending:"待安排",selecting:"查找会话",dispatching:"正在派工",running:"执行中",reviewing:"评审中",retry_wait:"等待重试",needs_confirmation:"需要你确认",paused:"已暂停调度",cancelling:"正在取消",completed:"已完成",cancelled:"已取消"};
 const date = (value?: number) => value ? new Date(value).toLocaleString() : "未设置";
@@ -14,6 +15,8 @@ export function AssistantPanel({onClose}:{onClose:()=>void}) {
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[title,setTitle]=useState(""),[objective,setObjective]=useState(""),[acceptance,setAcceptance]=useState(""),[report,setReport]=useState("");
  const [consent,setConsent]=useState(false);const request=useRef(crypto.randomUUID()),dialog=useRef<HTMLDialogElement>(null),busyRef=useRef(false);
  const selectSession=useAppStore(s=>s.selectSession),setPage=useAppStore(s=>s.setPage);
+ const activeSessionId=useAppStore(s=>s.activeSessionId);
+ const settingsSessionId=snapshot?.sessions.find(s=>s.sessionId===activeSessionId)?.sessionId ?? snapshot?.sessions.at(-1)?.sessionId;
  useEffect(()=>{const previous=document.activeElement as HTMLElement|null;dialog.current?.show();let disposed=false,inflight=false;
   const refresh=async()=>{if(inflight||busyRef.current)return;inflight=true;try{const next=await api.assistantSnapshot();if(!disposed)setSnapshot(next)}catch(e){if(!disposed)setError(String(e))}finally{inflight=false}};
   void api.listProjects().then(r=>{if(!disposed){setProjects(r.projects);setProject(r.projects[0]?.path||"")}}).catch(e=>{if(!disposed)setError(String(e))});void refresh();const off=api.onAssistantTasksChanged(()=>void refresh());const timer=setInterval(()=>void refresh(),3000);
@@ -25,16 +28,17 @@ export function AssistantPanel({onClose}:{onClose:()=>void}) {
  return createPortal(<dialog ref={dialog} id="assistant-task-panel" className="assistant-panel" aria-modal="false" aria-labelledby="assistant-title" onCancel={e=>{e.preventDefault();if(!busyRef.current)onClose()}}>
   <header><div><h2 id="assistant-title">任务与汇报</h2><p>私人助理 · 任务管理</p></div><Button disabled={busy} onClick={onClose}>关闭</Button></header>
   <div className="assistant-panel-body">
+   <AssistantEnvironmentSettings key={settingsSessionId} sessionId={settingsSessionId} />
    {error&&<p role="alert" className="assistant-error">{error}</p>}
    {snapshot&&!snapshot.available&&<p role="status">电脑后台暂不可用，任务记录仍保留，恢复后继续检查。</p>}
-   <section className="assistant-project"><label>项目<select value={project} onChange={e=>setProject(e.target.value)} disabled={busy}><option value="">请选择已打开的项目</option>{projects.map(p=><option key={p.path} value={p.path}>{p.name||p.path}</option>)}</select></label><Button disabled={!project||busy} onClick={()=>void run(async()=>{const source=await api.assistantOpen(project);await navigate(source.sessionId)})}>打开助理会话</Button></section>
+   <section className="assistant-project"><label>本次任务的项目<select value={project} onChange={e=>setProject(e.target.value)} disabled={busy}><option value="">请选择已打开的项目</option>{projects.map(p=><option key={p.path} value={p.path}>{p.name||p.path}</option>)}</select></label><Button disabled={busy} onClick={()=>void run(async()=>{const source=await api.assistantOpen();await navigate(source.sessionId)})}>打开助理会话</Button></section>
    <p className="assistant-hint">可在助理聊天中交办工作，再到这里核对并确认提案；也可手动新建任务。未确认的提案不会派工。</p>
-   <details><summary>新建任务</summary><form onSubmit={e=>{e.preventDefault();void run(async()=>{if(!consent)throw Error("请确认后台授权范围");const source=await api.assistantOpen(project);const next=await api.assistantCreate({requestId:request.current,sourceSessionId:source.sessionId,title,objective,acceptance,...(report?{reportAt:new Date(report).getTime()}:{})});setSnapshot(next);request.current=crypto.randomUUID();setTitle("");setObjective("");setAcceptance("");setReport("");setConsent(false)})}}>
+   <details><summary>新建任务</summary><form onSubmit={e=>{e.preventDefault();void run(async()=>{if(!consent)throw Error("请确认后台授权范围");const source=await api.assistantOpen();const next=await api.assistantCreate({requestId:request.current,sourceSessionId:source.sessionId,projectPath:project,title,objective,acceptance,...(report?{reportAt:new Date(report).getTime()}:{})});setSnapshot(next);request.current=crypto.randomUUID();setTitle("");setObjective("");setAcceptance("");setReport("");setConsent(false)})}}>
     <fieldset disabled={busy}><label>任务名称<input required maxLength={200} value={title} onChange={e=>setTitle(e.target.value)}/></label><label>目标<textarea required maxLength={16000} rows={3} value={objective} onChange={e=>setObjective(e.target.value)}/></label><label>验收标准<textarea required maxLength={8000} rows={2} value={acceptance} onChange={e=>setAcceptance(e.target.value)}/></label><label>汇报时间（本地时间，可选，未来 24 小时）<input type="datetime-local" value={report} onChange={e=>setReport(e.target.value)}/></label>
     <label className="assistant-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)}/>授权在所选项目内后台派工与独立评审，最长 24 小时、最多 8 次派工。沿用助理会话的权限上限及模型，未配置时使用应用默认模型；复用会话保留原模型，不自动切换。</label>
     <Button type="submit" variant="primary" disabled={!project||!consent}>保存并安排任务</Button></fieldset>
    </form></details>
-   {!!snapshot?.proposals?.length&&<section><h3>待确认的任务提案</h3><p>助理只保存了提案，尚未授权或派工。</p>{snapshot.proposals.map(p=><ProposalCard key={p.requestId} proposal={p} projectPath={snapshot.sessions.find(s=>s.sessionId===p.sourceSessionId)?.projectPath} busy={busy} onConfirm={()=>void run(async()=>{const {createdAt,...input}=p;setSnapshot(await api.assistantCreate(input))})} onDiscard={()=>void run(async()=>setSnapshot(await api.assistantControl({id:p.requestId,action:"cancel"})))}/>)}</section>}
+   {!!snapshot?.proposals?.length&&<section><h3>待确认的任务提案</h3><p>助理只保存了提案，尚未授权或派工。</p>{snapshot.proposals.map(p=><ProposalCard key={p.requestId} proposal={p} projectPath={p.projectPath ?? snapshot.sessions.find(s=>s.sessionId===p.sourceSessionId)?.projectPath} busy={busy} onConfirm={()=>void run(async()=>{const {createdAt,...input}=p;setSnapshot(await api.assistantCreate(input))})} onDiscard={()=>void run(async()=>setSnapshot(await api.assistantControl({id:p.requestId,action:"cancel"})))}/>)}</section>}
    <section><h3>管理中的任务 <span>{snapshot?.tasks.filter(t=>!["completed","cancelled"].includes(t.state)).length||0}</span></h3>
     {!snapshot?<p>读取任务记录…</p>:!snapshot.tasks.length&&!snapshot.pending.length?<p className="assistant-hint">还没有任务。登记后会先查找已有上下文会话，再执行与评审。</p>:null}
     {snapshot?.pending.map(r=><article className="assistant-task" key={r.id}><strong>{r.title}</strong><p>{r.error}</p>{!r.cancelled&&<Button disabled={busy} onClick={()=>void run(async()=>setSnapshot(await api.assistantControl({id:r.id,action:"cancel"})))}>取消登记</Button>}</article>)}

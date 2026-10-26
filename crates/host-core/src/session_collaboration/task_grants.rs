@@ -59,7 +59,7 @@ fn active(db: &Database, grant: &Grant) -> Result<()> {
         return Err(anyhow!("PERMISSION_DENIED: task grant revoked or expired"));
     }
     permissions::check_target(db, &grant.source_session_id, &grant.permission_ceiling)?;
-    if session_scope(db, &grant.source_session_id)?.0 != grant.project_path {
+    if !(grant.plugin_id == DESKTOP_ASSISTANT && crate::assistant_identity::is_assistant(db, &grant.source_session_id)?) && session_scope(db, &grant.source_session_id)?.0 != grant.project_path {
         return Err(anyhow!("PERMISSION_DENIED: source workspace changed"));
     }
     Ok(())
@@ -135,7 +135,16 @@ fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Valu
     let hops = repository::remaining_hops(db, source, if desktop { None } else { Some(turn) })?;
     let ceiling = permissions::effective_mode(db, source)?;
     permissions::check_target(db, source, &ceiling)?;
-    let path = session_scope(db, source)?.0;
+    let source_project = session_scope(db, source)?.0;
+    let path = if let Some(path) = input.get("projectPath").and_then(Value::as_str) {
+        if !desktop || !crate::assistant_identity::is_assistant(db, source)? { return Err(anyhow!("PERMISSION_DENIED: task project override requires trusted assistant authorization")); }
+        let resolved = std::fs::canonicalize(path)?;
+        let canonical = canonical_project_path(&resolved.to_string_lossy()).ok_or_else(|| anyhow!("INVALID_ARGUMENT: invalid project"))?;
+        if !db.list_projects()?.iter().any(|p| canonical_project_path(&p.path).as_ref() == Some(&canonical)) {
+            return Err(anyhow!("PERMISSION_DENIED: task project is not registered"));
+        }
+        canonical
+    } else { source_project };
     let existing:Option<String>=db.conn().query_row("SELECT id FROM assistant_task_grants WHERE plugin_id=?1 AND source_session_id=?2 AND task_id=?3",params![plugin,source,task],|r|r.get(0)).optional()?;
     if let Some(id) = existing {
         let grant = get(db, &id)?;
@@ -200,7 +209,7 @@ fn dispatch(db: &Database, input: &Value) -> Result<Value> {
         target(db, &grant, target_id)?;
         super::send_record_with_hops(db, &args, target_id, "task", Some(grant.remaining_hops))?
     } else {
-        let result = super::spawn_record(db, &args, Some(grant.remaining_hops))?;
+        let result = super::spawn_record(db, &args, Some(grant.remaining_hops), Some(&grant.project_path))?;
         repository::get(db, string(&result["message"], "id", 256)?)?
             .ok_or_else(|| anyhow!("NOT_FOUND: spawned task delivery"))?
     };

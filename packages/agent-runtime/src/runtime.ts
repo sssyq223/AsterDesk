@@ -209,7 +209,7 @@ import {
   reduceRequestContext,
   type RequestContextReductionDiagnostics,
 } from "./request-context-reduction.js";
-import { ACTIVE_MEMORY_PROMPT, activeMemoryDirectoryPrompt, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
+import { ACTIVE_MEMORY_PROMPT, ASSISTANT_MEMORY_PROMPT, activeMemoryDirectoryPrompt, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
 import {
   mergeProviderHeaders,
   providerHeadersEqual,
@@ -2589,7 +2589,7 @@ Delegation rules:
       this.mode,
       [
         this.baseSystemPrompt,
-        this.activeMemory && this.mode === "agent" ? [ACTIVE_MEMORY_PROMPT, this.memoryDirectoryPrompt].filter(Boolean).join("\n\n") : "",
+        this.activeMemory && this.mode === "agent" ? [ACTIVE_MEMORY_PROMPT, this.assistantCoordinator ? ASSISTANT_MEMORY_PROMPT : "", this.memoryDirectoryPrompt].filter(Boolean).join("\n\n") : "",
         ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
         ...(projectPrompt ? [projectPrompt] : []),
         ...(memoryPrompt ? [memoryPrompt] : []),

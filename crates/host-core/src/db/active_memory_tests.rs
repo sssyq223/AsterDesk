@@ -228,3 +228,39 @@ fn memory_management_v22_migration_preserves_pending_and_confirmed_origins() {
     assert_eq!(migrated.memory_candidate_get(&p.id).unwrap().unwrap().status,"pending");
     assert!(migrated.memory_manage(&json!({"action":"accept","id":p.id})).unwrap()["memory"].is_object());
 }
+
+#[test]
+fn assistant_memory_is_independent_isolated_durable_and_revocable() {
+    let root = std::env::var_os("PI_SCRATCH_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = tempfile::tempdir_in(root).unwrap();
+    let path = dir.path().join("assistant-memory.sqlite");
+    let id;
+    {
+        let db = enabled_db(&path);
+        crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
+        crate::assistant_identity::register(&db, "excluded").unwrap();
+        db.set_setting("activeMemory", &json!({"enabled":false,"sessionIds":[]})).unwrap();
+        assert!(db.active_memory_allowed("excluded").unwrap());
+        assert!(!db.active_memory_allowed("pilot").unwrap());
+        let args = json!({"title":"Verified project update", "content":"AsterDesk: task abc reported tests passed; review still pending", "scope":"daily"});
+        let saved = db.execute_memory_tool("memory_save", &args, "excluded", None).unwrap();
+        id = saved["id"].as_str().unwrap().to_string();
+        assert!(saved["scopeKey"].as_str().unwrap().contains("assistant-memory:excluded"));
+        let again = db.execute_memory_tool("memory_save", &args, "excluded", None).unwrap();
+        assert_eq!(saved["id"], again["id"]);
+        assert!(db.execute_memory_tool("memory_save", &json!({"title":"Commitment","content":"Ask before architecture changes","scope":"session"}), "excluded", None).is_ok());
+        assert!(db.execute_memory_tool("memory_save", &json!({"title":"No project","content":"no implicit project write","scope":"project"}), "excluded", None).is_err());
+        db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"]})).unwrap();
+        assert!(db.execute_memory_tool("memory_get", &json!({"id":id}), "pilot", None).is_err());
+        assert!(!db.active_memory_directory("pilot", None, None, 0, 20).unwrap().to_string().contains("Verified project update"));
+        assert!(db.active_memory_directory("excluded", None, None, 0, 20).unwrap().to_string().contains("Verified project update"));
+    }
+    let db = Database::open(&path).unwrap();
+    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
+    assert!(db.execute_memory_tool("memory_get", &json!({"id":id}), "excluded", None).is_ok());
+    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"],"assistantEnabled":false})).unwrap();
+    assert!(db.active_memory_allowed("pilot").unwrap());
+    assert!(db.execute_memory_tool("memory_get", &json!({"id":id}), "excluded", None).is_err());
+    assert!(db.active_memory_directory("excluded", None, None, 0, 20).is_err());
+    assert!(db.memory_get(&id, false).unwrap().is_some());
+}

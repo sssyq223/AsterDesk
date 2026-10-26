@@ -1,3 +1,4 @@
+import { AssistantTimeProvider } from "./AssistantTimeMarker";
 import { memo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
 import "./assistant-conversation.css";
@@ -82,7 +83,7 @@ export const ChatTranscript = memo(function ChatTranscript(
   return (
     <AssistantPresentationContext.Provider value={assistant}>
     <TranscriptMenuProvider>
-      <TranscriptBody {...props} />
+      {assistant ? <AssistantTimeProvider messages={props.messages}><TranscriptBody {...props} /></AssistantTimeProvider> : <TranscriptBody {...props} />}
     </TranscriptMenuProvider>
     </AssistantPresentationContext.Provider>
   );
@@ -342,7 +343,8 @@ function TranscriptBody({
   const runtimePhase = processRuntimePhase ?? (
     showPlanning ? <PlanningIndicator kind={planningKind} /> : null
   );
-  const runtimeStatusRow = runtimeStatusLane ? (
+  const assistantWaiting = <div className="assistant-chat-bubble assistant-chat-typing" role="status" aria-label="助理正在回复"><span aria-hidden="true">•••</span></div>;
+  const runtimeStatusRow = runtimeStatusLane ? (assistant ? assistantWaiting : (
     <div
       className="transcript-runtime-status"
       data-pending-turn={showPendingTurn ? "true" : undefined}
@@ -367,7 +369,7 @@ function TranscriptBody({
         {runtimePhase}
       </div>
     </div>
-  ) : null;
+  )) : null;
 
   /*
     The background menu answers the right-clicks no row claimed: the space below
@@ -477,7 +479,7 @@ function TranscriptBody({
           {tailAfterEntries.length > 0 ? (
             <TranscriptHistory entries={tailAfterEntries} isRunning={transcriptRunning} />
           ) : null}
-          {runtimeStatusDocked ? (
+          {runtimeStatusDocked ? (assistant ? assistantWaiting : (
             <div
               className="transcript-runtime-status"
               data-docked-prompt="true"
@@ -492,7 +494,7 @@ function TranscriptBody({
                 {runtimePhase}
               </div>
             </div>
-          ) : null}
+          )) : null}
           {hasMoreAfter ? (
             <button
               type="button"

@@ -551,7 +551,7 @@ export type MemoryCandidate = {
 export const api = {
   onAssistantTasksChanged: (listener: () => void) => window.piDesktop?.on(IPC.event.assistantTasksChanged, () => listener()) ?? (() => undefined),
   assistantSnapshot: () => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantSnapshot),
-  assistantOpen: (projectPath: string) => invoke<{projectPath:string;sessionId:string}>(IPC.invoke.assistantOpen, projectPath),
+  assistantOpen: (projectPath?: string) => invoke<{projectPath:string;sessionId:string}>(IPC.invoke.assistantOpen, projectPath),
   assistantCreate: (input: import("@asterdesk/shared").AssistantCreateInput) => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantCreate, input),
   assistantControl: (input: import("@asterdesk/shared").AssistantControlInput) => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantControl, input),
   publishSidebar: (snapshot: import("@asterdesk/shared").SidebarSnapshot) => invoke<{ ok: true }>(IPC.invoke.sidebarPublish, snapshot),
@@ -814,8 +814,8 @@ export const api = {
       projectPath,
       entries,
     }),
-  memorySettingsGet: (sessionId: string) => invoke<{ enabled: boolean; sessionIds: string[]; active: boolean }>(IPC.invoke.memorySettingsGet, { sessionId }),
-  memorySettingsSet: (input: { enabled: boolean; sessionIds: string[] }) => invoke<{ enabled: boolean; sessionIds: string[] }>(IPC.invoke.memorySettingsSet, input),
+  memorySettingsGet: (sessionId: string) => invoke<{ enabled: boolean; sessionIds: string[]; active: boolean; assistantEnabled?: boolean; assistant?: boolean }>(IPC.invoke.memorySettingsGet, { sessionId }),
+  memorySettingsSet: (input: { enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean }) => invoke<{ enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean }>(IPC.invoke.memorySettingsSet, input),
   listMemories: (sessionId: string, scope: DurableMemory["scope"], includeDeleted = false, date?: string) =>
     invoke<{ memories: DurableMemory[] }>(IPC.invoke.memoryList, { sessionId, scope, includeDeleted, date }),
   searchMemories: (sessionId: string, scope: DurableMemory["scope"], query: string, date?: string) =>

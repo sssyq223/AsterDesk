@@ -267,7 +267,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
   }
 
   return {
-    async createDesktopTaskGrant(sourceSessionId: string, data: { taskId: string; expiresAt: number }): Promise<AssistantTaskGrant> {
+    async createDesktopTaskGrant(sourceSessionId: string, data: { taskId: string; expiresAt: number; projectPath?: string }): Promise<AssistantTaskGrant> {
       const host = requireHost();
       const model = await selectSpawnModel(host, sourceSessionId);
       const result = await host.call<{ grant: AssistantTaskGrant }>("session.collaboration.taskGrant.createDesktop", { sourceSessionId, ...data, ...model, maxDeliveries: 8 });

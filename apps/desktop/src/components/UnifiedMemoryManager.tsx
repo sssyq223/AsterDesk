@@ -28,7 +28,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
   const [selected, setSelected] = useState<Item | null>(null);
   const [origin, setOrigin] = useState<MemoryOrigin | null>(null);
   const [draft, setDraft] = useState({ title: "", content: "", kind: "fact", confidence: "", pinned: false });
-  const [settings, setSettings] = useState<{ enabled: boolean; sessionIds: string[] } | null>(null);
+  const [settings, setSettings] = useState<{ enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean; assistant?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -88,7 +88,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
   }, [candidateId]);
   const filter = (fn: () => void) => { fn(); setOffset(0); setCreating(false); setSelected(null); setNotice(""); };
   const saveSettings = async (enabled: boolean, sessionIds: string[]) => {
-    setBusy(true); setError(""); try { setSettings(await api.memorySettingsSet({ enabled, sessionIds })); } catch { fail(); } finally { setBusy(false); }
+    setBusy(true); setError(""); try { await api.memorySettingsSet(settings?.assistant ? { enabled: settings.enabled, sessionIds: settings.sessionIds, assistantEnabled: enabled } : { enabled, sessionIds }); setSettings(await api.memorySettingsGet(sessionId ?? "")); } catch { fail(); } finally { setBusy(false); }
   };
   const mutate = async (action: "save" | "accept" | "reject" | "update" | "forget" | "restore") => {
     if (!selected && !creating) return;
@@ -114,7 +114,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
       <header className="dialog-header">
         <div><h2>{text("Memory management", "记忆管理")}</h2><p>{text("Manage memories across conversations. Deleting a conversation does not delete its memories or pending requests.", "统一管理各会话的记忆。删除会话不会删除正式记忆或待确认候选。")}</p></div>
         <div className="memory-manager-header-actions">
-          <label className="memory-manager-toggle">{text("Active memory", "主动记忆")}<input type="checkbox" role="switch" disabled={busy || !settings} checked={settings?.enabled ?? false} onChange={(e) => void saveSettings(e.target.checked, settings?.sessionIds ?? [])} /><span className="memory-manager-switch-track" aria-hidden="true" /></label>
+          <label className="memory-manager-toggle">{settings?.assistant ? text("Assistant memory", "助理专属记忆") : text("Active memory", "主动记忆")}<input type="checkbox" role="switch" disabled={busy || !settings} checked={settings?.assistant ? settings.assistantEnabled !== false : settings?.enabled ?? false} onChange={(e) => void saveSettings(e.target.checked, settings?.sessionIds ?? [])} /><span className="memory-manager-switch-track" aria-hidden="true" /></label>
           <span className="memory-manager-help"><button type="button" aria-label={text("About active memory", "主动记忆说明")} aria-describedby="memory-manager-help-text">ⓘ</button><span id="memory-manager-help-text" role="tooltip">{text("Still limited to pilot conversations in Agent mode. Disabling does not erase records; user preferences require confirmation.", "目前仍仅对加入试用的 Agent 会话生效；关闭不删除已有记录，长期用户记忆仍需确认。")}</span></span>
           <Button variant="ghost" disabled={busy} onClick={onClose}>{text("Close", "关闭")}</Button>
         </div>
@@ -123,7 +123,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
         <Button variant="ghost" disabled={busy} onClick={() => { if (scope && scope !== "global" && !partition) { setError(text("Select a project/date partition first.", "请先选择要新增到的项目或日期分区。")); return; } setTab("memories"); setSelected(null); setOrigin(null); setDraft({title:"",content:"",kind:"fact",confidence:"",pinned:false}); setCreating(true); setError(""); }}>{text("Add memory", "新增记忆")}</Button>
         <select aria-label={text("Scope", "记忆范围")} value={scope} disabled={busy} onChange={(e) => filter(() => { setScope(e.target.value as Scope); setPartition(""); })}><option value="">{text("All scopes", "全部范围")}</option>{["global", "daily", "project", "session"].map((s) => <option key={s} value={s}>{labelScope(s)}</option>)}</select>
         <select aria-label={text("Source conversation", "来源会话")} value={source} disabled={busy} onChange={(e) => filter(() => setSource(e.target.value))}><option value="">{text("All conversations", "全部会话")}</option>{source && !data.sources.some((s) => s.sessionId === source) ? <option value={source}>{text("Selected conversation", "所选会话")}</option> : null}{data.sources.map((o) => <option key={o.sessionId} value={o.sessionId}>{labelOrigin(o)}</option>)}</select>
-        {liveSession ? <label className="memory-manager-pilot"><input type="checkbox" disabled={busy || !settings} checked={settings?.sessionIds.includes(sessionId!) ?? false} onChange={(e) => void saveSettings(settings?.enabled ?? false, e.target.checked ? [...new Set([...(settings?.sessionIds ?? []), sessionId!])] : (settings?.sessionIds ?? []).filter((id) => id !== sessionId))} />{text("Include this conversation in the pilot", "将当前会话加入试用")}</label> : null}
+        {liveSession && !settings?.assistant ? <label className="memory-manager-pilot"><input type="checkbox" disabled={busy || !settings} checked={settings?.sessionIds.includes(sessionId!) ?? false} onChange={(e) => void saveSettings(settings?.enabled ?? false, e.target.checked ? [...new Set([...(settings?.sessionIds ?? []), sessionId!])] : (settings?.sessionIds ?? []).filter((id) => id !== sessionId))} />{text("Include this conversation in the pilot", "将当前会话加入试用")}</label> : null}
         {scope && scope !== "global" ? <select aria-label={text("Partition", "记忆分区")} value={partition} disabled={busy} onChange={(e) => filter(() => setPartition(e.target.value))}><option value="">{text("All partitions", "全部分区")}</option>{data.partitions.filter((p) => p.scope === scope).map((p) => <option key={p.scopeKey} value={p.scopeKey}>{labelPartition(p.scope, p.scopeKey)}</option>)}</select> : null}
         <Button variant={tab === "memories" ? "primary" : "ghost"} disabled={busy} onClick={() => filter(() => setTab("memories"))}>{text("Memories", "记忆")} ({data.total})</Button><Button variant={tab === "candidates" ? "primary" : "ghost"} disabled={busy} onClick={() => filter(() => setTab("candidates"))}>{text("Awaiting confirmation", "待确认")} ({data.candidateTotal})</Button>
         <Input aria-label={text("Search memories", "搜索记忆")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") filter(() => setSearch(query.trim())); }} placeholder={text("Search memories", "搜索记忆")} />

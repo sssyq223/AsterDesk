@@ -1,7 +1,10 @@
+import { AssistantTimeMarker } from "./AssistantTimeMarker";
+import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
 import { MessageFrame } from "@asterdesk/chat-ui/transcript";
 import {
   memo,
   useRef,
+  useContext,
   useMemo,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -48,6 +51,7 @@ export const MessageRow = memo(function MessageRow({
   const editUserMessage = useAppStore((s) => s.editUserMessage);
   const activateMessageRevision = useAppStore((s) => s.activateMessageRevision);
   const deleteMessage = useAppStore((s) => s.deleteMessage);
+  const assistant = useContext(AssistantPresentationContext);
   const isUser = message.role === "user";
   const isSessionMessage = Boolean(message.sessionMessage);
   const displayContent = sessionMessageDisplayText(message.content || "", message.sessionMessage, (key) => t(key));
@@ -104,7 +108,7 @@ export const MessageRow = memo(function MessageRow({
     Branch items that live on the turn.
   */
   const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!isUser) return;
+    if (assistant || !isUser) return;
     openTranscriptMenu(event, {
       label: t("chat.messageMenu"),
       items: userMessageMenuItems({
@@ -128,7 +132,7 @@ export const MessageRow = memo(function MessageRow({
       }),
     });
   };
-  return <MessageFrame
+  return <>{assistant ? <AssistantTimeMarker messageId={message.id} /> : null}<MessageFrame
     rowProps={{ className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}`,
       "data-minimap-id": message.id, "data-message-id": message.id, "data-row-role": isSessionMessage ? undefined : "user",
       onContextMenu, role: "article", "aria-label": isSessionMessage ? t("sessionCollaboration.agentMessage") : isUser ? t("chat.userMessage") : t("chat.assistantMessage") }}
@@ -240,7 +244,9 @@ export const MessageRow = memo(function MessageRow({
                 <Markdown source={displayed} />
               </div>
             )}
-    actions={        !editing && (hasAnswer || hasImageAttachment || showRevisionPager) ? (
+    actions={        !editing && (hasAnswer || hasImageAttachment || showRevisionPager) ? (assistant ? (
+          <div className="message-meta-actions"><ChatTimestamp value={message.createdAt} kind={isUser ? "user" : "assistant"} className="message-action-timestamp" /></div>
+        ) : (
           <div className="message-actions">
             {message.sessionMessage ? <SessionMessageOrigin origin={message.sessionMessage} /> : null}
             {showRevisionPager ? (
@@ -321,5 +327,5 @@ export const MessageRow = memo(function MessageRow({
               </TooltipButton>
             ) : null}
           </div>
-        ) : null} />;
+        )) : null} /></>;
 });

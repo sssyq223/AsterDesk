@@ -16,6 +16,6 @@ export type AssistantTaskView = {
   events: { at: number; state: AssistantTaskState; note: string }[];
 };
 
-export type AssistantCreateInput = { requestId:string; sourceSessionId:string; title:string; objective:string; acceptance:string; reportAt?:number };
+export type AssistantCreateInput = { requestId:string; sourceSessionId:string; projectPath?:string; title:string; objective:string; acceptance:string; reportAt?:number };
 export type AssistantControlInput = { id:string; action:"pause"|"resume"|"complete"|"cancel"; sessionId?:string };
 export type AssistantSnapshot = { available:boolean; proposals?: (AssistantCreateInput & {createdAt:number})[]; tasks:AssistantTaskView[]; sessions:{projectPath:string;sessionId:string}[]; pending:{id:string;sourceSessionId:string;title:string;error:string;cancelled?:boolean}[]; reports:(AssistantReport & {key:string})[] };

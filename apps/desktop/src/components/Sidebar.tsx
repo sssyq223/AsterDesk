@@ -520,11 +520,11 @@ export function Sidebar({
 
   const openAssistantChat = async () => {
     if (assistantOpeningRef.current) return;
-    const projectPath = activeProjectPath || openProjectPaths[0];
-    if (!projectPath) { setAssistantEntryError("请先打开一个项目，再进入私人助理。"); return; }
+
+
     assistantOpeningRef.current = true; setAssistantOpening(true); setAssistantEntryError("");
     try {
-      const source = await api.assistantOpen(projectPath);
+      const source = await api.assistantOpen();
       await selectSession(source.sessionId);
       setPage("chat"); setAssistantOpen(false);
     } catch (error) { setAssistantEntryError(error instanceof Error ? error.message : String(error)); }
@@ -2263,7 +2263,7 @@ export function Sidebar({
           <span>{t("nav.newChat")}</span>
         </button>
         <div className="sidebar-assistant-entry">
-          <button type="button" className="sidebar-primary-action" data-nav="assistant" disabled={assistantOpening} onClick={() => void openAssistantChat()}><IconStar size={14} aria-hidden /><span>{assistantOpening ? "正在打开助理…" : "私人助理"}</span></button>
+          <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconStar size={14} aria-hidden /><span>私人助理</span></button>
           <button type="button" className="sidebar-assistant-tasks" aria-label="助理任务管理" title="任务与汇报" aria-expanded={assistantOpen} aria-controls="assistant-task-panel" onClick={() => setAssistantOpen(value => !value)}><IconMore size={14} aria-hidden /></button>
         </div>
         {assistantEntryError ? <div className="sidebar-assistant-error" role="alert">{assistantEntryError}</div> : null}

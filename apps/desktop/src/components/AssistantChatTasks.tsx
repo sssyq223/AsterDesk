@@ -24,7 +24,7 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
     <p className="assistant-task-system-label">任务系统状态 · 不依赖模型在线</p>
     {error && <div role="alert"><p>{error}</p><Button disabled={busy} onClick={refresh}>重新读取状态</Button></div>}
     {snapshot && !snapshot.available && <p role="status">电脑后台暂不可用，以下为保留记录，不代表工作正在执行。</p>}
-    {proposals.map(p => <ProposalCard key={p.requestId} proposal={p} projectPath={source?.projectPath} busy={busy}
+    {proposals.map(p => <ProposalCard key={p.requestId} proposal={p} projectPath={p.projectPath ?? source?.projectPath} busy={busy}
       onConfirm={() => { const { createdAt, ...input } = p; void mutate(() => api.assistantCreate(input)); }}
       onDiscard={() => { void mutate(() => api.assistantControl({ id: p.requestId, action: "cancel" })); }} />)}
     {pending.map(r => <article key={r.id} className="assistant-task-state"><strong>{r.title}</strong><p>{r.error}</p></article>)}

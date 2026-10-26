@@ -114,12 +114,12 @@ fn send_record_with_hops(db: &Database, input: &Value, target: &str, kind: &str,
 
 fn spawn(db: &Database, input: &Value) -> Result<Value> {
     let tx = db.conn().unchecked_transaction()?;
-    let result = spawn_record(db, input, None)?;
+    let result = spawn_record(db, input, None, None)?;
     tx.commit()?;
     Ok(result)
 }
 
-fn spawn_record(db: &Database, input: &Value, saved_hops: Option<i64>) -> Result<Value> {
+fn spawn_record(db: &Database, input: &Value, saved_hops: Option<i64>, task_project: Option<&str>) -> Result<Value> {
     let source = string(input, "sourceSessionId", 256)?;
     let plugin = string(input, "pluginId", 256)?;
     let key = string(input, "idempotencyKey", 256)?;
@@ -177,7 +177,7 @@ fn spawn_record(db: &Database, input: &Value, saved_hops: Option<i64>) -> Result
                 .get("modelId")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            project_path: parent.summary.project_path,
+            project_path: task_project.map(str::to_owned).or(parent.summary.project_path),
             thinking_level: Some(parent.summary.thinking_level),
             permission_mode: Some(parent.summary.permission_mode),
         },

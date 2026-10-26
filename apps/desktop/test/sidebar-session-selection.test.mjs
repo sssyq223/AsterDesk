@@ -50,7 +50,7 @@ function loader(mocks) {
   return load;
 }
 
-function fixture() {
+function fixture(assistantIds = []) {
   let state = {
     sessions: [summary("old"), summary("a"), summary("b")],
     activeSessionId: "old", page: "chat", messages: [message("old")],
@@ -71,6 +71,7 @@ function fixture() {
   const requests = new Map(), projectRequests = new Map();
   let refreshRequest;
   const api = {
+    assistantSnapshot: async () => ({sessions: assistantIds.map(sessionId => ({sessionId}))}),
     getSession: (id) => { reads.push(id); return requests.get(id).promise; },
     setProject: (path) => { projects.push(path); return projectRequests.get(path).promise; },
     getProject: () => refreshRequest.promise,
@@ -334,3 +335,20 @@ test("background workspace failure does not discard the selected conversation", 
   assert.deepEqual(f.get().messages, [message("a")]);
   assert.equal(f.get().runningSessions.old, true);
 });
+
+for (const cold of [false, true]) {
+  test(`assistant navigation preserves workspace and never registers its internal directory (cold=${cold})`, async () => {
+    const f = fixture(["assistant"]);
+    const internal="C:/profile/assistant/workspace";
+    const existing={path:"D:/user-project"};
+    f.set({sessions:cold ? [] : [summary("assistant",internal)],activeProjectPath:existing.path,workspace:existing,openProjectPaths:[existing.path]});
+    const request=f.request("assistant");
+    const selected=f.get().selectSession("assistant");
+    request.resolve({session:{...summary("assistant",internal),messages:[message("hello")]}});
+    await selected; await flush(); await flush();
+    assert.equal(f.get().activeSessionId,"assistant");
+    assert.deepEqual(f.projects,[]);
+    assert.equal(f.get().activeProjectPath,existing.path);
+    assert.deepEqual(f.get().openProjectPaths,[existing.path]);
+  });
+}

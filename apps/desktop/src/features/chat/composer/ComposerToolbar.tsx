@@ -33,6 +33,7 @@ type ModelMenuController = ReturnType<typeof useComposerModelMenu>;
 type ContextUsage = Parameters<typeof ContextUsageInspector>[0];
 
 export type ComposerToolbarProps = {
+  assistantSimple?: boolean;
   t: TFunction;
   mode: Mode;
   planningLive: boolean;
@@ -103,6 +104,7 @@ export function ComposerToolbar({
   submit,
   projectBranch,
   openGitWorkspace,
+  assistantSimple = false,
 }: ComposerToolbarProps) {
   const platform = (window.piDesktop?.platform ?? "darwin") as ShortcutPlatform;
   const steeringShortcut = keybindingDisplayParts("Alt+Enter", platform).join("+");
@@ -136,7 +138,7 @@ export function ComposerToolbar({
             <span>{projectBranch}</span>
           </button>
         ) : null}
-        <AnchoredMenu
+        {!assistantSimple ? <AnchoredMenu
           className="composer-permission"
           open={permissionOpen}
           onClose={() => setPermissionOpen(false)}
@@ -210,12 +212,13 @@ export function ComposerToolbar({
             </button>
           ))}
           <p className="composer-permission-note">{t("chat.permissionMenu.note")}</p>
-        </AnchoredMenu>
+        </AnchoredMenu> : null}
       </div>
 
       <div className="composer-right">
+
         {contextUsage ? <ContextUsageInspector {...contextUsage} /> : null}
-        <ComposerModelPicker
+        {!assistantSimple ? <ComposerModelPicker
           t={t}
           controller={modelMenu}
           modelLabel={modelLabel}
@@ -225,8 +228,8 @@ export function ComposerToolbar({
           selectedModelId={modelId}
           controlsBlocked={controlsBlocked}
           onCloseOtherMenus={() => setPermissionOpen(false)}
-        />
-        <TooltipButton
+        /> : null}
+        {!assistantSimple ? <TooltipButton
           type="button"
           className={`icon-btn icon-btn-square composer-enhance-btn${enhancingPrompt ? " is-loading" : ""}`}
           tooltip={t("chat.enhancePrompt")}
@@ -249,7 +252,7 @@ export function ComposerToolbar({
           ) : (
             <IconSparkles size={15} aria-hidden="true" />
           )}
-        </TooltipButton>
+        </TooltipButton> : null}
         {enhancementUndoText !== null ? (
           <TooltipButton
             type="button"

@@ -648,7 +648,7 @@ impl Database {
         let today = chrono::Local::now().date_naive();
         for offset in 0..7 {
             let date = (today - chrono::Duration::days(offset)).format("%Y-%m-%d").to_string();
-            let key = daily_memory_key(project_path, Some(&date))?;
+            let key = self.session_daily_memory_key(session_id, project_path, Some(&date))?;
             for item in self.memory_search(query, "daily", &key, false, MAX_MEMORY_RESULTS)? {
                 candidates.push((item, 2.0_f64));
             }
@@ -720,7 +720,7 @@ impl Database {
                 "project" => (project.as_deref().and_then(canonical_project_path).ok_or_else(|| anyhow!("memory tool requires a workspace project"))?, None),
                 "daily" => {
                     let day = date.map(str::to_string).unwrap_or_else(|| today.to_string());
-                    (daily_memory_key(project.as_deref(), Some(&day))?, Some(day))
+                    (self.session_daily_memory_key(session_id, project.as_deref(), Some(&day))?, Some(day))
                 }
                 _ => return Err(anyhow!("invalid directory scope")),
             };
@@ -733,7 +733,7 @@ impl Database {
             partitions.push(("session".to_string(), session_id.to_string(), None));
             for days in 0..7 {
                 let day = (today - chrono::Duration::days(days)).to_string();
-                partitions.push(("daily".to_string(), daily_memory_key(project.as_deref(), Some(&day))?, Some(day)));
+                partitions.push(("daily".to_string(), self.session_daily_memory_key(session_id, project.as_deref(), Some(&day))?, Some(day)));
             }
         }
         if offset > i64::MAX as usize { return Err(anyhow!("directory offset is too large")); }
@@ -781,6 +781,10 @@ impl Database {
 
     pub fn active_memory_allowed(&self, session_id: &str) -> Result<bool> {
         let value = self.get_setting("activeMemory")?.unwrap_or(serde_json::json!({}));
+        if crate::assistant_identity::is_assistant(self, session_id)? {
+            return Ok(value.get("assistantEnabled").and_then(Value::as_bool).unwrap_or(true)
+                && crate::sessions::session_exists(self, session_id)?);
+        }
         Ok(value.get("enabled").and_then(Value::as_bool) == Some(true)
             && value.get("sessionIds").and_then(Value::as_array)
                 .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(session_id)))
@@ -818,7 +822,7 @@ impl Database {
             .and_then(|record| serde_json::from_str::<(Option<String>, String)>(&record.scope_key).ok())
             .map(|(_, date)| date);
         let scope_key = match scope {
-            "daily" => daily_memory_key(project_path, args.get("date").and_then(Value::as_str).or(target_date.as_deref()))?,
+            "daily" => self.session_daily_memory_key(session_id, project_path, args.get("date").and_then(Value::as_str).or(target_date.as_deref()))?,
             "global" => String::new(),
             "session" => session_id.to_string(),
             "project" => project_path
@@ -1059,13 +1063,22 @@ pub fn daily_memory_key(project_path: Option<&str>, date: Option<&str>) -> Resul
         }
         None => chrono::Local::now().format("%Y-%m-%d").to_string(),
     };
-    let project = project_path.and_then(canonical_project_path);
+    // Reserved Host-derived identity partition; never interpreted as a filesystem path.
+    let project = project_path.and_then(|path| if path.starts_with("assistant-memory:") { Some(path.to_string()) } else { canonical_project_path(path) });
     Ok(serde_json::to_string(&(project, date))?)
 }
 
 impl Database {
+    fn session_daily_memory_key(&self, session_id: &str, project: Option<&str>, date: Option<&str>) -> Result<String> {
+        if crate::assistant_identity::is_assistant(self, session_id)? {
+            return daily_memory_key(Some(&format!("assistant-memory:{session_id}")), date);
+        }
+        daily_memory_key(project, date)
+    }
+
     /// Read only session metadata: never hydrate transcripts to authorize memory.
     pub fn memory_project_path(&self, session_id: &str) -> Result<Option<String>> {
+        if crate::assistant_identity::is_assistant(self, session_id)? { return Ok(None); }
         self.conn.query_row("SELECT p.path FROM sessions s LEFT JOIN projects p ON p.id=s.project_id WHERE s.id=?1 AND s.deleted_at IS NULL",
             params![session_id], |row| row.get::<_, Option<String>>(0)).optional()?
             .ok_or_else(|| anyhow!("memory session does not exist"))

@@ -20,7 +20,7 @@ function fixture() {
 }
 
 describe("assistant policy at the real reverse-RPC boundary", () => {
-  it.each(["Bash","Read","Write","PatchEdit","ToolSearch","Task","BrowserPreview","plugin_evil","mcp_exec","memory_save","AssistantCreate"])(
+  it.each(["Bash","Read","Write","PatchEdit","ToolSearch","Task","BrowserPreview","plugin_evil","mcp_exec","memory_execute","AssistantCreate"])(
     "rejects %s before either local or Rust execution", async toolName => {
       const f=fixture();
       const result=await f.request("tools.execute",{sessionId:"assistant",toolName,assistantCoordinator:false,mode:"agent"});
@@ -92,4 +92,13 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
     const params={sessionId:"worker",toolName:"Bash"};expect((await f.request("tools.execute",params,"worker")).result.ok).toBe(true);
     assistant=true;expect((await f.request("tools.execute",params,"worker")).error.data.errorCode).toBe("PERMISSION_DENIED");expect(f.call).toHaveBeenCalledTimes(1);
   });
+});
+
+it("forwards bounded memory tools but not memory settings changes", async () => {
+  const { enforceAssistantHostPolicy } = await import("./assistant-host-policy.js");
+  const resolver = async () => true;
+  await expect(enforceAssistantHostPolicy(resolver, "tools.execute", { sessionId: "assistant", toolName: "memory_save" }, "assistant")).resolves.toBeUndefined();
+  await expect(enforceAssistantHostPolicy(resolver, "tools.execute", { sessionId: "other", toolName: "memory_get" }, "assistant")).rejects.toThrow();
+  await expect(enforceAssistantHostPolicy(resolver, "memory.settings.set", { assistantEnabled: true }, "assistant")).rejects.toThrow();
+  await expect(enforceAssistantHostPolicy(resolver, "tools.execute", { sessionId: "assistant", toolName: "memory_execute" }, "assistant")).rejects.toThrow();
 });
