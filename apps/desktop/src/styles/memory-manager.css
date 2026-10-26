@@ -14,9 +14,9 @@
 .memory-manager-dialog fieldset label { display: inline-flex; align-items: center; gap: 8px; margin-inline-end: 20px; }
 .memory-manager-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .memory-manager-toolbar input:not([type="checkbox"]) { width: auto; min-width: 140px; }
-.memory-manager-body { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(260px, 1.6fr); gap: 20px; min-height: 250px; }
-.memory-manager-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-height: 420px; overflow: auto; }
-.memory-manager-row { display: flex; flex-direction: column; gap: 4px; text-align: start; padding: 12px; color: var(--ds-text-primary); background: var(--ds-bg-secondary); border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.memory-manager-body { flex: 1 1 0; display: grid; grid-template-columns: minmax(200px, 1fr) minmax(260px, 1.6fr); grid-template-rows: minmax(0, 1fr); gap: 20px; min-height: 160px; }
+.memory-manager-list { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; overflow: auto; }
+.memory-manager-row { flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; text-align: start; padding: 12px; color: var(--ds-text-primary); background: var(--ds-bg-secondary); border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); overflow-wrap: anywhere; }
 .memory-manager-row:hover { background: var(--ds-bg-hover); }
 .memory-manager-row span { color: var(--ds-text-secondary); }
 .memory-manager-editor { display: flex; flex-direction: column; align-items: stretch; gap: 10px; min-width: 0; }
@@ -24,7 +24,7 @@
 .memory-manager-editor select { padding: 8px; color: var(--ds-text-primary); background: var(--ds-bg-secondary); border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); }
 .memory-manager-audit pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .memory-manager-error { border-inline-start: 3px solid currentColor; padding: 8px; }
-@media (max-width: 680px) { .memory-manager-body { grid-template-columns: 1fr; } .memory-manager-list { max-height: 180px; } }
+@media (max-width: 680px) { .memory-manager-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(100px, 1fr) minmax(120px, 1.4fr); min-height: 240px; gap: 12px; } }
 
 .memory-manager-editor fieldset { display: flex; flex-direction: column; gap: 10px; }
 .memory-manager-toolbar select { max-width: 240px; padding: 6px; color: var(--ds-text-primary); background: var(--ds-bg-secondary); border: 1px solid var(--ds-border-default); border-radius: var(--radius-md); }
@@ -49,8 +49,12 @@
 @media (max-width: 680px) { .memory-manager-dialog .dialog-header { flex-wrap: wrap; } .memory-manager-dialog .dialog-header > .memory-manager-header-actions { margin-inline-start: auto; } }
 
 /* Keep the dialog stable before and after selecting a memory. */
-.memory-manager-dialog > * { flex-shrink: 0; }
-.memory-manager-body { align-items: start; }
+.memory-manager-dialog > :not(.memory-manager-body) { flex-shrink: 0; }
+.memory-manager-body { align-items: stretch; }
 .memory-manager-dialog .memory-manager-confidence { display: flex; margin-inline-end: 0; gap: 10px; }
 .memory-manager-confidence > span { flex: 0 0 auto; white-space: nowrap; }
 .memory-manager-confidence > input { flex: 1 1 0; width: 0; min-width: 0; }
+
+/* Keep controls visible while the two content panes consume remaining height. */
+
+.memory-manager-body > .memory-manager-editor { min-height: 0; min-width: 0; overflow: auto; }
