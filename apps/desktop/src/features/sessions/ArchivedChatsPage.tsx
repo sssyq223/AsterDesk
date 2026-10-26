@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SessionSummary } from "@asterdesk/shared";
-import { IconArchiveRestore, IconFolder, IconSearch } from "../../components/icons";
+import { IconFolder, IconSearch } from "../../components/icons";
 import { useAppStore } from "../../stores/app-store";
 import { normalizeProjectPath, sessionArchived } from "../../lib/sidebar-session-groups";
 
@@ -35,6 +35,24 @@ export function ArchivedChatsPage() {
   const sessionMeta = useAppStore((state) => state.sessionMeta);
   const restoreSession = useAppStore((state) => state.restoreSession);
   const selectSession = useAppStore((state) => state.selectSession);
+  const deleteSession = useAppStore((state) => state.deleteSession);
+  const showToast = useAppStore((state) => state.showToast);
+  const [armedDelete, setArmedDelete] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  useEffect(() => {
+    if (!armedDelete) return;
+    const timer = window.setTimeout(() => setArmedDelete(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [armedDelete]);
+  const requestDelete = async (id: string) => {
+    if (deleting) return;
+    if (armedDelete !== id) { setArmedDelete(id); return; }
+    setArmedDelete(null);
+    setDeleting(id);
+    try { await deleteSession(id); }
+    catch (error) { showToast(error instanceof Error ? error.message : String(error), { variant: "error" }); }
+    finally { setDeleting(null); }
+  };
   const [query, setQuery] = useState("");
   const [projectFilter, setProjectFilter] = useState("all");
   const locale = i18n.resolvedLanguage || i18n.language;
@@ -146,8 +164,10 @@ export function ArchivedChatsPage() {
                       <time dateTime={session.updatedAt}>{formatArchivedAt(session.updatedAt, locale)}</time>
                     </button>
                     <span className="archived-chat-actions">
-                      <IconArchiveRestore size={15} aria-hidden />
-                      <button type="button" onClick={() => restoreSession(session.id)}>
+                      <button type="button" disabled={!!deleting} onClick={() => void requestDelete(session.id)}>
+                        {t(armedDelete === session.id ? "nav.deleteTaskConfirm" : "nav.deleteTask")}
+                      </button>
+                      <button type="button" disabled={deleting === session.id} onClick={() => { setArmedDelete(null); restoreSession(session.id); }}>
                         {t("chat.unarchive", { defaultValue: "取消归档" })}
                       </button>
                     </span>

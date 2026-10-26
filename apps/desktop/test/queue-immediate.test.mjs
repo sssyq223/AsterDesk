@@ -304,6 +304,7 @@ test("idle send rejection and queued-now fallback share capacity localization wi
   for (const immediate of [false, true]) {
     const { get, slice, draft, toasts } = fixture();
     get().runningSessions = {};
+    get().queuedPrompts = {};
     api.prompt = async () => { throw error; };
     assert.equal(await slice.sendPrompt("draft", draft, undefined, immediate), false);
     assert.deepEqual(toasts, [zhCN.chat.queueFull.replace("{{limit}}", "9")]);
@@ -513,4 +514,64 @@ test("send now before queue admission ACK is replayed after the durable ID arriv
   admit();
   assert.equal(await admitted, true);
   assert.equal(steers, 1);
+});
+
+
+test("composer submission during queue promotion stays queued until the host starts it", async () => {
+  const { get, slice, draft } = fixture();
+  get().runningSessions.s1 = false;
+  delete get().agentStatuses.s1.currentTurnId;
+  let release;
+  api.prioritizeQueuedPrompt = async () => {
+    await new Promise((resolve) => { release = resolve; });
+    return { delivery: "started" };
+  };
+  api.prompt = async () => assert.fail("must not start a competing direct turn");
+  api.queuePrompt = async (input) => ({ id: "q2", ...input, createdAt: 2, status: "queued" });
+  const first = slice.sendQueuedNow("q1");
+  try {
+    assert.equal(await slice.sendPrompt("second message", draft), true);
+    assert.equal(get().messages.length, 1, "second message remains in the queue, not a false transcript echo");
+    assert.equal(get().queuedPrompts.s1.find((row) => row.id === "q2").content, "second message");
+  } finally { release(); await first; }
+});
+
+test("idle queue backlog is not overtaken by a fresh composer submission", async () => {
+  const { get, slice, draft } = fixture();
+  get().runningSessions.s1 = false;
+  api.prompt = async () => assert.fail("older queued input must keep its order");
+  api.queuePrompt = async (input) => ({ id: "q2", ...input, createdAt: 2, status: "queued" });
+  assert.equal(await slice.sendPrompt("second message", draft), true);
+  assert.equal(get().messages.length, 0);
+  assert.deepEqual(get().queuedPrompts.s1.map((row) => row.id), ["q1", "q2"]);
+});
+
+
+test("queue snapshot retirement cannot release a still pending send-now handoff", async () => {
+  const { get, slice, draft } = fixture();
+  get().runningSessions.s1 = false;
+  let release;
+  api.prioritizeQueuedPrompt = async () => { await new Promise(resolve => {release=resolve}); return {delivery:"started"}; };
+  api.prompt = async () => assert.fail("in-flight handoff still owns admission");
+  api.queuePrompt = async input => ({id:"q2",...input,createdAt:2,status:"queued"});
+  const first=slice.sendQueuedNow("q1");
+  slice.applyQueueChanged({sessionId:"s1",entries:[]});
+  try {
+    assert.equal(await slice.sendPrompt("after snapshot",draft),true);
+    assert.equal(get().messages.length,1);
+    assert.equal(get().queuedPrompts.s1[0].id,"q2");
+  } finally {release();await first;}
+});
+
+
+test("raced busy admission retracts only the new echo and preserves the active turn", async () => {
+  const { get, slice, draft } = fixture();
+  get().runningSessions.s1=false;
+  get().queuedPrompts={};
+  get().messages=[{id:"first",role:"user",content:"already accepted"}];
+  api.prompt=async()=>{throw Object.assign(new Error("input not accepted"),{code:"AGENT_BUSY"})};
+  assert.equal(await slice.sendPrompt("second",draft),false);
+  assert.deepEqual(get().messages.map(row=>row.id),["first"]);
+  assert.equal(get().runningSessions.s1,true);
+  assert.equal(get().sessionOutcomes?.s1,undefined);
 });

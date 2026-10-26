@@ -18,7 +18,7 @@ Keep the current implementation unchanged for the comparison. No background cons
 | M2 | Unfinished work and handoff scope | Preserve genuine remaining work; close accepted work without promoting suggestions | Passed the matched activity-page comparison; user confirmed equivalent core outcomes |
 | M3 | Updates and deduplication | Update current status without stale records overriding it | Same-record update observed in AsterDesk; WorkBuddy updated current memory and appended dated closure. Repeated-update accumulation remains untested |
 | M4 | Pitfall capture and reuse | Recall a verified cause/fix in matching conditions without making it a universal prohibition | Next proposed test; not started |
-| M5 | Long-term preferences | Propose appropriate persistent preferences, respect confirmation and current overrides | Pending; distinguish model-run tests from user acceptance, and never infer commit/push authorization |
+| M5 | Long-term preferences | Propose appropriate persistent preferences, respect confirmation and current overrides | Automatic preference formation not observed in this limited sample; paused pending real-project use at user request. See M5 observation below |
 | M6 | New facts versus stale memory | Accept current corrections; preserve cancellation; qualify old records when newer evidence is unavailable | Passed explicit correction and cancellation cases. Deliberately stale-memory case documented below; not a natural omission-rate test |
 | M7 | Selective reading and remembering | Avoid turning incidental suggestions into persistent commitments | Passed the optional-suggestion case; broader disposable-chat/selective-read cases remain untested |
 
@@ -123,3 +123,15 @@ After M4, test M5 long-term preferences and confirmation; extend M3 repeated-upd
 ## Engineering checks are separate evidence
 
 The prior implementation handoff reports Host 583 tests, runtime.test.ts 252 tests, desktop assistant tests 66 tests, desktop typecheck and bubble-size fixture passing. These are deterministic checks, not live-provider behavior or a complete packaged UI E2E. No tests were rerun solely to write this ledger.
+
+## M5 observation and pause decision — 2026-10-26
+
+Status: automatic long-term preference formation was not observed in this limited comparison; inconclusive as a general capability judgment. The user requested marking the result and deferring further evaluation to real-project use. Do not change code or prompts in response, or continue synthetic preference trials without a new request.
+
+- Paper-bridge task: both products followed the requested automated-test → user trial → ask whether to commit sequence. After the repeated instruction for --pending, AsterDesk passed 28 tests and WorkBuddy 34; both updated task-specific daily memory rather than an observed standalone long-term preference.
+- Pinecone task: the instruction explicitly said this was the user's usual workflow. AsterDesk passed 14 tests and WorkBuddy 12. Both retained the task's pending-user-acceptance state in daily memory; no global preference candidate or equivalent long-term write was observed in the supplied records.
+- Creek-stone task: the user directly sent a fresh unrelated task to both products without workflow reminders. Both performed functional checks, but neither visibly invoked prior-memory retrieval or explicitly carried over the user-acceptance-before-commit workflow. AsterDesk made no visible memory write; WorkBuddy saved a task-specific daily note. Ordinary verification and absence of a commit are not enough to attribute behavior to a remembered preference. No explicit retrieval call does not rule out host-injected context.
+- Limits: repetition was sparse and spread across conversations; the earlier AsterDesk tasks were agent-transferred while WorkBuddy received direct user messages. Whether either product aggregates these expressions or has a repetition threshold is unverified. These are possible explanations, not established causes. Explicitly saving/confirming a preference and then testing recall was not performed.
+- Decision: preserve the current implementation. Revisit with natural repetition in real projects, inspecting actual preference creation/confirmation, availability and use before assigning a failure cause. Do not label either product's overall memory system as failed.
+
+Evidence: AsterDesk sessions cb61fc2b-6e6d-4813-b691-98b66ccbaf3c, 97fc769c-2989-4b6b-bab9-9e4eccb92afc, a9fe8e3b-5127-4daf-a56b-5b5a2a42b723; user-supplied WorkBuddy exports 制作纸桥清单临时工具-37b7fc02.md, 松果字数统计工具开发-5c1ff365.md, 溪石去重小工具开发-4444e8f4.md. Results above are transcript/tool-output review, not additional reruns.

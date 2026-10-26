@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import type { ProjectWorkspace, SessionCollaborationSummary, SessionReference } from "@asterdesk/shared";
 import { api } from "../../lib/api";
+import { useAppStore } from "../../stores/app-store";
 import { IconArrowUpRight, IconBranch, IconClock, IconFolder } from "../../components/icons";
 import { observeSessionCollaboration } from "./session-collaboration-reader";
 import {
@@ -12,6 +13,7 @@ import {
   positionSessionHoverCard,
   sessionPreview,
   sessionReferenceAvailable,
+  visibleCreatedSessions,
 } from "./session-collaboration-view";
 import type { SessionHoverCardData } from "./useSessionHoverCard";
 
@@ -38,6 +40,9 @@ export function SessionHoverCard({
     branch: card.branch,
   });
   const { session, target } = card;
+  const sessionMeta = useAppStore((state) => state.sessionMeta);
+  const sessions = useAppStore((state) => state.sessions);
+  const createdSessions = visibleCreatedSessions(summary?.createdSessions, sessionMeta, sessions);
 
   useEffect(() => {
     // The card is reusable; its per-session read state must not leak into the
@@ -157,11 +162,11 @@ export function SessionHoverCard({
           )}
         </div>
       ) : null}
-      {summary?.createdSessions?.length ? (
+      {createdSessions.length ? (
         <div className="sidebar-session-hover-card-section">
           <span className="sidebar-session-hover-card-section-label">{t("sessionCollaboration.createdSessions")}</span>
           <ul className="sidebar-session-hover-card-session-links">
-            {summary.createdSessions.slice(0, 8).map((reference) => (
+            {createdSessions.slice(0, 8).map((reference) => (
               <li key={reference.sessionId}>
                 {sessionReferenceAvailable(reference) ? (
                   <button
