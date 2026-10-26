@@ -68,12 +68,14 @@
 @media(max-width: 520px) { .assistant-environment-dialog { padding: 20px; } }
 
 /* Contact chat: same conversation width, simpler composition, no model controls. */
-.assistant-chat-contact { position: relative; flex: none; display: flex; flex-direction: row; justify-content: flex-end; align-items: center; gap: 8px; padding: 8px 24px; }
+/* The shell titlebar overlays the first toolbar-height pixels. Reserve that band. */
+.assistant-chat-contact { margin-top: var(--ds-toolbar-height, 46px); position: relative; flex: none; display: flex; flex-direction: row; justify-content: flex-end; align-items: center; gap: 8px; padding: 8px 24px; }
 .assistant-contact-spacer { flex: 1; }
 .assistant-contact-tasks:disabled { opacity: .45; cursor: default; }
 .assistant-contact-avatar { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--ds-bg-secondary); }
 .assistant-chat-contact h1 { margin: 0; font-size: 16px; line-height: 1.4; font-weight: 600; }
 .assistant-contact-tasks { position: static; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--ds-text-secondary); cursor: pointer; }
+.assistant-contact-tasks.assistant-contact-labeled { display: inline-flex; gap: 6px; width: auto; padding: 0 10px; border-radius: 8px; font: inherit; white-space: nowrap; color: var(--ds-text-primary); }
 .assistant-contact-tasks:hover { background: var(--ds-bg-secondary); }
 .assistant-chat-surface .home-stack-inner { justify-content: flex-start; margin-block: 0 auto; padding-top: 12px; }
 .assistant-chat-surface .empty-hero { align-items: stretch; width: 100%; max-width: none; padding: 22px 0; text-align: left; }

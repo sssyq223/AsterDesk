@@ -210,6 +210,7 @@ export function conversationMenuItems({
   contentRef,
   actions,
   onReturnToLatest,
+  withdrawRound,
 }: {
   t: TFunction;
   /** Labelled dialogue text; empty means nothing worth copying. */
@@ -218,9 +219,16 @@ export function conversationMenuItems({
   contentRef: { current: HTMLElement | null };
   actions: MenuItemActions;
   onReturnToLatest: () => void;
+  withdrawRound?: { disabled: boolean; onSelect: () => void };
 }): ContextMenuItem[] {
   const scrollTo = (top: number) => () => scrollRef.current?.scrollTo({ top });
   return [
+    ...(withdrawRound ? [{
+      id: "withdraw-assistant-round",
+      label: t("chat.withdrawAssistantRound", { defaultValue: "撤回最近一轮" }),
+      disabled: withdrawRound.disabled,
+      onSelect: withdrawRound.onSelect,
+    }] : []),
     {
       id: "copy-conversation",
       label: t("chat.copyConversation"),

@@ -1,3 +1,4 @@
+import { assistantVisibleParts } from "./assistant-visible-parts";
 import { AssistantTimeMarker } from "./AssistantTimeMarker";
 import {
   Fragment,
@@ -632,18 +633,15 @@ export const AssistantTurn = memo(function AssistantTurn({
         {assistant ? (
           <>
           <div className="assistant-chat-replies">
-            {entry.parts.filter((part) => part.kind === "message").map((part, index) =>
-              part.kind === "message" && part.message.role === "assistant" && part.message.content.trim()
-                ? <Fragment key={part.message.id}><AssistantTimeMarker messageId={part.message.id} /><div className="assistant-chat-bubble">{renderPart(part, index)}</div></Fragment>
-                : renderPart(part, index))}
-            {isActive && !entry.parts.some((part) => part.kind === "message" && part.message.role === "assistant" && part.message.content.trim())
-              ? <div className="assistant-chat-bubble assistant-chat-typing" role="status" aria-label="助理正在回复"><span aria-hidden="true">•••</span></div> : null}
+            {assistantVisibleParts(entry.parts).map((part) => part.kind === "error" ? (
+              <div key={part.id} className="assistant-chat-bubble assistant-chat-error" role="status">{part.text}</div>
+            ) : (
+              <Fragment key={part.message.id}><AssistantTimeMarker messageId={part.message.id} /><div className="assistant-chat-bubble">
+                <StreamingAssistantMessage message={part.message} isActive={isActive} />
+              </div></Fragment>
+            ))}
+            {isActive && !entry.parts.some(part => part.kind === "message" && part.message.role === "assistant" && part.message.status === "streaming" && part.message.content?.trim()) ? <div className="assistant-chat-bubble assistant-chat-typing" role="status" aria-label="助理正在回复"><span aria-hidden="true">•••</span></div> : null}
           </div>
-          {entry.parts.flatMap(part => part.kind === "activity" ? part.items : []).filter(item =>
-            item.message.status === "error" || item.message.toolStatus === "error" || item.message.toolStatus === "denied" || Boolean(item.message.error)
-          ).map(item => <div className="assistant-chat-bubble assistant-chat-error" role="alert" key={item.message.id}>
-            {item.message.error?.message || item.message.content || "这一步未能完成，请重试或查看任务与汇报。"}
-          </div>)}
             {metaActions}
           </>
         ) : groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current) ? (

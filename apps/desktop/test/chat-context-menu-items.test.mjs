@@ -175,3 +175,13 @@ test("an empty conversation disables copy instead of writing a blank clipboard",
   });
   assert.equal(items.find((item) => item.id === "copy-conversation").disabled, true);
 });
+
+
+test("assistant withdrawal is opt-in, carries disabled state and invokes the existing action", () => {
+  const base = { t, conversation: "test", scrollRef: {current:null}, contentRef: {current:null}, actions, onReturnToLatest: noop };
+  assert.equal(conversationMenuItems(base).some(item=>item.id === "withdraw-assistant-round"), false);
+  let called = 0;
+  const item = conversationMenuItems({...base, withdrawRound:{disabled:false,onSelect:()=>called++}}).find(item=>item.id === "withdraw-assistant-round");
+  assert.equal(item.disabled,false); item.onSelect(); assert.equal(called,1);
+  assert.equal(conversationMenuItems({...base, withdrawRound:{disabled:true,onSelect:noop}})[0].disabled,true);
+});
