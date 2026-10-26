@@ -2357,8 +2357,13 @@ async fn handle_request(
             )
             .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
             let st = state.lock().await;
-            sessions::replace_messages(&st.db, session_id, &messages)
-                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            if let Some(expected) = params.get("withdrawLastUserId").and_then(Value::as_str) {
+                sessions::withdraw_assistant_round(&st.db, session_id, expected)
+                    .map_err(|e| rpc_err(1002, e.to_string(), "CONFLICT"))?;
+            } else {
+                sessions::replace_messages(&st.db, session_id, &messages)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            }
             Ok(json!({ "ok": true }))
         }
         "session.truncateFrom" => {
@@ -3492,6 +3497,11 @@ async fn handle_request(
             let st = state.lock().await;
             st.db.memory_manage(&params).map_err(|e| rpc_err(1003, e.to_string(), "MEMORY_MANAGEMENT_FAILED"))
         }
+        "memory.assistantSessions" => {
+            let st = state.lock().await;
+            st.db.assistant_session_summaries(params.get("sessionId").and_then(Value::as_str).unwrap_or(""), &params)
+                .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))
+        }
         "memory.settings.get" => {
             let st = state.lock().await;
             let settings = st.db.get_setting("activeMemory")
@@ -3503,6 +3513,7 @@ async fn handle_request(
             let mut result = json!({"enabled": settings.get("enabled").and_then(Value::as_bool).unwrap_or(false),
                 "sessionIds": settings.get("sessionIds").cloned().unwrap_or(json!([])), "active": active,
                 "assistantEnabled": settings.get("assistantEnabled").and_then(Value::as_bool).unwrap_or(true),
+                "assistantCrossProjectRead": settings.get("assistantCrossProjectRead").and_then(Value::as_bool).unwrap_or(false),
                 "assistant": crate::assistant_identity::is_assistant(&st.db, session_id).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?});
             if active && params.get("includeDirectory").and_then(Value::as_bool) == Some(true) {
                 result["directory"] = st.db.active_memory_directory(session_id, None, None, 0, 4)
@@ -3538,7 +3549,11 @@ async fn handle_request(
                 Some(value) => value.as_bool().ok_or_else(|| rpc_err(-32602, "assistantEnabled must be boolean", "INVALID_PARAMS"))?,
                 None => previous.as_ref().and_then(|value| value.get("assistantEnabled")).and_then(Value::as_bool).unwrap_or(true),
             };
-            let value = json!({"enabled": enabled, "sessionIds": session_ids, "assistantEnabled": assistant_enabled});
+            let cross_project_read = match params.get("assistantCrossProjectRead") {
+                Some(value) => value.as_bool().ok_or_else(|| rpc_err(-32602, "assistantCrossProjectRead must be boolean", "INVALID_PARAMS"))?,
+                None => previous.as_ref().and_then(|v| v.get("assistantCrossProjectRead")).and_then(Value::as_bool).unwrap_or(false),
+            };
+            let value = json!({"enabled": enabled, "sessionIds": session_ids, "assistantEnabled": assistant_enabled, "assistantCrossProjectRead": cross_project_read});
             st.db.set_setting("activeMemory", &value)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(value)

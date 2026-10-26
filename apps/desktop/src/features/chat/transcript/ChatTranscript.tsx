@@ -343,7 +343,7 @@ function TranscriptBody({
   const runtimePhase = processRuntimePhase ?? (
     showPlanning ? <PlanningIndicator kind={planningKind} /> : null
   );
-  const assistantWaiting = <div className="assistant-chat-bubble assistant-chat-typing" role="status" aria-label="助理正在回复"><span aria-hidden="true">•••</span></div>;
+  const assistantWaiting = <div className="message-row assistant assistant-waiting-row" data-row-role="assistant"><div className="message-col"><div className="assistant-chat-replies"><div className="assistant-chat-bubble assistant-chat-typing" role="status" aria-label="助理正在回复"><span aria-hidden="true">•••</span></div></div></div></div>;
   const runtimeStatusRow = runtimeStatusLane ? (assistant ? assistantWaiting : (
     <div
       className="transcript-runtime-status"

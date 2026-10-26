@@ -1,3 +1,4 @@
+import { Fingerprint } from "lucide-react";
 import { ToolRowView } from "@asterdesk/chat-ui/transcript";
 import { memoryToolDisplay } from "../../../lib/memory-tool-display";
 import {
@@ -463,11 +464,11 @@ export const ToolRow = memo(function ToolRow({
             <span
               className={`tool-row-icon${lifecycle ? " is-subagent" : ""}`}
             >
-              <ToolActionIcon
+              {memoryDisplay ? <Fingerprint size={15} aria-hidden /> : (<ToolActionIcon
                 action={action}
                 browserAction={browserAction}
                 favicon={browserFavicon}
-              />
+              />)}
             </span>
             <span
               className={`tool-row-name ${status === "running" && action !== "run" ? "running" : ""}`}

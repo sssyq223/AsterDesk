@@ -57,6 +57,18 @@ pub(super) fn callback(db: &Database, message: &Message) -> Result<Option<Messag
     {
         return Ok(Some(existing));
     }
+    // Only a successfully consumed, turn-bound identical reply substitutes for
+    // a successful callback. Never swallow errors or an undelivered report.
+    if message.status == "completed" && message.error.is_none() {
+        if let Some(result) = message.result.as_deref().filter(|text| !text.is_empty()) {
+            let delivered: bool = db.conn().query_row(
+                "SELECT EXISTS(SELECT 1 FROM session_collaboration_messages WHERE reply_to_message_id=?1 AND plugin_id=?2 AND source_session_id=?3 AND target_session_id=?4 AND kind='message' AND status='completed' AND content=?5)",
+                params![message.id, message.plugin_id, message.target_session_id, message.source_session_id, result],
+                |row| row.get(0),
+            )?;
+            if delivered { return Ok(None); }
+        }
+    }
     // A removed sender cannot receive a callback. The original result stays queryable.
     let target_title: Option<String> = db
         .conn()

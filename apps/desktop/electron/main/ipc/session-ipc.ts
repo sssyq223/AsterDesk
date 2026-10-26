@@ -435,11 +435,26 @@ export function registerSessionIpc({
   );
   handle(
     IPC.invoke.sessionReplaceMessages,
-    async (input: { sessionId: string; messages: unknown[] }) => {
+    async (input: { sessionId: string; messages: unknown[]; withdrawLastUserId?: string }) => {
       if (!host) throw new Error("host unavailable");
       const sessionId = String(input?.sessionId || "");
       if (!sessionId) throw new Error("sessionId required");
       rejectNativeMutation(sessionId, "transcript replacement");
+      if (input.withdrawLastUserId) {
+        const release = await acquireSessionOperation(sessionId);
+        try {
+          if (activeTurns.has(sessionId)) throw new Error("Cannot withdraw a running conversation");
+          const result = await host.call("session.replaceMessages", {
+            sessionId, messages: [], withdrawLastUserId: input.withdrawLastUserId,
+          });
+          if (sidecar) {
+            sidecar.clearProjectInstructionRoot(sessionId);
+            sidecar.clearVendorAuthBindings(sessionId);
+            await sidecar.call("agent.disposeSession", { sessionId });
+          }
+          return result;
+        } finally { release(); }
+      }
       // Drop the live pi-agent so the next prompt reseeds from the truncated
       // transcript instead of replaying the discarded branch in memory.
       if (sidecar) {

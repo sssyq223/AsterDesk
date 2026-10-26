@@ -129,11 +129,13 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       if ((state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).length >= 10) throw Error("请先处理待确认提案");
       const proposal: Proposal = {input,createdAt:now()}; const next = structuredClone(state); (next.proposals ??= []).push(proposal); await save(next); deps.changed(); return receipt(proposal);
     }),
-    managementStatus: (sessionId: string) => serial(async () => {
+    managementStatus: (sessionId: string, lookup?: { sessionQuery?: string; offset?: number }) => serial(async () => {
       await load(); const source=state.sessions.find(s=>s.sessionId===sessionId);
       if(!source) throw Error("PERMISSION_DENIED: not a registered assistant session");
+      const sessionLookup = typeof lookup?.sessionQuery === "string"
+        ? await host().call("memory.assistantSessions", { sessionId, sessionQuery: lookup.sessionQuery, offset: lookup.offset }) : undefined;
       const projects = await deps.host()?.call<{projects:{path:string;name?:string}[]}>("projects.list");
-      return {environment:"这台电脑", projects:(projects?.projects ?? []).filter(p=>p.path!==source.projectPath).slice(0,50),
+      return {environment:"这台电脑", sessionLookup, projects:(projects?.projects ?? []).filter(p=>p.path!==source.projectPath).slice(0,50),
         pending:state.registrations.filter(r=>r.input.sourceSessionId===sessionId && !r.activated).slice(-10).map(r=>({id:r.input.requestId,title:r.input.title,status:r.cancelled?"cancelled":"registering",summary:r.error?.slice(0,1600)})),
         tasks:(await tasks()).filter(t=>t.sourceSessionId===sessionId).slice(-20).map(t=>({id:t.id,title:t.title,projectPath:t.projectPath,updatedAt:t.updatedAt,state:t.state,phase:t.phase,summary:(t.reason ?? t.summary ?? t.workSummary)?.slice(0,1600),workerSessionId:t.receipt?.sessionId})),
         reports:state.reports.filter(r=>r.sourceSessionId===sessionId).slice(-5).map(r=>({taskId:r.taskId,state:r.state,observedAt:r.observedAt,summary:r.summary?.slice(0,1600)})),

@@ -814,8 +814,8 @@ export const api = {
       projectPath,
       entries,
     }),
-  memorySettingsGet: (sessionId: string) => invoke<{ enabled: boolean; sessionIds: string[]; active: boolean; assistantEnabled?: boolean; assistant?: boolean }>(IPC.invoke.memorySettingsGet, { sessionId }),
-  memorySettingsSet: (input: { enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean }) => invoke<{ enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean }>(IPC.invoke.memorySettingsSet, input),
+  memorySettingsGet: (sessionId: string) => invoke<{ enabled: boolean; sessionIds: string[]; active: boolean; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean; assistant?: boolean }>(IPC.invoke.memorySettingsGet, { sessionId }),
+  memorySettingsSet: (input: { enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean }) => invoke<{ enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean }>(IPC.invoke.memorySettingsSet, input),
   listMemories: (sessionId: string, scope: DurableMemory["scope"], includeDeleted = false, date?: string) =>
     invoke<{ memories: DurableMemory[] }>(IPC.invoke.memoryList, { sessionId, scope, includeDeleted, date }),
   searchMemories: (sessionId: string, scope: DurableMemory["scope"], query: string, date?: string) =>
@@ -893,8 +893,8 @@ export const api = {
       IPC.invoke.scheduledRun,
       id,
     ),
-  replaceSessionMessages: (sessionId: string, messages: UiMessage[]) =>
-    invoke(IPC.invoke.sessionReplaceMessages, { sessionId, messages }),
+  replaceSessionMessages: (sessionId: string, messages: UiMessage[], withdrawLastUserId?: string) =>
+    invoke(IPC.invoke.sessionReplaceMessages, { sessionId, messages, withdrawLastUserId }),
   saveSessionRevision: (input: {
     sessionId: string;
     rootUserId: string;

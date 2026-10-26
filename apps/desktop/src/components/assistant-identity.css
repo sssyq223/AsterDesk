@@ -68,10 +68,12 @@
 @media(max-width: 520px) { .assistant-environment-dialog { padding: 20px; } }
 
 /* Contact chat: same conversation width, simpler composition, no model controls. */
-.assistant-chat-contact { position: relative; flex: none; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 58px 24px 18px; }
+.assistant-chat-contact { position: relative; flex: none; display: flex; flex-direction: row; justify-content: flex-end; align-items: center; gap: 8px; padding: 8px 24px; }
+.assistant-contact-spacer { flex: 1; }
+.assistant-contact-tasks:disabled { opacity: .45; cursor: default; }
 .assistant-contact-avatar { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--ds-bg-secondary); }
 .assistant-chat-contact h1 { margin: 0; font-size: 16px; line-height: 1.4; font-weight: 600; }
-.assistant-contact-tasks { position: absolute; right: 24px; top: 58px; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--ds-text-secondary); cursor: pointer; }
+.assistant-contact-tasks { position: static; display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--ds-text-secondary); cursor: pointer; }
 .assistant-contact-tasks:hover { background: var(--ds-bg-secondary); }
 .assistant-chat-surface .home-stack-inner { justify-content: flex-start; margin-block: 0 auto; padding-top: 12px; }
 .assistant-chat-surface .empty-hero { align-items: stretch; width: 100%; max-width: none; padding: 22px 0; text-align: left; }
@@ -86,6 +88,7 @@
 .assistant-message-composer .composer-right { grid-column: 3; grid-row: 1; padding: 0 0 0 6px; align-self: center; }
 .assistant-message-composer > :not(.composer-input-wrap):not(.composer-toolbar) { grid-column: 1 / -1; }
 .assistant-contact-tasks:focus-visible { outline: 2px solid var(--ds-text-muted); outline-offset: 2px; }
-@media(max-width: 600px) { .assistant-chat-contact { padding-top: 50px; } .assistant-contact-tasks { top: 50px; right: 16px; } .assistant-welcome-bubble { max-width: 92%; } }
+@media(max-width: 600px) { .assistant-chat-contact { padding-inline: 16px; } .assistant-welcome-bubble { max-width: 92%; } }
 
-.assistant-contact-memory { right: 64px; }
+.memory-cross-project { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.memory-cross-project small { width: 100%; color: var(--ds-text-muted); }

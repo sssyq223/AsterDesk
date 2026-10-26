@@ -13853,3 +13853,14 @@ the latest destination. These assertions measure work counts, not device FPS.
 - **Acceptance:** A (runtime) + C (sessions) + Security.
 - **Milestone:** R-LAN-PREVIEW.
 - **Status:** Automated transport and served-page contract; packaged-phone run required.
+
+
+## Assistant memory-led progress and conversation directory
+
+- Create a partial handoff with explicit remaining work, blocker and user acceptance. Update after tests pass; keep pending user acceptance, same record id, increment revision; reject a stale revision.
+- Ask status with only the task name in another authorized context. Require retrieval of the relevant handoff, remaining work and evidence-qualified status; an empty task registry or idle session must not imply completion.
+- Keep assistant cross-project read disabled by default. Enable it explicitly; search then read selected records, and page session metadata without reading transcripts. Deny ordinary-worker cross-scope reads and assistant cross-scope writes. Revoke and verify future reads fail.
+- Confirm no extra model invocation occurs at turn completion/disposal, and no background history scan or consolidation is scheduled.
+- Withdraw only the latest settled plain-text assistant round. Preserve older paginated history, invalidate model context and refill the question; reject stale ids/running work/collaboration receipts. Warn that durable effects and memories remain.
+- Check waiting and final bubble alignment, non-overlapping toolbar buttons and no duplicated contact title.
+- Fresh live-provider and packaged UI acceptance remain separate from deterministic tests; record exact executed evidence before marking them passed.

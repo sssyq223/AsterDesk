@@ -449,3 +449,66 @@ fn a_claim_that_loses_the_race_returns_conflict_and_rolls_back() {
     assert_eq!(turn_count(&db, &child), 0);
     assert_eq!(get(&db, &message.id).unwrap().unwrap().status, "queued");
 }
+
+#[test]
+fn delegated_memory_is_explicit_transactional_and_idempotent() {
+    let root = std::env::var_os("PI_SCRATCH_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = tempfile::tempdir_in(root).unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let parent = session(&db, "Parent");
+    let input = json!({"sourceSessionId":parent,"pluginId":"pi.session-orchestrator","content":"Draft plan","title":"Worker","idempotencyKey":"memory-spawn","memoryEnabled":true});
+    let error = spawn(&db, &input).unwrap_err().to_string(); assert!(error.contains("PERMISSION_DENIED"), "{error}");
+    let count: i64 = db.conn().query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0)).unwrap();
+    assert_eq!(count, 1, "failed authorization must roll back worker creation");
+    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":[parent],"assistantEnabled":false})).unwrap();
+    let result = spawn(&db, &input).unwrap();
+    let worker = result["sessionId"].as_str().unwrap();
+    let settings = db.get_setting("activeMemory").unwrap().unwrap();
+    assert!(settings["sessionIds"].as_array().unwrap().contains(&json!(worker)));
+    assert!(settings["sessionIds"].as_array().unwrap().contains(&json!(parent)));
+    assert_eq!(settings["assistantEnabled"], false);
+    assert_eq!(spawn(&db, &input).unwrap()["sessionId"], worker);
+    let mut changed = input.clone(); changed["memoryEnabled"] = json!(false);
+    assert!(spawn(&db, &changed).unwrap_err().to_string().contains("different memory choice"));
+    let disable = json!({"sourceSessionId":parent,"pluginId":"pi.session-orchestrator","sessionId":worker,"content":"Continue","idempotencyKey":"memory-disable","memoryEnabled":false});
+    assert!(handle(&db, "session.collaboration.send", &disable).unwrap_err().to_string().contains("AGENT_BUSY"));
+    db.conn().execute("UPDATE session_collaboration_messages SET status='completed' WHERE target_session_id=?1", params![worker]).unwrap();
+    handle(&db, "session.collaboration.send", &disable).unwrap();
+    let settings = db.get_setting("activeMemory").unwrap().unwrap();
+    assert_eq!(settings["sessionIds"], json!([parent]));
+    let mut invalid = disable.clone(); invalid["idempotencyKey"] = json!("invalid-memory"); invalid["memoryEnabled"] = json!("yes");
+    assert!(handle(&db, "session.collaboration.send", &invalid).unwrap_err().to_string().contains("must be boolean"));
+    let plain = json!({"sourceSessionId":parent,"pluginId":"pi.session-orchestrator","sessionId":worker,"content":"Continue","idempotencyKey":"memory-omitted"});
+    handle(&db, "session.collaboration.send", &plain).unwrap();
+    assert_eq!(db.get_setting("activeMemory").unwrap().unwrap(), settings);
+}
+
+#[test]
+fn callback_deduplicates_only_consumed_identical_turn_bound_replies() {
+    for (report_status, final_status, result, suppress) in [
+        ("completed", "completed", "Done", true),
+        ("completed", "completed", "Additional result", false),
+        ("queued", "completed", "Done", false),
+        ("failed", "completed", "Done", false),
+        ("completed", "failed", "Done", false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+        let parent = session(&db, "Parent");
+        let worker = session(&db, "Worker");
+        let mut original = send(&db, &parent, &worker, "task");
+        let turn = begin_turn(&db, &worker, &original.id, None, None).unwrap();
+        let report = send_record(&db, &json!({"sourceSessionId":worker,"sourceTurnId":turn,
+            "pluginId":"pi.session-orchestrator","content":"Done","idempotencyKey":"report"}), &parent, "message").unwrap();
+        assert_eq!(report.reply_to_message_id.as_deref(), Some(original.id.as_str()));
+        db.conn().execute("UPDATE session_collaboration_messages SET status=?2 WHERE id=?1", params![report.id, report_status]).unwrap();
+        original.status = final_status.into();
+        original.result = Some(result.into());
+        if final_status == "failed" { original.error = Some("failure after report".into()); }
+        let callback = settlement::callback(&db, &original).unwrap();
+        assert_eq!(callback.is_none(), suppress);
+        let replay = settlement::callback(&db, &original).unwrap();
+        assert_eq!(callback.as_ref().map(|m| &m.id), replay.as_ref().map(|m| &m.id));
+        assert!(repository::get(&db, &original.id).unwrap().is_some());
+    }
+}

@@ -1,3 +1,4 @@
+import { Fingerprint } from "lucide-react";
 import { ActivityGroupView } from "@asterdesk/chat-ui/transcript";
 import { SharedChatView } from "../../../lib/shared-chat-view";
 import { memoryToolDisplay } from "../../../lib/memory-tool-display";
@@ -512,7 +513,12 @@ export const ActivityGroup = memo(function ActivityGroup({
   ) : lastItem?.kind === "hostedSearch" ? (
     <IconSearch size={14} />
   ) : null;
-  const headerIcon = hasSubagentTopology ? (
+  const memoryIcon = live
+    ? !!liveLatestTool && !!memoryToolDisplay(liveLatestTool.message, t)
+    : renderedItems.some(item => item.kind === "tool") && renderedItems.every(item => item.kind === "tool" && !!memoryToolDisplay(item.message, t));
+  const headerIcon = !hasSubagentTopology && !showThinkingOnly && memoryIcon ? (
+    <Fingerprint size={15} aria-hidden />
+  ) : hasSubagentTopology ? (
     <IconWorkflow size={15} />
   ) : live && liveLatestIcon ? (
     liveLatestIcon

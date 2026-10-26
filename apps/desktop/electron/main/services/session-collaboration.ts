@@ -378,6 +378,8 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           const source = sender(input);
           const spawn = input.operation.endsWith("/spawn");
           const content = text(data, spawn ? "task" : "content");
+          const memoryEnabled = data.memoryEnabled;
+          if (memoryEnabled !== undefined && typeof memoryEnabled !== "boolean") fail("INVALID_ARGUMENT", "memoryEnabled must be a boolean");
           const notify = data.notifyOnCompletion;
           if (notify !== undefined && typeof notify !== "boolean") fail("INVALID_ARGUMENT", "notifyOnCompletion must be a boolean");
           const model = spawn ? await selectSpawnModel(host, source.sourceSessionId, text(data, "modelKey", false), input.signal) : null;
@@ -385,6 +387,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           sender(input);
           const response = await host.call<{ message: SessionCollaborationMessage }>(`session.collaboration.${spawn ? "spawn" : "send"}`, {
             ...source, content,
+            ...(typeof memoryEnabled === "boolean" ? { memoryEnabled } : {}),
             idempotencyKey: text(data, "idempotencyKey", false) ?? randomUUID(),
             ...(typeof notify === "boolean" ? { notifyOnCompletion: notify } : {}),
             ...(spawn ? { ...model, title: text(data, "title", false) }

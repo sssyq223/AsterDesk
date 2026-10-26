@@ -9,7 +9,7 @@ const rejectsCode = (code) => (error) => error.code === code;
 
 test("manifest and registration share the bounded reviewed tool schema", async (t) => {
   const h = await loadHarness(t);
-  assert.equal(manifest.version, "0.7.2-asterdesk.1");
+  assert.equal(manifest.version, "0.7.2-asterdesk.2");
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.id, "pi.session-orchestrator");
   assert.deepEqual(manifest.permissions, ["agent.tool.register", "desktop.control", "models.list"]);
@@ -421,4 +421,17 @@ test("conflicting legacy aliases, invalid inputs, and mismatched host results fa
   h.beforeInvoke = ({ operation }) => operation === prefix + "result"
     ? { ready: true, message: { id: "wrong", targetSessionId: "peer", status: "completed", result: "Other session" } } : undefined;
   await assert.rejects(h.execute({ action: "result", sessionId: "existing" }), rejectsCode("INTERNAL"));
+});
+
+
+test("memory selection forwards true and false, preserves omission and rejects unsupported actions", async (t) => {
+  const h = await loadHarness(t);
+  await h.execute({ action: "spawn", task: "Plan", memoryEnabled: true });
+  assert.equal(h.calls.filter(c => c.operation === prefix + "spawn").at(-1).args[0].memoryEnabled, true);
+  await h.execute({ action: "send", sessionId: "existing", message: "Continue", memoryEnabled: false });
+  assert.equal(h.calls.filter(c => c.operation === prefix + "send").at(-1).args[0].memoryEnabled, false);
+  await h.execute({ action: "send", sessionId: "existing", message: "Continue" });
+  assert.equal(Object.hasOwn(h.calls.filter(c => c.operation === prefix + "send").at(-1).args[0], "memoryEnabled"), false);
+  await assert.rejects(h.execute({ action: "spawn", task: "Plan", memoryEnabled: "yes" }), rejectsCode("INVALID_ARGUMENT"));
+  await assert.rejects(h.execute({ action: "status", sessionId: "existing", memoryEnabled: true }), rejectsCode("INVALID_ARGUMENT"));
 });

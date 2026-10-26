@@ -28,7 +28,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
   const [selected, setSelected] = useState<Item | null>(null);
   const [origin, setOrigin] = useState<MemoryOrigin | null>(null);
   const [draft, setDraft] = useState({ title: "", content: "", kind: "fact", confidence: "", pinned: false });
-  const [settings, setSettings] = useState<{ enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean; assistant?: boolean } | null>(null);
+  const [settings, setSettings] = useState<{ enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean; assistant?: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -107,6 +107,15 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
     } catch { fail(); } finally { setBusy(false); }
   };
   const candidate = selected && "status" in selected;
+  const saveCrossProjectRead = async (checked: boolean) => {
+    if (!settings) return;
+    setBusy(true); setError("");
+    try {
+      await api.memorySettingsSet({ enabled: settings.enabled, sessionIds: settings.sessionIds,
+        assistantEnabled: settings.assistantEnabled, assistantCrossProjectRead: checked });
+      setSettings(await api.memorySettingsGet(sessionId ?? ""));
+    } catch { fail(); } finally { setBusy(false); }
+  };
   const items = tab === "candidates" ? data.candidates : data.memories;
   const total = tab === "candidates" ? data.candidateTotal : data.total;
   return createPortal(<div className="overlay" onClick={() => { if (!busy) onClose(); }}>
@@ -114,7 +123,8 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
       <header className="dialog-header">
         <div><h2>{text("Memory management", "记忆管理")}</h2><p>{text("Manage memories across conversations. Deleting a conversation does not delete its memories or pending requests.", "统一管理各会话的记忆。删除会话不会删除正式记忆或待确认候选。")}</p></div>
         <div className="memory-manager-header-actions">
-          <label className="memory-manager-toggle">{settings?.assistant ? text("Assistant memory", "助理专属记忆") : text("Active memory", "主动记忆")}<input type="checkbox" role="switch" disabled={busy || !settings} checked={settings?.assistant ? settings.assistantEnabled !== false : settings?.enabled ?? false} onChange={(e) => void saveSettings(e.target.checked, settings?.sessionIds ?? [])} /><span className="memory-manager-switch-track" aria-hidden="true" /></label>
+{settings?.assistant && <label className="memory-cross-project"><input type="checkbox" disabled={busy} checked={!!settings.assistantCrossProjectRead} onChange={e => void saveCrossProjectRead(e.target.checked)} />{text("Allow read-only search across project and session memories", "允许助理跨项目、跨会话只读检索记忆")}<small>{text("Does not grant edit or execution permission. Takes effect on the next message.", "不授予修改或执行权限，下一条消息生效。")}</small></label>}
+                <label className="memory-manager-toggle">{settings?.assistant ? text("Assistant memory", "助理专属记忆") : text("Active memory", "主动记忆")}<input type="checkbox" role="switch" disabled={busy || !settings} checked={settings?.assistant ? settings.assistantEnabled !== false : settings?.enabled ?? false} onChange={(e) => void saveSettings(e.target.checked, settings?.sessionIds ?? [])} /><span className="memory-manager-switch-track" aria-hidden="true" /></label>
           <span className="memory-manager-help"><button type="button" aria-label={text("About active memory", "主动记忆说明")} aria-describedby="memory-manager-help-text">ⓘ</button><span id="memory-manager-help-text" role="tooltip">{text("Still limited to pilot conversations in Agent mode. Disabling does not erase records; user preferences require confirmation.", "目前仍仅对加入试用的 Agent 会话生效；关闭不删除已有记录，长期用户记忆仍需确认。")}</span></span>
           <Button variant="ghost" disabled={busy} onClick={onClose}>{text("Close", "关闭")}</Button>
         </div>

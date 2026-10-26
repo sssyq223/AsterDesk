@@ -772,6 +772,7 @@ impl Database {
         }
         let directory = serde_json::json!({"version":1,"today":today.to_string(),
             "projectAvailable":project.is_some(),"recentDays":7,"groups":groups,
+            "assistantCrossProjectRead": self.assistant_cross_project_read_allowed(session_id)?,
             "truncated":truncated,"readWith":"memory_get","browseWith":"memory_list"});
         if serde_json::to_vec(&directory)?.len() > 16_000 { return Err(anyhow!("memory directory budget exceeded")); }
         crate::audit::append(self, "memory_directory_read", None,
@@ -799,6 +800,73 @@ impl Database {
     }
     /// default scope. Project scope is derived from the persisted session root,
     /// never from an arbitrary tool argument.
+    fn assistant_cross_project_read_allowed(&self, session_id: &str) -> Result<bool> {
+        Ok(crate::assistant_identity::is_assistant(self, session_id)?
+            && self.active_memory_allowed(session_id)?
+            && self.get_setting("activeMemory")?.and_then(|v| v.get("assistantCrossProjectRead").and_then(Value::as_bool)).unwrap_or(false))
+    }
+
+    pub fn assistant_session_summaries(&self, session_id: &str, args: &Value) -> Result<Value> {
+        if !self.assistant_cross_project_read_allowed(session_id)? { return Err(anyhow!("Cross-project read access is disabled")); }
+        let query = args.get("sessionQuery").and_then(Value::as_str).unwrap_or("").trim();
+        if query.len() > 256 { return Err(anyhow!("query too long")); }
+        let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0).min(100000) as i64;
+        let mut stmt = self.conn.prepare_cached("SELECT s.id, s.title, p.path, s.updated_at,
+            EXISTS(SELECT 1 FROM turns t WHERE t.session_id=s.id AND t.status='running')
+            FROM sessions s LEFT JOIN projects p ON p.id=s.project_id
+            WHERE s.deleted_at IS NULL AND s.id<>?1
+            AND (?2='' OR instr(lower(COALESCE(s.title,'')),lower(?2))>0 OR instr(lower(COALESCE(p.path,'')),lower(?2))>0)
+            ORDER BY s.updated_at DESC, s.id LIMIT 21 OFFSET ?3")?;
+        let mut entries = stmt.query_map(params![session_id,query,offset], |row| Ok(serde_json::json!({
+            "sessionId":row.get::<_,String>(0)?,"title":row.get::<_,Option<String>>(1)?,
+            "projectPath":row.get::<_,Option<String>>(2)?,"updatedAt":row.get::<_,i64>(3)?,"running":row.get::<_,bool>(4)?
+        })))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let has_more = entries.len()>20; entries.truncate(20);
+        crate::audit::append(self,"assistant_session_directory_read",None,serde_json::json!({"sessionId":session_id,"count":entries.len(),"offset":offset}))?;
+        Ok(serde_json::json!({"sessions":entries,"hasMore":has_more,"nextOffset":if has_more {Some(offset+20)} else {None},
+            "notice":"Metadata only. A stopped turn is not proof of task completion; search handoff memories for verified progress."}))
+    }
+
+    fn assistant_memory_read(&self, tool: &str, args: &Value, session_id: &str) -> Result<Value> {
+        let records: Vec<MemoryRecord> = if tool == "memory_get" {
+            vec![self.memory_get(args.get("id").and_then(Value::as_str).unwrap_or_default(), false)?
+                .ok_or_else(|| anyhow!("memory not found"))?]
+        } else {
+            let query = args.get("query").and_then(Value::as_str).unwrap_or_default().trim();
+            if query.is_empty() || query.len() > 1024 { return Err(anyhow!("query must contain 1..1024 bytes")); }
+            let scope = args.get("scope").and_then(Value::as_str).unwrap_or("");
+            if !["", "global", "project", "session", "daily"].contains(&scope) { return Err(anyhow!("invalid scope")); }
+            let date = args.get("date").and_then(Value::as_str).unwrap_or("");
+            if !date.is_empty() { daily_memory_key(None, Some(date))?; }
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(8).clamp(1, MAX_MEMORY_RESULTS as u64) as i64;
+            // Literal substring matching handles CJK/project identifiers without
+            // wildcard interpretation. Bound results before loading their bodies.
+            let mut stmt = self.conn.prepare_cached(
+                "SELECT id, scope, scope_key, title, content, kind, source, confidence,
+                 pinned, created_at, updated_at, accessed_at, deleted_at, revision
+                 FROM memory_records WHERE deleted_at IS NULL
+                 AND (?2='' OR scope=?2)
+                 AND (?3='' OR (scope='daily' AND json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?3))
+                 AND (instr(lower(title),lower(?1))>0 OR instr(lower(content),lower(?1))>0)
+                 ORDER BY pinned DESC, updated_at DESC, id LIMIT ?4")?;
+            let rows = stmt.query_map(params![query, scope, date, limit], memory_from_row)?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        for record in &records {
+            self.conn.execute("UPDATE memory_records SET accessed_at=?2 WHERE id=?1", params![record.id, now_ms()])?;
+            crate::audit::append(self, "memory_read", None, serde_json::json!({
+                "memoryId":record.id,"scope":record.scope,"revision":record.revision,
+                "sessionId":session_id,"access":"assistantCrossProjectRead"
+            }))?;
+        }
+        if tool == "memory_get" { return Ok(serde_json::to_value(&records[0])?); }
+        Ok(serde_json::to_value(records.iter().map(|record| serde_json::json!({
+            "id":record.id,"title":record.title,"scope":record.scope,"scopeKey":record.scope_key,
+            "source":record.source,"updatedAt":record.updated_at,"revision":record.revision,
+            "preview":record.content.chars().take(600).collect::<String>(),"readWith":"memory_get"
+        })).collect::<Vec<_>>())?)
+    }
+
     pub fn execute_memory_tool(
         &self,
         tool_name: &str,
@@ -807,6 +875,13 @@ impl Database {
         project_path: Option<&str>,
     ) -> Result<Value> {
         self.require_active_memory(session_id)?;
+        // This grant expands reads only. Mutations continue through the original
+        // session/project ownership checks below, even when the grant is enabled.
+        if matches!(tool_name, "memory_search" | "memory_recall" | "memory_get")
+            && self.assistant_cross_project_read_allowed(session_id)?
+        {
+            return self.assistant_memory_read(tool_name, args, session_id);
+        }
         let directory = args.get("view").and_then(Value::as_str) == Some("directory")
             || (args.get("view").is_none() && args.get("scope").is_none() && args.get("date").is_none());
         if tool_name == "memory_list" && directory {

@@ -80,6 +80,7 @@ function createActions(runtime) {
 
   async function spawn(args, ctx) {
     const owner = contextSessionId(ctx);
+    if (args.memoryEnabled !== undefined && typeof args.memoryEnabled !== "boolean") throw taskError("INVALID_ARGUMENT", "memoryEnabled must be a boolean");
     const task = text(args.task, "task", 65_536);
     const title = optionalText(args.title, "title", 80);
     const options = deliveryOptions(args);
@@ -88,6 +89,7 @@ function createActions(runtime) {
     const selected = selectModel(requested ? await runtime.models({ signal: ctx.signal }) : [], requested);
     const receipt = validateDelivery(await runtime.call("spawn", {
       task,
+      ...(typeof args.memoryEnabled === "boolean" ? { memoryEnabled: args.memoryEnabled } : {}),
       ...(title ? { title } : {}),
       ...(selected.model ? { modelKey: selected.model.key } : {}),
       ...options,
@@ -103,6 +105,7 @@ function createActions(runtime) {
   }
 
   async function send(args, ctx) {
+    if (args.memoryEnabled !== undefined && typeof args.memoryEnabled !== "boolean") throw taskError("INVALID_ARGUMENT", "memoryEnabled must be a boolean");
     const owner = contextSessionId(ctx);
     const sessionId = targetSessionId(args);
     const content = text(args.message, "message", 65_536);
@@ -116,6 +119,7 @@ function createActions(runtime) {
     const options = deliveryOptions(args);
     const receipt = validateDelivery(await runtime.call("send", {
       sessionId, content, ...(args.kind ? { kind: args.kind } : {}), ...options,
+      ...(typeof args.memoryEnabled === "boolean" ? { memoryEnabled: args.memoryEnabled } : {}),
       notifyOnCompletion: options.notifyOnCompletion ?? false,
     }, { signal: ctx.signal, read: false }));
     if (receipt.sessionId !== sessionId) throw taskError("INTERNAL", "Host returned a delivery for a different session");
@@ -288,6 +292,7 @@ function createActions(runtime) {
     runtime.assertActive(ctx?.signal);
     if (!args || typeof args !== "object" || Array.isArray(args)) throw taskError("INVALID_ARGUMENT", "SessionTask arguments must be an object");
     const action = text(args.action, "action", 32);
+    if (args.memoryEnabled !== undefined && !["spawn", "send"].includes(action)) throw taskError("INVALID_ARGUMENT", "memoryEnabled is only supported by spawn and send");
     switch (action) {
       case "spawn": return spawn(args, ctx);
       case "send": return send(args, ctx);

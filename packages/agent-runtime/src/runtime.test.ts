@@ -9944,3 +9944,60 @@ describe("memory directory on prompt entry", () => {
     } finally { await runtime.dispose(); }
   });
 });
+
+describe("authorized memory lifecycle", () => {
+  it.each([false, true])("injects role-specific checkpoints into real prompts (assistant=%s), without post-turn model calls", async assistantCoordinator => {
+    let active = true;
+    const call = vi.fn(async (method: string) => method === "memory.settings.get" ? {
+      active, directory: { projectAvailable: !assistantCoordinator, groups: [] },
+    } : {});
+    const runtime = createRuntime({ assistantCoordinator, host: { call, onNotification: vi.fn(() => () => {}) } });
+    const agent = (runtime as any).agent as Agent;
+    const prompts: string[] = [];
+    agent.streamFunction = (_model, context) => {
+      prompts.push(context.systemPrompt ?? "");
+      const stream = createAssistantMessageEventStream();
+      const message = assistantMessage({ content: [{ type: "text", text: "Result ready; no new durable facts." }] }) as AssistantMessage;
+      stream.push({ type: "done", reason: "stop", message });
+      stream.end();
+      return stream;
+    };
+    try {
+      await runtime.prompt("Continue the project with its prior constraints.");
+      expect(prompts).toHaveLength(1);
+      const prompt = prompts[0];
+      expect(prompt).toContain("Memory lifecycle: opening, working, handoff");
+      expect(prompt).toContain("Opening: before substantial work");
+      expect(prompt).toContain("Working: persist a meaningful accepted decision");
+      expect(prompt).toContain("Handoff: before delivering a substantial result");
+      expect(prompt).toContain("A response ending is not task completion");
+      expect(prompt).toContain("expectedRevision");
+      expect(prompt).toContain("Status; Done; Verified; Remaining; Blockers; Pending user decisions; Next step; Observed time");
+      expect(prompt).toContain("Keep unresolved items across updates until evidence closes them");
+      expect(prompt).toContain("do not schedule background consolidation");
+      if (assistantCoordinator) {
+        expect(prompt).toContain("The session directory locates conversations; handoff memories explain progress");
+        expect(prompt).toContain("Missing or omitted remaining work is unknown, not complete");
+      }
+      expect(prompt).toContain(assistantCoordinator ? "Assistant role:" : "Worker role:");
+      expect(prompt).not.toContain(assistantCoordinator ? "Worker role:" : "Assistant role:");
+      expect(call.mock.calls.some(([method]) => method === "memory.autoSave" || method === "session.history")).toBe(false);
+      active = false;
+      await runtime.prompt("Memory disabled; answer without remembering this.");
+      expect(prompts).toHaveLength(2);
+      expect(prompts[1]).not.toContain("Memory lifecycle: opening, working, handoff");
+      expect(agent.state.tools.some(tool => tool.name.startsWith("memory_"))).toBe(false);
+    } finally { await runtime.dispose(); }
+    expect(prompts).toHaveLength(2);
+  });
+
+  it.each(["plan", "goal"] as const)("does not activate lifecycle writes in %s contract mode", async mode => {
+    const call = vi.fn(async () => ({ active: true }));
+    const runtime = createRuntime({ mode, host: { call, onNotification: vi.fn(() => () => {}) } });
+    try {
+      await (runtime as any).refreshActiveMemory();
+      expect((runtime as any).agent.state.systemPrompt).not.toContain("Memory lifecycle: opening, working, handoff");
+      expect(call).not.toHaveBeenCalledWith("memory.settings.get", expect.anything());
+    } finally { await runtime.dispose(); }
+  });
+});

@@ -162,3 +162,7 @@ node --test test/*.test.mjs
 This repository is the source of `pi.session-orchestrator`. Marketplace packages
 are published from [pi-desktop-plugins](https://github.com/vastsa/pi-desktop-plugins).
 
+
+## Worker memory selection
+
+The matching AsterDesk Host and local plugin 0.7.2-asterdesk.2 accept optional memoryEnabled on spawn/send. True opts the target into memory; false removes its authorization without deleting records; omission preserves existing/default settings. The desktop memory master switch must already be on for enabling. Assistant memory and other sessions are unchanged. Busy targets must settle before changing authorization. Authorization and delivery are transactional; reuse the same idempotency key only with the same memory choice. Other actions reject the option. Update Host and plugin together; this option is not supported by older hosts.
