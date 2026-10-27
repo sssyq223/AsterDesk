@@ -1,3 +1,5 @@
+import { useContextUsageSnapshot } from "../hooks/useContextUsageSnapshot";
+import { resolveContextWindow } from "../lib/context-usage";
 import {
   useEffect,
   useLayoutEffect,
@@ -118,6 +120,11 @@ export function Composer({
   const sessionCompactions = useAppStore((s) =>
     s.activeSessionId ? s.sessionCompactions[s.activeSessionId] : undefined,
   );
+  const contextStatus = useContextUsageSnapshot(
+    activeSessionSummary, liveMessages, sessionCompactions?.at(-1),
+    resolveContextWindow(activeSessionSummary?.providerId, activeSessionSummary?.modelId, providerModels, providers),
+    activeRuntimeStatus,
+  );
   // One inspector in the composer toolbar, always the newest turn with usage.
   const composerContextUsage = useMemo(
     () =>
@@ -126,14 +133,14 @@ export function Composer({
         providerModels,
         providers,
         sessionCompactions,
-        activeRuntimeStatus,
+        contextStatus,
       ),
     [
       liveMessages,
       providerModels,
       providers,
       sessionCompactions,
-      activeRuntimeStatus,
+      contextStatus,
     ],
   );
   const configureActiveSession = useAppStore((s) => s.configureActiveSession);

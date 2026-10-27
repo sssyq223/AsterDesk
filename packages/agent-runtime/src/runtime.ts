@@ -1,5 +1,6 @@
 import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
+import { clearPreCompactionUsage, checkpointUsageEntries } from "./compaction-usage.js";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import {
@@ -790,9 +791,9 @@ const COMPACTION_AUTO_LIMIT_RATIO = 0.9;
  * still keeps a usable tail and a 1M window does not carry the whole session
  * forward. A single fixed token count cannot serve both.
  */
-const COMPACTION_KEEP_RECENT_RATIO = 0.2;
-const COMPACTION_MIN_KEEP_RECENT_TOKENS = 8_000;
-const COMPACTION_MAX_KEEP_RECENT_TOKENS = 64_000;
+const COMPACTION_KEEP_RECENT_RATIO = 0.1;
+const COMPACTION_MIN_KEEP_RECENT_TOKENS = 4_000;
+const COMPACTION_MAX_KEEP_RECENT_TOKENS = 32_000;
 const COMPACTION_FALLBACK_KEEP_RECENT_RATIO = 0.25;
 /** Keep recovery checkpoints small enough for host IPC while retaining a
  * useful conversational tail. The normal summary path can use a larger tail. */
@@ -804,11 +805,11 @@ const COMPACTION_FALLBACK_NOTICE_TOKENS = 512;
 const COMPACTION_SUMMARY_MAX_CHARS = 16_000;
 const COMPACTION_SUMMARY_MIN_CHARS = 4_000;
 /**
- * Keep a Codex-sized literal user-message anchor window beside the generated
+ * Keep a bounded literal user-message anchor window beside the generated
  * summary. The summary is still the primary checkpoint, but it must not be the
  * only place where user-supplied repository names and references survive.
  */
-const COMPACTION_RETAINED_USER_TOKENS = 20_000;
+const COMPACTION_RETAINED_USER_TOKENS = 10_000;
 const COMPACTION_MEMORY_DECAY_INSTRUCTIONS = [
   "Rewrite the previous summary into a compact current checkpoint.",
   "Treat the previous summary as durable history: preserve its important decisions, rationale, outcomes, unresolved blockers, and direction cumulatively; do not reset the story on a later compaction.",
@@ -3349,8 +3350,8 @@ Delegation rules:
       // previous compaction entry, so a checkpoint restored without a usable
       // tail has to read as empty rather than absent.
       retainedTail:
-        retainedTailForContext(checkpoint.retainedTail, checkpoint.details) ??
-        [],
+        (retainedTailForContext(checkpoint.retainedTail, checkpoint.details) ??
+        []).map(clearPreCompactionUsage),
       details: toJsonValue(checkpoint.details),
       // Desktop-owned checkpoints are not pi extension-hook compactions.
       fromHook: false,
@@ -3360,7 +3361,7 @@ Delegation rules:
     // Inserting mid-path breaks the seq/position correspondence the rest of
     // this file maintains. Renumber into fresh objects: `this.fullEntries`
     // holds the live entries and must not be mutated through the copy.
-    return entries.map((entry, seq) =>
+    return checkpointUsageEntries(entries, checkpoint).map((entry, seq) =>
       entry.seq === seq ? entry : { ...entry, seq },
     );
   }
@@ -7836,7 +7837,10 @@ Delegation rules:
       tokensBefore: preparation.tokensBefore,
       ...(usage ? { usage } : {}),
       retainedTail: preparation.retainedTail,
-      details: this.checkpointDetailsWithGeneration(details),
+      details: {
+        ...this.checkpointDetailsWithGeneration(details),
+        usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? throughMessageId,
+      },
       providerId: this.provider.id,
       modelId: this.provider.modelId,
       createdAt: nowIso(),
@@ -7859,7 +7863,7 @@ Delegation rules:
    * how many times a session has been compacted. A non-object `details` value
    * is nested rather than dropped: it belongs to whoever produced it.
    */
-  private checkpointDetailsWithGeneration(details: unknown): unknown {
+  private checkpointDetailsWithGeneration(details: unknown): Record<string, unknown> {
     const base =
       details && typeof details === "object" && !Array.isArray(details)
         ? (details as Record<string, unknown>)
@@ -8115,6 +8119,16 @@ Delegation rules:
     fallback?: ContextCompactionFallback,
     emitFailureOnError = true,
   ): Promise<CheckpointPersistResult> {
+    // The asynchronous snapshot boundary may be older than the installation
+    // boundary. Messages produced in between still used the previous context.
+    // Persist this separately; never move the actual summary/history boundary.
+    checkpoint = {
+      ...checkpoint,
+      details: {
+        ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
+        usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? checkpoint.throughMessageId,
+      },
+    };
     const compactedBudget = this.contextBudget(
       this.liveSessionContext(checkpoint).messages,
     );

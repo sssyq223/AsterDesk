@@ -75,7 +75,10 @@ function SessionContextUsageInspector({
   const [open, setOpen] = useState(false);
   const [popoverPosition, setPopoverPosition] =
     useState<ContextInspectorPlacement | null>(null);
-  const context = calculateContextUsage(usage, contextWindow, contextTokens);
+  const contextKnown = typeof contextTokens === "number" && Number.isFinite(contextTokens) && contextTokens >= 0;
+  // Do not let calculateContextUsage fall back to provider request usage.
+  const context = calculateContextUsage(usage, contextWindow, contextKnown ? contextTokens : 0);
+  const unavailable = t("chat.usageThroughputUnavailable");
   // The display preference flips the leading figure only; capacity colors
   // still follow remaining space so the warning state keeps one meaning.
   const usageDisplay = useAppStore((state) =>
@@ -100,7 +103,7 @@ function SessionContextUsageInspector({
     0,
   );
   const level =
-    context.remainingPercent <= 10
+    !contextKnown ? "comfortable" : context.remainingPercent <= 10
       ? "critical"
       : context.remainingPercent <= 25
         ? "warning"
@@ -271,7 +274,7 @@ function SessionContextUsageInspector({
     >
       <div className="context-inspector-heading">
         <strong className="context-inspector-heading-value">
-          {display.display === "used"
+          {!contextKnown ? t("chat.usageContextLabel") : display.display === "used"
             ? t("chat.usageContextSpent", {
                 count: formatCompactTokenCount(display.tokens),
               })
@@ -280,19 +283,19 @@ function SessionContextUsageInspector({
               })}
         </strong>
         <strong className="context-inspector-heading-percent">
-          {display.percent}%
+          {contextKnown ? `${display.percent}%` : unavailable}
         </strong>
       </div>
       <div className="context-inspector-window">
         <span>{t("chat.usageContextWindow")}</span>
         <strong>
           {t("chat.usageContextTokens", {
-            used: formatCompactTokenCount(context.usedTokens),
+            used: contextKnown ? formatCompactTokenCount(context.usedTokens) : unavailable,
             window: formatCompactTokenCount(contextWindow),
           })}
         </strong>
         <span className="context-inspector-window-percent">
-          {context.usedPercent}%
+          {contextKnown ? `${context.usedPercent}%` : unavailable}
         </span>
       </div>
       <div className="context-inspector-kpis">
@@ -404,8 +407,8 @@ function SessionContextUsageInspector({
         ref={triggerRef}
         type="button"
         className="context-inspector-trigger"
-        tooltip={t("chat.usageContextAria", ariaArguments)}
-        ariaLabel={t("chat.usageContextAria", ariaArguments)}
+        tooltip={contextKnown ? t("chat.usageContextAria", ariaArguments) : `${t("chat.usageContextLabel")} ${unavailable}`}
+        ariaLabel={contextKnown ? t("chat.usageContextAria", ariaArguments) : `${t("chat.usageContextLabel")} ${unavailable}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
@@ -429,12 +432,12 @@ function SessionContextUsageInspector({
             r={CONTEXT_RING_RADIUS}
             strokeDasharray={CONTEXT_RING_CIRCUMFERENCE}
             strokeDashoffset={
-              CONTEXT_RING_CIRCUMFERENCE * (1 - display.ratio)
+              CONTEXT_RING_CIRCUMFERENCE * (1 - (contextKnown ? display.ratio : 0))
             }
           />
         </svg>
         <span className="context-inspector-ring-value">
-          {display.percent}%
+          {contextKnown ? `${display.percent}%` : unavailable}
         </span>
       </TooltipButton>
       {popover && typeof document !== "undefined"

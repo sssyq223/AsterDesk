@@ -5159,6 +5159,7 @@ describe("DesktopAgentRuntime compaction restore", () => {
         firstKeptMessageId: "assistant-1",
         throughMessageId: "assistant-1",
         tokensBefore: 250_000,
+        details: { retainedTailShape: "recent_window" },
         retainedTail: [
           {
             role: "assistant",
@@ -5193,6 +5194,8 @@ describe("DesktopAgentRuntime compaction restore", () => {
     );
     expect(budget.tokens).toBeLessThan(1_000);
     expect(budget.tokens).not.toBe(250_000);
+    expect(JSON.stringify((runtime as any).agent.state.messages)).toContain("recent answer");
+    expect((runtime as any).activeCompaction.retainedTail[0].usage.input).toBe(249_000);
     await runtime.dispose();
   });
 });
@@ -5237,7 +5240,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       tokens: 0,
       hardLimit: 230_400,
       requestHeadroom: 25_600,
-      keepRecentTokens: 46_080,
+      keepRecentTokens: 23_040,
     });
 
     await runtime.dispose();
@@ -5261,7 +5264,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       tokens: 0,
       hardLimit: 283_500,
       requestHeadroom: 31_500,
-      keepRecentTokens: 56_700,
+      keepRecentTokens: 28_350,
     });
 
     await runtime.dispose();
@@ -5282,7 +5285,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     expect((runtime as any).contextBudget([])).toMatchObject({
       hardLimit: 16_000,
       requestHeadroom: 16_000,
-      keepRecentTokens: 8_000,
+      keepRecentTokens: 4_000,
     });
 
     await runtime.dispose();
@@ -6760,7 +6763,7 @@ describe("DesktopAgentRuntime inline context compaction", () => {
       undefined,
       { readFiles: ["a.ts"] },
     );
-    expect(second.details).toEqual({ readFiles: ["a.ts"], generation: 2 });
+    expect(second.details).toEqual({ readFiles: ["a.ts"], generation: 2, usageInvalidThroughMessageId: "recent-user" });
     await runtime.dispose();
   });
 
@@ -10137,5 +10140,64 @@ describe("steering-interrupted tool replay", () => {
     const runtime = createRuntime({ history: [row("a", "assistant"), row("g", "user", { steering: true }), row("failure", "assistant", { status: "error", content: "" }), tool("orphan")] });
     try { expect((runtime as any).fullEntries.map((entry: any) => entry.id)).toEqual(["a", "g"]); }
     finally { await runtime.dispose(); }
+  });
+});
+
+describe("checkpoint retention and usage installation boundaries", () => {
+  const assistant = (input: number) => ({
+    role: "assistant" as const, content: [{ type: "text" as const, text: "Required evidence" }],
+    api: "openai-completions" as const, provider: "local", model: "local-model",
+    timestamp: Date.now(), stopReason: "stop" as const,
+    usage: { input, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: input,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  });
+
+  it("refreshes the usage-only boundary on installation and preserves new-generation usage", async () => {
+    const host = { call: vi.fn(), onNotification: vi.fn(() => () => {}) };
+    const runtime = createRuntime({ host });
+    const r = runtime as any;
+    try {
+      r.appendLiveEntry("snapshot", { role: "user", content: "Continue the task", timestamp: 1 });
+      const retained = assistant(250_000);
+      const checkpoint = r.createCheckpoint({ retainedTail: [retained], tokensBefore: 250_000,
+        firstKeptEntryId: "snapshot" }, "snapshot", "Task summary", undefined,
+        { retainedTailShape: "recent_window", generation: 1 });
+      expect(checkpoint.details.usageInvalidThroughMessageId).toBe("snapshot");
+      const late = assistant(260_000);
+      r.appendLiveEntry("late", late);
+      expect(await r.persistCheckpoint(checkpoint, "threshold", false, true)).toBe("persisted");
+      const persisted = host.call.mock.calls.find((call: any[]) => call[0] === "session.appendCompaction")![1].compaction;
+      expect(persisted.throughMessageId).toBe("snapshot");
+      expect(persisted.details.usageInvalidThroughMessageId).toBe("late");
+      expect(persisted.retainedTail[0].usage.input).toBe(250_000);
+      expect(r.contextBudget(r.liveSessionContext().messages).tokens).toBeLessThan(1_000);
+      expect(r.liveSessionContext().messages.filter((m: any) => m.role === "assistant")).toHaveLength(2);
+      expect(late.usage.input).toBe(260_000);
+      r.appendLiveEntry("fresh", assistant(5_000));
+      expect(r.contextBudget(r.liveSessionContext().messages).tokens).toBeGreaterThanOrEqual(5_000);
+      expect(r.contextBudget(r.liveSessionContext().messages).tokens).toBeLessThan(6_000);
+      // Restoring the persisted record uses the same boundary without rewriting history.
+      r.activeCompaction = structuredClone(persisted);
+      expect(r.contextBudget(r.liveSessionContext().messages).tokens).toBeLessThan(6_000);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("halves retention for a 312K window without changing compaction thresholds", async () => {
+    const runtime = createRuntime({ provider: { ...provider,
+      modelConfig: { ...provider.modelConfig!, contextWindow: 312_000 } } });
+    const r = runtime as any;
+    try {
+      const budget = r.contextBudget([]);
+      expect(budget).toMatchObject({ hardLimit: 280_800, keepRecentTokens: 28_080 });
+      const users = Array.from({ length: 80 }, (_, i) => ({ role: "user", content: `${i}: ${"u".repeat(2_000)}`, timestamp: i }));
+      const prep = r.piWindowPreparation({ messagesToSummarize: users, turnPrefixMessages: [],
+        retainedTail: [assistant(0)] }, budget.keepRecentTokens, "completed_turn", "boundary");
+      const { estimateTokens } = await import("@earendil-works/pi-agent-core");
+      const userTokens = prep.retainedUserMessages.reduce((sum: number, m: any) => sum + Math.ceil(estimateTokens(m)), 0);
+      expect(userTokens).toBeLessThanOrEqual(10_000);
+      expect(userTokens).toBeGreaterThan(9_000);
+      expect(prep.retainedTail.reduce((sum: number, m: any) => sum + Math.ceil(estimateTokens(m)), 0)).toBeLessThanOrEqual(28_080);
+      expect(prep.messagesToSummarize.length).toBeGreaterThan(0);
+    } finally { await runtime.dispose(); }
   });
 });
