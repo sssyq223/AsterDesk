@@ -1,4 +1,4 @@
-import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona } from "./assistant-prompt.js";
+import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -1287,6 +1287,7 @@ export type AgentRuntimeOptions = {
   compactionStrategy?: CompactionStrategy;
   assistantCoordinator?: boolean;
   assistantPersona?: string;
+  assistantTimeAwareness?: boolean;
   /** Plugin agent tools to expose to the model this session. */
   pluginTools?: PluginToolDef[];
   /** Plugin skills advertised in the system prompt and loaded via `Skill`. */
@@ -1324,6 +1325,7 @@ export type AgentRuntimeOptions = {
 export type RuntimeMatchConfig = {
   assistantCoordinator?: boolean;
   assistantPersona?: string;
+  assistantTimeAwareness?: boolean;
   mode: Mode;
   behaviorMode?: AgentBehaviorMode;
   provider: RuntimeProviderConfig;
@@ -2036,6 +2038,7 @@ export class DesktopAgentRuntime {
   private streamSink: StreamCoalescer;
   private baseSystemPrompt: string;
   private assistantPersona = "";
+  private assistantTimeAwareness = false;
   private planningState: PlanningState;
   private pendingPlanId?: string;
   private currentAssistant?: UiMessage;
@@ -2320,7 +2323,9 @@ export class DesktopAgentRuntime {
       // (which the user never sees), and the user is left sending "继续" to
       // find out whether anything happened. Every clause below is one of those
       // observed failures stated as a hard rule.
-      this.behaviorMode === "fast"
+      this.assistantCoordinator
+        ? "Collaboration: answer in the user's language. For routine assistant lookups, read the evidence quietly and give one concise answer. If a lookup is slow, give one brief acknowledgement or meaningful delay update, never a tool-by-tool narration. Keep errors, necessary consent and uncertainty visible."
+        : this.behaviorMode === "fast"
         ? "Collaboration: answer in the same language the user writes in. Fast mode keeps tool choreography efficient, but it never makes the work silent. Before each coherent batch of tool calls, write one short visible sentence naming the goal and the immediate next action in the same assistant message as the calls; never emit a tool call first and explain afterward. Limit a batch to at most six tool calls, then report what the results showed and the next step before starting another batch. During long work, send a brief visible milestone at least every 30 seconds or four tool calls, whichever comes first, and whenever the plan or outcome changes. If one tool runs for a long time, say what you are waiting for before calling it and summarize the result when it returns. These sentences must say what you are checking, changing, or waiting for in user-facing terms; hidden reasoning, tool rows, and activity indicators do not count as communication. Never put progress or the conclusion only in reasoning. For browser work, name the page and the action you are about to take. If the user asks what you are doing or changes direction, answer that message visibly before continuing. Whatever the user asked must be answered in your visible text. Make the final message self-contained: the outcome, what you changed, verification, and anything still open. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change."
         : "Collaboration: answer in the same language the user writes in. Before each batch of tool calls, write one short sentence saying what you are about to do in the same assistant message as those calls; never leave the user with no new text for more than one tool batch or 30 seconds of work. Limit a batch to at most six tool calls, then report what the results showed and the next step before starting another batch. During long work, send a brief visible milestone at least every 30 seconds or four tool calls, whichever comes first, and whenever the plan or outcome changes. If one tool runs for a long time, say what you are waiting for before calling it and summarize the result when it returns. Hidden reasoning, tool rows, and activity indicators do not count as communication, and progress or the conclusion must never live only there. If the user asks what you are doing or changes direction, answer that message visibly before continuing. Whatever the user asked must be answered in your visible text. Make the final message self-contained: the outcome, what you changed, verification, and anything still open, without asking the user to re-read intermediate updates. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change.",
       "Tool batching: when several reads, searches, or independent inspections are needed, emit them as multiple native tool calls in the same assistant response. Do not wait for one unrelated read/search to finish before issuing the next. Keep dependent edits and commands ordered.",
@@ -2392,6 +2397,7 @@ Delegation rules:
           .filter(Boolean)
           .join("\n\n")
       : defaultSystemPrompt;
+    this.assistantTimeAwareness = this.assistantCoordinator && opts.assistantTimeAwareness === true;
     this.assistantPersona = this.assistantCoordinator ? normalizeAssistantPersona(opts.assistantPersona) : "";
     if (this.assistantCoordinator) this.baseSystemPrompt += `\n\n${ASSISTANT_COORDINATOR_PROMPT}${assistantPersonaPrompt(this.assistantPersona)}`;
     this.agent = new Agent({
@@ -2595,6 +2601,7 @@ Delegation rules:
       this.mode,
       [
         this.baseSystemPrompt,
+      this.assistantTimeAwareness ? assistantTimePrompt() : "",
         this.activeMemory && this.mode === "agent" ? [ACTIVE_MEMORY_PROMPT, this.assistantCoordinator ? ASSISTANT_MEMORY_PROMPT : "", memoryLifecyclePrompt(this.assistantCoordinator), this.memoryDirectoryPrompt].filter(Boolean).join("\n\n") : "",
         ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
         ...(projectPrompt ? [projectPrompt] : []),
@@ -2823,6 +2830,7 @@ Delegation rules:
   /** True when this runtime can be reused for a prompt with the given config. */
   matches(config: RuntimeMatchConfig): boolean {
     if (this.assistantCoordinator !== (config.assistantCoordinator === true)) return false;
+    if (this.assistantCoordinator && this.assistantTimeAwareness !== (config.assistantTimeAwareness === true)) return false;
     if (this.assistantCoordinator && this.assistantPersona !== normalizeAssistantPersona(config.assistantPersona)) return false;
     const requestedPluginTools = config.pluginTools ?? [];
     const requestedPluginSkills = config.pluginSkills ?? [];
@@ -7491,7 +7499,7 @@ Delegation rules:
     const hadToolActivity =
       (turn.toolResults?.length ?? 0) > 0 ||
       turn.message?.stopReason === "toolUse";
-    if (!hadToolActivity || !update.context) return update;
+    if (this.assistantCoordinator || !hadToolActivity || !update.context) return update;
     return {
       ...update,
       context: {
@@ -9548,6 +9556,8 @@ Delegation rules:
     if (this.disposed) throw new Error("runtime disposed");
     this.assertNotRunning();
     await this.refreshActiveMemory();
+    // Refresh even when memory settings and directory did not change.
+    if (this.assistantTimeAwareness) this.agent.state.systemPrompt = this.composeSystemPrompt();
     this.assertNotRunning();
     const modelInput = typeof input !== "string" && input.sessionMessage
       ? { ...input, text: formatSessionMessage(input.text, input.sessionMessage), sessionMessage: undefined }

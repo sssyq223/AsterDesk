@@ -102,6 +102,7 @@ type RuntimeParams = {
   pluginTools?: PluginToolDef[];
   assistantCoordinator?: boolean;
   assistantPersona?: string;
+  assistantTimeAwareness?: boolean;
   pluginSkills?: PluginSkillDef[];
   /** Trusted extensions enabled for this session (D387). */
   trustedExtensions?: TrustedExtensionSpec[];
@@ -340,6 +341,7 @@ async function runtimeFor(
     trustedExtensions,
     assistantCoordinator: params.assistantCoordinator === true,
     assistantPersona: params.assistantCoordinator === true ? params.assistantPersona : undefined,
+    assistantTimeAwareness: params.assistantCoordinator === true && params.assistantTimeAwareness === true,
     allowSubagents,
     subagents,
     subagentProviders,
@@ -389,6 +391,7 @@ async function runtimeFor(
     host: hostProxy.forSession(sessionId),
     assistantCoordinator: params.assistantCoordinator === true,
     assistantPersona: params.assistantCoordinator === true ? params.assistantPersona : undefined,
+    assistantTimeAwareness: params.assistantCoordinator === true && params.assistantTimeAwareness === true,
     sessionId,
     mode,
     behaviorMode: params.behaviorMode,

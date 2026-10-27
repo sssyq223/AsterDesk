@@ -579,43 +579,13 @@ impl Database {
         include_global: bool,
         limit: usize,
     ) -> Result<Vec<MemorySearchResult>> {
-        let query = query.trim();
-        if query.is_empty() {
-            return Err(anyhow!("memory search query must not be blank"));
-        }
         let (scope, scope_key) = normalize_memory_scope(scope, scope_key)?;
-        let fts_query = query
-            .split_whitespace()
-            .take(16)
-            .map(|term| format!("\"{}\"", term.replace('"', "")))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let limit = limit.clamp(1, MAX_MEMORY_RESULTS) as i64;
         let scope_clause = if include_global {
             "((m.scope = ?2 AND m.scope_key = ?3) OR (m.scope = 'global' AND m.scope_key = ''))"
         } else {
             "m.scope = ?2 AND m.scope_key = ?3"
         };
-        let sql = format!(
-            "SELECT m.id, m.scope, m.scope_key, m.title, m.content, m.kind, m.source,
-                    m.confidence, m.pinned, m.created_at, m.updated_at, m.accessed_at,
-                    m.deleted_at, m.revision, bm25(memory_records_fts),
-                    snippet(memory_records_fts, -1, '', '', '…', 24)
-             FROM memory_records_fts
-             JOIN memory_records m ON m.rowid = memory_records_fts.rowid
-             WHERE memory_records_fts MATCH ?1 AND m.deleted_at IS NULL AND {scope_clause}
-             ORDER BY bm25(memory_records_fts), m.pinned DESC, m.updated_at DESC
-             LIMIT ?4"
-        );
-        let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(params![fts_query, scope, scope_key, limit], |row| {
-            Ok(MemorySearchResult {
-                memory: memory_from_row_at(row, 0)?,
-                score: row.get(14)?,
-                snippet: row.get(15)?,
-            })
-        })?;
-        let results = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        let results = self.search_memory_index(query, scope_clause, &scope, &scope_key, "", limit)?;
         for result in &results {
             self.conn.execute(
                 "UPDATE memory_records SET accessed_at = ?1 WHERE id = ?2",
@@ -628,6 +598,67 @@ impl Database {
             None,
             serde_json::json!({ "scope": scope, "includeGlobal": include_global, "resultCount": results.len() }),
         )?;
+        Ok(results)
+    }
+
+    /// Execute the shared full-text engine with a caller-authorized SQL scope.
+    /// Scope clauses are internal constants; never pass model-provided SQL.
+    fn search_memory_index(
+        &self,
+        query: &str,
+        scope_clause: &str,
+        scope: &str,
+        scope_key: &str,
+        date: &str,
+        limit: usize,
+    ) -> Result<Vec<MemorySearchResult>> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Err(anyhow!("memory search query must not be blank"));
+        }
+        // Model queries are literal terms, not executable FTS expressions. Keep
+        // the existing input bound; discard tokenless terms and duplicate weight.
+        let mut terms = Vec::new();
+        for raw in query.split_whitespace().take(16) {
+            let term = raw.replace('"', "");
+            if !term.chars().any(char::is_alphanumeric) { continue; }
+            let term = format!("\"{term}\"");
+            if !terms.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&term)) {
+                terms.push(term);
+            }
+        }
+        if terms.is_empty() { return Ok(Vec::new()); }
+        let limit = limit.clamp(1, MAX_MEMORY_RESULTS) as i64;
+        let sql = format!(
+            "SELECT m.id, m.scope, m.scope_key, m.title, m.content, m.kind, m.source,
+                    m.confidence, m.pinned, m.created_at, m.updated_at, m.accessed_at,
+                    m.deleted_at, m.revision, bm25(memory_records_fts),
+                    snippet(memory_records_fts, -1, '', '', '…', 24)
+             FROM memory_records_fts
+             JOIN memory_records m ON m.rowid = memory_records_fts.rowid
+             WHERE memory_records_fts MATCH ?1 AND m.deleted_at IS NULL AND {scope_clause}
+               AND (?4='' OR (m.scope='daily' AND json_extract(CASE WHEN json_valid(m.scope_key) THEN m.scope_key ELSE '[]' END, '$[1]')=?4))
+             ORDER BY bm25(memory_records_fts), m.pinned DESC, m.updated_at DESC
+             LIMIT ?5"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let mut search = |fts_query: &str| -> Result<Vec<MemorySearchResult>> {
+            let rows = stmt.query_map(params![fts_query, scope, scope_key, date, limit], |row| {
+                Ok(MemorySearchResult {
+                    memory: memory_from_row_at(row, 0)?,
+                    score: row.get(14)?,
+                    snippet: row.get(15)?,
+                })
+            })?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        };
+        let results = search(&terms.join(" AND "))?;
+        // Preserve successful all-term searches. On a miss, one bounded lexical
+        // fallback uses the exact same authorization/date/deletion predicates.
+        // This is partial keyword matching, not semantic similarity.
+        if results.is_empty() && terms.len() > 1 {
+            return search(&terms.join(" OR "));
+        }
         Ok(results)
     }
 
@@ -712,8 +743,29 @@ impl Database {
         let project = self.memory_project_path(session_id)?;
         let today = chrono::Local::now().date_naive();
         let mut partitions: Vec<(String, String, Option<String>)> = Vec::new();
+        let cross_project = self.assistant_cross_project_read_allowed(session_id)?;
         let selected_scope = scope.or(if date.is_some() { Some("daily") } else { None });
-        if let Some(scope) = selected_scope {
+        if cross_project {
+            // Authorization expands navigation as well as search/get, not mutations.
+            if let Some(scope) = selected_scope {
+                if !["global", "project", "session", "daily"].contains(&scope) {
+                    return Err(anyhow!("invalid directory scope"));
+                }
+                let day = if scope == "daily" {
+                    let day = date.map(str::to_string).unwrap_or_else(|| today.to_string());
+                    self.session_daily_memory_key(session_id, project.as_deref(), Some(&day))?;
+                    Some(day)
+                } else { None };
+                partitions.push((scope.to_string(), String::new(), day));
+            } else {
+                for scope in ["global", "project", "session"] {
+                    partitions.push((scope.to_string(), String::new(), None));
+                }
+                for days in 0..7 {
+                    partitions.push(("daily".to_string(), String::new(), Some((today - chrono::Duration::days(days)).to_string())));
+                }
+            }
+        } else if let Some(scope) = selected_scope {
             let (key, day) = match scope {
                 "global" => (String::new(), None),
                 "session" => (session_id.to_string(), None),
@@ -744,13 +796,13 @@ impl Database {
         let mut remaining_bytes = 10_000usize;
         let mut truncated = false;
         for (scope, key, day) in partitions {
-            let total: i64 = self.conn.query_row("SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND scope_key=?2 AND deleted_at IS NULL", params![scope, key], |row| row.get(0))?;
+            let total: i64 = self.conn.query_row("SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL", params![scope, key, cross_project, day.as_deref().unwrap_or("")], |row| row.get(0))?;
             let mut stmt = self.conn.prepare(
                 "SELECT id, substr(title,1,80), substr(content,1,120), kind, updated_at, revision
-                 FROM memory_records WHERE scope=?1 AND scope_key=?2 AND deleted_at IS NULL
-                 ORDER BY pinned DESC, updated_at DESC, id LIMIT ?3 OFFSET ?4"
+                 FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL
+                 ORDER BY pinned DESC, updated_at DESC, id LIMIT ?5 OFFSET ?6"
             )?;
-            let rows = stmt.query_map(params![scope, key, page_size as i64, offset as i64], |row| {
+            let rows = stmt.query_map(params![scope, key, cross_project, day.as_deref().unwrap_or(""), page_size as i64, offset as i64], |row| {
                 Ok(serde_json::json!({
                     "id": row.get::<_,String>(0)?, "title": row.get::<_,String>(1)?,
                     "preview": row.get::<_,String>(2)?, "kind": row.get::<_,String>(3)?,
@@ -838,19 +890,10 @@ impl Database {
             if !["", "global", "project", "session", "daily"].contains(&scope) { return Err(anyhow!("invalid scope")); }
             let date = args.get("date").and_then(Value::as_str).unwrap_or("");
             if !date.is_empty() { daily_memory_key(None, Some(date))?; }
-            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(8).clamp(1, MAX_MEMORY_RESULTS as u64) as i64;
-            // Literal substring matching handles CJK/project identifiers without
-            // wildcard interpretation. Bound results before loading their bodies.
-            let mut stmt = self.conn.prepare_cached(
-                "SELECT id, scope, scope_key, title, content, kind, source, confidence,
-                 pinned, created_at, updated_at, accessed_at, deleted_at, revision
-                 FROM memory_records WHERE deleted_at IS NULL
-                 AND (?2='' OR scope=?2)
-                 AND (?3='' OR (scope='daily' AND json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?3))
-                 AND (instr(lower(title),lower(?1))>0 OR instr(lower(content),lower(?1))>0)
-                 ORDER BY pinned DESC, updated_at DESC, id LIMIT ?4")?;
-            let rows = stmt.query_map(params![query, scope, date, limit], memory_from_row)?;
-            rows.collect::<rusqlite::Result<Vec<_>>>()?
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(8).clamp(1, MAX_MEMORY_RESULTS as u64) as usize;
+            // The grant changes readable scope, not query semantics or ranking.
+            self.search_memory_index(query, "(?2='' OR m.scope=?2)", scope, "", date, limit)?
+                .into_iter().map(|result| result.memory).collect()
         };
         for record in &records {
             self.conn.execute("UPDATE memory_records SET accessed_at=?2 WHERE id=?1", params![record.id, now_ms()])?;

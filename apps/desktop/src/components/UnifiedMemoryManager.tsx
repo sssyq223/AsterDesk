@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { CentralDialog } from "./CentralDialog";
+import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { useTranslation } from "react-i18next";
 import { api, type DurableMemory, type MemoryCandidate, type MemoryOrigin, type MemoryManagementResult } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
@@ -29,6 +30,8 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
   const [origin, setOrigin] = useState<MemoryOrigin | null>(null);
   const [draft, setDraft] = useState({ title: "", content: "", kind: "fact", confidence: "", pinned: false });
   const [settings, setSettings] = useState<{ enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean; assistant?: boolean } | null>(null);
+  useBlockingOverlay();
+  const operationInFlight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -86,17 +89,18 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
     }).catch(fail);
     return () => { cancelled = true; };
   }, [candidateId]);
-  const filter = (fn: () => void) => { fn(); setOffset(0); setCreating(false); setSelected(null); setNotice(""); };
+  const filter = (fn: () => void) => { if (operationInFlight.current) return; fn(); setOffset(0); setCreating(false); setSelected(null); setNotice(""); };
   const saveSettings = async (enabled: boolean, sessionIds: string[]) => {
-    setBusy(true); setError(""); try { await api.memorySettingsSet(settings?.assistant ? { enabled: settings.enabled, sessionIds: settings.sessionIds, assistantEnabled: enabled } : { enabled, sessionIds }); setSettings(await api.memorySettingsGet(sessionId ?? "")); } catch { fail(); } finally { setBusy(false); }
+    if (operationInFlight.current) return;
+    operationInFlight.current = true; setBusy(true); setError(""); try { await api.memorySettingsSet(settings?.assistant ? { enabled: settings.enabled, sessionIds: settings.sessionIds, assistantEnabled: enabled } : { enabled, sessionIds }); setSettings(await api.memorySettingsGet(sessionId ?? "")); } catch { fail(); } finally { operationInFlight.current = false; setBusy(false); }
   };
   const mutate = async (action: "save" | "accept" | "reject" | "update" | "forget" | "restore") => {
-    if (!selected && !creating) return;
+    if (operationInFlight.current || (!selected && !creating)) return;
     const confidence = draft.confidence.trim() ? Number(draft.confidence) : undefined;
     if (["save", "accept", "update"].includes(action) && (!draft.title.trim() || !draft.content.trim() || (confidence !== undefined && (!Number.isFinite(confidence) || confidence < 0 || confidence > 1)))) {
       setError(text("Enter a title, content, and confidence between 0 and 1.", "请填写标题和正文；可信度应在 0 到 1 之间。")); return;
     }
-    setBusy(true); setError("");
+    operationInFlight.current = true; setBusy(true); setError("");
     try {
       const result = await api.manageMemory({ action, id: selected?.id, scope: scope || "global", scopeKey: partition, sourceSessionId: source, title: draft.title, content: draft.content, kind: draft.kind, confidence: confidence ?? null, pinned: draft.pinned, ...( selected && "revision" in selected ? { revision: selected.revision } : {}) });
       if (result.memory) { choose(result.memory, result.origin ?? origin); setTab("memories"); setQuery(""); setSearch(""); setOffset(0); }
@@ -104,21 +108,21 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
       setConfirmDelete(false); setNotice(result.exportWarning ? text("Saved to the database; project MEMORY.md could not be updated.", "已保存到数据库，但项目 MEMORY.md 未能同步。") : action === "reject" ? text("Candidate rejected.", "已拒绝候选记忆。") : text("Changes saved.", "操作已保存。"));
       setRevision((n) => n + 1);
       void useAppStore.getState().refreshNotifications().catch(() => undefined);
-    } catch { fail(); } finally { setBusy(false); }
+    } catch { fail(); } finally { operationInFlight.current = false; setBusy(false); }
   };
   const candidate = selected && "status" in selected;
   const saveCrossProjectRead = async (checked: boolean) => {
-    if (!settings) return;
-    setBusy(true); setError("");
+    if (operationInFlight.current || !settings) return;
+    operationInFlight.current = true; setBusy(true); setError("");
     try {
       await api.memorySettingsSet({ enabled: settings.enabled, sessionIds: settings.sessionIds,
         assistantEnabled: settings.assistantEnabled, assistantCrossProjectRead: checked });
       setSettings(await api.memorySettingsGet(sessionId ?? ""));
-    } catch { fail(); } finally { setBusy(false); }
+    } catch { fail(); } finally { operationInFlight.current = false; setBusy(false); }
   };
   const items = tab === "candidates" ? data.candidates : data.memories;
   const total = tab === "candidates" ? data.candidateTotal : data.total;
-  return createPortal(<div className="overlay" onClick={() => { if (!busy) onClose(); }}>
+  return <CentralDialog onClose={() => { if (!operationInFlight.current) onClose(); }}>
     <section className="dialog memory-manager-dialog" ref={dialog} tabIndex={-1} role="dialog" aria-modal="true" aria-label={text("Memory management", "记忆管理")} onClick={(e) => e.stopPropagation()}>
       <header className="dialog-header">
         <div><h2>{text("Memory management", "记忆管理")}</h2><p>{text("Manage memories across conversations. Deleting a conversation does not delete its memories or pending requests.", "统一管理各会话的记忆。删除会话不会删除正式记忆或待确认候选。")}</p></div>
@@ -136,7 +140,7 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
         {liveSession && !settings?.assistant ? <label className="memory-manager-pilot"><input type="checkbox" disabled={busy || !settings} checked={settings?.sessionIds.includes(sessionId!) ?? false} onChange={(e) => void saveSettings(settings?.enabled ?? false, e.target.checked ? [...new Set([...(settings?.sessionIds ?? []), sessionId!])] : (settings?.sessionIds ?? []).filter((id) => id !== sessionId))} />{text("Include this conversation in the pilot", "将当前会话加入试用")}</label> : null}
         {scope && scope !== "global" ? <select aria-label={text("Partition", "记忆分区")} value={partition} disabled={busy} onChange={(e) => filter(() => setPartition(e.target.value))}><option value="">{text("All partitions", "全部分区")}</option>{data.partitions.filter((p) => p.scope === scope).map((p) => <option key={p.scopeKey} value={p.scopeKey}>{labelPartition(p.scope, p.scopeKey)}</option>)}</select> : null}
         <Button variant={tab === "memories" ? "primary" : "ghost"} disabled={busy} onClick={() => filter(() => setTab("memories"))}>{text("Memories", "记忆")} ({data.total})</Button><Button variant={tab === "candidates" ? "primary" : "ghost"} disabled={busy} onClick={() => filter(() => setTab("candidates"))}>{text("Awaiting confirmation", "待确认")} ({data.candidateTotal})</Button>
-        <Input aria-label={text("Search memories", "搜索记忆")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") filter(() => setSearch(query.trim())); }} placeholder={text("Search memories", "搜索记忆")} />
+        <Input disabled={busy || loading} aria-label={text("Search memories", "搜索记忆")} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") filter(() => setSearch(query.trim())); }} placeholder={text("Search memories", "搜索记忆")} />
         <Button variant="ghost" disabled={busy} onClick={() => filter(() => setSearch(query.trim()))}>{text("Search", "搜索")}</Button><Button variant="ghost" disabled={busy} onClick={() => setRevision((n) => n + 1)}>{text("Refresh", "刷新")}</Button>
         <label><input type="checkbox" checked={deleted} disabled={busy} onChange={(e) => filter(() => setDeleted(e.target.checked))} />{text("Show deleted", "显示已删除")}</label><Button variant="ghost" disabled={busy} onClick={() => filter(() => setTab("audit"))}>{text("Audit", "审计")}</Button>
       </div>
@@ -149,5 +153,5 @@ export function UnifiedMemoryManager({ sessionId, candidateId, onClose }: { sess
         </> : <p>{text("Select a record to view or manage it. Memory remains available after its source conversation is deleted.", "选择记录查看或管理；来源会话删除后，记忆仍保留在这里。")}</p>}</div>
       </div>}
     </section>
-  </div>, document.body);
+  </CentralDialog>;
 }

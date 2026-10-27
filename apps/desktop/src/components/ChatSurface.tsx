@@ -1,6 +1,6 @@
 import { memo, useMemo } from "react";
 import { useAssistantPresentation } from "../lib/assistant-presentation";
-import { AssistantContactHeader } from "./AssistantContactHeader";
+
 import { AssistantChatIdentity, AssistantWelcome } from "./AssistantChatIdentity";
 import { useTranslation } from "react-i18next";
 import { Composer } from "./Composer";
@@ -169,7 +169,7 @@ export const ChatSurface = memo(function ChatSurface() {
         </div>
       ) : null}
       {assistant ? <AssistantChatIdentity key={activeSessionId} sessionId={activeSessionId} /> : null}
-      {assistant ? <AssistantContactHeader /> : null}
+
       <ConversationWidthHandles />
       {showEmptyState ? (
         <div

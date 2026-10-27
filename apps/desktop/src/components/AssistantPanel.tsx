@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { CentralDialog } from "./CentralDialog";
+import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
 import { Button } from "./ui";
@@ -15,9 +16,10 @@ export function AssistantPanel({onClose}:{onClose:()=>void}) {
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[title,setTitle]=useState(""),[objective,setObjective]=useState(""),[acceptance,setAcceptance]=useState(""),[report,setReport]=useState("");
  const [consent,setConsent]=useState(false);const request=useRef(crypto.randomUUID()),dialog=useRef<HTMLDialogElement>(null),busyRef=useRef(false);
  const selectSession=useAppStore(s=>s.selectSession),setPage=useAppStore(s=>s.setPage);
+ useBlockingOverlay();
  const activeSessionId=useAppStore(s=>s.activeSessionId);
  const settingsSessionId=snapshot?.sessions.find(s=>s.sessionId===activeSessionId)?.sessionId ?? snapshot?.sessions.at(-1)?.sessionId;
- useEffect(()=>{const previous=document.activeElement as HTMLElement|null;dialog.current?.show();let disposed=false,inflight=false;
+ useEffect(()=>{const previous=document.activeElement as HTMLElement|null;dialog.current?.show();dialog.current?.focus();let disposed=false,inflight=false;
   const refresh=async()=>{if(inflight||busyRef.current)return;inflight=true;try{const next=await api.assistantSnapshot();if(!disposed)setSnapshot(next)}catch(e){if(!disposed)setError(String(e))}finally{inflight=false}};
   void api.listProjects().then(r=>{if(!disposed){setProjects(r.projects);setProject(r.projects[0]?.path||"")}}).catch(e=>{if(!disposed)setError(String(e))});void refresh();const off=api.onAssistantTasksChanged(()=>void refresh());const timer=setInterval(()=>void refresh(),3000);
   const escape=(event:KeyboardEvent)=>{if(event.key==="Escape"&&!busyRef.current){event.preventDefault();onClose()}};document.addEventListener("keydown",escape);
@@ -25,7 +27,14 @@ export function AssistantPanel({onClose}:{onClose:()=>void}) {
  async function run(fn:()=>Promise<void>){if(busyRef.current)return;busyRef.current=true;setBusy(true);setError("");try{await fn()}catch(e){setError(e instanceof Error?e.message:String(e))}finally{busyRef.current=false;setBusy(false)}}
  async function navigate(id:string){await selectSession(id);setPage("chat");onClose()}
  function control(task:AssistantTaskView,action:"pause"|"resume"|"complete"|"cancel",sessionId?:string){void run(async()=>setSnapshot(await api.assistantControl({id:task.id,action,sessionId})))}
- return createPortal(<dialog ref={dialog} id="assistant-task-panel" className="assistant-panel" aria-modal="false" aria-labelledby="assistant-title" onCancel={e=>{e.preventDefault();if(!busyRef.current)onClose()}}>
+ return <CentralDialog onClose={()=>{if(!busyRef.current)onClose();}}><dialog ref={dialog} id="assistant-task-panel" className="assistant-panel" aria-modal="true" tabIndex={-1} onKeyDown={event=>{
+    if(event.key!=="Tab")return;
+    const items=Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), summary, [tabindex="0"]')).filter(node=>node.getClientRects().length>0);
+    if(!items.length){event.preventDefault();return;}
+    const first=items[0],last=items[items.length-1];
+    if(event.shiftKey&&(document.activeElement===first||document.activeElement===event.currentTarget)){event.preventDefault();last.focus();}
+    else if(!event.shiftKey&&(document.activeElement===last||document.activeElement===event.currentTarget)){event.preventDefault();first.focus();}
+  }} aria-labelledby="assistant-title" onCancel={e=>{e.preventDefault();if(!busyRef.current)onClose()}}>
   <header><div><h2 id="assistant-title">任务与汇报</h2><p>私人助理 · 任务管理</p></div><Button disabled={busy} onClick={onClose}>关闭</Button></header>
   <div className="assistant-panel-body">
    {error&&<p role="alert" className="assistant-error">{error}</p>}
@@ -55,5 +64,5 @@ export function AssistantPanel({onClose}:{onClose:()=>void}) {
    <section aria-labelledby="assistant-inbox-title"><div className="assistant-section-heading"><h3 id="assistant-inbox-title">汇报收件箱</h3><span className="assistant-count">{snapshot?.reports.length||0}</span></div>{snapshot&&!snapshot.reports.length&&<div className="assistant-empty"><strong>暂无汇报</strong><p className="assistant-hint">任务进展和定时汇报会保存在这里。</p></div>}<p className="assistant-hint">到点保存状态快照，无需模型在线；关机或休眠期间无法准时执行，恢复运行后补记。</p>{snapshot?.reports.map(r=><article key={r.key} className="assistant-task"><strong>{r.title} · {labels[r.state]}</strong><small>{date(r.observedAt)}</small><p>{r.reason}</p><pre>{r.summary||"暂未产生结果摘要"}</pre></article>)}</section>
    <p className="assistant-hint assistant-panel-footnote">暂停只停止后续调度，不中断已运行会话。需要审批或补充信息时，请打开对应工作会话处理。</p>
   </div>
- </dialog>,document.body);
+ </dialog></CentralDialog>;
 }

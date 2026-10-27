@@ -30,3 +30,16 @@ test("panel keeps responsive sizing, bounded scrolling and explicit empty states
   assert.match(panel, /还没有任务/);
   assert.match(panel, /暂无汇报/);
 });
+
+test("all assistant management views share the central dialog shell", () => {
+  for (const name of ["AssistantPanel", "AssistantPersonaDialog", "UnifiedMemoryManager"]) {
+    const source = readFileSync(new URL(`../src/components/${name}.tsx`, import.meta.url), "utf8");
+    assert.match(source, /<CentralDialog /);
+    assert.doesNotMatch(source, /createPortal/);
+  }
+  const shared = readFileSync(new URL("../src/components/central-dialog.css", import.meta.url), "utf8");
+  assert.match(shared, /width: min\(900px, 100%\)/);
+  assert.match(shared, /position: relative; inset: auto/);
+  assert.match(panel, /aria-modal="true"/);
+  assert.match(panel, /useBlockingOverlay\(\)/);
+});

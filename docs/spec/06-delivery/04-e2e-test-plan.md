@@ -13864,3 +13864,42 @@ the latest destination. These assertions measure work counts, not device FPS.
 - Withdraw only the latest settled plain-text assistant round. Preserve older paginated history, invalidate model context and refill the question; reject stale ids/running work/collaboration receipts. Warn that durable effects and memories remain.
 - Check waiting and final bubble alignment, non-overlapping toolbar buttons and no duplicated contact title.
 - Fresh live-provider and packaged UI acceptance remain separate from deterministic tests; record exact executed evidence before marking them passed.
+
+
+### Assistant full-text retrieval parity
+
+- Assistant cross-project reads must use the ordinary memory full-text engine: whitespace-separated quoted terms, the same FTS index and BM25 relevance ordering. Cross-project authorization expands readable scopes only; it must not replace the query with a whole-string substring match. This remains lexical search, not semantic recall or a guarantee that a query containing unrelated terms will match.
+- Persist older and recent handoffs with query terms separated across titles and bodies. Compare ordinary search and authorized assistant search/recall ids and ordering; cover multi-term queries, Chinese terms, hyphenated worktree names, quoted inputs and literal FTS operator words.
+- Preserve explicit scope/date filters, bounded previews and result limits, forgotten-record exclusion, read auditing, ordinary-worker isolation, assistant write denial and revocation. No schema migration, extra model calls or transcript scans.
+- Automated evidence: host test assistant_search_shares_full_text_matching_and_keeps_read_boundaries reproduces the pre-fix empty assistant result where ordinary search succeeds. Existing memory authorization tests remain required.
+- Packaged live-provider follow-up: repeat the user's memory-worktree progress question without supplying keywords; verify newer handoffs are retrieved and pending acceptance is preserved. Deterministic retrieval tests alone do not establish live-agent freshness selection or concise responses.
+
+
+### Assistant authorized directory and quiet lookup
+
+- With assistant cross-project read enabled, the opening directory and memory_list directory view expose bounded indexes across authorized global/project/session scopes and daily partitions. Default daily coverage remains seven local dates; explicit dates and offsets browse older records. Full content stays behind memory_get. Existing byte budgets, page caps, forgotten-record exclusion and write restrictions remain in force.
+- Revoke the grant: both directory entries and direct foreign-record reads must disappear; ordinary nonproject sessions keep their original shared daily scope. Test directory-to-get retrieval, date pagination, foreign update denial and forgotten entries.
+- Assistant lookup communication uses a dedicated prompt branch rather than coding-worker per-tool-batch progress rules. Do not append the coding visible-progress checkpoint after assistant tools. Preserve errors, permission requests, concise answers and meaningful delay updates. Ordinary workers retain their existing progress policy.
+- Regression evidence: assistant_directory_browses_authorized_scopes_and_revokes_cleanly and runtime test keeps assistant memory lookup quiet without weakening worker progress. Live packaged acceptance remains separate: repeat the memory-worktree progress question, inspect actual memory_get evidence and confirm current pending acceptance without a search diary.
+
+
+### Bounded lexical memory fallback
+
+- Ordinary and authorized assistant memory search/recall share a two-pass lexical engine: preserve nonempty all-term matches; only on zero matches retry quoted terms joined by OR. Both passes use identical authorization, scope, date and forgotten-record predicates, BM25 ordering and result caps. No unrelated recent-record substitution, semantic/vector matching, model calls, query-specific vocabulary, prompt changes or schema migration.
+- Inspect at most the first 16 whitespace-delimited input terms, strip quote characters as before, discard tokenless terms and deduplicate ASCII-case-equivalent terms. Single-term queries do not retry. Literal FTS operator words cannot inject operators. General Chinese sentence segmentation and synonym matching remain unsupported.
+- Automated cases cover gardening, invoices, recipes, travel and build notes; missing query words, existing conjunction priority, repeated terms, Chinese, hyphens, quotes/operator input, tokenless/unrelated queries and limits. Partial matches may include other undeleted records after forgetting one record; the forgotten ID must never reappear.
+- Verify normal search/recall and authorized assistant search/recall; cross-project revocation, foreign mutation denial, date/scope isolation and no unsolicited recent fallback. Tests: memory_search_relaxes_only_empty_conjunctions, memory_search_fallback_preserves_authorized_filters and existing active-memory regressions.
+- Live acceptance remains pending until the packaged build is tested with varied natural progress questions. Partial keyword hits are candidates, not proof of topical relevance or completed acceptance; read the underlying evidence. This revision intentionally does not guarantee semantic recall or eliminate all extra agent calls.
+
+
+### Assistant sidebar status alignment
+
+- The assistant entry uses the same trailing 12px status slot and 4px inset as ordinary session rows. A hidden overflow menu must not reserve inline width or move the status left. Hover, keyboard focus and an expanded menu replace the status at the same edge without overlap.
+- Browser fixture: apps/desktop/test/fixtures/assistant-status-alignment-browser-check.cjs loads production desktop and shared sidebar CSS. Verify running/completed/failed/permission center alignment at 240/320/420px sidebar widths and 100/125 percent zoom, plus hover/focus/expanded-menu visibility. This is isolated layout coverage, not packaged Electron/live-provider acceptance.
+
+
+### Memory manager native overlay and in-flight mutation guard
+
+- UnifiedMemoryManager registers useBlockingOverlay for its mounted lifetime so native browser/plugin views participate in the existing blocking-overlay ownership mechanism. Verify opening memory management above a native panel and closing nested overlays does not reveal the panel prematurely.
+- Pending memory/settings mutations acquire a synchronous ref lock before awaiting. Search/filter changes, repeated mutations and close callbacks must not invalidate the editor while saving. Disable the search input while busy/loading; release the lock on success and failure. Failed saves retain the draft.
+- Component regression memory-manager-busy.test.mjs exercises stale callbacks before rerender, Enter, repeated save, close blocking, success unlock and failure draft retention. Packaged native-view visual acceptance remains separate.

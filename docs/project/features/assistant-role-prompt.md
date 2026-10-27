@@ -9,7 +9,7 @@
 
 ## Editable role card
 
-Open **Personal assistant > Role** in the assistant header. Edit tone, preferred name, background and working habits; Save persists only `assistantPersona` in the local profile's Host-owned app settings. Cancel discards edits. Restore default clears the draft and requires Save. Empty text uses the built-in role. The UI and Host enforce a maximum of 8000 UTF-16 code units.
+Open **Personal assistant > More (...) > Role and settings** in the sidebar. Edit tone, preferred name, background and working habits; Save persists only `assistantPersona` in the local profile's Host-owned app settings. Cancel discards edits. Restore default clears the draft and requires Save. Empty text uses the built-in role. The UI and Host enforce a maximum of 8000 UTF-16 code units.
 
 The next assistant request passes the current setting through session-launch and sidecar. Runtime matching detects changes and rebuilds the idle runtime using existing session context. Active turns are not interrupted. Ordinary sessions never receive this role. The built-in coordinator rules remain separate: persona text cannot grant tool, memory or task authorization. Historical conversation text is not rewritten, so actual model behavior after a role change still requires acceptance testing.
 
@@ -30,3 +30,21 @@ Prefer plain text and short lists. Standard Markdown may display literal `**` wh
 ## Verification and limits
 
 Runtime tests verify role injection, ordinary-session isolation and the presence of the key guardrails. They do not prove model compliance. Real-model acceptance remains necessary: repeat a brief progress query with a stale pending item and a paused task; verify concise output, narrow evidence reconciliation, no unsolicited revival of paused work, and readable formatting.
+
+## Optional time awareness
+
+The assistant settings dialog has an independent **Time awareness** switch, default off. Save persists assistantTimeAwareness in local-profile app settings; cancel does not persist and resetting the role draft does not change the switch. The next assistant request receives a fresh device-clock snapshot: local date/time, weekday, IANA timezone, UTC offset and UTC instant. Runtime reuse detects changes to the switch. Prompt preparation refreshes time even when memory settings and directory are unchanged. Ordinary workers do not receive the additional block.
+
+This is not the scheduler: it neither creates nor cancels reminders or registered tasks, and does not promise background execution. Disabling only stops additional time injection, not timestamps in existing messages or date memories. Device timezone is not necessarily the user's location (especially on cloud computers). Clock accuracy depends on the running device; the snapshot may become stale during long turns.
+
+Verification: runtime tests cover opt-in isolation, changed-clock composition and configuration reuse; Host RPC test covers boolean persistence, invalid types and reopening the database. Isolated actual-component Electron tests with mocked settings cover default off, cancel, save on/off, reload and role-reset independence. Shared build and runtime/desktop typechecks pass. Full desktop/real-model acceptance remains pending; no automatic timer behavior is claimed.
+
+## Compact assistant navigation
+
+The sidebar assistant row owns a single anchored menu: Role and settings (user icon), Assistant memory (fingerprint), Tasks and reports (task-list icon). The ellipsis stays hidden at rest without changing layout; row hover/focus and an open menu reveal it. Clicking the assistant label still opens chat. The old transcript header controls and withdrawal button are not rendered; message-context withdrawal remains unchanged. Memory resolves the dedicated assistant session, never the selected project worker. Escape/outside click closes the menu; pending memory lookup results are ignored after dismissal.
+
+## Shared central dialog shell
+
+Role/settings, memory management and tasks/reports use CentralDialog for a shared portal, backdrop and centered responsive 900px layout. Each view retains its own state, close guards and content. Task management now blocks background chat interactions and traps keyboard focus; it no longer appears as a right-side floating panel. These daily assistant operations remain in the sidebar menu rather than global application settings. Role textarea minimum height is 280px.
+
+Validation: desktop typecheck and focused menu/panel/withdrawal tests; isolated shared-shell layout checks with actual styles at 1200px and 520px viewport widths for all three dialog classes. This is not full desktop or real-data E2E acceptance.

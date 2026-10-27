@@ -65,7 +65,7 @@ import { useArmedDelete } from "../hooks/use-armed-delete";
 import { ProjectDeleteDialog } from "./ProjectDeleteDialog";
 import { SessionRenameDialog } from "./SessionRenameDialog";
 import { MemoryManagerDialog } from "./MemoryManagerDialog";
-import { AssistantPanel } from "./AssistantPanel";
+import { AssistantMenu } from "./AssistantMenu";
 import {
   IconArchive,
   IconArchiveRestore,
@@ -283,8 +283,23 @@ export function Sidebar({
   const page = useAppStore((s) => s.page);
   const settings = useAppStore((s) => s.settings);
   const prefetchSession = useAppStore((s) => s.prefetchSession);
-  const [assistantOpen, setAssistantOpen] = useState(false);
+
   const [assistantOpening, setAssistantOpening] = useState(false);
+  const [assistantSessionId, setAssistantSessionId] = useState<string>();
+  useEffect(() => {
+    let disposed = false;
+    let revision = 0;
+    const refresh = async () => {
+      const request = ++revision;
+      try {
+        const snapshot = await api.assistantSnapshot();
+        if (!disposed && request === revision) setAssistantSessionId(snapshot.primarySessionId);
+      } catch { /* Status lookup must not interrupt navigation. */ }
+    };
+    void refresh();
+    const off = api.onAssistantTasksChanged(() => { void refresh(); });
+    return () => { disposed = true; off(); };
+  }, []);
   const assistantOpeningRef = useRef(false);
   const [assistantEntryError, setAssistantEntryError] = useState("");
   const selectSession = useAppStore((s) => s.selectSession);
@@ -525,8 +540,9 @@ export function Sidebar({
     assistantOpeningRef.current = true; setAssistantOpening(true); setAssistantEntryError("");
     try {
       const source = await api.assistantOpen();
+      setAssistantSessionId(source.sessionId);
       await selectSession(source.sessionId);
-      setPage("chat"); setAssistantOpen(false);
+      setPage("chat");
     } catch (error) { setAssistantEntryError(error instanceof Error ? error.message : String(error)); }
     finally { assistantOpeningRef.current = false; setAssistantOpening(false); }
   };
@@ -1060,6 +1076,13 @@ export function Sidebar({
     }, 200);
     return () => window.clearTimeout(timer);
   }, [publishedSidebar, sidebarReady]);
+
+  const assistantStatus = assistantSessionId ? sidebarSessionStatus({
+    running: Boolean(runningSessions[assistantSessionId]),
+    selected: page === "chat" && activeSessionId === assistantSessionId,
+    outcome: sessionOutcomes[assistantSessionId],
+    hasPendingPermission: (pendingPermissions[assistantSessionId]?.length ?? 0) > 0,
+  }) : null;
 
   const renderSessionStatus = (status: SidebarSessionStatus) => {
     const labelKey =
@@ -2263,8 +2286,9 @@ export function Sidebar({
           <span>{t("nav.newChat")}</span>
         </button>
         <div className="sidebar-assistant-entry">
-          <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconStar size={14} aria-hidden /><span>私人助理</span></button>
-          <button type="button" className="sidebar-assistant-tasks" aria-label="助理任务管理" title="任务与汇报" aria-expanded={assistantOpen} aria-controls="assistant-task-panel" onClick={() => setAssistantOpen(value => !value)}><IconMore size={14} aria-hidden /></button>
+          <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconStar size={14} aria-hidden /><span>私人助理</span>
+            {assistantStatus ? <span className="assistant-entry-status">{renderSessionStatus(assistantStatus)}</span> : null}</button>
+          <AssistantMenu />
         </div>
         {assistantEntryError ? <div className="sidebar-assistant-error" role="alert">{assistantEntryError}</div> : null}
       </div>
@@ -2492,7 +2516,7 @@ export function Sidebar({
           scheduleHide={scheduleSessionHoverCardHide}
         />
       ) : null}
-      {assistantOpen ? <AssistantPanel onClose={() => setAssistantOpen(false)} /> : null}
+
       {memoryFor ? <MemoryManagerDialog key={memoryFor} sessionId={memoryFor} onClose={() => setMemoryFor(null)} /> : null}
       {renameFor ? (
         <SessionRenameDialog

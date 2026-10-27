@@ -352,3 +352,182 @@ fn assistant_directory_is_opt_in_paginated_metadata_not_progress() {
     db.set_setting("activeMemory",&json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":false})).unwrap();
     assert!(db.assistant_session_summaries("excluded",&args).is_err());
 }
+
+
+#[test]
+fn assistant_search_shares_full_text_matching_and_keeps_read_boundaries() {
+    let root = std::env::var_os("PI_SCRATCH_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = tempfile::tempdir_in(root).unwrap();
+    let project = dir.path().join("agent-memory");
+    std::fs::create_dir_all(&project).unwrap();
+    let db = enabled_db(&dir.path().join("search.sqlite"));
+    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
+    crate::assistant_identity::register(&db, "excluded").unwrap();
+    let old = db.execute_memory_tool("memory_save", &json!({
+        "title":"Handoff: AsterDesk lifecycle", "content":"agent-memory: baseline tests passed; older acceptance pending",
+        "date":"2026-10-26"
+    }), "pilot", project.to_str()).unwrap();
+    let recent = db.execute_memory_tool("memory_save", &json!({
+        "title":"Handoff: central dialogs", "content":"AsterDesk agent-memory: latest dialogs packaged; user acceptance pending. 记忆 检索 已验证。",
+        "date":"2026-10-27"
+    }), "pilot", project.to_str()).unwrap();
+    let foreign = db.execute_memory_tool("memory_save", &json!({
+        "title":"Project only", "content":"AsterDesk agent-memory foreign boundary", "scope":"project"
+    }), "pilot", project.to_str()).unwrap();
+    let queries = ["AsterDesk pending", "agent-memory dialogs", "记忆 检索", "AsterDesk OR missing", "\"AsterDesk\" pending"];
+    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":true})).unwrap();
+    for query in queries {
+        let args = json!({"query":query,"scope":"daily","date":"2026-10-27","limit":50,"includeGlobal":false});
+        let ordinary = db.execute_memory_tool("memory_search", &args, "pilot", project.to_str()).unwrap();
+        let expected: Vec<_> = ordinary.as_array().unwrap().iter().map(|row| row["id"].clone()).collect();
+        if !query.contains("missing") { assert_eq!(expected, vec![recent["id"].clone()], "ordinary query: {query}"); }
+        for tool in ["memory_search", "memory_recall"] {
+            let assistant = db.execute_memory_tool(tool, &args, "excluded", None).unwrap();
+            let actual: Vec<_> = assistant.as_array().unwrap().iter().map(|row| row["id"].clone()).collect();
+            assert_eq!(actual, expected, "{tool} query: {query}");
+            for row in assistant.as_array().unwrap() {
+                assert!(row.get("content").is_none());
+                assert!(row["preview"].as_str().unwrap().chars().count() <= 600);
+            }
+        }
+    }
+    // Compare result ordering, not just membership, with the ordinary engine.
+    for (title, content) in [("RankingFingerprint pending", "short".to_string()),
+        ("Long ranking fixture", format!("RankingFingerprint pending {}", "detail ".repeat(80)))] {
+        db.execute_memory_tool("memory_save", &json!({"title":title,"content":content,"scope":"project"}), "pilot", project.to_str()).unwrap();
+    }
+    for limit in [1, 50] {
+        let args = json!({"query":"RankingFingerprint pending","scope":"project","includeGlobal":false,"limit":limit});
+        let ordinary = db.execute_memory_tool("memory_search", &args, "pilot", project.to_str()).unwrap();
+        let expected: Vec<_> = ordinary.as_array().unwrap().iter().map(|row| row["id"].clone()).collect();
+        assert_eq!(expected.len(), if limit == 1 { 1 } else { 2 });
+        for tool in ["memory_search", "memory_recall"] {
+            let result = db.execute_memory_tool(tool, &args, "excluded", None).unwrap();
+            let actual: Vec<_> = result.as_array().unwrap().iter().map(|row| row["id"].clone()).collect();
+            assert_eq!(actual, expected, "ranking: {tool}");
+        }
+    }
+    // Date/scope filtering and the result cap still apply to cross-project reads.
+    let args = json!({"query":"AsterDesk pending","scope":"daily","limit":1});
+    let result = db.execute_memory_tool("memory_search", &args, "excluded", None).unwrap();
+    assert_eq!(result.as_array().unwrap().len(), 1);
+    let old_only = db.execute_memory_tool("memory_search", &json!({"query":"AsterDesk pending","scope":"daily","date":"2026-10-26"}), "excluded", None).unwrap();
+    assert_eq!(old_only[0]["id"], old["id"]);
+    let project_only = db.execute_memory_tool("memory_search", &json!({"query":"AsterDesk boundary","scope":"project"}), "excluded", None).unwrap();
+    assert_eq!(project_only[0]["id"], foreign["id"]);
+    assert!(db.execute_memory_tool("memory_update", &json!({"id":recent["id"],"content":"unauthorized"}), "excluded", None).is_err());
+    db.memory_forget(recent["id"].as_str().unwrap()).unwrap();
+    let remaining = db.execute_memory_tool("memory_search", &json!({"query":"agent-memory dialogs"}), "excluded", None).unwrap();
+    assert!(remaining.as_array().unwrap().iter().all(|row| row["id"] != recent["id"]));
+    assert!(!remaining.as_array().unwrap().is_empty()); // Other undeleted partial matches remain valid.
+    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":false})).unwrap();
+    assert!(db.execute_memory_tool("memory_search", &args, "excluded", None).unwrap().as_array().unwrap().is_empty());
+    assert!(db.execute_memory_tool("memory_get", &json!({"id":foreign["id"]}), "excluded", None).is_err());
+}
+
+
+#[test]
+fn assistant_directory_browses_authorized_scopes_and_revokes_cleanly() {
+    let root = std::env::var_os("PI_SCRATCH_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = tempfile::tempdir_in(root).unwrap();
+    let db = enabled_db(&dir.path().join("directory.sqlite"));
+    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
+    crate::assistant_identity::register(&db, "excluded").unwrap();
+    let today = chrono::Local::now().date_naive().to_string();
+    let first = db.execute_memory_tool("memory_save", &json!({"title":"Current nonproject handoff", "content":"Latest release; user acceptance pending", "date":today}), "pilot", None).unwrap();
+    let second = db.execute_memory_tool("memory_save", &json!({"title":"Other recent handoff", "content":"Other pending review", "date":today}), "pilot", None).unwrap();
+    let old = db.execute_memory_tool("memory_save", &json!({"title":"Older handoff", "content":"Older status", "date":"2020-01-02"}), "pilot", None).unwrap();
+    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":true})).unwrap();
+    let directory = db.active_memory_directory("excluded", None, None, 0, 4).unwrap();
+    assert_eq!(directory["assistantCrossProjectRead"], true);
+    let group = directory["groups"].as_array().unwrap().iter().find(|g| g["scope"] == "daily" && g["date"] == today).unwrap();
+    assert_eq!(group["total"], 2);
+    assert!(group["entries"].as_array().unwrap().iter().any(|e| e["id"] == first["id"]));
+    assert!(!directory.to_string().contains(old["id"].as_str().unwrap()));
+    for entry in group["entries"].as_array().unwrap() { assert!(entry.get("content").is_none()); }
+    let page = db.execute_memory_tool("memory_list", &json!({"view":"directory","scope":"daily","date":today,"limit":1}), "excluded", None).unwrap();
+    assert_eq!(page["groups"][0]["hasMore"], true);
+    assert_eq!(page["groups"][0]["nextOffset"], 1);
+    let next = db.active_memory_directory("excluded", Some("daily"), Some(&today), 1, 1).unwrap();
+    assert_ne!(page["groups"][0]["entries"][0]["id"], next["groups"][0]["entries"][0]["id"]);
+    assert_eq!(next["groups"][0]["hasMore"], false);
+    assert_eq!(db.active_memory_directory("excluded", Some("daily"), Some("2020-01-02"), 0, 4).unwrap()["groups"][0]["entries"][0]["id"], old["id"]);
+    assert!(db.execute_memory_tool("memory_get", &json!({"id":first["id"]}), "excluded", None).is_ok());
+    assert!(db.execute_memory_tool("memory_update", &json!({"id":first["id"],"content":"forbidden"}), "excluded", None).is_err());
+    db.memory_forget(second["id"].as_str().unwrap()).unwrap();
+    assert_eq!(db.active_memory_directory("excluded", Some("daily"), Some(&today), 0, 4).unwrap()["groups"][0]["total"], 1);
+    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":false})).unwrap();
+    assert_eq!(db.active_memory_directory("excluded", Some("daily"), Some(&today), 0, 4).unwrap()["groups"][0]["total"], 0);
+    assert!(db.execute_memory_tool("memory_get", &json!({"id":first["id"]}), "excluded", None).is_err());
+    assert_eq!(db.active_memory_directory("pilot", Some("daily"), Some(&today), 0, 4).unwrap()["groups"][0]["total"], 1);
+}
+
+
+#[test]
+fn memory_search_relaxes_only_empty_conjunctions() {
+    let root = std::env::var_os("PI_SCRATCH_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = tempfile::tempdir_in(root).unwrap();
+    let db = enabled_db(&dir.path().join("fallback.sqlite"));
+    for (title, content, query) in [
+        ("Orchid", "Watering schedule verified", "Orchid watering missingword"),
+        ("Invoice", "Receipt review pending", "Invoice receipt unavailableword"),
+        ("Recipe", "Sourdough starter instructions", "sourdough recipe absentword"),
+        ("旅行", "行程 车票 已确认", "旅行 车票 无此词"),
+        ("Build-check", "Compiler verification complete", "build-check compiler nonexistentword"),
+    ] {
+        let saved = db.execute_memory_tool("memory_save", &json!({"title":title,"content":content}), "pilot", None).unwrap();
+        let args = json!({"query":query,"scope":"daily","includeGlobal":false});
+        let results = db.execute_memory_tool("memory_search", &args, "pilot", None).unwrap();
+        assert_eq!(results[0]["id"], saved["id"], "{query}");
+        let recalled = db.execute_memory_tool("memory_recall", &json!({"query":query}), "pilot", None).unwrap();
+        assert!(recalled.as_array().unwrap().iter().any(|r| r["id"] == saved["id"]), "recall: {query}");
+    }
+    let partial = db.execute_memory_tool("memory_save", &json!({"title":"Orchid notes","content":"Repot annually"}), "pilot", None).unwrap();
+    let strict = db.execute_memory_tool("memory_search", &json!({"query":"Orchid watering","scope":"daily","includeGlobal":false}), "pilot", None).unwrap();
+    assert_eq!(strict.as_array().unwrap().len(), 1);
+    assert_ne!(strict[0]["id"], partial["id"]);
+    let limited = db.execute_memory_tool("memory_search", &json!({"query":"Orchid missingword","scope":"daily","includeGlobal":false,"limit":1}), "pilot", None).unwrap();
+    assert_eq!(limited.as_array().unwrap().len(), 1);
+    for query in ["unseenword otherunseenword", "\"\"", "--- !!!", "NOT OR NEAR"] {
+        let results = db.execute_memory_tool("memory_search", &json!({"query":query,"scope":"daily","includeGlobal":false}), "pilot", None).unwrap();
+        assert!(results.as_array().unwrap().is_empty(), "{query}");
+    }
+    for query in ["Orchid Orchid absentword", "\"Orchid\" absentword", "Orchid OR absentword"] {
+        let results = db.execute_memory_tool("memory_search", &json!({"query":query,"scope":"daily","includeGlobal":false}), "pilot", None).unwrap();
+        assert!(!results.as_array().unwrap().is_empty(), "literal query: {query}");
+    }
+    let long_query = (0..16).map(|n| format!("unseen{n}")).collect::<Vec<_>>().join(" ") + " Orchid";
+    assert!(db.execute_memory_tool("memory_search", &json!({"query":long_query,"scope":"daily","includeGlobal":false}), "pilot", None).unwrap().as_array().unwrap().is_empty());
+}
+
+#[test]
+fn memory_search_fallback_preserves_authorized_filters() {
+    let root = std::env::var_os("PI_SCRATCH_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = tempfile::tempdir_in(root).unwrap();
+    let db = enabled_db(&dir.path().join("fallback-boundaries.sqlite"));
+    let project = dir.path().join("foreign");
+    std::fs::create_dir_all(&project).unwrap();
+    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
+    crate::assistant_identity::register(&db, "excluded").unwrap();
+    let saved = db.execute_memory_tool("memory_save", &json!({"title":"Orchid","content":"Watering schedule","date":"2020-01-02"}), "pilot", project.to_str()).unwrap();
+    let args = json!({"query":"Orchid absentword","scope":"daily","date":"2020-01-02","includeGlobal":false});
+    assert!(db.execute_memory_tool("memory_search", &args, "pilot", None).unwrap().as_array().unwrap().is_empty());
+    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":true})).unwrap();
+    for tool in ["memory_search", "memory_recall"] {
+        let results = db.execute_memory_tool(tool, &args, "excluded", None).unwrap();
+        assert_eq!(results.as_array().unwrap().len(), 1);
+        assert_eq!(results[0]["id"], saved["id"]);
+        let mut different = args.clone(); different["date"] = json!("2020-01-03");
+        assert!(db.execute_memory_tool(tool, &different, "excluded", None).unwrap().as_array().unwrap().is_empty());
+        different = args.clone(); different["scope"] = json!("project");
+        assert!(db.execute_memory_tool(tool, &different, "excluded", None).unwrap().as_array().unwrap().is_empty());
+    }
+    assert!(db.execute_memory_tool("memory_update", &json!({"id":saved["id"],"content":"forbidden"}), "excluded", None).is_err());
+    db.memory_forget(saved["id"].as_str().unwrap()).unwrap();
+    assert!(db.execute_memory_tool("memory_search", &args, "excluded", None).unwrap().as_array().unwrap().is_empty());
+    db.memory_restore(saved["id"].as_str().unwrap()).unwrap();
+    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":false})).unwrap();
+    for tool in ["memory_search", "memory_recall"] {
+        assert!(db.execute_memory_tool(tool, &args, "excluded", None).unwrap().as_array().unwrap().is_empty());
+    }
+}

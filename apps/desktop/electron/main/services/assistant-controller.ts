@@ -108,7 +108,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     await updateRegistration(id, { activated: true, error: undefined, retryAt: undefined });
   }
   async function snapshot() {
-    await load(); return { tasks: (await tasks()).sort((a,b) => b.createdAt-a.createdAt).slice(0,100), sessions: state.sessions, proposals: (state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).map(p => ({...p.input, createdAt:p.createdAt})), pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, sourceSessionId: r.input.sourceSessionId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
+    await load(); return { primarySessionId: state.primarySessionId, tasks: (await tasks()).sort((a,b) => b.createdAt-a.createdAt).slice(0,100), sessions: state.sessions, proposals: (state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).map(p => ({...p.input, createdAt:p.createdAt})), pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, sourceSessionId: r.input.sourceSessionId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
   }
   const api = {
     // Launch may run inside a task tick: never wait on that same scheduling queue.

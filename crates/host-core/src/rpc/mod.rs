@@ -683,6 +683,9 @@ fn effective_command_shell_id(settings: Option<&Value>) -> Option<String> {
 }
 
 fn validate_settings_value(value: &Value) -> Result<(), JsonRpcError> {
+    if value.get("assistantTimeAwareness").is_some_and(|enabled| !enabled.is_boolean()) {
+        return Err(rpc_err(1002, "assistantTimeAwareness must be a boolean", "INVALID_PARAMS"));
+    }
     if let Some(persona) = value.get("assistantPersona") {
         if !persona.as_str().is_some_and(|text| text.encode_utf16().count() <= 8000) {
             return Err(rpc_err(1002, "assistantPersona must be a string of at most 8000 UTF-16 units", "INVALID_PARAMS"));
@@ -5376,6 +5379,27 @@ mod tests {
         }
     }
 
+
+    #[tokio::test]
+    async fn assistant_time_awareness_settings_roundtrip() {
+        let root = std::env::var_os("PI_SCRATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        for enabled in [true, false] {
+            handle_request(state.clone(), "settings.set", json!({"assistantTimeAwareness": enabled}), tx.clone()).await.unwrap();
+            let read = handle_request(state.clone(), "settings.get", json!({}), tx.clone()).await.unwrap();
+            assert_eq!(read["assistantTimeAwareness"], enabled);
+        }
+        for invalid in [json!(null), json!(1), json!("true"), json!({})] {
+            assert!(handle_request(state.clone(), "settings.set", json!({"assistantTimeAwareness":invalid}), tx.clone()).await.is_err());
+        }
+        drop(state);
+        let reopened = AppState::open(dir.path()).unwrap();
+        assert_eq!(reopened.db.get_setting("app").unwrap().unwrap()["assistantTimeAwareness"], false);
+    }
 
     #[tokio::test]
     async fn assistant_persona_settings_roundtrip_and_validation() {

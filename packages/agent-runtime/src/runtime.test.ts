@@ -148,6 +148,7 @@ function createRuntime(
     behaviorMode: import("@asterdesk/shared").AgentBehaviorMode;
     assistantCoordinator: boolean;
     assistantPersona: string;
+    assistantTimeAwareness: boolean;
     systemPrompt: string;
     thinkingLevel: SessionThinkingLevel;
     history: UiMessage[];
@@ -177,6 +178,7 @@ function createRuntime(
     behaviorMode: overrides.behaviorMode,
     assistantCoordinator: overrides.assistantCoordinator,
     assistantPersona: overrides.assistantPersona,
+    assistantTimeAwareness: overrides.assistantTimeAwareness,
     turnId: overrides.turnId,
     provider: overrides.provider ?? provider,
     commandShell: overrides.commandShell ?? commandShell,
@@ -249,6 +251,26 @@ function runtimeMatches(
 }
 
 describe("DesktopAgentRuntime configuration matching", () => {
+  it("injects fresh device time only for opted-in assistants", () => {
+    const enabled = createRuntime({assistantCoordinator:true, assistantTimeAwareness:true});
+    const disabled = createRuntime({assistantCoordinator:true});
+    const worker = createRuntime({assistantTimeAwareness:true});
+    try {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-10-27T01:00:00Z"));
+      const first = (enabled as any).composeSystemPrompt();
+      expect(first).toContain("2026-10-27T01:00:00.000Z");
+      expect(first).toContain("timezone:");
+      expect(first).toContain("does not schedule reminders");
+      vi.setSystemTime(new Date("2026-10-28T01:00:00Z"));
+      expect((enabled as any).composeSystemPrompt()).toContain("2026-10-28T01:00:00.000Z");
+      expect((disabled as any).composeSystemPrompt()).not.toContain("# Current device time");
+      expect((worker as any).composeSystemPrompt()).not.toContain("# Current device time");
+      expect(runtimeMatches(enabled,{assistantCoordinator:true,assistantTimeAwareness:true})).toBe(true);
+      expect(runtimeMatches(enabled,{assistantCoordinator:true,assistantTimeAwareness:false})).toBe(false);
+    } finally { vi.useRealTimers(); enabled.dispose(); disabled.dispose(); worker.dispose(); }
+  });
+
   it("refreshes an assistant runtime when its custom role changes", () => {
     const runtime = createRuntime({ assistantCoordinator: true, assistantPersona: "Call yourself Star; be concise." });
     try {
@@ -259,6 +281,27 @@ describe("DesktopAgentRuntime configuration matching", () => {
       expect(runtimeMatches(runtime, { assistantCoordinator: true, assistantPersona: "" })).toBe(false);
     } finally { runtime.dispose(); }
   });
+  it("keeps assistant memory lookup quiet without weakening worker progress", async () => {
+    const assistant = createRuntime({ assistantCoordinator: true });
+    const worker = createRuntime();
+    try {
+      const prompt = (assistant as any).baseSystemPrompt;
+      expect(prompt).toContain("read relevant handoffs by id");
+      expect(prompt).not.toContain("Before each coherent batch of tool calls");
+      expect((worker as any).baseSystemPrompt).toContain("Before each batch of tool calls");
+      for (const runtime of [assistant, worker]) {
+        const messages = [{ role: "assistant", stopReason: "toolUse", content: [] }];
+        const result = await (runtime as any).prepareNextTurn({
+          context: { systemPrompt: (runtime as any).baseSystemPrompt, tools: (runtime as any).agent.state.tools, messages },
+          messages, message: messages[0], toolResults: [{ role: "toolResult", toolName: "memory_get", content: [] }],
+          signal: new AbortController().signal,
+        });
+        if (runtime === assistant) expect(result.context.systemPrompt).not.toContain("<visible_progress_checkpoint>");
+        else expect(result.context.systemPrompt).toContain("<visible_progress_checkpoint>");
+      }
+    } finally { await assistant.dispose(); await worker.dispose(); }
+  });
+
   it("never applies assistant persona text to ordinary workers", () => {
     const runtime = createRuntime({ assistantPersona: "PRIVATE ROLE TEXT" });
     try { expect((runtime as any).baseSystemPrompt).not.toContain("PRIVATE ROLE TEXT"); }

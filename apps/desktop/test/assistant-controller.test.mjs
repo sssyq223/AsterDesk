@@ -113,3 +113,12 @@ test('session lookup is explicit metadata lookup, not automatic history reading 
  assert.equal(f.calls.slice(before).some(([m])=>m==='session.get'||m==='session.history'),false);
  await assert.rejects(f.controller.managementStatus('worker',{sessionQuery:''}),/PERMISSION_DENIED/);
 });
+
+test('snapshot exposes the primary assistant identity after reload without creating sessions', async t => {
+ const f=await fixture(t);
+ const before=f.calls.filter(([method])=>method==='session.create').length;
+ assert.equal((await f.controller.snapshot()).primarySessionId,'assistant');
+ f.restart();
+ assert.equal((await f.controller.snapshot()).primarySessionId,'assistant');
+ assert.equal(f.calls.filter(([method])=>method==='session.create').length,before);
+});
