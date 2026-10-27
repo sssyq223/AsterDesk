@@ -129,8 +129,8 @@ test("turn-ended/missing-ID fallback asks the Host to resolve the turn and repor
     return { delivery: "queued" };
   };
   await slice.sendQueuedNow("q1");
-  assert.equal(get().messages.length, 1);
-  assert.equal(get().messages[0].steering, false);
+  assert.equal(get().messages.length, 0, "queued fallback has no ordinary transcript bubble");
+  assert.equal(get().queuedPrompts.s1[0].presentedInTranscript, false);
   assert.equal(get().queuedPrompts.s1.length, 1);
   assert.equal(get().queuedPrompts.s1[0].priority, undefined);
   assert.equal(toasts.length, 1);
@@ -171,9 +171,12 @@ test("busy Ctrl+Enter falls back to immediate queue admission while reconnect ha
     return { ...request, id: "accepted-reconnect", position: 0, createdAt: new Date().toISOString() };
   };
   api.steer = async () => { assert.fail("reconnect without a turn id must not steer"); };
+  api.prioritizeQueuedPrompt = async () => ({ delivery: "queued" });
   assert.equal(await slice.sendPrompt("reconnect message", draft, undefined, true), true);
   assert.equal(queued.content, "reconnect message");
-  assert.equal(get().messages[0].content, "reconnect message");
+  assert.equal(get().messages.length, 0);
+  assert.equal(get().queuedPrompts.s1[0].content, "reconnect message");
+  assert.equal(get().queuedPrompts.s1[0].presentedInTranscript, false);
 });
 
 test("Ctrl+Enter dispatches an admitted queue head instead of leaving position zero queued", async () => {
@@ -654,3 +657,55 @@ test("raced busy admission retracts only the new echo and preserves the active t
   assert.equal(get().runningSessions.s1,true);
   assert.equal(get().sessionOutcomes?.s1,undefined);
 });
+
+for (const delivery of ["queued", "started", "steered"]) {
+  test(`Ctrl+Enter admission resolves ${delivery} without an intermediate ordinary bubble`, async () => {
+    const { get, slice, draft, transcriptOps } = fixture();
+    let request, release;
+    api.queuePrompt = async input => {
+      request = input;
+      return { ...input, id: "new", position: 2, createdAt: new Date().toISOString() };
+    };
+    api.prioritizeQueuedPrompt = () => new Promise(resolve => { release = resolve; });
+    const sending = slice.enqueuePrompt("guidance", draft, undefined, true);
+    for (let i = 0; i < 10 && !release; i++) await Promise.resolve();
+    assert.equal(typeof release, "function");
+    assert.equal(get().messages[0].steering, true);
+    release({ delivery });
+    assert.equal(await sending, true, "durable admission remains accepted");
+    if (delivery === "queued") {
+      assert.deepEqual(get().messages, []);
+      assert.equal(transcriptOps.filter(([op]) => op === "insert").length, 1,
+        "never replace the steering object with an ordinary bubble before rollback");
+      const queued = get().queuedPrompts.s1.find(row => row.id === "new");
+      assert.equal(queued.presentedInTranscript, false);
+      assert.equal(queued.sendingNow, false);
+      assert.equal(queued.userMessageId, request.userMessageId);
+      assert.deepEqual(queued.draft, draft);
+    } else {
+      assert.equal(get().messages.length, 1);
+      assert.equal(get().messages[0].id, request.userMessageId);
+      assert.equal(get().messages[0].steering, delivery === "steered");
+      assert.equal(get().queuedPrompts.s1.some(row => row.id === "new"), false);
+      assert.equal(transcriptOps.some(([op]) => op === "retract"), false);
+    }
+  });
+}
+
+for (const delivery of ["queued", "started"]) {
+  test(`late ${delivery} receipt never overwrites or retracts canonical steering echo`, async () => {
+    const { get, slice, draft } = fixture();
+    let confirmed;
+    api.queuePrompt = async input => ({ ...input, id: "new", position: 2, createdAt: new Date().toISOString() });
+    api.prioritizeQueuedPrompt = async () => {
+      const original = get().messages[0];
+      confirmed = { ...original, content: "canonical guidance", steering: true };
+      get().messages = [confirmed];
+      return { delivery };
+    };
+    assert.equal(await slice.enqueuePrompt("guidance", draft, undefined, true), true);
+    assert.equal(get().messages[0], confirmed);
+    const queued = get().queuedPrompts.s1.find(row => row.id === "new");
+    if (queued) assert.equal(queued.presentedInTranscript, true, "no duplicate card for confirmed transcript row");
+  });
+}

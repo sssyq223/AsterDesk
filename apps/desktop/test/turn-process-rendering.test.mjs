@@ -17,6 +17,43 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 const start = Date.parse("2026-09-17T00:00:00.000Z");
 const row = (id, role, content, extra = {}) => ({ id, role, content, createdAt: new Date(start).toISOString(), ...extra });
 
+test("steering stays below current answer and above the next answer in actual transcript rendering", async () => {
+  const server = await createServer({
+    root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
+    server: { middlewareMode: true, hmr: false, ws: false },
+    esbuild: { jsx: "automatic" }, appType: "custom",
+    optimizeDeps: { noDiscovery: true, include: [] },
+  });
+  try {
+    const { AssistantTurn } = await server.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");
+    const i18n = createInstance();
+    await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: zhCN } } });
+    const guidanceRows = [row("gu", "user", "request"),
+      row("ga", "assistant", "CURRENT_ANSWER", { status: "streaming" }),
+      row("gs", "user", "LATEST_GUIDANCE", { steering: true })];
+    const renderGuidance = (rows, active) => renderToStaticMarkup(h(I18nextProvider, { i18n },
+      h(AssistantTurn, { entry: buildTranscriptEntries(rows).entries[1], isActive: active })));
+    const assertOrder = (html, ...tokens) => {
+      let last = -1;
+      for (const token of tokens) {
+        const index = html.indexOf(token);
+        assert.ok(index > last, `${token} must exist after the previous row`);
+        last = index;
+      }
+      assert.equal(html.split("LATEST_GUIDANCE").length - 1, 1);
+    };
+    for (const active of [true, false]) {
+      assertOrder(renderGuidance(guidanceRows, active), "CURRENT_ANSWER", "LATEST_GUIDANCE");
+      assertOrder(renderGuidance([guidanceRows[0],
+        { ...guidanceRows[1], content: "CURRENT_ANSWER_MORE_DELTAS" }, guidanceRows[2]], active),
+        "CURRENT_ANSWER_MORE_DELTAS", "LATEST_GUIDANCE");
+    }
+    assertOrder(renderGuidance([...guidanceRows,
+      row("gn", "assistant", "NEW_ANSWER_AFTER_GUIDANCE", { status: "streaming" })], true),
+      "CURRENT_ANSWER", "LATEST_GUIDANCE", "NEW_ANSWER_AFTER_GUIDANCE");
+  } finally { await server.close(); }
+});
+
 test("whole-turn SSR: live header, final collapse, search expansion, steering and truthful history", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: start + 84000 });
   // Transform-only middleware; no listening server or desktop application.

@@ -141,6 +141,25 @@ export function createQueueSlice({
   | "steerPrompt"
 > {
   const queuedDrafts = new Map<string, ComposerDraftSnapshot>();
+  // Keep an edited row in its captured slot through admission and reorder ACKs.
+  const restoringQueuePlacements = new Map<string, {
+    sessionId: string; targetId: string; placement: "before" | "after";
+  }>();
+  function preserveEditedQueuePositions(sessionId: string, rows: QueuedPrompt[]): QueuedPrompt[] {
+    let next = rows;
+    for (const [messageId, slot] of restoringQueuePlacements) {
+      if (slot.sessionId !== sessionId) continue;
+      const index = next.findIndex((row) => row.userMessageId === messageId);
+      if (index < 0 || !next.some((row) => row.id === slot.targetId)) continue;
+      const row = next[index];
+      const reordered = next.filter((_, i) => i !== index);
+      const target = reordered.findIndex((item) => item.id === slot.targetId);
+      if (target < 0) continue;
+      reordered.splice(target + (slot.placement === "after" ? 1 : 0), 0, row);
+      next = reordered;
+    }
+    return next;
+  }
   const editedQueuePlacements = new Map<string, {
     targetId: string;
     placement: "before" | "after";
@@ -214,32 +233,37 @@ export function createQueueSlice({
     mark(true);
     try {
       const result = await api.prioritizeQueuedPrompt(promptId, targetTurnId);
+      if (result.delivery === "queued") {
+        // A queued receipt is not a new transcript turn. Retract only the
+        // exact provisional object; a canonical echo may already have replaced it.
+        if (inserted || initialMessage) runtime.retractOptimisticUserMessage(sessionId, message);
+      } else if (result.delivery === "started") {
+        const current = get().activeSessionId === sessionId
+          ? get().messages : runtime.sessionTranscriptCache.get(sessionId);
+        // Never overwrite a newer canonical echo with an old optimistic copy.
+        if (current?.includes(message)) {
+          runtime.insertOptimisticUserMessage(sessionId, { ...message, steering: false });
+        }
+      }
+      const current = get().activeSessionId === sessionId
+        ? get().messages : runtime.sessionTranscriptCache.get(sessionId);
       set((state) => ({ queuedPrompts: {
         ...state.queuedPrompts,
         [sessionId]: (state.queuedPrompts[sessionId] ?? []).map((row) => row.id === promptId
           ? {
               ...row,
-              presentedInTranscript: inserted || row.presentedInTranscript,
+              presentedInTranscript: Boolean(current?.some((item) => item.id === message.id)),
               queueStatus: result.delivery === "steered" ? "delivered" : row.priority !== undefined ? "promoted" : "queued",
             } : row),
       } }));
-      if (result.delivery !== "steered") {
-        // A stale/raced target can be reported as `started`: this is a fresh
-        // turn, not steering. Replace the optimistic row's marker as well as
-        // keeping it visible while the Host emits the canonical user event.
-        runtime.insertOptimisticUserMessage(sessionId, { ...message, steering: false });
-        if (result.delivery === "queued") {
-          // The user has already submitted this row. Keep its optimistic echo
-          // in the transcript while the current turn settles; the Host will
-          // later acknowledge the same message id when the queued turn starts.
-          get().showToast(i18n.t("chat.steeringQueued"), { variant: "info" });
-        }
-      } else if (result.cleanupPending) {
+      if (result.delivery === "queued") {
+        get().showToast(i18n.t("chat.steeringQueued"), { variant: "info" });
+      } else if (result.delivery === "steered" && result.cleanupPending) {
         get().showToast(i18n.t("chat.steeringCleanupPending"), { variant: "error" });
       } else {
         set((state) => ({ queuedPrompts: removeQueuedPrompt(state.queuedPrompts, sessionId, promptId) }));
       }
-      return result.delivery === "steered";
+      return result.delivery !== "queued";
     } catch (error) {
       // Failed IPC is not proof of refusal. Keep a retryable receipt guard even
       // if the queue refresh is offline; a Host event can confirm it is unsent.
@@ -439,7 +463,7 @@ export function createQueueSlice({
         }
       }
       const next = { ...state.queuedPrompts };
-      const merged = [...mirrored, ...pending];
+      const merged = preserveEditedQueuePositions(sessionId, [...mirrored, ...pending]);
       if (merged.length === 0) delete next[sessionId];
       else next[sessionId] = merged;
       return { queuedPrompts: next };
@@ -531,9 +555,13 @@ export function createQueueSlice({
         sendingNow: immediate,
         ...(optimistic ? { presentedInTranscript: true } : {}),
       };
-      set((state) => ({
-        queuedPrompts: enqueueQueuedPrompt(state.queuedPrompts, item),
-      }));
+      if (editPlacement) restoringQueuePlacements.set(userMessageId, { sessionId, ...editPlacement });
+      set((state) => {
+        const queues = enqueueQueuedPrompt(state.queuedPrompts, item);
+        return { queuedPrompts: { ...queues,
+          [sessionId]: preserveEditedQueuePositions(sessionId, queues[sessionId] ?? []),
+        } };
+      });
       pendingAdmissions.set(item.id, userMessageId);
       admissionEvidence.set(userMessageId, { sessionId, observed: false, retired: false });
       let acknowledgedId: string | undefined;
@@ -590,17 +618,17 @@ export function createQueueSlice({
             if (index >= 0) {
               const nextQueue = queue.slice();
               nextQueue[index] = durableRow;
-              return { queuedPrompts: { ...state.queuedPrompts, [sessionId]: nextQueue } };
+              return { queuedPrompts: { ...state.queuedPrompts, [sessionId]: preserveEditedQueuePositions(sessionId, nextQueue) } };
             }
             const next = removeQueuedPrompt(state.queuedPrompts, sessionId, item.id);
             return entry.position > 0
               ? {
                   queuedPrompts: {
                     ...next,
-                    [sessionId]: [
+                    [sessionId]: preserveEditedQueuePositions(sessionId, [
                       ...(next[sessionId] ?? []).filter((row) => row.id !== entry.id),
                       durableRow,
-                    ],
+                    ]),
                   },
                 }
               : { queuedPrompts: next };
@@ -636,6 +664,8 @@ export function createQueueSlice({
             } catch {
               editedQueuePlacements.delete(sessionId);
               get().showToast(i18n.t("chat.queueReorderChanged"), { variant: "info" });
+            } finally {
+              restoringQueuePlacements.delete(userMessageId);
             }
           }
           void get().refreshQueuedPrompts(sessionId);
@@ -669,6 +699,7 @@ export function createQueueSlice({
           canceledPendingQueueIds.delete(item.id);
           pendingAdmissions.delete(item.id);
           admissionEvidence.delete(userMessageId);
+          restoringQueuePlacements.delete(userMessageId);
         })
         .finally(() => {
           if (!optimistic) return;
@@ -678,7 +709,10 @@ export function createQueueSlice({
             ...state.queuedPrompts,
             [sessionId]: (state.queuedPrompts[sessionId] ?? []).map((row) =>
               row.id === acknowledgedId || row.userMessageId === optimistic.id
-                ? { ...row, presentedInTranscript: false } : row),
+                ? { ...row, presentedInTranscript:
+                    row.queueStatus !== "ambiguous" && row.queueStatus !== "delivered" &&
+                    Boolean((state.activeSessionId === sessionId ? state.messages : runtime.sessionTranscriptCache.get(sessionId))
+                      ?.some((message) => message.id === optimistic.id)) } : row),
           } }));
         });
     },

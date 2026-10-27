@@ -62,7 +62,7 @@ import {
 } from "./TranscriptMenu";
 import { TurnProcess } from "./TurnProcess";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
-import { useStreamingText } from "../../../lib/streaming-text";
+import { StreamingRevealContext, useStreamingText } from "../../../lib/streaming-text";
 
 type AssistantTurnProps = {
   entry: AssistantTurnEntry;
@@ -143,18 +143,20 @@ const StreamingAssistantMessage = memo(function StreamingAssistantMessage({
   message: UiMessage;
   isActive: boolean;
 }) {
+  const animate = useContext(StreamingRevealContext) === message.id;
   const displayed = useStreamingText(
     message.content || "",
     isActive && message.status === "streaming",
+    animate,
   );
   const revealing =
-    (isActive && message.status === "streaming") ||
-    displayed !== (message.content || "");
+    animate && ((isActive && message.status === "streaming") ||
+    displayed !== (message.content || ""));
   return (
     <div className="message-line assistant-turn-line" key={message.id}>
       <div
         className={`message-bubble assistant-turn-fragment${
-          isActive && message.status === "streaming" ? " streaming" : ""
+          animate && isActive && message.status === "streaming" ? " streaming" : ""
         }`}
         data-message-id={message.id}
       >
@@ -538,7 +540,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   // Keep the trailing assistant answer outside the collapsible process for
   // both live and settled turns. Reconnect status changes must never move the
   // same text between a hidden process body and the answer lane.
-  const { process: rawProcess, responses } = projectTurnProcess(entry);
+  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess(entry);
   const process = projectThinkingVisibility(rawProcess, showThinking);
   const responseStarted = responses.some((part) =>
     Boolean(part.message.content.trim()),
@@ -709,6 +711,9 @@ export const AssistantTurn = memo(function AssistantTurn({
             actions={metaActions}
           />
         ) : null}
+        {!assistant && groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current)
+          ? trailingMessages.map((part) => renderPart(part, entry.parts.indexOf(part)))
+          : null}
       </div>
     </div>
   );

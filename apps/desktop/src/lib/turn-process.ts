@@ -130,15 +130,22 @@ export function projectTurnProcess(entry: AssistantTurnEntry) {
       : undefined;
   const process: AssistantTurnPart[] = [];
   const responses: Extract<AssistantTurnPart, { kind: "message" }>[] = [];
+  const trailingMessages: Extract<AssistantTurnPart, { kind: "message" }>[] = [];
+  const answerIndex = answer ? entry.parts.indexOf(answer) : -1;
   for (const part of entry.parts) {
     if (part.kind === "message" && part.message.role === "assistant" &&
         (part === answer || part.message.error || part.message.status === "aborted" || part.message.status === "error")) {
       responses.push(part);
+    } else if (answerIndex >= 0 && entry.parts.indexOf(part) > answerIndex &&
+        part.kind === "message" && part.message.role === "user") {
+      // Steering received after the current answer must stay below that answer,
+      // even while more deltas update the same assistant message above it.
+      trailingMessages.push(part);
     } else {
       process.push(part);
     }
   }
-  return { process, responses };
+  return { process, responses, trailingMessages };
 }
 
 /**

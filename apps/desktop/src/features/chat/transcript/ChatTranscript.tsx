@@ -22,6 +22,7 @@ import {
 
 } from "./ActivityGroup";
 import { TranscriptHistory, TranscriptTail } from "./AssistantTurn";
+import { latestRevealMessageId, StreamingRevealContext } from "../../../lib/streaming-text";
 import { useTranscriptScroll } from "./hooks/useTranscriptScroll";
 import type { TranscriptSearchTarget } from "../../../lib/transcript-reading";
 import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
@@ -404,6 +405,7 @@ function TranscriptBody({
   };
 
   return (
+    <StreamingRevealContext.Provider value={latestRevealMessageId(messages, paneVisible && !readingWindow)}>
     <TranscriptSearchContext.Provider value={searchTarget}>
     {withdrawal.dialog}
     <TurnProcessDisclosureContext.Provider key={sessionId} value={disclosuresRef.current.choices}>
@@ -550,5 +552,6 @@ function TranscriptBody({
     </TurnProcessTimingContext.Provider>
     </TurnProcessDisclosureContext.Provider>
     </TranscriptSearchContext.Provider>
+    </StreamingRevealContext.Provider>
   );
 }
