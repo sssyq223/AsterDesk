@@ -74,6 +74,71 @@ pub struct CompactionRecord {
     pub created_at: String,
 }
 
+// Only display metadata is indexed. Serde skips unknown payload fields rather
+// than allocating retainedTail / retainedUserMessages into Value trees.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CompactionPreview {
+    id: String,
+    summary: String,
+    first_kept_message_id: Option<String>,
+    through_message_id: String,
+    tokens_before: i64,
+    provider_id: Option<String>,
+    model_id: Option<String>,
+    created_at: String,
+    #[serde(default, deserialize_with = "read_compaction_display_details")]
+    details: Option<Value>,
+}
+
+fn read_compaction_display_details<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Value>, D::Error> {
+    struct DisplayDetails;
+    impl<'de> serde::de::Visitor<'de> for DisplayDetails {
+        type Value = Option<Value>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("opaque checkpoint details")
+        }
+        fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> std::result::Result<Self::Value, M::Error> {
+            let mut fields = serde_json::Map::new();
+            while let Some(key) = map.next_key::<String>()? {
+                if matches!(key.as_str(), "generation" | "strategy" | "fallback") {
+                    fields.insert(key, map.next_value::<Value>()?);
+                } else {
+                    map.next_value::<serde::de::IgnoredAny>()?;
+                }
+            }
+            Ok(Some(Value::Object(fields)))
+        }
+        fn visit_seq<S: serde::de::SeqAccess<'de>>(self, mut seq: S) -> std::result::Result<Self::Value, S::Error> {
+            while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+            Ok(None)
+        }
+        fn visit_unit<E: serde::de::Error>(self) -> std::result::Result<Self::Value, E> { Ok(None) }
+        fn visit_bool<E: serde::de::Error>(self, _: bool) -> std::result::Result<Self::Value, E> { Ok(None) }
+        fn visit_i64<E: serde::de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> { Ok(None) }
+        fn visit_u64<E: serde::de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> { Ok(None) }
+        fn visit_f64<E: serde::de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> { Ok(None) }
+        fn visit_str<E: serde::de::Error>(self, _: &str) -> std::result::Result<Self::Value, E> { Ok(None) }
+    }
+    deserializer.deserialize_any(DisplayDetails)
+}
+
+impl From<CompactionPreview> for CompactionRecord {
+    fn from(value: CompactionPreview) -> Self {
+        Self {
+            id: value.id, summary: value.summary,
+            first_kept_message_id: value.first_kept_message_id,
+            through_message_id: value.through_message_id,
+            tokens_before: value.tokens_before,
+            provider_id: value.provider_id, model_id: value.model_id,
+            created_at: value.created_at, details: value.details,
+            retained_tail: None, usage: None,
+        }
+    }
+}
+
 /// One archived regenerate branch rooted at a user turn.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,6 +188,8 @@ pub struct TranscriptLayout {
     pub request_boundaries: Vec<(usize, String)>,
     /// Byte offset of each compaction line, in file order.
     pub compaction_offsets: Vec<u64>,
+    /// Valid lightweight display records; no retained-tail or retained-user payloads.
+    compaction_previews: Vec<(u64, CompactionRecord)>,
     /// Byte length of the file prefix this layout describes.
     pub file_len: u64,
 }
@@ -371,7 +438,12 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout) -> Result<TranscriptLa
                 }
                 layout.message_offsets.push(offset);
             },
-            Some("compaction") => layout.compaction_offsets.push(offset),
+            Some("compaction") => {
+                layout.compaction_offsets.push(offset);
+                if let Ok(preview) = serde_json::from_str::<CompactionPreview>(&line) {
+                    layout.compaction_previews.push((offset, preview.into()));
+                }
+            },
             _ => {}
         }
         offset += read as u64;
@@ -653,7 +725,14 @@ pub fn read_transcript(data_dir: &Path, session_id: &str) -> Result<Vec<MessageR
 /// the same coordinate space as [`TranscriptLayout::message_count`]. Unlike a
 /// sequential scan, the cost here is proportional to the window, not to the
 /// history in front of it. Compaction lines are always returned in full: the
-/// chain is small and the newest element is required for model context.
+/// newest element is required for model context. Display-only callers should
+/// use `read_transcript_page_with_layout` to avoid decoding old payloads.
+#[derive(Clone, Copy, PartialEq)]
+enum CheckpointRead { Full, Page, None }
+
+#[cfg(test)]
+thread_local! { static INDEXED_CHECKPOINT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 pub fn read_transcript_window_with_layout(
     data_dir: &Path,
     session_id: &str,
@@ -661,8 +740,36 @@ pub fn read_transcript_window_with_layout(
     message_start: usize,
     message_limit: Option<usize>,
 ) -> Result<TranscriptRead> {
+    read_indexed_window(data_dir, session_id, layout, message_start, message_limit, CheckpointRead::Full)
+}
+
+/// Display pages retain all lightweight marks and only the newest full checkpoint.
+pub fn read_transcript_page_with_layout(
+    data_dir: &Path, session_id: &str, layout: &TranscriptLayout,
+    message_start: usize, message_limit: Option<usize>,
+) -> Result<TranscriptRead> {
+    read_indexed_window(data_dir, session_id, layout, message_start, message_limit, CheckpointRead::Page)
+}
+
+/// Boundary extension must not reload the checkpoint chain for every prefix.
+pub fn read_transcript_messages_with_layout(
+    data_dir: &Path, session_id: &str, layout: &TranscriptLayout,
+    message_start: usize, message_limit: Option<usize>,
+) -> Result<TranscriptRead> {
+    read_indexed_window(data_dir, session_id, layout, message_start, message_limit, CheckpointRead::None)
+}
+
+fn read_indexed_window(
+    data_dir: &Path, session_id: &str, layout: &TranscriptLayout,
+    message_start: usize, message_limit: Option<usize>, checkpoints: CheckpointRead,
+) -> Result<TranscriptRead> {
     let path = transcript_path(data_dir, session_id)?;
     let mut out = TranscriptRead::default();
+    if checkpoints == CheckpointRead::Page {
+        out.compactions.extend(layout.compaction_previews.iter()
+            .take(layout.compaction_previews.len().saturating_sub(1))
+            .map(|(_, preview)| preview.clone()));
+    }
     let total = layout.message_count();
     let start = message_start.min(total);
     let end = message_limit
@@ -678,12 +785,11 @@ pub fn read_transcript_window_with_layout(
             .iter()
             .map(|offset| (*offset, true)),
     );
-    wanted.extend(
-        layout
-            .compaction_offsets
-            .iter()
-            .map(|offset| (*offset, false)),
-    );
+    match checkpoints {
+        CheckpointRead::Full => wanted.extend(layout.compaction_offsets.iter().map(|offset| (*offset, false))),
+        CheckpointRead::Page => wanted.extend(layout.compaction_previews.last().map(|(offset, _)| (*offset, false))),
+        CheckpointRead::None => {},
+    }
     if wanted.is_empty() {
         return Ok(out);
     }
@@ -713,6 +819,8 @@ pub fn read_transcript_window_with_layout(
                 }
             }
         } else {
+            #[cfg(test)]
+            INDEXED_CHECKPOINT_READS.with(|count| count.set(count.get() + 1));
             match serde_json::from_str::<CompactionRecord>(trimmed) {
                 Ok(record) => out.compactions.push(record),
                 Err(error) => {
@@ -1047,6 +1155,75 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tempfile::tempdir;
+
+    #[test]
+    fn preview_accepts_opaque_details_without_retaining_payloads() {
+        for details in [serde_json::json!(null), serde_json::json!(false), serde_json::json!(5), serde_json::json!(-5), serde_json::json!(2.5), serde_json::json!("opaque"), serde_json::json!(["opaque"])] {
+            let raw = serde_json::json!({ "id":"c", "summary":"summary", "throughMessageId":"m", "tokensBefore":100, "createdAt":"t", "details":details });
+            assert!(serde_json::from_value::<CompactionRecord>(raw.clone()).is_ok());
+            let preview: CompactionPreview = serde_json::from_value(raw).unwrap();
+            assert!(preview.details.is_none());
+        }
+    }
+
+    #[test]
+    fn pages_read_only_latest_payload_and_keep_all_display_marks() {
+        let dir = tempfile::tempdir().unwrap();
+        let msg = |id: &str, role: &str, text: &str| MessageRecord { id: id.into(), role: role.into(), blocks: serde_json::json!([{ "type": "text", "text": text }]), tool_name: None, is_error: false, created_at: "t0".into(), meta: None };
+        append_message(dir.path(), "paged", "t0", &msg("m1", "user", "hello")).unwrap();
+        for generation in 1..=3 {
+            append_compaction(dir.path(), "paged", "t0", &CompactionRecord {
+                id: format!("c{generation}"), summary: format!("summary {generation}"),
+                first_kept_message_id: Some("m1".into()), through_message_id: "m1".into(),
+                tokens_before: 100, provider_id: None, model_id: None, created_at: "t1".into(),
+                retained_tail: Some(serde_json::json!([{ "role": "user", "content": "x".repeat(100_000) }])),
+                details: Some(serde_json::json!({ "generation": generation, "strategy": "recent_window",
+                    "fallback": { "used": true }, "retainedUserMessages": ["y".repeat(100_000)] })),
+                usage: Some(serde_json::json!({"input": 20})),
+            }).unwrap();
+        }
+        // Malformed historical/tail records must not shadow the latest valid checkpoint.
+        let path = transcript_path(dir.path(), "paged").unwrap();
+        let mut file = OpenOptions::new().append(true).open(path).unwrap();
+        writeln!(file, "{{\"type\":\"compaction\",\"id\":\"broken\"}}").unwrap();
+        drop(file);
+        let layout = refresh_layout(dir.path(), "paged", TranscriptLayout::default()).unwrap();
+        assert_eq!(layout.compaction_previews.len(), 3);
+        for (_, preview) in &layout.compaction_previews {
+            assert!(preview.retained_tail.is_none());
+            assert!(preview.usage.is_none());
+            assert!(preview.details.as_ref().unwrap().get("retainedUserMessages").is_none());
+        }
+        INDEXED_CHECKPOINT_READS.with(|count| count.set(0));
+        let page = read_transcript_page_with_layout(dir.path(), "paged", &layout, 0, Some(1)).unwrap();
+        assert_eq!(page.messages.len(), 1);
+        assert_eq!(page.compactions.len(), 3);
+        assert_eq!(page.compactions[0].summary, "summary 1");
+        assert_eq!(page.compactions[0].details.as_ref().unwrap()["generation"], 1);
+        assert_eq!(page.compactions[0].details.as_ref().unwrap()["fallback"]["used"], true);
+        assert!(page.compactions[0].retained_tail.is_none());
+        assert!(page.compactions[2].retained_tail.is_some());
+        assert!(page.compactions[2].details.as_ref().unwrap().get("retainedUserMessages").is_some());
+        assert!(page.compactions[2].usage.is_some());
+        assert_eq!(INDEXED_CHECKPOINT_READS.with(|count| count.get()), 1);
+        let prefix = read_transcript_messages_with_layout(dir.path(), "paged", &layout, 0, Some(1)).unwrap();
+        assert_eq!(prefix.messages.len(), 1);
+        assert!(prefix.compactions.is_empty());
+        assert_eq!(INDEXED_CHECKPOINT_READS.with(|count| count.get()), 1);
+        let full = read_transcript_window_with_layout(dir.path(), "paged", &layout, 0, Some(1)).unwrap();
+        assert!(full.compactions.iter().all(|checkpoint| checkpoint.retained_tail.is_some()));
+        assert_eq!(INDEXED_CHECKPOINT_READS.with(|count| count.get()), 5);
+        // Incremental message appends must preserve the cached display records.
+        append_message(dir.path(), "paged", "t0", &msg("m2", "user", "next")).unwrap();
+        let refreshed = refresh_layout(dir.path(), "paged", layout).unwrap();
+        assert_eq!(refreshed.compaction_previews.len(), 3);
+        assert_eq!(refreshed.message_count(), 2);
+        // Atomic rewrite invalidates offsets and previews together.
+        write_transcript_with_compactions(dir.path(), "paged", "t0", &full.messages, &[]).unwrap();
+        let rewritten = refresh_layout(dir.path(), "paged", refreshed).unwrap();
+        assert!(rewritten.compaction_previews.is_empty());
+        assert!(rewritten.compaction_offsets.is_empty());
+    }
 
     #[test]
     fn append_after_torn_tail_terminates_the_torn_line_first() {

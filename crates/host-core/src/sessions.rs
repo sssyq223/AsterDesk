@@ -1508,17 +1508,19 @@ fn page_starts_turn_boundary(messages: &[MessageRecord]) -> bool {
 /// The uncapped default is intentionally retained for the sidecar and for
 /// mutation paths that need the canonical transcript. Renderer callers should
 /// request a bounded tail and a display content limit.
+/// Metadata only: never opens or indexes the transcript/checkpoints.
+pub fn get_session_summary(db: &Database, id: &str) -> Result<Option<SessionSummary>> {
+    let sql = format!("{SUMMARY_SELECT} AND s.id = ?1");
+    Ok(db.conn().prepare_cached(&sql)?
+        .query_row(params![id], summary_from_row).optional()?)
+}
+
 pub fn get_session_with_options(
     db: &Database,
     id: &str,
     options: SessionReadOptions,
 ) -> Result<Option<SessionDetail>> {
-    let sql = format!("{SUMMARY_SELECT} AND s.id = ?1");
-    let summary = db
-        .conn()
-        .prepare_cached(&sql)?
-        .query_row(params![id], summary_from_row)
-        .optional()?;
+    let summary = get_session_summary(db, id)?;
     let Some(summary) = summary else {
         return Ok(None);
     };
@@ -1528,7 +1530,7 @@ pub fn get_session_with_options(
             let layout = session_layout(db, id)?;
             let (start, end) = conversation_window(db, id, &layout, options.message_before,
                 raw_limit.min(50) as usize)?;
-            let read = transcripts::read_transcript_window_with_layout(db.data_dir(), id, &layout,
+            let read = transcripts::read_transcript_page_with_layout(db.data_dir(), id, &layout,
                 start, Some(end.saturating_sub(start)))?;
             (dedupe_records(read.messages), read.compactions, Some(start as i64), Some(start > 0),
                 Some(end as i64), Some(end < layout.message_count()))
@@ -1555,7 +1557,7 @@ pub fn get_session_with_options(
                 }
             };
             let mut start = before.saturating_sub(limit);
-            let read = transcripts::read_transcript_window_with_layout(
+            let read = transcripts::read_transcript_page_with_layout(
                 db.data_dir(),
                 id,
                 &layout,
@@ -1572,7 +1574,7 @@ pub fn get_session_with_options(
             if options.message_around.is_none() {
                 while start > 0 && !page_starts_turn_boundary(&messages) {
                     let prefix_start = start.saturating_sub(limit);
-                    let prefix = transcripts::read_transcript_window_with_layout(
+                    let prefix = transcripts::read_transcript_messages_with_layout(
                         db.data_dir(),
                         id,
                         &layout,
@@ -3657,6 +3659,22 @@ pub fn get_token_usage_history(
 mod tests {
     use super::*;
     use crate::workspace::simple_canonicalize;
+
+    #[test]
+    fn summary_only_does_not_open_the_transcript() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let path = transcripts::transcript_path(db.data_dir(), &session.id).unwrap();
+        if path.is_file() { std::fs::remove_file(&path).unwrap(); }
+        // A directory cannot be read as a transcript on any supported platform.
+        std::fs::create_dir_all(&path).unwrap();
+        let summary = get_session_summary(&db, &session.id).unwrap().unwrap();
+        assert_eq!(summary.id, session.id);
+        assert_eq!(summary.title, session.title);
+        assert!(get_session_summary(&db, "missing").unwrap().is_none());
+        assert!(get_session(&db, &session.id).is_err());
+        std::fs::remove_dir(path).unwrap();
+    }
 
     fn test_db() -> Database {
         let dir = std::env::temp_dir().join(format!("asterdesk-test-{}", Uuid::new_v4()));

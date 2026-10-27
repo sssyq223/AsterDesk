@@ -2152,6 +2152,20 @@ async fn handle_request(
                 .get("id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+            if let Some(value) = params.get("summaryOnly") {
+                let summary_only = value.as_bool().ok_or_else(||
+                    rpc_err(1002, "summaryOnly must be boolean", "INVALID_PARAMS"))?;
+                if summary_only {
+                    if ["messageBefore", "messageAround", "messageLimit", "conversationLimit", "contentLimit"]
+                        .iter().any(|key| params.get(*key).is_some()) {
+                        return Err(rpc_err(1002, "summaryOnly cannot combine with transcript options", "INVALID_PARAMS"));
+                    }
+                    let st = state.lock().await;
+                    let session = sessions::get_session_summary(&st.db, id)
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+                    return Ok(json!({ "session": session }));
+                }
+            }
             let message_before = params.get("messageBefore").and_then(|v| v.as_i64());
             let message_around = params
                 .get("messageAround")
@@ -5379,6 +5393,31 @@ mod tests {
         }
     }
 
+
+    #[tokio::test]
+    async fn session_summary_only_roundtrip_without_transcript() {
+        let root = std::env::var_os("PI_SCRATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let session = sessions::create_session(&app.db, None, None, None, None, None).unwrap();
+        let path = crate::transcripts::transcript_path(app.db.data_dir(), &session.id).unwrap();
+        fs::create_dir_all(&path).unwrap();
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let read = handle_request(state.clone(), "session.get", json!({"id":session.id,"summaryOnly":true}), tx.clone()).await.unwrap();
+        assert_eq!(read["session"]["id"], session.id);
+        assert!(read["session"].get("messages").is_none());
+        assert!(read["session"].get("compaction").is_none());
+        assert!(read["session"].get("compactions").is_none());
+        let absent = handle_request(state.clone(), "session.get", json!({"id":"missing","summaryOnly":true}), tx.clone()).await.unwrap();
+        assert!(absent["session"].is_null());
+        for invalid in [json!(null), json!(1), json!("true")] {
+            assert!(handle_request(state.clone(), "session.get", json!({"id":session.id,"summaryOnly":invalid}), tx.clone()).await.is_err());
+        }
+        assert!(handle_request(state.clone(), "session.get", json!({"id":session.id,"summaryOnly":true,"messageLimit":1}), tx.clone()).await.is_err());
+        assert!(handle_request(state.clone(), "session.get", json!({"id":session.id,"summaryOnly":false}), tx.clone()).await.is_err());
+    }
 
     #[tokio::test]
     async fn assistant_time_awareness_settings_roundtrip() {

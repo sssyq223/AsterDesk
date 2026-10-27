@@ -2,6 +2,23 @@ import { describe, expect, it } from "vitest";
 
 import { createHostQueueStore, createHostSessionPort, fromHostQueueEntry, toSessionSummary } from "./host-ports.js";
 
+describe("lightweight session metadata", () => {
+  it("requests metadata only for get, but complete messages for history", async () => {
+    const calls: Array<{ method: string; params: unknown }> = [];
+    const port = createHostSessionPort(() => ({
+      call: async <T>(method: string, params: unknown): Promise<T> => {
+        calls.push({ method, params });
+        return { session: { id: "s1", title: "Test", projectPath: null, mode: "agent", messages: [{ id: "m1", role: "user", content: "hello", createdAt: "2026-10-27T00:00:00Z" }] } } as T;
+      },
+    }));
+    expect((await port.get("s1"))?.id).toBe("s1");
+    expect(calls[0]).toEqual({ method: "session.get", params: { id: "s1", summaryOnly: true } });
+    const page = await port.history("s1", { limit: 10 });
+    expect(page?.items[0]?.id).toBe("m1");
+    expect(calls[1]).toEqual({ method: "session.get", params: { id: "s1" } });
+  });
+});
+
 describe("host ports", () => {
   it("maps a host session record to the Agent Host summary without leaking the absolute path", () => {
     const summary = toSessionSummary({

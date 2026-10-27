@@ -295,7 +295,17 @@ to later refresh and inference; the vendor picker does not collect them.
   `AGENT_BUSY` before forwarding and normalizes the host's persisted
   running-turn `CONFLICT` fallback to `AGENT_BUSY`; an unknown source or
   `throughMessageId` returns `NOT_FOUND`
-- `session.get` — accepts an optional renderer read window:
+- `session.get` — `summaryOnly: true` returns the SQLite session metadata in
+  `{ session }` without opening or indexing transcript/checkpoint files. A missing
+  session returns `null`. This boolean option cannot be combined with transcript
+  window or content options; `false` retains the normal read behavior.
+  Renderer windows cache lightweight historical compaction marks (summary,
+  boundary, generation, strategy and fallback metadata) in the transcript layout.
+  Only the newest valid checkpoint is read in full per page; extending a page
+  to a user-turn boundary reads messages only. Initial layout construction still
+  scans the file, skipping heavy historical checkpoint payloads without
+  materializing them. Unwindowed reads retain complete checkpoint semantics.
+  The optional renderer read window is defined as follows:
   `messageBefore` is the exclusive zero-based end offset, `messageLimit` is
   the positive page size, and `contentLimit` is the positive character budget
   for the derived display projection. The response includes
