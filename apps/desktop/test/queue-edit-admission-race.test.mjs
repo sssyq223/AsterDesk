@@ -67,3 +67,95 @@ test('a newer sending receipt is not overwritten by the admission-time queued st
   gate.release(entry);await send;
   assert.equal(f.rows()[0].queueStatus,'sending');
 });
+
+
+for (const eventBeforeAck of [true, false]) {
+test(`edited head keeps its slot before admission ACK and throughout reorder (event first: ${eventBeforeAck})`, async () => {
+  const f = fixture();
+  const a = row({ content: 'first', userMessageId: 'ua' }, 'a');
+  const b = row({ content: 'second', userMessageId: 'ub' }, 'b');
+  let server = [a, b], request, edited;
+  const accept = admission(), reorder = admission(), enteredReorder = admission();
+  api.removeQueuedPrompt = async id => { server = server.filter(item => item.id !== id); };
+  api.listQueuedPrompts = async () => ({ entries: server });
+  api.queuePrompt = value => { request = value; edited = row(value, 'edited'); return accept.promise; };
+  api.reorderQueuedPrompt = (id, slot) => {
+    assert.equal(id, 'edited');
+    assert.deepEqual(slot, { sessionId: 's', targetId: 'b', placement: 'before' });
+    enteredReorder.release(); return reorder.promise;
+  };
+  f.slice.applyQueueChanged({ sessionId: 's', entries: server });
+  await f.slice.editQueuedPrompt('a');
+  assert.equal(f.get().composerPrefill.text, 'first');
+  f.get().composerPrefill = null;
+  const sending = f.slice.enqueuePrompt('edited first', draft('edited first'));
+  const contents = () => f.rows().map(item => item.content);
+  assert.deepEqual(contents(), ['edited first', 'second'], 'first optimistic frame');
+  f.slice.applyQueueChanged({ sessionId: 's', entries: [b] });
+  assert.deepEqual(contents(), ['edited first', 'second'], 'refresh with only old canonical row');
+  server = [b, edited];
+  if (eventBeforeAck) f.slice.applyQueueChanged({ sessionId: 's', entries: server });
+  assert.deepEqual(contents(), ['edited first', 'second'], 'canonical event before ACK');
+  assert.equal(f.rows().filter(item => item.userMessageId === request.userMessageId).length, 1);
+  accept.release(edited);
+  await enteredReorder.promise;
+  assert.deepEqual(contents(), ['edited first', 'second'], 'ACK replacement');
+  await f.slice.refreshQueuedPrompts('s');
+  assert.deepEqual(contents(), ['edited first', 'second'], 'tail snapshot while reorder pending');
+  server = [edited, b];
+  reorder.release({ moved: true });
+  assert.equal(await sending, true);
+  await f.slice.refreshQueuedPrompts('s');
+  assert.deepEqual(contents(), ['edited first', 'second']);
+  f.slice.applyQueueChanged({ sessionId: 's', entries: [b, edited] });
+  assert.deepEqual(contents(), ['second', 'edited first'], 'confirmed placement must not pin later Host moves');
+});
+}
+
+test('failed edited admission removes its optimistic row and allows retry in original slot', async () => {
+  const f = fixture();
+  const a = row({ content: 'first', userMessageId: 'ua' }, 'a');
+  const b = row({ content: 'second', userMessageId: 'ub' }, 'b');
+  api.removeQueuedPrompt = async () => ({});
+  api.listQueuedPrompts = async () => ({ entries: [b] });
+  f.slice.applyQueueChanged({ sessionId: 's', entries: [a, b] });
+  await f.slice.editQueuedPrompt('a'); f.get().composerPrefill = null;
+  api.queuePrompt = async () => { throw new Error('admission failed'); };
+  assert.equal(await f.slice.enqueuePrompt('edited first', draft('edited first')), false);
+  assert.deepEqual(f.rows().map(item => item.id), ['b']);
+  let reject;
+  api.queuePrompt = () => new Promise((_, fail) => { reject = fail; });
+  const retry = f.slice.enqueuePrompt('retry first', draft('retry first'));
+  assert.deepEqual(f.rows().map(item => item.content), ['retry first', 'second']);
+  reject(new Error('offline'));
+  assert.equal(await retry, false);
+});
+
+for (const missingNeighbor of [false, true]) {
+  test(`rejected edit reorder releases placement and respects Host state (missing neighbor: ${missingNeighbor})`, async () => {
+    const f = fixture(), gate = admission(), entered = admission();
+    const a = row({ content: 'first', userMessageId: 'ua' }, 'a');
+    const b = row({ content: 'second', userMessageId: 'ub' }, 'b');
+    let server = [b], edited;
+    api.removeQueuedPrompt = async () => ({});
+    api.listQueuedPrompts = async () => ({ entries: server });
+    api.queuePrompt = async value => {
+      edited = row(value, 'edited'); server = [b, edited]; return edited;
+    };
+    api.reorderQueuedPrompt = () => { entered.release(); return gate.promise; };
+    f.slice.applyQueueChanged({ sessionId: 's', entries: [a, b] });
+    await f.slice.editQueuedPrompt('a'); f.get().composerPrefill = null;
+    const sending = f.slice.enqueuePrompt('edited', draft('edited'));
+    await entered.promise;
+    if (missingNeighbor) server = [edited];
+    f.slice.applyQueueChanged({ sessionId: 's', entries: server });
+    assert.deepEqual(f.rows().map(item => item.id), missingNeighbor ? ['edited'] : ['edited', 'b']);
+    gate.release({ moved: false });
+    assert.equal(await sending, true, 'failed placement is not failed admission');
+    await f.slice.refreshQueuedPrompts('s');
+    assert.deepEqual(f.rows().map(item => item.id), missingNeighbor ? ['edited'] : ['b', 'edited']);
+    server = [];
+    f.slice.applyQueueChanged({ sessionId: 's', entries: [] });
+    assert.deepEqual(f.rows(), [], 'placement must never resurrect consumed rows');
+  });
+}

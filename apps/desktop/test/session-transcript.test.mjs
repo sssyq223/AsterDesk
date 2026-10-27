@@ -308,3 +308,24 @@ test("a durable-only new user row stays ahead of a live streaming tail (D317)", 
     ["keep", "prompt", "answer"],
   );
 });
+
+
+test("Ctrl+Enter durable echo cannot jump ahead of an older live assistant tail", () => {
+  const user = message("original", { role: "user", createdAt: "2026-08-31T00:00:00.000Z" });
+  const answer = message("answer", { status: "streaming", content: "partial", createdAt: "2026-08-31T00:00:01.000Z" });
+  const inserted = message("inserted", { role: "user", createdAt: "2026-08-31T00:00:02.000Z" });
+  // The durable echo can arrive before the live cache receives the optimistic row.
+  const merged = mergeLiveSessionMessages([user, inserted], [user, answer]);
+  assert.deepEqual(merged.map(m => m.id), ["original", "answer", "inserted"]);
+  const updated = upsertLiveSessionMessage(merged, { ...answer, content: "still streaming" });
+  assert.deepEqual(updated.map(m => m.id), ["original", "answer", "inserted"]);
+  const final = mergeLiveSessionMessages([user, { ...answer, status: "complete" }, inserted], updated);
+  assert.deepEqual(final.map(m => m.id), ["original", "answer", "inserted"]);
+});
+
+test("new canonical prompt stays before its newer streaming answer", () => {
+  const old = message("old", { role: "user" });
+  const prompt = message("new-prompt", { role: "user", createdAt: "2026-08-31T00:00:01.000Z" });
+  const answer = message("new-answer", { status: "streaming", createdAt: "2026-08-31T00:00:02.000Z" });
+  assert.deepEqual(mergeLiveSessionMessages([old, prompt], [old, answer]).map(m => m.id), ["old", "new-prompt", "new-answer"]);
+});

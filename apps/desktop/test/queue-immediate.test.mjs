@@ -129,8 +129,8 @@ test("turn-ended/missing-ID fallback asks the Host to resolve the turn and repor
     return { delivery: "queued" };
   };
   await slice.sendQueuedNow("q1");
-  assert.equal(get().messages.length, 1);
-  assert.equal(get().messages[0].steering, false);
+  assert.equal(get().messages.length, 0, "queued fallback has no ordinary transcript bubble");
+  assert.equal(get().queuedPrompts.s1[0].presentedInTranscript, false);
   assert.equal(get().queuedPrompts.s1.length, 1);
   assert.equal(get().queuedPrompts.s1[0].priority, undefined);
   assert.equal(toasts.length, 1);
@@ -171,9 +171,12 @@ test("busy Ctrl+Enter falls back to immediate queue admission while reconnect ha
     return { ...request, id: "accepted-reconnect", position: 0, createdAt: new Date().toISOString() };
   };
   api.steer = async () => { assert.fail("reconnect without a turn id must not steer"); };
+  api.prioritizeQueuedPrompt = async () => ({ delivery: "queued" });
   assert.equal(await slice.sendPrompt("reconnect message", draft, undefined, true), true);
   assert.equal(queued.content, "reconnect message");
-  assert.equal(get().messages[0].content, "reconnect message");
+  assert.equal(get().messages.length, 0);
+  assert.equal(get().queuedPrompts.s1[0].content, "reconnect message");
+  assert.equal(get().queuedPrompts.s1[0].presentedInTranscript, false);
 });
 
 test("Ctrl+Enter dispatches an admitted queue head instead of leaving position zero queued", async () => {
@@ -517,6 +520,85 @@ test("send now before queue admission ACK is replayed after the durable ID arriv
 });
 
 
+test("waiting first prompt allows guarded ordinary queue admission without a turn id", async () => {
+  const originalPrompt = api.prompt, originalQueue = api.queuePrompt;
+  const { get, slice } = fixture();
+  get().runningSessions = {};
+  get().agentStatuses = {};
+  get().queuedPrompts = {};
+  let finishFirst, finishQueue, promptCalls = 0, queueCalls = 0;
+  api.prompt = () => { promptCalls++; return new Promise(resolve => { finishFirst = resolve; }); };
+  api.queuePrompt = request => {
+    queueCalls++;
+    return new Promise(resolve => { finishQueue = () => resolve({ ...request, id: 'waiting-q', position: 1, createdAt: new Date().toISOString() }); });
+  };
+  const initial = slice.sendPrompt('first prompt');
+  let queued;
+  try {
+    assert.equal(get().runningSessions.s1, true);
+    assert.equal(get().agentStatuses.s1?.currentTurnId, undefined);
+    assert.equal(await slice.sendPrompt('immediate', undefined, undefined, true), false);
+    queued = slice.sendPrompt('follow-up');
+    assert.equal(queueCalls, 1, 'queue is admitted while prompt RPC is unresolved');
+    assert.equal(get().queuedPrompts.s1[0].content, 'follow-up');
+    assert.equal(get().queuedPrompts.s1[0].sendingNow, false);
+    assert.deepEqual(get().messages.map(m => m.content), ['first prompt']);
+    assert.equal(await slice.sendPrompt('duplicate'), false);
+    finishFirst(); assert.equal(await initial, true);
+    assert.equal(await slice.sendPrompt('still locked'), false);
+    assert.equal(queueCalls, 1);
+    finishQueue(); assert.equal(await queued, true);
+    assert.equal(promptCalls, 1);
+    assert.equal(get().queuedPrompts.s1[0].id, 'waiting-q');
+  } finally {
+    finishFirst?.(); finishQueue?.(); await Promise.all([initial, queued]);
+    api.prompt = originalPrompt; api.queuePrompt = originalQueue;
+  }
+});
+
+
+test('automatic dispatch paints immediately in a long transcript and merges its persisted echo', () => {
+  const { get, slice, transcriptOps } = fixture();
+  get().messages = Array.from({ length: 1500 }, (_, i) => ({ id: 'history-' + i, role: 'assistant', content: 'history' }));
+  const entry = { id: 'q1', sessionId: 's1', userMessageId: 'auto-user', content: 'selected', position: 0, createdAt: new Date().toISOString() };
+  const event = { sessionId: 's1', entries: [], dispatch: { status: 'starting', entry } };
+  slice.applyQueueChanged(event);
+  assert.equal(get().messages.length, 1501);
+  assert.equal(get().messages.at(-1).id, 'auto-user');
+  assert.equal(get().messages.at(-1).attachments[0].name, 'x.png');
+  assert.equal(get().queuedPrompts.s1, undefined);
+  slice.applyQueueChanged(event);
+  assert.equal(transcriptOps.filter(([op]) => op === 'insert').length, 1);
+  const persisted = { ...get().messages.at(-1), content: 'selected' };
+  get().messages = upsertLiveSessionMessage(get().messages, persisted);
+  slice.applyQueueChanged({ ...event, dispatch: { status: 'accepted', entry } });
+  assert.equal(get().messages.length, 1501);
+  assert.equal(get().messages.at(-1), persisted);
+});
+
+test('queue removal never invents a message and failed automatic startup retracts its own projection', () => {
+  const { get, slice, transcriptOps, toasts } = fixture();
+  slice.applyQueueChanged({ sessionId: 's1', entries: [] });
+  assert.equal(get().messages.length, 0);
+  const entry = { id: 'q2', sessionId: 's1', userMessageId: 'auto-fail', content: 'queued', position: 0, createdAt: new Date().toISOString() };
+  slice.applyQueueChanged({ sessionId: 's1', entries: [], dispatch: { status: 'starting', entry } });
+  assert.equal(get().messages.length, 1);
+  slice.applyQueueChanged({ sessionId: 's1', entries: [], dispatch: { status: 'failed', entry, error: 'startup failed' } });
+  assert.equal(get().messages.length, 0);
+  assert.equal(transcriptOps.at(-1)[0], 'retract');
+  assert.ok(toasts.includes('startup failed'));
+});
+
+test('automatic dispatch does not duplicate an immediate-send user message', () => {
+  const { get, slice, transcriptOps } = fixture();
+  get().messages = [{ id: 'immediate-user', role: 'user', content: 'already painted' }];
+  const entry = { id: 'q1', sessionId: 's1', userMessageId: 'immediate-user', content: 'already painted', position: 0, createdAt: new Date().toISOString() };
+  slice.applyQueueChanged({ sessionId: 's1', entries: [], dispatch: { status: 'starting', entry } });
+  slice.applyQueueChanged({ sessionId: 's1', entries: [], dispatch: { status: 'failed', entry } });
+  assert.equal(get().messages.length, 1);
+  assert.equal(transcriptOps.length, 0);
+});
+
 test("composer submission during queue promotion stays queued until the host starts it", async () => {
   const { get, slice, draft } = fixture();
   get().runningSessions.s1 = false;
@@ -575,3 +657,55 @@ test("raced busy admission retracts only the new echo and preserves the active t
   assert.equal(get().runningSessions.s1,true);
   assert.equal(get().sessionOutcomes?.s1,undefined);
 });
+
+for (const delivery of ["queued", "started", "steered"]) {
+  test(`Ctrl+Enter admission resolves ${delivery} without an intermediate ordinary bubble`, async () => {
+    const { get, slice, draft, transcriptOps } = fixture();
+    let request, release;
+    api.queuePrompt = async input => {
+      request = input;
+      return { ...input, id: "new", position: 2, createdAt: new Date().toISOString() };
+    };
+    api.prioritizeQueuedPrompt = () => new Promise(resolve => { release = resolve; });
+    const sending = slice.enqueuePrompt("guidance", draft, undefined, true);
+    for (let i = 0; i < 10 && !release; i++) await Promise.resolve();
+    assert.equal(typeof release, "function");
+    assert.equal(get().messages[0].steering, true);
+    release({ delivery });
+    assert.equal(await sending, true, "durable admission remains accepted");
+    if (delivery === "queued") {
+      assert.deepEqual(get().messages, []);
+      assert.equal(transcriptOps.filter(([op]) => op === "insert").length, 1,
+        "never replace the steering object with an ordinary bubble before rollback");
+      const queued = get().queuedPrompts.s1.find(row => row.id === "new");
+      assert.equal(queued.presentedInTranscript, false);
+      assert.equal(queued.sendingNow, false);
+      assert.equal(queued.userMessageId, request.userMessageId);
+      assert.deepEqual(queued.draft, draft);
+    } else {
+      assert.equal(get().messages.length, 1);
+      assert.equal(get().messages[0].id, request.userMessageId);
+      assert.equal(get().messages[0].steering, delivery === "steered");
+      assert.equal(get().queuedPrompts.s1.some(row => row.id === "new"), false);
+      assert.equal(transcriptOps.some(([op]) => op === "retract"), false);
+    }
+  });
+}
+
+for (const delivery of ["queued", "started"]) {
+  test(`late ${delivery} receipt never overwrites or retracts canonical steering echo`, async () => {
+    const { get, slice, draft } = fixture();
+    let confirmed;
+    api.queuePrompt = async input => ({ ...input, id: "new", position: 2, createdAt: new Date().toISOString() });
+    api.prioritizeQueuedPrompt = async () => {
+      const original = get().messages[0];
+      confirmed = { ...original, content: "canonical guidance", steering: true };
+      get().messages = [confirmed];
+      return { delivery };
+    };
+    assert.equal(await slice.enqueuePrompt("guidance", draft, undefined, true), true);
+    assert.equal(get().messages[0], confirmed);
+    const queued = get().queuedPrompts.s1.find(row => row.id === "new");
+    if (queued) assert.equal(queued.presentedInTranscript, true, "no duplicate card for confirmed transcript row");
+  });
+}

@@ -2032,7 +2032,7 @@ export function Sidebar({
     if (!session && !entry) return null;
     return createPortal(
       <div
-        className="sidebar-row-menu sidebar-floating-menu"
+        className={`sidebar-row-menu sidebar-floating-menu${session ? " sidebar-session-menu" : ""}`}
         role="menu"
         onKeyDown={onMenuKeyDown}
         style={{

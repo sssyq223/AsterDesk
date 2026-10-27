@@ -90,6 +90,7 @@ export function useComposerSubmit({
   const enhancementVersionRef = useRef(0);
   const enhancementRequestRef = useRef<symbol | null>(null);
   const submittingRef = useRef(false);
+  const queueSubmittingRef = useRef(false);
 
   const invalidatePromptEnhancement = () => {
     enhancementVersionRef.current += 1;
@@ -196,8 +197,17 @@ export function useComposerSubmit({
   };
 
   const submit = async (mode: boolean | "immediate" = false) => {
-    if (submittingRef.current) return;
-    submittingRef.current = true;
+    const state = useAppStore.getState();
+    const currentSessionId = state.activeSessionId;
+    const currentText = draft.ref.current ? readEditorValue(draft.ref.current) : value;
+    // A provider's first response can keep the initial send unresolved. Ordinary
+    // follow-ups use their own admission lock; commands/steering keep the old gate.
+    const ordinaryQueue = mode === false && Boolean(
+      currentSessionId && state.runningSessions[currentSessionId],
+    ) && !currentText.trimStart().startsWith("/");
+    if (queueSubmittingRef.current || (submittingRef.current && !ordinaryQueue)) return;
+    const submissionLock = ordinaryQueue ? queueSubmittingRef : submittingRef;
+    submissionLock.current = true;
     try {
     const steering = mode === true;
     const immediate = mode === "immediate";
@@ -350,7 +360,7 @@ export function useComposerSubmit({
     }
     if (!accepted) draft.restoreDraftForKey(submittedDraftKey, submittedDraft);
     } finally {
-      submittingRef.current = false;
+      submissionLock.current = false;
     }
   };
 

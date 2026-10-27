@@ -71,6 +71,30 @@
   background: var(--ds-tile-hover);
 }
 
+/* Transcript references inherit the bubble ink, never the composer's pale tile.
+   Baseline alignment and intrinsic height keep filenames on the prose line. */
+.message-row.user .message-bubble .chat-file-chip {
+  height: auto;
+  min-height: 20px;
+  align-items: baseline;
+  vertical-align: baseline;
+  line-height: inherit;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.message-row.user .message-bubble .chat-file-chip:hover,
+.message-row.user .message-bubble .chat-file-chip:focus-visible {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 22%, transparent);
+}
+.message-row.user .message-bubble .chat-file-chip .composer-chip-icon {
+  align-self: center;
+  color: inherit;
+}
+.message-row.user .message-bubble .chat-file-chip .composer-chip-name {
+  color: inherit;
+}
+
 /* Path/URL tokens inside plain user-message text. */
 .chat-text-link {
   background: none;

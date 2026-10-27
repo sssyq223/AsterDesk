@@ -160,6 +160,12 @@ export type AgentQueuePushRequest = {
 export type AgentQueueChangedEvent = {
   sessionId: string;
   entries: QueuedTurnSummary[];
+  /** Exact dequeue lifecycle; absence never implies that a removed row was sent. */
+  dispatch?: {
+    status: "starting" | "accepted" | "failed";
+    entry: QueuedTurnSummary;
+    error?: string;
+  };
 };
 
 export type AgentCompactRequest = {

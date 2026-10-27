@@ -87,6 +87,7 @@ export function useOpenChatFileRef() {
         } catch {
           match = null;
         }
+        if (useAppStore.getState().activeSessionId !== sessionId) return;
         if (!match) {
           showToast(t("chat.fileRefMissing", { name: raw }), {
             variant: "error",

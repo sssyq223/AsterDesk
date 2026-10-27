@@ -36,6 +36,7 @@ import {
 } from "../../../lib/subagent-topology";
 import {
   projectTurnProcess,
+  projectThinkingVisibility,
   processPartHasVisibleContent,
   resolveThinkingDisplayMode,
   shouldGroupTurnProcess,
@@ -61,7 +62,7 @@ import {
 } from "./TranscriptMenu";
 import { TurnProcess } from "./TurnProcess";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
-import { useStreamingText } from "../../../lib/streaming-text";
+import { StreamingRevealContext, useStreamingText } from "../../../lib/streaming-text";
 
 type AssistantTurnProps = {
   entry: AssistantTurnEntry;
@@ -142,18 +143,20 @@ const StreamingAssistantMessage = memo(function StreamingAssistantMessage({
   message: UiMessage;
   isActive: boolean;
 }) {
+  const animate = useContext(StreamingRevealContext) === message.id;
   const displayed = useStreamingText(
     message.content || "",
     isActive && message.status === "streaming",
+    animate,
   );
   const revealing =
-    (isActive && message.status === "streaming") ||
-    displayed !== (message.content || "");
+    animate && ((isActive && message.status === "streaming") ||
+    displayed !== (message.content || ""));
   return (
     <div className="message-line assistant-turn-line" key={message.id}>
       <div
         className={`message-bubble assistant-turn-fragment${
-          isActive && message.status === "streaming" ? " streaming" : ""
+          animate && isActive && message.status === "streaming" ? " streaming" : ""
         }`}
         data-message-id={message.id}
       >
@@ -532,11 +535,13 @@ export const AssistantTurn = memo(function AssistantTurn({
   const thinkingDisplayMode = useAppStore((state) =>
     resolveThinkingDisplayMode(state.settings?.thinkingDisplayMode),
   );
+  const showThinking = useAppStore(state => state.settings?.showThinking === true);
   const groupProcess = shouldGroupTurnProcess(thinkingDisplayMode);
   // Keep the trailing assistant answer outside the collapsible process for
   // both live and settled turns. Reconnect status changes must never move the
   // same text between a hidden process body and the answer lane.
-  const { process, responses } = projectTurnProcess(entry);
+  const { process: rawProcess, responses, trailingMessages } = projectTurnProcess(entry);
+  const process = projectThinkingVisibility(rawProcess, showThinking);
   const responseStarted = responses.some((part) =>
     Boolean(part.message.content.trim()),
   );
@@ -547,11 +552,17 @@ export const AssistantTurn = memo(function AssistantTurn({
     thinkingDisplayMode,
     isActive,
     responseStarted,
+    showThinking,
   );
   // A provider may replace the thinking snapshot with the first answer delta.
   // Keep the aggregate header count observed earlier in this same turn so the
   // clock does not lose its “· N steps” suffix at that boundary.
   const observedStepCountRef = useRef(0);
+  const observedThinkingVisibility = useRef(showThinking);
+  if (observedThinkingVisibility.current !== showThinking) {
+    observedThinkingVisibility.current = showThinking;
+    observedStepCountRef.current = 0;
+  }
   if (isActive) {
     observedStepCountRef.current = Math.max(
       observedStepCountRef.current,
@@ -576,7 +587,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   // settled-process collapse.
   const preserveUnfinishedProcess = !isActive && !hasCompletedResponse;
   const activePart = isActive
-    ? [...entry.parts].reverse().find((part) => part.kind === "activity")
+    ? [...process].reverse().find((part) => part.kind === "activity")
     : undefined;
 
   const renderPart = (part: AssistantTurnPart, partIndex: number) =>
@@ -649,7 +660,7 @@ export const AssistantTurn = memo(function AssistantTurn({
             <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
               turnKey={entry.requestId ? `request:${entry.requestId}` : `turn:${entry.id}`}
               requestId={entry.requestId} startedAt={entry.startedAt}
-              thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted}
+              thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted} showThinking={showThinking}
               stepCountOverride={stableStepCount}
               showHeader={!isActive || !hideProcessHeader}
               runtimePhase={runtimePhase}
@@ -688,7 +699,7 @@ export const AssistantTurn = memo(function AssistantTurn({
             {responses.map((part) => renderPart(part, entry.parts.indexOf(part)))}
           </>
         ) : (
-          entry.parts.map((part, index) => renderPart(part, index))
+          projectThinkingVisibility(entry.parts, showThinking).map((part, index) => renderPart(part, index))
         )}
         {!assistant && !isActive && (metaMessage || complete || metaActions) ? (
           <MessageMeta
@@ -700,6 +711,9 @@ export const AssistantTurn = memo(function AssistantTurn({
             actions={metaActions}
           />
         ) : null}
+        {!assistant && groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current)
+          ? trailingMessages.map((part) => renderPart(part, entry.parts.indexOf(part)))
+          : null}
       </div>
     </div>
   );

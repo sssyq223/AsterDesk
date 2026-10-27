@@ -26,8 +26,7 @@ import {
 } from "@asterdesk/shared";
 import { useOpenChatFileRef, useOpenPreviewTarget } from "../../../hooks/use-preview-target";
 import { useDisclosureAnchorNotifier } from "../../../lib/disclosure-anchor-context";
-import { isThinkingActive, resolveThinkingDisplayMode } from "../../../lib/turn-process";
-import { TurnProcessDetailsContext, type TurnProcessDisclosureChoice } from "../../../lib/turn-process-context";
+import type { TurnProcessDisclosureChoice } from "../../../lib/turn-process-context";
 import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
 import { messageThinking as thinkingText } from "../../../lib/assistant-turns";
 import { useReferencedImageDataUrl } from "../../../lib/use-referenced-image-data-url";
@@ -77,7 +76,7 @@ import {
   IconWrench,
   IconX,
 } from "../../../components/icons";
-import { TooltipButton } from "../../../components/ui";
+import { Tooltip, TooltipButton } from "../../../components/ui";
 
 export function CopyButton({
   text,
@@ -146,14 +145,14 @@ export function MessageMeta({
   return (
     <div className="message-meta">
       {modelId ? (
-        <span className="message-meta-chip model" title={modelLabel}>
+        <Tooltip className="message-meta-chip model" label={modelLabel ?? modelId}>
           {modelLabel}
-        </span>
+        </Tooltip>
       ) : null}
       {modelId ? (
-        <span className="message-meta-chip mode" title={t("settings.behaviorMode")}>
+        <Tooltip className="message-meta-chip mode" label={t("settings.behaviorMode")}>
           {t(behaviorMode === "fast" ? "settings.behaviorModeFast" : "settings.behaviorModeSafe")}
-        </span>
+        </Tooltip>
       ) : null}
       {showThroughput ? (
         <span className="message-meta-chip throughput">
@@ -973,7 +972,7 @@ export const ThinkingRow = memo(function ThinkingRow({
   const { t } = useTranslation();
   const detailsId = useId();
   const search = useContext(TranscriptSearchContext);
-  const processDetails = useContext(TurnProcessDetailsContext);
+  const showThinking = useAppStore(state => state.settings?.showThinking === true);
   const disclosure = useAutomaticDisclosure(autoOpen,
     search?.messageId === message.id ? search.requestId : undefined);
   const { open, toggle: toggleDisclosure, collapse: collapseDisclosure } = disclosure;
@@ -986,31 +985,8 @@ export const ThinkingRow = memo(function ThinkingRow({
     onUserInteraction?.();
     collapseDisclosure();
   }, [collapseDisclosure, onUserInteraction]);
-  const compact = useAppStore(
-    (state) => resolveThinkingDisplayMode(state.settings?.thinkingDisplayMode) === "compact",
-  );
   const text = thinkingText(message);
-  const summary = text
-    .replace(/^#{1,6}\s+/gm, "")
-    .replace(/\*\*|__|`|~~/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  const latestThought = text
-    .split("\n")
-    .map((line) => line.replace(/^#+\s*|\*\*/g, "").trim())
-    .filter(Boolean)
-    .at(-1) ?? summary;
-  if (compact && !processDetails) {
-    return (
-      <div
-        className="tool-row-thinking-preview"
-        role="status"
-        aria-live={streaming ? "polite" : undefined}
-      >
-        {streaming ? latestThought : summary}
-      </div>
-    );
-  }
+  if (!showThinking || !text.trim()) return null;
   return (
     <div className={`tool-row thinking ${open ? "open" : ""}`}>
       <button
@@ -1025,22 +1001,19 @@ export const ThinkingRow = memo(function ThinkingRow({
           <IconSparkles size={15} aria-hidden />
         </span>
         <span className={`tool-row-name ${streaming ? "running" : ""}`}>
-          {streaming ? "正在思考" : "已思考"}
+          {t(streaming ? "chat.thinking" : "chat.thinkingDone")}
         </span>
         <span className="tool-row-caret" aria-hidden>
           <IconChevronRight size={12} />
         </span>
       </button>
-      {!open && !streaming && summary ? (
-        <div className="tool-row-thinking-preview">{summary}</div>
-      ) : null}
       {open ? (
         <div className="tool-row-body" id={detailsId}>
           <DisclosureCollapseRail
             label={t("chat.thinkingHide")}
             onCollapse={collapseRow}
           />
-          <div className="prose-chat thinking-prose">
+          <div className="prose-chat thinking-prose" tabIndex={0} role="region" aria-label={t("chat.thinkingShow")}>
             <Markdown source={text} renderDiagrams={false} />
           </div>
         </div>

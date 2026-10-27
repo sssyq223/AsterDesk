@@ -9,8 +9,8 @@ const code = ts.transpileModule(readFileSync(new URL("../src/components/workpane
 }).outputText;
 
 function fixture(workspace = null) {
-  const store = { workspace, workPanelFileRequest: null }, reads = [], lists = [];
-  let index = 0, dirty = true, tree, fail = false;
+  const store = { workspace, activeSessionId: "session-a", workPanelFileRequest: null }, reads = [], lists = [];
+  let index = 0, dirty = true, tree, fail = false, gate = null;
   const cells = [], effects = [];
   const same = (a, b) => a && b && a.length === b.length && a.every((v, i) => v === b[i]);
   const react = {
@@ -25,9 +25,9 @@ function fixture(workspace = null) {
     react,
     "react/jsx-runtime": require("react/jsx-runtime"),
     "react-i18next": { useTranslation: () => ({ t: (key) => key }) },
-    "../../stores/app-store": { useAppStore: (select) => select(store) },
+    "../../stores/app-store": { useAppStore: Object.assign((select) => select(store), { getState: () => store }) },
     "../../lib/api": { api: {
-      fsRead: async (path, mimeType) => { reads.push({ path, mimeType }); if (fail) throw Error("denied"); return { kind: "text", content: "scratch document", size: 16, truncated: false }; },
+      fsRead: async (path, mimeType, sessionId) => { reads.push({ path, mimeType, sessionId }); if (gate) await gate; if (fail) throw Error("denied"); return { kind: "text", content: "scratch document", size: 16, truncated: false }; },
       fsList: async (path) => { lists.push(path); return []; },
     } },
     "../Markdown": { Markdown: "Markdown" },
@@ -48,7 +48,7 @@ function fixture(workspace = null) {
     }
     throw Error("did not settle");
   };
-  return { store, reads, lists, render, settle, fail: () => { fail = true; }, request(path, seq = 1, mimeType) { store.workPanelFileRequest = { path, seq, mimeType }; dirty = true; }, updateWorkspace(value) { store.workspace = value; dirty = true; }, get tree() { return tree; } };
+  return { store, reads, lists, render, settle, hold() { let release; gate = new Promise(resolve => { release = resolve; }); return release; }, switchSession(id) { store.activeSessionId = id; store.workPanelFileRequest = null; dirty = true; }, fail: () => { fail = true; }, request(path, seq = 1, mimeType) { store.workPanelFileRequest = { path, seq, mimeType }; dirty = true; }, updateWorkspace(value) { store.workspace = value; dirty = true; }, get tree() { return tree; } };
 }
 function nodes(tree, predicate) {
   if (tree == null || typeof tree !== "object") return [];
@@ -69,7 +69,7 @@ test("workspace-free scratch link loads and displays the viewer instead of the p
 
 test("workspace-free attachment references preserve MIME metadata", async () => {
   const f = fixture(); f.request("attachments/abc123", 1, "text/plain"); await f.settle();
-  assert.deepEqual(f.reads, [{ path: "attachments/abc123", mimeType: "text/plain" }]);
+  assert.deepEqual(f.reads, [{ path: "attachments/abc123", mimeType: "text/plain", sessionId: "session-a" }]);
   assert.equal(byClass(f.tree, "file-viewer").length, 1); assert.deepEqual(f.lists, []);
 });
 
@@ -95,4 +95,23 @@ test("backend rejection is shown as a read error, never hidden behind no-workspa
 
 test("workspace-free idle view never lists a directory", async () => {
   const f = fixture(); await f.settle(); assert.deepEqual(f.lists, []); assert.deepEqual(f.reads, []); assert.equal(f.tree.type, "WorkTabEmpty");
+});
+
+
+test("pending external file results cannot cross sessions", async () => {
+  const f = fixture(); const release = f.hold();
+  f.request("D:/ERP-system/doc/@模具项目管理开发日志/10.24团队工作日报.txt", 101);
+  await f.settle();
+  assert.equal(f.reads.length, 1);
+  assert.equal(f.reads[0].sessionId, "session-a");
+  f.switchSession("session-b"); await f.settle();
+  release(); await f.settle();
+  assert.equal(byClass(f.tree, "file-viewer").length, 0);
+});
+
+test("switching workspace-free sessions clears loaded external content", async () => {
+  const f = fixture(); f.request("D:/ERP-system/report.txt", 102); await f.settle();
+  assert.equal(byClass(f.tree, "file-viewer").length, 1);
+  f.switchSession("session-b"); await f.settle();
+  assert.equal(byClass(f.tree, "file-viewer").length, 0);
 });

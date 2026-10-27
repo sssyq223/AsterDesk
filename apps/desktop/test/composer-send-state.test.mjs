@@ -396,7 +396,7 @@ test("immediate composer draft clears at submission; duplicate shortcuts and new
   let viewing = "s1";
   const editor = { text: "hello" };
   const env = {
-    submittingRef: { current: false }, value: "hello", draftKey: "s1", activeSessionId: "s1", activeFileReferences: [],
+    submittingRef: { current: false }, queueSubmittingRef: { current: false }, value: "hello", draftKey: "s1", activeSessionId: "s1", activeFileReferences: [],
     draft: {
       ref: { current: editor },
       draftSnapshot: (text) => ({ text, fileReferences: [] }),

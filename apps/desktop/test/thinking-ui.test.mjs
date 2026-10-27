@@ -207,17 +207,10 @@ test("transcript keeps assistant thinking in a separate disclosure", () => {
   assert.match(transcriptSource, /thinking-prose[\s\S]*?Markdown source=\{text\}/);
   assert.match(transcriptSource, /CopyButton text=\{content\}/);
   assert.match(transcriptSource, /messageThinking as thinkingText/);
-  assert.match(transcriptSource, /className="tool-row-thinking-preview"/);
-  assert.match(
-    transcriptSource,
-    /if \(compact && !processDetails\) \{[\s\S]*?tool-row-thinking-preview[\s\S]*?latestThought[\s\S]*?summary/,
-    "compact thinking rows must show thought text directly for both live and completed rows",
-  );
-  assert.doesNotMatch(
-    transcriptSource,
-    /if \(compact && !processDetails && isThinkingActive\(/,
-    "completed compact thinking rows must not fall back to a generic thinking label",
-  );
+  assert.match(transcriptSharedSource, /state.settings\?\.showThinking === true/);
+  assert.match(transcriptSharedSource, /if \(!showThinking \|\| !text\.trim\(\)\) return null/);
+  assert.match(transcriptSharedSource, /\{open \? \([\s\S]*?Markdown source=\{text\}/);
+  assert.doesNotMatch(transcriptSharedSource, /className="tool-row-thinking-preview"/);
   assert.match(transcriptSource, /onlyThinking = items\.every/);
   assert.match(stylesSource, /\.thinking-prose/);
 });
@@ -242,7 +235,7 @@ test("expanded assistant activity rails collapse their disclosures", () => {
   assert.match(stylesSource, /\.disclosure-collapse-rail:focus-visible\s*\{/);
 });
 
-test("thinking groups stay silent while tool summaries remain visible", () => {
+test("thinking groups use opt-in disclosures while tool summaries remain visible", () => {
   assert.match(transcriptSource, /function useAutomaticDisclosure\(\s*automaticOpen: boolean,\s*revealRequest\?: number/);
   assert.match(transcriptSource, /const userInteractedRef = useRef\(memory\?\.open !== undefined\)/);
   assert.match(transcriptSource, /useLayoutEffect\(\(\) => \{/);
@@ -251,18 +244,11 @@ test("thinking groups stay silent while tool summaries remain visible", () => {
   assert.match(transcriptSource, /useAutomaticDisclosure\(false, revealRequest\)/);
   assert.match(transcriptActivityGroupSource, /const hasThinkingItems = renderedItems\.some/);
   assert.match(transcriptActivityGroupSource, /const showThinkingOnly = hasThinkingItems && !hasSubagentTopology && toolStepCount === 0/);
-  assert.doesNotMatch(transcriptActivityGroupSource, /<ThinkingRow[\s\S]*?message=\{item\.message\}/);
-  assert.match(transcriptActivityGroupSource, /renderedItems\.filter\(\(item\) => item\.kind !== "thinking"\)/);
+  assert.match(transcriptActivityGroupSource, /state.settings\?\.showThinking === true/);
+  assert.match(transcriptActivityGroupSource, /rawItems\.filter\(item => item.kind !== "thinking" \|\|/);
+  assert.match(transcriptActivityGroupSource, /<ThinkingRow[\s\S]*?message=\{item\.message\}/);
   assert.doesNotMatch(transcriptActivityGroupSource, /Markdown source=\{thinkingText\(item\.message\)\}/);
-  assert.match(transcriptActivityGroupSource, /const thinkingLiveDetail = latestThinking \? activityItemDetail\(latestThinking\) : ""/);
-  assert.match(transcriptActivityGroupSource, /else if \(live && lastItem\?\.kind === "thinking"\) \{\s*label = thinkingLiveDetail;/);
-  assert.match(transcriptActivityGroupSource, /className="tool-activity-thinking-inline/);
-  assert.match(transcriptActivityGroupSource, /aria-live="polite"/);
-  assert.match(
-    transcriptActivityGroupSource,
-    /if \(showThinkingOnly\) \{\s*return \(\s*<div[\s\S]*?tool-activity-thinking-inline[\s\S]*?thinkingLiveDetail/,
-    "thinking-only activity must use the plain inline thought row",
-  );
+  assert.doesNotMatch(transcriptActivityGroupSource, /if \(showThinkingOnly && !thinkingActive\) return null/);
   assert.match(transcriptSource, /const disclosure = useAutomaticDisclosure\(false/);
   assert.match(transcriptSource, /onClick=\{toggleRow\}/);
   assert.match(transcriptSource, /onCollapse=\{collapseDisclosure\}/);

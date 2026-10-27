@@ -631,3 +631,103 @@ test("bridge collaboration cancellation rejection preserves promoted message and
     }
   } finally { api.removeQueuedPrompt = originalRemove; api.listQueuedPrompts = originalList; }
 });
+
+
+for (const fails of [false, true]) test('queued startup notifies before runtime preparation completes: failure=' + fails, async () => {
+  const gate = deferred();
+  const notifications = [], prompts = [];
+  let busy = true;
+  const safety = setTimeout(() => gate.resolve(), 5000);
+  const host = { async call(method, params) {
+    if (method === 'session.get') return { session: { id: params.id, permissionMode: 'ask' } };
+    if (method === 'session.queueList') return { entries: [] };
+    return {};
+  } };
+  const bridge = createAgentHostBridge({ channels: IPC.invoke, getHost: () => host,
+    isSessionBusy: () => busy, log() {},
+    onQueueChange: event => notifications.push(event),
+    async invoke(_channel, [request]) {
+      prompts.push(request);
+      await gate.promise;
+      if (fails) throw new Error('prepare failed');
+      return { turnId: request.turnId };
+    },
+  });
+  bridge.ingest({ sessionId: SESSION, turnId: FIRST_TURN, event: { type: 'agent_start' } });
+  await bridge.queue.push({ sessionId: SESSION, content: 'next', queueId: 'queued-next' });
+  assert.equal(notifications.some(e => e.dispatch), false);
+  busy = false;
+  bridge.endTurn(SESSION, FIRST_TURN, 'completed');
+  try {
+    for (let i=0; i<100 && !prompts.length; i++) await setImmediate();
+    assert.equal(prompts.length, 1);
+    const started = notifications.find(e => e.dispatch?.status === 'starting');
+    assert.ok(started, 'publish while runtime preparation is still pending');
+    assert.equal(started.dispatch.entry.userMessageId, prompts[0].messageId);
+    assert.ok(prompts[0].messageId);
+    assert.equal(started.entries.length, 0);
+    assert.equal(notifications.some(e => e.dispatch?.status === 'accepted'), false);
+    gate.resolve();
+    const status = fails ? 'failed' : 'accepted';
+    for (let i=0; i<100 && !notifications.some(e => e.dispatch?.status === status); i++) await setImmediate();
+    const finished = notifications.find(e => e.dispatch?.status === status);
+    assert.ok(finished);
+    assert.equal(finished.dispatch.entry.userMessageId, started.dispatch.entry.userMessageId);
+    if (fails) assert.match(finished.dispatch.error, /prepare failed/);
+  } finally { clearTimeout(safety); gate.resolve(); }
+});
+
+
+for (const recovery of ["remove", "drain", "retry-ambiguous"]) {
+  test("sidecar refusal releases the queue guard: " + recovery, async () => {
+    const persisted = new Map(), prompts = [];
+    let busy = true, attempts = 0;
+    const host = { async call(method, params) {
+      if (method === "session.get") return { session: { id: "s1", permissionMode: "ask" } };
+      if (method === "session.queuePush") { persisted.set(params.id, params); return {}; }
+      if (method === "session.queueList") return { entries: [...persisted.values()] };
+      if (method === "session.queueRemove") return { removed: persisted.delete(params.id) };
+      if (method === "session.queuePrioritize") return {};
+      throw new Error("Unexpected host call: " + method);
+    } };
+    const bridge = createAgentHostBridge({
+      channels: IPC.invoke, getHost: () => host, isSessionBusy: () => busy, log() {},
+      async invoke(channel, [request]) {
+        if (channel === IPC.invoke.agentSteer) {
+          attempts++;
+          if (recovery === "retry-ambiguous" && attempts === 1) throw new Error("lost ACK");
+          // Exactly the error shape reconstructed by AgentSidecar.call.
+          throw Object.assign(new Error("The target turn is no longer accepting input"), {
+            code: -32000, data: { errorCode: "TURN_NOT_FOUND" },
+          });
+        }
+        assert.equal(channel, IPC.invoke.agentPrompt);
+        prompts.push(request);
+        return { accepted: true, turnId: "next" };
+      },
+    });
+    bridge.ingest({ sessionId: "s1", turnId: "old", ts: Date.now(), event: { type: "agent_start" } });
+    const entry = await bridge.queue.push({ sessionId: "s1", content: "keep this input", userMessageId: "stable-user" });
+    if (recovery === "retry-ambiguous") {
+      await assert.rejects(bridge.queue.prioritize(entry.id, true, "old"), /lost ACK/);
+      assert.equal(bridge.queue.list("s1")[0].queueStatus, "ambiguous");
+      await assert.rejects(bridge.queue.remove(entry.id));
+    }
+    assert.equal((await bridge.queue.prioritize(entry.id, true, "old")).delivery, "queued");
+    assert.equal(bridge.queue.list("s1")[0].queueStatus, "queued");
+    assert.equal(prompts.length, 0, "finalization still owns the session");
+    if (recovery !== "drain") {
+      await bridge.queue.remove(entry.id);
+      assert.equal(persisted.size, 0);
+      assert.equal(bridge.queue.list("s1").length, 0);
+    } else {
+      busy = false;
+      bridge.endTurn("s1", "old", "completed");
+      for (let i = 0; i < 10 && prompts.length === 0; i++) await setImmediate();
+      assert.equal(prompts.length, 1);
+      assert.equal(prompts[0].messageId, "stable-user");
+      assert.equal(prompts[0].content, "keep this input");
+      assert.equal(persisted.size, 0);
+    }
+  });
+}

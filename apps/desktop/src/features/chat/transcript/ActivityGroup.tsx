@@ -66,6 +66,7 @@ import {
   ToolActionIcon,
   DisclosureCollapseRail,
   useAutomaticDisclosure,
+  ThinkingRow,
 } from "./shared";
 import { SubagentTopology } from "./SubagentDetail";
 import { ToolRow } from "./ToolRow";
@@ -299,7 +300,7 @@ function activityGroupPropsEqual(
 }
 
 export const ActivityGroup = memo(function ActivityGroup({
-  items,
+  items: rawItems,
   embedded = false,
   runtimeActivity,
   isActive,
@@ -310,6 +311,9 @@ export const ActivityGroup = memo(function ActivityGroup({
   turnDelegationTimings,
 }: ActivityGroupProps) {
   const { t } = useTranslation();
+  const showThinking = useAppStore(state => state.settings?.showThinking === true);
+  const items = useMemo(() => rawItems.filter(item => item.kind !== "thinking" ||
+    (showThinking && Boolean(thinkingText(item.message).trim()))), [rawItems, showThinking]);
   const detailsId = useId();
   const delegateItems = items.filter(isDelegationActivityItem);
   // One delegation reads the same as five: the card is how a delegation is
@@ -552,21 +556,19 @@ export const ActivityGroup = memo(function ActivityGroup({
   }, [live, embedded, hasSubagentTopology]);
 
   if (!hasRenderableContent) return null;
-  if (showThinkingOnly && !thinkingActive) return null;
   if (showThinkingOnly) {
-    return (
-      <div
-        className="tool-activity-thinking-inline active"
-        aria-live="polite"
-      >
-        <span>{thinkingLiveDetail}</span>
-      </div>
-    );
+    return <>{renderedItems.map(item => item.kind === "thinking" ? (
+      <ThinkingRow key={item.message.id} message={item.message}
+        streaming={isTransientThinkingVisible(item.message, turnActive, responseStarted)} />
+    ) : null)}</>;
   }
   const renderActivityItems = () => {
     let renderedTopology = false;
     if (showThinkingOnly) return null;
-    return renderedItems.filter((item) => item.kind !== "thinking").map((item) => {
+    return renderedItems.map((item) => {
+      if (item.kind === "thinking") return <ThinkingRow key={item.message.id} message={item.message}
+        streaming={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
+        onUserInteraction={claimDisclosure} />;
       if (hasSubagentTopology && isDelegationActivityItem(item)) {
         if (renderedTopology) return null;
         renderedTopology = true;

@@ -110,6 +110,7 @@ test("720/320 parent-column SSR keeps long lifecycle names, descriptions and ful
   try {
     const { ToolRow } = await server.ssrLoadModule("/src/features/chat/transcript/ToolRow.tsx");
     const { ThinkingRow } = await server.ssrLoadModule("/src/features/chat/transcript/shared.tsx");
+    const { useAppStore } = await server.ssrLoadModule("/src/stores/app-store.ts");
     const { RunActivityIndicator } = await server.ssrLoadModule("/src/features/chat/transcript/ActivityGroup.tsx");
     const i18n = createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } } });
@@ -148,18 +149,19 @@ test("720/320 parent-column SSR keeps long lifecycle names, descriptions and ful
         assert.ok(html.includes(`<span class="${summaryClass}">${description}</span>`));
       }
       const thinking = { ...base, role: "assistant", thinking: description };
+      useAppStore.getInitialState().settings = { showThinking: false };
+      assert.doesNotMatch(render(ThinkingRow, { message: thinking, streaming: false, autoOpen: true }), /tool-row thinking|prose-chat thinking-prose/);
+      useAppStore.getInitialState().settings = { showThinking: true };
       const collapsed = render(ThinkingRow, { message: thinking, streaming: false });
-      assert.match(collapsed, /class="tool-row-thinking-preview"/);
-      assert.ok(collapsed.includes(description));
-      assert.doesNotMatch(collapsed, /aria-expanded=/);
+      assert.match(collapsed, /aria-expanded="false"/);
+      assert.ok(!collapsed.includes(description));
       const expanded = render(ThinkingRow, { message: thinking, streaming: false, autoOpen: true });
-      assert.match(expanded, /class="tool-row-thinking-preview"/);
+      assert.match(expanded, /class="prose-chat thinking-prose"/);
       assert.ok(expanded.includes(description));
-      assert.doesNotMatch(expanded, /class="prose-chat thinking-prose"/);
       for (const autoOpen of [false, true]) {
         const phrase = render(ThinkingRow, { message: { ...thinking, thinking: "**Waiting for input**" }, streaming: false, autoOpen });
-        assert.equal((phrase.match(/Waiting for input/g) ?? []).length, 1);
-        assert.match(phrase, /tool-row-thinking-preview/);
+        assert.equal((phrase.match(/Waiting for input/g) ?? []).length, autoOpen ? 1 : 0);
+        assert.doesNotMatch(phrase, /tool-row-thinking-preview/);
       }
       const waiting = render(RunActivityIndicator, { activity: {
         phase: "waiting-subagents", since: Date.now(), subagentCount: 1,

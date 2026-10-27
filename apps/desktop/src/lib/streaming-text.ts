@@ -1,4 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useEffect, useRef, useState } from "react";
+
+// Context updates reach retained/memoized rows when a newer body takes over.
+export const StreamingRevealContext = createContext<string | null>(null);
+
+export function latestRevealMessageId(
+  messages: readonly { id: string; role: string; content?: string }[],
+  visible: boolean,
+): string | null {
+  if (!visible) return null;
+  return messages.findLast((message) =>
+    message.role === "assistant" && Boolean(message.content?.trim()),
+  )?.id ?? null;
+}
 
 const STREAM_FRAME_MS = 50;
 const MIN_ARRIVAL_INTERVAL_SECONDS = 0.01;
@@ -95,7 +108,7 @@ function nowMilliseconds(): number {
  * Terminal events finish the buffered tail naturally, while non-append resets
  * are shown immediately.
  */
-export function useStreamingText(target: string, streaming: boolean): string {
+export function useStreamingText(target: string, streaming: boolean, animate = true): string {
   const [displayed, setDisplayed] = useState(target);
   const displayedRef = useRef(displayed);
   const targetRef = useRef(target);
@@ -130,7 +143,7 @@ export function useStreamingText(target: string, streaming: boolean): string {
       setDisplayed(target);
     };
 
-    if (!target.startsWith(displayedRef.current)) {
+    if (!animate || !target.startsWith(displayedRef.current)) {
       resetToTarget();
       return;
     }
@@ -209,7 +222,7 @@ export function useStreamingText(target: string, streaming: boolean): string {
     };
 
     if (displayedRef.current.length < target.length || streaming) schedule();
-  }, [target, streaming]);
+  }, [target, streaming, animate]);
 
   useEffect(
     () => () => {
@@ -220,5 +233,6 @@ export function useStreamingText(target: string, streaming: boolean): string {
     [],
   );
 
-  return displayed;
+  // Do not paint one stale frame while waiting for the effect to clear backlog.
+  return animate ? displayed : target;
 }

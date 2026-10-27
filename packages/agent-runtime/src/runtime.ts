@@ -364,7 +364,7 @@ function mutationTerminationAdvice(
   return "Re-read the live file, regenerate a narrower Edit, and avoid repeating the same payload.";
 }
 export const TOOL_SEARCH_NAME = "ToolSearch";
-import { assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy";
+import { assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy.js";
 /** Stands in for a persisted tool row that never recorded a result. */
 const MISSING_TOOL_RESULT_PLACEHOLDER = "[no tool result recorded]";
 
