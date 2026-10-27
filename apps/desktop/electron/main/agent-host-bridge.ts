@@ -172,7 +172,15 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
           turnId: request.turnId,
           error: String(error),
         });
-        const code = (error as { code?: string; errorCode?: string }).errorCode ?? (error as { code?: string }).code;
+        // Sidecar RPC errors carry the domain code under data, while their
+        // top-level code is numeric JSON-RPC. A definite refusal must release
+        // the queue's uncertain receipt; transport failures must retain it.
+        const failure = error as {
+          errorCode?: unknown;
+          code?: unknown;
+          data?: { errorCode?: unknown };
+        } | null | undefined;
+        const code = failure?.errorCode ?? failure?.data?.errorCode ?? failure?.code;
         if (code === "TURN_NOT_FOUND") return { accepted: false };
         throw error;
       }

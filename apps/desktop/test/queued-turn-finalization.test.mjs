@@ -676,3 +676,58 @@ for (const fails of [false, true]) test('queued startup notifies before runtime 
     if (fails) assert.match(finished.dispatch.error, /prepare failed/);
   } finally { clearTimeout(safety); gate.resolve(); }
 });
+
+
+for (const recovery of ["remove", "drain", "retry-ambiguous"]) {
+  test("sidecar refusal releases the queue guard: " + recovery, async () => {
+    const persisted = new Map(), prompts = [];
+    let busy = true, attempts = 0;
+    const host = { async call(method, params) {
+      if (method === "session.get") return { session: { id: "s1", permissionMode: "ask" } };
+      if (method === "session.queuePush") { persisted.set(params.id, params); return {}; }
+      if (method === "session.queueList") return { entries: [...persisted.values()] };
+      if (method === "session.queueRemove") return { removed: persisted.delete(params.id) };
+      if (method === "session.queuePrioritize") return {};
+      throw new Error("Unexpected host call: " + method);
+    } };
+    const bridge = createAgentHostBridge({
+      channels: IPC.invoke, getHost: () => host, isSessionBusy: () => busy, log() {},
+      async invoke(channel, [request]) {
+        if (channel === IPC.invoke.agentSteer) {
+          attempts++;
+          if (recovery === "retry-ambiguous" && attempts === 1) throw new Error("lost ACK");
+          // Exactly the error shape reconstructed by AgentSidecar.call.
+          throw Object.assign(new Error("The target turn is no longer accepting input"), {
+            code: -32000, data: { errorCode: "TURN_NOT_FOUND" },
+          });
+        }
+        assert.equal(channel, IPC.invoke.agentPrompt);
+        prompts.push(request);
+        return { accepted: true, turnId: "next" };
+      },
+    });
+    bridge.ingest({ sessionId: "s1", turnId: "old", ts: Date.now(), event: { type: "agent_start" } });
+    const entry = await bridge.queue.push({ sessionId: "s1", content: "keep this input", userMessageId: "stable-user" });
+    if (recovery === "retry-ambiguous") {
+      await assert.rejects(bridge.queue.prioritize(entry.id, true, "old"), /lost ACK/);
+      assert.equal(bridge.queue.list("s1")[0].queueStatus, "ambiguous");
+      await assert.rejects(bridge.queue.remove(entry.id));
+    }
+    assert.equal((await bridge.queue.prioritize(entry.id, true, "old")).delivery, "queued");
+    assert.equal(bridge.queue.list("s1")[0].queueStatus, "queued");
+    assert.equal(prompts.length, 0, "finalization still owns the session");
+    if (recovery !== "drain") {
+      await bridge.queue.remove(entry.id);
+      assert.equal(persisted.size, 0);
+      assert.equal(bridge.queue.list("s1").length, 0);
+    } else {
+      busy = false;
+      bridge.endTurn("s1", "old", "completed");
+      for (let i = 0; i < 10 && prompts.length === 0; i++) await setImmediate();
+      assert.equal(prompts.length, 1);
+      assert.equal(prompts[0].messageId, "stable-user");
+      assert.equal(prompts[0].content, "keep this input");
+      assert.equal(persisted.size, 0);
+    }
+  });
+}
