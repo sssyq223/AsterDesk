@@ -15,8 +15,8 @@ function assertLocalizedIconTooltip(relativePath, key) {
   const sharedAriaLabel = `ariaLabel={t("${key}"`;
   const title = `title={t("${key}"`;
   const sharedTooltip = `tooltip={t("${key}"`;
-  const ariaIndex = Math.max(contents.indexOf(ariaLabel), contents.indexOf(sharedAriaLabel));
-  const hoverIndex = Math.max(contents.indexOf(title), contents.indexOf(sharedTooltip));
+  const ariaIndex = Math.max(contents.indexOf(ariaLabel), contents.indexOf(sharedAriaLabel), contents.indexOf(`ariaLabel={contextKnown ? t("${key}"`));
+  const hoverIndex = Math.max(contents.indexOf(title), contents.indexOf(sharedTooltip), contents.indexOf(`tooltip={contextKnown ? t("${key}"`));
   assert.ok(ariaIndex >= 0, `${relativePath} should expose ${key} as an accessible name`);
   assert.ok(
     Math.abs(hoverIndex - ariaIndex) < 220,

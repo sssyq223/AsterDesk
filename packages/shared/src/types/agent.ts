@@ -268,6 +268,18 @@ export type AgentEvent =
       reason: ContextCompactionReason;
       /** True when preparation runs in parallel with the active turn. */
       background?: boolean;
+      /** Metadata-only snapshot of checkpoint reconstruction; no transcript content. */
+      diagnostics?: {
+        historyEntries: number;
+        contextMessages: number;
+        checkpointId?: string;
+        checkpointAttached: boolean;
+        boundaryFound: boolean;
+        contextUnits: number;
+        hardLimitUnits: number;
+        headroomUnits: number;
+        keepRecentUnits: number;
+      };
     }
   | {
       type: "compaction_end";

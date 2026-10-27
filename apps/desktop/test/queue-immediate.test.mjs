@@ -12,7 +12,7 @@ await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: zhCN } } })
 const realQueuePrompt = api.queuePrompt;
 const realRemoveQueuedPrompt = api.removeQueuedPrompt;
 
-function fixture() {
+function fixture(optimisticIds = new Set()) {
   const draft = { text: "selected with attachment", fileReferences: [{ kind: "image", path: "x.png", name: "x.png", inlineData: "YWJj" }] };
   const toasts = [];
   const transcriptOps = [];
@@ -26,6 +26,7 @@ function fixture() {
     set: (update) => { state = { ...state, ...(typeof update === "function" ? update(state) : update) }; },
     runtime: {
       submittedComposerDrafts: new Map(), sessionTranscriptCache: new Map(),
+      optimisticUserMessageIds() { return optimisticIds; },
       insertOptimisticUserMessage(_session, message) { transcriptOps.push(["insert", message.id]); state.messages = upsertLiveSessionMessage(state.messages, message); },
       retractOptimisticUserMessage(_session, message) { transcriptOps.push(["retract", message.id]); state.messages = state.messages.filter((row) => row !== message); },
       forgetOptimisticUserMessage(_session, id) { transcriptOps.push(["forget", id]); },
@@ -565,11 +566,12 @@ test('automatic dispatch paints immediately in a long transcript and merges its 
   slice.applyQueueChanged(event);
   assert.equal(get().messages.length, 1501);
   assert.equal(get().messages.at(-1).id, 'auto-user');
+  assert.equal(get().messages.at(-1).queuedTurnStarting, true, 'dispatch announces runway before runtime start');
   assert.equal(get().messages.at(-1).attachments[0].name, 'x.png');
   assert.equal(get().queuedPrompts.s1, undefined);
   slice.applyQueueChanged(event);
   assert.equal(transcriptOps.filter(([op]) => op === 'insert').length, 1);
-  const persisted = { ...get().messages.at(-1), content: 'selected' };
+  const { queuedTurnStarting: _startup, ...persisted } = get().messages.at(-1);
   get().messages = upsertLiveSessionMessage(get().messages, persisted);
   slice.applyQueueChanged({ ...event, dispatch: { status: 'accepted', entry } });
   assert.equal(get().messages.length, 1501);
@@ -709,3 +711,23 @@ for (const delivery of ["queued", "started"]) {
     if (queued) assert.equal(queued.presentedInTranscript, true, "no duplicate card for confirmed transcript row");
   });
 }
+
+
+test('durable queue start upgrades only an owned provisional row, not a canonical echo', () => {
+  const { get, slice, transcriptOps } = fixture(new Set(['owned']));
+  const provisional = { id: 'owned', role: 'user', content: 'selected', steering: true };
+  get().messages = [provisional];
+  const entry = { id: 'q1', sessionId: 's1', userMessageId: 'owned', content: 'selected', position: 0, createdAt: new Date().toISOString() };
+  const event = { sessionId: 's1', entries: [], dispatch: { status: 'starting', entry } };
+  slice.applyQueueChanged(event);
+  assert.equal(get().messages.length, 1);
+  assert.equal(get().messages[0].steering, false);
+  assert.equal(get().messages[0].queuedTurnStarting, true);
+  assert.notStrictEqual(get().messages[0], provisional);
+  slice.applyQueueChanged(event);
+  assert.equal(transcriptOps.length, 1, 'duplicate starting event is idempotent');
+  const canonical = { id: 'owned', role: 'user', content: 'selected', status: 'complete' };
+  get().messages = upsertLiveSessionMessage(get().messages, canonical);
+  slice.applyQueueChanged({ ...event, dispatch: { status: 'failed', entry } });
+  assert.strictEqual(get().messages[0], canonical, 'late failure cannot retract the durable echo');
+});

@@ -4,6 +4,7 @@ import type { RuntimeState } from "./context";
 import type { InflightCheckpointer } from "@asterdesk/host-runtime";
 import type { Logger } from "../logger";
 import type { PersistenceOutbox } from "../persistence-outbox";
+import { createCompactionDiagnostics } from "./compaction-diagnostics";
 
 export type EventPersistenceDependencies = {
   runtimeState: RuntimeState;
@@ -59,6 +60,7 @@ export function createEventPersistence({
   persistAgentEvent: (envelope: AgentEventEnvelope) => UiMessage | undefined;
 } {
   const inflightSnapshots = new Map<string, UiMessage>();
+  const recordCompactionDiagnostics = createCompactionDiagnostics(logger);
 function subagentTagged(message: UiMessage, envelope: AgentEventEnvelope): UiMessage {
   if (!envelope.parentToolCallId) return message;
   return {
@@ -70,6 +72,7 @@ function subagentTagged(message: UiMessage, envelope: AgentEventEnvelope): UiMes
 
 
 function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined {
+  recordCompactionDiagnostics(envelope);
   const event = envelope.event;
   const turnId = activeTurns.get(envelope.sessionId);
   const executionId = (() => {

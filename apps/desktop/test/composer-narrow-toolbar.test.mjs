@@ -27,12 +27,12 @@ test("narrow composer keeps the action rail on one line when attachments add hei
   assert.match(composer, /<ComposerImageAttachments/);
 });
 
-test("narrow composer flattens both groups so every action shares the rail", () => {
-  const block = narrowBlock(css);
-  assert.match(
-    block,
-    /\.composer-toolbar \.composer-left,[\s\S]*?\.composer-toolbar \.composer-right \{ display: contents; \}/,
-  );
+test("only the smallest composer flattens groups for evenly spaced actions", () => {
+  assert.doesNotMatch(narrowBlock(css), /display:\s*contents/);
+  const start = css.indexOf("@container main-pane (max-width: 520px)");
+  assert.ok(start >= 0);
+  assert.match(css.slice(start),
+    /\.composer-toolbar \.composer-left,[\s\S]*?\.composer-toolbar \.composer-right \{ display: contents; \}/);
 });
 
 test("narrow composer never declares flex on the flattened groups", () => {

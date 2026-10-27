@@ -17,7 +17,6 @@ import {
   type AssistantTurnEntry,
 } from "./assistant-turns";
 import {
-  durableMessageContextTokens,
   latestMessageUsage,
   resolveContextWindow,
 } from "./context-usage";
@@ -104,7 +103,9 @@ export function latestTurnContextInspector(
     activeRuntimeStatus.contextTokens >= 0
       ? Math.round(activeRuntimeStatus.contextTokens)
       : undefined;
-  const restoredContextTokens = durableMessageContextTokens(currentMessages);
+  // Request usage (including the historical maximum) is not a reconstruction
+  // estimate. Missing runtime/cache data stays unknown instead of inventing
+  // capacity from whichever history page happens to be loaded.
 
   return {
     // Occupancy and provider cache/input/output use this last request.
@@ -120,7 +121,7 @@ export function latestTurnContextInspector(
         providerModels,
         providers,
       ),
-    contextTokens: runtimeContextTokens ?? restoredContextTokens,
+    contextTokens: runtimeContextWindow !== undefined ? runtimeContextTokens : undefined,
     contextDiagnostics: activeRuntimeStatus?.contextDiagnostics,
     tools: latestTurn ? assistantTurnTools(latestTurn) : [],
     responseDurationMs: latestTurn

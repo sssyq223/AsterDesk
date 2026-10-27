@@ -5159,6 +5159,7 @@ describe("DesktopAgentRuntime compaction restore", () => {
         firstKeptMessageId: "assistant-1",
         throughMessageId: "assistant-1",
         tokensBefore: 250_000,
+        details: { retainedTailShape: "recent_window" },
         retainedTail: [
           {
             role: "assistant",
@@ -5193,6 +5194,8 @@ describe("DesktopAgentRuntime compaction restore", () => {
     );
     expect(budget.tokens).toBeLessThan(1_000);
     expect(budget.tokens).not.toBe(250_000);
+    expect(JSON.stringify((runtime as any).agent.state.messages)).toContain("recent answer");
+    expect((runtime as any).activeCompaction.retainedTail[0].usage.input).toBe(249_000);
     await runtime.dispose();
   });
 });
@@ -5237,7 +5240,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       tokens: 0,
       hardLimit: 230_400,
       requestHeadroom: 25_600,
-      keepRecentTokens: 46_080,
+      keepRecentTokens: 23_040,
     });
 
     await runtime.dispose();
@@ -5261,7 +5264,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       tokens: 0,
       hardLimit: 283_500,
       requestHeadroom: 31_500,
-      keepRecentTokens: 56_700,
+      keepRecentTokens: 28_350,
     });
 
     await runtime.dispose();
@@ -5282,7 +5285,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     expect((runtime as any).contextBudget([])).toMatchObject({
       hardLimit: 16_000,
       requestHeadroom: 16_000,
-      keepRecentTokens: 8_000,
+      keepRecentTokens: 4_000,
     });
 
     await runtime.dispose();
@@ -6710,7 +6713,13 @@ describe("DesktopAgentRuntime inline context compaction", () => {
       }),
     );
     const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
-    expect(events).toContainEqual({ type: "compaction_start", reason: "threshold" });
+    expect(events).toContainEqual(expect.objectContaining({
+      type: "compaction_start", reason: "threshold",
+      diagnostics: expect.objectContaining({
+        historyEntries: 2, contextMessages: 2, checkpointAttached: false,
+        contextUnits: 240_000,
+      }),
+    }));
     expect(events).toContainEqual(
       expect.objectContaining({
         type: "compaction_end",
@@ -6754,7 +6763,7 @@ describe("DesktopAgentRuntime inline context compaction", () => {
       undefined,
       { readFiles: ["a.ts"] },
     );
-    expect(second.details).toEqual({ readFiles: ["a.ts"], generation: 2 });
+    expect(second.details).toEqual({ readFiles: ["a.ts"], generation: 2, usageInvalidThroughMessageId: "recent-user" });
     await runtime.dispose();
   });
 
@@ -10067,6 +10076,128 @@ describe("authorized memory lifecycle", () => {
       await (runtime as any).refreshActiveMemory();
       expect((runtime as any).agent.state.systemPrompt).not.toContain("Memory lifecycle: opening, working, handoff");
       expect(call).not.toHaveBeenCalledWith("memory.settings.get", expect.anything());
+    } finally { await runtime.dispose(); }
+  });
+});
+
+describe("steering-interrupted tool replay", () => {
+  const at = "2026-10-27T08:00:00Z";
+  const row = (id: string, role: UiMessage["role"], extra: Partial<UiMessage> = {}): UiMessage => ({
+    id, role, content: `${id} text`, createdAt: at, status: "complete", ...extra,
+  });
+  const tool = (id: string) => row(id, "tool", { toolCallId: id, toolName: "Read", toolArgs: { path: "test.txt" }, toolStatus: "success" });
+  const history = () => [row("old", "user"), row("a", "assistant"), tool("t0"), row("guide", "user", { steering: true }), tool("t1"), tool("t2")];
+
+  it("keeps result IDs and paired calls without moving steering or duplicating siblings", async () => {
+    const original = history();
+    const snapshot = structuredClone(original);
+    const runtime = createRuntime({ history: original });
+    try {
+      const entries = (runtime as any).fullEntries;
+      expect(entries.map((entry: any) => entry.id)).toEqual(["old", "a", "t0", "guide", "t1:steering-carrier", "t1", "t2"]);
+      expect(entries[1].message.content.filter((block: any) => block.type === "toolCall").map((block: any) => block.id)).toEqual(["t0"]);
+      expect(entries[4].message.content.map((block: any) => block.id)).toEqual(["t1", "t2"]);
+      expect(entries[4].message.usage.totalTokens).toBe(0);
+      expect(original).toEqual(snapshot);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("attaches the original checkpoint at a result following steering", async () => {
+    const runtime = createRuntime({
+      history: [...history(), row("new", "user")],
+      compaction: { id: "checkpoint", summary: "summarized work", createdAt: at, tokensBefore: 100_000,
+        firstKeptMessageId: "t2", throughMessageId: "t2",
+        retainedTail: [{ role: "user", content: "retained goal", timestamp: Date.parse(at) }] },
+    });
+    try {
+      expect((runtime as any).entriesWithCompaction().some((entry: any) => entry.type === "compaction")).toBe(true);
+      const messages = (runtime as any).agent.state.messages;
+      expect(messages.map((message: any) => message.role)).toEqual(["compactionSummary", "user", "user"]);
+      expect(JSON.stringify(messages)).not.toContain("old text");
+      expect(JSON.stringify(messages)).toContain("new text");
+    } finally { await runtime.dispose(); }
+  });
+
+  it("retains consecutive steering and tools split by another guidance row", async () => {
+    const runtime = createRuntime({ history: [row("a", "assistant"), row("g1", "user", { steering: true }), row("g2", "user", { steering: true }), tool("t1"), row("g3", "user", { steering: true }), tool("t2")] });
+    try { expect((runtime as any).fullEntries.map((entry: any) => entry.id)).toEqual(["a", "g1", "g2", "t1:steering-carrier", "t1", "g3", "t2:steering-carrier", "t2"]); }
+    finally { await runtime.dispose(); }
+  });
+
+  it.each([false, undefined])("does not cross an ordinary user boundary (%s)", async (steering) => {
+    const runtime = createRuntime({ history: [row("a", "assistant"), row("g", "user", { steering }), tool("orphan")] });
+    try { expect((runtime as any).fullEntries.map((entry: any) => entry.id)).toEqual(["a", "g"]); }
+    finally { await runtime.dispose(); }
+  });
+
+  it("does not invent a carrier for steering without a previous assistant", async () => {
+    const runtime = createRuntime({ history: [row("g", "user", { steering: true }), tool("orphan")] });
+    try { expect((runtime as any).fullEntries.map((entry: any) => entry.id)).toEqual(["g"]); }
+    finally { await runtime.dispose(); }
+  });
+
+  it("clears pending steering recovery at a failed assistant", async () => {
+    const runtime = createRuntime({ history: [row("a", "assistant"), row("g", "user", { steering: true }), row("failure", "assistant", { status: "error", content: "" }), tool("orphan")] });
+    try { expect((runtime as any).fullEntries.map((entry: any) => entry.id)).toEqual(["a", "g"]); }
+    finally { await runtime.dispose(); }
+  });
+});
+
+describe("checkpoint retention and usage installation boundaries", () => {
+  const assistant = (input: number) => ({
+    role: "assistant" as const, content: [{ type: "text" as const, text: "Required evidence" }],
+    api: "openai-completions" as const, provider: "local", model: "local-model",
+    timestamp: Date.now(), stopReason: "stop" as const,
+    usage: { input, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: input,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  });
+
+  it("refreshes the usage-only boundary on installation and preserves new-generation usage", async () => {
+    const host = { call: vi.fn(), onNotification: vi.fn(() => () => {}) };
+    const runtime = createRuntime({ host });
+    const r = runtime as any;
+    try {
+      r.appendLiveEntry("snapshot", { role: "user", content: "Continue the task", timestamp: 1 });
+      const retained = assistant(250_000);
+      const checkpoint = r.createCheckpoint({ retainedTail: [retained], tokensBefore: 250_000,
+        firstKeptEntryId: "snapshot" }, "snapshot", "Task summary", undefined,
+        { retainedTailShape: "recent_window", generation: 1 });
+      expect(checkpoint.details.usageInvalidThroughMessageId).toBe("snapshot");
+      const late = assistant(260_000);
+      r.appendLiveEntry("late", late);
+      expect(await r.persistCheckpoint(checkpoint, "threshold", false, true)).toBe("persisted");
+      const persisted = host.call.mock.calls.find((call: any[]) => call[0] === "session.appendCompaction")![1].compaction;
+      expect(persisted.throughMessageId).toBe("snapshot");
+      expect(persisted.details.usageInvalidThroughMessageId).toBe("late");
+      expect(persisted.retainedTail[0].usage.input).toBe(250_000);
+      expect(r.contextBudget(r.liveSessionContext().messages).tokens).toBeLessThan(1_000);
+      expect(r.liveSessionContext().messages.filter((m: any) => m.role === "assistant")).toHaveLength(2);
+      expect(late.usage.input).toBe(260_000);
+      r.appendLiveEntry("fresh", assistant(5_000));
+      expect(r.contextBudget(r.liveSessionContext().messages).tokens).toBeGreaterThanOrEqual(5_000);
+      expect(r.contextBudget(r.liveSessionContext().messages).tokens).toBeLessThan(6_000);
+      // Restoring the persisted record uses the same boundary without rewriting history.
+      r.activeCompaction = structuredClone(persisted);
+      expect(r.contextBudget(r.liveSessionContext().messages).tokens).toBeLessThan(6_000);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("halves retention for a 312K window without changing compaction thresholds", async () => {
+    const runtime = createRuntime({ provider: { ...provider,
+      modelConfig: { ...provider.modelConfig!, contextWindow: 312_000 } } });
+    const r = runtime as any;
+    try {
+      const budget = r.contextBudget([]);
+      expect(budget).toMatchObject({ hardLimit: 280_800, keepRecentTokens: 28_080 });
+      const users = Array.from({ length: 80 }, (_, i) => ({ role: "user", content: `${i}: ${"u".repeat(2_000)}`, timestamp: i }));
+      const prep = r.piWindowPreparation({ messagesToSummarize: users, turnPrefixMessages: [],
+        retainedTail: [assistant(0)] }, budget.keepRecentTokens, "completed_turn", "boundary");
+      const { estimateTokens } = await import("@earendil-works/pi-agent-core");
+      const userTokens = prep.retainedUserMessages.reduce((sum: number, m: any) => sum + Math.ceil(estimateTokens(m)), 0);
+      expect(userTokens).toBeLessThanOrEqual(10_000);
+      expect(userTokens).toBeGreaterThan(9_000);
+      expect(prep.retainedTail.reduce((sum: number, m: any) => sum + Math.ceil(estimateTokens(m)), 0)).toBeLessThanOrEqual(28_080);
+      expect(prep.messagesToSummarize.length).toBeGreaterThan(0);
     } finally { await runtime.dispose(); }
   });
 });

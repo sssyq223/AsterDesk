@@ -284,7 +284,7 @@ test("latest turn inspector exposes request-side reduction diagnostics", () => {
   assert.equal(inspector?.contextTokens, 7_200);
 });
 
-test("latest turn inspector does not let a reduced request lower durable occupancy", () => {
+test("historical request peaks cannot stand in for restored durable occupancy", () => {
   const inspector = latestTurnContextInspector(
     [
       message("u1", "user", "continue"),
@@ -304,10 +304,10 @@ test("latest turn inspector does not let a reduced request lower durable occupan
   );
 
   assert.equal(inspector?.usage.totalTokens, 73_679);
-  assert.equal(inspector?.contextTokens, 288_416);
+  assert.equal(inspector?.contextTokens, undefined);
 });
 
-test("a compaction boundary resets restore-time durable occupancy", () => {
+test("a compaction boundary alone does not fabricate a runtime estimate", () => {
   const inspector = latestTurnContextInspector(
     [
       message("u1", "user", "old"),
@@ -337,5 +337,5 @@ test("a compaction boundary resets restore-time durable occupancy", () => {
     ],
   );
 
-  assert.equal(inspector?.contextTokens, 9_750);
+  assert.equal(inspector?.contextTokens, undefined);
 });

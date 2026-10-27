@@ -1,3 +1,4 @@
+import { startingQueuedUserMessageId } from "../../../../lib/queued-turn-presentation";
 import { animateSubmittedScroll, type SubmittedScrollMotion } from "../../../../lib/submitted-turn-scroll";
 import { captureHistoryAnchor, restoreHistoryAnchor, type HistoryAnchor } from "../../../../lib/transcript-history-anchor";
 import {
@@ -116,7 +117,10 @@ export function useTranscriptScroll({
   // hide transition must restore this rather than the collapsed value.
   const lastLaidOutScrollTopRef = useRef(0);
   const lastScrollGestureAtRef = useRef(-Infinity);
-  const wasRunningRef = useRef(isRunning);
+  const startingQueuedUserId = startingQueuedUserMessageId(messages);
+  const presentingTurn = isRunning || startingQueuedUserId !== undefined;
+  const queuedStartupRef = useRef({ sessionId, userId: startingQueuedUserId });
+  const wasRunningRef = useRef(presentingTurn);
   const submittedTurnRunwayRef = useRef(0);
   const submittedTurnAnchorOffsetRef = useRef<{ userId: string; top: number } | undefined>(undefined);
   const submittedMotionRef = useRef<SubmittedScrollMotion | null>(null);
@@ -685,10 +689,28 @@ export function useTranscriptScroll({
   // bubble is placed near the top and the answer fills the space below it. Once
   // the reserve is consumed, positionSubmittedTurn hands off to bottom follow.
   useLayoutEffect(() => {
-    const turnStarted = isRunning && !wasRunningRef.current;
-    const turnEnded = !isRunning && wasRunningRef.current;
-    wasRunningRef.current = isRunning;
-    if (!paneVisible) return;
+    const previousStartup = queuedStartupRef.current;
+    const sameSession = previousStartup.sessionId === sessionId;
+    const latestUserId = messages.findLast(message =>
+      message.role === "user" && !message.steering && !message.parentToolCallId)?.id;
+    const continuingQueuedTurn = sameSession && previousStartup.userId !== undefined &&
+      latestUserId === previousStartup.userId;
+    const queuedTurnStarted = sameSession && startingQueuedUserId !== undefined &&
+      startingQueuedUserId !== previousStartup.userId;
+    const turnStarted = (presentingTurn && !wasRunningRef.current && !continuingQueuedTurn) || queuedTurnStarted;
+    const turnEnded = !presentingTurn && wasRunningRef.current;
+    wasRunningRef.current = presentingTurn;
+    queuedStartupRef.current = { sessionId, userId: startingQueuedUserId ??
+      (continuingQueuedTurn ? previousStartup.userId : undefined) };
+    if (!sameSession || !paneVisible || readingWindow) return;
+    if (previousStartup.userId && !presentingTurn &&
+        !messages.some(message => message.id === previousStartup.userId)) {
+      // Startup failed: do not transfer the removed prompt's runway to an old turn.
+      clearSubmittedTurnRunway();
+      if (!userReleasedFollowRef.current) pinnedRef.current = true;
+      followScrollNow();
+      return;
+    }
     if (turnEnded) {
       // A short answer keeps its remaining runway. Never let completion race
       // the placement animation or turn a manual read back into bottom follow.
@@ -713,16 +735,22 @@ export function useTranscriptScroll({
     cancelFollowScroll,
     cancelSubmittedMotion,
     followScrollNow,
-    isRunning,
+    presentingTurn,
+    startingQueuedUserId,
+    sessionId,
+    messages,
+    readingWindow,
+    clearSubmittedTurnRunway,
     paneVisible,
     releaseDisclosureAnchor,
   ]);
 
-  // `sendPrompt` flips `isRunning` before inserting the optimistic user row.
+  // Direct sends flip `isRunning`; durable queue dispatch announces a user row
+  // before runtime/history preparation. Both own the same reading runway.
   // Retry after that row commits, but only once for the submitted row. Resize
   // observation takes over after the initial anchor and detects the hand-off.
   useLayoutEffect(() => {
-    if (!paneVisible || !isRunning || !submittedTurnActiveRef.current) return;
+    if (!paneVisible || !presentingTurn || !submittedTurnActiveRef.current) return;
     // Steering prompts are excluded here too: they render inline in the turn
     // and must not re-anchor the reserve while the answer is still streaming.
     const latestUser = [...messages]
@@ -744,7 +772,7 @@ export function useTranscriptScroll({
       return () => cancelAnimationFrame(frame);
     }
     positionedSubmittedUserIdRef.current = latestUser.id;
-  }, [isRunning, messages, paneVisible, positionSubmittedTurn]);
+  }, [presentingTurn, messages, paneVisible, positionSubmittedTurn]);
 
   useLayoutEffect(() => {
     scheduleFollowScroll();
