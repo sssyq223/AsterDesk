@@ -551,3 +551,46 @@ test("waiting first prompt allows guarded ordinary queue admission without a tur
     api.prompt = originalPrompt; api.queuePrompt = originalQueue;
   }
 });
+
+
+test('automatic dispatch paints immediately in a long transcript and merges its persisted echo', () => {
+  const { get, slice, transcriptOps } = fixture();
+  get().messages = Array.from({ length: 1500 }, (_, i) => ({ id: 'history-' + i, role: 'assistant', content: 'history' }));
+  const entry = { id: 'q1', sessionId: 's1', userMessageId: 'auto-user', content: 'selected', position: 0, createdAt: new Date().toISOString() };
+  const event = { sessionId: 's1', entries: [], dispatch: { status: 'starting', entry } };
+  slice.applyQueueChanged(event);
+  assert.equal(get().messages.length, 1501);
+  assert.equal(get().messages.at(-1).id, 'auto-user');
+  assert.equal(get().messages.at(-1).attachments[0].name, 'x.png');
+  assert.equal(get().queuedPrompts.s1, undefined);
+  slice.applyQueueChanged(event);
+  assert.equal(transcriptOps.filter(([op]) => op === 'insert').length, 1);
+  const persisted = { ...get().messages.at(-1), content: 'selected' };
+  get().messages = upsertLiveSessionMessage(get().messages, persisted);
+  slice.applyQueueChanged({ ...event, dispatch: { status: 'accepted', entry } });
+  assert.equal(get().messages.length, 1501);
+  assert.equal(get().messages.at(-1), persisted);
+});
+
+test('queue removal never invents a message and failed automatic startup retracts its own projection', () => {
+  const { get, slice, transcriptOps, toasts } = fixture();
+  slice.applyQueueChanged({ sessionId: 's1', entries: [] });
+  assert.equal(get().messages.length, 0);
+  const entry = { id: 'q2', sessionId: 's1', userMessageId: 'auto-fail', content: 'queued', position: 0, createdAt: new Date().toISOString() };
+  slice.applyQueueChanged({ sessionId: 's1', entries: [], dispatch: { status: 'starting', entry } });
+  assert.equal(get().messages.length, 1);
+  slice.applyQueueChanged({ sessionId: 's1', entries: [], dispatch: { status: 'failed', entry, error: 'startup failed' } });
+  assert.equal(get().messages.length, 0);
+  assert.equal(transcriptOps.at(-1)[0], 'retract');
+  assert.ok(toasts.includes('startup failed'));
+});
+
+test('automatic dispatch does not duplicate an immediate-send user message', () => {
+  const { get, slice, transcriptOps } = fixture();
+  get().messages = [{ id: 'immediate-user', role: 'user', content: 'already painted' }];
+  const entry = { id: 'q1', sessionId: 's1', userMessageId: 'immediate-user', content: 'already painted', position: 0, createdAt: new Date().toISOString() };
+  slice.applyQueueChanged({ sessionId: 's1', entries: [], dispatch: { status: 'starting', entry } });
+  slice.applyQueueChanged({ sessionId: 's1', entries: [], dispatch: { status: 'failed', entry } });
+  assert.equal(get().messages.length, 1);
+  assert.equal(transcriptOps.length, 0);
+});

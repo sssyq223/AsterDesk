@@ -147,6 +147,7 @@ export function createQueueSlice({
   }>();
   const pendingSubmissions = new Set<string>();
   const pendingQueueSubmissions = new Set<string>();
+  const startingQueueMessages = new Map<string, ReturnType<typeof optimisticUserMessage>>();
   const canceledPendingQueueIds = new Set<string>();
   const immediateRequests = new Set<string>();
   // A send-now click can arrive before queuePrompt returns its durable ID.
@@ -822,6 +823,33 @@ export function createQueueSlice({
     applyQueueChanged: (event: AgentQueueChangedEvent) => {
       // An event is newer than any list request that was already in flight.
       queueRefreshes.delete(event.sessionId);
+      const dispatch = event.dispatch;
+      if (dispatch && dispatch.entry.sessionId === event.sessionId) {
+        const { entry, status } = dispatch;
+        const key = JSON.stringify([event.sessionId, entry.id]);
+        const messageId = entry.userMessageId ?? entry.sessionMessageId ?? entry.id;
+        if (status === "starting") {
+          const state = get();
+          const messages = state.activeSessionId === event.sessionId ? state.messages
+            : runtime.sessionTranscriptCache.get(event.sessionId) ?? state.retainedTranscripts?.[event.sessionId] ?? [];
+          if (!startingQueueMessages.has(key) && !messages.some(message => message.id === messageId)) {
+            const local = (state.queuedPrompts[event.sessionId] ?? []).find(row =>
+              row.id === entry.id || row.userMessageId === messageId);
+            const message = optimisticUserMessage(messageId, entry.content,
+              local?.draft.fileReferences ?? entry.attachments ?? [], entry.createdAt);
+            startingQueueMessages.set(key, message);
+            runtime.insertOptimisticUserMessage(event.sessionId, message);
+          }
+        } else {
+          const pending = startingQueueMessages.get(key);
+          startingQueueMessages.delete(key);
+          // Identity-checked retraction never deletes an already persisted echo.
+          if (status === "failed") {
+            if (pending) runtime.retractOptimisticUserMessage(event.sessionId, pending);
+            if (dispatch.error) get().showToast(dispatch.error, { variant: "error" });
+          }
+        }
+      }
       const legacy = event.entries.filter(isLegacyContinuePrompt);
       if (legacy.length) {
         void Promise.allSettled(legacy.map((entry) => api.removeQueuedPrompt(entry.id)));

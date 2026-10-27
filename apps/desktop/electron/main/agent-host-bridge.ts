@@ -251,8 +251,8 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
     approvals,
     queueStore,
     localQueueAdmission: { principal: DESKTOP_PRINCIPAL, maxPerSession: 100 },
-    onQueueChange: (sessionId, entries) => {
-      options.onQueueChange?.({ sessionId, entries: entries.map(toQueueSummary) });
+    onQueueChange: (sessionId, entries, dispatch) => {
+      options.onQueueChange?.({ sessionId, entries: entries.map(toQueueSummary), ...(dispatch ? { dispatch } : {}) });
     },
   });
 

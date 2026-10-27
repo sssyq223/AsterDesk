@@ -304,8 +304,29 @@ export function mergeLiveSessionMessages(
     }
   }
 
+  // A newer user echo may reach the durable page before the live cache. Keep
+  // the older, unpersisted response before it instead of moving that response
+  // behind the user until message_end. Consume only a chronological prefix;
+  // never sort the transcript or guess across unknown/equal timestamps.
+  let pendingTailIndex = lastSharedLive + 1;
   for (const durableMessage of durable) {
     const liveIndex = liveIndexById.get(durableMessage.id);
+    if (lastSharedLive >= 0 && liveIndex === undefined && durableMessage.role === "user") {
+      const userTime = Date.parse(durableMessage.createdAt ?? "");
+      while (Number.isFinite(userTime) && pendingTailIndex < liveNormalized.length) {
+        const candidate = liveNormalized[pendingTailIndex];
+        if (used.has(candidate.id)) {
+          pendingTailIndex++;
+          continue;
+        }
+        const candidateTime = Date.parse(candidate.createdAt ?? "");
+        if (durableIds.has(candidate.id) ||
+            (candidate.role !== "assistant" && candidate.role !== "tool") ||
+            !Number.isFinite(candidateTime) || candidateTime >= userTime) break;
+        push(candidate);
+        pendingTailIndex++;
+      }
+    }
     const live =
       liveIndex === undefined ? undefined : liveNormalized[liveIndex];
     push(live && isInFlightMessage(live) ? live : durableMessage);

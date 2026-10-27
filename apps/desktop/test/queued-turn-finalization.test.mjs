@@ -631,3 +631,48 @@ test("bridge collaboration cancellation rejection preserves promoted message and
     }
   } finally { api.removeQueuedPrompt = originalRemove; api.listQueuedPrompts = originalList; }
 });
+
+
+for (const fails of [false, true]) test('queued startup notifies before runtime preparation completes: failure=' + fails, async () => {
+  const gate = deferred();
+  const notifications = [], prompts = [];
+  let busy = true;
+  const safety = setTimeout(() => gate.resolve(), 5000);
+  const host = { async call(method, params) {
+    if (method === 'session.get') return { session: { id: params.id, permissionMode: 'ask' } };
+    if (method === 'session.queueList') return { entries: [] };
+    return {};
+  } };
+  const bridge = createAgentHostBridge({ channels: IPC.invoke, getHost: () => host,
+    isSessionBusy: () => busy, log() {},
+    onQueueChange: event => notifications.push(event),
+    async invoke(_channel, [request]) {
+      prompts.push(request);
+      await gate.promise;
+      if (fails) throw new Error('prepare failed');
+      return { turnId: request.turnId };
+    },
+  });
+  bridge.ingest({ sessionId: SESSION, turnId: FIRST_TURN, event: { type: 'agent_start' } });
+  await bridge.queue.push({ sessionId: SESSION, content: 'next', queueId: 'queued-next' });
+  assert.equal(notifications.some(e => e.dispatch), false);
+  busy = false;
+  bridge.endTurn(SESSION, FIRST_TURN, 'completed');
+  try {
+    for (let i=0; i<100 && !prompts.length; i++) await setImmediate();
+    assert.equal(prompts.length, 1);
+    const started = notifications.find(e => e.dispatch?.status === 'starting');
+    assert.ok(started, 'publish while runtime preparation is still pending');
+    assert.equal(started.dispatch.entry.userMessageId, prompts[0].messageId);
+    assert.ok(prompts[0].messageId);
+    assert.equal(started.entries.length, 0);
+    assert.equal(notifications.some(e => e.dispatch?.status === 'accepted'), false);
+    gate.resolve();
+    const status = fails ? 'failed' : 'accepted';
+    for (let i=0; i<100 && !notifications.some(e => e.dispatch?.status === status); i++) await setImmediate();
+    const finished = notifications.find(e => e.dispatch?.status === status);
+    assert.ok(finished);
+    assert.equal(finished.dispatch.entry.userMessageId, started.dispatch.entry.userMessageId);
+    if (fails) assert.match(finished.dispatch.error, /prepare failed/);
+  } finally { clearTimeout(safety); gate.resolve(); }
+});

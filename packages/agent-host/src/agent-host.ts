@@ -1,3 +1,4 @@
+import type { AgentQueueChangedEvent } from "@asterdesk/shared";
 import type {
   AgentEvent,
   AgentEventEnvelope,
@@ -77,7 +78,7 @@ export type AgentHostOptions = {
   /** Bound on the transcript page in a snapshot. */
   snapshotItems?: number;
   /** Called after any change to a session's queue, with the new entries. */
-  onQueueChange?: (sessionId: string, entries: QueueEntryView[]) => void;
+  onQueueChange?: (sessionId: string, entries: QueueEntryView[], dispatch?: AgentQueueChangedEvent["dispatch"]) => void;
 };
 
 /** A queued turn together with the prompt it will send. */
@@ -198,7 +199,7 @@ export class AgentHost {
   private readonly localApprovalLifetimeMs: number;
   private readonly allowRemoteSessionGrants: boolean;
   private readonly snapshotItems: number;
-  private readonly onQueueChange?: (sessionId: string, entries: QueueEntryView[]) => void;
+  private readonly onQueueChange?: (sessionId: string, entries: QueueEntryView[], dispatch?: AgentQueueChangedEvent["dispatch"]) => void;
   private readonly states = new Map<string, SessionState>();
   private readonly turnIndex = new Map<string, string>();
   private readonly runtimeAliases = new Map<string, string>();
@@ -991,10 +992,10 @@ export class AgentHost {
     void this.drain(state.id);
   }
 
-  private notifyQueue(sessionId: string): void {
+  private notifyQueue(sessionId: string, dispatch?: AgentQueueChangedEvent["dispatch"]): void {
     if (!this.onQueueChange) return;
     try {
-      this.onQueueChange(sessionId, this.queueEntries(sessionId));
+      this.onQueueChange(sessionId, this.queueEntries(sessionId), dispatch);
     } catch {
       // A listener failure must not affect the queue.
     }
@@ -1016,19 +1017,28 @@ export class AgentHost {
         const turn = this.ensureTurn(state, record.id);
         const dispatch = { turnId: turn.id };
         this.dispatchingQueued.set(sessionId, dispatch);
+        const entry: QueuedTurnSummary = {
+          id: record.id, sessionId, content: record.content,
+          userMessageId: record.userMessageId ?? record.sessionMessageId ?? record.id,
+          ...(record.sessionMessageId ? { sessionMessageId: record.sessionMessageId } : {}),
+          ...(record.attachments ? { attachments: record.attachments } : {}),
+          position: 0, createdAt: new Date(this.clock.now()).toISOString(),
+        };
         this.renumberQueue(state);
-        this.notifyQueue(sessionId);
+        // Paint only after durable dequeue, before runtime preparation/history I/O.
+        this.notifyQueue(sessionId, { status: "starting", entry });
         try {
           const started = await this.runtime.prompt({
             sessionId,
             content: record.content,
             ...(record.sessionMessageId ? { sessionMessageId: record.sessionMessageId } : {}),
-            ...(record.userMessageId ? { userMessageId: record.userMessageId } : {}),
+            userMessageId: entry.userMessageId,
             ...(record.attachments ? { attachments: record.attachments } : {}),
             effectivePermissionMode: record.effectivePermissionMode,
             ...(record.idempotencyKey ? { idempotencyKey: record.idempotencyKey } : {}),
             principal: { subject: record.principalSubject, roles: ["controller"] },
           });
+          this.notifyQueue(sessionId, { status: "accepted", entry });
           turn.runtimeTurnId = started.turnId;
           this.runtimeAliases.set(started.turnId, turn.id);
           // A fast agent_start + terminal can both precede prompt's ACK.
@@ -1054,6 +1064,7 @@ export class AgentHost {
             retriable: false,
             traceId: "",
           };
+          this.notifyQueue(sessionId, { status: "failed", entry, error: turn.error.message });
           this.emit(state, "turn.failed", { turn: this.toRacpTurn(state, turn) }, { turnId: turn.id });
           this.renumberQueue(state);
           this.notifyQueue(sessionId);
