@@ -25,3 +25,11 @@ test('global candidates say awaiting confirmation, not saved',()=>{const value=d
 test('failed writes are not labelled successful',()=>{assert.equal(display({...base,toolName:'memory_save',toolStatus:'error',toolArgs:{scope:'project'}},t).label,'写入项目记忆');});
 test('legacy string results and nonmemory tools remain supported',()=>{assert.equal(display({...base,toolResult:JSON.stringify({scope:'global',title:'偏好'})},t).label,'已读取长期用户记忆');assert.equal(display({...base,toolName:'Read'},t),null);});
 test('directory listing does not expose raw args',()=>{assert.deepEqual(display({...base,toolName:'memory_list',toolArgs:{offset:4,view:'directory'}},t),{label:'已浏览记忆',summary:''});});
+
+test('running updates become scoped completion labels only after the result arrives',()=>{
+ const running={...base,toolName:'memory_update',toolStatus:'running',toolArgs:{id:'secret-record-id',content:'Updated handoff'}};
+ assert.deepEqual(display(running,t),{label:'正在更新记忆',summary:''});
+ const completed={...running,toolStatus:'success',toolResult:{details:{scope:'daily',title:'今日进展'}}};
+ assert.equal(display(completed,t).label,'已更新日期记忆');
+ assert.equal(display({...running,toolStatus:'error'},t).label,'更新记忆');
+});

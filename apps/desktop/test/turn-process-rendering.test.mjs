@@ -90,7 +90,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(pendingHtml,/正在处理|查看执行详情/);
     const failedMessage=row("plain-error","tool","VISIBLE_FAILURE",{toolName:"Read",toolStatus:"error",status:"complete"});
     const errorEntry={...plainEntry,parts:[...plainEntry.parts,{kind:"activity",key:"failure",items:[{kind:"tool",message:failedMessage}]}]};
-    assert.match(renderPlain(errorEntry),/VISIBLE_FAILURE/);
+    assert.match(renderPlain(errorEntry),/assistant-chat-error/); assert.doesNotMatch(renderPlain(errorEntry),/VISIBLE_FAILURE/);
     assert.doesNotMatch(renderPlain(errorEntry), /tool-activity-group|assistant-execution-details/);
     if (process.env.ASTERDESK_REPLY_CAPTURE) {
       const { writeFile } = await import("node:fs/promises");
