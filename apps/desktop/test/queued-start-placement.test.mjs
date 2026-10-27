@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { register } from 'node:module';
+import test from 'node:test';
+import ts from 'typescript';
+register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
+const { queuedTurnStartingMessage, startingQueuedUserMessageId } = await import('../src/lib/queued-turn-presentation.ts');
+const { reconcileUserMessageEvent } = await import('../src/lib/session-transcript.ts');
+const source = readFileSync(new URL('../src/features/chat/transcript/hooks/useTranscriptScroll.ts', import.meta.url), 'utf8');
+const ast = ts.createSourceFile('scroll.ts', source, ts.ScriptTarget.Latest, true);
+function effectContaining(text) {
+  let effect;
+  function visit(node) {
+    if (ts.isCallExpression(node) && node.expression.getText(ast) === 'useLayoutEffect' && node.arguments[0].getText(ast).includes(text)) effect = node.arguments[0];
+    ts.forEachChild(node, visit);
+  }
+  visit(ast);
+  assert.ok(effect, text);
+  const compiled = ts.transpileModule('const run = ' + effect.getText(ast), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  return scope => new Function('scope', 'with(scope) {' + compiled + ';return run();}')(scope);
+}
+const start = effectContaining('const turnStarted =');
+const position = effectContaining('const position = () =>');
+const user = id => ({ id, role: 'user', content: id, createdAt: '2026-10-27T09:00:00Z', status: 'complete' });
+function fixture(initialRunning = false) {
+  const ref = current => ({ current });
+  let placements = 0, clears = 0;
+  const scope = {
+    sessionId: 's1', paneVisible: true, readingWindow: false,
+    messages: [], startingQueuedUserId: undefined, presentingTurn: initialRunning,
+    queuedStartupRef: ref({ sessionId: 's1', userId: undefined }), wasRunningRef: ref(initialRunning),
+    submittedTurnActiveRef: ref(false), positionedSubmittedUserIdRef: ref(undefined),
+    submittedTurnAnchorOffsetRef: ref(undefined), submittedMotionStartedRef: ref(false),
+    pinnedRef: ref(true), userReleasedFollowRef: ref(false), followLayoutRef: ref(null),
+    layoutHeldRef: ref(false), settledHistoryAnchorRef: ref(null),
+    releaseDisclosureAnchor() {}, cancelFollowScroll() {}, cancelSubmittedMotion() {}, setShowJump() {}, followScrollNow() {},
+    clearSubmittedTurnRunway() { clears++; scope.submittedTurnActiveRef.current = false; },
+    positionSubmittedTurn() { placements++; return true; },
+    requestAnimationFrame() { assert.fail('row is already mounted'); }, cancelAnimationFrame() {},
+  };
+  return { scope, get placements() { return placements; }, get clears() { return clears; },
+    render(messages, running = false) {
+      scope.messages = messages;
+      scope.startingQueuedUserId = startingQueuedUserMessageId(messages);
+      scope.presentingTurn = running || scope.startingQueuedUserId !== undefined;
+      start(scope); position(scope);
+    },
+  };
+}
+
+test('queue starts its runway before agent_start, waits without jumping, and canonical echo does not reposition', () => {
+  const f = fixture();
+  const pending = queuedTurnStartingMessage(user('q1'));
+  f.render([pending]);
+  assert.equal(f.placements, 1);
+  assert.equal(f.scope.submittedTurnActiveRef.current, true);
+  f.render([pending]);
+  assert.equal(f.placements, 1);
+  const canonical = user('q1');
+  const confirmed = reconcileUserMessageEvent([pending], canonical, new Set(['q1']));
+  assert.equal(startingQueuedUserMessageId(confirmed), undefined);
+  assert.strictEqual(confirmed[0], canonical);
+  f.render(confirmed, true);
+  f.render([...confirmed, { id: 'a', role: 'assistant', content: 'answer' }], true);
+  assert.equal(f.placements, 1);
+  f.render(confirmed, false);
+  assert.equal(f.clears, 0, 'a short answer keeps its remaining runway');
+});
+
+test('canonical echo before runtime start does not reanchor or steal manual scrolling', () => {
+  const f = fixture();
+  f.render([queuedTurnStartingMessage(user('q1'))]);
+  f.render([user('q1')], false);
+  f.scope.userReleasedFollowRef.current = true;
+  f.scope.submittedTurnActiveRef.current = false;
+  f.render([user('q1')], true);
+  assert.equal(f.placements, 1);
+  assert.equal(f.scope.userReleasedFollowRef.current, true);
+  f.render([user('q1'), user('normal-next')], false);
+  f.render([user('q1'), user('normal-next')], true);
+  assert.equal(f.placements, 2, 'a different ordinary turn still anchors');
+});
+
+test('new queued ID anchors even when the previous running status has not cleared', () => {
+  const f = fixture(true);
+  f.render([queuedTurnStartingMessage(user('q1'))], true);
+  assert.equal(f.placements, 1);
+  f.render([user('q1'), queuedTurnStartingMessage(user('q2'))], true);
+  assert.equal(f.placements, 2);
+});
+
+test('runtime acknowledgement does not steal manual scrolling after queued startup', () => {
+  const f = fixture();
+  f.render([queuedTurnStartingMessage(user('q1'))]);
+  f.scope.userReleasedFollowRef.current = true;
+  f.scope.submittedTurnActiveRef.current = false;
+  f.render([user('q1')], true);
+  assert.equal(f.placements, 1);
+  assert.equal(f.scope.userReleasedFollowRef.current, true);
+});
+
+test('failed startup clears its runway rather than reanchoring an older user', () => {
+  const f = fixture();
+  f.render([user('old'), queuedTurnStartingMessage(user('q1'))]);
+  f.render([user('old')]);
+  assert.equal(f.clears, 1);
+  assert.equal(f.placements, 1);
+});
+
+test('hidden panes, historical reading windows and session switches do not acquire a queue runway', () => {
+  for (const mode of ['hidden', 'history', 'switch']) {
+    const f = fixture();
+    if (mode === 'hidden') f.scope.paneVisible = false;
+    if (mode === 'history') f.scope.readingWindow = true;
+    if (mode === 'switch') f.scope.sessionId = 's2';
+    f.render([queuedTurnStartingMessage(user('q1'))]);
+    f.scope.paneVisible = true; f.scope.readingWindow = false;
+    f.render([queuedTurnStartingMessage(user('q1'))]);
+    assert.equal(f.placements, 0, mode);
+  }
+});
+
+test('ordinary send retains its start transition and inline steering never creates a queued start', () => {
+  const f = fixture();
+  f.render([user('normal')], true);
+  assert.equal(f.placements, 1);
+  const inline = { ...user('inline'), steering: true };
+  f.render([user('normal'), inline], true);
+  assert.equal(f.placements, 1);
+  assert.equal(startingQueuedUserMessageId([inline]), undefined);
+});

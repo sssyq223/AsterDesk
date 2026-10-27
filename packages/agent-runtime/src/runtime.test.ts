@@ -6710,7 +6710,13 @@ describe("DesktopAgentRuntime inline context compaction", () => {
       }),
     );
     const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
-    expect(events).toContainEqual({ type: "compaction_start", reason: "threshold" });
+    expect(events).toContainEqual(expect.objectContaining({
+      type: "compaction_start", reason: "threshold",
+      diagnostics: expect.objectContaining({
+        historyEntries: 2, contextMessages: 2, checkpointAttached: false,
+        contextUnits: 240_000,
+      }),
+    }));
     expect(events).toContainEqual(
       expect.objectContaining({
         type: "compaction_end",
@@ -10068,5 +10074,68 @@ describe("authorized memory lifecycle", () => {
       expect((runtime as any).agent.state.systemPrompt).not.toContain("Memory lifecycle: opening, working, handoff");
       expect(call).not.toHaveBeenCalledWith("memory.settings.get", expect.anything());
     } finally { await runtime.dispose(); }
+  });
+});
+
+describe("steering-interrupted tool replay", () => {
+  const at = "2026-10-27T08:00:00Z";
+  const row = (id: string, role: UiMessage["role"], extra: Partial<UiMessage> = {}): UiMessage => ({
+    id, role, content: `${id} text`, createdAt: at, status: "complete", ...extra,
+  });
+  const tool = (id: string) => row(id, "tool", { toolCallId: id, toolName: "Read", toolArgs: { path: "test.txt" }, toolStatus: "success" });
+  const history = () => [row("old", "user"), row("a", "assistant"), tool("t0"), row("guide", "user", { steering: true }), tool("t1"), tool("t2")];
+
+  it("keeps result IDs and paired calls without moving steering or duplicating siblings", async () => {
+    const original = history();
+    const snapshot = structuredClone(original);
+    const runtime = createRuntime({ history: original });
+    try {
+      const entries = (runtime as any).fullEntries;
+      expect(entries.map((entry: any) => entry.id)).toEqual(["old", "a", "t0", "guide", "t1:steering-carrier", "t1", "t2"]);
+      expect(entries[1].message.content.filter((block: any) => block.type === "toolCall").map((block: any) => block.id)).toEqual(["t0"]);
+      expect(entries[4].message.content.map((block: any) => block.id)).toEqual(["t1", "t2"]);
+      expect(entries[4].message.usage.totalTokens).toBe(0);
+      expect(original).toEqual(snapshot);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("attaches the original checkpoint at a result following steering", async () => {
+    const runtime = createRuntime({
+      history: [...history(), row("new", "user")],
+      compaction: { id: "checkpoint", summary: "summarized work", createdAt: at, tokensBefore: 100_000,
+        firstKeptMessageId: "t2", throughMessageId: "t2",
+        retainedTail: [{ role: "user", content: "retained goal", timestamp: Date.parse(at) }] },
+    });
+    try {
+      expect((runtime as any).entriesWithCompaction().some((entry: any) => entry.type === "compaction")).toBe(true);
+      const messages = (runtime as any).agent.state.messages;
+      expect(messages.map((message: any) => message.role)).toEqual(["compactionSummary", "user", "user"]);
+      expect(JSON.stringify(messages)).not.toContain("old text");
+      expect(JSON.stringify(messages)).toContain("new text");
+    } finally { await runtime.dispose(); }
+  });
+
+  it("retains consecutive steering and tools split by another guidance row", async () => {
+    const runtime = createRuntime({ history: [row("a", "assistant"), row("g1", "user", { steering: true }), row("g2", "user", { steering: true }), tool("t1"), row("g3", "user", { steering: true }), tool("t2")] });
+    try { expect((runtime as any).fullEntries.map((entry: any) => entry.id)).toEqual(["a", "g1", "g2", "t1:steering-carrier", "t1", "g3", "t2:steering-carrier", "t2"]); }
+    finally { await runtime.dispose(); }
+  });
+
+  it.each([false, undefined])("does not cross an ordinary user boundary (%s)", async (steering) => {
+    const runtime = createRuntime({ history: [row("a", "assistant"), row("g", "user", { steering }), tool("orphan")] });
+    try { expect((runtime as any).fullEntries.map((entry: any) => entry.id)).toEqual(["a", "g"]); }
+    finally { await runtime.dispose(); }
+  });
+
+  it("does not invent a carrier for steering without a previous assistant", async () => {
+    const runtime = createRuntime({ history: [row("g", "user", { steering: true }), tool("orphan")] });
+    try { expect((runtime as any).fullEntries.map((entry: any) => entry.id)).toEqual(["g"]); }
+    finally { await runtime.dispose(); }
+  });
+
+  it("clears pending steering recovery at a failed assistant", async () => {
+    const runtime = createRuntime({ history: [row("a", "assistant"), row("g", "user", { steering: true }), row("failure", "assistant", { status: "error", content: "" }), tool("orphan")] });
+    try { expect((runtime as any).fullEntries.map((entry: any) => entry.id)).toEqual(["a", "g"]); }
+    finally { await runtime.dispose(); }
   });
 });

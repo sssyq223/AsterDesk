@@ -3187,6 +3187,7 @@ Delegation rules:
     // (the nearest one above), keeping each call adjacent to its result as
     // the provider APIs require.
     let toolCarrier: AssistantMessage | undefined;
+    let interruptedToolCarrier: AssistantMessage | undefined;
     for (const m of history) {
       // Subagent rows belong to the transcript and to review, never to the
       // parent's model context (ADR 0062): the parent only ever saw the `Task`
@@ -3195,6 +3196,11 @@ Delegation rules:
       if (m.parentToolCallId) continue;
       const timestamp = Date.parse(m.createdAt) || Date.now();
       if (m.role === "user") {
+        // Steering may split a call from its result. Preserve its carrier for
+        // replay, but never attach results across an ordinary user-turn boundary.
+        interruptedToolCarrier = m.steering
+          ? toolCarrier ?? interruptedToolCarrier
+          : undefined;
         toolCarrier = undefined;
         const attachments = (m.attachments ?? []).map((attachment) =>
           runtimeAttachmentFromMessage(
@@ -3214,6 +3220,7 @@ Delegation rules:
         }
         append(m.id, { role: "user", content, timestamp });
       } else if (m.role === "assistant") {
+        interruptedToolCarrier = undefined;
         toolCarrier = undefined;
         const content: AssistantMessage["content"] = [];
         if (m.thinking?.trim()) {
@@ -3275,6 +3282,20 @@ Delegation rules:
         toolCarrier = assistant;
       } else if (m.role === "tool") {
         if (!m.toolCallId || !m.toolName) continue;
+        if (!toolCarrier && interruptedToolCarrier) {
+          // A steering row splits the durable transcript, not the running tool
+          // batch. Replay a call-only carrier next to its result without moving
+          // the user row or duplicating earlier prose, reasoning or tool calls.
+          toolCarrier = {
+            ...interruptedToolCarrier,
+            content: [],
+            usage: usageToPi(undefined),
+            stopReason: "toolUse",
+            timestamp,
+          };
+          append(`${m.id}:steering-carrier`, toolCarrier);
+          interruptedToolCarrier = undefined;
+        }
         if (!toolCarrier) {
           // A tool row without its originating assistant call is an orphan
           // from an interrupted/truncated branch. Recreating a synthetic call
@@ -7170,6 +7191,7 @@ Delegation rules:
       type: "compaction_start",
       reason: "threshold",
       background: true,
+      diagnostics: this.compactionDiagnosticSnapshot(job.snapshot.entries),
     });
     job.promise = (async () => {
       try {
@@ -8506,12 +8528,35 @@ Delegation rules:
     );
   }
 
+  private compactionDiagnosticSnapshot(entries?: Entry[]) {
+    try {
+      const context = buildSessionContext(entries ?? this.entriesWithCompaction(), this.reasoningReplayIdentity());
+      const budget = this.contextBudget(context.messages);
+      return {
+        historyEntries: this.fullEntries.length,
+        contextMessages: context.messages.length,
+        checkpointId: this.activeCompaction?.id,
+        checkpointAttached: (entries ?? this.entriesWithCompaction()).some((entry) => entry.type === "compaction"),
+        boundaryFound: !!this.activeCompaction && this.fullEntries.some(
+          (entry) => entry.id === this.activeCompaction?.throughMessageId,
+        ),
+        contextUnits: budget.tokens,
+        hardLimitUnits: budget.hardLimit,
+        headroomUnits: budget.requestHeadroom,
+        keepRecentUnits: budget.keepRecentTokens,
+      };
+    } catch {
+      // An optional diagnostic must never affect the compaction lifecycle.
+      return undefined;
+    }
+  }
+
   private async performCompaction(
     reason: ContextCompactionReason,
     willRetry: boolean,
     retentionMode: CompactionRetentionMode,
   ): Promise<boolean> {
-    this.emit({ type: "compaction_start", reason });
+    this.emit({ type: "compaction_start", reason, diagnostics: this.compactionDiagnosticSnapshot() });
     this.compactionAbort = new AbortController();
     let build: CheckpointBuild;
     try {

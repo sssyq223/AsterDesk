@@ -1,3 +1,4 @@
+import { queuedTurnStartingMessage } from "../../lib/queued-turn-presentation";
 import i18n from "i18next";
 import type {
   AgentQueueChangedEvent,
@@ -871,11 +872,13 @@ export function createQueueSlice({
           const state = get();
           const messages = state.activeSessionId === event.sessionId ? state.messages
             : runtime.sessionTranscriptCache.get(event.sessionId) ?? state.retainedTranscripts?.[event.sessionId] ?? [];
-          if (!startingQueueMessages.has(key) && !messages.some(message => message.id === messageId)) {
+          const existing = messages.find(message => message.id === messageId);
+          const ownsProvisional = existing && runtime.optimisticUserMessageIds?.(event.sessionId).has(messageId);
+          if (!startingQueueMessages.has(key) && (!existing || ownsProvisional)) {
             const local = (state.queuedPrompts[event.sessionId] ?? []).find(row =>
               row.id === entry.id || row.userMessageId === messageId);
-            const message = optimisticUserMessage(messageId, entry.content,
-              local?.draft.fileReferences ?? entry.attachments ?? [], entry.createdAt);
+            const message = queuedTurnStartingMessage(existing ?? optimisticUserMessage(messageId, entry.content,
+              local?.draft.fileReferences ?? entry.attachments ?? [], entry.createdAt));
             startingQueueMessages.set(key, message);
             runtime.insertOptimisticUserMessage(event.sessionId, message);
           }

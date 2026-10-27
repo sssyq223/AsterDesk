@@ -327,6 +327,7 @@ export const TranscriptTail = memo(function TranscriptTail({
 }) {
   return (
     <TranscriptEntryView
+      key={transcriptEntryKey(entry)}
       entry={entry}
       isRunning={isRunning}
       isActive={isActive}
