@@ -33,6 +33,40 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     const { TranscriptSearchContext } = await server.ssrLoadModule("/src/lib/transcript-search-context.ts");
     const i18n = createInstance();
     await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: zhCN } } });
+    const { AssistantPresentationContext } = await server.ssrLoadModule("/src/lib/assistant-presentation.ts");
+    const plainMessages = [row("plain-u", "user", "hello"), row("plain-a", "assistant", "PLAIN_REPLY", { modelId: "MODEL_MUST_NOT_SHOW", status: "complete" })];
+    const plainEntry = buildTranscriptEntries(plainMessages).entries.find(item => item.kind === "assistant-turn");
+    const renderPlain = (entry, active=false) => renderToStaticMarkup(h(I18nextProvider, { i18n }, h(AssistantPresentationContext.Provider, { value:true }, h(AssistantTurn, {entry,isActive:active,runtimePhase:"正在处理…",runtimeLastActivityAt:0,isSessionRunning:active,runActiveTurnId:active?"turn":null}))));
+    const plainHtml=renderPlain(plainEntry);
+    assert.match(plainHtml,/assistant-chat-bubble/);
+    assert.match(plainHtml,/PLAIN_REPLY/);
+    assert.match(plainHtml,/message-action-timestamp/);
+    assert.doesNotMatch(plainHtml,/<button/);
+    const { MessageRow } = await server.ssrLoadModule("/src/features/chat/transcript/MessageRow.tsx");
+    const userHtml = renderToStaticMarkup(h(I18nextProvider, {i18n}, h(AssistantPresentationContext.Provider, {value:true}, h(MessageRow, {message:plainMessages[0],isRunning:false}))));
+    assert.match(userHtml,/message-action-timestamp/);
+    assert.doesNotMatch(userHtml,/<button/);
+    assert.doesNotMatch(plainHtml,/assistant-execution-details|MODEL_MUST_NOT_SHOW|turn-process-label|message-meta-model|查看执行详情/);
+    const pendingEntry={...plainEntry,parts:[],messages:[]};
+    const pendingHtml=renderPlain(pendingEntry,true);
+    assert.match(pendingHtml,/assistant-chat-typing/);
+    assert.doesNotMatch(pendingHtml,/正在处理|查看执行详情/);
+    const failedMessage=row("plain-error","tool","VISIBLE_FAILURE",{toolName:"Read",toolStatus:"error",status:"complete"});
+    const errorEntry={...plainEntry,parts:[...plainEntry.parts,{kind:"activity",key:"failure",items:[{kind:"tool",message:failedMessage}]}]};
+    assert.match(renderPlain(errorEntry),/VISIBLE_FAILURE/);
+    assert.doesNotMatch(renderPlain(errorEntry), /tool-activity-group|assistant-execution-details/);
+    if (process.env.ASTERDESK_REPLY_CAPTURE) {
+      const { writeFile } = await import("node:fs/promises");
+      await writeFile(process.env.ASTERDESK_REPLY_CAPTURE, plainHtml);
+    }
+    const sidebarSource = await read("../src/components/Sidebar.tsx");
+    const assistantButton = sidebarSource.match(/<button[^>]*data-nav="assistant"[\s\S]*?<\/button>/)?.[0];
+    assert.ok(assistantButton);
+    assert.match(assistantButton, /<span>私人助理<\/span>/);
+    assert.match(assistantButton, /aria-busy={assistantOpening}/);
+    assert.doesNotMatch(assistantButton, /正在打开| disabled={assistantOpening}/);
+    assert.match(sidebarSource, /if \(assistantOpeningRef.current\) return/);
+
     const messages = [row("u", "user", "request"),
       row("a", "assistant", "INTERMEDIATE", { thinking: "REASONING", status: "complete" }),
       row("s", "user", "STEERING", { steering: true }),
@@ -360,8 +394,8 @@ test("disclosure memory is owned above both transcript lanes and reset on sessio
 test("clicking process contents does not permanently pin the outer turn open", async () => {
   const process = await read("../src/features/chat/transcript/TurnProcess.tsx");
   const activity = await read("../src/features/chat/transcript/ActivityGroup.tsx");
-  assert.match(process, /onClick=\{\(\) => \{\s*if \(hasBody && !isActive\) \{\s*motion\.prepare\(\);\s*disclosure\.toggle\(\);\s*\}\s*\}\}/);
-  assert.match(process, /aria-expanded=\{hasBody && !isActive \? processOpen : undefined\}/);
+  assert.match(process, /onToggle=\{\(\) => \{\s*if \(hasBody && !isActive\) \{\s*motion\.prepare\(\);\s*disclosure\.toggle\(\);\s*\}\s*\}\}/);
+  assert.match(await read("../../../packages/chat-ui/src/transcript.tsx"), /aria-expanded=\{hasBody && !isActive \? processOpen : undefined\}/);
   assert.match(process, /children\(processOpen\)/);
   assert.match(process, /const processOpen = hasBody && disclosure\.open/);
   assert.match(process, /processPhase && processOpen/);

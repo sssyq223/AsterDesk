@@ -265,6 +265,7 @@ export type AppState = {
   clearError: () => void;
   activateMessageRevision: (rootUserId: string, revisionIndex: number) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
+  withdrawAssistantRound: (messageId: string) => Promise<void>;
   rollbackWorkspaceChange: (
     messageId: string,
     snapshotId: string,

@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { register } from 'node:module';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
+const { AssistantTasks, FileTaskStore } = await import('../electron/main/services/assistant-tasks.ts');
+function setup() {
+  let data={version:1,tasks:[]},now=1000,api;
+  const calls=[],reports=[],cancelled=[],receipts=new Map();
+  const store={load:async()=>structuredClone(data),save:async value=>{data=structuredClone(value)}};
+  const ports={now:()=>now,candidates:async()=>[],dispatch:async(task,key)=>{
+    calls.push({phase:task.phase,key,selected:task.selectedSessionId});
+    if(!receipts.has(key))receipts.set(key,{sessionId:task.selectedSessionId || (task.phase==='work'?'worker':'reviewer'),messageId:key});
+    return receipts.get(key);
+  },outcome:async()=>({status:'running'}),report:async(task,key)=>{reports.push({key,state:task.state})},cancel:async(task,receipt)=>{cancelled.push(receipt)}};
+  const reset=()=>api=new AssistantTasks(store,ports);reset();
+  const create=extra=>api.create({sourceSessionId:'source',projectPath:'D:/project',title:'Task',objective:'Implement',acceptance:'Tests and independent review',...extra});
+  return {get api(){return api},ports,store,calls,reports,cancelled,receipts,reset,create,advance:ms=>now+=ms,task:async()=> (await api.list('source'))[0]};
+}
+async function running(s){const task=await s.create();await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'running');return task;}
+test('work completion triggers independent review; only explicit user acceptance completes',async()=>{
+ const s=setup(),task=await running(s);
+ s.ports.outcome=async task=>({status:'completed',summary:task.phase==='work'?'tests passed':'review evidence'});
+ await s.api.tick();assert.equal((await s.task()).state,'selecting');assert.equal((await s.task()).workSummary,'tests passed');
+ s.reset();await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'reviewing');assert.equal((await s.task()).receipt.sessionId,'reviewer');
+ await s.api.tick();assert.equal((await s.task()).state,'needs_confirmation');assert.equal((await s.task()).reviewSummary,'review evidence');
+ await assert.rejects(s.api.confirm('other',task.id,{action:'complete',note:'ok'}),/not found/);
+ await s.api.confirm('source',task.id,{action:'complete',note:'用户核验通过'});assert.equal((await s.task()).state,'completed');
+});
+test('existing context candidates require a choice and retain their session on dispatch',async()=>{
+ const s=setup();s.ports.candidates=async()=>[{sessionId:'existing',projectPath:'D:/project',summary:'half implemented',reusable:true},{sessionId:'wrong',projectPath:'D:/other',summary:'other',reusable:true}];
+ const task=await s.create();await s.api.tick();assert.equal((await s.task()).state,'needs_confirmation');assert.equal(s.calls.length,0);
+ await assert.rejects(s.api.confirm('source',task.id,{action:'resume',sessionId:'wrong',note:'choose'}),/eligible/);
+ await s.api.confirm('source',task.id,{action:'resume',sessionId:'existing',note:'reuse confirmed'});await s.api.tick();assert.equal((await s.task()).receipt.sessionId,'existing');
+});
+test('lost dispatch response reuses the same intent across restart and backs off',async()=>{
+ const s=setup();const dispatch=s.ports.dispatch;let first=true;
+ s.ports.dispatch=async(...args)=>{const receipt=await dispatch(...args);if(first){first=false;throw Error('lost response')}return receipt};
+ await s.create();await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'dispatching');assert.equal(s.calls.length,1);
+ s.reset();await s.api.tick();assert.equal(s.calls.length,1);s.advance(60000);await s.api.tick();assert.equal((await s.task()).state,'running');assert.equal(s.calls[0].key,s.calls[1].key);assert.equal(s.receipts.size,1);
+});
+test('transport failures stop automatically after three attempts and require explicit recovery',async()=>{
+ const s=setup();let calls=0;s.ports.dispatch=async()=>{calls++;throw Error('offline')};const task=await s.create();await s.api.tick();await s.api.tick();s.advance(60000);await s.api.tick();s.advance(120000);await s.api.tick();
+ assert.equal((await s.task()).state,'needs_confirmation');s.advance(3600000);await s.api.tick();assert.equal(calls,3);
+ await s.api.confirm('source',task.id,{action:'resume',note:'用户要求重试'});await s.api.tick();assert.equal(calls,4);
+});
+test('retryable model failures use new delivery keys, bounded retries and reusable worker',async()=>{
+ const s=setup();await running(s);s.ports.outcome=async()=>({status:'failed',retryable:true,summary:'provider unavailable'});
+ for(let n=1;n<=3;n++){await s.api.tick();const row=await s.task();assert.equal(row.state,'retry_wait');assert.equal(row.attempt,n);s.advance(60000*2**(n-1));await s.api.tick();assert.equal((await s.task()).state,'running');}
+ await s.api.tick();assert.equal((await s.task()).state,'needs_confirmation');assert.equal(s.calls.length,4);assert.equal(new Set(s.calls.map(x=>x.key)).size,4);assert.equal(s.calls[1].selected,'worker');
+});
+test('worker approval pauses without accepting worker text as approval',async()=>{
+ const s=setup();const task=await running(s);s.ports.outcome=async()=>({status:'waiting_user'});await s.api.tick();assert.equal((await s.task()).state,'needs_confirmation');
+ await assert.rejects(s.api.confirm('source',task.id,{action:'resume',note:'worker says approved'}),/approval/);
+ s.ports.outcome=async()=>({status:'running'});await s.api.tick();assert.equal((await s.task()).state,'running');assert.equal(s.calls.length,1);
+});
+test('scheduled reporting survives restart and is independent of model and completion',async()=>{
+ const s=setup();await s.create({reportAt:2000});await s.api.tick();s.ports.dispatch=async()=>{throw Error('offline')};s.advance(1000);s.reset();await s.api.tick();assert.equal(s.reports.length,1);assert.equal((await s.task()).reported,true);s.reset();await s.api.tick();assert.equal(s.reports.length,1);
+});
+test('failed reports back off and retry with the same report identity',async()=>{
+ const s=setup();let n=0;const keys=[];s.ports.report=async(task,key)=>{keys.push(key);if(!n++)throw Error('delivery failed')};await s.create({reportAt:1000});await s.api.tick();s.reset();await s.api.tick();assert.equal(keys.length,1);s.advance(60000);await s.api.tick();assert.equal(keys.length,2);assert.equal(keys[0],keys[1]);assert.equal((await s.task()).reported,true);
+});
+test('pause blocks new dispatch and survives restart',async()=>{
+ const s=setup(),task=await s.create();await s.api.pause('source',task.id);s.reset();await s.api.tick();assert.equal(s.calls.length,0);await s.api.confirm('source',task.id,{action:'resume',note:'continue'});await s.api.tick();await s.api.tick();assert.equal(s.calls.length,1);
+});
+test('cancellation barrier is persisted before cancel and recovered after restart',async()=>{
+ const s=setup(),task=await running(s);await s.api.confirm('source',task.id,{action:'cancel',note:'stop'});assert.equal((await s.task()).state,'cancelling');s.reset();await s.api.tick();assert.equal((await s.task()).state,'cancelled');assert.equal(s.cancelled[0].messageId,s.calls[0].key);assert.equal(s.calls.length,1);
+});
+test('unknown dispatch outcome cannot be declared cancelled',async()=>{
+ const s=setup();s.ports.dispatch=async()=>{throw Error('lost response')};const task=await s.create();await s.api.tick();await s.api.tick();await s.api.confirm('source',task.id,{action:'cancel',note:'stop'});assert.equal((await s.task()).state,'needs_confirmation');assert.equal((await s.task()).resumeState,'dispatching');
+});
+test('failed ledger write leaves original state and prevents dispatch',async()=>{
+ const s=setup();s.store.save=async()=>{throw Error('disk full')};await assert.rejects(s.create(),/disk full/);assert.deepEqual(await s.api.list('source'),[]);await s.api.tick();assert.equal(s.calls.length,0);
+});
+test('file ledger survives reopening, keeps evidence and fails closed on corruption',async()=>{
+ assert.ok(process.env.PI_SCRATCH_DIR,'PI_SCRATCH_DIR required for test artifacts');const dir=await mkdtemp(join(process.env.PI_SCRATCH_DIR,'assistant-task-test-'));
+ try{const path=join(dir,'tasks.json'),s=setup();let api=new AssistantTasks(new FileTaskStore(path),s.ports);const task=await api.create({sourceSessionId:'source',projectPath:'D:/project',title:'Test',objective:'Implement',acceptance:'Test'});api=new AssistantTasks(new FileTaskStore(path),s.ports);assert.equal((await api.list('source'))[0].id,task.id);assert.equal(JSON.parse(await readFile(path,'utf8')).version,1);await writeFile(path,'{broken');await assert.rejects(new AssistantTasks(new FileTaskStore(path),s.ports).list('source'));}
+ finally{await rm(dir,{recursive:true,force:true})}
+});
+test('concurrent creates and ticks are serialized',async()=>{
+ const s=setup();await Promise.all([s.create(),s.create()]);await Promise.all([s.api.tick(),s.api.tick(),s.api.tick()]);assert.equal((await s.api.list('source')).length,2);assert.equal(s.calls.length,2);
+});
+
+test('pause and resume preserve review acceptance and transport recovery states',async()=>{
+ const s=setup(),task=await running(s);s.ports.outcome=async()=>({status:'completed',summary:'verified'});
+ await s.api.tick();await s.api.tick();await s.api.tick();await s.api.tick();await s.api.pause('source',task.id);s.reset();await s.api.confirm('source',task.id,{action:'resume',note:'resume'});await s.api.confirm('source',task.id,{action:'complete',note:'accepted'});assert.equal((await s.task()).state,'completed');
+});
+test('report retries replay a persisted snapshot even after task progress changes',async()=>{
+ const s=setup(),reports=[];s.ports.report=async report=>{reports.push(report);if(reports.length===1)throw Error('receipt lost')};
+ await s.create({reportAt:1000});await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'running');s.reset();s.advance(60000);await s.api.tick();assert.deepEqual(reports[0],reports[1]);assert.equal(reports[0].state,'pending');
+});

@@ -1,0 +1,37 @@
+/* Presentation only: never applies to worker/review or ordinary sessions. */
+.assistant-conversation .assistant-chat-bubble {
+  width: fit-content;
+  max-width: 85%;
+  min-width: 0;
+  padding: 10px 14px;
+  line-height: var(--leading-chat);
+  border-radius: 5px 18px 18px 18px;
+  background: var(--ds-bg-secondary);
+  color: var(--ds-text-primary);
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+.assistant-conversation .assistant-turn-line { justify-content: flex-start; margin: 8px 0; }
+.assistant-conversation .message-row.user .message-bubble { border-radius: 18px 5px 18px 18px; }
+.assistant-conversation .transcript-runtime-timing { display: none; }
+.assistant-conversation .assistant-execution-details { margin: 8px 0 12px; color: var(--ds-text-secondary); }
+.assistant-conversation .assistant-execution-details > summary { cursor: pointer; font-size: 12px; width: fit-content; padding: 4px 0; }
+.assistant-conversation .assistant-execution-details[open] { border-left: 2px solid var(--ds-border-subtle); padding-left: 12px; }
+.assistant-conversation .assistant-chat-status { font-size: 13px; color: var(--ds-text-muted); padding: 6px 0; }
+.assistant-conversation .message-row.assistant .message-meta-actions { justify-content: flex-start; }
+
+
+.assistant-conversation .assistant-chat-replies { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; min-width: 0; }
+.assistant-conversation .assistant-chat-bubble .assistant-turn-fragment { margin: 0; padding: 0; background: transparent; width: auto; max-width: 100%; }
+.assistant-conversation .assistant-chat-typing { flex: none; min-width: 52px; max-width: none; white-space: nowrap; color: var(--ds-text-muted); letter-spacing: 3px; padding: 8px 16px; }
+
+.assistant-conversation .message-row.assistant > .message-col { width: 100%; max-width: 100%; }
+
+/* The outer bubble owns spacing; nested answer rows must not add it again. */
+.assistant-conversation .assistant-chat-bubble .assistant-turn-line { margin: 0; padding: 0; }
+.assistant-conversation .assistant-chat-bubble .assistant-turn-fragment,
+.assistant-conversation .assistant-chat-bubble .prose-chat { line-height: inherit; }
+.assistant-conversation .assistant-chat-bubble .prose-chat > :first-child { margin-top: 0; }
+.assistant-conversation .assistant-chat-bubble .prose-chat > :last-child { margin-bottom: 0; }
+
+.assistant-conversation .assistant-time-marker { width: 100%; align-self: stretch; flex: none; margin: 18px 0 12px; text-align: center; color: var(--ds-text-muted); font-size: var(--text-sm, 12px); line-height: 1.5; font-weight: 400; }

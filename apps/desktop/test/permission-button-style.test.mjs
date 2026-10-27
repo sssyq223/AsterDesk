@@ -4,7 +4,7 @@ import {createRequire} from "node:module";
 import test from "node:test";
 const require=createRequire(import.meta.url);
 const {parse}=createRequire(require.resolve("vite"))("postcss");
-const read=name=>parse(readFileSync(new URL(`../src/styles/${name}.css`,import.meta.url),"utf8"));
+const read=name=>parse(readFileSync(new URL(name === "messages" ? "../../../packages/chat-ui/src/messages.css" : `../src/styles/${name}.css`,import.meta.url),"utf8"));
 const value=(css,selector,property)=>{let result;css.walkRules(rule=>{if(rule.selectors.includes(selector))rule.walkDecls(property,d=>result=d.value)});return result};
 test("all permission actions match the submit-answer button colors",()=>{
  const css=read("messages"),ui=read("ui-kit");

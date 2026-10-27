@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { register } from 'node:module';
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
+const {createAssistantController}=await import('../electron/main/services/assistant-controller.ts');
+async function fixture(t) {
+ const dir=await mkdtemp(join(process.env.PI_SCRATCH_DIR,'assistant-controller-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ let time=100000,available=true,failGrant=false,seq=0,changes=0;const receipts=new Map(),grants=new Map(),messages=new Map(),sessions=[];const calls=[];
+ const host={async call(method,input){calls.push([method,input]);if(method==='session.assistant.register')return {registered:true};if(method==='memory.assistantSessions')return {sessions:[{sessionId:'old',title:'Project',running:false}],hasMore:false};if(method==='projects.list')return {projects:[{path:dir}]};if(method==='session.create'){const session={id:'assistant',projectPath:dir};sessions.push(session);return {session}}if(method==='session.get')return {session:sessions.find(s=>s.id===input.id)};if(method==='session.list')return {sessions};if(method==='session.collaboration.result')return {message:messages.get(input.messageId)};if(method==='session.collaboration.status')return {status:'running'};throw Error(method)}};
+ const deps={dataDir:dir,host:()=>host,available:()=>available,now:()=>time,changed(){changes++},log(){},collaboration:{async drain(){},async createDesktopTaskGrant(source,{taskId,expiresAt}){if(failGrant)throw Error('offline');if(!grants.has(taskId))grants.set(taskId,{id:taskId,sourceSessionId:source,projectPath:dir,expiresAt,pluginId:'asterdesk.desktop-assistant'});return grants.get(taskId)},async dispatchTaskGrant(grant,input){if(!receipts.has(input.idempotencyKey)){const receipt={sessionId:input.sessionId||'worker-'+(++seq),messageId:'message-'+seq};receipts.set(input.idempotencyKey,receipt);messages.set(receipt.messageId,{id:receipt.messageId,status:'running'});calls.push(['dispatch',input])}return receipts.get(input.idempotencyKey)},async cancelDesktopTask(grant,receipt){calls.push(['cancel',grant]);if(receipt)messages.set(receipt.messageId,{id:receipt.messageId,status:'cancelled'})}}};
+ let controller=createAssistantController(deps);await controller.open(dir);
+ return {dir,calls,sessions,messages,receipts,grants,get changes(){return changes},get controller(){return controller},restart(){controller=createAssistantController(deps)},time(value){time=value},fail(value){failGrant=value},available(value){available=value},input:{requestId:'task1',sourceSessionId:'assistant',projectPath:dir,title:'项目任务',objective:'实现功能',acceptance:'测试和独立评审通过',reportAt:110000}};
+}
+test('desktop task dispatch -> independent review -> explicit acceptance; persistent report and no duplicate registration',async t=>{
+ const f=await fixture(t);let s=await f.controller.create(f.input);assert.equal(s.tasks.length,1);await f.controller.create(f.input);assert.equal(f.grants.size,1);
+ await f.controller.tick();await f.controller.tick();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'running');const work=s.tasks[0].receipt;
+ f.messages.set(work.messageId,{id:work.messageId,status:'completed',result:'测试通过，产物已完成'});await f.controller.tick();await f.controller.tick();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'reviewing');assert.notEqual(s.tasks[0].receipt.sessionId,work.sessionId);
+ const review=s.tasks[0].receipt;f.messages.set(review.messageId,{id:review.messageId,status:'completed',result:'独立核验通过'});await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'needs_confirmation');
+ await f.controller.control({id:'task1',action:'complete'});f.time(111000);await f.controller.tick();f.restart();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'completed');assert.equal(s.reports.length,1);assert.equal(s.tasks[0].reviewSummary,'独立核验通过');assert.equal(s.reports[0].summary,'独立核验通过');assert.equal(f.receipts.size,2);
+});
+test('offline registration recovers after deadline using persisted ID and reports once',async t=>{
+ const f=await fixture(t);f.fail(true);let s=await f.controller.create(f.input);assert.equal(s.pending.length,1);assert.equal(s.tasks.length,0);f.restart();f.time(180000);f.fail(false);await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.pending.length,0);assert.equal(s.tasks.length,1);assert.equal(s.reports.length,1);await f.controller.create(f.input);assert.equal((await f.controller.snapshot()).tasks.length,1);
+});
+test('reuse requires confirmation; paused task does not dispatch, cancellation survives restart',async t=>{
+ const f=await fixture(t);f.sessions.push({id:'old',projectPath:f.dir,title:'已有开发上下文'});await f.controller.create(f.input);await f.controller.tick();await f.controller.tick();let s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'needs_confirmation');assert.equal(f.receipts.size,0);await f.controller.control({id:'task1',action:'resume',sessionId:'old'});await f.controller.control({id:'task1',action:'pause'});await f.controller.tick();assert.equal(f.receipts.size,0);await f.controller.control({id:'task1',action:'resume'});await f.controller.tick();assert.equal((await f.controller.snapshot()).tasks[0].receipt.sessionId,'old');await f.controller.control({id:'task1',action:'cancel'});f.restart();await f.controller.tick();assert.equal((await f.controller.snapshot()).tasks[0].state,'cancelled');assert.equal(f.receipts.size,1);
+});
+test('corrupt controller ledger fails closed; cancelled pending registrations never restart',async t=>{
+ const f=await fixture(t);f.fail(true);await f.controller.create(f.input);await f.controller.control({id:'task1',action:'cancel'});f.restart();f.fail(false);f.time(180000);await f.controller.tick();assert.equal((await f.controller.snapshot()).tasks.length,0);await writeFile(join(f.dir,'assistant','controller.json'),'{broken');f.restart();await assert.rejects(f.controller.snapshot());
+});
+test('request IDs reject payload conflicts and unregistered source sessions',async t=>{
+ const f=await fixture(t);await f.controller.create(f.input);await assert.rejects(f.controller.create({...f.input,objective:'different'}),/编号/);await assert.rejects(f.controller.create({...f.input,requestId:'other',sourceSessionId:'untrusted'}),/助理会话/);
+});
+
+test('management status is scoped to a durable assistant identity and survives restart',async t=>{
+ const f=await fixture(t);assert.equal(await f.controller.isAssistantSession('assistant'),true);assert.equal(await f.controller.isAssistantSession('worker'),false);
+ await assert.rejects(f.controller.managementStatus('worker'),/PERMISSION_DENIED/);
+ await f.controller.create(f.input);let status=await f.controller.managementStatus('assistant');assert.equal(status.tasks.length,1);assert.equal(status.tasks[0].id,'task1');assert.equal('objective' in status.tasks[0],false);assert.equal('registrations' in status,false);
+ f.restart();assert.equal(await f.controller.isAssistantSession('assistant'),true);status=await f.controller.managementStatus('assistant');assert.equal(status.tasks.length,1);
+ await writeFile(join(f.dir,'assistant','controller.json'),'{broken');f.restart();await assert.rejects(f.controller.isAssistantSession('assistant'));await assert.rejects(f.controller.managementStatus('assistant'));
+});
+
+test('proposal lifecycle requires real user registration and survives restart',async t=>{
+ const f=await fixture(t);const raw={projectPath:f.dir,title:'继续项目',objective:'完成用户指定的小功能',acceptance:'相关测试通过'};
+ const result=await f.controller.proposeTask('assistant','call-one',raw);assert.equal(result.status,'awaiting_user_confirmation');
+ assert.equal(f.grants.size,0);assert.equal((await f.controller.snapshot()).tasks.length,0);
+ assert.deepEqual(await f.controller.proposeTask('assistant','call-one',raw),result);
+ await assert.rejects(f.controller.proposeTask('assistant','call-one',{...raw,title:'替换内容'}));
+ f.restart();const snap=await f.controller.snapshot();assert.equal(snap.proposals.length,1);
+ const {createdAt,...input}=snap.proposals[0];
+ await assert.rejects(f.controller.create({...input,objective:'不同目标'}));assert.equal(f.grants.size,0);
+ await f.controller.create(input);await f.controller.create(input);assert.equal(f.grants.size,1);
+ assert.equal((await f.controller.snapshot()).proposals.length,0);assert.equal((await f.controller.snapshot()).tasks.length,1);
+ assert.equal((await f.controller.proposeTask('assistant','call-one',raw)).status,'registered');
+});
+test('proposal discard, identity and input checks do not grant authority',async t=>{
+ const f=await fixture(t);const raw={projectPath:f.dir,title:'提案',objective:'工作',acceptance:'测试'};
+ await assert.rejects(f.controller.proposeTask('worker','call',raw),/PERMISSION_DENIED/);
+ await assert.rejects(f.controller.proposeTask('assistant','call',{...raw,sourceSessionId:'worker'}));
+ await assert.rejects(f.controller.proposeTask('assistant','call',{...raw,reportAt:'tomorrow'}));
+ const result=await f.controller.proposeTask('assistant','call',raw);const {createdAt,...input}=(await f.controller.snapshot()).proposals[0];
+ await f.controller.control({id:result.proposalId,action:'cancel'});f.restart();
+ assert.equal((await f.controller.snapshot()).proposals.length,0);await assert.rejects(f.controller.create(input));
+ assert.equal((await f.controller.proposeTask('assistant','call',raw)).status,'cancelled');assert.equal(f.grants.size,0);
+});
+
+test('proposal pending registration is not reported as dispatched',async t=>{
+ const f=await fixture(t);const raw={projectPath:f.dir,title:'提案',objective:'工作',acceptance:'测试'};
+ await f.controller.proposeTask('assistant','retry-call',raw);const {createdAt,...input}=(await f.controller.snapshot()).proposals[0];
+ f.fail(true);await f.controller.create(input);
+ assert.equal((await f.controller.proposeTask('assistant','retry-call',raw)).status,'registering');
+ assert.equal((await f.controller.managementStatus('assistant')).pending[0].status,'registering');
+ assert.equal((await f.controller.snapshot()).tasks.length,0);assert.equal(f.grants.size,0);
+ f.fail(false);f.time(180000);await f.controller.tick();
+ assert.equal((await f.controller.proposeTask('assistant','retry-call',raw)).status,'registered');assert.equal(f.grants.size,1);
+});
+test('proposal backlog is bounded without starting work',async t=>{
+ const f=await fixture(t);const raw={projectPath:f.dir,title:'提案',objective:'工作',acceptance:'测试'};
+ for(let i=0;i<10;i++)await f.controller.proposeTask('assistant','bounded-'+i,raw);
+ await assert.rejects(f.controller.proposeTask('assistant','overflow',raw),/待确认提案/);
+ assert.equal((await f.controller.snapshot()).proposals.length,10);assert.equal(f.grants.size,0);
+});
+
+test('unchanged scheduler ticks do not notify; proposals and task transitions do',async t=>{
+ const f=await fixture(t);const before=f.changes;await f.controller.tick();await f.controller.tick();assert.equal(f.changes,before);
+ const raw={projectPath:f.dir,title:'事件提案',objective:'推进功能',acceptance:'测试通过'};await f.controller.proposeTask('assistant','event-call',raw);assert.ok(f.changes>before);
+ const proposed=f.changes;await f.controller.tick();assert.equal(f.changes,proposed);
+ const {createdAt,...input}=(await f.controller.snapshot()).proposals[0];await f.controller.create(input);const registered=f.changes;
+ await f.controller.tick();assert.ok(f.changes>registered);await f.controller.tick();await f.controller.tick();const running=f.changes;
+ await f.controller.tick();await f.controller.tick();assert.equal(f.changes,running);
+ const snap=await f.controller.snapshot();const receipt=snap.tasks[0].receipt;f.messages.set(receipt.messageId,{id:receipt.messageId,status:'completed',result:'测试通过'});await f.controller.tick();assert.ok(f.changes>running);
+});
+test('pending registration cancellation publishes source-scoped state',async t=>{
+ const f=await fixture(t);f.fail(true);await f.controller.create(f.input);const before=f.changes;
+ const pending=(await f.controller.snapshot()).pending[0];assert.equal(pending.sourceSessionId,'assistant');
+ await f.controller.control({id:'task1',action:'cancel'});assert.ok(f.changes>before);assert.equal((await f.controller.snapshot()).pending[0].cancelled,true);
+});
+
+test('one assistant per environment regardless of selected project, including no project; survives restart',async t=>{
+ const f=await fixture(t);const a=await f.controller.open();const b=await f.controller.open('not-a-project');assert.equal(a.sessionId,b.sessionId);assert.notEqual(a.projectPath,f.dir);f.restart();assert.equal((await f.controller.open()).sessionId,a.sessionId);assert.equal(f.calls.filter(([m])=>m==='session.create').length,1);
+});
+test('unified assistant refuses unspecified or unregistered task projects before authorization',async t=>{
+ const f=await fixture(t);const {projectPath,...input}=f.input;await assert.rejects(f.controller.create(input),/项目目录/);await assert.rejects(f.controller.proposeTask('assistant','no-project',{title:'a',objective:'b',acceptance:'c'}),/项目目录/);const unknown=join(f.dir,'unknown');await mkdir(unknown);await assert.rejects(f.controller.create({...f.input,projectPath:unknown}),/项目/);assert.equal(f.grants.size,0);assert.equal((await f.controller.snapshot()).tasks.length,0);const status=await f.controller.managementStatus('assistant');assert.equal(status.environment,'这台电脑');assert.ok(status.projects.some(p=>p.path===f.dir));
+});
+
+test('session lookup is explicit metadata lookup, not automatic history reading or task completion',async t=>{
+ const f=await fixture(t);await f.controller.managementStatus('assistant');
+ assert.equal(f.calls.some(([m])=>m==='memory.assistantSessions'),false);
+ const before=f.calls.length;const status=await f.controller.managementStatus('assistant',{sessionQuery:'Project',offset:20});
+ assert.equal(status.sessionLookup.sessions[0].sessionId,'old');assert.equal(status.tasks.length,0);
+ assert.deepEqual(f.calls.slice(before).find(([m])=>m==='memory.assistantSessions')[1],{sessionId:'assistant',sessionQuery:'Project',offset:20});
+ assert.equal(f.calls.slice(before).some(([m])=>m==='session.get'||m==='session.history'),false);
+ await assert.rejects(f.controller.managementStatus('worker',{sessionQuery:''}),/PERMISSION_DENIED/);
+});

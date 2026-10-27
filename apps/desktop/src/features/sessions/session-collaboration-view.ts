@@ -24,6 +24,17 @@ export function sessionReferenceAvailable(reference: { available?: boolean }): b
   return reference.available !== false;
 }
 
+/** Archive is a sidebar visibility choice, not deletion of collaboration history. */
+export function visibleCreatedSessions<T extends { sessionId: string }>(
+  references: readonly T[] | undefined,
+  sessionMeta: Record<string, { archived?: boolean }>,
+  sessions: readonly { id: string; archived?: boolean }[],
+): T[] {
+  const archived = new Map(sessions.map((session) => [session.id, session.archived]));
+  return (references ?? []).filter((reference) =>
+    !(sessionMeta[reference.sessionId]?.archived ?? archived.get(reference.sessionId) ?? false));
+}
+
 export function sessionPreview(value: string | undefined, limit = 300): string {
   const text = (value ?? "").replace(/\s+/g, " ").trim();
   return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text;

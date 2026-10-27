@@ -149,6 +149,7 @@ import { createPluginServices } from "./services/plugin-services";
 import { wirePluginThemeRuntimeServices } from "./plugin-theme-services";
 import { WallpaperEngineService } from "./wallpaper-engine";
 import { createSessionCollaborationService } from "./services/session-collaboration";
+import { createAssistantController } from "./services/assistant-controller";
 import {
   createApplicationLifecycle,
   type ApplicationAppearanceState,
@@ -721,6 +722,7 @@ const {
 } = providerCatalogRuntime;
 
 const createdSessionLaunchRuntime = createSessionLaunchRuntime({
+  isAssistantSession: sessionId => assistantController.isAssistantSession(sessionId),
   runtimeState,
   logger,
   userMcp,
@@ -1099,6 +1101,13 @@ const sessionCollaboration = createSessionCollaborationService({
   log: (message, data) => logger.app("runtime", "warn", message, { data }),
 });
 
+const assistantController = createAssistantController({
+  dataDir, host: () => host, available: () => !!host && !!agentHostBridge && !quitting,
+  collaboration: sessionCollaboration,
+  changed: () => sendToRenderer(IPC.event.assistantTasksChanged, {}),
+  log: (error) => logger.app("runtime", "warn", "Assistant scheduler", { data: String(error) }),
+});
+
 const planRuntime = createPlanRuntime({
   runtimeState,
   planState: planRuntimeState,
@@ -1158,6 +1167,9 @@ const eventPersistence = createEventPersistence({
 const { persistAgentEvent } = eventPersistence;
 
 const sidecarRuntime = createSidecarRuntime({
+  assistantManagementStatus: (sessionId, lookup) => assistantController.managementStatus(sessionId, lookup),
+  assistantProposeTask: (sessionId, toolCallId, args) => assistantController.proposeTask(sessionId, toolCallId, args),
+  isAssistantSession: sessionId => assistantController.isAssistantSession(sessionId),
   runtimeState,
   steeringReplies,
   logger,
@@ -1235,6 +1247,7 @@ const { bootHostStatus, runtimeArch, bootBackends } = runtimeLifecycle;
 
 function registerIpc() {
   return registerIpcHandlers({
+    assistantController,
     traySessions: applicationLifecycle!.traySessions,
     ipcMain,
     getMainWindow: () => mainWindow,
@@ -1408,7 +1421,7 @@ registerApplicationStartup({
   dispatchNativeMenuAction,
   prewarmPluginLauncher,
   registerIpc,
-  bootBackends,
+  bootBackends: async () => { await bootBackends(); assistantController.start(); },
   planUiProbe,
   applyApplicationMenuSettings,
   applyDeveloperMode,
@@ -1478,6 +1491,7 @@ const shutdownState: ShutdownState = {
 };
 
 registerShutdownHandlers({
+  stopAssistant: () => assistantController.stop(),
   hasSingleInstanceLock,
   state: shutdownState,
   getHost: () => host,

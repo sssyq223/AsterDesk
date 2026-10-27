@@ -10,8 +10,14 @@ import { DESKTOP_PRINCIPAL, type AgentHostBridge } from "../agent-host-bridge";
 import { listReadyPluginModels, parsePluginModelKey } from "../plugin-agent-complete";
 import type { McpControlInvokeInput } from "../mcp-control";
 
+export const DESKTOP_ASSISTANT = "asterdesk.desktop-assistant";
 type Host = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
 type Sidecar = { call<T>(method: string, params: Record<string, unknown>): Promise<T> };
+export type AssistantTaskGrant = {
+  id: string; taskId: string; sourceSessionId: string; sourceTurnId: string; pluginId: string;
+  projectPath: string; permissionCeiling: string; providerId: string; modelId: string;
+  createdAt: number; expiresAt: number; maxDeliveries: number; revokedAt: number | null;
+};
 
 /** Shared by the plugin and the sidebar: durable outcomes plus live activity. */
 export async function readSessionCollaboration(
@@ -106,6 +112,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
 
   function sender(input: McpControlInvokeInput): { pluginId: string; sourceSessionId: string; sourceTurnId: string } {
     const context = input.pluginContext;
+    if (context?.pluginId === DESKTOP_ASSISTANT) fail("PERMISSION_DENIED", "Reserved desktop principal");
     if (!context?.sessionId || !context.turnId || !context.invocationId
       || deps.getActiveTurn(context.sessionId) !== context.turnId) {
       fail("PERMISSION_DENIED", "Sending requires an active, host-authenticated Agent tool invocation");
@@ -113,7 +120,31 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
     return { pluginId: context.pluginId, sourceSessionId: context.sessionId, sourceTurnId: context.turnId };
   }
 
-  async function dispatch(message: SessionCollaborationMessage, signal?: AbortSignal): Promise<SessionCollaborationDelivery> {
+  async function readyModels(host: Host) {
+    const [listed, settings] = await Promise.all([
+      host.call<{ providers: Parameters<typeof listReadyPluginModels>[0] }>("providers.list", { includeDisabled: false }),
+      host.call<AppSettings>("settings.get"),
+    ]);
+    checkCurrent(host);
+    return listReadyPluginModels(listed.providers, settings);
+  }
+
+  async function selectSpawnModel(host: Host, sourceSessionId: string, requested?: string, signal?: AbortSignal) {
+    const models = await readyModels(host);
+    const current = requested ? undefined : await host.call<{
+      session?: { providerId?: string; modelId?: string } | null;
+    }>("session.get", { id: sourceSessionId, messageLimit: 1, contentLimit: 1 });
+    checkCurrent(host, signal);
+    const inherited = models.find(item => item.providerId === current?.session?.providerId && item.modelId === current?.session?.modelId);
+    const chosen = requested ? models.find(item => item.key === requested) : inherited ?? models.find(item => item.isDefault);
+    if (!chosen) fail("MODEL_NOT_CONFIGURED", "No matching configured model is available");
+    if (requested && !chosen.availableForSubagents && !chosen.isDefault) {
+      fail("PERMISSION_DENIED", `Model "${requested}" is not enabled for AI delegation. Turn on "Available for AI delegation" for it in model settings, or omit modelKey to inherit.`);
+    }
+    return parsePluginModelKey(chosen.key);
+  }
+
+  async function dispatch(message: SessionCollaborationMessage, signal?: AbortSignal, durableTask = false): Promise<SessionCollaborationDelivery> {
     const existing = dispatching.get(message.id);
     if (existing) return existing;
     const operation = (async () => {
@@ -131,7 +162,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         if (bridge.queue.list(current.targetSessionId).some((entry) => entry.sessionMessageId === current.id)) {
           return delivery(current);
         }
-        if (!deps.isPluginLoaded(current.pluginId)) fail("ABORTED", "The sending plugin is no longer enabled");
+        if (current.pluginId !== DESKTOP_ASSISTANT && !deps.isPluginLoaded(current.pluginId)) fail("ABORTED", "The sending plugin is no longer enabled");
         // beginTurn rechecks the persisted authorization ceiling at execution,
         // including when a queued turn resumes after settings have changed.
         await bridge.agentHost.startTurn(DESKTOP_PRINCIPAL, {
@@ -151,7 +182,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
       } catch (error) {
         // A full callback inbox is deferred until a later queue/turn change.
         // It must not turn a successfully completed original task into failure.
-        if (deps.getHost() === host && !(message.kind === "completion" && errorCode(error) === "AGENT_BUSY")) {
+        if (!durableTask && deps.getHost() === host && !(message.kind === "completion" && errorCode(error) === "AGENT_BUSY")) {
           // The host persists free text, so the code is embedded to keep the
           // stored failure machine-readable and bounded.
           const persisted = `${errorCode(error) ?? "FAILED"}: ${errorMessage(error)}`;
@@ -236,6 +267,80 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
   }
 
   return {
+    async createDesktopTaskGrant(sourceSessionId: string, data: { taskId: string; expiresAt: number; projectPath?: string }): Promise<AssistantTaskGrant> {
+      const host = requireHost();
+      const model = await selectSpawnModel(host, sourceSessionId);
+      const result = await host.call<{ grant: AssistantTaskGrant }>("session.collaboration.taskGrant.createDesktop", { sourceSessionId, ...data, ...model, maxDeliveries: 8 });
+      checkCurrent(host);
+      return result.grant;
+    },
+    async cancelDesktopTask(grantId: string, receipt?: { sessionId: string; messageId: string }): Promise<void> {
+      const host = requireHost();
+      const { grant } = await host.call<{ grant: AssistantTaskGrant }>("session.collaboration.taskGrant.get", { grantId });
+      if (grant.pluginId !== DESKTOP_ASSISTANT) fail("PERMISSION_DENIED", "Not a desktop task grant");
+      await host.call("session.collaboration.taskGrant.revoke", { grantId, pluginId: DESKTOP_ASSISTANT, sourceSessionId: grant.sourceSessionId });
+      if (receipt) {
+        const { message } = await host.call<{ message: SessionCollaborationMessage }>("session.collaboration.message", { messageId: receipt.messageId });
+        const { owned } = await host.call<{owned:boolean}>("session.collaboration.taskGrant.ownsReceipt", { grantId, messageId: receipt.messageId });
+        if (!owned || message.pluginId !== DESKTOP_ASSISTANT || message.sourceSessionId !== grant.sourceSessionId || message.targetSessionId !== receipt.sessionId) fail("PERMISSION_DENIED", "Receipt is outside the task grant");
+        await cancel(host, { sessionId: receipt.sessionId, messageId: receipt.messageId, pluginId: DESKTOP_ASSISTANT, sourceSessionId: grant.sourceSessionId });
+      }
+    },
+    // Host-internal APIs only. These are deliberately not registered as plugin
+    // control operations: the task controller must own authorization and UI routing.
+    async createTaskGrant(input: McpControlInvokeInput, data: {
+      taskId: string; expiresAt: number; maxDeliveries?: number; modelKey?: string;
+    }): Promise<AssistantTaskGrant> {
+      if (input.source !== "plugin" || !input.pluginContext?.pluginId) fail("PERMISSION_DENIED", "Task authorization requires trusted plugin context");
+      const source = sender(input);
+      if (!deps.isPluginLoaded(source.pluginId)) fail("PERMISSION_DENIED", "Task plugin is not enabled");
+      const host = requireHost();
+      const model = await selectSpawnModel(host, source.sourceSessionId, data.modelKey, input.signal);
+      checkCurrent(host, input.signal);
+      sender(input);
+      if (!deps.isPluginLoaded(source.pluginId)) fail("PERMISSION_DENIED", "Task plugin was disabled during authorization");
+      const result = await host.call<{ grant: AssistantTaskGrant }>("session.collaboration.taskGrant.create", {
+        ...source, ...model, taskId: text(data, "taskId"), expiresAt: data.expiresAt, maxDeliveries: data.maxDeliveries ?? 8,
+      });
+      checkCurrent(host, input.signal);
+      return result.grant;
+    },
+    async dispatchTaskGrant(grantId: string, request: {
+      content: string; idempotencyKey: string; sessionId?: string; title?: string;
+    }): Promise<SessionCollaborationDelivery> {
+      const host = requireHost();
+      const { grant } = await host.call<{ grant: AssistantTaskGrant }>("session.collaboration.taskGrant.get", { grantId });
+      checkCurrent(host);
+      if (!grant || grant.id !== grantId || grant.revokedAt != null || grant.expiresAt <= Date.now()) fail("PERMISSION_DENIED", "Task authorization is no longer valid");
+      if (grant.pluginId !== DESKTOP_ASSISTANT && !deps.isPluginLoaded(grant.pluginId)) fail("PERMISSION_DENIED", "Task plugin is not enabled");
+      const current = request.sessionId ? await host.call<{
+        session?: { providerId?: string; modelId?: string } | null;
+      }>("session.get", { id: request.sessionId, messageLimit: 1, contentLimit: 1 }) : undefined;
+      const providerId = request.sessionId ? current?.session?.providerId : grant.providerId;
+      const modelId = request.sessionId ? current?.session?.modelId : grant.modelId;
+      const models = await readyModels(host);
+      if (!models.some(item => item.providerId === providerId && item.modelId === modelId)) fail("MODEL_NOT_CONFIGURED", "Authorized task model is unavailable; no fallback was selected");
+      checkCurrent(host);
+      if (grant.pluginId !== DESKTOP_ASSISTANT && !deps.isPluginLoaded(grant.pluginId)) fail("PERMISSION_DENIED", "Task plugin is not enabled");
+      const result = await host.call<{ message: SessionCollaborationMessage }>("session.collaboration.taskGrant.dispatch", {
+        grantId, content: text(request, "content"), idempotencyKey: text(request, "idempotencyKey"),
+        ...(request.sessionId ? { sessionId: request.sessionId } : {}),
+        ...(request.title ? { title: request.title } : {}),
+      });
+      checkCurrent(host);
+      // If runtime admission is temporarily unavailable, keep the durable queued
+      // receipt. A later attempt reconciles the same key instead of creating work.
+      return dispatch(result.message, undefined, true);
+    },
+    async revokeTaskGrant(input: McpControlInvokeInput, grantId: string): Promise<AssistantTaskGrant> {
+      if (input.source !== "plugin" || !input.pluginContext?.pluginId) fail("PERMISSION_DENIED", "Task revocation requires trusted plugin context");
+      const source = sender(input), host = requireHost();
+      const result = await host.call<{ grant: AssistantTaskGrant }>("session.collaboration.taskGrant.revoke", {
+        grantId, pluginId: source.pluginId, sourceSessionId: source.sourceSessionId,
+      });
+      checkCurrent(host, input.signal);
+      return result.grant;
+    },
     async invoke(input: McpControlInvokeInput): Promise<unknown> {
       if (input.source !== "plugin" || !input.pluginContext?.pluginId) {
         fail("PERMISSION_DENIED", "Session collaboration requires a trusted plugin context");
@@ -273,43 +378,16 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           const source = sender(input);
           const spawn = input.operation.endsWith("/spawn");
           const content = text(data, spawn ? "task" : "content");
+          const memoryEnabled = data.memoryEnabled;
+          if (memoryEnabled !== undefined && typeof memoryEnabled !== "boolean") fail("INVALID_ARGUMENT", "memoryEnabled must be a boolean");
           const notify = data.notifyOnCompletion;
           if (notify !== undefined && typeof notify !== "boolean") fail("INVALID_ARGUMENT", "notifyOnCompletion must be a boolean");
-          let model: { providerId: string; modelId: string } | null = null;
-          if (spawn) {
-            const [listed, settings] = await Promise.all([
-              host.call<{ providers: Parameters<typeof listReadyPluginModels>[0] }>("providers.list", { includeDisabled: false }),
-              host.call<AppSettings>("settings.get"),
-            ]);
-            checkCurrent(host, input.signal);
-            const models = listReadyPluginModels(listed.providers, settings);
-            const requested = text(data, "modelKey", false);
-            // Omission inherits the trusted source session, never catalog ordering.
-            // Do not fetch a transcript when only the session's model is needed.
-            const current = requested ? undefined : await host.call<{
-              session?: { providerId?: string; modelId?: string } | null;
-            }>("session.get", { id: source.sourceSessionId, messageLimit: 1, contentLimit: 1 });
-            checkCurrent(host, input.signal);
-            const inherited = models.find((item) =>
-              item.providerId === current?.session?.providerId && item.modelId === current?.session?.modelId,
-            );
-            const chosen = requested ? models.find((item) => item.key === requested)
-              : inherited ?? models.find((item) => item.isDefault);
-            if (!chosen) fail("MODEL_NOT_CONFIGURED", "No matching configured model is available");
-            // A worker the agent starts is AI-driven delegation, so naming a model here
-            // needs that model's own `availableForSubagents` opt-in — the gate `Task.model`
-            // already applies (ADR subagent-model-opt-in; #386). Inheriting stays open, and
-            // naming the default is that inheritance spelled out, the way repeating a
-            // definition's own pin is on the Task path.
-            if (requested && !chosen.availableForSubagents && !chosen.isDefault) {
-              fail("PERMISSION_DENIED", `Model "${requested}" is not enabled for AI delegation. Turn on "Available for AI delegation" for it in model settings, or omit modelKey to inherit.`);
-            }
-            model = parsePluginModelKey(chosen.key);
-          }
+          const model = spawn ? await selectSpawnModel(host, source.sourceSessionId, text(data, "modelKey", false), input.signal) : null;
           checkCurrent(host, input.signal);
           sender(input);
           const response = await host.call<{ message: SessionCollaborationMessage }>(`session.collaboration.${spawn ? "spawn" : "send"}`, {
             ...source, content,
+            ...(typeof memoryEnabled === "boolean" ? { memoryEnabled } : {}),
             idempotencyKey: text(data, "idempotencyKey", false) ?? randomUUID(),
             ...(typeof notify === "boolean" ? { notifyOnCompletion: notify } : {}),
             ...(spawn ? { ...model, title: text(data, "title", false) }

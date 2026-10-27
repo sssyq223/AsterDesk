@@ -1,3 +1,4 @@
+import { SidebarSection, SidebarSectionHeader, SidebarSectionToggle, SidebarSectionBody, SidebarProjectContent, SidebarSessionContent, ScrollingThreadTitle } from "@asterdesk/chat-ui";
 import {
   useCallback,
   useEffect,
@@ -64,6 +65,7 @@ import { useArmedDelete } from "../hooks/use-armed-delete";
 import { ProjectDeleteDialog } from "./ProjectDeleteDialog";
 import { SessionRenameDialog } from "./SessionRenameDialog";
 import { MemoryManagerDialog } from "./MemoryManagerDialog";
+import { AssistantPanel } from "./AssistantPanel";
 import {
   IconArchive,
   IconArchiveRestore,
@@ -92,57 +94,6 @@ import {
   IconX,
 } from "./icons";
 
-function ScrollingThreadTitle({ title }: { title: string }) {
-  const viewportRef = useRef<HTMLSpanElement | null>(null);
-  const movingTextRef = useRef<HTMLSpanElement | null>(null);
-  const [overflow, setOverflow] = useState(0);
-
-  useLayoutEffect(() => {
-    const viewport = viewportRef.current;
-    const movingText = movingTextRef.current;
-    if (!viewport || !movingText) return;
-
-    const measure = () => {
-      setOverflow(Math.max(0, Math.ceil(movingText.scrollWidth - viewport.clientWidth)));
-    };
-    measure();
-
-    if (typeof ResizeObserver === "undefined") {
-      window.addEventListener("resize", measure);
-      return () => window.removeEventListener("resize", measure);
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(viewport);
-    observer.observe(movingText);
-    return () => observer.disconnect();
-  }, [title]);
-
-  const style = {
-    "--thread-title-shift": `${overflow}px`,
-    "--thread-title-scroll-duration": `${Math.min(
-      6000,
-      Math.max(1800, overflow * 35),
-    )}ms`,
-  } as CSSProperties;
-
-  return (
-    <span
-      ref={viewportRef}
-      className="thread-item-title"
-      data-overflow={overflow > 0 ? "true" : undefined}
-      style={style}
-    >
-      <span className="thread-item-title-label">{title}</span>
-      <span
-        ref={movingTextRef}
-        className="thread-item-title-marquee"
-        aria-hidden
-      >
-        {title}
-      </span>
-    </span>
-  );
-}
 
 type ProjectEntry = {
   path: string;
@@ -332,6 +283,10 @@ export function Sidebar({
   const page = useAppStore((s) => s.page);
   const settings = useAppStore((s) => s.settings);
   const prefetchSession = useAppStore((s) => s.prefetchSession);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantOpening, setAssistantOpening] = useState(false);
+  const assistantOpeningRef = useRef(false);
+  const [assistantEntryError, setAssistantEntryError] = useState("");
   const selectSession = useAppStore((s) => s.selectSession);
   const navigateTranscript = useAppStore((s) => s.navigateTranscript);
   const newSession = useAppStore((s) => s.newSession);
@@ -562,6 +517,19 @@ export function Sidebar({
         .filter((path): path is string => Boolean(path)),
     [openProjectPathsState],
   );
+
+  const openAssistantChat = async () => {
+    if (assistantOpeningRef.current) return;
+
+
+    assistantOpeningRef.current = true; setAssistantOpening(true); setAssistantEntryError("");
+    try {
+      const source = await api.assistantOpen();
+      await selectSession(source.sessionId);
+      setPage("chat"); setAssistantOpen(false);
+    } catch (error) { setAssistantEntryError(error instanceof Error ? error.message : String(error)); }
+    finally { assistantOpeningRef.current = false; setAssistantOpening(false); }
+  };
 
   const closeMenus = useCallback((restoreFocus = true) => {
     const trigger = menuTriggerRef.current;
@@ -1077,6 +1045,22 @@ export function Sidebar({
     () => temporarySessions.filter((session) => !pinnedSessionIds.has(session.id)),
     [temporarySessions, pinnedSessionIds],
   );
+  const sidebarReady = useAppStore(state => state.ready);
+  const publishedSidebar = JSON.stringify({
+    version: 1,
+    pinned: pinnedSessions.map(session => session.id),
+    projects: projectEntries.map(entry => ({ key: entry.key, name: entry.name,
+      pinned: Boolean(entry.meta.pinned), sessionIds: entry.sessions.filter(session => !pinnedSessionIds.has(session.id)).map(session => session.id) })),
+    sessions: temporarySessionHistory.map(session => session.id),
+  });
+  useEffect(() => {
+    // Debounce transient store hydration and bursty title updates. Never publish an unready store.
+    const timer = window.setTimeout(() => {
+      if (sidebarReady) void api.publishSidebar(JSON.parse(publishedSidebar)).catch(error => console.warn("Sidebar sync failed", error));
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [publishedSidebar, sidebarReady]);
+
   const renderSessionStatus = (status: SidebarSessionStatus) => {
     const labelKey =
       status === "running"
@@ -1731,20 +1715,20 @@ export function Sidebar({
           aria-current={active ? "page" : undefined}
           aria-describedby={sessionHoverCard?.session.id === session.id ? `session-hover-${session.id}` : undefined}
         >
-          {options?.projectPath ? (
+          <SidebarSessionContent
+            icon={options?.projectPath ? (
             <span className="thread-item-icon-placeholder" aria-hidden />
           ) : (
             <IconChat size={14} className="thread-item-icon" aria-hidden />
           )}
-          {!options?.global && sessionPinned(session, meta) ? (
+            prefix={<>{!options?.global && sessionPinned(session, meta) ? (
             <IconPin size={11} className="thread-item-pin" aria-hidden />
           ) : null}
           {session.source === "pi-native" ? (
             <span className="thread-item-source" title="Native Pi session">Pi</span>
-          ) : null}
-          <span className="thread-item-copy">
-            <ScrollingThreadTitle title={taskTitle(session.title)} />
-            {sideAskParent ? (
+          ) : null}</>}
+            title={<ScrollingThreadTitle title={taskTitle(session.title)} />}
+            detail={sideAskParent ? (
               <span
                 className="thread-item-sideask"
                 aria-label={t("nav.sideAskSource", {
@@ -1755,7 +1739,7 @@ export function Sidebar({
                 {t("chat.sideAsk", { defaultValue: "SideAsk" })}
               </span>
             ) : null}
-          </span>
+          />
         </button>
         <div className="sidebar-row-actions">
           <TooltipButton
@@ -1880,7 +1864,7 @@ export function Sidebar({
               })();
             }}
           >
-            {entry.meta.pinned ? (
+            <SidebarProjectContent name={entry.name} icon={entry.meta.pinned ? (
               <IconStar
                 size={15}
                 fill="currentColor"
@@ -1889,8 +1873,7 @@ export function Sidebar({
               />
             ) : (
               <IconFolder size={15} strokeWidth={2} aria-hidden />
-            )}
-            <span>{entry.name}</span>
+            )} />
           </TooltipButton>
           <span id={`${projectId}-path-description`} className="sr-only">
             {entry.path}
@@ -2279,31 +2262,33 @@ export function Sidebar({
           <IconPlus size={14} aria-hidden />
           <span>{t("nav.newChat")}</span>
         </button>
+        <div className="sidebar-assistant-entry">
+          <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconStar size={14} aria-hidden /><span>私人助理</span></button>
+          <button type="button" className="sidebar-assistant-tasks" aria-label="助理任务管理" title="任务与汇报" aria-expanded={assistantOpen} aria-controls="assistant-task-panel" onClick={() => setAssistantOpen(value => !value)}><IconMore size={14} aria-hidden /></button>
+        </div>
+        {assistantEntryError ? <div className="sidebar-assistant-error" role="alert">{assistantEntryError}</div> : null}
       </div>
 
       <div className="sidebar-body no-drag">
 
         {pinnedSessions.length > 0 || pinnedProjectEntries.length > 0 ? (
-          <section
+          <SidebarSection
             className="sidebar-pinned-sessions"
             aria-labelledby="sidebar-pinned-label"
             data-sidebar-session-section="pinned"
           >
-            <div className="sidebar-list-toolbar sidebar-list-toolbar-secondary">
-              <button
-                type="button"
-                className="sidebar-section-collapse-toggle"
+            <SidebarSectionHeader className="sidebar-list-toolbar sidebar-list-toolbar-secondary">
+              <SidebarSectionToggle
                 aria-expanded={!collapsedSections.pinned}
                 aria-controls="sidebar-pinned-content"
                 onClick={() => toggleSidebarSection("pinned")}
-              >
-                <span id="sidebar-pinned-label" className="sidebar-list-label">
-                  {t("nav.pinnedSessions")}
-                </span>
-                <IconChevronRight size={12} aria-hidden />
-              </button>
-            </div>
-            <div
+
+                labelId="sidebar-pinned-label"
+                label={t("nav.pinnedSessions")}
+                icon={<IconChevronRight size={12} aria-hidden />}
+              />
+            </SidebarSectionHeader>
+            <SidebarSectionBody
               id="sidebar-pinned-content"
               className="sidebar-session-group-body pinned"
               hidden={collapsedSections.pinned}
@@ -2311,11 +2296,11 @@ export function Sidebar({
             >
               {renderSessionRows(pinnedSessions, { global: true })}
               {pinnedProjectEntries.map(renderProjectGroup)}
-            </div>
-          </section>
+            </SidebarSectionBody>
+          </SidebarSection>
         ) : null}
 
-        <div
+        <SidebarSectionHeader
           className="sidebar-list-toolbar"
           data-sidebar-section="projects"
           onContextMenu={(event) => {
@@ -2327,16 +2312,13 @@ export function Sidebar({
             if (event.button === 2) event.preventDefault();
           }}
         >
-          <button
-            type="button"
-            className="sidebar-section-collapse-toggle"
+          <SidebarSectionToggle
             aria-expanded={!collapsedSections.projects}
             aria-controls="sidebar-projects-content"
             onClick={() => toggleSidebarSection("projects")}
-          >
-            <span className="sidebar-list-label">{t("nav.projects")}</span>
-            <IconChevronRight size={12} aria-hidden />
-          </button>
+            label={t("nav.projects")}
+            icon={<IconChevronRight size={12} aria-hidden />}
+          />
           <TooltipButton
             type="button"
             className="sidebar-toolbar-button"
@@ -2347,9 +2329,9 @@ export function Sidebar({
           >
             <IconPlus size={14} />
           </TooltipButton>
-        </div>
+        </SidebarSectionHeader>
 
-        <div
+        <SidebarSectionBody
           id="sidebar-projects-content"
           className={`sidebar-session-groups sidebar-project-groups px-0.5 ${projectsDropActive ? "is-drop-target" : ""}`}
           hidden={collapsedSections.projects}
@@ -2379,20 +2361,20 @@ export function Sidebar({
             <section className="sidebar-session-group" aria-labelledby="sidebar-project-group-label">
               <div className="sidebar-session-group-header">
                 <button type="button" id="sidebar-project-group-label" className="sidebar-session-group-title" onClick={() => void openProjectPicker()}>
-                  <IconFolder size={13} strokeWidth={2} />
+                  <IconFolder size={14} />
                   <span>{t("project.open")}</span>
                 </button>
               </div>
             </section>
           )}
-        </div>
+        </SidebarSectionBody>
 
-        <section
+        <SidebarSection
           className="sidebar-standalone-sessions"
           aria-labelledby="sidebar-standalone-sessions-label"
           data-sidebar-session-section="temporary"
         >
-          <div
+          <SidebarSectionHeader
             className="sidebar-list-toolbar sidebar-list-toolbar-secondary"
             data-sidebar-section="sessions"
             onContextMenu={(event) => {
@@ -2405,18 +2387,15 @@ export function Sidebar({
               if (event.button === 2) event.preventDefault();
             }}
           >
-            <button
-              type="button"
-              className="sidebar-section-collapse-toggle"
+            <SidebarSectionToggle
               aria-expanded={!collapsedSections.sessions}
               aria-controls="sidebar-sessions-content"
               onClick={() => toggleSidebarSection("sessions")}
-            >
-              <span id="sidebar-standalone-sessions-label" className="sidebar-list-label">
-                {t("nav.sessions", { defaultValue: "Sessions" })}
-              </span>
-              <IconChevronRight size={12} aria-hidden />
-            </button>
+
+                labelId="sidebar-standalone-sessions-label"
+                label={t("nav.sessions", { defaultValue: "Sessions" })}
+                icon={<IconChevronRight size={12} aria-hidden />}
+              />
             <div className="sidebar-toolbar-actions">
               <div className="sidebar-menu-wrap">
                 <TooltipButton
@@ -2444,8 +2423,8 @@ export function Sidebar({
                 </TooltipButton>
               </div>
             </div>
-          </div>
-          <div
+          </SidebarSectionHeader>
+          <SidebarSectionBody
             id="sidebar-sessions-content"
             className="sidebar-session-group-body standalone"
             hidden={collapsedSections.sessions}
@@ -2464,8 +2443,8 @@ export function Sidebar({
             ) : temporarySessions.length === 0 ? (
               <div className="sidebar-session-empty">{t("nav.noTemporarySessions")}</div>
             ) : null}
-          </div>
-        </section>
+          </SidebarSectionBody>
+        </SidebarSection>
 
       </div>
 
@@ -2513,6 +2492,7 @@ export function Sidebar({
           scheduleHide={scheduleSessionHoverCardHide}
         />
       ) : null}
+      {assistantOpen ? <AssistantPanel onClose={() => setAssistantOpen(false)} /> : null}
       {memoryFor ? <MemoryManagerDialog key={memoryFor} sessionId={memoryFor} onClose={() => setMemoryFor(null)} /> : null}
       {renameFor ? (
         <SessionRenameDialog

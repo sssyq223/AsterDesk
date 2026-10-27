@@ -32,6 +32,7 @@ export type ShutdownState = {
 };
 
 export type ShutdownDependencies = {
+  stopAssistant?: () => Promise<void>;
   hasSingleInstanceLock: boolean;
   state: ShutdownState;
   getHost: () => HostProcess | null;
@@ -56,6 +57,7 @@ export type ShutdownDependencies = {
 
 /** Register the last-window and before-quit resource lifecycle handlers. */
 export function registerShutdownHandlers({
+  stopAssistant,
   hasSingleInstanceLock,
   state,
   getHost,
@@ -136,6 +138,7 @@ export function registerShutdownHandlers({
       state.toggleWindowAccelerator = null;
     }
     state.shutdownPromise = (async () => {
+      await stopAssistant?.();
       // Close every paired remote host before the local host-core so any
       // in-flight remote turn's abort still goes over a live socket. Bounded
       // parallelism inside `closeAll`; safe to run before local disposals.

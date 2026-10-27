@@ -683,6 +683,11 @@ fn effective_command_shell_id(settings: Option<&Value>) -> Option<String> {
 }
 
 fn validate_settings_value(value: &Value) -> Result<(), JsonRpcError> {
+    if let Some(persona) = value.get("assistantPersona") {
+        if !persona.as_str().is_some_and(|text| text.encode_utf16().count() <= 8000) {
+            return Err(rpc_err(1002, "assistantPersona must be a string of at most 8000 UTF-16 units", "INVALID_PARAMS"));
+        }
+    }
     let Some(object) = value.as_object() else {
         return Ok(());
     };
@@ -1370,6 +1375,11 @@ async fn handle_request(
     match method {
         method if method.starts_with("session.collaboration.") => {
             let st = state.lock().await;
+            if matches!(method, "session.collaboration.spawn" | "session.collaboration.send") {
+                let source = params.get("sourceSessionId").and_then(|v| v.as_str()).unwrap_or("");
+                crate::assistant_identity::require_executor(&st.db, source)
+                    .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
+            }
             crate::session_collaboration::handle(&st.db, method, &params)
                 .map_err(session_collaboration_rpc_err)
         }
@@ -1616,6 +1626,18 @@ async fn handle_request(
             let path = crate::db::canonical_project_path(path)
                 .ok_or_else(|| rpc_err(1002, "path required", "INVALID_PARAMS"))?;
             let st = state.lock().await;
+            let session_ids = st
+                .db
+                .project_session_ids(&path)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            // Validate before removing groups, transcripts, memory, or any session.
+            for id in &session_ids {
+                if crate::assistant_identity::is_assistant(&st.db, id)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+                {
+                    return Err(rpc_err(1008, "This project contains a personal assistant; ordinary project removal cannot delete it", "CONFLICT"));
+                }
+            }
             // A path that belongs to a multi-folder project group must stay put:
             // deleting one root would orphan the rest of the group, so callers
             // remove the folder from the group first. A single-folder stored
@@ -1637,10 +1659,7 @@ async fn handle_request(
                     .delete_project_group_record(&group.id)
                     .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             }
-            let session_ids = st
-                .db
-                .project_session_ids(&path)
-                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+
             // A running turn still owns its session's tools and working
             // directory and is still writing to that session's transcript, so
             // the bulk delete waits until every attached session is idle.
@@ -2017,6 +2036,14 @@ async fn handle_request(
                 .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
             Ok(json!({ "exists": exists }))
         }
+        "session.assistant.register" => {
+            let id = params.get("sessionId").and_then(|v| v.as_str())
+                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            crate::assistant_identity::register(&st.db, id)
+                .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
+            Ok(json!({"registered": true}))
+        }
         "session.create" => {
             let thinking_level = thinking_level_param(&params)?;
             let permission_parent = permission_parent_param(&params)?;
@@ -2228,6 +2255,11 @@ async fn handle_request(
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
             let st = state.lock().await;
+            if crate::assistant_identity::is_assistant(&st.db, id)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
+            {
+                return Err(rpc_err(1008, "Personal assistants cannot be deleted through ordinary session removal", "CONFLICT"));
+            }
             let ok = sessions::delete_session(&st.db, id)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             if ok {
@@ -2330,8 +2362,13 @@ async fn handle_request(
             )
             .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
             let st = state.lock().await;
-            sessions::replace_messages(&st.db, session_id, &messages)
-                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            if let Some(expected) = params.get("withdrawLastUserId").and_then(Value::as_str) {
+                sessions::withdraw_assistant_round(&st.db, session_id, expected)
+                    .map_err(|e| rpc_err(1002, e.to_string(), "CONFLICT"))?;
+            } else {
+                sessions::replace_messages(&st.db, session_id, &messages)
+                    .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            }
             Ok(json!({ "ok": true }))
         }
         "session.truncateFrom" => {
@@ -2674,6 +2711,16 @@ async fn handle_request(
             let entries = turn_queue::list(&st.db, session_id)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "entries": entries }))
+        }
+        "session.queueEditText" => {
+            let id = params.get("id").and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "missing id", "INVALID_PARAMS"))?;
+            let content = params.get("content").and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "missing content", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let updated = turn_queue::edit_text(&st.db, id, content)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(serde_json::json!({"updated": updated}))
         }
         "session.queueRemove" => {
             let id = params
@@ -3455,6 +3502,11 @@ async fn handle_request(
             let st = state.lock().await;
             st.db.memory_manage(&params).map_err(|e| rpc_err(1003, e.to_string(), "MEMORY_MANAGEMENT_FAILED"))
         }
+        "memory.assistantSessions" => {
+            let st = state.lock().await;
+            st.db.assistant_session_summaries(params.get("sessionId").and_then(Value::as_str).unwrap_or(""), &params)
+                .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))
+        }
         "memory.settings.get" => {
             let st = state.lock().await;
             let settings = st.db.get_setting("activeMemory")
@@ -3464,7 +3516,10 @@ async fn handle_request(
             let active = st.db.active_memory_allowed(session_id)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             let mut result = json!({"enabled": settings.get("enabled").and_then(Value::as_bool).unwrap_or(false),
-                "sessionIds": settings.get("sessionIds").cloned().unwrap_or(json!([])), "active": active});
+                "sessionIds": settings.get("sessionIds").cloned().unwrap_or(json!([])), "active": active,
+                "assistantEnabled": settings.get("assistantEnabled").and_then(Value::as_bool).unwrap_or(true),
+                "assistantCrossProjectRead": settings.get("assistantCrossProjectRead").and_then(Value::as_bool).unwrap_or(false),
+                "assistant": crate::assistant_identity::is_assistant(&st.db, session_id).map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?});
             if active && params.get("includeDirectory").and_then(Value::as_bool) == Some(true) {
                 result["directory"] = st.db.active_memory_directory(session_id, None, None, 0, 4)
                     .map_err(|e| rpc_err(-32602, e.to_string(), "INVALID_PARAMS"))?;
@@ -3495,7 +3550,15 @@ async fn handle_request(
                 }
                 if !session_ids.contains(&id) { session_ids.push(id); }
             }
-            let value = json!({"enabled": enabled, "sessionIds": session_ids});
+            let assistant_enabled = match params.get("assistantEnabled") {
+                Some(value) => value.as_bool().ok_or_else(|| rpc_err(-32602, "assistantEnabled must be boolean", "INVALID_PARAMS"))?,
+                None => previous.as_ref().and_then(|value| value.get("assistantEnabled")).and_then(Value::as_bool).unwrap_or(true),
+            };
+            let cross_project_read = match params.get("assistantCrossProjectRead") {
+                Some(value) => value.as_bool().ok_or_else(|| rpc_err(-32602, "assistantCrossProjectRead must be boolean", "INVALID_PARAMS"))?,
+                None => previous.as_ref().and_then(|v| v.get("assistantCrossProjectRead")).and_then(Value::as_bool).unwrap_or(false),
+            };
+            let value = json!({"enabled": enabled, "sessionIds": session_ids, "assistantEnabled": assistant_enabled, "assistantCrossProjectRead": cross_project_read});
             st.db.set_setting("activeMemory", &value)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(value)
@@ -3832,6 +3895,11 @@ async fn handle_request(
                         "errorCode": "INVALID_ARGUMENT"
                     }),
                 });
+            }
+            {
+                let st = state.lock().await;
+                crate::assistant_identity::require_executor(&st.db, &p.session_id)
+                    .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
             }
             let execution_timeout_ms = tools::effective_timeout_ms(&p.tool_name, p.timeout_ms);
 
@@ -4314,6 +4382,11 @@ async fn handle_request(
                     });
                 }
 
+                {
+                    let st = state.lock().await;
+                    crate::assistant_identity::require_executor(&st.db, &p.session_id)
+                        .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
+                }
                 let mut result = if tools::is_desktop_dispatched(&p.tool_name) {
                     // Plugin dispatch keeps its existing bounded default timeout;
                     // command-shell timeout semantics apply only to Bash.
@@ -5301,6 +5374,67 @@ mod tests {
                 true
             );
         }
+    }
+
+
+    #[tokio::test]
+    async fn assistant_persona_settings_roundtrip_and_validation() {
+        let root = std::env::var_os("PI_SCRATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        handle_request(state.clone(), "settings.set", json!({"behaviorMode":"fast"}), tx.clone()).await.unwrap();
+        handle_request(state.clone(), "settings.set", json!({"assistantPersona":"Call yourself Star"}), tx.clone()).await.unwrap();
+        let read = handle_request(state.clone(), "settings.get", json!({}), tx.clone()).await.unwrap();
+        assert_eq!(read["assistantPersona"], "Call yourself Star");
+        assert_eq!(read["behaviorMode"], "fast");
+        for invalid in [json!(null), json!(12), json!(true), json!("x".repeat(8001)), json!("🌟".repeat(4001))] {
+            assert!(handle_request(state.clone(), "settings.set", json!({"assistantPersona":invalid}), tx.clone()).await.is_err());
+        }
+        assert_eq!(handle_request(state.clone(), "settings.get", json!({}), tx.clone()).await.unwrap()["assistantPersona"], "Call yourself Star");
+        handle_request(state.clone(), "settings.set", json!({"assistantPersona":""}), tx.clone()).await.unwrap();
+        assert_eq!(handle_request(state.clone(), "settings.get", json!({}), tx.clone()).await.unwrap()["assistantPersona"], "");
+        drop(state);
+        let reopened = AppState::open(dir.path()).unwrap();
+        assert_eq!(reopened.db.get_setting("app").unwrap().unwrap()["assistantPersona"], "");
+    }
+
+    #[tokio::test]
+    async fn assistant_identity_direct_rpc_denies_execution_and_plain_delegation() {
+        let root = std::env::var_os("PI_SCRATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let created = handle_request(state.clone(), "session.create", json!({"mode":"agent","permissionMode":"auto"}), tx.clone()).await.unwrap();
+        let id = created["session"]["id"].as_str().unwrap();
+        handle_request(state.clone(), "session.assistant.register", json!({"sessionId":id}), tx.clone()).await.unwrap();
+        let status = handle_request(state.clone(), "memory.settings.get", json!({"sessionId":id,"includeDirectory":true}), tx.clone()).await.unwrap();
+        assert_eq!(status["active"], true);
+        assert_eq!(status["assistant"], true);
+        let saved = handle_request(state.clone(), "tools.execute", json!({"sessionId":id,"toolCallId":"save-memory","toolName":"memory_save","args":{"scope":"daily","title":"RPC progress","content":"Review pending, not complete"},"mode":"agent"}), tx.clone()).await.unwrap();
+        assert_ne!(saved["ok"], false, "{saved}");
+        let directory = handle_request(state.clone(), "memory.settings.get", json!({"sessionId":id,"includeDirectory":true}), tx.clone()).await.unwrap();
+        assert!(directory.to_string().contains("RPC progress"), "{directory}");
+        handle_request(state.clone(), "memory.settings.set", json!({"enabled":false,"sessionIds":[],"assistantEnabled":false}), tx.clone()).await.unwrap();
+        let error = handle_request(state.clone(), "tools.execute", json!({"sessionId":id,"toolCallId":"blocked-memory","toolName":"memory_save","args":{"scope":"daily","title":"Denied","content":"No permission"},"mode":"agent"}), tx.clone()).await.unwrap();
+        assert_eq!(error["ok"], false);
+        for tool in ["Bash", "Read", "Write", "PatchEdit", "plugin_evil", "memory_execute"] {
+            let error = handle_request(state.clone(), "tools.execute", json!({"sessionId":id,"toolCallId":"blocked-call","toolName":tool,"args":{},"mode":"agent","assistantCoordinator":false}), tx.clone()).await.unwrap_err();
+            assert!(format!("{:?}",error).contains("PERMISSION_DENIED"), "{tool}: {error:?}");
+        }
+        for method in ["session.collaboration.spawn", "session.collaboration.send"] {
+            let error = handle_request(state.clone(), method, json!({"sourceSessionId":id}), tx.clone()).await.unwrap_err();
+            assert!(format!("{:?}",error).contains("PERMISSION_DENIED"));
+        }
+        handle_request(state.clone(), "session.configure", json!({"id":id,"mode":"agent","permissionMode":"auto"}), tx.clone()).await.unwrap();
+        let st = state.lock().await;
+        assert!(crate::assistant_identity::is_assistant(&st.db,id).unwrap());
+        assert!(crate::assistant_identity::require_executor(&st.db,id).is_err());
+        assert!(st.plans.enter(&st.db,id,"turn","call","goal").is_err());
     }
 
     #[tokio::test]

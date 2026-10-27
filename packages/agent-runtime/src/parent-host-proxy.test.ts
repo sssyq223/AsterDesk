@@ -14,6 +14,24 @@ describe("ParentHostProxy RPC deadlines", () => {
     vi.restoreAllMocks();
   });
 
+  it("keeps caller provenance outside model-controlled tool parameters", async () => {
+    const stdout = stubStdout();
+    const proxy = new ParentHostProxy();
+    try {
+      const scoped = proxy.forSession("assistant");
+      const params = { sessionId: "worker", sourceSessionId: "worker", toolName: "Bash" };
+      const pending = scoped.call("tools.execute", params);
+      const frame = JSON.parse(String(stdout.mock.calls[0][0]));
+      expect(frame.params.sourceSessionId).toBe("assistant");
+      expect(frame.params.params).toEqual(params);
+      proxy.handleParentMessage({ id: frame.id, result: { ok: false } });
+      await expect(pending).resolves.toEqual({ ok: false });
+      expect(() => proxy.forSession(" ")).toThrow("session identity required");
+    } finally {
+      await proxy.dispose();
+      stdout.mockRestore();
+    }
+  });
   it("honors a per-call timeout", async () => {
     vi.useFakeTimers();
     const stdout = stubStdout();

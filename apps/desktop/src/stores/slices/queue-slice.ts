@@ -150,6 +150,7 @@ export function createQueueSlice({
   const startingQueueMessages = new Map<string, ReturnType<typeof optimisticUserMessage>>();
   const canceledPendingQueueIds = new Set<string>();
   const immediateRequests = new Set<string>();
+  const immediateSessions = new Map<string, string>();
   // A send-now click can arrive before queuePrompt returns its durable ID.
   const pendingImmediateQueueIds = new Set<string>();
   // Suppress only the transient Ctrl+Enter transport mirror, never fallback
@@ -198,6 +199,7 @@ export function createQueueSlice({
     // A retry must not overwrite a confirmed echo with a retractable row.
     if (inserted) runtime.insertOptimisticUserMessage(sessionId, message);
     immediateRequests.add(promptId);
+    immediateSessions.set(promptId, sessionId);
     const mark = (sendingNow: boolean) => set((state) => {
       const queue = state.queuedPrompts[sessionId];
       if (!queue) return { queuedPrompts: state.queuedPrompts };
@@ -251,6 +253,7 @@ export function createQueueSlice({
       return false;
     } finally {
       immediateRequests.delete(promptId);
+      immediateSessions.delete(promptId);
       // Clear RPC feedback even if refresh fails; receipt guards are independent.
       mark(false);
       void get().refreshQueuedPrompts(sessionId);
@@ -265,6 +268,7 @@ export function createQueueSlice({
     if (!item || !isQueueReceiptGuarded(item)) return item ? "queued" : "blocked";
     if (immediateRequests.has(promptId) || removalRequests.has(promptId)) return "blocked";
     immediateRequests.add(promptId);
+    immediateSessions.set(promptId, sessionId);
     const mark = (sendingNow: boolean) => set((state) => {
       const queue = state.queuedPrompts[sessionId];
       if (!queue) return { queuedPrompts: state.queuedPrompts };
@@ -325,6 +329,7 @@ export function createQueueSlice({
       return "blocked";
     } finally {
       immediateRequests.delete(promptId);
+      immediateSessions.delete(promptId);
       mark(false);
       void get().refreshQueuedPrompts(sessionId);
     }
@@ -922,7 +927,11 @@ export function createQueueSlice({
         }
         if (!sessionId) throw new Error(i18n.t("errors.noActiveSession"));
         if (get().pendingPlans[sessionId]?.status === "pending") return false;
-        if (get().runningSessions[sessionId]) {
+        // Queue promotion/admission can precede the running-status event. A
+        // fresh composer send must not bypass older accepted input in that gap.
+        const queueHandoff = (get().queuedPrompts[sessionId] ?? []).length > 0 ||
+          [...immediateSessions.values()].includes(sessionId);
+        if (get().runningSessions[sessionId] || queueHandoff) {
           // Native Pi children have no Desktop prompt queue. Reject the send
           // here so the caller restores the draft instead of round-tripping a
           // queue item the backend refuses.
@@ -933,7 +942,7 @@ export function createQueueSlice({
             get().showToast(i18n.t("chat.nativeSessionBusy"), { variant: "info" });
             return false;
           }
-          if (immediate && sessionId === get().activeSessionId) {
+          if (immediate && get().runningSessions[sessionId] && sessionId === get().activeSessionId) {
             // Ctrl+Enter is an explicit same-turn steering action while the
             // current turn still has an identity. During a reconnect the
             // coarse running flag can remain true after the turn id has been
@@ -1038,6 +1047,13 @@ export function createQueueSlice({
           runtime.submittedComposerDrafts.delete(startedIn);
           const failure = queueFailure(error);
           const originalError = messageErrorFromUnknown(error);
+          if (originalError.code === "AGENT_BUSY" && !failure.capacity) {
+            // The IPC admission guard rejected before persisting this input.
+            // Keep the real active turn and let the composer restore its draft.
+            runtime.retractOptimisticUserMessage(startedIn, optimisticMessage);
+            get().showToast(originalError.message, { variant: "info" });
+            return false;
+          }
           const admissionFailure = [
             "HOST_UNAVAILABLE",
             "AGENT_UNAVAILABLE",

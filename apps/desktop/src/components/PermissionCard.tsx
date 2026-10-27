@@ -1,3 +1,4 @@
+import { PermissionCardView } from "@asterdesk/chat-ui/transcript";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import {
@@ -78,78 +79,13 @@ export function PermissionCard({
   );
   const risk = (permission.risk || "high") as "low" | "medium" | "high";
 
-  return (
-    <section
-      className={`permission-card risk-${risk}`}
-      role="region"
-      aria-label={t("permission.title")}
-    >
-      <div className="permission-card-header">
-        <span className="permission-card-title" role="status" aria-live="polite">
-          {t("permission.title")}
-        </span>
-        {queued > 0 ? (
-          <span className="permission-card-queued">
-            {t("permission.queued", { count: queued })}
-          </span>
-        ) : null}
-        <span className={`permission-risk risk-${risk}`}>
-          {t(`permission.risk.${risk}`)}
-        </span>
-      </div>
-      {permission.agentName ? (
-        <div className="permission-card-agent">
-          {t("permission.fromSubagent", { agent: permission.agentName })}
-        </div>
-      ) : null}
-      <div className="permission-card-prompt">
-        <Trans
-          i18nKey="permission.allowPrompt"
-          values={{ tool: permission.toolName }}
-          components={{ highlight: <span className="text-text-primary" /> }}
-        />
-      </div>
-      {permission.reason ? (
-        <div className="permission-card-reason">{permission.reason}</div>
-      ) : null}
-      {argBlocks.length > 0 ? (
-        <div className="permission-card-args">
-          <ToolDetailBlocks blocks={argBlocks} />
-        </div>
-      ) : null}
-      <div className="permission-card-meta">
-        <span title={workspace}>
-          {t("permission.workspace", {
-            workspace: workspace || t("permission.temporarySession"),
-          })}
-        </span>
-        <span role="timer">
-          {t("permission.countdown", { seconds: secondsLeft })}
-        </span>
-      </div>
-      <div className="permission-card-actions">
-        <Button
-          variant="ghost"
-          disabled={resolving}
-          onClick={() => void resolve("deny")}
-        >
-          {t("permission.deny")}
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={resolving}
-          onClick={() => void resolve("allow-session")}
-        >
-          {t("permission.allowSession")}
-        </Button>
-        <Button
-          variant="primary"
-          disabled={resolving}
-          onClick={() => void resolve("allow-once")}
-        >
-          {t("permission.allowOnce")}
-        </Button>
-      </div>
-    </section>
-  );
+  return <PermissionCardView permission={permission} risk={risk} queued={queued} t={t} workspace={workspace}
+    prompt={<Trans i18nKey="permission.allowPrompt" values={{ tool: permission.toolName }} components={{ highlight: <span className="text-text-primary" /> }} />}
+    details={argBlocks.length > 0 ? <ToolDetailBlocks blocks={argBlocks} /> : undefined}
+    countdown={t("permission.countdown", { seconds: secondsLeft })}
+    actions={<>
+      <Button variant="ghost" className="chat-action chat-action-primary" disabled={resolving} onClick={() => void resolve("deny")}>{t("permission.deny")}</Button>
+      <Button variant="secondary" className="chat-action chat-action-primary" disabled={resolving} onClick={() => void resolve("allow-session")}>{t("permission.allowSession")}</Button>
+      <Button variant="primary" className="chat-action chat-action-primary" disabled={resolving} onClick={() => void resolve("allow-once")}>{t("permission.allowOnce")}</Button>
+    </>} />;
 }

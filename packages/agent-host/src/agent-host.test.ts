@@ -265,6 +265,18 @@ describe("AgentHost ingest", () => {
 });
 
 describe("AgentHost turns", () => {
+  it("projects full human queue input without requiring transcript history", async () => {
+    const { host } = build();
+    const active = await host.startTurn(owner, { sessionId: "s1", input: { text: "active" }, context: { requestId: "active" } });
+    const text = "第一行\n" + "完整排队消息".repeat(300);
+    const queued = await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text }, context: { requestId: "queued" } });
+    expect(queued.turn.status).toBe("queued");
+    expect(queued.turn.queuedInput).toEqual({ text, attachmentNames: [] });
+    expect((await host.snapshot("s1")).queuedTurns[0]?.queuedInput?.text).toBe(text);
+    expect(host.getTurn(active.turn.id).queuedInput).toBeUndefined();
+    const callback = await host.startTurn(owner, { sessionId: "s1", admission: "queue", input: { text: "private callback", sessionMessageId: "callback" }, context: { requestId: "callback" } });
+    expect(callback.turn.queuedInput).toBeUndefined();
+  });
   it("serializes same-session admission while independent sessions can start", async () => {
     const { host, runtime, sessions } = build();
     sessions.summaries.set("s2", summary("s2"));
@@ -295,6 +307,9 @@ describe("AgentHost turns", () => {
     const [started, queued] = await Promise.all([first, second]);
     expect(started.turn.status).toBe("running");
     expect(queued.turn.status).toBe("queued");
+    expect(queued.turn.sessionMessageId).toBe("m2");
+    expect(host.queuedTurns("s1")[0]?.sessionMessageId).toBe("m2");
+    expect(started.turn.sessionMessageId).toBe("m1");
     expect(runtime.prompts.filter((request) => request.sessionId === "s1").map((request) => request.sessionMessageId)).toEqual(["m1"]);
     expect(host.queueEntries("s1")[0]?.sessionMessageId).toBe("m2");
     host.ingest(envelope("s1", started.turn.id, { type: "agent_end", messageIds: [] }));

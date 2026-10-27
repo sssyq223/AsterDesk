@@ -404,6 +404,7 @@ impl PlanManager {
         let Some(current) = self.proposal_for_execution(db, execution_id)? else {
             return Err(plan_error("PLAN_EXECUTION_NOT_FOUND"));
         };
+        crate::assistant_identity::require_executor(db, &current.session_id)?;
         if current.execution_state.as_deref() != Some(EXECUTION_QUEUED) {
             return Err(plan_error("PLAN_EXECUTION_STALE"));
         }

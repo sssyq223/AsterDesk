@@ -1,6 +1,7 @@
 import { ErrorCodes, IPC, type LanRemoteIssuePairingRequest, type LanRemoteStatus } from "@asterdesk/shared";
 import type { LanRemoteServer } from "../lan-remote-server";
 import type { IpcRegistrar } from "./types";
+import { publishSidebarSnapshot } from "../sidebar-snapshot";
 
 export type LanRemoteIpcDependencies = {
   registrar: IpcRegistrar;
@@ -17,6 +18,10 @@ function requireServer(server: LanRemoteServer | null): LanRemoteServer {
 }
 
 export function registerLanRemoteIpc({ registrar, getLanRemote }: LanRemoteIpcDependencies): void {
+  registrar.handle(IPC.invoke.sidebarPublish, async (snapshot: unknown) => {
+    await publishSidebarSnapshot(snapshot);
+    return { ok: true };
+  });
   registrar.handle(IPC.invoke.lanRemoteStatus, async (): Promise<LanRemoteStatus> => {
     const server = getLanRemote();
     if (!server) return { running: false, addresses: [], devices: [] };

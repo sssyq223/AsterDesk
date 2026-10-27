@@ -1,0 +1,52 @@
+/* Remote platform tokens only. Component geometry and disclosure styles come from chat-ui/messages.css. */
+#chat,#interactionStack {
+ --ds-text-primary:var(--text);--ds-text-secondary:var(--text);--ds-text-muted:var(--muted);--ds-text-faint:var(--muted);
+ --ds-tile:var(--surface);--ds-bg-main:var(--page);--ds-bg-sidebar:#e2e8ef;--ds-bg-hover:var(--surface-raised);--ds-bg-active:var(--surface-raised);
+ --ds-border:var(--line);--ds-border-subtle:var(--line);--ds-border-strong:var(--line-strong);--ds-accent:var(--text);--ds-warning:var(--warning);--ds-error:var(--danger);--ds-success:var(--success);
+ --ds-activity-ink:var(--muted);--ds-activity-heading:var(--text);--chat-tool-ink:var(--muted);
+ --radius-md:12px;--radius-sm:8px;--radius-round:999px;--leading-chat:1.55;--leading-compact:1.4;--leading-row:18px;
+ --text-base:14px;--text-md:14px;--text-sm:13px;--text-xs:12px;--text-xs-plus:12px;--text-2xs:11px;--font-size-base:14px;--font-size-sm:13px;
+ --font-weight-normal:400;--font-weight-medium:500;--font-weight-semibold:600;--tracking-wide:.02em;
+ --motion-duration-fast:120ms;--motion-duration-normal:180ms;--motion-ease-out:ease-out;
+ --appearance-user-bg:var(--button);--appearance-user-fg:var(--button-text);--appearance-session-bg:#eaf1f5;--appearance-session-fg:#243746;
+}
+:root[data-theme=dark] #chat,:root[data-theme=dark] #interactionStack {--ds-bg-sidebar:#25343f;--appearance-user-bg:#000;--appearance-user-fg:#fff;--appearance-session-bg:#25343f;--appearance-session-fg:#e5eef5}
+/* Reset legacy global mobile button defaults at the platform boundary. */
+#chat button:not(.history-load),#interactionStack button {font:inherit;min-height:0;border:0;background:transparent;color:inherit;font-weight:400}
+#chat .message-row {display:flex;flex-direction:row;padding:12px 0;content-visibility:visible;contain-intrinsic-size:none}
+#chat .message-row.user .message-text,#chat .message-row.session-message .message-text {max-width:none;padding:0;border-radius:0;background:transparent;color:inherit;line-height:inherit}
+#chat .message-row.user .message-bubble {background:var(--appearance-user-bg);color:var(--appearance-user-fg)}
+#chat .message-row.assistant .message-bubble {padding:0}
+#chat .message-text {font-size:var(--mobile-message-size,14px)}
+/* Attachment labels live inside the bubble, whose foreground may invert in dark mode. */
+#chat .message-bubble .message-attachments {margin-bottom:6px}
+#chat .message-bubble .message-attachments:empty {display:none}
+#chat .message-bubble .message-attachment {color:inherit;opacity:1;background:color-mix(in srgb,currentColor 8%,transparent);border:1px solid color-mix(in srgb,currentColor 18%,transparent);padding:3px 7px;font-size:12px;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
+#chat .message-actions {opacity:1;display:flex;align-items:center;flex-wrap:wrap;gap:7px;min-height:24px}
+#chat .message-meta-source {max-width:180px;min-height:24px;padding:2px 0;color:var(--muted);font-size:11px}
+#chat .turn-group {border:0;padding:0 0 20px}
+#chat .turn-group + .turn-group {padding-top:16px}
+#chat .turn-response {padding:0;margin-top:8px}
+#chat .tool-activity-group {width:auto;margin:0}
+#chat .tool-activity-label {font-weight:400;font-size:14px}
+#chat .tool-activity-header {padding:4px 0;min-height:28px;text-align:left}
+#chat .tool-activity-body {display:block;margin:0;padding:0 0 0 12px;border:0}
+#chat .tool-activity-icon {width:16px;height:16px}
+#chat .tool-row {margin:0;border:0;background:transparent;overflow:visible}
+#chat .tool-row-header {display:flex;gap:6px;align-items:center;width:100%;text-align:left;padding:6px 0}
+#chat .tool-row-body pre,#interactionStack pre {max-height:210px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:8px;background:var(--surface-raised);font:12px/1.55 ui-monospace,Consolas,monospace}
+#chat .transcript-runtime-phase:empty {display:none}
+#chat .transcript-runtime-phase {font-size:13px;color:var(--muted)}
+#chat .turn-process-label .transcript-meta-separator {margin-inline:.2em}
+#interactionStack .permission-card,#interactionStack .asktool-card {margin:0;width:100%;max-height:min(60dvh,580px);overflow:auto;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 24px #0000000a}
+#interactionStack .chat-action.chat-action-primary {background:var(--button);color:var(--button-text);padding:7px 13px;min-height:34px;border-radius:10px;font-size:13px}
+#interactionStack .asktool-option {display:flex;width:100%;padding:8px 12px;min-height:36px;border-radius:12px;background:var(--ds-bg-sidebar);text-align:left}
+#interactionStack .asktool-card-actions {justify-content:flex-end;gap:8px}
+#interactionStack .asktool-card-actions .btn-ghost {padding:7px 13px;color:var(--muted)}
+#interactionStack .asktool-indicator {width:12px;height:12px;padding:0;border-radius:50%;background:var(--line)}
+#interactionStack .asktool-indicator.current {outline:1px solid var(--muted);outline-offset:2px}
+#interactionStack .asktool-indicator.answered {background:var(--success)}
+#interactionStack .approval-modes input {width:auto;margin:0 6px 0 0}
+#interactionStack .permission-card-prompt {white-space:pre-wrap;overflow-wrap:anywhere}
+#interactionStack button:disabled {opacity:.5;cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){#chat *{transition:none!important}}

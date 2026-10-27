@@ -393,6 +393,11 @@ export function createSessionSlice({
       };
 
       const alignWorkspace = async (projectPath?: string | null) => {
+        // A coordinator has an internal runtime directory, not a user project.
+        // Resolve durable identity before any workspace mutation (also on cold/history navigation).
+        const assistant = await api.assistantSnapshot();
+        if (!runtime.navigationIntentIsCurrent(intent)) return false;
+        if (assistant.sessions.some(session => session.sessionId === id)) return true;
         if (projectPath) {
           if (
             !sessionMatchesProject(

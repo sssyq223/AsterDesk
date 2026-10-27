@@ -1,4 +1,9 @@
-import { memo, useRef, type MouseEvent as ReactMouseEvent } from "react";
+import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalDialog";
+import { AssistantTimeProvider } from "./AssistantTimeMarker";
+import { memo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
+import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
+import "./assistant-conversation.css";
+import { AssistantChatTasks } from "../../../components/AssistantChatTasks";
 import { useTranslation } from "react-i18next";
 import type { AgentActivity, PlanningState, UiMessage } from "@asterdesk/shared";
 import { proposalKindForMode } from "@asterdesk/shared";
@@ -75,10 +80,13 @@ type ChatTranscriptProps = {
 export const ChatTranscript = memo(function ChatTranscript(
   props: ChatTranscriptProps,
 ) {
+  const assistant = useAssistantPresentation(props.sessionId);
   return (
+    <AssistantPresentationContext.Provider value={assistant}>
     <TranscriptMenuProvider>
-      <TranscriptBody {...props} />
+      {assistant ? <AssistantTimeProvider messages={props.messages}><TranscriptBody {...props} /></AssistantTimeProvider> : <TranscriptBody {...props} />}
     </TranscriptMenuProvider>
+    </AssistantPresentationContext.Provider>
   );
 });
 
@@ -102,6 +110,8 @@ function TranscriptBody({
   sessionLoading = false,
   settleInitial = false,
 }: ChatTranscriptProps) {
+  const assistant = useContext(AssistantPresentationContext);
+  const withdrawal = useAssistantWithdrawal(sessionId);
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, selectText } = useChatTextActions();
@@ -335,7 +345,8 @@ function TranscriptBody({
   const runtimePhase = processRuntimePhase ?? (
     showPlanning ? <PlanningIndicator kind={planningKind} /> : null
   );
-  const runtimeStatusRow = runtimeStatusLane ? (
+  const assistantWaiting = <div className="message-row assistant assistant-waiting-row" data-row-role="assistant"><div className="message-col"><div className="assistant-chat-replies"><div className="assistant-chat-bubble assistant-chat-typing" role="status" aria-label="助理正在回复"><span aria-hidden="true">•••</span></div></div></div></div>;
+  const runtimeStatusRow = runtimeStatusLane ? (assistant ? null : (
     <div
       className="transcript-runtime-status"
       data-pending-turn={showPendingTurn ? "true" : undefined}
@@ -360,7 +371,7 @@ function TranscriptBody({
         {runtimePhase}
       </div>
     </div>
-  ) : null;
+  )) : null;
 
   /*
     The background menu answers the right-clicks no row claimed: the space below
@@ -380,6 +391,10 @@ function TranscriptBody({
         scrollRef,
         contentRef,
         actions: { copyText, selectText },
+        withdrawRound: assistant ? {
+          disabled: transcriptRunning || readingWindow || !messages.some((message) => message.role === "user"),
+          onSelect: withdrawal.request,
+        } : undefined,
         onReturnToLatest: () => {
           onReturnToLatest?.();
           jumpToLatest();
@@ -390,11 +405,12 @@ function TranscriptBody({
 
   return (
     <TranscriptSearchContext.Provider value={searchTarget}>
+    {withdrawal.dialog}
     <TurnProcessDisclosureContext.Provider key={sessionId} value={disclosuresRef.current.choices}>
     <TurnProcessTimingContext.Provider value={timingRef.current.timings}>
     <DisclosureAnchorContext.Provider value={disclosureAnchorNotifier}>
     <div
-      className="thread-wrap"
+      className={`thread-wrap${assistant ? " assistant-conversation" : ""}`}
       ref={wrapRef}
       data-transcript-settling={veilCovering ? "true" : undefined}
     >
@@ -470,7 +486,8 @@ function TranscriptBody({
           {tailAfterEntries.length > 0 ? (
             <TranscriptHistory entries={tailAfterEntries} isRunning={transcriptRunning} />
           ) : null}
-          {runtimeStatusDocked ? (
+          {assistant && transcriptRunning && tailEntry?.kind !== "assistant-turn" ? assistantWaiting : null}
+          {runtimeStatusDocked ? (assistant ? null : (
             <div
               className="transcript-runtime-status"
               data-docked-prompt="true"
@@ -485,7 +502,7 @@ function TranscriptBody({
                 {runtimePhase}
               </div>
             </div>
-          ) : null}
+          )) : null}
           {hasMoreAfter ? (
             <button
               type="button"
@@ -502,6 +519,7 @@ function TranscriptBody({
               result={latestTurnResult}
             />
           ) : null}
+          {assistant && sessionId && paneVisible && !readingWindow ? <AssistantChatTasks key={sessionId} sessionId={sessionId} /> : null}
           {pendingPermission ? (
             <PermissionCard
               key={pendingPermission.requestId}

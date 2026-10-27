@@ -55,6 +55,8 @@ export * from "./trusted-extensions.js";
 export * from "./provider-retry.js";
 export * from "./message-stream.js";
 export * from "./session-collaboration.js";
+export * from "./chat-presentation.js";
+export * from "./chat-ui.js";
 export * from "./session-presentation.js";
 export * from "./session-outcomes.js";
 export * from "./tray-sessions.js";
@@ -64,3 +66,7 @@ export * from "./wallpaper-engine.js";
 export * from "./native-web-search.js";
 export * from "./types/lan-remote.js";
 export * from "./types/relay-remote.js";
+
+export * from "./sidebar-snapshot.js";
+
+export * from "./assistant-tasks.js";

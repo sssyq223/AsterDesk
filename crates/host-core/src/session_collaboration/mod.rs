@@ -1,7 +1,7 @@
 //! Durable provenance, idempotent delivery and turn-bound outcomes. Execution
 //! remains owned by Agent Host; this module never starts a runtime.
 use anyhow::{anyhow, Result};
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
@@ -14,6 +14,8 @@ mod projections;
 mod provenance;
 mod repository;
 mod settlement;
+mod task_grants;
+pub const TASK_GRANTS_SCHEMA: &str = task_grants::SCHEMA;
 pub use provenance::{prepare_append, validate_replacement};
 pub use repository::{get, Message};
 pub use settlement::{begin_turn, recover, settle_turn};
@@ -32,7 +34,50 @@ pub(super) fn string<'a>(input: &'a Value, key: &str, limit: usize) -> Result<&'
     Ok(value)
 }
 
+// Only explicit delegation choices alter a worker's existing authorization.
+fn memory_choice(input: &Value) -> Result<Option<bool>> {
+    input.get("memoryEnabled").map(|v| v.as_bool().ok_or_else(|| anyhow!("INVALID_ARGUMENT: memoryEnabled must be boolean"))).transpose()
+}
+fn memory_receipt_key(id: &str) -> String { format!("collaborationMemory:{id}") }
+fn check_memory_retry(db: &Database, input: &Value, message: &Message) -> Result<()> {
+    let requested = memory_choice(input)?;
+    let previous = db.get_setting(&memory_receipt_key(&message.id))?.and_then(|v| v.as_bool());
+    if previous != requested { return Err(anyhow!("IDEMPOTENCY_CONFLICT: idempotency key reused with different memory choice")); }
+    Ok(())
+}
+fn apply_memory_choice(db: &Database, input: &Value, message: &Message) -> Result<()> {
+    let Some(enabled) = memory_choice(input)? else { return Ok(()); };
+    if crate::assistant_identity::is_assistant(db, &message.target_session_id)? {
+        return Err(anyhow!("PERMISSION_DENIED: cannot alter assistant memory through delegation"));
+    }
+    // The caller owns the delivery transaction. Replays return before this
+    // check, so a running delivery can be reconciled without reauthorizing it.
+    let busy: bool = db.conn().query_row(
+        "SELECT EXISTS(SELECT 1 FROM turns WHERE session_id=?1 AND status='running')
+         OR EXISTS(SELECT 1 FROM session_collaboration_messages WHERE target_session_id=?1 AND status IN ('queued','running'))",
+        params![message.target_session_id], |row| row.get(0),
+    )?;
+    if busy { return Err(anyhow!("AGENT_BUSY: wait for target work to settle before changing memory authorization")); }
+    let mut settings = db.get_setting("activeMemory")?.unwrap_or(json!({"enabled":false,"sessionIds":[]}));
+    if enabled && settings.get("enabled").and_then(Value::as_bool) != Some(true) {
+        return Err(anyhow!("PERMISSION_DENIED: enable memory in desktop settings first"));
+    }
+    let mut ids = settings.get("sessionIds").and_then(Value::as_array).cloned().unwrap_or_default();
+    ids.retain(|v| v.as_str() != Some(message.target_session_id.as_str()));
+    if enabled { ids.push(json!(message.target_session_id)); }
+    if ids.len() > 100 { return Err(anyhow!("INVALID_ARGUMENT: at most 100 memory sessions")); }
+    settings["sessionIds"] = json!(ids);
+    db.set_setting("activeMemory", &settings)?;
+    db.set_setting(&memory_receipt_key(&message.id), &json!(enabled))?;
+    Ok(())
+}
+
 fn send_record(db: &Database, input: &Value, target: &str, kind: &str) -> Result<Message> {
+    send_record_with_hops(db, input, target, kind, None)
+}
+
+// Only the validated durable-grant path may supply a saved hop budget.
+fn send_record_with_hops(db: &Database, input: &Value, target: &str, kind: &str, saved_hops: Option<i64>) -> Result<Message> {
     let source = string(input, "sourceSessionId", 256)?;
     let plugin = string(input, "pluginId", 256)?;
     let content = string(input, "content", 65_536)?;
@@ -51,6 +96,7 @@ fn send_record(db: &Database, input: &Value, target: &str, kind: &str) -> Result
                 "IDEMPOTENCY_CONFLICT: key was already used for another message"
             ));
         }
+        check_memory_retry(db, input, &existing)?;
         return Ok(existing);
     }
     if source == target {
@@ -89,23 +135,39 @@ fn send_record(db: &Database, input: &Value, target: &str, kind: &str) -> Result
         status: "queued".into(),
         notify_on_completion: notify,
         turn_id: None,
-        reply_to_message_id: None,
+        // Bind replies only to a Host-verified delivery in this execution turn.
+        reply_to_message_id: if kind == "message" {
+            if let Some(turn) = input.get("sourceTurnId").and_then(Value::as_str) {
+                db.conn().query_row(
+                    "SELECT id FROM session_collaboration_messages WHERE turn_id=?1 AND target_session_id=?2 AND source_session_id=?3 AND plugin_id=?4 AND status='running' LIMIT 1",
+                    params![turn, source, target, plugin], |row| row.get::<_, String>(0),
+                ).optional()?
+            } else { None }
+        } else { None },
         result: None,
         error: None,
         created_at: at.clone(),
         updated_at: at,
-        remaining_hops: repository::remaining_hops(
-            db,
-            source,
-            input.get("sourceTurnId").and_then(Value::as_str),
-        )?,
+        remaining_hops: match saved_hops {
+            Some(hops) if (1..=8).contains(&hops) => hops,
+            Some(_) => return Err(anyhow!("LIMIT_EXCEEDED: invalid task communication budget")),
+            None => repository::remaining_hops(db, source, input.get("sourceTurnId").and_then(Value::as_str))?,
+        },
         permission_ceiling,
     };
+    apply_memory_choice(db, input, &message)?;
     repository::insert(db, &message, key)?;
     Ok(message)
 }
 
 fn spawn(db: &Database, input: &Value) -> Result<Value> {
+    let tx = db.conn().unchecked_transaction()?;
+    let result = spawn_record(db, input, None, None)?;
+    tx.commit()?;
+    Ok(result)
+}
+
+fn spawn_record(db: &Database, input: &Value, saved_hops: Option<i64>, task_project: Option<&str>) -> Result<Value> {
     let source = string(input, "sourceSessionId", 256)?;
     let plugin = string(input, "pluginId", 256)?;
     let key = string(input, "idempotencyKey", 256)?;
@@ -114,11 +176,11 @@ fn spawn(db: &Database, input: &Value) -> Result<Value> {
         if existing.content != content || existing.kind != "task" {
             return Err(anyhow!("IDEMPOTENCY_CONFLICT"));
         }
+        check_memory_retry(db, input, &existing)?;
         return Ok(json!({"message":existing,"sessionId":existing.target_session_id}));
     }
     // Worker limits are read inside the transaction so the counts cannot go
     // stale between the check and the session/link inserts below.
-    let tx = db.conn().unchecked_transaction()?;
     let is_worker: bool = db.conn().query_row(
         "SELECT EXISTS(SELECT 1 FROM session_collaboration_links WHERE session_id=?1)",
         params![source],
@@ -164,19 +226,19 @@ fn spawn(db: &Database, input: &Value) -> Result<Value> {
                 .get("modelId")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            project_path: parent.summary.project_path,
+            project_path: task_project.map(str::to_owned).or(parent.summary.project_path),
             thinking_level: Some(parent.summary.thinking_level),
             permission_mode: Some(parent.summary.permission_mode),
         },
     )?;
     db.conn().execute("INSERT INTO session_collaboration_links(session_id,created_by_session_id,plugin_id,created_at) VALUES(?1,?2,?3,?4)",params![created.id,source,plugin,now_ms()])?;
-    let message = send_record(db, input, &created.id, "task")?;
-    tx.commit()?;
+    let message = send_record_with_hops(db, input, &created.id, "task", saved_hops)?;
     Ok(json!({"sessionId":created.id,"message":message}))
 }
 
 pub fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
     match method {
+        method if method.starts_with("session.collaboration.taskGrant.") => task_grants::handle(db, method, input),
         "session.collaboration.spawn" => spawn(db, input),
         "session.collaboration.send" => {
             let target = string(input, "sessionId", 256)?;

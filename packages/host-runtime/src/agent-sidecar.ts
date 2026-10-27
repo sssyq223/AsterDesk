@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { enforceAssistantHostPolicy, type AssistantSessionResolver } from "./assistant-host-policy.js";
 import { DEFAULT_RPC_TIMEOUT_MS, readNdjsonLines, rpcTimeoutMs } from "@asterdesk/shared";
 import type { ProcessExitHandler, StderrHandler } from "./host-process.js";
 
@@ -146,6 +147,7 @@ export class AgentSidecar {
   // Tools served by the embedding host itself (e.g. BrowserPreview drives the
   // work panel's WebContentsView) — host-core never sees these.
   private localTools = new Map<string, LocalToolHandler>();
+  private assistantSessionResolver?: AssistantSessionResolver;
   private localToolTimers = new Set<ReturnType<typeof setTimeout>>();
   private projectInstructionResolver: ProjectInstructionResolver | null = null;
   // The sidecar may request a path, but it never chooses the project root.
@@ -289,6 +291,10 @@ export class AgentSidecar {
   }
 
   /** Register a tool the sidecar can call that the embedding host handles locally. */
+  setAssistantSessionResolver(resolve: AssistantSessionResolver): void {
+    this.assistantSessionResolver = resolve;
+  }
+
   setLocalTool(name: string, handler: LocalToolHandler): void {
     this.localTools.set(name, handler);
   }
@@ -447,6 +453,9 @@ export class AgentSidecar {
           );
         }
         const params = (msg.params?.params ?? {}) as Record<string, unknown>;
+        if (this.assistantSessionResolver) {
+          await enforceAssistantHostPolicy(this.assistantSessionResolver, method, params, msg.params?.sourceSessionId);
+        }
         const requestedToolName = String(params.toolName ?? "");
         const planLocalTool =
           requestedToolName === "Skill" ||

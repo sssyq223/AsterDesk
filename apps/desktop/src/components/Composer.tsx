@@ -59,6 +59,7 @@ import { useComposerDraft } from "../features/chat/composer/hooks/useComposerDra
 import { useComposerSubmit } from "../features/chat/composer/hooks/useComposerSubmit";
 import { ComposerImageAttachments } from "../features/chat/composer/ComposerImageAttachments";
 import { ComposerInput } from "../features/chat/composer/ComposerInput";
+import { useAssistantPresentation } from "../lib/assistant-presentation";
 import { useComposerModelMenu } from "../features/chat/composer/hooks/useComposerModelMenu";
 import { ComposerToolbar } from "../features/chat/composer/ComposerToolbar";
 import { ComposerStatus } from "../features/chat/composer/ComposerStatus";
@@ -96,6 +97,8 @@ export function Composer({
   const settings = useAppStore((s) => s.settings);
   const sessions = useAppStore((s) => s.sessions);
   const activeSessionId = useAppStore((s) => s.activeSessionId);
+  const assistant = useAssistantPresentation(activeSessionId);
+
   const activeSessionSummary = sessions.find(
     (session) => session.id === activeSessionId,
   );
@@ -271,11 +274,11 @@ export function Composer({
   const textareaMetricsRef = useRef<{ lineHeight: number; verticalChrome: number } | null>(null);
   const appliedHeightRef = useRef<number | null>(null);
   const appliedOverflowRef = useRef<string | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     textareaMetricsRef.current = null;
     appliedHeightRef.current = null;
     appliedOverflowRef.current = null;
-  }, [variant]);
+  }, [variant, assistant]);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -308,7 +311,8 @@ export function Composer({
       el.style.height = "auto";
       content = el.scrollHeight;
     }
-    const next = Math.max(COMPOSER_MIN_HEIGHT_PX, Math.min(content, maxHeight));
+    const minHeight = assistant ? Math.ceil(metrics.lineHeight + metrics.verticalChrome) : COMPOSER_MIN_HEIGHT_PX;
+    const next = Math.max(minHeight, Math.min(content, maxHeight));
     const overflowY = content > maxHeight ? "auto" : "hidden";
     if (appliedHeightRef.current !== next || el.style.height !== `${next}px`) {
       el.style.height = `${next}px`;
@@ -318,7 +322,7 @@ export function Composer({
       el.style.overflowY = overflowY;
       appliedOverflowRef.current = overflowY;
     }
-  }, [value]);
+  }, [value, variant, assistant]);
 
 
   const activeSession = sessions.find((session) => session.id === activeSessionId);
@@ -564,7 +568,7 @@ export function Composer({
         />
         <div
           ref={composerShellRef}
-          className={`composer-shell${inputBlocked ? " is-gated" : ""}${
+          className={`composer-shell${assistant ? " assistant-simple-composer assistant-message-composer" : ""}${inputBlocked ? " is-gated" : ""}${
             dropTargetActive ? " is-drop-target" : ""
           }`}
           onDragEnter={onComposerDragEnter}
@@ -585,7 +589,7 @@ export function Composer({
             imagePreview={draft.imagePreview}
             inputRef={ref}
             value={value}
-            placeholderText={placeholderText}
+            placeholderText={assistant ? "发送消息" : placeholderText}
             placeholderKey={`${variant}-${placeholderIndex}-${placeholderText}`}
             inputBlocked={inputBlocked}
             pasting={pasting}
@@ -609,6 +613,7 @@ export function Composer({
             }}
           />
           <ComposerToolbar
+            assistantSimple={Boolean(assistant)}
             t={t}
             mode={mode}
             planningLive={planningLive}
@@ -626,7 +631,7 @@ export function Composer({
             modelMenu={modelMenu}
             modelLabel={modelLabel}
             thinkingLabel={thinkingLabel}
-            contextUsage={composerContextUsage ?? null}
+            contextUsage={assistant ? null : composerContextUsage ?? null}
             enhancementDraft={enhancementDraft}
             value={value}
             modelReady={modelReady}
@@ -640,7 +645,7 @@ export function Composer({
             hasDraftContent={hasDraftContent}
             abort={abort}
             submit={submit}
-            projectBranch={activeSessionSummary?.projectPath?.trim() ? workspaceBranch : undefined}
+            projectBranch={!assistant && activeSessionSummary?.projectPath?.trim() ? workspaceBranch : undefined}
             openGitWorkspace={() => openGitWorkspace(toolWorkPanelTab("git"))}
           />
         </div>

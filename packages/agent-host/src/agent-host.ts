@@ -133,6 +133,7 @@ type TurnRecord = RacpTurn & {
 };
 
 type SessionState = {
+  contextUsage?: RacpSessionSnapshot["contextUsage"];
   id: string;
   revision: number;
   status: RacpSessionStatus;
@@ -727,6 +728,18 @@ export class AgentHost {
   }
 
   /** Promote a queued turn to the end of its session's priority block ("send now"). */
+  async editQueuedTurn(principal: Principal, turnId: string, content: string): Promise<RacpTurn> {
+    this.requireRole(principal, "turn/edit");
+    const state = this.stateForTurn(turnId), turn = state.turns.get(turnId)!;
+    await this.withAdmission(state.id, async () => {
+      if (turn.status !== "queued" || this.deliveredImmediate.has(turnId) || this.uncertainImmediate.has(turnId)) throw racpError("CONFLICT", "only undelivered queued input can be edited");
+      await this.queue.editText(state.id, turnId, content);
+    });
+    this.emit(state, "turn.queued", { turn: this.toRacpTurn(state, turn) }, { turnId });
+    this.notifyQueue(state.id);
+    return this.toRacpTurn(state, turn);
+  }
+
   async prioritizeTurn(principal: Principal, turnId: string): Promise<RacpTurn> {
     this.requireRole(principal, "turn/prioritize");
     const state = this.stateForTurn(turnId);
@@ -767,7 +780,12 @@ export class AgentHost {
   private afterQueueMove(state: SessionState, turnId: string): void {
     this.renumberQueue(state);
     const turn = state.turns.get(turnId);
-    if (turn) this.emit(state, "turn.queued", { turn: this.toRacpTurn(state, turn) }, { turnId });
+    if (turn) {
+      // Every observer needs all changed positions, not just the dragged row.
+      for (const queued of this.queuedTurns(state.id)) {
+        this.emit(state, "turn.queued", { turn: queued }, { turnId: queued.id });
+      }
+    }
     this.notifyQueue(state.id);
     this.queue.resume(state.id);
     void this.drain(state.id);
@@ -837,6 +855,7 @@ export class AgentHost {
       session: this.toRacpSession(resolved, state),
       ...(activeTurn ? { activeTurn: this.toRacpTurn(state, activeTurn) } : {}),
       queuedTurns: this.queue.list(sessionId).map((record) => this.toRacpTurn(state, this.ensureTurn(state, record.id))),
+      ...((page.contextUsage || state.contextUsage) ? { contextUsage: { ...page.contextUsage, ...state.contextUsage } } : {}),
       items: page.items,
       activeItems: [...state.activeItems.values()],
       pendingApprovals: this.approvals.list(sessionId),
@@ -1178,6 +1197,17 @@ export class AgentHost {
   }
 
   private applyStatus(state: SessionState, status: AgentStatus): void {
+    const previous = state.contextUsage;
+    const epoch = status.contextGeneration ?? previous?.contextGeneration ?? 0;
+    if (epoch >= (previous?.contextGeneration ?? 0)) {
+      const tokens = status.contextTokens ?? status.contextDiagnostics?.durableTokens;
+      const fresh = epoch > (previous?.contextGeneration ?? 0);
+      state.contextUsage = {
+        ...(fresh ? {} : previous), contextGeneration: epoch,
+        ...(typeof tokens === "number" && Number.isFinite(tokens) && tokens >= 0 ? { contextTokens: tokens } : {}),
+        ...(typeof status.contextWindow === "number" && status.contextWindow > 0 ? { contextWindow: status.contextWindow } : {}),
+      };
+    }
     if (status.isRunning) {
       state.status = status.pendingToolConfirmations > 0 ? "waiting_permission" : "running";
     } else if (state.status === "running" || state.status === "waiting_permission") {
@@ -1327,12 +1357,18 @@ export class AgentHost {
 
   private toRacpTurn(state: SessionState, turn: TurnRecord): RacpTurn {
     const position = turn.status === "queued" ? this.queue.position(state.id, turn.id) : undefined;
+    const queued = this.queue.find(turn.id);
+    const sessionMessageId = turn.sessionMessageId ?? queued?.sessionMessageId;
     return {
       id: turn.id,
       sessionId: turn.sessionId,
       status: turn.status,
       admission: turn.admission,
       ...(position ? { queuePosition: position } : {}),
+      ...(sessionMessageId ? { sessionMessageId } : {}),
+      ...(turn.status === "queued" && queued && !sessionMessageId ? {
+        queuedInput: { text: queued.content, attachmentNames: (queued.attachments ?? []).map((attachment) => attachment.name) },
+      } : {}),
       effectivePermissionMode: turn.effectivePermissionMode,
       ...(turn.idempotencyKey ? { idempotencyKey: turn.idempotencyKey } : {}),
       ...(turn.startedAt ? { startedAt: turn.startedAt } : {}),

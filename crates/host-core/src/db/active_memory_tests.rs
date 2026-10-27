@@ -221,10 +221,134 @@ fn memory_management_v22_migration_preserves_pending_and_confirmed_origins() {
     db.conn().execute_batch("INSERT INTO memory_candidates SELECT * FROM old_candidates; DROP TABLE old_candidates; PRAGMA user_version=22;").unwrap();
     drop(db);
     let migrated=Database::open(&path).unwrap();
-    assert_eq!(migrated.conn().query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),23);
+    assert_eq!(migrated.conn().query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),SCHEMA_VERSION);
     crate::sessions::delete_session(&migrated,"pilot").unwrap();
     let all=migrated.memory_manage(&json!({})).unwrap(); assert_eq!(all["total"],1); assert_eq!(all["candidateTotal"],1);
     assert_eq!(all["origins"][0]["title"],"Migration source");
     assert_eq!(migrated.memory_candidate_get(&p.id).unwrap().unwrap().status,"pending");
     assert!(migrated.memory_manage(&json!({"action":"accept","id":p.id})).unwrap()["memory"].is_object());
+}
+
+#[test]
+fn assistant_memory_is_independent_isolated_durable_and_revocable() {
+    let root = std::env::var_os("PI_SCRATCH_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = tempfile::tempdir_in(root).unwrap();
+    let path = dir.path().join("assistant-memory.sqlite");
+    let id;
+    {
+        let db = enabled_db(&path);
+        crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
+        crate::assistant_identity::register(&db, "excluded").unwrap();
+        db.set_setting("activeMemory", &json!({"enabled":false,"sessionIds":[]})).unwrap();
+        assert!(db.active_memory_allowed("excluded").unwrap());
+        assert!(!db.active_memory_allowed("pilot").unwrap());
+        let args = json!({"title":"Verified project update", "content":"AsterDesk: task abc reported tests passed; review still pending", "scope":"daily"});
+        let saved = db.execute_memory_tool("memory_save", &args, "excluded", None).unwrap();
+        id = saved["id"].as_str().unwrap().to_string();
+        assert!(saved["scopeKey"].as_str().unwrap().contains("assistant-memory:excluded"));
+        let again = db.execute_memory_tool("memory_save", &args, "excluded", None).unwrap();
+        assert_eq!(saved["id"], again["id"]);
+        assert!(db.execute_memory_tool("memory_save", &json!({"title":"Commitment","content":"Ask before architecture changes","scope":"session"}), "excluded", None).is_ok());
+        assert!(db.execute_memory_tool("memory_save", &json!({"title":"No project","content":"no implicit project write","scope":"project"}), "excluded", None).is_err());
+        db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"]})).unwrap();
+        assert!(db.execute_memory_tool("memory_get", &json!({"id":id}), "pilot", None).is_err());
+        assert!(!db.active_memory_directory("pilot", None, None, 0, 20).unwrap().to_string().contains("Verified project update"));
+        assert!(db.active_memory_directory("excluded", None, None, 0, 20).unwrap().to_string().contains("Verified project update"));
+    }
+    let db = Database::open(&path).unwrap();
+    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
+    assert!(db.execute_memory_tool("memory_get", &json!({"id":id}), "excluded", None).is_ok());
+    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"],"assistantEnabled":false})).unwrap();
+    assert!(db.active_memory_allowed("pilot").unwrap());
+    assert!(db.execute_memory_tool("memory_get", &json!({"id":id}), "excluded", None).is_err());
+    assert!(db.active_memory_directory("excluded", None, None, 0, 20).is_err());
+    assert!(db.memory_get(&id, false).unwrap().is_some());
+}
+
+#[test]
+fn assistant_cross_project_grant_is_read_only_bounded_and_revocable() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let db = enabled_db(&dir.path().join("pi.sqlite"));
+    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
+    crate::assistant_identity::register(&db, "excluded").unwrap();
+    let saved = db.execute_memory_tool("memory_save", &json!({
+        "title":"ProjectFingerprint", "content":format!("ProjectFingerprint {}", "verified ".repeat(200)),
+        "scope":"project"
+    }), "pilot", project.to_str()).unwrap();
+    let id = json!({"id":saved["id"]});
+    let query = json!({"query":"ProjectFingerprint"});
+    assert!(db.execute_memory_tool("memory_get", &id, "excluded", None).is_err());
+    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":true})).unwrap();
+    let results = db.execute_memory_tool("memory_recall", &query, "excluded", None).unwrap();
+    assert_eq!(results[0]["id"], saved["id"]);
+    assert!(results[0]["preview"].as_str().unwrap().chars().count() <= 600);
+    assert!(results[0].get("content").is_none());
+    assert_eq!(db.execute_memory_tool("memory_get", &id, "excluded", None).unwrap()["content"], saved["content"]);
+    for tool in ["memory_update","memory_forget","memory_restore"] {
+        assert!(db.execute_memory_tool(tool, &id, "excluded", None).is_err());
+    }
+    assert!(db.execute_memory_tool("memory_get", &id, "pilot", None).is_err());
+    assert!(!db.execute_memory_tool("memory_recall", &query, "pilot", None).unwrap().to_string().contains("ProjectFingerprint"));
+    assert!(db.execute_memory_tool("memory_search", &json!({"query":"ProjectFingerprint","date":"2026-02-30"}), "excluded", None).is_err());
+    let dated = db.execute_memory_tool("memory_save", &json!({"title":"DatedFingerprint","content":"DatedFingerprint verified","date":"2026-10-13"}), "pilot", project.to_str()).unwrap();
+    let matches = db.execute_memory_tool("memory_search", &json!({"query":"DatedFingerprint","date":"2026-10-13","limit":1}), "excluded", None).unwrap();
+    assert_eq!(matches.as_array().unwrap().len(), 1);
+    assert_eq!(matches[0]["id"], dated["id"]);
+    db.memory_forget(saved["id"].as_str().unwrap()).unwrap();
+    assert!(db.execute_memory_tool("memory_get", &id, "excluded", None).is_err());
+    assert!(db.execute_memory_tool("memory_recall", &query, "excluded", None).unwrap().as_array().unwrap().is_empty());
+    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":false})).unwrap();
+    assert!(db.execute_memory_tool("memory_get", &json!({"id":dated["id"]}), "excluded", None).is_err());
+}
+
+
+#[test]
+fn handoff_update_preserves_one_record_and_rejects_stale_progress() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = enabled_db(&dir.path().join("progress.sqlite"));
+    let initial = db.execute_memory_tool("memory_save", &json!({"title":"Handoff: progress fixture",
+        "content":"Status: partial; Done: parser; Verified: unit tests; Remaining: integration; Blockers: sandbox; Pending user decisions: acceptance; Next step: obtain sandbox; Observed time: initial"}), "pilot", None).unwrap();
+    let updated = db.execute_memory_tool("memory_update", &json!({"id":initial["id"],"expectedRevision":initial["revision"],
+        "content":"Status: partial; Done: parser and integration; Verified: unit and integration tests; Remaining: user acceptance; Blockers: none; Pending user decisions: acceptance; Next step: wait for user; Observed time: later"}), "pilot", None).unwrap();
+    assert_eq!(updated["id"], initial["id"]);
+    assert_eq!(updated["revision"].as_i64().unwrap(), initial["revision"].as_i64().unwrap()+1);
+    assert!(db.execute_memory_tool("memory_update", &json!({"id":initial["id"],"expectedRevision":initial["revision"],"content":"Status: completed"}), "pilot", None).is_err());
+    let saved = db.execute_memory_tool("memory_get", &json!({"id":initial["id"]}), "pilot", None).unwrap();
+    assert!(saved["content"].as_str().unwrap().contains("Remaining: user acceptance"));
+    assert!(!saved["content"].as_str().unwrap().contains("Blockers: sandbox"));
+    let records = db.execute_memory_tool("memory_list", &json!({"scope":"daily"}), "pilot", None).unwrap();
+    assert_eq!(records.as_array().unwrap().len(),1);
+}
+
+#[test]
+fn assistant_directory_is_opt_in_paginated_metadata_not_progress() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = enabled_db(&dir.path().join("directory.sqlite"));
+    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
+    crate::assistant_identity::register(&db,"excluded").unwrap();
+    let args=json!({"sessionQuery":"Directory fixture"});
+    assert!(db.assistant_session_summaries("excluded",&args).is_err());
+    for n in 0..25 {
+        crate::sessions::create_session(&db,Some(format!("Directory fixture {n}")),None,None,None,None).unwrap();
+    }
+    db.set_setting("activeMemory",&json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":true})).unwrap();
+    assert!(db.assistant_session_summaries("pilot",&args).is_err());
+    assert_eq!(db.active_memory_directory("excluded",None,None,0,4).unwrap()["assistantCrossProjectRead"],true);
+    let first=db.assistant_session_summaries("excluded",&args).unwrap();
+    assert_eq!(first["sessions"].as_array().unwrap().len(),20);
+    assert_eq!(first["hasMore"],true);
+    assert_eq!(first["nextOffset"],20);
+    let second=db.assistant_session_summaries("excluded",&json!({"sessionQuery":"Directory fixture","offset":20})).unwrap();
+    assert_eq!(second["sessions"].as_array().unwrap().len(),5);
+    assert_eq!(second["hasMore"],false);
+    for entry in first["sessions"].as_array().unwrap() {
+        assert!(entry.get("content").is_none());
+        assert!(entry.get("messages").is_none());
+        assert!(entry.get("completed").is_none());
+        assert!(!second["sessions"].as_array().unwrap().iter().any(|e|e["sessionId"]==entry["sessionId"]));
+    }
+    db.set_setting("activeMemory",&json!({"enabled":true,"sessionIds":["pilot"],"assistantCrossProjectRead":false})).unwrap();
+    assert!(db.assistant_session_summaries("excluded",&args).is_err());
 }

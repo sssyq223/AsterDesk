@@ -222,6 +222,28 @@
         "type": "integer",
         "minimum": 1
       },
+      "sessionMessageId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "queuedInput": {
+        "type": "object",
+        "required": [
+          "text",
+          "attachmentNames"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "attachmentNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "effectivePermissionMode": {
         "anyOf": [
           {
@@ -523,6 +545,35 @@
       "generatedAt"
     ],
     "properties": {
+      "contextUsage": {
+        "type": "object",
+        "properties": {
+          "display": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "used"
+              },
+              {
+                "type": "string",
+                "const": "remaining"
+              }
+            ]
+          },
+          "contextTokens": {
+            "type": "number",
+            "minimum": 0
+          },
+          "contextWindow": {
+            "type": "number",
+            "minimum": 1
+          },
+          "contextGeneration": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      },
       "session": {
         "type": "object",
         "required": [
@@ -723,6 +774,28 @@
             "type": "integer",
             "minimum": 1
           },
+          "sessionMessageId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "queuedInput": {
+            "type": "object",
+            "required": [
+              "text",
+              "attachmentNames"
+            ],
+            "properties": {
+              "text": {
+                "type": "string"
+              },
+              "attachmentNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "effectivePermissionMode": {
             "anyOf": [
               {
@@ -846,6 +919,28 @@
             "queuePosition": {
               "type": "integer",
               "minimum": 1
+            },
+            "sessionMessageId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "queuedInput": {
+              "type": "object",
+              "required": [
+                "text",
+                "attachmentNames"
+              ],
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "attachmentNames": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
             },
             "effectivePermissionMode": {
               "anyOf": [

@@ -69,10 +69,10 @@ function createService(overrides = {}) {
   const deps = {
     getHost: overrides.getHost ?? (() => overrides.host ?? null),
     getSidecar: () => (overrides.sidecar === undefined ? {} : overrides.sidecar),
-    getBridge: () => overrides.bridge ?? null,
-    getActiveTurn: (sessionId) => (overrides.activeTurns ?? {})[sessionId],
+    getBridge: overrides.getBridge ?? (() => overrides.bridge ?? null),
+    getActiveTurn: overrides.getActiveTurn ?? ((sessionId) => (overrides.activeTurns ?? {})[sessionId]),
     flushTranscript: overrides.flushTranscript ?? (async () => true),
-    isPluginLoaded: () => overrides.pluginLoaded ?? true,
+    isPluginLoaded: overrides.isPluginLoaded ?? (() => overrides.pluginLoaded ?? true),
     isQuitting: () => overrides.quitting ?? false,
     onChanged: () => changes.push({}),
     log: (message, data) => logs.push({ message, data }),
@@ -351,4 +351,43 @@ test("spawn never substitutes the first delegation model when current and defaul
   const host = spawnHost({ providerId: "removed", modelId: "missing" }, "missing-default");
   await assert.rejects(invokeSpawn(spawnService(host), { task: "Review the diff" }), { code: "MODEL_NOT_CONFIGURED" });
   assert.deepEqual(methodCalls(host, "session.collaboration.spawn"), []);
+});
+
+function sendInput() { return { source: 'plugin', pluginContext: { pluginId: 'plugin.test', sessionId: 'source-session', turnId: 'source-turn', invocationId: 'invocation' } }; }
+function grantFixture(options = {}) {
+  let active = 'source-turn', enabled = true;
+  const grant = { id: 'grant', taskId: 'task', sourceSessionId: 'source-session', sourceTurnId: 'source-turn', pluginId: 'plugin.test', providerId: 'provider-a', modelId: 'default-model', expiresAt: Date.now()+60000, revokedAt: null };
+  const message = sessionMessage({ id: 'durable', kind: 'task', status: 'queued', ...options.message });
+  const host = createHost('host', (method, args) => {
+    if (method === 'providers.list') return {providers: SPAWN_PROVIDERS};
+    if (method === 'settings.get') return {defaultProviderId:'provider-a',defaultModelId:'default-model'};
+    if (method === 'session.get') return {session:{providerId:'provider-a',modelId:'default-model'}};
+    if (method === 'session.collaboration.taskGrant.create') return {grant:{...grant,...args}};
+    if (method === 'session.collaboration.taskGrant.get') return {grant};
+    if (method === 'session.collaboration.taskGrant.dispatch') return {message};
+    if (method === 'session.collaboration.message') return {message};
+    if (method === 'session.collaboration.canDispatch') return {allowed:true};
+    throw Error(`Unexpected ${method}`);
+  });
+  const starts=[];
+  const bridge={agentHost:{startTurn:async(...args)=>{starts.push(args);if(options.failStart)throw Error('runtime offline')}},queue:{list:()=>[],enqueue:async()=>{}}};
+  const {service}=createService({getHost:()=>host,getActiveTurn:()=>active,isPluginLoaded:()=>enabled,getBridge:()=>bridge,...options.deps});
+  return {service,host,grant,starts,endTurn:()=>active=undefined,disable:()=>enabled=false};
+}
+test('durable grant uses authenticated active source and existing model selection',async()=>{
+ const f=grantFixture();const grant=await f.service.createTaskGrant(sendInput(),{taskId:'task',expiresAt:Date.now()+60000});
+ assert.equal(grant.sourceSessionId,'source-session');assert.equal(grant.providerId,'provider-a');
+ f.endTurn();await assert.rejects(f.service.createTaskGrant(sendInput(),{taskId:'other',expiresAt:Date.now()+60000}),/active, host-authenticated/);
+ assert.equal(methodCalls(f.host,'session.collaboration.taskGrant.create').length,1);
+});
+test('durable dispatch continues after source ends but refuses disabled plugin',async()=>{
+ const f=grantFixture();f.endTurn();await f.service.dispatchTaskGrant('grant',{content:'work',idempotencyKey:'one'});assert.equal(f.starts.length,1);
+ f.disable();await assert.rejects(f.service.dispatchTaskGrant('grant',{content:'work',idempotencyKey:'two'}),/not enabled/);assert.equal(methodCalls(f.host,'session.collaboration.taskGrant.dispatch').length,1);
+});
+test('runtime admission failure retains durable receipt instead of failing the work',async()=>{
+ const f=grantFixture({failStart:true});await assert.rejects(f.service.dispatchTaskGrant('grant',{content:'work',idempotencyKey:'one'}),/runtime offline/);
+ assert.equal(methodCalls(f.host,'session.collaboration.fail').length,0);
+});
+test('expired task grant is rejected before dispatch',async()=>{
+ const f=grantFixture();f.grant.expiresAt=0;await assert.rejects(f.service.dispatchTaskGrant('grant',{content:'work',idempotencyKey:'one'}),/no longer valid/);assert.equal(f.starts.length,0);
 });

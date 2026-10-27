@@ -552,6 +552,12 @@ export type MemoryCandidate = {
   resolvedAt?: number;
 };
 export const api = {
+  onAssistantTasksChanged: (listener: () => void) => window.piDesktop?.on(IPC.event.assistantTasksChanged, () => listener()) ?? (() => undefined),
+  assistantSnapshot: () => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantSnapshot),
+  assistantOpen: (projectPath?: string) => invoke<{projectPath:string;sessionId:string}>(IPC.invoke.assistantOpen, projectPath),
+  assistantCreate: (input: import("@asterdesk/shared").AssistantCreateInput) => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantCreate, input),
+  assistantControl: (input: import("@asterdesk/shared").AssistantControlInput) => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantControl, input),
+  publishSidebar: (snapshot: import("@asterdesk/shared").SidebarSnapshot) => invoke<{ ok: true }>(IPC.invoke.sidebarPublish, snapshot),
   getVersion: () => invoke<AppVersionInfo>(IPC.invoke.appGetVersion),
   health: () => invoke<HostHealth>(IPC.invoke.appHealth),
   getOnboarding: () => invoke<OnboardingState>(IPC.invoke.appGetOnboarding),
@@ -663,6 +669,10 @@ export const api = {
   getSettings: () => invoke<AppSettings>(IPC.invoke.settingsGet).then(normalizeSettings),
   setSettings: (settings: AppSettings) =>
     invoke(IPC.invoke.settingsSet, validateSettingsWrite(settings)),
+  setAssistantPersona: (assistantPersona: string) => {
+    if (assistantPersona.length > 8000) throw new Error("Assistant role must be at most 8000 characters");
+    return invoke(IPC.invoke.settingsSet, { assistantPersona });
+  },
   getDataDir: () =>
     invoke<{ path: string; restartRequired: boolean; configurable: boolean }>(
       IPC.invoke.dataDirGet,
@@ -811,8 +821,8 @@ export const api = {
       projectPath,
       entries,
     }),
-  memorySettingsGet: (sessionId: string) => invoke<{ enabled: boolean; sessionIds: string[]; active: boolean }>(IPC.invoke.memorySettingsGet, { sessionId }),
-  memorySettingsSet: (input: { enabled: boolean; sessionIds: string[] }) => invoke<{ enabled: boolean; sessionIds: string[] }>(IPC.invoke.memorySettingsSet, input),
+  memorySettingsGet: (sessionId: string) => invoke<{ enabled: boolean; sessionIds: string[]; active: boolean; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean; assistant?: boolean }>(IPC.invoke.memorySettingsGet, { sessionId }),
+  memorySettingsSet: (input: { enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean }) => invoke<{ enabled: boolean; sessionIds: string[]; assistantEnabled?: boolean; assistantCrossProjectRead?: boolean }>(IPC.invoke.memorySettingsSet, input),
   listMemories: (sessionId: string, scope: DurableMemory["scope"], includeDeleted = false, date?: string) =>
     invoke<{ memories: DurableMemory[] }>(IPC.invoke.memoryList, { sessionId, scope, includeDeleted, date }),
   searchMemories: (sessionId: string, scope: DurableMemory["scope"], query: string, date?: string) =>
@@ -890,8 +900,8 @@ export const api = {
       IPC.invoke.scheduledRun,
       id,
     ),
-  replaceSessionMessages: (sessionId: string, messages: UiMessage[]) =>
-    invoke(IPC.invoke.sessionReplaceMessages, { sessionId, messages }),
+  replaceSessionMessages: (sessionId: string, messages: UiMessage[], withdrawLastUserId?: string) =>
+    invoke(IPC.invoke.sessionReplaceMessages, { sessionId, messages, withdrawLastUserId }),
   saveSessionRevision: (input: {
     sessionId: string;
     rootUserId: string;

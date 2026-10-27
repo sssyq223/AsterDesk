@@ -5,6 +5,8 @@ import * as React from "react";
 import * as jsxRuntime from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import * as chatUi from "@asterdesk/chat-ui/transcript";
+import { sessionMessageDisplayText } from "@asterdesk/shared";
 
 const t = (key, values) => values?.name ? `${key}: ${values.name}` : key;
 const store = {
@@ -34,6 +36,8 @@ function loadComponent(name, extras = {}) {
   });
   const imports = {
     react: React,
+    "@asterdesk/chat-ui/transcript": chatUi,
+    "../../../lib/session-message-display": { sessionMessageDisplayText },
     "react/jsx-runtime": jsxRuntime,
     "react-i18next": { useTranslation: () => ({ t }) },
     "../../../stores/app-store": { useAppStore },
@@ -94,7 +98,7 @@ test("an attributed session message names its source and cannot be edited as hum
   const html = render({ ...userMessage, sessionMessage: provenance });
   assert.match(html, /class="message-row session-message"/);
   assert.match(html, /data-session-message-kind="task"/);
-  assert.match(html, /source-session-id/);
+  assert.doesNotMatch(html, /source-session-id/);
   assert.match(html, /sessionCollaboration.receivedFrom: Parent review/);
   assert.match(html, /sessionCollaboration.openSource: Parent review/);
   assert.match(html, /Review the changes/);

@@ -1,3 +1,5 @@
+import { assistantVisibleParts } from "./assistant-visible-parts";
+import { AssistantTimeMarker } from "./AssistantTimeMarker";
 import {
   Fragment,
   memo,
@@ -5,6 +7,7 @@ import {
   useRef,
   useEffect,
   useState,
+  useContext,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
@@ -58,6 +61,7 @@ import {
   useTranscriptMenu,
 } from "./TranscriptMenu";
 import { TurnProcess } from "./TurnProcess";
+import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
 import { useStreamingText } from "../../../lib/streaming-text";
 
 type AssistantTurnProps = {
@@ -348,6 +352,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   runtimePhase,
   processPhase,
 }: AssistantTurnProps) {
+  const assistant = useContext(AssistantPresentationContext);
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, selectText } = useChatTextActions();
@@ -398,7 +403,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         kind="assistant"
         className="message-action-timestamp"
       />
-      {complete ? (
+      {!assistant && complete ? (
         <>
           <CopyButton text={content} label={t("chat.copy")} />
           <TooltipButton
@@ -455,6 +460,7 @@ export const AssistantTurn = memo(function AssistantTurn({
     owned by a single message part could not offer them honestly.
   */
   const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (assistant) return;
     // The native/context menu interaction clears the browser selection before
     // its action item is clicked. Capture the selected phrase now, while the
     // right-click event still carries the original range.
@@ -633,7 +639,21 @@ export const AssistantTurn = memo(function AssistantTurn({
         {/* Change marker: live process rows and the runtime phase stay under
             one assistant turn so retry/output reconciliation cannot reparent
             the timing lane or shrink the transcript between snapshots. */}
-        {groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current) ? (
+        {assistant ? (
+          <>
+          <div className="assistant-chat-replies">
+            {assistantVisibleParts(entry.parts).map((part) => part.kind === "error" ? (
+              <div key={part.id} className="assistant-chat-bubble assistant-chat-error" role="status">{part.text}</div>
+            ) : (
+              <Fragment key={part.message.id}><AssistantTimeMarker messageId={part.message.id} /><div className="assistant-chat-bubble">
+                <StreamingAssistantMessage message={part.message} isActive={isActive} />
+              </div></Fragment>
+            ))}
+            {isActive && !entry.parts.some(part => part.kind === "message" && part.message.role === "assistant" && part.message.status === "streaming" && part.message.content?.trim()) ? <div className="assistant-chat-bubble assistant-chat-typing" role="status" aria-label="助理正在回复"><span aria-hidden="true">•••</span></div> : null}
+          </div>
+            {metaActions}
+          </>
+        ) : groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current) ? (
           <>
             <TurnProcess processParts={process} turnParts={entry.parts} isActive={isActive}
               turnKey={entry.requestId ? `request:${entry.requestId}` : `turn:${entry.id}`}
@@ -679,7 +699,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         ) : (
           projectThinkingVisibility(entry.parts, showThinking).map((part, index) => renderPart(part, index))
         )}
-        {!isActive && (metaMessage || complete || metaActions) ? (
+        {!assistant && !isActive && (metaMessage || complete || metaActions) ? (
           <MessageMeta
             modelId={metaMessage?.modelId}
             providerId={metaMessage?.providerId}

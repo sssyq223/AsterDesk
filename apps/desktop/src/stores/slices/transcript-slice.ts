@@ -52,6 +52,7 @@ export function createTranscriptSlice({
   | "clearError"
   | "activateMessageRevision"
   | "deleteMessage"
+  | "withdrawAssistantRound"
   | "rollbackWorkspaceChange"
   | "abort"
 > {
@@ -347,6 +348,39 @@ export function createTranscriptSlice({
           error: error instanceof Error ? error.message : String(error),
           errorCode: (error as { code?: string })?.code ?? null,
         });
+      }
+    },
+
+    withdrawAssistantRound: async (messageId) => {
+      const initial = get();
+      const sessionId = initial.activeSessionId;
+      if (!sessionId || initial.isRunning || initial.runningSessions[sessionId]
+        || initial.composerPrefill || initial.pendingPlans[sessionId]?.status === "pending"
+        || initial.queuedPrompts[sessionId]?.length) throw new Error("请等待当前回复和排队消息结束后再撤回。");
+      set({ isRunning: true });
+      try {
+        const full = await runtime.loadFullSessionMessages(sessionId);
+        if (!full || get().activeSessionId !== sessionId) throw new Error("会话已切换，请重试。");
+        const index = full.findLastIndex(m => m.role === "user");
+        const target = full[index];
+        if (index < 0 || target.id !== messageId || target.attachments?.length
+          || full.slice(index).some(m => m.sessionMessage)) {
+          throw new Error("仅可撤回最近一轮纯文本问答，包含附件或协作回执的轮次暂不支持。");
+        }
+        const kept = full.slice(0, index);
+        await api.replaceSessionMessages(sessionId, kept, messageId);
+        const history = { messageStart: 0, hasMoreBefore: false };
+        runtime.cacheSessionTranscript(sessionId, kept, history);
+        set(current => ({
+          ...(current.activeSessionId === sessionId ? { messages: kept,
+            composerPrefill: { sessionId, onlyWhenEmpty: true, text: target.command || target.content, fileReferences: [] } } : {}),
+          sessionHistory: { ...current.sessionHistory, [sessionId]: history },
+          latestTurnResults: withoutRecordKey(current.latestTurnResults, sessionId),
+          sessionOutcomes: withoutRecordKey(current.sessionOutcomes, sessionId),
+          error: null, errorCode: null,
+        }));
+      } finally {
+        set(current => current.activeSessionId === sessionId ? { isRunning: !!current.runningSessions[sessionId] } : {});
       }
     },
 

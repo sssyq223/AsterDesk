@@ -49,6 +49,7 @@ const ErrorCodes = {
 } as const;
 
 export type SessionLaunchRuntimeDependencies = {
+  isAssistantSession?: (sessionId: string) => Promise<boolean>;
   runtimeState: RuntimeState;
   logger: Logger;
   userMcp: UserMcpRuntime;
@@ -96,6 +97,7 @@ export function createSessionLaunchRuntime({
   modelsDevModelFor,
   effectiveSubagentModelConfig,
   normalizeThinkingLevel,
+  isAssistantSession,
 }: SessionLaunchRuntimeDependencies) {
   const isHostUnavailable = (error: unknown): boolean =>
     (error as { errorCode?: string } | null | undefined)?.errorCode ===
@@ -267,16 +269,20 @@ export function createSessionLaunchRuntime({
     } = {},
   ) {
     if (!runtimeState.host) throw new Error("host unavailable");
+    const assistantCoordinator = await isAssistantSession?.(sessionId) === true;
     await modelsDevCatalog.ensureLoaded();
     const commandShell = (await resolveEffectiveCommandShell()).effective!;
     const providers = await runtimeState.host!.call<{ providers: RuntimeProvider[] }>(
       "providers.list",
       { includeDisabled: false },
     );
-    const requestedProviderId = overrides.providerId ?? session.providerId;
+    const requestedProviderId = assistantCoordinator
+      ? settings.defaultProviderId ?? overrides.providerId ?? session.providerId
+      : overrides.providerId ?? session.providerId;
     const extensionAgentKey = requestedProviderId
       ? trustedExtensionAgentKeyFromProviderId(requestedProviderId)
       : undefined;
+    if (assistantCoordinator && extensionAgentKey) throw new Error("私人助理暂不支持扩展 Agent，请选择原生模型");
     const provider: RuntimeProvider = extensionAgentKey
       ? {
           id: requestedProviderId!,
@@ -312,7 +318,8 @@ export function createSessionLaunchRuntime({
     }
     const modelId = isExtensionAgent
       ? overrides.modelId ?? session.modelId
-      : (provider.id === requestedProviderId
+      : (assistantCoordinator && provider.id === settings.defaultProviderId ? settings.defaultModelId : undefined) ||
+      (provider.id === requestedProviderId
         ? overrides.modelId ?? session.modelId
         : undefined) ||
       (provider.id === settings.defaultProviderId
@@ -618,6 +625,8 @@ export function createSessionLaunchRuntime({
       modelId,
       projectPath,
       sidecarParams: {
+        assistantCoordinator,
+        assistantPersona: assistantCoordinator ? settings.assistantPersona : undefined,
         sessionId,
         mode: normalizeMode(
           overrides.mode ?? session.mode ?? settings.defaultMode ?? "agent",
@@ -647,7 +656,7 @@ export function createSessionLaunchRuntime({
           supportedThinkingLevels: [...thinkingCapabilities.supportedThinkingLevels],
           ...(modelConfig ? { modelConfig } : {}),
         },
-        pluginTools: [
+        pluginTools: assistantCoordinator ? [{name:"AssistantStatus",description:"查询已登记任务与汇报。找普通项目会话时传 sessionQuery（空字符串浏览最近会话）；须用户开启跨项目只读授权。只返回有限元数据，不读取聊天正文，不授予执行权限。",parameters:{type:"object",properties:{sessionQuery:{type:"string",maxLength:256},offset:{type:"integer",minimum:0,maximum:100000}},additionalProperties:false}}, {name:"AssistantProposeTask",description:"将用户明确交办的工作保存为待确认提案，不授予权限、不派工。用户须在聊天任务确认卡或任务与汇报中核对并确认。不要凭空填写验收标准或时间；缺少重要信息先询问。",parameters:{type:"object",additionalProperties:false,required:["title","objective","acceptance","projectPath"],properties:{projectPath:{type:"string",description:"本次任务执行的已登记项目绝对路径。先查 AssistantStatus 的项目列表；含糊时先问用户。不是助理的身份或固定工作范围。"},title:{type:"string",maxLength:200},objective:{type:"string",maxLength:16000},acceptance:{type:"string",maxLength:8000},reportAt:{type:"number",description:"可选，未来24小时内的Unix毫秒时间戳；仅在用户明确要求且时区已知时填写"}}}}] : [
           ...plugins
             .getTools()
             .filter((tool) => pluginActiveInProject(tool.pluginId, projectPath))
@@ -672,10 +681,10 @@ export function createSessionLaunchRuntime({
         ],
         // Plugin skills (D174): only the catalog crosses to the sidecar; the
         // document body is fetched on demand through the local `Skill` tool.
-        pluginSkills,
+        pluginSkills: assistantCoordinator ? [] : pluginSkills,
         // Trusted extensions enabled for this project (spec 16 §3.2). The set
         // is part of the runtime match, so a toggle retires the runtime.
-        trustedExtensions: plugins
+        trustedExtensions: assistantCoordinator ? [] : plugins
           .getAgentExtensions()
           .filter((extension) => pluginActiveInProject(extension.pluginId, projectPath))
           .map((extension) => ({
@@ -685,7 +694,7 @@ export function createSessionLaunchRuntime({
             source: "plugin" as const,
             root: extension.root,
           })),
-        allowSubagents: settings.allowSubagents !== false,
+        allowSubagents: !assistantCoordinator && settings.allowSubagents !== false,
         subagents: subagentCatalog.definitions,
         subagentProviders: subagentBindings.providers,
         subagentModelKeys,

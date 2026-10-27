@@ -1,0 +1,269 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { dirname } from "node:path";
+
+export type TaskState = "pending" | "selecting" | "dispatching" | "running" | "reviewing" | "retry_wait" | "needs_confirmation" | "paused" | "cancelling" | "completed" | "cancelled";
+export type TaskPhase = "work" | "review";
+export type Candidate = { sessionId: string; projectPath: string; summary: string; reusable: boolean };
+export type TaskReceipt = { sessionId: string; messageId: string };
+export type TaskOutcome = { status: "pending" | "running" | "waiting_user" | "completed" | "failed" | "cancelled" | "interrupted"; summary?: string; retryable?: boolean };
+export type TaskReport = { taskId: string; sourceSessionId: string; title: string; state: TaskState; summary?: string; reason?: string; observedAt: number };
+export type AssistantTask = {
+  id: string; sourceSessionId: string; projectPath: string; title: string; objective: string; acceptance: string;
+  state: TaskState; phase: TaskPhase; createdAt: number; updatedAt: number;
+  attempt: number; retryAt?: number; dispatchKey: string; selectedSessionId?: string;
+  workSessionId?: string; receipt?: TaskReceipt; candidates?: Candidate[];
+  summary?: string; workSummary?: string; reviewSummary?: string; reason?: string; reportAt?: number; reported?: boolean;
+  resumeState?: TaskState; transportFailures?: number; transportRetryAt?: number; lastError?: string;
+  reportFailures?: number; reportRetryAt?: number; reportError?: string; preparedReport?: TaskReport;
+  pausedState?: TaskState; pausedReason?: string;
+  events: { at: number; state: TaskState; note: string }[];
+};
+export type TaskLedger = { version: 1; tasks: AssistantTask[] };
+export interface TaskStore { load(): Promise<TaskLedger>; save(ledger: TaskLedger): Promise<void>; }
+export interface TaskPorts {
+  now(): number;
+  candidates(task: AssistantTask): Promise<Candidate[]>;
+  // Adapter MUST persist this idempotencyKey and return the same receipt on replay.
+  dispatch(task: AssistantTask, idempotencyKey: string): Promise<TaskReceipt>;
+  outcome(task: AssistantTask, receipt: TaskReceipt): Promise<TaskOutcome>;
+  // Delivery MUST be idempotent across process restarts; it cannot require an LLM.
+  report(report: TaskReport, idempotencyKey: string): Promise<void>;
+  // Cancel only this receipt, never a session's unrelated/newer turn.
+  cancel(task: AssistantTask, receipt: TaskReceipt): Promise<void>;
+}
+const copy = <T>(value: T): T => structuredClone(value);
+function bounded(value: string, name: string, max: number): string {
+  if (typeof value !== "string" || !value.trim() || value.length > max) throw new Error(`Invalid ${name}`);
+  return value.trim();
+}
+const states = new Set<TaskState>(["pending", "selecting", "dispatching", "running", "reviewing", "retry_wait", "needs_confirmation", "paused", "cancelling", "completed", "cancelled"]);
+export function validateLedger(value: unknown): asserts value is TaskLedger {
+  const ledger = value as TaskLedger;
+  if (!ledger || ledger.version !== 1 || !Array.isArray(ledger.tasks)) throw new Error("Invalid assistant task ledger; refusing to reset it");
+  const ids = new Set<string>();
+  for (const task of ledger.tasks) {
+    if (!task || !task.id || ids.has(task.id) || !states.has(task.state) || !["work", "review"].includes(task.phase) ||
+        !task.sourceSessionId || !task.projectPath || !task.objective || !task.acceptance || !task.dispatchKey ||
+        !Number.isFinite(task.createdAt) || !Number.isFinite(task.updatedAt) || !Number.isInteger(task.attempt) || task.attempt < 0 || !Array.isArray(task.events)) {
+      throw new Error("Invalid persisted assistant task; refusing to execute it");
+    }
+    for (const key of ["reportAt", "retryAt", "transportRetryAt", "reportRetryAt"] as const) {
+      if (task[key] !== undefined && !Number.isFinite(task[key])) throw new Error(`Invalid task ${key}`);
+    }
+    if (task.receipt && (!task.receipt.sessionId || !task.receipt.messageId)) throw new Error("Invalid task receipt");
+    if (task.phase === "review" && task.receipt?.sessionId === task.workSessionId) throw new Error("Review receipt is not independent");
+    if (task.candidates && (!Array.isArray(task.candidates) || task.candidates.some(row => !row || typeof row.sessionId !== "string" || typeof row.summary !== "string" || typeof row.projectPath !== "string" || typeof row.reusable !== "boolean"))) throw new Error("Invalid session candidates");
+    for (const state of [task.resumeState, task.pausedState]) if (state !== undefined && !states.has(state)) throw new Error("Invalid resume state");
+    if (task.preparedReport && (task.preparedReport.taskId !== task.id || task.preparedReport.sourceSessionId !== task.sourceSessionId || !states.has(task.preparedReport.state) || !Number.isFinite(task.preparedReport.observedAt))) throw new Error("Invalid prepared report");
+    for (const value of [task.transportFailures, task.reportFailures]) {
+      if (value !== undefined && (!Number.isInteger(value) || value < 0)) throw new Error("Invalid retry count");
+    }
+    ids.add(task.id);
+  }
+}
+/** One main-process owner only. Never use a renderer path or a model-supplied path. */
+export class FileTaskStore implements TaskStore {
+  private readonly path: string;
+  constructor(path: string) { this.path = path; }
+  async load(): Promise<TaskLedger> {
+    try {
+      const value: unknown = JSON.parse(await readFile(this.path, "utf8"));
+      validateLedger(value); return value;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, tasks: [] };
+      throw error;
+    }
+  }
+  async save(ledger: TaskLedger): Promise<void> {
+    validateLedger(ledger);
+    await mkdir(dirname(this.path), { recursive: true });
+    const temporary = `${this.path}.${randomUUID()}.tmp`;
+    try {
+      const handle = await open(temporary, "wx", 0o600);
+      try { await handle.writeFile(JSON.stringify(ledger), "utf8"); await handle.sync(); }
+      finally { await handle.close(); }
+      await rename(temporary, this.path);
+    } finally { await unlink(temporary).catch(() => undefined); }
+  }
+}
+
+/** No timers, models, transcript reads or authorization shortcuts live in this core.
+ * The host adapter supplies trusted provenance, approval decisions and clock ticks. */
+export class AssistantTasks {
+  private ledger: TaskLedger = { version: 1, tasks: [] };
+  private ready = false;
+  private tail: Promise<unknown> = Promise.resolve();
+  private readonly store: TaskStore;
+  private readonly ports: TaskPorts;
+  constructor(store: TaskStore, ports: TaskPorts) { this.store = store; this.ports = ports; }
+  private serial<T>(action: () => Promise<T>): Promise<T> {
+    const result = this.tail.then(action); this.tail = result.catch(() => undefined); return result;
+  }
+  private async load() {
+    if (!this.ready) { const value = await this.store.load(); validateLedger(value); this.ledger = copy(value); this.ready = true; }
+  }
+  private async update(id: string, change: (task: AssistantTask) => void) {
+    const next = copy(this.ledger), task = next.tasks.find(row => row.id === id);
+    if (!task) throw new Error("Task not found");
+    change(task); task.updatedAt = this.ports.now();
+    await this.store.save(next); this.ledger = next; return copy(task);
+  }
+  private transition(task: AssistantTask, state: TaskState, note: string) {
+    task.state = state; task.reason = note.slice(0, 2000);
+    task.events.push({ at: this.ports.now(), state, note: task.reason });
+  }
+  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "reportAt">, registrationId?: string): Promise<AssistantTask> {
+    return this.serial(async () => {
+      await this.load();
+      const id = registrationId ? bounded(registrationId, "registration id", 80) : randomUUID(), now = this.ports.now();
+      const existing = this.ledger.tasks.find(task => task.id === id);
+      if (existing) {
+        for (const key of ["sourceSessionId", "projectPath", "title", "objective", "acceptance", "reportAt"] as const) {
+          if (existing[key] !== input[key]) throw new Error("Task registration idempotency conflict");
+        }
+        return copy(existing);
+      }
+      if (input.reportAt !== undefined && (!Number.isFinite(input.reportAt) || (input.reportAt < now && !registrationId))) throw new Error("reportAt must be a future absolute timestamp");
+      const task: AssistantTask = {
+        id, sourceSessionId: bounded(input.sourceSessionId, "source session", 200), projectPath: bounded(input.projectPath, "project", 4096),
+        title: bounded(input.title, "title", 200), objective: bounded(input.objective, "objective", 16000), acceptance: bounded(input.acceptance, "acceptance", 8000),
+        state: "pending", phase: "work", attempt: 0, dispatchKey: `${id}:work:0`, createdAt: now, updatedAt: now,
+        ...(input.reportAt !== undefined ? { reportAt: input.reportAt } : {}), events: [{ at: now, state: "pending", note: "任务已保存，等待安排工作会话" }],
+      };
+      const next = copy(this.ledger); next.tasks.push(task); await this.store.save(next); this.ledger = next; return copy(task);
+    });
+  }
+  async list(sourceSessionId: string): Promise<AssistantTask[]> {
+    return this.serial(async () => { await this.load(); return copy(this.ledger.tasks.filter(task => task.sourceSessionId === sourceSessionId)); });
+  }
+  /** Stops new dispatch/retries. An already running worker is not silently interrupted. */
+  async pause(sourceSessionId: string, id: string): Promise<AssistantTask> {
+    return this.serial(async () => {
+      await this.load(); const task = this.ledger.tasks.find(row => row.id === id && row.sourceSessionId === sourceSessionId);
+      if (!task) throw new Error("Task not found");
+      if (["completed", "cancelled", "cancelling"].includes(task.state)) throw new Error("Task cannot be paused");
+      if (task.state === "paused") return copy(task);
+      return this.update(id, row => { row.pausedState = row.state; row.pausedReason = row.reason; this.transition(row, "paused", "任务调度已暂停；已运行的工作会话不会被自动中断"); });
+    });
+  }
+  /** Only a trusted user-control adapter may call this; never accept a worker report as approval. */
+  async confirm(sourceSessionId: string, id: string, decision: { action: "resume" | "complete" | "cancel"; sessionId?: string; note: string }): Promise<AssistantTask> {
+    return this.serial(async () => {
+      await this.load(); const task = this.ledger.tasks.find(row => row.id === id && row.sourceSessionId === sourceSessionId);
+      if (!task) throw new Error("Task not found");
+      bounded(decision.note, "confirmation note", 2000);
+      if (!["resume", "complete", "cancel"].includes(decision.action)) throw new Error("Unknown confirmation action");
+      if (task.state === "completed" || task.state === "cancelled") throw new Error("Task is already terminal");
+      if (decision.action === "cancel") {
+        // Persist a stop barrier before touching the worker, so a crash cannot re-dispatch.
+        // Unknown dispatch outcome must be reconciled by idempotency key before
+        // cancelling; otherwise a worker might be running without its receipt.
+        if (!task.receipt && (task.state === "dispatching" || task.pausedState === "dispatching" || task.resumeState === "dispatching")) {
+          return this.update(id, row => { row.resumeState = "dispatching"; this.transition(row, "needs_confirmation", "派工结果尚未确认，需先核对派工回执，不能声称已取消"); });
+        }
+        return this.update(id, row => { row.transportFailures = 0; row.transportRetryAt = undefined; this.transition(row, "cancelling", decision.note); });
+      }
+      if (task.state === "paused" && decision.action === "resume") {
+        return this.update(id, row => { const state = row.pausedState || "pending"; const reason = row.pausedReason || decision.note; row.pausedState = undefined; row.pausedReason = undefined; this.transition(row, state, reason); });
+      }
+      if (task.state !== "needs_confirmation") throw new Error("Task is not waiting for confirmation");
+      if (decision.action === "complete") {
+        if (task.phase !== "review" || task.reviewSummary === undefined || !task.receipt) throw new Error("Review evidence is required before completion");
+        return this.update(id, row => this.transition(row, "completed", decision.note));
+      }
+      if (task.resumeState) {
+        return this.update(id, row => { const state = row.resumeState!; row.resumeState = undefined; row.transportFailures = 0; row.transportRetryAt = undefined; this.transition(row, state, decision.note); });
+      }
+      if (task.receipt) throw new Error("Resolve the worker's approval or cancellation before resuming");
+      if (decision.sessionId && !task.candidates?.some(row => row.sessionId === decision.sessionId && row.reusable)) throw new Error("Session is not an eligible candidate");
+      return this.update(id, row => {
+        row.selectedSessionId = decision.sessionId; row.candidates = undefined;
+        this.transition(row, "dispatching", decision.note);
+      });
+    });
+  }
+  private async run(task: AssistantTask) {
+    if (task.state === "cancelling") {
+      if (task.receipt) await this.ports.cancel(copy(task), task.receipt);
+      await this.update(task.id, row => this.transition(row, "cancelled", "任务已取消，工作会话保留")); return;
+    }
+    if (task.state === "pending" || task.state === "selecting") {
+      if (task.state === "pending") task = await this.update(task.id, row => this.transition(row, "selecting", "查找有相关上下文的工作会话"));
+      const candidates = (await this.ports.candidates(copy(task))).filter(row => row.reusable && row.projectPath === task.projectPath && row.sessionId !== task.sourceSessionId && row.sessionId !== task.workSessionId);
+      await this.update(task.id, row => {
+        // A single same-project session is not proof that its context fits this objective.
+        row.candidates = candidates.slice(0, 20).map(candidate => ({ ...candidate, summary: candidate.summary.slice(0, 2000) }));
+        this.transition(row, candidates.length ? "needs_confirmation" : "dispatching", candidates.length ? "请确认复用哪个已有会话，或明确新开会话" : "未找到可复用会话，准备新建");
+      }); return;
+    }
+    if (task.state === "retry_wait") {
+      if ((task.retryAt ?? Infinity) > this.ports.now()) return;
+      task = await this.update(task.id, row => this.transition(row, "dispatching", "到达重试时间"));
+    }
+    if (task.state === "dispatching") {
+      // Intent/key were committed before dispatch. A lost response reuses this key.
+      const receipt = await this.ports.dispatch(copy(task), task.dispatchKey);
+      if (!receipt?.messageId || !receipt.sessionId) throw new Error("Invalid dispatch receipt");
+      if (receipt.sessionId === task.sourceSessionId) throw new Error("Worker cannot be the assistant source session");
+      if (task.selectedSessionId && receipt.sessionId !== task.selectedSessionId) throw new Error("Dispatch receipt does not match selected session");
+      if (task.phase === "review" && receipt.sessionId === task.workSessionId) throw new Error("Review must use an independent session");
+      await this.update(task.id, row => { row.receipt = receipt; if (row.phase === "work") row.workSessionId = receipt.sessionId; this.transition(row, row.phase === "work" ? "running" : "reviewing", "派工回执已保存"); }); return;
+    }
+    if (!["running", "reviewing", "needs_confirmation"].includes(task.state) || !task.receipt || task.resumeState !== undefined || task.reviewSummary !== undefined) return;
+    const outcome = await this.ports.outcome(copy(task), task.receipt);
+    if (outcome.status === "pending" || outcome.status === "running") {
+      if (task.state === "needs_confirmation") await this.update(task.id, row => this.transition(row, row.phase === "work" ? "running" : "reviewing", "工作会话已恢复"));
+      return;
+    }
+    if (outcome.status === "waiting_user") { if (task.state !== "needs_confirmation") await this.update(task.id, row => this.transition(row, "needs_confirmation", "工作会话等待用户确认；不自动批准")); return; }
+    if (outcome.status === "completed") {
+      await this.update(task.id, row => {
+        row.summary = (outcome.summary || "未提供结果摘要").slice(0, 8000);
+        if (row.phase === "work") { row.workSummary = row.summary; row.phase = "review"; row.attempt = 0; row.receipt = undefined; row.selectedSessionId = undefined; row.dispatchKey = `${row.id}:review:0`; this.transition(row, "selecting", "工作会话已结束，安排独立评审，尚未认定任务完成"); }
+        else { row.reviewSummary = row.summary; this.transition(row, "needs_confirmation", "评审结束，等待用户验收"); }
+      }); return;
+    }
+    if (outcome.status === "failed" && outcome.retryable === true && task.attempt < 3) {
+      await this.update(task.id, row => {
+        row.attempt++; row.retryAt = this.ports.now() + Math.min(30 * 60_000, 60_000 * 2 ** (row.attempt - 1));
+        row.receipt = undefined; row.selectedSessionId = task.receipt?.sessionId; row.dispatchKey = `${row.id}:${row.phase}:${row.attempt}`;
+        this.transition(row, "retry_wait", "模型暂时不可用，任务已保存，等待重试");
+      }); return;
+    }
+    await this.update(task.id, row => this.transition(row, "needs_confirmation", (outcome.summary || `执行${outcome.status}，需要用户处理`).slice(0, 2000)));
+  }
+  async tick(): Promise<{ errors: { taskId: string; error: string }[] }> {
+    return this.serial(async () => {
+      await this.load(); const errors: { taskId: string; error: string }[] = [];
+      for (const id of this.ledger.tasks.map(task => task.id)) {
+        let task = copy(this.ledger.tasks.find(row => row.id === id)!);
+        // Reports are independent of model availability and task success.
+        if (task.reportAt !== undefined && task.reportAt <= this.ports.now() && !task.reported && (task.reportRetryAt ?? 0) <= this.ports.now()) {
+          try {
+            if (!task.preparedReport) task = await this.update(id, row => { row.preparedReport = { taskId: row.id, sourceSessionId: row.sourceSessionId, title: row.title, state: row.state, summary: row.summary, reason: row.reason, observedAt: this.ports.now() }; });
+            await this.ports.report(copy(task.preparedReport!), `${id}:scheduled-report`);
+            task = await this.update(id, row => { row.reported = true; row.reportError = undefined; row.reportRetryAt = undefined; });
+          }
+          catch (error) {
+            errors.push({ taskId: id, error: String(error) });
+            task = await this.update(id, row => { row.reportFailures = (row.reportFailures || 0) + 1; row.reportError = String(error).slice(0, 2000); row.reportRetryAt = this.ports.now() + Math.min(30 * 60_000, 60_000 * 2 ** Math.min(row.reportFailures - 1, 5)); });
+          }
+        }
+        if (["completed", "cancelled", "paused"].includes(task.state) || (task.state === "needs_confirmation" && task.resumeState !== undefined) || (task.transportRetryAt ?? 0) > this.ports.now()) continue;
+        try {
+          await this.run(task);
+          if (task.transportFailures) await this.update(id, row => { row.transportFailures = 0; row.transportRetryAt = undefined; row.lastError = undefined; });
+        } catch (error) {
+          errors.push({ taskId: id, error: String(error) });
+          await this.update(id, row => {
+            row.transportFailures = (row.transportFailures || 0) + 1; row.lastError = String(error).slice(0, 2000);
+            if (row.transportFailures >= 3) { row.resumeState = row.state; this.transition(row, "needs_confirmation", "连续连接失败，任务已保存，等待确认后重试"); }
+            else row.transportRetryAt = this.ports.now() + 60_000 * 2 ** (row.transportFailures - 1);
+          });
+        }
+      }
+      return { errors };
+    });
+  }
+}

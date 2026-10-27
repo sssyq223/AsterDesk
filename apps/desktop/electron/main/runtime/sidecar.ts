@@ -23,6 +23,9 @@ import type { RuntimeState } from "./context";
 import type { FinishTurn } from "./plans";
 
 export type SidecarRuntimeDependencies = {
+  assistantManagementStatus?: (sessionId: string, lookup?: { sessionQuery?: string; offset?: number }) => Promise<unknown>;
+  assistantProposeTask: (sessionId: string, toolCallId: string, args: any) => Promise<unknown>;
+  isAssistantSession: (sessionId: string) => Promise<boolean>;
   runtimeState: RuntimeState;
   steeringReplies: Set<string>;
   logger: Logger;
@@ -58,6 +61,9 @@ export type SidecarRuntimeDependencies = {
 };
 
 export function createSidecarRuntime({
+  assistantManagementStatus,
+  assistantProposeTask,
+  isAssistantSession,
   runtimeState,
   steeringReplies,
   logger,
@@ -166,6 +172,7 @@ export function createSidecarRuntime({
     }
   };
   const wireSidecar = (s: AgentSidecar) => {
+    s.setAssistantSessionResolver(isAssistantSession);
 
   s.onNotification((method, params) => {
     if (method === "native.agent.event") {
@@ -521,6 +528,13 @@ export function createSidecarRuntime({
   // Plugin skills (D174): the model loads a declared skill document by id.
   // Served in main because the plugin runtime — and the plugin directories —
   // live here, not in host-core.
+  s.setLocalTool("AssistantProposeTask", async ({ sessionId, toolCallId, args }) => ({
+    ok:true, content:JSON.stringify(await assistantProposeTask(sessionId, toolCallId, args))
+  }));
+  s.setLocalTool("AssistantStatus", async ({ sessionId, args }) => {
+    if (!assistantManagementStatus) throw new Error("Assistant management is unavailable");
+    return {ok:true,content:JSON.stringify(await assistantManagementStatus(sessionId, args as { sessionQuery?: string; offset?: number }))};
+  });
   s.setLocalTool("Skill", async ({ args, sessionId }) => {
     const id = String((args as { id?: unknown })?.id ?? "").trim();
     if (!id) {

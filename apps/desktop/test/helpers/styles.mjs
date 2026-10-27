@@ -1,6 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
+const SHARED_SIDEBAR = new URL("../../../../packages/chat-ui/src/sidebar.css", import.meta.url);
+const expandShared = value => value.replace(/@import "@asterdesk\/chat-ui\/(sidebar|messages)\.css";/g, (_, name) => readFileSync(new URL(`../../../../packages/chat-ui/src/${name}.css`, import.meta.url), "utf8"));
+
 const ENTRY = new URL("../../src/styles/globals.css", import.meta.url);
 const IMPORT_RE = /^@import "\.\/([A-Za-z0-9-]+\.css)";$/gm;
 
@@ -22,7 +25,7 @@ export async function loadStyles() {
     await Promise.all(
       names.map(async (name) => [
         name,
-        await readFile(new URL(`../../src/styles/${name}`, import.meta.url), "utf8"),
+        expandShared(await readFile(new URL(`../../src/styles/${name}`, import.meta.url), "utf8")),
       ]),
     ),
   );
@@ -33,6 +36,6 @@ export async function loadStyles() {
 export function loadStylesSync() {
   const entry = readFileSync(ENTRY, "utf8");
   return entry.replace(IMPORT_RE, (_line, name) =>
-    readFileSync(new URL(`../../src/styles/${name}`, import.meta.url), "utf8"),
+    expandShared(readFileSync(new URL(`../../src/styles/${name}`, import.meta.url), "utf8")),
   );
 }

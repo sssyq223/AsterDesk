@@ -1,3 +1,4 @@
+import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -209,7 +210,8 @@ import {
   reduceRequestContext,
   type RequestContextReductionDiagnostics,
 } from "./request-context-reduction.js";
-import { ACTIVE_MEMORY_PROMPT, activeMemoryDirectoryPrompt, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
+import { memoryLifecyclePrompt } from "./memory-lifecycle.js";
+import { ACTIVE_MEMORY_PROMPT, ASSISTANT_MEMORY_PROMPT, activeMemoryDirectoryPrompt, activeMemoryEnabled, isMemoryTool } from "./active-memory.js";
 import {
   mergeProviderHeaders,
   providerHeadersEqual,
@@ -362,6 +364,7 @@ function mutationTerminationAdvice(
   return "Re-read the live file, regenerate a narrower Edit, and avoid repeating the same payload.";
 }
 export const TOOL_SEARCH_NAME = "ToolSearch";
+import { assistantToolAllowed, restrictAssistantTools } from "./assistant-tool-policy.js";
 /** Stands in for a persisted tool row that never recorded a result. */
 const MISSING_TOOL_RESULT_PLACEHOLDER = "[no tool result recorded]";
 
@@ -1282,6 +1285,8 @@ export type AgentRuntimeOptions = {
    * `ASTERDESK_COMPACTION_STRATEGY` and otherwise summarizes.
    */
   compactionStrategy?: CompactionStrategy;
+  assistantCoordinator?: boolean;
+  assistantPersona?: string;
   /** Plugin agent tools to expose to the model this session. */
   pluginTools?: PluginToolDef[];
   /** Plugin skills advertised in the system prompt and loaded via `Skill`. */
@@ -1317,6 +1322,8 @@ export type AgentRuntimeOptions = {
 };
 
 export type RuntimeMatchConfig = {
+  assistantCoordinator?: boolean;
+  assistantPersona?: string;
   mode: Mode;
   behaviorMode?: AgentBehaviorMode;
   provider: RuntimeProviderConfig;
@@ -2028,10 +2035,12 @@ export class DesktopAgentRuntime {
   private onEvent: (envelope: AgentEventEnvelope) => void;
   private streamSink: StreamCoalescer;
   private baseSystemPrompt: string;
+  private assistantPersona = "";
   private planningState: PlanningState;
   private pendingPlanId?: string;
   private currentAssistant?: UiMessage;
   private pluginTools: PluginToolDef[];
+  private readonly assistantCoordinator: boolean;
   private pluginSkills: PluginSkillDef[];
   private trustedExtensionSpecs: TrustedExtensionSpec[];
   private extensionRunner?: TrustedExtensionRunner;
@@ -2265,8 +2274,9 @@ export class DesktopAgentRuntime {
     this.streamSink = createStreamCoalescer(opts.onEvent);
     this.onEvent = (envelope) => this.streamSink.push(envelope);
     this.pluginTools = opts.pluginTools ?? [];
-    this.pluginSkills = opts.pluginSkills ?? [];
-    this.trustedExtensionSpecs = opts.trustedExtensions ?? [];
+    this.assistantCoordinator = opts.assistantCoordinator === true;
+    this.pluginSkills = this.assistantCoordinator ? [] : opts.pluginSkills ?? [];
+    this.trustedExtensionSpecs = this.assistantCoordinator ? [] : opts.trustedExtensions ?? [];
     this.allowSubagents = opts.allowSubagents !== false;
     this.subagents = opts.subagents ?? [];
     this.subagentProviders = opts.subagentProviders ?? {};
@@ -2382,6 +2392,8 @@ Delegation rules:
           .filter(Boolean)
           .join("\n\n")
       : defaultSystemPrompt;
+    this.assistantPersona = this.assistantCoordinator ? normalizeAssistantPersona(opts.assistantPersona) : "";
+    if (this.assistantCoordinator) this.baseSystemPrompt += `\n\n${ASSISTANT_COORDINATOR_PROMPT}${assistantPersonaPrompt(this.assistantPersona)}`;
     this.agent = new Agent({
       streamFn: (m, context, options) => {
         this.setAgentActivity({
@@ -2583,7 +2595,7 @@ Delegation rules:
       this.mode,
       [
         this.baseSystemPrompt,
-        this.activeMemory && this.mode === "agent" ? [ACTIVE_MEMORY_PROMPT, this.memoryDirectoryPrompt].filter(Boolean).join("\n\n") : "",
+        this.activeMemory && this.mode === "agent" ? [ACTIVE_MEMORY_PROMPT, this.assistantCoordinator ? ASSISTANT_MEMORY_PROMPT : "", memoryLifecyclePrompt(this.assistantCoordinator), this.memoryDirectoryPrompt].filter(Boolean).join("\n\n") : "",
         ...(optionalToolsPrompt ? [optionalToolsPrompt] : []),
         ...(projectPrompt ? [projectPrompt] : []),
         ...(memoryPrompt ? [memoryPrompt] : []),
@@ -2810,6 +2822,8 @@ Delegation rules:
 
   /** True when this runtime can be reused for a prompt with the given config. */
   matches(config: RuntimeMatchConfig): boolean {
+    if (this.assistantCoordinator !== (config.assistantCoordinator === true)) return false;
+    if (this.assistantCoordinator && this.assistantPersona !== normalizeAssistantPersona(config.assistantPersona)) return false;
     const requestedPluginTools = config.pluginTools ?? [];
     const requestedPluginSkills = config.pluginSkills ?? [];
     const current = this.pluginTools.map((t) => t.name).sort().join(",");
@@ -3675,6 +3689,7 @@ Delegation rules:
         signal,
         onUpdate,
       ) => {
+        if (this.assistantCoordinator && !assistantToolAllowed(toolName)) throw new Error("PERMISSION_DENIED: assistant management tools only");
         await this.loadPathInstructions(toolName, params);
         const hostCall = hostToolParams(toolName, params);
         const hostToolName = hostCall.toolName;
@@ -4329,7 +4344,7 @@ Delegation rules:
    */
   private rebuildToolCatalog(): void {
     const catalog = new Map<string, AgentTool>();
-    for (const tool of this.buildToolDefinitions()) {
+    for (const tool of restrictAssistantTools(this.buildToolDefinitions(), this.assistantCoordinator)) {
       if (!this.isToolAllowedInMode(tool.name)) continue;
       // Keep reads/searches parallel so one assistant response can fan out
       // independent inspection work. Mutations, shell commands and mode
@@ -4368,6 +4383,7 @@ Delegation rules:
   }
 
   private isToolAllowedInMode(name: string): boolean {
+    if (this.assistantCoordinator) return assistantToolAllowed(name);
     const kind = proposalKindForMode(this.mode);
     if (!kind) return true;
     // Contract modes are read-only: inspection tools, plan-safe plugin
@@ -4386,6 +4402,7 @@ Delegation rules:
   }
 
   private isCoreTool(name: string): boolean {
+    if (this.assistantCoordinator) return assistantToolAllowed(name);
     return (
       name === CONTEXT_COMPACTION_TOOL_NAME ||
       MODE_TRANSITION_TOOL_NAMES.has(name) ||

@@ -1,0 +1,25 @@
+const {chromium}=require(process.env.ASTERDESK_PLAYWRIGHT_MODULE || 'playwright');
+const {spawn}=require('node:child_process');const assert=require('node:assert/strict');const path=require('node:path');
+const root=path.resolve(__dirname,'../../../..'),scratch=process.env.PI_SCRATCH_DIR;
+if(!scratch)throw Error('PI_SCRATCH_DIR is required');
+const child=spawn(process.execPath,['apps/desktop/test/fixtures/lan-remote-browser-server.mjs'],{cwd:root,env:{...process.env,ASTERDESK_LAN_BROWSER_SCENARIO:'collaboration',TEMP:scratch,TMP:scratch},stdio:['ignore','pipe','pipe','ipc']});let browser,page;let stderr='';child.stderr.on('data',b=>stderr+=b);
+(async()=>{
+ const address=await new Promise((resolve,reject)=>{let s='';const timer=setTimeout(()=>reject(Error('timeout '+stderr)),30000);child.stdout.on('data',b=>{s+=b;const line=s.split('\n').find(x=>x.startsWith('{'));if(line){clearTimeout(timer);resolve(JSON.parse(line))}});child.once('exit',code=>reject(Error('fixture '+code+' '+stderr)))});
+ browser=await chromium.launch({headless:true,executablePath:process.env.ASTERDESK_BROWSER_EXECUTABLE});page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const u=new URL(address.url);u.hostname='127.0.0.1';await page.goto(u.href);await page.locator('#composer:not([hidden])').waitFor();await page.locator('#openSessions').click();await page.locator('.project-toggle').filter({hasText:'AsterDesk'}).click();await page.locator('[data-session-id="browser-test-session"]').click();
+ await page.evaluate(()=>{setDrawer(false);AsterDeskSidebar.clearTranscript(document.querySelector('#chat'));transcript.clear();turnState={active:true,startedAt:Date.now()-1000,endedAt:0,status:'正在工作'};for(const message of [{id:'footer-user',role:'user',text:'检查回复尾部',status:'complete'},{id:'footer-progress',role:'assistant',text:'第一条执行进展',status:'complete',modelId:'gpt-test',providerId:'openai'},{id:'footer-stream',role:'assistant',text:'第二条流式输出',status:'streaming',modelId:'gpt-test',providerId:'openai'}])transcript.set(message.id,message);renderTranscript()});
+ await page.locator('[data-message-id="footer-stream"]').waitFor({state:'visible'});
+ assert.equal(await page.locator('.turn-response .message-meta').count(),0);
+ await page.evaluate(()=>{turnState={...turnState,active:false,endedAt:Date.now(),status:'已完成'};transcript.set('footer-final',{id:'footer-final',role:'assistant',text:'最终结论',status:'complete',modelId:'gpt-test',providerId:'openai'});renderTranscript()});
+ await page.locator('[data-message-id="footer-final"]').waitFor({state:'visible'});
+ assert.equal(await page.locator('[data-message-id="footer-progress"]').count(),0);
+ assert.equal(await page.locator('.turn-response .message-meta').count(),1);
+ assert.equal(await page.locator('[data-message-id="footer-final"] .message-meta-model').innerText(),'GPT Test');
+ await page.locator('#chat .turn-process > .tool-activity-header').click();
+ await page.locator('[data-message-id="footer-progress"]').waitFor({state:'visible'});
+ assert.equal(await page.locator('.turn-response .message-meta').count(),1);
+ await page.evaluate(()=>{turnState={...turnState,status:'已中断'};renderTranscript()});
+ await page.locator('[data-message-id="footer-progress"]').waitFor({state:'visible'});
+ assert.equal(await page.locator('.turn-response .message-meta').count(),0);
+ assert.deepEqual(errors,[]);console.log(JSON.stringify({pass:true,checks:['no running progress footers','one final model footer','no repeated footers after expanding','interrupted output remains visible']}));
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{if(browser)await browser.close();child.kill()});

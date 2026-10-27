@@ -111,11 +111,13 @@ export interface RacpTerminalAccess {
 }
 
 export type RacpHostOperations = {
+  sidebar?: { get(): Promise<import("@asterdesk/shared").SidebarSnapshot | null> };
   sessions: RacpSessionCatalog;
   projects: RacpProjectCatalog;
   models?: RacpModelCatalog;
   prompts?: RacpPromptAccess;
   attachments?: RacpAttachmentAccess;
+  attachmentPreviews?: { read(input: { sessionId: string; messageId: string; attachmentIndex: number }): Promise<{ dataUrl: string }> };
   workspace: RacpWorkspaceAccess;
   terminal?: RacpTerminalAccess;
   /** Owner-only: revoke a paired device (spec `session/revoke`). */

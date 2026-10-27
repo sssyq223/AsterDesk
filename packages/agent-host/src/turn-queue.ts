@@ -121,6 +121,17 @@ export class TurnQueue {
     return this.bySession.get(sessionId)?.length ?? 0;
   }
 
+  async editText(sessionId: string, id: string, content: string): Promise<void> {
+    await this.mutate(sessionId, async () => {
+      const record = this.find(id);
+      if (!record || record.sessionId !== sessionId || record.sessionMessageId) throw racpError("CONFLICT", "queued user input is no longer editable");
+      if (!content.trim() && !record.attachments?.length) throw racpError("INVALID_ARGUMENT", "input cannot be empty");
+      if (!this.store.editText) throw racpError("CAPABILITY_UNAVAILABLE", "queue editing is unavailable");
+      if (!await this.store.editText(id, content)) throw racpError("CONFLICT", "queued input has already started");
+      record.content = content;
+    });
+  }
+
   peek(sessionId: string): QueuedTurnRecord | undefined {
     return this.bySession.get(sessionId)?.[0];
   }

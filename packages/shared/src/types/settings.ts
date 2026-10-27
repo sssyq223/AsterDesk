@@ -25,6 +25,8 @@ export type AgentBehaviorMode = "safe" | "fast";
 export type CloseBehavior = "ask" | "tray" | "quit";
 
 export type AppSettings = {
+  /** Local-profile assistant style/background; empty uses the built-in role. */
+  assistantPersona?: string;
   defaultProviderId?: string;
   defaultModelId?: string;
   /** Host speech bindings. Absent means voice actions stay disabled. */

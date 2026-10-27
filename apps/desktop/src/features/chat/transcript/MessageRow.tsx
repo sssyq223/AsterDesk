@@ -1,6 +1,10 @@
+import { AssistantTimeMarker } from "./AssistantTimeMarker";
+import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
+import { MessageFrame } from "@asterdesk/chat-ui/transcript";
 import {
   memo,
   useRef,
+  useContext,
   useMemo,
   useState,
   type MouseEvent as ReactMouseEvent,
@@ -47,6 +51,7 @@ export const MessageRow = memo(function MessageRow({
   const editUserMessage = useAppStore((s) => s.editUserMessage);
   const activateMessageRevision = useAppStore((s) => s.activateMessageRevision);
   const deleteMessage = useAppStore((s) => s.deleteMessage);
+  const assistant = useContext(AssistantPresentationContext);
   const isUser = message.role === "user";
   const isSessionMessage = Boolean(message.sessionMessage);
   const displayContent = sessionMessageDisplayText(message.content || "", message.sessionMessage, (key) => t(key));
@@ -103,7 +108,7 @@ export const MessageRow = memo(function MessageRow({
     Branch items that live on the turn.
   */
   const onContextMenu = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!isUser) return;
+    if (assistant || !isUser) return;
     openTranscriptMenu(event, {
       label: t("chat.messageMenu"),
       items: userMessageMenuItems({
@@ -127,27 +132,15 @@ export const MessageRow = memo(function MessageRow({
       }),
     });
   };
-  return (
-    <div
-      className={`message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}`}
-      data-minimap-id={message.id}
-      data-message-id={message.id}
-      data-row-role={isSessionMessage ? undefined : "user"}
-      onContextMenu={onContextMenu}
-      role="article"
-      aria-label={isSessionMessage ? t("sessionCollaboration.agentMessage") : isUser ? t("chat.userMessage") : t("chat.assistantMessage")}
-    >
-      <div className="message-col">
-
-        {isUser || displayed ? (
-          <div className="message-line">
-            <div
-              className="message-bubble"
-              ref={messageBubbleRef}
-              data-message-image-ref={message.attachments?.find((attachment) => attachment.kind === "image")?.ref}
-              data-message-image-mime={message.attachments?.find((attachment) => attachment.kind === "image")?.mimeType}
-            >
-            {editing && editableUserMessage ? (
+  return <>{assistant ? <AssistantTimeMarker messageId={message.id} /> : null}<MessageFrame
+    rowProps={{ className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}`,
+      "data-minimap-id": message.id, "data-message-id": message.id, "data-row-role": isSessionMessage ? undefined : "user",
+      onContextMenu, role: "article", "aria-label": isSessionMessage ? t("sessionCollaboration.agentMessage") : isUser ? t("chat.userMessage") : t("chat.assistantMessage") }}
+    bubbleProps={{ ref: messageBubbleRef,
+      "data-message-image-ref": message.attachments?.find(attachment => attachment.kind === "image")?.ref,
+      "data-message-image-mime": message.attachments?.find(attachment => attachment.kind === "image")?.mimeType }}
+    showBubble={Boolean(isUser || displayed)}
+    content={editing && editableUserMessage ? (
               <form
                 className="message-edit"
                 aria-busy={retryingEdit || undefined}
@@ -251,10 +244,9 @@ export const MessageRow = memo(function MessageRow({
                 <Markdown source={displayed} />
               </div>
             )}
-            </div>
-          </div>
-        ) : null}
-        {!editing && (hasAnswer || hasImageAttachment || showRevisionPager) ? (
+    actions={        !editing && (hasAnswer || hasImageAttachment || showRevisionPager) ? (assistant ? (
+          <div className="message-meta-actions"><ChatTimestamp value={message.createdAt} kind={isUser ? "user" : "assistant"} className="message-action-timestamp" /></div>
+        ) : (
           <div className="message-actions">
             {message.sessionMessage ? <SessionMessageOrigin origin={message.sessionMessage} /> : null}
             {showRevisionPager ? (
@@ -335,8 +327,5 @@ export const MessageRow = memo(function MessageRow({
               </TooltipButton>
             ) : null}
           </div>
-        ) : null}
-      </div>
-    </div>
-  );
+        )) : null} /></>;
 });

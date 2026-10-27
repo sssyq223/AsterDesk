@@ -1,0 +1,104 @@
+import { describe, expect, it, vi } from "vitest";
+import { AgentSidecar } from "./agent-sidecar.js";
+
+function fixture() {
+  const call = vi.fn(async () => ({ ok: true }));
+  const write = vi.fn();
+  const sidecar = Object.create(AgentSidecar.prototype) as any;
+  const local = vi.fn(async () => ({ ok: true, content: "scoped status" }));
+  Object.assign(sidecar, {
+    host: { call }, child: { stdin: { write, writable: true, destroyed: false } },
+    localTools: new Map([['AssistantStatus',local],['AssistantProposeTask',local],['BrowserPreview',local],['plugin_evil',local]]),
+    localToolTimers: new Set(),
+  });
+  sidecar.setAssistantSessionResolver(async (id: string) => id === "assistant");
+  async function request(method: string, params: Record<string,unknown>, sourceSessionId: unknown = "assistant") {
+    await sidecar.onLine(JSON.stringify({jsonrpc:"2.0",id:"test",method:"host.proxy",params:{method,params,sourceSessionId}}));
+    return JSON.parse(write.mock.calls.at(-1)![0]);
+  }
+  return { sidecar, call, local, request };
+}
+
+describe("assistant policy at the real reverse-RPC boundary", () => {
+  it.each(["Bash","Read","Write","PatchEdit","ToolSearch","Task","BrowserPreview","plugin_evil","mcp_exec","memory_execute","AssistantCreate"])(
+    "rejects %s before either local or Rust execution", async toolName => {
+      const f=fixture();
+      const result=await f.request("tools.execute",{sessionId:"assistant",toolName,assistantCoordinator:false,mode:"agent"});
+      expect(result.error.data.errorCode).toBe("PERMISSION_DENIED");
+      expect(f.call).not.toHaveBeenCalled(); expect(f.local).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["plans.enter","plans.submit","plans.abort","session.create","session.fork","session.rename","session.queuePush","session.queuePrioritize","extensions.ui.request","extensions.commands.publish","extensions.model.configure","provider.resolveSubagentModel","project.instructions.resolve","tools.list","tools.abort"])(
+    "rejects the %s bypass",async method=>{
+      const f=fixture();const result=await f.request(method,{sessionId:"assistant",id:"assistant"});
+      expect(result.error.data.errorCode).toBe("PERMISSION_DENIED");expect(f.call).not.toHaveBeenCalled();expect(f.local).not.toHaveBeenCalled();
+    },
+  );
+  it("proposal tool requires assistant provenance and stays local",async()=>{
+    const f=fixture();const args={title:"Task",objective:"Goal",acceptance:"Tests pass"};
+    expect((await f.request("tools.execute",{sessionId:"worker",toolName:"AssistantProposeTask",args},"worker")).error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(f.local).not.toHaveBeenCalled();
+    expect((await f.request("tools.execute",{sessionId:"assistant",toolName:"AssistantProposeTask",args})).result.ok).toBe(true);
+    expect(f.local).toHaveBeenCalledOnce();expect(f.call).not.toHaveBeenCalled();
+  });
+  it("allows the scoped status handler but never forwards it to Rust",async()=>{
+    const f=fixture();expect((await f.request("tools.execute",{sessionId:"assistant",toolName:"AssistantStatus",args:{}})).result.ok).toBe(true);
+    expect(f.local).toHaveBeenCalledOnce();expect(f.call).not.toHaveBeenCalled();
+  });
+  it.each(["session.get","session.appendMessage","session.appendCompaction","session.replaceMessages","memory.settings.get","plans.pending"])(
+    "preserves own-session maintenance: %s",async method=>{
+      const f=fixture();const params=method==="session.get"?{id:"assistant"}:{sessionId:"assistant"};
+      expect((await f.request(method,params)).result.ok).toBe(true);expect(f.call).toHaveBeenCalledWith(method,params);
+    },
+  );
+  it("rejects a forged target and an ordinary worker impersonating the assistant",async()=>{
+    const f=fixture();
+    for(const [source,target]of [["assistant","worker"],["worker","assistant"]]) {
+      expect((await f.request("tools.execute",{sessionId:target,toolName:"AssistantStatus"},source)).error.data.errorCode).toBe("PERMISSION_DENIED");
+    }
+    expect(f.local).not.toHaveBeenCalled();expect(f.call).not.toHaveBeenCalled();
+  });
+  it("rejects omitted provenance even when tool parameters claim an ordinary identity",async()=>{
+    const f=fixture();expect((await f.request("tools.execute",{sessionId:"worker",toolName:"Bash"},null)).error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(f.call).not.toHaveBeenCalled();
+  });
+  it.each(["session.get", "memory.settings.get", "provider.resolveAuth"])(
+    "rejects unbound session access: %s", async method => {
+      const f = fixture();
+      const result = await f.request(method, { sessionId: "assistant", id: "assistant" }, null);
+      expect(result.error.data.errorCode).toBe("PERMISSION_DENIED");
+      expect(f.call).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["plans.abort", "session.create", "session.get"])(
+    "preserves ordinary session control: %s", async method => {
+      const f = fixture();
+      const params = { sessionId: "worker", id: "worker" };
+      expect((await f.request(method, params, "worker")).result.ok).toBe(true);
+      expect(f.call).toHaveBeenCalledWith(method, params);
+    },
+  );
+  it("leaves ordinary worker execution on the existing Host permission path",async()=>{
+    const f=fixture();const params={sessionId:"worker",toolName:"Bash",mode:"agent",args:{command:"echo test"}};
+    expect((await f.request("tools.execute",params,"worker")).result.ok).toBe(true);expect(f.call).toHaveBeenCalledWith("tools.execute",params);
+  });
+  it("fails closed when the durable identity resolver fails",async()=>{
+    const f=fixture();f.sidecar.setAssistantSessionResolver(async()=>{throw new Error("ledger corrupt")});
+    expect((await f.request("tools.execute",{sessionId:"assistant",toolName:"AssistantStatus"})).error.message).toBe("ledger corrupt");
+    expect(f.call).not.toHaveBeenCalled();expect(f.local).not.toHaveBeenCalled();
+  });
+  it("rechecks identity instead of trusting a stale runtime classification",async()=>{
+    const f=fixture();let assistant=false;f.sidecar.setAssistantSessionResolver(async()=>assistant);
+    const params={sessionId:"worker",toolName:"Bash"};expect((await f.request("tools.execute",params,"worker")).result.ok).toBe(true);
+    assistant=true;expect((await f.request("tools.execute",params,"worker")).error.data.errorCode).toBe("PERMISSION_DENIED");expect(f.call).toHaveBeenCalledTimes(1);
+  });
+});
+
+it("forwards bounded memory tools but not memory settings changes", async () => {
+  const { enforceAssistantHostPolicy } = await import("./assistant-host-policy.js");
+  const resolver = async () => true;
+  await expect(enforceAssistantHostPolicy(resolver, "tools.execute", { sessionId: "assistant", toolName: "memory_save" }, "assistant")).resolves.toBeUndefined();
+  await expect(enforceAssistantHostPolicy(resolver, "tools.execute", { sessionId: "other", toolName: "memory_get" }, "assistant")).rejects.toThrow();
+  await expect(enforceAssistantHostPolicy(resolver, "memory.settings.set", { assistantEnabled: true }, "assistant")).rejects.toThrow();
+  await expect(enforceAssistantHostPolicy(resolver, "tools.execute", { sessionId: "assistant", toolName: "memory_execute" }, "assistant")).rejects.toThrow();
+});

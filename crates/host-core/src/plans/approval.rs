@@ -138,6 +138,7 @@ impl PlanManager {
         tool_call_id: &str,
         kind: &str,
     ) -> Result<()> {
+        crate::assistant_identity::require_executor(db, session_id)?;
         if session_id.trim().is_empty()
             || turn_id.trim().is_empty()
             || tool_call_id.trim().is_empty()

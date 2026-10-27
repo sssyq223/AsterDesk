@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { register } from "node:module";
@@ -12,6 +12,9 @@ const { startLanRemoteServer } = await import("../../electron/main/lan-remote-se
 const { IPC } = await import("@asterdesk/shared");
 
 const dataDir = await mkdtemp(join(tmpdir(), "asterdesk-lan-browser-"));
+const fixtureImage=join(dataDir,'preview.png');
+await writeFile(fixtureImage,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWZkAAAAASUVORK5CYII=','base64'));
+const {readOpenableImage}=await import('@asterdesk/host-runtime');
 const projects = [
   { id: 1, path: "C:\\work\\asterdesk", name: "AsterDesk" },
   { id: 2, path: "C:\\work\\website", name: "官网" },
@@ -46,6 +49,27 @@ const sessions = [
     messages: [],
   },
 ];
+sessions[1].messages.push({id:'preview-image-message',role:'user',content:'图片预览测试',status:'complete',createdAt:new Date(0).toISOString(),attachments:[{kind:'image',ref:fixtureImage,name:'preview.png',mimeType:'image/png'}]});
+// Optional isolated browser acceptance scenario; never accesses user data or real models.
+const collaborationScenario = process.env.ASTERDESK_LAN_BROWSER_SCENARIO === "collaboration";
+const scenarioRuns = new Map();
+const collaborationOrigin = { kind: "completion", sourceSessionId: "website-session", sourceTitle: "独立评审", messageId: "fixture-callback", replyToMessageId: "fixture-task" };
+if (collaborationScenario) {
+  sessions[0].title = "跨端协作与确认测试";
+  sessions[1].title = "独立评审";
+  sessions[0].messages.push({ id: "fixture-callback", role: "user", status: "complete", createdAt: new Date().toISOString(), sessionMessage: collaborationOrigin, content: JSON.stringify({ sessionId: "website-session", messageId: "fixture-task", status: "completed", result: "评审通过：消息来源和完成报告已同步。", error: null }) });
+}
+function scenarioEvent(run, event) {
+  if (event.type === "message_end") sessions.find(session => session.id === run.sessionId)?.messages.push(event.message);
+  bridge.ingest({ sessionId: run.sessionId, turnId: run.turnId, ts: Date.now(), event });
+}
+function finishScenario(run, content) {
+  const message = { id: `result-${run.turnId}`, role: "assistant", content, createdAt: new Date().toISOString(), status: "complete" };
+  scenarioEvent(run, { type: "message_start", message });
+  scenarioEvent(run, { type: "message_end", message });
+  scenarioEvent(run, { type: "agent_end", messageIds: [message.id] });
+}
+const fixtureQueue = [];
 const host = {
   async call(method, params = {}) {
     if (method === "providers.list") return { providers: [{ id: "openai", name: "OpenAI", enabled: true, authKind: "none", defaultModelId: "gpt-test", supportsReasoning: true, supportsVision: true, supportedThinkingLevels: ["off", "medium", "high"], models: [{ id: "gpt-test", alias: "GPT Test", contextWindow: 128000, maxTokens: 4096, thinkingLevels: ["off", "medium", "high"], defaultThinkingLevel: "medium", supportsImages: true }] }] };
@@ -68,7 +92,18 @@ const host = {
       if (index >= 0) sessions.splice(index, 1);
       return { ok: true };
     }
-    if (method.startsWith("session.queue")) return { entries: [] };
+    if (method === "session.queueList") return {entries: fixtureQueue};
+    if (method === "session.queuePush") { fixtureQueue.push({...params,createdAt:new Date().toISOString(),position:fixtureQueue.length+1});return {}; }
+    if (method === "session.queueEditText") {const entry=fixtureQueue.find(item=>item.id===params.id);if(entry)entry.content=params.content;return {updated:Boolean(entry)};}
+    if (method === "session.queueRemove") {const index=fixtureQueue.findIndex(item=>item.id===params.id);if(index>=0)fixtureQueue.splice(index,1);return {removed:index>=0};}
+    if (method === "session.queueReorder") {
+      const index=fixtureQueue.findIndex(item=>item.id===params.id);if(index<0)return {moved:false};
+      const direction=params.direction;
+      if(typeof direction==='object') {const target=fixtureQueue.findIndex(item=>item.id===direction.targetId&&item.sessionId===direction.sessionId);if(target<0)return {moved:false};const [entry]=fixtureQueue.splice(index,1),at=fixtureQueue.findIndex(item=>item.id===direction.targetId);fixtureQueue.splice(at+(direction.placement==='after'?1:0),0,entry);}
+      else {const target=index+(direction==='up'?-1:1);if(target<0||target>=fixtureQueue.length)return {moved:false};[fixtureQueue[index],fixtureQueue[target]]=[fixtureQueue[target],fixtureQueue[index]];}
+      fixtureQueue.forEach((entry,position)=>entry.position=position+1);return {moved:true};
+    }
+    if (method === "session.queuePrioritize") return {};
     if (method === "permissions.pending") return { requests: [] };
     throw new Error(`unexpected host call: ${method}`);
   },
@@ -80,6 +115,21 @@ bridge = createAgentHostBridge({
   isSessionBusy: () => false,
   log: () => undefined,
   invoke: async (channel, args) => {
+    if(channel===IPC.invoke.fsReadImageDataUrl)return readOpenableImage(args[0].ref,dataDir,[dataDir],args[0].mimeType);
+    if (collaborationScenario && channel === IPC.invoke.toolResolvePermission) {
+      const run = scenarioRuns.get(args[0].requestId);
+      if (!run) throw new Error("unknown fixture approval");
+      if (args[0].decision === "deny") setTimeout(() => finishScenario(run, "已拒绝，未执行操作。"), 50);
+      else setTimeout(() => scenarioEvent(run, { type: "asktool_request", request: { requestId: `input-${run.turnId}`, sessionId: run.sessionId, toolCallId: "fixture-input", questions: [{ question: "评审后如何继续？", options: ["继续开发", "只汇报"], multiSelect: true }] } }), 50);
+      scenarioRuns.set(`input-${run.turnId}`, run);
+      return { accepted: true };
+    }
+    if (collaborationScenario && channel === IPC.invoke.askToolResolve) {
+      const run = scenarioRuns.get(args[0].requestId);
+      if (!run) throw new Error("unknown fixture input");
+      setTimeout(() => finishScenario(run, "已收到手机确认并继续执行。回答：" + JSON.stringify(args[0].answers)), 50);
+      return { accepted: true };
+    }
     if (channel === IPC.invoke.agentCompact) return { accepted: true };
     if (channel === IPC.invoke.promptEnhance) return { enhancedDraft: `请清晰、具体地完成以下任务：${args[0]?.draft ?? ""}` };
     if (channel === IPC.invoke.projectRemove) {
@@ -95,7 +145,17 @@ bridge = createAgentHostBridge({
     }
     if (channel !== IPC.invoke.agentPrompt) return {};
     const sessionId = args[0].sessionId;
-    const turnId = "rt_browser";
+    const turnId = collaborationScenario ? `rt_browser_${Date.now()}` : "rt_browser";
+    if (collaborationScenario) {
+      const run = { sessionId, turnId };
+      const requestId = `approval-${turnId}`;
+      scenarioRuns.set(requestId, run);
+      setTimeout(() => {
+        scenarioEvent(run, { type: "agent_start" });
+        scenarioEvent(run, { type: "tool_permission_request", request: { requestId, sessionId, toolCallId: "fixture-permission", toolName: "Review", argsPreview: { task: "隔离协作测试" }, risk: "low", reason: "确认后继续测试，无文件操作" } });
+      }, 100);
+      return { accepted: true, turnId };
+    }
     const assistant = { id: `live-${Date.now()}`, role: "assistant", content: "", createdAt: new Date().toISOString(), status: "streaming" };
     const events = [
       { delay: 120, event: { type: "agent_start" } },
@@ -115,6 +175,16 @@ bridge = createAgentHostBridge({
   },
 });
 
+const { configureSidebarSnapshot, publishSidebarSnapshot } = await import("../../electron/main/sidebar-snapshot.ts");
+configureSidebarSnapshot(dataDir);
+const sidebarView = { version: 1, pinned: ["website-session"], projects: [{ key: projects[0].path, name: "AsterDesk", pinned: false, sessionIds: ["browser-test-session"] }], sessions: [] };
+await publishSidebarSnapshot(sidebarView);
+// Only this isolated fixture exposes a process IPC command to mimic desktop view changes.
+process.on("message", async message => {
+  if (message?.type !== "sidebar-update") return;
+  await publishSidebarSnapshot(message.snapshot);
+  process.send?.({ type: "sidebar-updated" });
+});
 process.env.ASTERDESK_LAN_REMOTE_HOST = "127.0.0.1";
 process.env.ASTERDESK_LAN_REMOTE_PORT = "0";
 const app = await startLanRemoteServer({ dataDir, bridge, log: () => undefined });

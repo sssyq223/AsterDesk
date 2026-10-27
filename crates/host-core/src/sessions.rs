@@ -2335,6 +2335,20 @@ fn compaction_valid_for_records(compaction: &CompactionRecord, records: &[Messag
     })
 }
 
+/// Withdraw only the settled latest human round; durable effects are untouched.
+pub fn withdraw_assistant_round(db: &Database, session_id: &str, expected: &str) -> Result<()> {
+    if !crate::assistant_identity::is_assistant(db, session_id)? || session_has_running_turn(db, session_id)? {
+        return Err(anyhow!("Only an idle assistant conversation can be withdrawn"));
+    }
+    let detail = get_session(db, session_id)?.ok_or_else(|| anyhow!("session not found"))?;
+    let index = detail.messages.iter().rposition(|m| m.role == "user")
+        .ok_or_else(|| anyhow!("no user round"))?;
+    if detail.messages[index].id != expected || detail.messages[index..].iter().any(|m| m.session_message.is_some()) {
+        return Err(anyhow!("Latest round changed or contains collaboration messages"));
+    }
+    replace_messages(db, session_id, &detail.messages[..index])
+}
+
 pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage]) -> Result<()> {
     let session_created = session_created_at(db, session_id)?;
     crate::session_collaboration::validate_replacement(db, session_id, messages)?;
@@ -5043,6 +5057,27 @@ mod tests {
         let detail = get_session(&db, &session.id).unwrap().unwrap();
         assert_eq!(detail.messages.len(), 1);
         assert_eq!(detail.messages[0].content, "new");
+    }
+
+    #[test]
+    fn assistant_withdrawal_is_latest_idle_and_preserves_earlier_history() {
+        let db = test_db();
+        crate::assistant_identity::initialize(db.conn(), db.data_dir()).unwrap();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        for (id, text) in [("first", "Earlier context"), ("last", "Question to withdraw")] {
+            append_message(&db, &session.id, &user_msg(id, text, "2025-05-01T00:00:00Z"), None).unwrap();
+        }
+        assert!(withdraw_assistant_round(&db, &session.id, "last").is_err());
+        crate::assistant_identity::register(&db, &session.id).unwrap();
+        assert!(withdraw_assistant_round(&db, &session.id, "first").is_err());
+        let turn = begin_turn(&db, &session.id, None, None).unwrap();
+        assert!(withdraw_assistant_round(&db, &session.id, "last").is_err());
+        end_turn(&db, &turn, "completed", None, None, false).unwrap();
+        withdraw_assistant_round(&db, &session.id, "last").unwrap();
+        let detail = get_session(&db, &session.id).unwrap().unwrap();
+        assert_eq!(detail.messages.len(), 1);
+        assert_eq!(detail.messages[0].id, "first");
+        assert!(withdraw_assistant_round(&db, &session.id, "last").is_err());
     }
 
     #[test]

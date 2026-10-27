@@ -1,3 +1,5 @@
+import { Fingerprint } from "lucide-react";
+import { ToolRowView } from "@asterdesk/chat-ui/transcript";
 import { memoryToolDisplay } from "../../../lib/memory-tool-display";
 import {
   Fragment,
@@ -381,16 +383,15 @@ export const ToolRow = memo(function ToolRow({
   const statusDisplayLabel = duration || statusLabel;
   const caret = hasDetails ? <IconChevronRight size={12} /> : null;
 
-  return (
-    <div
+  return <ToolRowView
       className={`tool-row ${variant === "topology" ? "subagent-topology-node" : ""} ${
         renderedOpen ? "open" : ""
       } status-${run === "failed" ? "error" : status || "success"}${outcome ? ` outcome-${outcome.replaceAll("_", "-")}` : ""}${creating ? " outcome-creating" : ""}`}
       role={variant === "topology" ? "listitem" : "region"}
       data-message-id={message.id}
       aria-label={`${t("chat.toolCall")}: ${rawName}${agentName ? `, ${agentName}` : ""}${modelLabel ? `, ${modelLabel}` : ""}${statusDisplayLabel ? `, ${statusDisplayLabel}` : ""}`}
-    >
-      {variant === "topology" ? (
+
+    header={<>{variant === "topology" ? (
         <button
           className="subagent-topology-node-header"
           aria-expanded={panelOpen}
@@ -463,11 +464,11 @@ export const ToolRow = memo(function ToolRow({
             <span
               className={`tool-row-icon${lifecycle ? " is-subagent" : ""}`}
             >
-              <ToolActionIcon
+              {memoryDisplay ? <Fingerprint size={15} aria-hidden /> : (<ToolActionIcon
                 action={action}
                 browserAction={browserAction}
                 favicon={browserFavicon}
-              />
+              />)}
             </span>
             <span
               className={`tool-row-name ${status === "running" && action !== "run" ? "running" : ""}`}
@@ -581,9 +582,9 @@ export const ToolRow = memo(function ToolRow({
         <span className="sr-only" role="status" aria-live="polite">
           {statusLabel}
         </span>
-      ) : null}
-      {inlineOpen && ((runHead && command) || (blocks && blocks.length > 0)) ? (
-        <div className="tool-row-body" id={detailsId}>
+      ) : null}</>}
+    detailsId={detailsId}
+    details={inlineOpen && ((runHead && command) || (blocks && blocks.length > 0)) ? <>
           <DisclosureCollapseRail
             label={t("chat.collapseDetails")}
             onCollapse={collapseRow}
@@ -594,8 +595,7 @@ export const ToolRow = memo(function ToolRow({
             }]} />
           ) : null}
           {blocks ? <ToolDetailBlocks blocks={blocks} plain={runHead} /> : null}
-        </div>
-      ) : null}
+    </> : undefined}>
       {generatedImages.length > 0 ? (
         <div className="message-attachments tool-generated-images" role="list" aria-label="Generated images">
           {generatedImages.map((image, index) => (
@@ -614,8 +614,7 @@ export const ToolRow = memo(function ToolRow({
           onCollapse={collapseRow}
         />
       ) : null}
-    </div>
-  );
+  </ToolRowView>;
 }, toolRowPropsEqual);
 
 type GeneratedToolImage = { data: string; mimeType: string };
