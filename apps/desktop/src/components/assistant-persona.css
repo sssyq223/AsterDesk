@@ -1,0 +1,9 @@
+.assistant-persona-dialog { color: var(--ds-text-primary); width: min(620px, calc(100vw - 40px)); max-height: calc(100vh - 72px); overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 24px; }
+.assistant-persona-dialog h2 { margin: 0; font-size: 18px; }
+.assistant-persona-dialog p { margin: 0; line-height: 1.6; color: var(--ds-text-secondary); }
+.assistant-persona-dialog label { color: var(--ds-text-primary); }
+.assistant-persona-dialog textarea { width: 100%; min-height: 200px; resize: vertical; box-sizing: border-box; }
+.assistant-persona-count { text-align: right; font-size: 12px; color: var(--ds-text-secondary); }
+.assistant-persona-actions { display: flex; align-items: center; gap: 8px; }
+.assistant-persona-actions > span { flex: 1; }
+.assistant-persona-dialog [role="alert"] { color: var(--ds-text-primary); }

@@ -683,6 +683,11 @@ fn effective_command_shell_id(settings: Option<&Value>) -> Option<String> {
 }
 
 fn validate_settings_value(value: &Value) -> Result<(), JsonRpcError> {
+    if let Some(persona) = value.get("assistantPersona") {
+        if !persona.as_str().is_some_and(|text| text.encode_utf16().count() <= 8000) {
+            return Err(rpc_err(1002, "assistantPersona must be a string of at most 8000 UTF-16 units", "INVALID_PARAMS"));
+        }
+    }
     let Some(object) = value.as_object() else {
         return Ok(());
     };
@@ -5371,6 +5376,30 @@ mod tests {
         }
     }
 
+
+    #[tokio::test]
+    async fn assistant_persona_settings_roundtrip_and_validation() {
+        let root = std::env::var_os("PI_SCRATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        handle_request(state.clone(), "settings.set", json!({"behaviorMode":"fast"}), tx.clone()).await.unwrap();
+        handle_request(state.clone(), "settings.set", json!({"assistantPersona":"Call yourself Star"}), tx.clone()).await.unwrap();
+        let read = handle_request(state.clone(), "settings.get", json!({}), tx.clone()).await.unwrap();
+        assert_eq!(read["assistantPersona"], "Call yourself Star");
+        assert_eq!(read["behaviorMode"], "fast");
+        for invalid in [json!(null), json!(12), json!(true), json!("x".repeat(8001)), json!("🌟".repeat(4001))] {
+            assert!(handle_request(state.clone(), "settings.set", json!({"assistantPersona":invalid}), tx.clone()).await.is_err());
+        }
+        assert_eq!(handle_request(state.clone(), "settings.get", json!({}), tx.clone()).await.unwrap()["assistantPersona"], "Call yourself Star");
+        handle_request(state.clone(), "settings.set", json!({"assistantPersona":""}), tx.clone()).await.unwrap();
+        assert_eq!(handle_request(state.clone(), "settings.get", json!({}), tx.clone()).await.unwrap()["assistantPersona"], "");
+        drop(state);
+        let reopened = AppState::open(dir.path()).unwrap();
+        assert_eq!(reopened.db.get_setting("app").unwrap().unwrap()["assistantPersona"], "");
+    }
 
     #[tokio::test]
     async fn assistant_identity_direct_rpc_denies_execution_and_plain_delegation() {

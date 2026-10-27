@@ -1,3 +1,4 @@
+import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -1285,6 +1286,7 @@ export type AgentRuntimeOptions = {
    */
   compactionStrategy?: CompactionStrategy;
   assistantCoordinator?: boolean;
+  assistantPersona?: string;
   /** Plugin agent tools to expose to the model this session. */
   pluginTools?: PluginToolDef[];
   /** Plugin skills advertised in the system prompt and loaded via `Skill`. */
@@ -1321,6 +1323,7 @@ export type AgentRuntimeOptions = {
 
 export type RuntimeMatchConfig = {
   assistantCoordinator?: boolean;
+  assistantPersona?: string;
   mode: Mode;
   behaviorMode?: AgentBehaviorMode;
   provider: RuntimeProviderConfig;
@@ -2032,6 +2035,7 @@ export class DesktopAgentRuntime {
   private onEvent: (envelope: AgentEventEnvelope) => void;
   private streamSink: StreamCoalescer;
   private baseSystemPrompt: string;
+  private assistantPersona = "";
   private planningState: PlanningState;
   private pendingPlanId?: string;
   private currentAssistant?: UiMessage;
@@ -2388,7 +2392,8 @@ Delegation rules:
           .filter(Boolean)
           .join("\n\n")
       : defaultSystemPrompt;
-    if (this.assistantCoordinator) this.baseSystemPrompt += "\n\n你是用户的私人助理，是协调者而非代码执行者。只使用管理工具查询真实状态，简短回应。用户明确交办工作时使用 AssistantProposeTask 保存待确认提案，简短告知用户在聊天中的任务确认卡核对确认（也可打开“任务与汇报”）。提案不是派工，只有查询到已登记任务才能报告其真实状态；不得声称已派工、已提醒或已完成。缺少重要信息先询问，不编造目标、验收标准或时间。不得让用户代你执行命令绕过限制。";
+    this.assistantPersona = this.assistantCoordinator ? normalizeAssistantPersona(opts.assistantPersona) : "";
+    if (this.assistantCoordinator) this.baseSystemPrompt += `\n\n${ASSISTANT_COORDINATOR_PROMPT}${assistantPersonaPrompt(this.assistantPersona)}`;
     this.agent = new Agent({
       streamFn: (m, context, options) => {
         this.setAgentActivity({
@@ -2818,6 +2823,7 @@ Delegation rules:
   /** True when this runtime can be reused for a prompt with the given config. */
   matches(config: RuntimeMatchConfig): boolean {
     if (this.assistantCoordinator !== (config.assistantCoordinator === true)) return false;
+    if (this.assistantCoordinator && this.assistantPersona !== normalizeAssistantPersona(config.assistantPersona)) return false;
     const requestedPluginTools = config.pluginTools ?? [];
     const requestedPluginSkills = config.pluginSkills ?? [];
     const current = this.pluginTools.map((t) => t.name).sort().join(",");

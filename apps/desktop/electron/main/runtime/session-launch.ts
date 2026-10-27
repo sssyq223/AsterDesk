@@ -626,6 +626,7 @@ export function createSessionLaunchRuntime({
       projectPath,
       sidecarParams: {
         assistantCoordinator,
+        assistantPersona: assistantCoordinator ? settings.assistantPersona : undefined,
         sessionId,
         mode: normalizeMode(
           overrides.mode ?? session.mode ?? settings.defaultMode ?? "agent",

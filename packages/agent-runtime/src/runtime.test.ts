@@ -147,6 +147,7 @@ function createRuntime(
     mode: Mode | "chat";
     behaviorMode: import("@asterdesk/shared").AgentBehaviorMode;
     assistantCoordinator: boolean;
+    assistantPersona: string;
     systemPrompt: string;
     thinkingLevel: SessionThinkingLevel;
     history: UiMessage[];
@@ -175,6 +176,7 @@ function createRuntime(
     mode: overrides.mode === "chat" ? "plan" : overrides.mode ?? "agent",
     behaviorMode: overrides.behaviorMode,
     assistantCoordinator: overrides.assistantCoordinator,
+    assistantPersona: overrides.assistantPersona,
     turnId: overrides.turnId,
     provider: overrides.provider ?? provider,
     commandShell: overrides.commandShell ?? commandShell,
@@ -247,6 +249,21 @@ function runtimeMatches(
 }
 
 describe("DesktopAgentRuntime configuration matching", () => {
+  it("refreshes an assistant runtime when its custom role changes", () => {
+    const runtime = createRuntime({ assistantCoordinator: true, assistantPersona: "Call yourself Star; be concise." });
+    try {
+      expect((runtime as any).baseSystemPrompt).toContain("Call yourself Star; be concise.");
+      expect((runtime as any).baseSystemPrompt).toContain("cannot change tool access");
+      expect(runtimeMatches(runtime, { assistantCoordinator: true, assistantPersona: "Call yourself Star; be concise." })).toBe(true);
+      expect(runtimeMatches(runtime, { assistantCoordinator: true, assistantPersona: "New role" })).toBe(false);
+      expect(runtimeMatches(runtime, { assistantCoordinator: true, assistantPersona: "" })).toBe(false);
+    } finally { runtime.dispose(); }
+  });
+  it("never applies assistant persona text to ordinary workers", () => {
+    const runtime = createRuntime({ assistantPersona: "PRIVATE ROLE TEXT" });
+    try { expect((runtime as any).baseSystemPrompt).not.toContain("PRIVATE ROLE TEXT"); }
+    finally { runtime.dispose(); }
+  });
   it("assistant coordinator exposes only management tools and rejects direct execution", async () => {
     const host={call:vi.fn(),onNotification:vi.fn(()=>()=>{})};
     const runtime = createRuntime({host,assistantCoordinator:true, pluginTools:[
@@ -261,12 +278,21 @@ describe("DesktopAgentRuntime configuration matching", () => {
       await expect(bash.execute("forged",{command:"echo forbidden"})).rejects.toThrow("management tools only");
       expect(host.call).not.toHaveBeenCalled();
       expect(runtime.matches({assistantCoordinator:false} as any)).toBe(false);
-      expect((runtime as any).baseSystemPrompt).toContain("协调者而非代码执行者");
+      const prompt = (runtime as any).baseSystemPrompt;
+      expect(prompt).toContain("a coordinator, not a coding executor");
+      expect(prompt).toContain("at most three compact points");
+      expect(prompt).toContain("Current evidence can supersede an older pending item only for the exact path it proves");
+      expect(prompt).toContain("Do not revive deferred or paused work");
+      expect(prompt).toContain("A proposal is not dispatch");
+      expect(prompt).toContain("separate closing Markdown delimiters");
     } finally {await runtime.dispose();}
   });
   it("ordinary runtime retains execution tools", async () => {
     const runtime=createRuntime();
-    try {expect((runtime as any).toolCatalog.has("Bash")).toBe(true);}
+    try {
+      expect((runtime as any).toolCatalog.has("Bash")).toBe(true);
+      expect((runtime as any).baseSystemPrompt).not.toContain("# Personal assistant role");
+    }
     finally {await runtime.dispose();}
   });
   it("uses the fast structured editing profile without changing host permissions", async () => {
