@@ -8,6 +8,7 @@ import type {
 } from "@asterdesk/shared";
 import { isAttachmentBlobRef, isIgnoredName } from "@asterdesk/host-runtime";
 import { getWorkspaceFileIndex } from "./fs-index.js";
+import { externalPreviewTarget } from "./session-file-preview.js";
 
 /**
  * Partial-path completion for a file reference the agent printed in chat.
@@ -40,6 +41,8 @@ export type ChatRefRoots = {
   project?: readonly FsChatRefProjectRoot[] | null;
   scratch?: string | null;
   attachments?: string | null;
+  /** Backend-authorized explicit absolute files only; never search external folders. */
+  allowExternalAbsolute?: boolean;
 };
 
 /** A root to search, and — for a project folder — which folder it is. */
@@ -273,7 +276,7 @@ export async function resolveChatFileRef(
   const parsed = parseChatRef(ref);
   if (!parsed) return null;
   const rootList = orderedRoots(roots);
-  if (rootList.length === 0) return null;
+  if (rootList.length === 0 && !roots.allowExternalAbsolute) return null;
 
   // 1. An absolute reference that already names a real path inside a known root
   //    is unambiguous evidence, so it outranks every shorthand rule below. A
@@ -293,6 +296,17 @@ export async function resolveChatFileRef(
           ...(root.projectRoot ? { projectRoot: root.projectRoot } : {}),
         };
       }
+    }
+    if (roots.allowExternalAbsolute) {
+      const target = await externalPreviewTarget(cleanRef(ref));
+      if (target) return {
+        root: "external",
+        relativePath: relative(target.root, target.path),
+        absolutePath: target.path,
+        matchedBy: "exact-absolute",
+      };
+      // An explicit missing external file must not open an unrelated namesake.
+      return null;
     }
   }
 

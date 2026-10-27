@@ -85,3 +85,19 @@ test("the shared tooltip hook always has an exit path", () => {
   assert.match(uiSource, /if \(next\) \{[\s\S]*?claimTooltipSlot\(\{[\s\S]*?\}\)[\s\S]*?else \{[\s\S]*?releaseTooltipSlot\(slotId\)/);
   assert.match(uiSource, /const slotIdRef = useRef<symbol \| null>\(null\)/);
 });
+
+
+test("shared tooltip uses a readable small-corner rectangle, including message metadata", () => {
+  const css = source("styles/ui-kit.css");
+  const block = css.match(/\.ui-tooltip \{([^}]+)\}/)[1];
+  assert.match(block, /border-radius: 4px/);
+  assert.match(block, /padding: 6px 10px/);
+  assert.match(block, /font-size: var\(--text-xs\)/);
+  assert.match(block, /background: var\(--ds-bg-elevated-opaque\)/);
+  assert.match(block, /pointer-events: none/);
+  assert.match(block, /overflow-wrap: anywhere/);
+  const transcript = source("features/chat/transcript/shared.tsx");
+  assert.match(transcript, /<Tooltip className="message-meta-chip model" label=/);
+  assert.match(transcript, /<Tooltip className="message-meta-chip mode" label=/);
+  assert.doesNotMatch(transcript, /message-meta-chip (?:model|mode)" title=/);
+});

@@ -133,7 +133,7 @@ export const TurnProcessLabel = memo(function TurnProcessLabel({
 
 export function TurnProcess({
   processParts, turnParts, isActive, requestId, turnKey, startedAt,
-  thinkingDisplayMode, responseStarted, stepCountOverride = 0,
+  thinkingDisplayMode, responseStarted, showThinking = false, stepCountOverride = 0,
   showHeader = true, runtimePhase, processPhase, children,
 }: {
   processParts: readonly AssistantTurnPart[];
@@ -144,6 +144,7 @@ export function TurnProcess({
   startedAt?: number;
   thinkingDisplayMode: "detailed" | "compact";
   responseStarted: boolean;
+  showThinking?: boolean;
   /** Highest live count observed for this turn; streamed thinking can be
    * replaced by answer text in the provider snapshot. */
   stepCountOverride?: number;
@@ -175,7 +176,7 @@ export function TurnProcess({
   const detailsId = useId();
   const projectedCount = turnProcessStepCount(processParts.filter((part) =>
     part.kind !== "message" || part.message.role !== "user",
-  ), thinkingDisplayMode, isActive, responseStarted);
+  ), thinkingDisplayMode, isActive, responseStarted, showThinking);
   const count = Math.max(projectedCount, stepCountOverride);
   const hasSteps = count > 0;
   const hasPersistentRows = processParts.some((part) => part.kind === "compaction");

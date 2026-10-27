@@ -514,3 +514,40 @@ test("send now before queue admission ACK is replayed after the durable ID arriv
   assert.equal(await admitted, true);
   assert.equal(steers, 1);
 });
+
+
+test("waiting first prompt allows guarded ordinary queue admission without a turn id", async () => {
+  const originalPrompt = api.prompt, originalQueue = api.queuePrompt;
+  const { get, slice } = fixture();
+  get().runningSessions = {};
+  get().agentStatuses = {};
+  get().queuedPrompts = {};
+  let finishFirst, finishQueue, promptCalls = 0, queueCalls = 0;
+  api.prompt = () => { promptCalls++; return new Promise(resolve => { finishFirst = resolve; }); };
+  api.queuePrompt = request => {
+    queueCalls++;
+    return new Promise(resolve => { finishQueue = () => resolve({ ...request, id: 'waiting-q', position: 1, createdAt: new Date().toISOString() }); });
+  };
+  const initial = slice.sendPrompt('first prompt');
+  let queued;
+  try {
+    assert.equal(get().runningSessions.s1, true);
+    assert.equal(get().agentStatuses.s1?.currentTurnId, undefined);
+    assert.equal(await slice.sendPrompt('immediate', undefined, undefined, true), false);
+    queued = slice.sendPrompt('follow-up');
+    assert.equal(queueCalls, 1, 'queue is admitted while prompt RPC is unresolved');
+    assert.equal(get().queuedPrompts.s1[0].content, 'follow-up');
+    assert.equal(get().queuedPrompts.s1[0].sendingNow, false);
+    assert.deepEqual(get().messages.map(m => m.content), ['first prompt']);
+    assert.equal(await slice.sendPrompt('duplicate'), false);
+    finishFirst(); assert.equal(await initial, true);
+    assert.equal(await slice.sendPrompt('still locked'), false);
+    assert.equal(queueCalls, 1);
+    finishQueue(); assert.equal(await queued, true);
+    assert.equal(promptCalls, 1);
+    assert.equal(get().queuedPrompts.s1[0].id, 'waiting-q');
+  } finally {
+    finishFirst?.(); finishQueue?.(); await Promise.all([initial, queued]);
+    api.prompt = originalPrompt; api.queuePrompt = originalQueue;
+  }
+});

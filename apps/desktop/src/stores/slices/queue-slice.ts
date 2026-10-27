@@ -146,6 +146,7 @@ export function createQueueSlice({
     placement: "before" | "after";
   }>();
   const pendingSubmissions = new Set<string>();
+  const pendingQueueSubmissions = new Set<string>();
   const canceledPendingQueueIds = new Set<string>();
   const immediateRequests = new Set<string>();
   // A send-now click can arrive before queuePrompt returns its durable ID.
@@ -869,8 +870,13 @@ export function createQueueSlice({
     sendPrompt: async (content, draft, requestedSessionId, immediate = false) => {
       let sessionId = requestedSessionId ?? get().activeSessionId;
       const submissionKey = sessionId ? `session:${sessionId}` : "draft";
-      if (pendingSubmissions.has(submissionKey)) return false;
-      pendingSubmissions.add(submissionKey);
+      // Queue admission must not wait for the first prompt RPC/model response.
+      // Keep independent ownership so either completion cannot release the other lock.
+      const ordinaryQueue = !immediate && Boolean(sessionId && get().runningSessions[sessionId]);
+      if (pendingQueueSubmissions.has(submissionKey) ||
+          (!ordinaryQueue && pendingSubmissions.has(submissionKey))) return false;
+      const submissions = ordinaryQueue ? pendingQueueSubmissions : pendingSubmissions;
+      submissions.add(submissionKey);
       let materializedKey: string | undefined;
       try {
         if (sessionId && get().pendingPlans[sessionId]?.status === "pending") {
@@ -1057,7 +1063,7 @@ export function createQueueSlice({
         if (failure.capacity) get().showToast(failure.message, { variant: "error" });
         return false;
       } finally {
-        pendingSubmissions.delete(submissionKey);
+        submissions.delete(submissionKey);
         if (materializedKey) pendingSubmissions.delete(materializedKey);
       }
     },

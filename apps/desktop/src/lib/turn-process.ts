@@ -149,6 +149,31 @@ export function projectTurnProcess(entry: AssistantTurnEntry) {
  * its step count must drop it too; otherwise the header advertises one step
  * whose expanded body is empty.
  */
+/** Presentation-only projection. Never mutate messages or provider reasoning.
+ * Split thinking runs from tools so each becomes a directly expandable row.
+ */
+export function projectThinkingVisibility(
+  parts: readonly AssistantTurnPart[],
+  showThinking: boolean,
+): AssistantTurnPart[] {
+  return parts.flatMap((part): AssistantTurnPart[] => {
+    if (part.kind !== "activity") return [part];
+    const items = part.items.filter(item => item.kind !== "thinking" ||
+      (showThinking && Boolean(item.message.thinking?.trim())));
+    if (!items.length) return [];
+    if (!items.some(item => item.kind === "thinking")) {
+      return [items.length === part.items.length ? part : { ...part, items }];
+    }
+    const runs: typeof items[] = [];
+    for (const item of items) {
+      const last = runs.at(-1);
+      if (last && (last[0].kind === "thinking") === (item.kind === "thinking")) last.push(item);
+      else runs.push([item]);
+    }
+    return runs.map(items => ({ ...part, items }));
+  });
+}
+
 export function processPartHasVisibleContent(part: AssistantTurnPart): boolean {
   if (part.kind === "compaction") return true;
   if (part.kind === "activity") {
@@ -170,6 +195,7 @@ export function visibleProcessSteps(
   _mode: ThinkingDisplayMode,
   active: boolean,
   responseStarted = false,
+  showThinking = false,
 ): number {
   let count = 0;
   for (const part of parts) {
@@ -178,15 +204,17 @@ export function visibleProcessSteps(
       if (part.message.content.trim()) count += 1;
       continue;
     }
+    let previousThinking = false;
     for (const item of part.items) {
       if (item.kind === "thinking" && !item.message.thinking?.trim()) continue;
       if (item.kind === "thinking") {
-        if (isTransientThinkingVisible(item.message, active, responseStarted)) {
+        if (showThinking ? !previousThinking : isTransientThinkingVisible(item.message, active, responseStarted)) {
           count += 1;
         }
       } else {
         count += 1;
       }
+      previousThinking = item.kind === "thinking";
     }
   }
   return count;
@@ -204,12 +232,13 @@ export function turnProcessStepCount(
   mode: ThinkingDisplayMode,
   active: boolean,
   responseStarted = false,
+  showThinking = false,
 ): number {
-  const visible = visibleProcessSteps(parts, mode, active, responseStarted);
+  const visible = visibleProcessSteps(parts, mode, active, responseStarted, showThinking);
   if (!responseStarted) return visible;
   // The fallback is a historical count. Use an active projection so a thought
   // that ended as the answer began remains counted after the turn settles.
-  return Math.max(visible, visibleProcessSteps(parts, mode, true, false));
+  return Math.max(visible, visibleProcessSteps(parts, mode, true, false, showThinking));
 }
 
 export type TurnTiming = { startedAt?: number; endedAt?: number };

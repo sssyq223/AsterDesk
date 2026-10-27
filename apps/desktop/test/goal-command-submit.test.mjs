@@ -247,3 +247,50 @@ test('a failed send requests recovery without clearing newer typing', async () =
   assert.equal(h.editor.text, 'new draft');
   assert.equal(h.restored[0][1].text, '/goal work');
 });
+
+
+test('ordinary follow-up queues before first response without unlocking immediate sends or duplicate admission', async () => {
+  const first = deferred(), queue = deferred();
+  const h = harness('first prompt', { send: (_content, _draft, _owner, immediate) => {
+    assert.equal(immediate, false);
+    h.state.runningSessions.source = true;
+    return h.sent.length === 1 ? first.promise : queue.promise;
+  } });
+  const initial = h.submit();
+  assert.equal(h.sent.length, 1);
+  h.editor.text = 'queued follow-up';
+  await h.submit('immediate');
+  assert.equal(h.sent.length, 1, 'Ctrl+Enter remains unchanged while first send is pending');
+  const queued = h.submit();
+  try {
+    assert.equal(h.sent.length, 2, 'ordinary follow-up must not wait for first response');
+    assert.equal(h.sent[1][0], 'queued follow-up');
+    assert.equal(h.editor.text, '');
+    h.editor.text = 'new typing';
+    await h.submit();
+    assert.equal(h.sent.length, 2, 'queue admission is still guarded');
+    first.resolve(true); await initial;
+    await h.submit();
+    assert.equal(h.sent.length, 2, 'settling first send must not unlock pending queue admission');
+    queue.resolve(true); await queued;
+    assert.equal(h.editor.text, 'new typing');
+    await h.submit();
+    assert.equal(h.sent.length, 3);
+  } finally { first.resolve(true); queue.resolve(true); await Promise.all([initial, queued]); }
+});
+
+test('rejected follow-up admission restores its draft while first response is pending', async () => {
+  const first = deferred();
+  const h = harness('first', { send: () => {
+    h.state.runningSessions.source = true;
+    return h.sent.length === 1 ? first.promise : Promise.resolve(false);
+  } });
+  const initial = h.submit();
+  try {
+    h.editor.text = 'retry me';
+    await h.submit();
+    assert.equal(h.sent.length, 2);
+    assert.equal(h.editor.text, 'retry me');
+    assert.equal(h.restored.at(-1)[1].text, 'retry me');
+  } finally { first.resolve(true); await initial; }
+});

@@ -62,7 +62,7 @@ const workPanelTabs = loadModule("../src/lib/work-panel-tabs.ts", {});
 const { useOpenPreviewTarget } = loadModule("../src/hooks/use-preview-target.ts", {
   react: React,
   "react-i18next": { useTranslation: () => ({ t: (key, values) => `${key}:${values?.name ?? ""}` }) },
-  "../stores/app-store": { useAppStore: (selector) => selector(state) },
+  "../stores/app-store": { useAppStore: Object.assign((selector) => selector(state), { getState: () => state }) },
   "../lib/api": {
     api: {
       fsResolveRef: async (ref) => {

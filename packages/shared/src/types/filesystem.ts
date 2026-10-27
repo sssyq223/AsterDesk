@@ -102,7 +102,7 @@ export type FsChatRefProjectRoot = {
  * **primary** folder, while any other project folder — and every scratch or
  * attachment file — can only be addressed by its absolute path.
  */
-export type FsChatRefRoot = "workspace" | "scratch" | "attachments";
+export type FsChatRefRoot = "workspace" | "scratch" | "attachments" | "external";
 
 /** Which rule produced the match; the shallow tiers are informational. */
 export type FsChatRefMatchKind =

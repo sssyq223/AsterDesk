@@ -37,6 +37,7 @@ import {
   resolveRealOpenablePath,
 } from "@asterdesk/host-runtime";
 import { resolveChatFileRef } from "../chat-ref-resolve";
+import { canPreviewExternalFile, externalPreviewTarget } from "../session-file-preview";
 import { getWorkspaceFileIndex } from "../fs-index";
 import {
   projectFolderPaths,
@@ -826,6 +827,11 @@ export function registerWorkspaceIpc({
     return [{ path: workspaceRoot, name, primary: true }];
   };
 
+  const allowExternalPreview = async (sessionId?: string): Promise<boolean> => {
+    const currentHost = getHost();
+    return currentHost ? canPreviewExternalFile(method => currentHost.call(method), sessionId) : false;
+  };
+
   const optionalWorkspaceRoot = async (): Promise<string | null> => {
     try {
       return await requireWorkspaceRoot();
@@ -836,7 +842,7 @@ export function registerWorkspaceIpc({
 
   handle(
     IPC.invoke.fsRead,
-    async (input: { path?: string; mimeType?: string } = {}) => {
+    async (input: { path?: string; mimeType?: string; sessionId?: string } = {}) => {
       const requested = String(input.path ?? "").trim();
       let workspaceRoot: string | null = null;
       try {
@@ -846,12 +852,13 @@ export function registerWorkspaceIpc({
           throw error;
         }
       }
-      return readOpenableFile(
-        requested,
-        workspaceRoot,
-        await fsExtraRoots(workspaceRoot),
-        input.mimeType,
-      );
+      const extraRoots = await fsExtraRoots(workspaceRoot);
+      if (isAbsolute(requested) && await allowExternalPreview(input.sessionId)) {
+        const target = await externalPreviewTarget(requested);
+        if (!target) throw new Error("file not found or not a regular file");
+        return readOpenableFile(target.path, workspaceRoot, [...extraRoots, target.root], input.mimeType);
+      }
+      return readOpenableFile(requested, workspaceRoot, extraRoots, input.mimeType);
     },
   );
 
@@ -934,6 +941,7 @@ export function registerWorkspaceIpc({
       const workspaceRoot = await optionalWorkspaceRoot();
       return {
         match: await resolveChatFileRef(ref, {
+          allowExternalAbsolute: await allowExternalPreview(input.sessionId),
           project: projectRootsFor(workspaceRoot),
           scratch: await sessionScratchRoot(input.sessionId),
           attachments: join(dataDir, "attachments"),

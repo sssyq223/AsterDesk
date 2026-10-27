@@ -12,14 +12,15 @@
   max-width: calc(100vw - 16px);
   transform: translate(-50%, -100%);
   border: 1px solid var(--ds-border-default);
-  border-radius: var(--radius-sm);
+  border-radius: 4px;
   background: var(--ds-bg-elevated-opaque);
   box-shadow: var(--ds-raised-shadow);
-  padding: 3px 7px;
+  padding: 6px 10px;
   color: var(--ds-text-secondary);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: var(--leading-compact);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
 .ui-tooltip-path {

@@ -148,6 +148,8 @@ let handledFileRequestSeq = 0;
 export function FilesTab() {
   const { t } = useTranslation();
   const workspace = useAppStore((s) => s.workspace);
+  const activeSessionId = useAppStore((s) => s.activeSessionId);
+  const fileReadSequence = useRef(0);
   const fileRequest = useAppStore((s) => s.workPanelFileRequest);
   const root = workspace?.path ?? null;
 
@@ -157,20 +159,24 @@ export function FilesTab() {
   const [file, setFile] = useState<FsReadResult | null>(null);
   const [fileError, setFileError] = useState(false);
 
-  // Workspace switches reset all browsing state. Guarded so it only fires on
+  // Workspace/session switches reset all browsing state. Guarded so it only fires on
   // an actual root change: an unconditional [root] effect also runs on the
   // StrictMode remount, wiping the selection a chat file request just made
   // (first click landed on the tree instead of the file).
   const prevRoot = useRef(root);
+  const prevSessionId = useRef(activeSessionId);
   useEffect(() => {
-    if (prevRoot.current === root) return;
+    if (prevRoot.current === root && prevSessionId.current === activeSessionId) return;
     prevRoot.current = root;
+    prevSessionId.current = activeSessionId;
+    fileReadSequence.current++;
+
     setDirs({});
     setExpanded(new Set());
     setSelected(null);
     setFile(null);
     setFileError(false);
-  }, [root]);
+  }, [root, activeSessionId]);
 
   const loadDir = useCallback(
     async (rel: string) => {
@@ -206,15 +212,18 @@ export function FilesTab() {
   );
 
   const openFile = useCallback(async (rel: string, mimeType?: string) => {
+    const sequence = ++fileReadSequence.current;
+    const sessionId = activeSessionId;
     setSelected(rel);
     setFile(null);
     setFileError(false);
     try {
-      setFile(await api.fsRead(rel, mimeType));
+      const result = await api.fsRead(rel, mimeType, sessionId ?? undefined);
+      if (sequence === fileReadSequence.current && useAppStore.getState().activeSessionId === sessionId) setFile(result);
     } catch {
-      setFileError(true);
+      if (sequence === fileReadSequence.current && useAppStore.getState().activeSessionId === sessionId) setFileError(true);
     }
-  }, []);
+  }, [activeSessionId]);
 
   // Chat-initiated previews: open the file and expand its ancestor folders
   // so "back" lands on a tree that reveals it. Attachment blobs and absolute

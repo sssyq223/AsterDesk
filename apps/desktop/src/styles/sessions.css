@@ -591,6 +591,11 @@
   max-width: calc(100vw - 16px);
 }
 
+/* Keep session actions compact without narrowing project or sort menus. */
+.sidebar-floating-menu.sidebar-session-menu {
+  min-width: 160px;
+}
+
 .sidebar-row-menu button,
 .sidebar-popover button {
   display: flex;
