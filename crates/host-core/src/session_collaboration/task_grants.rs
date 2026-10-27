@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+#[path = "task_grants/worktree.rs"]
+mod worktree;
+
 pub const SCHEMA: &str = include_str!("task_grants.sql");
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -140,8 +143,11 @@ fn create_authorized(db: &Database, input: &Value, desktop: bool) -> Result<Valu
         if !desktop || !crate::assistant_identity::is_assistant(db, source)? { return Err(anyhow!("PERMISSION_DENIED: task project override requires trusted assistant authorization")); }
         let resolved = std::fs::canonicalize(path)?;
         let canonical = canonical_project_path(&resolved.to_string_lossy()).ok_or_else(|| anyhow!("INVALID_ARGUMENT: invalid project"))?;
-        if !db.list_projects()?.iter().any(|p| canonical_project_path(&p.path).as_ref() == Some(&canonical)) {
-            return Err(anyhow!("PERMISSION_DENIED: task project is not registered"));
+        if !resolved.is_dir() || !db.list_projects()?.iter().any(|p| {
+            canonical_project_path(&p.path).as_ref() == Some(&canonical)
+                || worktree::same_registered_repository(&resolved, std::path::Path::new(&p.path))
+        }) {
+            return Err(anyhow!("PERMISSION_DENIED: task workspace is not a registered project or verified Git worktree"));
         }
         canonical
     } else { source_project };

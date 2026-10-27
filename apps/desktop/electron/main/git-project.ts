@@ -188,6 +188,13 @@ async function readWorkspace(root: string): Promise<GitProjectWorkspace> {
   };
 }
 
+/** Shared, metadata-only lookup for the Git UI and assistant workspace discovery. */
+export async function readGitProjectWorktrees(root: string): Promise<GitProjectWorktree[]> {
+  const result = await runGit(root, ["-c", "core.quotePath=false", "worktree", "list", "--porcelain"]);
+  if (result.code !== 0) throw new Error("Git worktree discovery failed");
+  return parseGitWorktrees(result.stdout);
+}
+
 export async function readGitProjectDetails(root: string): Promise<GitProjectDetails> {
   const probe = await runGit(root, ["rev-parse", "--show-toplevel"]);
   const workspace = await readWorkspace(root);
@@ -200,9 +207,9 @@ export async function readGitProjectDetails(root: string): Promise<GitProjectDet
     runGit(repoRoot, ["symbolic-ref", "--short", "-q", "HEAD"]),
     runGit(repoRoot, ["rev-parse", "HEAD"]),
     runGit(repoRoot, ["log", `-${MAX_COMMITS}`, "--date=iso-strict", "--format=%H%x1f%h%x1f%an%x1f%ad%x1f%P%x1f%s%x1e"]),
-    runGit(repoRoot, ["worktree", "list", "--porcelain"]),
+    readGitProjectWorktrees(repoRoot).catch(() => []),
   ]);
-  const parsedWorktrees = worktrees.code === 0 ? parseGitWorktrees(worktrees.stdout) : [];
+  const parsedWorktrees = worktrees;
   const currentWorktree = parsedWorktrees.find(
     (worktree) => comparablePath(worktree.path) === comparablePath(repoRoot),
   );

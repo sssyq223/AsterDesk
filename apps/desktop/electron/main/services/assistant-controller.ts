@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { AssistantTasks, FileTaskStore, type AssistantTask, type TaskReport, type TaskReceipt } from "./assistant-tasks";
+import { readGitProjectWorktrees } from "../git-project";
 import type { AssistantTaskGrant } from "./session-collaboration";
 import type { SessionCollaborationMessage } from "@asterdesk/shared";
 
@@ -92,15 +93,27 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     cancel: async (task, receipt) => { await deps.collaboration.cancelDesktopTask(registration(task.id).grant!.id, receipt); },
   });
   async function resolveProject(value: unknown) {
-    const requested = await canonical(clean(value,4096));
+    const path = clean(value,4096);
+    if (!isAbsolute(path)) throw Error("Task workspace must be an absolute path");
+    const requested = await canonical(path);
     const host = deps.host(); if (!host) throw Error("电脑后台暂不可用");
     const result = await host.call<{projects:{path:string}[]}>("projects.list");
     for (const project of result.projects) { try { if (await canonical(project.path) === requested) return requested; } catch {} }
-    throw Error("未找到这个项目，请先在 AsterDesk 中打开项目文件夹");
+    // A linked worktree is an execution workspace, not a second project registration.
+    for (const project of result.projects) {
+      try {
+        for (const worktree of await readGitProjectWorktrees(project.path)) {
+          if (worktree.bare || worktree.prunable) continue;
+          try { if (await canonical(worktree.path) === requested) return requested; } catch { /* Skip a stale worktree entry. */ }
+        }
+      } catch { /* Unavailable repositories cannot authorize a workspace. */ }
+    }
+    throw Error("未找到已登记项目或其有效 Git 工作树；请查询工作树信息，不要替换为主仓库目录");
   }
   async function tasks() { const all = []; for (const s of state.sessions) all.push(...await core.list(s.sessionId)); return all; }
   async function activate(r: Registration) {
     const id = r.input.requestId;
+    if (r.input.projectPath) await resolveProject(r.input.projectPath);
     if (!r.grant) { const grant = await deps.collaboration.createDesktopTaskGrant(r.input.sourceSessionId, { taskId: id, expiresAt: r.expiresAt, ...(r.input.projectPath ? {projectPath:r.input.projectPath} : {}) }); await updateRegistration(id, { grant }); r = registration(id); }
     const { requestId: _, ...input } = r.input;
     // An accepted registration may recover after its report deadline; report on the next tick.
@@ -129,17 +142,26 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       if ((state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).length >= 10) throw Error("请先处理待确认提案");
       const proposal: Proposal = {input,createdAt:now()}; const next = structuredClone(state); (next.proposals ??= []).push(proposal); await save(next); deps.changed(); return receipt(proposal);
     }),
-    managementStatus: (sessionId: string, lookup?: { sessionQuery?: string; offset?: number }) => serial(async () => {
+    managementStatus: (sessionId: string, lookup?: { sessionQuery?: string; offset?: number; projectPath?: string }) => serial(async () => {
       await load(); const source=state.sessions.find(s=>s.sessionId===sessionId);
       if(!source) throw Error("PERMISSION_DENIED: not a registered assistant session");
       const sessionLookup = typeof lookup?.sessionQuery === "string"
         ? await host().call("memory.assistantSessions", { sessionId, sessionQuery: lookup.sessionQuery, offset: lookup.offset }) : undefined;
       const projects = await deps.host()?.call<{projects:{path:string;name?:string}[]}>("projects.list");
-      return {environment:"这台电脑", sessionLookup, projects:(projects?.projects ?? []).filter(p=>p.path!==source.projectPath).slice(0,50),
+      let workspaceLookup;
+      if (lookup?.projectPath !== undefined) {
+        const projectPath = await resolveProject(lookup.projectPath);
+        const worktrees = await readGitProjectWorktrees(projectPath);
+        const offset = lookup.offset ?? 0;
+        if (!Number.isInteger(offset) || offset < 0 || offset > 100000) throw Error("Invalid workspace offset");
+        workspaceLookup = { projectPath, worktrees: worktrees.slice(offset, offset + 50),
+          hasMore: offset + 50 < worktrees.length, nextOffset: offset + 50 < worktrees.length ? offset + 50 : null };
+      }
+      return {environment:"这台电脑", sessionLookup, workspaceLookup, projects:(projects?.projects ?? []).filter(p=>p.path!==source.projectPath).slice(0,50),
         pending:state.registrations.filter(r=>r.input.sourceSessionId===sessionId && !r.activated).slice(-10).map(r=>({id:r.input.requestId,title:r.input.title,status:r.cancelled?"cancelled":"registering",summary:r.error?.slice(0,1600)})),
         tasks:(await tasks()).filter(t=>t.sourceSessionId===sessionId).slice(-20).map(t=>({id:t.id,title:t.title,projectPath:t.projectPath,updatedAt:t.updatedAt,state:t.state,phase:t.phase,summary:(t.reason ?? t.summary ?? t.workSummary)?.slice(0,1600),workerSessionId:t.receipt?.sessionId})),
         reports:state.reports.filter(r=>r.sourceSessionId===sessionId).slice(-5).map(r=>({taskId:r.taskId,state:r.state,observedAt:r.observedAt,summary:r.summary?.slice(0,1600)})),
-        proposals:(state.proposals ?? []).filter(p=>p.input.sourceSessionId===sessionId && !p.cancelled && !state.registrations.some(r=>r.input.requestId===p.input.requestId)).slice(-10).map(p=>({id:p.input.requestId,title:p.input.title,status:"awaiting_user_confirmation"})), notice:"提案须用户确认才登记任务；以真实任务状态为准，不得把提案说成已派工。"};
+        proposals:(state.proposals ?? []).filter(p=>p.input.sourceSessionId===sessionId && !p.cancelled && !state.registrations.some(r=>r.input.requestId===p.input.requestId)).slice(-10).map(p=>({id:p.input.requestId,title:p.input.title,projectPath:p.input.projectPath,status:"awaiting_user_confirmation"})), notice:"提案须用户确认才登记任务；以真实任务状态为准，不得把提案说成已派工。"};
     }),
     snapshot: () => serial(snapshot),
     open: (_projectPath?: string) => serial(async () => {

@@ -3,13 +3,15 @@ import test from 'node:test';
 import { register } from 'node:module';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { realpath } from 'node:fs/promises';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const {createAssistantController}=await import('../electron/main/services/assistant-controller.ts');
 async function fixture(t) {
  const dir=await mkdtemp(join(process.env.PI_SCRATCH_DIR,'assistant-controller-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  let time=100000,available=true,failGrant=false,seq=0,changes=0;const receipts=new Map(),grants=new Map(),messages=new Map(),sessions=[];const calls=[];
  const host={async call(method,input){calls.push([method,input]);if(method==='session.assistant.register')return {registered:true};if(method==='memory.assistantSessions')return {sessions:[{sessionId:'old',title:'Project',running:false}],hasMore:false};if(method==='projects.list')return {projects:[{path:dir}]};if(method==='session.create'){const session={id:'assistant',projectPath:dir};sessions.push(session);return {session}}if(method==='session.get')return {session:sessions.find(s=>s.id===input.id)};if(method==='session.list')return {sessions};if(method==='session.collaboration.result')return {message:messages.get(input.messageId)};if(method==='session.collaboration.status')return {status:'running'};throw Error(method)}};
- const deps={dataDir:dir,host:()=>host,available:()=>available,now:()=>time,changed(){changes++},log(){},collaboration:{async drain(){},async createDesktopTaskGrant(source,{taskId,expiresAt}){if(failGrant)throw Error('offline');if(!grants.has(taskId))grants.set(taskId,{id:taskId,sourceSessionId:source,projectPath:dir,expiresAt,pluginId:'asterdesk.desktop-assistant'});return grants.get(taskId)},async dispatchTaskGrant(grant,input){if(!receipts.has(input.idempotencyKey)){const receipt={sessionId:input.sessionId||'worker-'+(++seq),messageId:'message-'+seq};receipts.set(input.idempotencyKey,receipt);messages.set(receipt.messageId,{id:receipt.messageId,status:'running'});calls.push(['dispatch',input])}return receipts.get(input.idempotencyKey)},async cancelDesktopTask(grant,receipt){calls.push(['cancel',grant]);if(receipt)messages.set(receipt.messageId,{id:receipt.messageId,status:'cancelled'})}}};
+ const deps={dataDir:dir,host:()=>host,available:()=>available,now:()=>time,changed(){changes++},log(){},collaboration:{async drain(){},async createDesktopTaskGrant(source,{taskId,expiresAt,projectPath}){if(failGrant)throw Error('offline');if(!grants.has(taskId))grants.set(taskId,{id:taskId,sourceSessionId:source,projectPath:projectPath||dir,expiresAt,pluginId:'asterdesk.desktop-assistant'});return grants.get(taskId)},async dispatchTaskGrant(grant,input){if(!receipts.has(input.idempotencyKey)){const receipt={sessionId:input.sessionId||'worker-'+(++seq),messageId:'message-'+seq};receipts.set(input.idempotencyKey,receipt);messages.set(receipt.messageId,{id:receipt.messageId,status:'running'});calls.push(['dispatch',input])}return receipts.get(input.idempotencyKey)},async cancelDesktopTask(grant,receipt){calls.push(['cancel',grant]);if(receipt)messages.set(receipt.messageId,{id:receipt.messageId,status:'cancelled'})}}};
  let controller=createAssistantController(deps);await controller.open(dir);
  return {dir,calls,sessions,messages,receipts,grants,get changes(){return changes},get controller(){return controller},restart(){controller=createAssistantController(deps)},time(value){time=value},fail(value){failGrant=value},available(value){available=value},input:{requestId:'task1',sourceSessionId:'assistant',projectPath:dir,title:'项目任务',objective:'实现功能',acceptance:'测试和独立评审通过',reportAt:110000}};
 }
@@ -121,4 +123,39 @@ test('snapshot exposes the primary assistant identity after reload without creat
  f.restart();
  assert.equal((await f.controller.snapshot()).primarySessionId,'assistant');
  assert.equal(f.calls.filter(([method])=>method==='session.create').length,before);
+});
+test('shared Git discovery finds an unregistered worktree and keeps its exact path through confirmation',async t=>{
+ const f=await fixture(t);
+ const git=(...args)=>execFileSync('git',['-C',f.dir,...args],{stdio:'pipe'});
+ git('init');git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-m','initial');
+ const worktree=join(f.dir,'feature 工作树');git('worktree','add','-b','feature-test',worktree);
+ const plain=await f.controller.managementStatus('assistant');assert.equal(plain.workspaceLookup,undefined);
+ const status=await f.controller.managementStatus('assistant',{projectPath:f.dir});
+ const found=status.workspaceLookup.worktrees.find(w=>w.branch==='feature-test');assert.ok(found);
+ assert.equal(await realpath(found.path),await realpath(worktree));
+ assert.equal(status.workspaceLookup.hasMore,false);
+ const raw={projectPath:found.path,title:'Worktree inspection',objective:'Inspect only',acceptance:'Report findings'};
+ await f.controller.proposeTask('assistant','worktree-call',raw);assert.equal(f.grants.size,0);
+ let snap=await f.controller.snapshot();const {createdAt,...input}=snap.proposals[0];
+ assert.equal(await realpath(input.projectPath),await realpath(worktree));
+ const taskStatus=await f.controller.managementStatus('assistant');assert.equal(taskStatus.proposals[0].projectPath,input.projectPath);
+ await assert.rejects(f.controller.create({...input,projectPath:f.dir}));
+ await f.controller.create(input);await f.controller.tick();await f.controller.tick();
+ snap=await f.controller.snapshot();assert.equal(snap.tasks[0].state,'running');
+ assert.equal(snap.tasks[0].projectPath,input.projectPath);assert.equal([...f.grants.values()][0].projectPath,input.projectPath);
+ f.restart();assert.equal((await f.controller.snapshot()).tasks[0].projectPath,input.projectPath);
+});
+
+test('worktree proposals reject unrelated directories and revalidate removed worktrees at confirmation',async t=>{
+ const f=await fixture(t);const git=(...args)=>execFileSync('git',['-C',f.dir,...args],{stdio:'pipe'});
+ git('init');git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-m','initial');
+ const worktree=join(f.dir,'linked');git('worktree','add','-b','linked',worktree);
+ const raw={projectPath:worktree,title:'Inspect',objective:'Read only',acceptance:'Findings'};
+ const unrelated=join(f.dir,'unrelated');await mkdir(unrelated);
+ await assert.rejects(f.controller.proposeTask('assistant','unrelated',{...raw,projectPath:unrelated}));
+ await assert.rejects(f.controller.managementStatus('assistant',{projectPath:unrelated}));
+ await assert.rejects(f.controller.managementStatus('worker',{projectPath:f.dir}),/PERMISSION_DENIED/);
+ await f.controller.proposeTask('assistant','removed',raw);const {createdAt,...input}=(await f.controller.snapshot()).proposals[0];
+ git('worktree','remove','--force',worktree);await mkdir(worktree);
+ await assert.rejects(f.controller.create(input));assert.equal(f.grants.size,0);assert.equal(f.receipts.size,0);
 });

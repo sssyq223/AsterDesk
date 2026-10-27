@@ -250,3 +250,37 @@ fn desktop_grant_has_no_fabricated_turn_and_cannot_be_forged_by_plugin() {
     handle(&db,"session.collaboration.taskGrant.revoke",&json!({"grantId":grant.id,"pluginId":DESKTOP_ASSISTANT,"sourceSessionId":source})).unwrap();
     assert!(dispatch(&db,&json!({"grantId":grant.id,"idempotencyKey":"again","content":"implement"})).is_err());
 }
+
+#[test]
+fn desktop_grant_accepts_verified_worktree_without_broadening_target_scope() {
+    let temp = tempfile::tempdir_in(std::env::var("PI_SCRATCH_DIR").unwrap()).unwrap();
+    let root = temp.path().join("repo"); let linked = temp.path().join("linked workspace");
+    std::fs::create_dir(&root).unwrap();
+    let git = |args: &[&str]| {
+        let result = std::process::Command::new("git").arg("-C").arg(&root).args(args).output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    };
+    git(&["init"]);
+    git(&["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "initial"]);
+    git(&["worktree", "add", "-b", "linked", linked.to_str().unwrap()]);
+    let db = Database::open(&temp.path().join("worktree.sqlite")).unwrap();
+    let source = session(&db, temp.path());
+    crate::assistant_identity::register(&db, &source).unwrap();
+    db.ensure_project(root.to_str().unwrap(), true).unwrap();
+    let canonical = canonical_project_path(&std::fs::canonicalize(&linked).unwrap().to_string_lossy()).unwrap();
+    assert!(!db.list_projects().unwrap().iter().any(|p| canonical_project_path(&p.path).as_ref() == Some(&canonical)));
+    let input = json!({"taskId":"linked-task", "sourceSessionId":source, "projectPath":linked, "expiresAt":now_ms()+60000, "providerId":"provider", "modelId":"model"});
+    let value = handle(&db,"session.collaboration.taskGrant.createDesktop",&input).unwrap();
+    let grant: Grant = serde_json::from_value(value["grant"].clone()).unwrap();
+    assert_eq!(grant.project_path, canonical);
+    assert_eq!(grant.permission_ceiling, "ask");
+    let main_worker = session(&db, &root);
+    assert!(dispatch(&db, &request(&grant, &main_worker, "wrong-root")).is_err());
+    let receipt = dispatch(&db,&json!({"grantId":grant.id,"idempotencyKey":"worktree-work","content":"inspect only"})).unwrap();
+    let worker = receipt["message"]["targetSessionId"].as_str().unwrap();
+    assert_eq!(session_scope(&db, worker).unwrap().0, canonical);
+    let fake = temp.path().join("fake"); std::fs::create_dir(&fake).unwrap();
+    std::fs::copy(linked.join(".git"), fake.join(".git")).unwrap();
+    let mut forged = input.clone(); forged["taskId"] = json!("fake-task"); forged["projectPath"] = json!(fake);
+    assert!(handle(&db,"session.collaboration.taskGrant.createDesktop",&forged).is_err());
+}

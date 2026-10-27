@@ -13903,3 +13903,13 @@ the latest destination. These assertions measure work counts, not device FPS.
 - UnifiedMemoryManager registers useBlockingOverlay for its mounted lifetime so native browser/plugin views participate in the existing blocking-overlay ownership mechanism. Verify opening memory management above a native panel and closing nested overlays does not reveal the panel prematurely.
 - Pending memory/settings mutations acquire a synchronous ref lock before awaiting. Search/filter changes, repeated mutations and close callbacks must not invalidate the editor while saving. Disable the search input while busy/loading; release the lock on success and failure. Failed saves retain the draft.
 - Component regression memory-manager-busy.test.mjs exercises stale callbacks before rerender, Enter, repeated save, close blocking, success unlock and failure draft retention. Packaged native-view visual acceptance remains separate.
+
+
+### Assistant Git worktree execution scope
+
+Contract: AssistantStatus accepts optional projectPath to query the shared Git worktree service. workspaceLookup returns up to 50 rows plus hasMore/nextOffset; no workspace query is made on ordinary task status reads. Proposal projectPath is an absolute execution directory: a registered project or its verified Git worktree. Confirmation and activation revalidate it; Host independently validates the repository linkage and retains exact-path grants. See [authorization ADR](../../adr/assistant-git-worktree-authorization.md).
+
+- Automated: create a real repository and linked worktree with spaces/non-ASCII characters. Register only the main project. Query worktrees, propose the linked path, verify no grant before confirmation, reject a changed confirmation path, then verify task/grant/worker use the linked path and survive restart.
+- Automated: reject unrelated directories, copied .git markers, nested directories and a worktree removed before confirmation. Host must reject using the worktree grant for a main-checkout worker. Existing grant permission, budget, expiry and plugin-boundary tests must pass.
+- Packaged live acceptance (pending): ask the assistant to inspect a named worktree read-only. Verify it discovers the path via AssistantStatus, displays that path in the confirmation card and creates/reuses an authorized worker in exactly that directory. Observe result reporting; do not treat a proposal or test pass as dispatch or user acceptance.
+- Existing session-choice confirmation and old tasks are intentionally unchanged. Do not resume or rewrite an old wrong-directory task during verification.
