@@ -12,7 +12,7 @@ export type AssistantTask = {
   id: string; sourceSessionId: string; projectPath: string; title: string; objective: string; acceptance: string;
   state: TaskState; phase: TaskPhase; createdAt: number; updatedAt: number;
   attempt: number; retryAt?: number; dispatchKey: string; selectedSessionId?: string;
-  workSessionId?: string; receipt?: TaskReceipt; candidates?: Candidate[];
+  initialSessionId?: string | null; workSessionId?: string; receipt?: TaskReceipt; candidates?: Candidate[];
   summary?: string; workSummary?: string; reviewSummary?: string; reason?: string; reportAt?: number; reported?: boolean;
   resumeState?: TaskState; transportFailures?: number; transportRetryAt?: number; lastError?: string;
   reportFailures?: number; reportRetryAt?: number; reportError?: string; preparedReport?: TaskReport;
@@ -51,6 +51,7 @@ export function validateLedger(value: unknown): asserts value is TaskLedger {
     for (const key of ["reportAt", "retryAt", "transportRetryAt", "reportRetryAt"] as const) {
       if (task[key] !== undefined && !Number.isFinite(task[key])) throw new Error(`Invalid task ${key}`);
     }
+    if (task.initialSessionId !== undefined && task.initialSessionId !== null && (typeof task.initialSessionId !== "string" || !task.initialSessionId.trim() || task.initialSessionId.length > 200)) throw new Error("Invalid initial session selection");
     if (task.receipt && (!task.receipt.sessionId || !task.receipt.messageId)) throw new Error("Invalid task receipt");
     if (task.phase === "review" && task.receipt?.sessionId === task.workSessionId) throw new Error("Review receipt is not independent");
     if (task.candidates && (!Array.isArray(task.candidates) || task.candidates.some(row => !row || typeof row.sessionId !== "string" || typeof row.summary !== "string" || typeof row.projectPath !== "string" || typeof row.reusable !== "boolean"))) throw new Error("Invalid session candidates");
@@ -113,21 +114,23 @@ export class AssistantTasks {
     task.state = state; task.reason = note.slice(0, 2000);
     task.events.push({ at: this.ports.now(), state, note: task.reason });
   }
-  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "reportAt">, registrationId?: string): Promise<AssistantTask> {
+  async create(input: Pick<AssistantTask, "sourceSessionId" | "projectPath" | "title" | "objective" | "acceptance" | "reportAt" | "initialSessionId">, registrationId?: string): Promise<AssistantTask> {
     return this.serial(async () => {
       await this.load();
       const id = registrationId ? bounded(registrationId, "registration id", 80) : randomUUID(), now = this.ports.now();
       const existing = this.ledger.tasks.find(task => task.id === id);
       if (existing) {
-        for (const key of ["sourceSessionId", "projectPath", "title", "objective", "acceptance", "reportAt"] as const) {
+        for (const key of ["sourceSessionId", "projectPath", "title", "objective", "acceptance", "reportAt", "initialSessionId"] as const) {
           if (existing[key] !== input[key]) throw new Error("Task registration idempotency conflict");
         }
         return copy(existing);
       }
       if (input.reportAt !== undefined && (!Number.isFinite(input.reportAt) || (input.reportAt < now && !registrationId))) throw new Error("reportAt must be a future absolute timestamp");
+      if (input.initialSessionId != null) bounded(input.initialSessionId, "initial session", 200);
       const task: AssistantTask = {
         id, sourceSessionId: bounded(input.sourceSessionId, "source session", 200), projectPath: bounded(input.projectPath, "project", 4096),
         title: bounded(input.title, "title", 200), objective: bounded(input.objective, "objective", 16000), acceptance: bounded(input.acceptance, "acceptance", 8000),
+        ...(input.initialSessionId !== undefined ? { initialSessionId: input.initialSessionId } : {}),
         state: "pending", phase: "work", attempt: 0, dispatchKey: `${id}:work:0`, createdAt: now, updatedAt: now,
         ...(input.reportAt !== undefined ? { reportAt: input.reportAt } : {}), events: [{ at: now, state: "pending", note: "任务已保存，等待安排工作会话" }],
       };
@@ -190,8 +193,23 @@ export class AssistantTasks {
     }
     if (task.state === "pending" || task.state === "selecting") {
       if (task.state === "pending") task = await this.update(task.id, row => this.transition(row, "selecting", "查找有相关上下文的工作会话"));
+      // New registrations carry the user's choice from the first confirmation.
+      // Missing means a legacy task: preserve its existing selection barrier.
+      if (task.initialSessionId !== undefined && (task.initialSessionId === null || task.phase === "review")) {
+        await this.update(task.id, row => {
+          row.selectedSessionId = undefined; row.candidates = undefined;
+          this.transition(row, "dispatching", task.phase === "review" ? "按已确认授权新建独立评审会话" : "按首次确认的选择新建工作会话");
+        }); return;
+      }
       const candidates = (await this.ports.candidates(copy(task))).filter(row => row.reusable && row.projectPath === task.projectPath && row.sessionId !== task.sourceSessionId && row.sessionId !== task.workSessionId);
       await this.update(task.id, row => {
+        if (task.initialSessionId !== undefined) {
+          const selected = candidates.find(candidate => candidate.sessionId === task.initialSessionId);
+          row.selectedSessionId = selected?.sessionId;
+          row.candidates = selected ? undefined : candidates.slice(0, 20);
+          this.transition(row, selected ? "dispatching" : "needs_confirmation", selected ? "按首次确认的选择复用工作会话" : "原选会话已不可复用，请重新选择；未自动改派");
+          return;
+        }
         // A single same-project session is not proof that its context fits this objective.
         row.candidates = candidates.slice(0, 20).map(candidate => ({ ...candidate, summary: candidate.summary.slice(0, 2000) }));
         this.transition(row, candidates.length ? "needs_confirmation" : "dispatching", candidates.length ? "请确认复用哪个已有会话，或明确新开会话" : "未找到可复用会话，准备新建");
@@ -257,6 +275,12 @@ export class AssistantTasks {
         } catch (error) {
           errors.push({ taskId: id, error: String(error) });
           await this.update(id, row => {
+            if (row.state === "dispatching" && !row.receipt && String(error).includes("SESSION_BUSY:")) {
+              row.transportFailures = 0; row.transportRetryAt = undefined; row.resumeState = undefined;
+              row.lastError = String(error).slice(0, 2000); row.selectedSessionId = undefined; row.candidates = [];
+              this.transition(row, "needs_confirmation", "原选会话在派工前变忙，未派工；可选择新建会话继续");
+              return;
+            }
             row.transportFailures = (row.transportFailures || 0) + 1; row.lastError = String(error).slice(0, 2000);
             if (row.transportFailures >= 3) { row.resumeState = row.state; this.transition(row, "needs_confirmation", "连续连接失败，任务已保存，等待确认后重试"); }
             else row.transportRetryAt = this.ports.now() + 60_000 * 2 ** (row.transportFailures - 1);

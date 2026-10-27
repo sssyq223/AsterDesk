@@ -104,7 +104,7 @@ fn model_fields(
     Ok((model_key, provider_name, model_name))
 }
 
-fn status(db: &Database, session_id: &str) -> Result<String> {
+pub(super) fn status(db: &Database, session_id: &str) -> Result<String> {
     let turn: Option<(String, String)> = db.conn().query_row(
         "SELECT id,status FROM turns WHERE session_id=?1 ORDER BY started_at DESC,rowid DESC LIMIT 1",
         params![session_id],

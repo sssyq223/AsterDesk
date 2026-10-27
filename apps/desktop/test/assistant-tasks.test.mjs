@@ -90,3 +90,16 @@ test('report retries replay a persisted snapshot even after task progress change
  const s=setup(),reports=[];s.ports.report=async report=>{reports.push(report);if(reports.length===1)throw Error('receipt lost')};
  await s.create({reportAt:1000});await s.api.tick();await s.api.tick();assert.equal((await s.task()).state,'running');s.reset();s.advance(60000);await s.api.tick();assert.deepEqual(reports[0],reports[1]);assert.equal(reports[0].state,'pending');
 });
+
+test('dispatch-time busy conflict pauses immediately and allows explicit fresh-session recovery',async()=>{
+ const f=setup();const dispatch=f.ports.dispatch;
+ f.ports.candidates=async()=>[{sessionId:'old',projectPath:'D:/project',summary:'Context',reusable:true}];
+ f.ports.dispatch=async()=>{throw Error('SESSION_BUSY: selected work session is busy')};
+ const task=await f.create({initialSessionId:'old'});
+ await f.api.tick();await f.api.tick();
+ let current=(await f.api.list('source'))[0];
+ assert.equal(current.state,'needs_confirmation');assert.equal(current.transportFailures,0);assert.equal(current.receipt,undefined);assert.match(current.reason,/变忙/);
+ f.reset();f.ports.dispatch=dispatch;
+ await f.api.confirm('source',task.id,{action:'resume',note:'Create a fresh session'});await f.api.tick();
+ current=(await f.api.list('source'))[0];assert.equal(current.state,'running');assert.notEqual(current.receipt.sessionId,'old');
+});

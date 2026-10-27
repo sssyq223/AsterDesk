@@ -284,3 +284,15 @@ fn desktop_grant_accepts_verified_worktree_without_broadening_target_scope() {
     let mut forged = input.clone(); forged["taskId"] = json!("fake-task"); forged["projectPath"] = json!(fake);
     assert!(handle(&db,"session.collaboration.taskGrant.createDesktop",&forged).is_err());
 }
+
+#[test]
+fn busy_target_blocks_new_delivery_but_replays_existing_receipt() {
+    let (_dir, db, grant, worker) = setup(8);
+    let first = dispatch(&db, &request(&grant, &worker, "first")).unwrap();
+    let replay = dispatch(&db, &request(&grant, &worker, "first")).unwrap();
+    assert_eq!(first["message"]["id"], replay["message"]["id"]);
+    let error = dispatch(&db, &request(&grant, &worker, "second")).unwrap_err();
+    assert!(error.to_string().contains("busy"));
+    let count: i64 = db.conn().query_row("SELECT COUNT(*) FROM assistant_task_deliveries WHERE grant_id=?1", params![grant.id], |r| r.get(0)).unwrap();
+    assert_eq!(count, 1);
+}

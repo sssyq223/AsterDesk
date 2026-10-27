@@ -213,6 +213,12 @@ fn dispatch(db: &Database, input: &Value) -> Result<Value> {
     let args = json!({"sourceSessionId":grant.source_session_id,"sourceTurnId":grant.source_turn_id,"pluginId":grant.plugin_id,"content":content,"idempotencyKey":format!("task:{}:{}",id,key),"notifyOnCompletion":false,"title":title,"providerId":grant.provider_id,"modelId":grant.model_id});
     let message = if let Some(target_id) = session {
         target(db, &grant, target_id)?;
+        // Idempotent replay has already returned above. Only a new delivery
+        // needs an idle target; never enqueue over another in-flight task.
+        let status = super::projections::status(db, target_id)?;
+        if !matches!(status.as_str(), "idle" | "completed" | "failed" | "cancelled") {
+            return Err(anyhow!("SESSION_BUSY: selected work session is busy; confirm another session"));
+        }
         super::send_record_with_hops(db, &args, target_id, "task", Some(grant.remaining_hops))?
     } else {
         let result = super::spawn_record(db, &args, Some(grant.remaining_hops), Some(&grant.project_path))?;

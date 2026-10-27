@@ -1,15 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
-import { AssistantTasks, FileTaskStore, type AssistantTask, type TaskReport, type TaskReceipt } from "./assistant-tasks";
+import { AssistantTasks, FileTaskStore, type AssistantTask, type TaskReport, type TaskReceipt, type Candidate } from "./assistant-tasks";
 import { readGitProjectWorktrees } from "../git-project";
 import type { AssistantTaskGrant } from "./session-collaboration";
 import type { SessionCollaborationMessage } from "@asterdesk/shared";
 
 type Host = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
-type Input = { requestId: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string; reportAt?: number };
+type Input = { requestId: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string; reportAt?: number; sessionId?: string | null };
 type Registration = { input: Input; expiresAt: number; grant?: AssistantTaskGrant; activated?: boolean; cancelled?: boolean; revoked?: boolean; error?: string; retryAt?: number };
-type Proposal = { input: Input; createdAt: number; cancelled?: boolean };
+type Proposal = { input: Input; createdAt: number; candidates?: Candidate[]; cancelled?: boolean };
 type State = { version: 1; primarySessionId?: string; sessions: { projectPath: string; sessionId: string }[]; registrations: Registration[]; proposals?: Proposal[]; reports: (TaskReport & { key: string })[] };
 export type AssistantControllerDependencies = {
   dataDir: string; host: () => Host | null; available: () => boolean; now?: () => number;
@@ -21,6 +21,9 @@ export type AssistantControllerDependencies = {
   };
   changed(): void; log(error: unknown): void;
 };
+const sameInput = (a: Input, b: Input, selection = true) =>
+  (["requestId", "sourceSessionId", "projectPath", "title", "objective", "acceptance", "reportAt"] as const).every(key => a[key] === b[key]) &&
+  (!selection || (a.sessionId ?? null) === (b.sessionId ?? null));
 const terminal = (task: AssistantTask) => task.state === "completed" || task.state === "cancelled";
 const clean = (value: unknown, max: number) => { if (typeof value !== "string" || !value.trim() || value.length > max) throw Error("输入为空或超出长度限制"); return value.trim(); };
 const canonical = async (path: string) => { const value = (await realpath(path)).replace(/^\\\\\?\\/, "").replace(/\\/g, "/"); return process.platform === "win32" ? value.toLowerCase() : value; };
@@ -51,19 +54,28 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   }
   const host = () => { const value = deps.host(); if (!value || !deps.available()) throw Error("电脑后台暂不可用，任务已保留"); return value; };
   const registration = (id: string) => { const r = state.registrations.find(r => r.input.requestId === id); if (!r?.grant) throw Error("任务尚未获得持久授权"); return r; };
+  async function sessionCandidates(projectPath: string, sourceSessionId: string, exclude?: string, only?: string): Promise<Candidate[]> {
+    const { sessions } = await host().call<{ sessions: { id: string; projectPath?: string; title?: string; archivedAt?: string; updatedAt?: string }[] }>("session.list");
+    const result: Candidate[] = [];
+    const project = await canonical(projectPath);
+    for (const session of sessions) {
+      if (!session.projectPath || session.archivedAt || session.id === sourceSessionId || session.id === exclude || (only && session.id !== only) || state.sessions.some(s => s.sessionId === session.id)) continue;
+      try { if (await canonical(session.projectPath) !== project) continue; } catch { continue; }
+      let reusable = false;
+      try { const live = await host().call<{status:string}>("session.collaboration.status", {sessionId:session.id}); reusable = ["idle","completed","failed","cancelled"].includes(live.status); } catch { /* Unknown state is not permission to reuse. */ }
+      result.push({sessionId:session.id,projectPath,summary:`${session.title || "未命名会话"} · ${session.updatedAt || ""}`.slice(0,2000),reusable});
+      if (result.length === 20) break;
+    }
+    return result;
+  }
+  async function validateSelection(input: Input) {
+    if (!input.sessionId) return;
+    const path = input.projectPath ?? state.sessions.find(s => s.sessionId === input.sourceSessionId)?.projectPath;
+    if (!path || !(await sessionCandidates(path,input.sourceSessionId,undefined,input.sessionId)).some(c => c.reusable)) throw Error("所选会话已不可复用（忙碌、归档、目录不符或状态未知）；请在确认卡改选，未派工");
+  }
   const core = new AssistantTasks(new FileTaskStore(join(deps.dataDir, "assistant", "tasks.json")), {
     now,
-    candidates: async task => {
-      const { sessions } = await host().call<{ sessions: { id: string; projectPath?: string; title?: string; archivedAt?: string; updatedAt?: string }[] }>("session.list");
-      const result = [];
-      for (const session of sessions) {
-        if (!session.projectPath || session.archivedAt || state.sessions.some(s => s.sessionId === session.id) || session.id === task.workSessionId) continue;
-        try { if (await canonical(session.projectPath) !== await canonical(task.projectPath)) continue; } catch { continue; }
-        result.push({ sessionId: session.id, projectPath: task.projectPath, summary: `${session.title || "未命名会话"} · ${session.updatedAt || ""}`, reusable: true });
-        if (result.length === 20) break;
-      }
-      return result;
-    },
+    candidates: task => sessionCandidates(task.projectPath, task.sourceSessionId, task.workSessionId, task.phase === "work" ? task.initialSessionId ?? undefined : undefined),
     dispatch: async (task, key) => {
       const r = registration(task.id); if (r.cancelled) throw Error("任务已撤销");
       const content = task.phase === "work"
@@ -115,32 +127,36 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     const id = r.input.requestId;
     if (r.input.projectPath) await resolveProject(r.input.projectPath);
     if (!r.grant) { const grant = await deps.collaboration.createDesktopTaskGrant(r.input.sourceSessionId, { taskId: id, expiresAt: r.expiresAt, ...(r.input.projectPath ? {projectPath:r.input.projectPath} : {}) }); await updateRegistration(id, { grant }); r = registration(id); }
-    const { requestId: _, ...input } = r.input;
+    const { requestId: _, sessionId, ...input } = r.input;
     // An accepted registration may recover after its report deadline; report on the next tick.
-    await core.create({ ...input, projectPath: r.grant!.projectPath }, id);
+    await core.create({ ...input, initialSessionId: sessionId, projectPath: r.grant!.projectPath }, id);
     await updateRegistration(id, { activated: true, error: undefined, retryAt: undefined });
   }
   async function snapshot() {
-    await load(); return { primarySessionId: state.primarySessionId, tasks: (await tasks()).sort((a,b) => b.createdAt-a.createdAt).slice(0,100), sessions: state.sessions, proposals: (state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).map(p => ({...p.input, createdAt:p.createdAt})), pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, sourceSessionId: r.input.sourceSessionId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
+    await load(); return { primarySessionId: state.primarySessionId, tasks: (await tasks()).sort((a,b) => b.createdAt-a.createdAt).slice(0,100), sessions: state.sessions, proposals: (state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).map(p => ({...p.input, createdAt:p.createdAt, candidates:p.candidates})), pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, sourceSessionId: r.input.sourceSessionId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
   }
   const api = {
     // Launch may run inside a task tick: never wait on that same scheduling queue.
     isAssistantSession: async (sessionId: string) => { if (!loaded) await serial(load); return state.sessions.some(s=>s.sessionId===sessionId); },
-    proposeTask: (sessionId: string, toolCallId: string, raw: {title?:unknown;objective?:unknown;acceptance?:unknown;reportAt?:unknown;projectPath?:unknown}) => serial(async () => {
+    proposeTask: (sessionId: string, toolCallId: string, raw: {title?:unknown;objective?:unknown;acceptance?:unknown;reportAt?:unknown;projectPath?:unknown;sessionId?:unknown}) => serial(async () => {
       await load();
       if (!state.sessions.some(s => s.sessionId === sessionId)) throw Error("PERMISSION_DENIED: not a registered assistant session");
       clean(toolCallId,256);
-      if (!raw || typeof raw !== "object" || Object.keys(raw).some(k => !["title","objective","acceptance","reportAt","projectPath"].includes(k))) throw Error("提案仅允许任务目录、目标、验收标准和汇报时间");
+      if (!raw || typeof raw !== "object" || Object.keys(raw).some(k => !["title","objective","acceptance","reportAt","projectPath","sessionId"].includes(k))) throw Error("提案仅允许任务目录、目标、验收标准和汇报时间");
       const requestId = "proposal-" + createHash("sha256").update(JSON.stringify([sessionId,toolCallId])).digest("hex").slice(0,48);
-      const input: Input = {requestId, sourceSessionId:sessionId, ...(raw.projectPath !== undefined ? {projectPath:await resolveProject(raw.projectPath)} : {}), title:clean(raw.title,200), objective:clean(raw.objective,16000), acceptance:clean(raw.acceptance,8000), ...(raw.reportAt !== undefined ? {reportAt:raw.reportAt as number} : {})};
+      const input: Input = {requestId, sourceSessionId:sessionId, sessionId:raw.sessionId == null ? null : clean(raw.sessionId,200), ...(raw.projectPath !== undefined ? {projectPath:await resolveProject(raw.projectPath)} : {}), title:clean(raw.title,200), objective:clean(raw.objective,16000), acceptance:clean(raw.acceptance,8000), ...(raw.reportAt !== undefined ? {reportAt:raw.reportAt as number} : {})};
       if (sessionId === state.primarySessionId && !input.projectPath) throw Error("请先明确本次任务的项目目录；可通过 AssistantStatus 查询已打开项目，不确定时询问用户");
       const prior = (state.proposals ?? []).find(p => p.input.requestId === requestId);
       const receipt = (p: Proposal) => ({proposalId:requestId,status:p.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.cancelled ? "cancelled" : state.registrations.find(r => r.input.requestId === requestId)?.activated ? "registered" : state.registrations.some(r => r.input.requestId === requestId) ? "registering" : "awaiting_user_confirmation",notice:"提案不代表已派工；请用户在聊天任务确认卡或任务与汇报中核对并确认。"});
-      if (prior) { if (JSON.stringify(prior.input) !== JSON.stringify(input)) throw Error("提案调用编号已用于其他内容"); return receipt(prior); }
+      if (prior) { if (!sameInput(prior.input,input)) throw Error("提案调用编号已用于其他内容"); return receipt(prior); }
       if (input.reportAt !== undefined && (typeof input.reportAt !== "number" || !Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now()+86400000)) throw Error("汇报时间须在未来 24 小时内");
       if ((state.proposals ?? []).length >= 1000) throw Error("提案记录已达上限");
       if ((state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).length >= 10) throw Error("请先处理待确认提案");
-      const proposal: Proposal = {input,createdAt:now()}; const next = structuredClone(state); (next.proposals ??= []).push(proposal); await save(next); deps.changed(); return receipt(proposal);
+      await validateSelection(input);
+      const project = input.projectPath ?? state.sessions.find(s => s.sessionId === sessionId)!.projectPath;
+      const candidates = await sessionCandidates(project,sessionId);
+      if (input.sessionId && !candidates.some(c => c.sessionId === input.sessionId)) candidates.push(...await sessionCandidates(project,sessionId,undefined,input.sessionId));
+      const proposal: Proposal = {input,createdAt:now(),candidates}; const next = structuredClone(state); (next.proposals ??= []).push(proposal); await save(next); deps.changed(); return receipt(proposal);
     }),
     managementStatus: (sessionId: string, lookup?: { sessionQuery?: string; offset?: number; projectPath?: string }) => serial(async () => {
       await load(); const source=state.sessions.find(s=>s.sessionId===sessionId);
@@ -174,17 +190,18 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const next = structuredClone(state), entry = { projectPath: project, sessionId: session.id }; next.primarySessionId = session.id; next.sessions.push(entry); await save(next); deps.changed(); return entry;
     }),
     create: (raw: Input) => serial(async () => {
-      await load(); const input: Input = { requestId: clean(raw?.requestId,80), sourceSessionId: clean(raw?.sourceSessionId,200), ...(raw?.projectPath !== undefined ? {projectPath:await resolveProject(raw.projectPath)} : {}), title: clean(raw?.title,200), objective: clean(raw?.objective,16000), acceptance: clean(raw?.acceptance,8000), ...(raw?.reportAt !== undefined ? { reportAt: raw.reportAt } : {}) };
+      await load(); const input: Input = { requestId: clean(raw?.requestId,80), sourceSessionId: clean(raw?.sourceSessionId,200), sessionId:raw?.sessionId == null ? null : clean(raw.sessionId,200), ...(raw?.projectPath !== undefined ? {projectPath:await resolveProject(raw.projectPath)} : {}), title: clean(raw?.title,200), objective: clean(raw?.objective,16000), acceptance: clean(raw?.acceptance,8000), ...(raw?.reportAt !== undefined ? { reportAt: raw.reportAt } : {}) };
       const proposal = (state.proposals ?? []).find(p => p.input.requestId === input.requestId);
       if (input.requestId.startsWith("proposal-") && !proposal) throw Error("提案不存在");
-      if (proposal && (proposal.cancelled || JSON.stringify(proposal.input) !== JSON.stringify(input))) throw Error("提案已丢弃或确认内容不一致");
+      if (proposal && (proposal.cancelled || !sameInput(proposal.input,input,false))) throw Error("提案已丢弃或确认内容不一致");
       if (input.sourceSessionId === state.primarySessionId && !input.projectPath) throw Error("请指定本次任务的项目目录");
       const prior = state.registrations.find(r => r.input.requestId === input.requestId);
-      if (prior) { if (JSON.stringify(prior.input) !== JSON.stringify(input)) throw Error("任务登记编号已用于其他内容"); return snapshot(); }
+      if (prior) { if (!sameInput(prior.input,input)) throw Error("任务登记编号已用于其他内容"); return snapshot(); }
       if (!state.sessions.some(s => s.sessionId === input.sourceSessionId)) throw Error("请选择私人助理会话");
       if (state.registrations.length >= 1000) throw Error("任务登记已达上限，请先导出整理");
       if ((await tasks()).filter(t => !terminal(t)).length + state.registrations.filter(r => !r.activated && !r.cancelled).length >= 3) throw Error("第一版最多同时管理 3 个未完成任务");
       if (input.reportAt !== undefined && (!Number.isFinite(input.reportAt) || input.reportAt <= now() || input.reportAt > now()+86400000)) throw Error("汇报时间须在未来 24 小时内");
+      await validateSelection(input);
       const r: Registration = { input, expiresAt: now()+86400000 }; const next = structuredClone(state); next.registrations.push(r); await save(next);
       try { await activate(r); } catch (error) { await updateRegistration(input.requestId, { error: String(error).slice(0,2000), retryAt: now()+60000 }); }
       deps.changed(); return snapshot();
