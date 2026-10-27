@@ -328,6 +328,8 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         ...(request.title ? { title: request.title } : {}),
       });
       checkCurrent(host);
+      // Publish creation before runtime events can refresh the session list.
+      if (!request.sessionId) deps.onChanged();
       // If runtime admission is temporarily unavailable, keep the durable queued
       // receipt. A later attempt reconciles the same key instead of creating work.
       return dispatch(result.message, undefined, true);
@@ -393,6 +395,8 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
             ...(spawn ? { ...model, title: text(data, "title", false) }
               : { sessionId: text(data, "sessionId"), kind: messageKind(data.kind) }),
           });
+          checkCurrent(host, input.signal);
+          if (spawn) deps.onChanged();
           return dispatch(response.message, input.signal);
         }
         default: fail("NOT_FOUND", "Unknown session collaboration operation");

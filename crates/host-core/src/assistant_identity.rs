@@ -44,6 +44,13 @@ pub fn require_executor(db: &Database, id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Admit the existing collaboration plugin to the normal tool authorization path.
+/// This is not an authorization grant: plugin dispatch and permissions run next.
+pub fn require_tool(db: &Database, id: &str, tool_name: &str) -> Result<()> {
+    if tool_name == "plugin_pi_session_orchestrator_SessionTask" { return Ok(()); }
+    require_executor(db, id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

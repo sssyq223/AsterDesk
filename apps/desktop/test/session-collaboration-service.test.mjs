@@ -74,7 +74,7 @@ function createService(overrides = {}) {
     flushTranscript: overrides.flushTranscript ?? (async () => true),
     isPluginLoaded: overrides.isPluginLoaded ?? (() => overrides.pluginLoaded ?? true),
     isQuitting: () => overrides.quitting ?? false,
-    onChanged: () => changes.push({}),
+    onChanged: overrides.onChanged ?? (() => changes.push({})),
     log: (message, data) => logs.push({ message, data }),
   };
   return { service: createSessionCollaborationService(deps), logs, changes };
@@ -390,4 +390,15 @@ test('runtime admission failure retains durable receipt instead of failing the w
 });
 test('expired task grant is rejected before dispatch',async()=>{
  const f=grantFixture();f.grant.expiresAt=0;await assert.rejects(f.service.dispatchTaskGrant('grant',{content:'work',idempotencyKey:'one'}),/no longer valid/);assert.equal(f.starts.length,0);
+});
+
+
+test("ordinary spawn publishes the existing sidebar refresh before dispatch starts", async () => {
+  const host=spawnHost();let announced=false;
+  const {service}=createService({host,activeTurns:{"source-session":"turn-1"},onChanged(){
+    assert.equal(methodCalls(host,"session.collaboration.spawn").length,1);
+    assert.equal(methodCalls(host,"session.collaboration.message").length,0);
+    announced=true;
+  }});
+  await invokeSpawn(service,{task:"Inspect only"});assert.equal(announced,true);
 });

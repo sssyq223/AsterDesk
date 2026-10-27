@@ -1451,3 +1451,12 @@ no Desktop provider fallback. Missing cwd, required project trust, unsupported
 format, repair-needing newline, unavailable provider/auth, active lease, or
 external byte change makes continuation fail closed while detail remains
 browseable.
+
+
+### Assistant reuse of existing session collaboration (2026-10-27)
+
+Assistant coordination reuses the enabled, scoped Session Orchestrator tool, not a parallel executor or assistant-only session partition. The exact tool name is admitted by runtime, reverse-RPC and Host guards; its original schema, risk and plugin authorization remain in effect. Ordinary plugin/MCP behavior is unchanged. No wildcard plugin access, direct Bash/file execution, Plan/Goal execution, or automatic authority upgrade is introduced.
+
+Use ordinary collaboration list/status/result/send/spawn for explicit coordination, using existing creator/peer links and receipts. Progress lookup does not require a new task proposal. Reuse relevant sessions based on context evidence. Durable automatic-review/recovery/scheduled-report workflows still use the task proposal/grant controller. A direct spawn inherits the source directory and does not select an arbitrary worktree. Do not claim a schedule from a plain collaboration receipt or repeat managed-task dispatch. Missing plugins are reported, not silently replaced.
+
+All created workers remain ordinary sessions. Collaboration creation publishes the existing sessionsChanged event before runtime admission; the renderer uses the normal new-project reveal helper without switching focus. Pathless sessions remain in the ordinary session list. Existing closed projects are not reopened by status-only updates. No new persistence or RPC contract is introduced. See [ADR: assistant collaboration reuse](../../adr/assistant-reuses-session-collaboration.md).

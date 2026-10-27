@@ -34,6 +34,16 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
       expect(result.error.data.errorCode).toBe("PERMISSION_DENIED");expect(f.call).not.toHaveBeenCalled();expect(f.local).not.toHaveBeenCalled();
     },
   );
+  it("forwards existing collaboration through normal Rust authorization", async () => {
+    const f=fixture();
+    for (const action of ["list", "status", "result", "spawn", "send", "cancel"]) {
+      const response=await f.request("tools.execute",{sessionId:"assistant",toolName:"plugin_pi_session_orchestrator_SessionTask",args:{action},mode:"agent"});
+      expect(response.result.ok).toBe(true);
+    }
+    expect(f.call).toHaveBeenCalledTimes(6);expect(f.local).not.toHaveBeenCalled();
+    expect((await f.request("tools.execute",{sessionId:"worker",toolName:"plugin_pi_session_orchestrator_SessionTask",args:{action:"spawn"}})).error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect((await f.request("tools.execute",{sessionId:"assistant",toolName:"plugin_pi_session_orchestrator_SessionTask ",args:{action:"spawn"}})).error.data.errorCode).toBe("PERMISSION_DENIED");
+  });
   it("proposal tool requires assistant provenance and stays local",async()=>{
     const f=fixture();const args={title:"Task",objective:"Goal",acceptance:"Tests pass"};
     expect((await f.request("tools.execute",{sessionId:"worker",toolName:"AssistantProposeTask",args},"worker")).error.data.errorCode).toBe("PERMISSION_DENIED");
