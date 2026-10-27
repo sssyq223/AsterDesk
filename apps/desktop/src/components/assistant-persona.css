@@ -15,3 +15,9 @@
 .assistant-time-setting input:checked::before { transform: translateX(14px); }
 .assistant-time-setting input:focus-visible { outline: 2px solid var(--ds-text-primary); outline-offset: 3px; }
 .assistant-time-setting input:disabled { opacity: .5; cursor: default; }
+
+.assistant-permission-settings { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--ds-border-subtle); padding-top: 16px; }
+.assistant-permission-settings h3 { margin: 0; font-size: 15px; }
+.assistant-permission-settings select { width: 100%; min-height: 36px; box-sizing: border-box; color: var(--ds-text-primary); background: var(--ds-bg-secondary); border: 1px solid var(--ds-border-subtle); border-radius: 8px; padding: 6px 10px; font: inherit; }
+.assistant-permission-settings .assistant-permission-consent { display: flex; align-items: flex-start; gap: 8px; line-height: 1.6; }
+.assistant-permission-consent input { flex: 0 0 auto; width: 16px; height: 16px; margin-top: 4px; }

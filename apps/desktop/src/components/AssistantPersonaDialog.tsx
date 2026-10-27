@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { Button, Textarea } from "./ui";
 import "./assistant-persona.css";
+import { AssistantPermissionSettings } from "./AssistantPermissionSettings";
 
 export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
   useBlockingOverlay();
@@ -40,7 +41,7 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
       onClick={event => event.stopPropagation()} onKeyDown={event => {
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
         if (event.key === "Tab") {
-          const controls = dialog.current?.querySelectorAll<HTMLElement>("button:not(:disabled), textarea:not(:disabled), input:not(:disabled)");
+          const controls = dialog.current?.querySelectorAll<HTMLElement>("button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled)");
           if (!controls?.length) { event.preventDefault(); return; }
           const first = controls[0], last = controls[controls.length - 1];
           if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { event.preventDefault(); last.focus(); }
@@ -61,6 +62,7 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
         <span>时间感知</span>
       </label>
       <p id="assistant-time-help">开启后，每轮请求附上运行设备的当前时间、星期和时区。默认关闭；这不是定时任务开关，不会自动创建提醒，也不影响已登记的定时任务。</p>
+      <AssistantPermissionSettings busy={busy} isBusy={() => saving.current} onBusyChange={value => { saving.current = value; setBusy(value); }} />
       {error && <p role="alert">{error}</p>}
       <div className="assistant-persona-actions">
         <Button variant="ghost" disabled={loading || busy || !loaded} onClick={() => setValue("")}>恢复默认角色</Button>
