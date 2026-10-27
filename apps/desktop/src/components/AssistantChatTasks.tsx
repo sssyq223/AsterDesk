@@ -5,6 +5,7 @@ import { useAssistantTaskSnapshot } from "../lib/use-assistant-task-snapshot";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { CentralDialog } from "./CentralDialog";
 import { ProposalCard } from "./AssistantProposalCard";
+import { AssistantPanel } from "./AssistantPanel";
 import { Button } from "./ui";
 import "./assistant-chat-tasks.css";
 
@@ -45,10 +46,13 @@ function ProposalDialog({ children, busy, onClose }: {
 export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
   const { snapshot, busy, error, mutate, refresh } = useAssistantTaskSnapshot();
   const [open, setOpen] = useState(false);
+  const [managing, setManaging] = useState(false);
   const seen = useRef(new Set<string>());
   const operation = useRef(false);
   const source = snapshot?.sessions.find(s => s.sessionId === sessionId);
   const proposals = source ? snapshot?.proposals?.filter(p => p.sourceSessionId === sessionId) ?? [] : [];
+  const tasks = snapshot?.tasks?.filter(task => task.sourceSessionId === sessionId) ?? [];
+  const activeTasks = tasks.filter(task => !["completed", "cancelled"].includes(task.state));
   const ids = JSON.stringify(proposals.map(p => p.requestId));
   useEffect(() => {
     const current: string[] = JSON.parse(ids);
@@ -64,9 +68,14 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
     try { await mutate(action); } finally { operation.current = false; }
   };
   const unavailable = snapshot?.available === false;
-  if (!proposals.length && !error && !unavailable) return null;
+  if (!proposals.length && !tasks.length && !error && !unavailable) return null;
   return <>
-    {!open && createPortal(<div className="assistant-task-confirm-launcher"><Button onClick={() => setOpen(true)} aria-haspopup="dialog">{proposals.length ? `待确认任务 · ${proposals.length}` : "任务状态暂不可用"}</Button></div>, document.body)}
+    {managing && <AssistantPanel onClose={() => setManaging(false)} />}
+    {!open && !managing && createPortal(<div className="assistant-task-confirm-launcher">
+      {!!proposals.length && <Button onClick={() => setOpen(true)} aria-haspopup="dialog">待确认任务 · {proposals.length}</Button>}
+      {!!tasks.length && <Button onClick={() => setManaging(true)} aria-haspopup="dialog">{activeTasks.length ? `后台任务 · ${activeTasks.length}` : "任务与汇报"}</Button>}
+      {(error || unavailable) && <Button onClick={() => setOpen(true)}>任务状态暂不可用</Button>}
+    </div>, document.body)}
     {open && <ProposalDialog busy={busy} onClose={close}>
       {error && <div role="alert"><p>{error}</p><Button disabled={busy} onClick={refresh}>重新读取状态</Button></div>}
       {unavailable && <p role="status">电脑后台暂不可用，任务记录仍保留。</p>}

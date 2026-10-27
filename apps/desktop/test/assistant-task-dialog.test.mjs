@@ -15,7 +15,7 @@ function harness(){
   if(name==='react-dom')return {createPortal:children=>({type:'portal',props:{children}})};
   if(name.endsWith('/api'))return {api:{assistantCreate:args=>{calls.push(args);return pending},assistantControl:args=>{calls.push(args);return pending}}};
   if(name.endsWith('/use-assistant-task-snapshot'))return {useAssistantTaskSnapshot:()=>view};
-  return {Button:'Button',ProposalCard:'ProposalCard',CentralDialog:'CentralDialog',useBlockingOverlay(){}};
+  return {AssistantPanel:'AssistantPanel',Button:'Button',ProposalCard:'ProposalCard',CentralDialog:'CentralDialog',useBlockingOverlay(){}};
  };
  new Function('require','exports','document',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(require,exports,{body:{}});
  return {view,calls,resolve,render(){cursor=0;effects=[];const tree=exports.AssistantChatTasks({sessionId:'assistant'});effects.forEach(fn=>fn());return tree}};
@@ -41,4 +41,11 @@ test('confirmation is guarded synchronously and closes only after successful rec
 test('dialog uses native overlay protection and portal shell; launcher is outside document flow',()=>{
  assert.match(source,/useBlockingOverlay\(\)/);assert.match(source,/<CentralDialog/);assert.match(source,/aria-modal="true"/);
  const css=readFileSync(new URL('../src/components/assistant-chat-tasks.css',import.meta.url),'utf8');assert.match(css,/assistant-task-confirm-launcher\{position:fixed/);assert.match(css,/overflow:auto/);
+});
+
+test('managed task launcher opens existing management without inserting task cards',()=>{
+ const h=harness();h.view.snapshot.tasks=[{id:'work',sourceSessionId:'assistant',state:'reviewing'}];
+ let tree=h.render();assert.ok(find(tree,'portal'));assert.equal(dialog(tree),undefined);
+ find(tree,'Button').props.onClick();tree=h.render();assert.ok(find(tree,'AssistantPanel'));assert.equal(find(tree,'portal'),undefined);
+ find(tree,'AssistantPanel').props.onClose();assert.ok(find(h.render(),'portal'));assert.equal(h.calls.length,0);
 });
