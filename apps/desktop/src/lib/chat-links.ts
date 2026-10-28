@@ -124,6 +124,171 @@ export function safeDecodeUri(value: string): string {
   }
 }
 
+/* ---------- local file link destinations ---------- */
+
+/**
+ * Scheme that carries a real filesystem path through markdown rendering.
+ *
+ * A destination written the way an assistant actually writes one —
+ * `[打开清理脚本](C:\Users\me\scratch\Reset-Assistant.cmd)` — never reaches the
+ * anchor component as typed. micromark percent-encodes the backslashes and eats
+ * `\.` as an escape, `react-markdown`'s default URL transform blanks every
+ * destination whose scheme is not http(s)/irc/mailto/xmpp, and
+ * `rehype-sanitize` then drops the `href` attribute entirely. What is left is
+ * underlined text that cannot be clicked, shows no path on hover, and has no
+ * context menu — a link in appearance only.
+ *
+ * A local path therefore travels under this one internal scheme: the remark
+ * pass below rewrites the destination before the URL transform and the
+ * sanitizer see it, both allow exactly this scheme, and the anchor decodes it
+ * back into the path it asks the host to open. Containment is not decided here:
+ * the main process resolves the path against the project, the session scratch
+ * store, and the attachment store, and refuses anything outside them.
+ */
+export const LOCAL_FILE_HREF_SCHEME = "asterdesk-file";
+
+const LOCAL_FILE_HREF_PREFIX = `${LOCAL_FILE_HREF_SCHEME}:`;
+
+/** Protocols a chat link may carry: react-markdown's list plus our own scheme. */
+const CHAT_SAFE_PROTOCOL_RE = new RegExp(
+  `^(https?|ircs?|mailto|xmpp|${LOCAL_FILE_HREF_SCHEME})$`,
+  "i",
+);
+
+function safeDecodeComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** Wrap a filesystem path so it survives the URL transform and the sanitizer. */
+export function encodeLocalFileHref(path: string): string {
+  return `${LOCAL_FILE_HREF_PREFIX}${encodeURIComponent(path)}`;
+}
+
+/** Recover the filesystem path from an encoded href, or null. */
+export function decodeLocalFileHref(href?: string | null): string | null {
+  if (typeof href !== "string") return null;
+  if (href.length <= LOCAL_FILE_HREF_PREFIX.length) return null;
+  if (!href.toLowerCase().startsWith(LOCAL_FILE_HREF_PREFIX)) return null;
+  return safeDecodeComponent(href.slice(LOCAL_FILE_HREF_PREFIX.length)) || null;
+}
+
+/**
+ * Windows drive (`C:\dir`, `C:/dir`) or UNC (`\\server\share`) absolute path.
+ *
+ * POSIX absolutes are deliberately excluded: `/assets/logo.png` already reads as
+ * a workspace-rooted URL, and treating it as a disk path would break the app's
+ * own relative links.
+ */
+export function isWindowsAbsolutePath(value: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(value) || /^\\\\[^\\]/.test(value);
+}
+
+/** `file:///C:/dir/a.cmd` → `C:/dir/a.cmd`; null for any other URL. */
+export function fileUrlToLocalPath(href: string): string | null {
+  if (!/^file:\/\//i.test(href)) return null;
+  let rest = href.slice("file://".length);
+  const cut = rest.search(/[?#]/);
+  if (cut >= 0) rest = rest.slice(0, cut);
+  if (!rest.startsWith("/")) {
+    const slash = rest.indexOf("/");
+    if (slash < 0) return null;
+    const host = rest.slice(0, slash).toLowerCase();
+    if (host && host !== "localhost") return null;
+    rest = rest.slice(slash);
+  }
+  let path = safeDecodeComponent(rest);
+  if (/^\/[A-Za-z]:[\\/]/.test(path)) path = path.slice(1);
+  return path || null;
+}
+
+/**
+ * Read one markdown destination as a local Windows path, or null. `<...>` is
+ * unwrapped, `file://` URLs are converted, and home paths are refused because
+ * the host never expands `~`.
+ */
+export function localPathFromLinkDestination(raw: string): string | null {
+  let value = String(raw ?? "").trim();
+  if (!value) return null;
+  if (value.startsWith("<") && value.endsWith(">")) {
+    value = value.slice(1, -1).trim();
+  }
+  const fromUrl = fileUrlToLocalPath(value);
+  if (fromUrl) return isWindowsAbsolutePath(fromUrl) ? fromUrl : null;
+  if (value.startsWith("~")) return null;
+  return isWindowsAbsolutePath(value) ? value : null;
+}
+
+/**
+ * The destination exactly as the author typed it.
+ *
+ * micromark has already percent-encoded `\` to `%5C` and applied backslash
+ * escapes (`\.` → `.`) by the time the mdast node exists, so a real Windows
+ * path can only be read back from the source span. Reference-style links carry
+ * no inline destination and fall back to the parsed URL.
+ */
+function rawLinkDestination(node: MdastNode, source?: string): string | null {
+  const start = node.position?.start?.offset;
+  const end = node.position?.end?.offset;
+  if (!source || typeof start !== "number" || typeof end !== "number") {
+    return null;
+  }
+  if (end <= start || end > source.length) return null;
+  const span = source.slice(start, end);
+  const open = span.indexOf("](");
+  if (open < 0) return null;
+  const body = span.slice(open + 2);
+  const close = body.lastIndexOf(")");
+  if (close < 0) return null;
+  // An optional `"title"` follows the destination.
+  return body
+    .slice(0, close)
+    .replace(/\s+(?:"[^"]*"|'[^']*'|\([^()]*\))\s*$/, "")
+    .trim();
+}
+
+/** Point an existing link node at the internal scheme when it names a disk path. */
+function encodeLocalLinkNode(node: MdastNode, source?: string): void {
+  if (typeof node.url !== "string" || !node.url) return;
+  if (decodeLocalFileHref(node.url)) return;
+  const path = localPathFromLinkDestination(
+    rawLinkDestination(node, source) ?? node.url,
+  );
+  if (!path) return;
+  node.url = encodeLocalFileHref(path);
+}
+
+/** Absolute-looking path for a link tooltip: the disk path, or root plus rel. */
+export function displayPathFor(target: string, root?: string | null): string {
+  if (!root) return target;
+  const separator = root.includes("\\") ? "\\" : "/";
+  const trimmedRoot = root.replace(/[\\/]+$/, "");
+  return `${trimmedRoot}${separator}${target.replace(/[\\/]+/g, separator)}`;
+}
+
+/**
+ * URL transform for the transcript renderer: react-markdown's own rule — keep
+ * relative destinations and the schemes it trusts, blank everything else — plus
+ * the one internal scheme this module encodes local paths into. Without it the
+ * default transform empties every local path before sanitizing, which is what
+ * made those links inert.
+ */
+export function chatUrlTransform(value: string): string {
+  const url = String(value ?? "");
+  const colon = url.indexOf(":");
+  if (colon < 0) return url;
+  const slash = url.indexOf("/");
+  if (slash >= 0 && colon > slash) return url;
+  const questionMark = url.indexOf("?");
+  if (questionMark >= 0 && colon > questionMark) return url;
+  const numberSign = url.indexOf("#");
+  if (numberSign >= 0 && colon > numberSign) return url;
+  return CHAT_SAFE_PROTOCOL_RE.test(url.slice(0, colon)) ? url : "";
+}
+
 function isDotRelative(path: string): boolean {
   return (
     path === "." ||
@@ -289,6 +454,11 @@ export type MdastNode = {
   value?: string;
   url?: string;
   children?: MdastNode[];
+  /** Source span, used to read a destination before markdown escapes it. */
+  position?: {
+    start?: { offset?: number | null };
+    end?: { offset?: number | null };
+  };
 };
 
 const SKIP_MDAST = new Set([
@@ -303,12 +473,15 @@ const SKIP_MDAST = new Set([
 /**
  * Turn bare file/URL tokens in markdown phrasing into link nodes so the
  * existing markdown Anchor handler can preview them. Skips fenced code,
- * inline code, and existing links/images.
+ * inline code, and existing links/images — except that an existing link whose
+ * destination names a real disk path is pointed at the internal file scheme,
+ * the only shape that survives the URL transform and the sanitizer.
  */
 export function linkifyMdastTree(
   tree: MdastNode | null | undefined,
   root?: string | null,
   baseDir?: string | null,
+  source?: string,
 ): void {
   walk(tree, false);
 
@@ -319,6 +492,7 @@ export function linkifyMdastTree(
     const next: MdastNode[] = [];
     for (const child of node.children) {
       if (!child || typeof child.type !== "string") continue;
+      if (child.type === "link") encodeLocalLinkNode(child, source);
       if (!nextSkip && child.type === "text" && typeof child.value === "string") {
         const segments = splitChatText(child.value, root, baseDir);
         if (segments.length === 1 && segments[0].kind === "text") {
@@ -330,13 +504,9 @@ export function linkifyMdastTree(
             next.push({ type: "text", value: segment.text });
             continue;
           }
-          const url =
-            segment.target.kind === "url"
-              ? segment.target.url
-              : segment.target.path;
           next.push({
             type: "link",
-            url,
+            url: hrefForTarget(segment.target),
             children: [{ type: "text", value: segment.text }],
           });
         }
@@ -347,6 +517,14 @@ export function linkifyMdastTree(
     }
     node.children = next;
   }
+}
+
+/** Destination for a linkified token, encoded when it is a disk path. */
+function hrefForTarget(target: ChatPreviewTarget): string {
+  if (target.kind === "url") return target.url;
+  return isWindowsAbsolutePath(target.path)
+    ? encodeLocalFileHref(target.path)
+    : target.path;
 }
 
 /**
@@ -360,8 +538,9 @@ export function remarkChatFileLinks(
   baseDir?: string | null,
 ) {
   return function remarkChatFileLinksPlugin() {
-    return (tree: MdastNode) => {
-      linkifyMdastTree(tree, root, baseDir);
+    return (tree: MdastNode, file?: { value?: unknown }) => {
+      const source = typeof file?.value === "string" ? file.value : undefined;
+      linkifyMdastTree(tree, root, baseDir, source);
     };
   };
 }
