@@ -808,6 +808,12 @@ function SubagentRunFollow({
                     item.message.status === "streaming" &&
                     !item.message.content.trim()
                   }
+                  // Live reasoning prints as it arrives, then folds back into
+                  // its completed label, matching the turn-level block.
+                  autoOpen={
+                    item.message.status === "streaming" &&
+                    !item.message.content.trim()
+                  }
                 />
               ) : (
                 <div

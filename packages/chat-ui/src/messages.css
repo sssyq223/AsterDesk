@@ -3264,7 +3264,15 @@
   padding-inline-end: 8px;
 }
 .tool-row.thinking > .tool-row-body {
-  border-inline-start: 2px solid var(--ds-border);
+  /* --ds-border does not exist in the desktop token set, so this declaration
+     was invalid at computed-value time and the rule never painted. */
+  border-inline-start: 2px solid var(--ds-border-default);
+  /* Reasoning is a quoted block, not a nested card. The rule belongs on the
+     row's own left edge and the prose starts one small step inside it. The
+     inherited 24px row-body indent pushed the text a whole gutter away from
+     the rule, so the block read as leading whitespace instead of a wrapper. */
+  margin-inline-start: 0;
+  padding-inline-start: 12px;
 }
 
 /* Thinking previews must not truncate short phrases or duplicate the open body. */

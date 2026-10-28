@@ -562,6 +562,9 @@ export const ActivityGroup = memo(function ActivityGroup({
           {thoughts.map((item) => (
             <ThinkingRow key={item.message.id} message={item.message}
               streaming={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
+              // Same live contract as a thought row inside a tool group: print
+              // while it streams, fold back into the completed label afterwards.
+              autoOpen={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
               onUserInteraction={claimDisclosure} />
           ))}
         </>
@@ -600,6 +603,7 @@ export const ActivityGroup = memo(function ActivityGroup({
         if (!showThinking) return null;
         return <ThinkingRow key={item.message.id} message={item.message}
           streaming={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
+          autoOpen={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
           onUserInteraction={claimDisclosure} />;
       }
       if (hasSubagentTopology && isDelegationActivityItem(item)) {
