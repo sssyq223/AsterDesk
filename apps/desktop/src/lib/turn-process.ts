@@ -149,35 +149,28 @@ export function projectTurnProcess(entry: AssistantTurnEntry) {
 }
 
 /**
- * Whether a process part can paint anything inside the disclosure.
+ * Presentation-only projection. Never mutate messages or provider reasoning.
  *
- * Providers sometimes emit an empty thinking frame before the answer. The
- * activity renderer intentionally drops that frame, so the disclosure gate and
- * its step count must drop it too; otherwise the header advertises one step
- * whose expanded body is empty.
- */
-/** Presentation-only projection. Never mutate messages or provider reasoning.
- * Split thinking runs from tools so each becomes a directly expandable row.
+ * Reasoning always belongs to the activity group it explains; it is never a block
+ * of its own beside the prose. The toggle changes how the group paints those
+ * items, not whether they survive projection: on, each thought gets its own
+ * expandable row; off, the thought is a transient live ticker that the group
+ * shows only while the model is still thinking, and drops once the turn settles.
+ * Keeping the items here is what lets that live ticker read them; whether a
+ * settled thought is drawn is the group's decision. Blank reasoning carries
+ * nothing in either mode.
  */
 export function projectThinkingVisibility(
   parts: readonly AssistantTurnPart[],
-  showThinking: boolean,
+  _showThinking: boolean,
 ): AssistantTurnPart[] {
   return parts.flatMap((part): AssistantTurnPart[] => {
     if (part.kind !== "activity") return [part];
-    const items = part.items.filter(item => item.kind !== "thinking" ||
-      (showThinking && Boolean(item.message.thinking?.trim())));
+    const items = part.items.filter(
+      (item) => item.kind !== "thinking" || Boolean(item.message.thinking?.trim()),
+    );
     if (!items.length) return [];
-    if (!items.some(item => item.kind === "thinking")) {
-      return [items.length === part.items.length ? part : { ...part, items }];
-    }
-    const runs: typeof items[] = [];
-    for (const item of items) {
-      const last = runs.at(-1);
-      if (last && (last[0].kind === "thinking") === (item.kind === "thinking")) last.push(item);
-      else runs.push([item]);
-    }
-    return runs.map(items => ({ ...part, items }));
+    return [items.length === part.items.length ? part : { ...part, items }];
   });
 }
 
@@ -215,7 +208,12 @@ export function visibleProcessSteps(
     for (const item of part.items) {
       if (item.kind === "thinking" && !item.message.thinking?.trim()) continue;
       if (item.kind === "thinking") {
-        if (showThinking ? !previousThinking : isTransientThinkingVisible(item.message, active, responseStarted)) {
+        // On: one row per thought run, however many adjacent frames the provider
+        // streamed into it. Off: no row, so only the live status line counts — a
+        // settled thought is not shown and must not pad the total.
+        if (showThinking
+          ? !previousThinking
+          : isTransientThinkingVisible(item.message, active, responseStarted)) {
           count += 1;
         }
       } else {

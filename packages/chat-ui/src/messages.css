@@ -1195,6 +1195,8 @@
 }
 
 .message-meta-chip.model {
+  /* Plain text must not be clipped by the inherited pill-shaped corners. */
+  border-radius: 0;
   padding-inline: 0;
   background: transparent;
   overflow: hidden;
@@ -3262,7 +3264,15 @@
   padding-inline-end: 8px;
 }
 .tool-row.thinking > .tool-row-body {
-  border-inline-start: 2px solid var(--ds-border);
+  /* --ds-border does not exist in the desktop token set, so this declaration
+     was invalid at computed-value time and the rule never painted. */
+  border-inline-start: 2px solid var(--ds-border-default);
+  /* Reasoning is a quoted block, not a nested card. The rule belongs on the
+     row's own left edge and the prose starts one small step inside it. The
+     inherited 24px row-body indent pushed the text a whole gutter away from
+     the rule, so the block read as leading whitespace instead of a wrapper. */
+  margin-inline-start: 0;
+  padding-inline-start: 12px;
 }
 
 /* Thinking previews must not truncate short phrases or duplicate the open body. */
@@ -3990,6 +4000,14 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
 .turn-process-step { width: 100%; min-width: 0; }
 .turn-process-step > .transcript-compaction-row { margin-block: 0; }
 .turn-process-step > .tool-activity-group { margin-block: 0; }
+
+/* A bare step row — the collapsed "thought for Ns" line above the answer — used
+   to keep the global `.tool-row` 6px block margin while its siblings
+   (`.tool-activity-group`, `.assistant-turn-fragment`) had theirs zeroed. This
+   column is a flex box, so those margins never collapse with the 8px
+   `--chat-transcript-row-gap`: the thought-to-prose distance read 14px while the
+   prose-to-tool distance read 8px. Row rhythm belongs to the gap alone. */
+.turn-process-step > .tool-row { margin-block: 0; }
 
 /* A tool batch is already grouped by its disclosure; don't indent its
    summary rows a second time relative to the surrounding prose. The collapse

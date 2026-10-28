@@ -1,7 +1,7 @@
 import { readFile, mkdir, writeFile, rename } from "node:fs/promises";
 import { dirname } from "node:path";
 
-export type BrowserHistoryEntry = { url: string; title: string; visits: number; lastVisited: number };
+export type BrowserHistoryEntry = { url: string; title: string; visits: number; lastVisited: number; favicon?: string };
 
 export function historyUrl(raw: unknown): string | null {
   if (typeof raw !== "string" || raw.length > 4096) return null;
@@ -13,6 +13,12 @@ export function historyUrl(raw: unknown): string | null {
     if (/token|password|secret|authorization|(?:^|[&#])code=/i.test(url.hash)) return null;
     return url.href;
   } catch { return null; }
+}
+
+export function historyFavicon(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  if (raw.length <= 65536 && /^data:image\/(?:png|jpeg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/i.test(raw)) return raw;
+  return historyUrl(raw) ?? undefined;
 }
 
 export class BrowserHistory {
@@ -33,7 +39,8 @@ export class BrowserHistory {
         if (!url || seen.has(url) || !Number.isFinite(item?.lastVisited)) continue;
         seen.add(url);
         this.entries.push({ url, title: String(item.title || new URL(url).hostname).slice(0, 200),
-          visits: Math.max(1, Math.min(1000000, Number(item.visits) || 1)), lastVisited: item.lastVisited });
+          visits: Math.max(1, Math.min(1000000, Number(item.visits) || 1)), lastVisited: item.lastVisited,
+          ...(historyFavicon(item.favicon) ? { favicon: historyFavicon(item.favicon) } : {}) });
       }
     } catch { /* Missing or malformed history must not prevent browsing. */ }
   }
@@ -57,16 +64,30 @@ export class BrowserHistory {
 
   list() { return this.run(async () => this.ranked()); }
 
-  record(rawUrl: string, title: string, now = Date.now()) {
+  record(rawUrl: string, title: string, now = Date.now(), rawFavicon?: string) {
     return this.run(async () => {
       const url = historyUrl(rawUrl);
       if (!url) return;
       const previous = this.entries!.find((entry) => entry.url === url);
+      const favicon = historyFavicon(rawFavicon) ?? previous?.favicon;
       // Reloads/duplicate completion events should not inflate recommendations.
       const visits = previous ? previous.visits + (now - previous.lastVisited >= 30000 ? 1 : 0) : 1;
       this.entries = [{ url, title: (title.trim() || new URL(url).hostname).slice(0, 200),
-        visits: Math.min(visits, 1000000), lastVisited: now }, ...this.entries!.filter((entry) => entry.url !== url)]
+        visits: Math.min(visits, 1000000), lastVisited: now, ...(favicon ? { favicon } : {}) }, ...this.entries!.filter((entry) => entry.url !== url)]
         .sort((a, b) => b.lastVisited - a.lastVisited).slice(0, 100);
+      await this.save();
+    });
+  }
+
+  updateFavicon(rawUrl: string, rawFavicon: string) {
+    return this.run(async () => {
+      const url = historyUrl(rawUrl);
+      const favicon = historyFavicon(rawFavicon);
+      const entry = this.entries!.find((item) => item.url === url);
+      // Icon events can arrive after finish-load or after clear/remove. They
+      // update existing metadata only, never visits or deleted history.
+      if (!entry || !favicon || entry.favicon === favicon) return;
+      entry.favicon = favicon;
       await this.save();
     });
   }

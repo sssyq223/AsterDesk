@@ -25,11 +25,22 @@ Required (all **implemented**):
   (`parseAllowedExternalUrl`, D330 / ADR 0168). `file:`, `javascript:`,
   `data:`, and custom URI schemes never reach `shell.openExternal`.
   `will-navigate` blocks all non-dev-server navigations
-- Every web contents Electron creates starts with a deny-all window-open
-  handler and a blocked `<webview>` attach (`app.on("web-contents-created")`);
-  the owning surface replaces the handler with its own policy, so a window
-  that forgets to wire one denies popups instead of inheriting Chromium's
-  defaults
+- Every web contents starts with a deny-all window-open handler and default-deny
+  `<webview>` attach (`app.on("web-contents-created")`). The only attach exception
+  is an unconsumed main-issued work-panel identity in the current main window,
+  with its exact partition and inert initial URL (ADR 0303). Other windows and
+  guests cannot attach nested guests. Main discards renderer preferences and
+  installs sandbox/context isolation, disables Node and insecure-content flags,
+  and selects only its own preload/arguments. Policy and sender mapping precede
+  target navigation. Attachment times out after 15 seconds; close, crash and
+  owner replacement invalidate it. Remote pages have no plugin preload.
+  Browser CDP `Input.*` commands must focus the visible owning DOM webview
+  matched by its WebContents id, then focus/verify the guest WebContents before
+  dispatch. DOM field focus or WebContents focus alone is insufficient: Electron
+  may route text to the embedder's active editor. Hidden/unfocusable/destroyed
+  targets fail with `BROWSER_INPUT_FOCUS_FAILED`, never fallback to host input.
+  Owning surfaces replace the popup handler with their own URL policy; omission
+  still denies popups instead of inheriting Chromium defaults.
 - Preload exposes a whitelist-checked `invoke`/`on` bridge only
   (`IPC_WHITELIST` enforced on both preload and main sides)
 - Transcript Markdown is sanitized (`rehype-sanitize`), but remote `http(s)`

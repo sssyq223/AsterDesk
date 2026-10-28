@@ -38,6 +38,7 @@ import {
 } from "@asterdesk/host-runtime";
 import { resolveChatFileRef } from "../chat-ref-resolve";
 import { canPreviewExternalFile, externalPreviewTarget } from "../session-file-preview";
+import { createSessionLinkRecovery } from "../session-link-recovery";
 import { getWorkspaceFileIndex } from "../fs-index";
 import {
   projectFolderPaths,
@@ -876,7 +877,7 @@ export function registerWorkspaceIpc({
     },
   );
 
-  handle(IPC.invoke.fsReveal, async (input: { path?: string } = {}) => {
+  handle(IPC.invoke.fsReveal, async (input: { path?: string; sessionId?: string } = {}) => {
     const requested = String(input.path ?? "").trim();
     let workspaceRoot: string | null = null;
     try {
@@ -890,7 +891,9 @@ export function registerWorkspaceIpc({
       requested,
       workspaceRoot,
       await fsExtraRoots(workspaceRoot),
-    );
+    ) ?? (isAbsolute(requested) && await allowExternalPreview(input.sessionId)
+      ? (await externalPreviewTarget(requested))?.path ?? null
+      : null);
     if (!target) {
       throw Object.assign(new Error("path outside allowed roots"), {
         errorCode: ErrorCodes.INVALID_ARGUMENT,
@@ -931,22 +934,34 @@ export function registerWorkspaceIpc({
    * whole project first — its group's folders, primary first — session scratch
    * second, attachments last.
    */
-  handle(
+  const recoverChatRef = createSessionLinkRecovery({
+    canPreviewExternal: allowExternalPreview,
+    chooseDirectory: async (ref) => {
+      const picked = await dialog.showOpenDialog({
+        title: `选择相对路径的根目录 / Choose base folder: ${ref}`,
+        properties: ["openDirectory"],
+      });
+      return picked.canceled ? undefined : picked.filePaths[0];
+    },
+    resolve: async (ref, sessionId) => {
+      const workspaceRoot = await optionalWorkspaceRoot();
+      return resolveChatFileRef(ref, {
+        allowExternalAbsolute: await allowExternalPreview(sessionId),
+        project: projectRootsFor(workspaceRoot),
+        scratch: await sessionScratchRoot(sessionId),
+        attachments: join(dataDir, "attachments"),
+      });
+    },
+  });
+  handleWithEvent(
     IPC.invoke.fsResolveRef,
-    async (
-      input: { ref?: string; sessionId?: string } = {},
+    async (event,
+      input: { ref?: string; sessionId?: string; interactive?: boolean } = {},
     ): Promise<FsChatRefResolveResult> => {
+      assertMainWindowSender(event);
       const ref = String(input.ref ?? "").trim();
       if (!ref) return { match: null };
-      const workspaceRoot = await optionalWorkspaceRoot();
-      return {
-        match: await resolveChatFileRef(ref, {
-          allowExternalAbsolute: await allowExternalPreview(input.sessionId),
-          project: projectRootsFor(workspaceRoot),
-          scratch: await sessionScratchRoot(input.sessionId),
-          attachments: join(dataDir, "attachments"),
-        }),
-      };
+      return recoverChatRef(ref, input.sessionId, input.interactive === true);
     },
   );
 

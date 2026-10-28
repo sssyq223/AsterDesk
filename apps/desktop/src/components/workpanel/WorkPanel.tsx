@@ -1112,7 +1112,7 @@ export function WorkPanel({
                     tabId={activeTab.id}
                     location={activeTab.location}
                     // Native WebContentsViews composite above renderer content.
-                    blocked={exiting || panelBlocked || blockingOverlayActive}
+                    blocked={exiting || (window.piDesktop?.workPanelGuestBackend !== "webview" && (panelBlocked || blockingOverlayActive))}
                   />
                 </div>
               );

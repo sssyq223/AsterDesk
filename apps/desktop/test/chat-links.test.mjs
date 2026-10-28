@@ -203,7 +203,11 @@ test("linkifyMdastTree turns bare paths into links and skips code", () => {
   linkifyMdastTree(tree, ROOT);
   assert.equal(tree.children[0].children[1].type, "link");
   assert.equal(tree.children[0].children[1].url, "apps/desktop/src/App.tsx");
-  assert.equal(tree.children[1].type, "inlineCode");
+  // A backticked path is a file reference: it becomes clickable, but the code
+  // node stays inside the link so the path keeps its code styling.
+  assert.equal(tree.children[1].type, "link");
+  assert.equal(tree.children[1].url, "apps/desktop/src/App.tsx");
+  assert.equal(tree.children[1].children[0].type, "inlineCode");
   assert.equal(tree.children[2].children[0].type, "text");
 });
 

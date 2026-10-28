@@ -972,7 +972,10 @@ export const ThinkingRow = memo(function ThinkingRow({
   const { t } = useTranslation();
   const detailsId = useId();
   const search = useContext(TranscriptSearchContext);
-  const showThinking = useAppStore(state => state.settings?.showThinking === true);
+  // Placement is the caller's decision: with the toggle on, the turn projection
+  // lifts reasoning into its own block; with it off, this row renders inside the
+  // activity group so the tool disclosure still explains each call. Gating on the
+  // toggle here emptied both, because the group rendered this component too.
   const disclosure = useAutomaticDisclosure(autoOpen,
     search?.messageId === message.id ? search.requestId : undefined);
   const { open, toggle: toggleDisclosure, collapse: collapseDisclosure } = disclosure;
@@ -986,7 +989,7 @@ export const ThinkingRow = memo(function ThinkingRow({
     collapseDisclosure();
   }, [collapseDisclosure, onUserInteraction]);
   const text = thinkingText(message);
-  if (!showThinking || !text.trim()) return null;
+  if (!text.trim()) return null;
   return (
     <div className={`tool-row thinking ${open ? "open" : ""}`}>
       <button

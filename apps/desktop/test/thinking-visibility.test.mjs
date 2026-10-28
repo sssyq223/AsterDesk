@@ -19,20 +19,28 @@ test("visibility projection preserves source data, prose, tools and timing", () 
   const parts = [activity, prose];
   const snapshot = JSON.stringify(parts);
   const hidden = projectThinkingVisibility(parts, false);
-  assert.deepEqual(hidden[0].items, [tool]);
+  // Off: the reasoning stays in the group; the group paints it as an inline note
+  // instead of a row. Projection must never be the thing that deletes text.
+  assert.deepEqual(hidden[0].items, [thought("a"), tool, thought("b")]);
   assert.equal(hidden[1], prose);
   assert.equal(hidden[0].endedAt, activity.endedAt);
   const shown = projectThinkingVisibility(parts, true);
-  assert.deepEqual(shown.slice(0, 3).map(p => p.items[0].kind), ["thinking", "tool", "thinking"]);
-  assert.equal(shown[3], prose);
+  // On: reasoning joins the group as rows between the calls. It is never lifted
+  // into a part of its own beside the prose.
+  assert.equal(shown.length, 2);
+  assert.equal(shown[0].kind, "activity");
+  assert.deepEqual(shown[0].items, [thought("a"), tool, thought("b")]);
+  assert.equal(shown[1], prose);
   assert.equal(JSON.stringify(parts), snapshot, "visibility must never delete persisted reasoning");
 });
 
 test("empty/hidden thinking leaves no process wrapper; enabled thought runs count once", () => {
   const parts = [{ kind: "activity", items: [thought("a"), thought("b"), thought("empty", " ")] }];
-  assert.deepEqual(projectThinkingVisibility(parts, false), []);
+  // Blank reasoning never renders; a group left with nothing at all is dropped.
+  assert.deepEqual(projectThinkingVisibility(parts, false)[0].items, [thought("a"), thought("b")]);
   const shown = projectThinkingVisibility(parts, true);
   assert.equal(shown.length, 1);
+  assert.deepEqual(shown[0].items, [thought("a"), thought("b")]);
   for (const mode of ["compact", "detailed"]) {
     assert.equal(turnProcessStepCount(shown, mode, true, false, true), 1);
     assert.equal(turnProcessStepCount(shown, mode, false, true, true), 1);
@@ -66,17 +74,25 @@ test("actual transcript components: opt-in disclosure, completed reasoning, sett
           const closed = render(h(ThinkingRow, { message, streaming }));
           assert.doesNotMatch(closed, /UNIQUE_RETURNED_REASONING/);
           const expanded = render(h(ThinkingRow, { message, streaming, autoOpen: true }));
-          if (showThinking) {
-            assert.match(closed, /aria-expanded="false"/);
-            assert.match(expanded, /UNIQUE_RETURNED_REASONING/);
-            assert.match(expanded, /thinking-prose/);
-          } else {
-            assert.equal(closed, "");
-            assert.equal(expanded, "");
-          }
+          // The row itself always renders its text; only its placement depends on
+          // the toggle, and that is the turn projection's decision.
+          assert.match(closed, /aria-expanded="false"/);
+          assert.match(expanded, /UNIQUE_RETURNED_REASONING/);
+          assert.match(expanded, /thinking-prose/);
           const group = render(h(ActivityGroup, { items: [{ kind: "thinking", message }], isActive: streaming, responseStarted: !streaming }));
-          if (showThinking) assert.match(group, /tool-row thinking/);
-          else assert.equal(group, "");
+          // On: a reasoning-only run is a tool block whose body is the thought.
+          // Off: reasoning is a transient live ticker. While it is the live phase
+          // the text shows inside the group; once settled there is no block, no
+          // row and no archived text at all.
+          if (showThinking) {
+            assert.match(group, /tool-row thinking/);
+          } else if (streaming) {
+            assert.match(group, /tool-activity-thinking-inline/);
+            assert.match(group, /UNIQUE_RETURNED_REASONING/);
+            assert.doesNotMatch(group, /tool-row thinking/);
+          } else {
+            assert.equal(group, "", "a settled thought must not become a block");
+          }
         }
         const entries = buildTranscriptEntries([
           { id: "u", role: "user", content: "request", createdAt: message.createdAt },
@@ -87,8 +103,39 @@ test("actual transcript components: opt-in disclosure, completed reasoning, sett
         const html = render(h(AssistantTurn, { entry: entries[1], isActive: true }));
         assert.match(html, /FINAL_ANSWER/);
         assert.match(html, /tool-activity/);
-        assert.equal(html.includes('class="tool-row thinking'), showThinking === true);
-        assert.doesNotMatch(html, /UNIQUE_RETURNED_REASONING/, "closed thinking must not leak into inline text");
+        // Reasoning never becomes a block beside the prose. With the toggle on it
+        // is a row inside the tool block. With it off the thought is a transient
+        // ticker: this fixture already emitted FINAL_ANSWER, so the reasoning is
+        // no longer live and must leave nothing behind.
+        const thinkingAt = html.indexOf("tool-row thinking");
+        const groupAt = html.indexOf("tool-activity-group");
+        const inlineAt = html.indexOf("tool-activity-thinking-inline");
+        if (showThinking === true) {
+          assert.notEqual(thinkingAt, -1, "reasoning must render inside the group");
+          assert.ok(thinkingAt > groupAt, "reasoning belongs to the tool block");
+          assert.equal(inlineAt, -1, "the inline note is only for the off mode");
+        } else {
+          assert.equal(thinkingAt, -1, "off mode has no per-thought row");
+          assert.equal(inlineAt, -1, "an answered thought is no longer live");
+          assert.doesNotMatch(html, /UNIQUE_RETURNED_REASONING/);
+        }
+        if (showThinking !== true) {
+          // Before the answer starts the same thought is still live, so the
+          // transient note is what carries it inside the tool block.
+          const liveEntries = buildTranscriptEntries([
+            { id: "u", role: "user", content: "request", createdAt: message.createdAt },
+            message,
+          ]).entries;
+          const liveHtml = render(h(AssistantTurn, { entry: liveEntries[1], isActive: true }));
+          assert.match(liveHtml, /tool-activity-thinking-inline[^>]*>UNIQUE_RETURNED_REASONING/);
+          assert.ok(liveHtml.indexOf("tool-activity-thinking-inline") > liveHtml.indexOf("tool-activity-group"));
+          assert.doesNotMatch(liveHtml, /tool-row thinking/);
+          // Settled: the note is gone, and no block or row replaces it.
+          const settledHtml = render(h(AssistantTurn, { entry: entries[1], isActive: false }));
+          assert.doesNotMatch(settledHtml, /tool-activity-thinking-inline/);
+          assert.doesNotMatch(settledHtml, /tool-row thinking/);
+          assert.doesNotMatch(settledHtml, /UNIQUE_RETURNED_REASONING/);
+        }
       }
     }
     const setting = render(h(ThinkingDisplayModeRow, { settings: { showThinking: false }, saveSettings: async () => {} }));

@@ -140,6 +140,7 @@
       .site:hover, .site:focus-within { background: var(--surface); }
       .site-open { display: flex; width: 100%; min-width: 0; align-items: center; flex-direction: column; gap: 10px; padding: 18px 12px 14px; border-radius: 10px; }
       .site-letter { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--fg); background: color-mix(in oklab, var(--fg) 7%, transparent); font-size: 18px; font-weight: 600; }
+      .site-letter img { width: 24px; height: 24px; object-fit: contain; }
       .site-title, .site-address { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
       .site-title { color: var(--fg); }
       .site-address { color: var(--muted); font-size: 11px; margin-top: -6px; }
@@ -267,6 +268,32 @@
         applyCopy();
       };
 
+      const createHistoryIcon = (entry, url, title) => {
+        const icon = document.createElement("span"); icon.className = "site-letter";
+        icon.textContent = Array.from(title)[0]?.toUpperCase() || "↗";
+        const fallback = new URL("/favicon.ico", url.origin).href;
+        let source = fallback;
+        if (typeof entry.favicon === "string") {
+          const raw = entry.favicon;
+          if (raw.length <= 65536 && /^data:image\/(?:png|jpeg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/i.test(raw)) source = raw;
+          else {
+            try {
+              const candidate = new URL(raw);
+              if (raw.length <= 4096 && /^https?:$/.test(candidate.protocol) && !candidate.username && !candidate.password) source = candidate.href;
+            } catch { /* Legacy/invalid metadata uses the site's own icon. */ }
+          }
+        }
+        const image = document.createElement("img"); image.alt = "";
+        image.referrerPolicy = "no-referrer"; image.decoding = "async";
+        image.addEventListener("load", () => icon.replaceChildren(image), { once: true });
+        image.addEventListener("error", () => {
+          if (source !== fallback) { source = fallback; image.src = fallback; }
+          // Keep the initial if neither URL can be loaded; no retry loop.
+        });
+        image.src = source;
+        return icon;
+      };
+
       const renderHistory = () => {
         sites.replaceChildren();
         clearHistory.hidden = history.length === 0;
@@ -280,7 +307,8 @@
           const open = document.createElement("button"); open.type = "button"; open.className = "site-open";
           const title = String(entry.title || url.hostname);
           open.title = `${title}\n${url.href}`;
-          for (const [className, text] of [["site-letter", Array.from(title)[0]?.toUpperCase() || "↗"], ["site-title", title], ["site-address", url.host]]) {
+          open.append(createHistoryIcon(entry, url, title));
+          for (const [className, text] of [["site-title", title], ["site-address", url.host]]) {
             const label = document.createElement("span"); label.className = className; label.textContent = text; open.append(label);
           }
           open.addEventListener("click", () => void navigate(url.href));

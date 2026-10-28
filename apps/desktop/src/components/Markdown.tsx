@@ -57,6 +57,10 @@ import {
   useRevealChatFileRef,
 } from "../hooks/use-preview-target";
 import {
+  chatUrlTransform,
+  decodeLocalFileHref,
+  displayPathFor,
+  LOCAL_FILE_HREF_SCHEME,
   remarkChatFileLinks,
   resolvePreviewTarget,
   safeDecodeUri,
@@ -536,9 +540,19 @@ function Anchor({
   const showToast = useAppStore((s) => s.showToast);
 
   const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
+  /*
+    A local destination only reaches this component encoded: micromark rewrites
+    the backslashes of a Windows path, the URL transform would blank the scheme,
+    and the sanitizer would drop the href. The remark pass therefore hands the
+    path over as `asterdesk-file:<encoded>` and it is decoded back here. That
+    path is forwarded to the host as written — the main process decides what it
+    may open (project, session scratch, attachments) — while `toWorkspaceRel`
+    still handles the project-relative and `./` shapes.
+  */
+  const localFilePath = decodeLocalFileHref(href);
   const localFileTarget =
     href && !/^https?:\/\//i.test(href)
-      ? toWorkspaceRel(safeDecodeUri(href), root, baseDir)
+      ? localFilePath ?? toWorkspaceRel(safeDecodeUri(href), root, baseDir)
       : null;
   const anchorClassName = [
     rest.className,
@@ -546,6 +560,10 @@ function Anchor({
   ]
     .filter(Boolean)
     .join(" ") || undefined;
+  // Hovering a file link names the file it opens, not the encoded href.
+  const anchorTitle = localFileTarget
+    ? (localFilePath ?? displayPathFor(localFileTarget, root))
+    : rest.title;
 
   /*
     Copying reports through the toast host: the menu closes the moment the item
@@ -644,6 +662,7 @@ function Anchor({
         {...rest}
         className={anchorClassName}
         href={href}
+        title={anchorTitle}
         onClick={onClick}
         onContextMenu={onContextMenu}
         target="_blank"
@@ -784,6 +803,13 @@ const staticRemarkPlugins = [remarkGfm, remarkMath];
 // (single-line or mid-paragraph) as inline math instead of display math.
 const sanitizeSchema = {
   ...defaultSchema,
+  // The one scheme the remark pass encodes local file paths into. Everything
+  // else keeps react-markdown's allow list, so `javascript:` and `data:` links
+  // stay stripped.
+  protocols: {
+    ...defaultSchema.protocols,
+    href: [...(defaultSchema.protocols?.href ?? []), LOCAL_FILE_HREF_SCHEME],
+  },
   attributes: {
     ...defaultSchema.attributes,
     code: [["className", /^language-./, "math-inline", "math-display"]],
@@ -970,6 +996,7 @@ const Block = memo(function MarkdownBlock({
         remarkPlugins={remarkPlugins}
         rehypePlugins={positionedRehypePlugins}
         components={markdownComponents}
+        urlTransform={chatUrlTransform}
       >
         {raw}
       </ReactMarkdown>

@@ -13,3 +13,15 @@ test("only model and behavior labels use the next smaller type step",()=>{
  assert.match(tokens,/--text-md: calc\(13px \* var\(--font-scale\)\)/);
  assert.match(tokens,/--text-base: calc\(14px \* var\(--font-scale\)\)/);
 });
+
+
+test("plain model labels avoid rounded clipping while retaining ellipsis",()=>{
+ const css=parse(readFileSync(new URL("../../../packages/chat-ui/src/messages.css",import.meta.url),"utf8"));
+ const declarations=selector=>{const result={};css.walkRules(rule=>{if(rule.selector===selector)rule.walkDecls(d=>result[d.prop]=d.value)});return result};
+ const model=declarations(".message-meta-chip.model");
+ assert.equal(model["border-radius"],"0");
+ assert.equal(model.overflow,"hidden");
+ assert.equal(model["text-overflow"],"ellipsis");
+ assert.equal(declarations(".message-meta-chip")["white-space"],"nowrap");
+ assert.equal(declarations(".message-meta-chip")["border-radius"],"var(--radius-full)");
+});

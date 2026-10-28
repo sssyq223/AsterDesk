@@ -4403,6 +4403,125 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     await runtime.dispose();
   });
 
+  it.each(["before-failure", "during-backoff"].flatMap(timing =>
+    ["partial response", ""].map(partial => ({ timing, partial })),
+  ))("keeps retry replies after steering received $timing (partial: $partial)", async ({ timing, partial }) => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ onEvent });
+    const agent = (runtime as any).agent;
+    const steering: UiMessage = { id: "steering-order", role: "user", content: "change direction",
+      createdAt: new Date().toISOString(), status: "complete", steering: true };
+    const steer = () => runtime.steer({ text: steering.content }, (runtime as any).turnId, steering);
+    const handleAgentEvent = (runtime as any).handleAgentEvent.bind(runtime);
+    const failedMessage = {
+      role: "assistant",
+      content: partial ? [{ type: "text", text: partial }] : [],
+      api: "openai-completions",
+      provider: "local",
+      model: "local-model",
+      usage: {
+        input: 1,
+        output: 1,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 2,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "error",
+      errorMessage: "terminated",
+      timestamp: 2,
+    };
+    const successfulMessage = {
+      role: "assistant",
+      content: [{ type: "text", text: "recovered response" }],
+      api: "openai-completions",
+      provider: "local",
+      model: "local-model",
+      usage: {
+        input: 1,
+        output: 2,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 3,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: 3,
+    };
+
+    agent.prompt = vi.fn(async () => {
+      agent.state.isStreaming = true;
+      agent.state.messages = [
+        { role: "user", content: "hello", timestamp: 1 },
+        failedMessage,
+      ];
+      await handleAgentEvent({ type: "message_start", message: failedMessage });
+      if (timing === "before-failure") steer();
+      await handleAgentEvent({ type: "message_end", message: failedMessage });
+      await handleAgentEvent({ type: "turn_end" });
+      await handleAgentEvent({ type: "agent_end", messages: [] });
+      agent.state.isStreaming = false;
+    });
+    agent.waitForIdle = vi.fn(async () => undefined);
+    agent.continue = vi.fn(async () => {
+      expect(agent.state.messages).toHaveLength(1);
+      // pi consumes accepted steering before starting the retried request.
+      for (const queued of [...(runtime as any).pendingSteering.keys()]) {
+        agent.state.messages.push(queued);
+        await handleAgentEvent({ type: "message_start", message: queued });
+        await handleAgentEvent({ type: "message_end", message: queued });
+      }
+      await handleAgentEvent({ type: "agent_start" });
+      await handleAgentEvent({ type: "turn_start" });
+      await handleAgentEvent({
+        type: "message_start",
+        message: { role: "assistant", content: [] },
+      });
+      await handleAgentEvent({ type: "message_end", message: successfulMessage });
+      await handleAgentEvent({ type: "turn_end" });
+      await handleAgentEvent({ type: "agent_end", messages: [] });
+    });
+
+    const prompt = runtime.prompt("hello", "user-1");
+    await vi.waitFor(() => expect(runtime.getStatus().activity?.phase).toBe("retrying"));
+    if (timing === "during-backoff") steer();
+    expect(runtime.retryNow()).toEqual({ requested: true });
+    await prompt;
+
+    const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
+    expect(agent.continue).toHaveBeenCalledOnce();
+    expect(events.some((event) => event.type === "error")).toBe(false);
+    const assistantStarts = events.filter(event => event.type === "message_start" && event.message.role === "assistant");
+    expect(assistantStarts).toHaveLength(2);
+    expect(assistantStarts[1].message.id).not.toBe(assistantStarts[0].message.id);
+    // The renderer updates existing IDs in place; model that projection exactly.
+    const rows: UiMessage[] = [];
+    for (const event of events) {
+      if (!["message_start", "message_update", "message_end"].includes(event.type)) continue;
+      const index = rows.findIndex(row => row.id === event.message.id);
+      if (index < 0) rows.push(event.message); else rows[index] = event.message;
+    }
+    expect(rows.map(row => row.content)).toEqual([partial, "change direction", "recovered response"]);
+    const echo = events.find(event => event.type === "message_end" && event.message.id === steering.id);
+    expect(echo.precedingAssistant.id).toBe(rows[0].id);
+    expect(echo.precedingAssistant.content).toBe(partial);
+    expect(rows[0].status).toBe("aborted");
+    expect(rows[2].status).toBe("complete");
+    expect((runtime as any).providerRetryInProgress).toBe(false);
+    expect(events.filter((event) => event.type === "agent_end")).toHaveLength(1);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "message_end",
+        message: expect.objectContaining({
+          status: "complete",
+          content: "recovered response",
+        }),
+      }),
+    );
+
+    await runtime.dispose();
+  });
+
   it("shares one bounded transient budget across setup and stream phases", async () => {
     const runtime = createRuntime({ onEvent: vi.fn() });
     const claim = (runtime as any).claimProviderRetry.bind(runtime);
@@ -6586,33 +6705,47 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     };
   }
 
-  it("bounds repeated summaries instead of carrying unbounded history", async () => {
+  it.each(["short", "long"])("preserves the complete %s summary on save and next preparation", async (size) => {
+    const completeSummary = size === "long"
+      ? "  important decision\n" + "earlier facts ".repeat(2_000)
+        + "\nCRITICAL MIDDLE CONSTRAINT\n" + "later facts ".repeat(2_000) + "\nnext steps  "
+      : "  important decision\nnext steps  ";
     const runtime = createRuntime({
       host: { call: vi.fn().mockResolvedValue(undefined) },
       onEvent: vi.fn(),
       history,
     });
-    vi.spyOn(runtime as any, "contextBudget").mockReturnValue(overBudget());
-    vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue(
-      summaryResult("important decision\n" + "stale narration ".repeat(20_000)),
-    );
     try {
-      const build = await (runtime as any).buildCheckpoint(
-        new AbortController().signal,
-        "completed_turn",
-      );
+      vi.spyOn(runtime as any, "contextBudget").mockReturnValue(overBudget());
+      vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue(summaryResult(completeSummary));
+      const build = await (runtime as any).buildCheckpoint(new AbortController().signal, "completed_turn");
       expect(build.ok).toBe(true);
-      expect(build.checkpoint.summary.length).toBeLessThanOrEqual(16_000);
-      expect(build.checkpoint.summary).toContain("important decision");
+      expect(build.checkpoint.summary).toBe(completeSummary);
       expect(build.checkpoint.details).toMatchObject({
-        summaryPolicy: "memory_decay",
-        summaryOriginalChars: expect.any(Number),
-        summaryStoredChars: expect.any(Number),
+        summaryPolicy: "full_summary",
+        summaryOriginalChars: completeSummary.length,
+        summaryStoredChars: completeSummary.length,
       });
-    } finally {
-      await runtime.dispose();
-    }
+      if (size === "long") {
+        expect(build.checkpoint.summary.length).toBeGreaterThan(16_000);
+        expect(build.checkpoint.summary).toContain("CRITICAL MIDDLE CONSTRAINT");
+        expect(build.checkpoint.summary).not.toContain("[context recovery summary shortened]");
+      }
+      const restored = createRuntime({
+        history: [...history, { id: "next-user", role: "user", content: "continue after compaction",
+          createdAt: "2026-07-28T00:01:00Z", status: "complete" }],
+        compaction: build.checkpoint,
+      });
+      try {
+        const next = (restored as any).prepareCompactionInput(
+          (restored as any).entriesWithCompaction(), overBudget(),
+        );
+        expect(next.ok).toBe(true);
+        expect(next.value.previousSummary).toBe(completeSummary);
+      } finally { await restored.dispose(); }
+    } finally { await runtime.dispose(); }
   });
+
 
   it("keeps exact reference projects in the checkpoint beside the model summary", async () => {
     const runtime = createRuntime({
@@ -10204,6 +10337,31 @@ describe("checkpoint retention and usage installation boundaries", () => {
       expect(userTokens).toBeGreaterThan(9_000);
       expect(prep.retainedTail.reduce((sum: number, m: any) => sum + Math.ceil(estimateTokens(m)), 0)).toBeLessThanOrEqual(28_080);
       expect(prep.messagesToSummarize.length).toBeGreaterThan(0);
+    } finally { await runtime.dispose(); }
+  });
+});
+
+
+describe("read-only cold context estimate", () => {
+  it("matches live restoration without starting an Agent or requesting a model", async () => {
+    const { estimateRestoredContext } = await import("./runtime.js");
+    const history: any[] = [
+      { id: "u", role: "user", content: "Keep this task", createdAt: "2026-10-27T00:00:00Z", status: "complete" },
+      { id: "a", role: "assistant", content: "Recent evidence", createdAt: "2026-10-27T00:00:01Z", status: "complete" },
+    ];
+    const checkpoint: any = { id: "cp", summary: "Task progress", throughMessageId: "a", firstKeptMessageId: "u",
+      createdAt: "2026-10-27T00:00:02Z", tokensBefore: 250000,
+      details: { generation: 3, retainedTailShape: "recent_window" },
+      retainedTail: [{ role: "user", content: "Keep exact original", timestamp: 1 }],
+    };
+    const runtime = createRuntime({ history, compaction: checkpoint });
+    try {
+      const estimate = estimateRestoredContext(history, checkpoint, provider);
+      expect(estimate.contextTokens).toBe((runtime as any).contextBudget((runtime as any).liveSessionContext().messages).tokens);
+      expect(estimate.contextTokens).toBeLessThan(1000);
+      expect(estimate.contextGeneration).toBe(3);
+      expect(estimate.contextWindow).toBeGreaterThan(0);
+      expect(estimateRestoredContext([], undefined, provider).contextTokens).toBe(0);
     } finally { await runtime.dispose(); }
   });
 });

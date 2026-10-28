@@ -345,7 +345,7 @@ export function createSessionSlice({
           stateAtStart.sessionHistory[stateAtStart.activeSessionId],
         );
       }
-      set({ selectingSessionId: id, page: "chat" });
+      set({ selectingSessionId: id, page: "chat", error: null, errorCode: null, errorRetriable: null });
 
       const commitSelection = (
         messages: UiMessage[],
@@ -369,6 +369,9 @@ export function createSessionSlice({
           ...(state.activeSessionId === id ? {} : switchWorkPanelSession(state, id)),
           ...retainSessionPane(state, id, messages),
           activeSessionId: id,
+          error: null,
+          errorCode: null,
+          errorRetriable: false,
           selectingSessionId: revalidating ? id : undefined,
           messages,
           sessionHistory: { ...state.sessionHistory, [id]: historyWindow },

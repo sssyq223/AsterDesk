@@ -305,6 +305,7 @@ declare global {
       on: (channel: string, listener: (...args: unknown[]) => void) => () => void;
       channels: typeof IPC;
       platform: NodeJS.Platform;
+      workPanelGuestBackend?: "native" | "webview";
       /** Authoritative OS locale passed from the main process at window creation. */
       locale?: string;
       /** Resolve a native dropped File to its source path. */
@@ -1376,7 +1377,7 @@ export const api = {
       ref,
       ...(mimeType ? { mimeType } : {}),
     }),
-  fsReveal: (path: string) => invoke(IPC.invoke.fsReveal, { path }),
+  fsReveal: (path: string, sessionId?: string) => invoke(IPC.invoke.fsReveal, { path, sessionId }),
   fsOpen: (path: string) => invoke(IPC.invoke.fsOpen, { path }),
   fsIndex: () => invoke<FsIndexResult>(IPC.invoke.fsIndex),
   /**
@@ -1384,9 +1385,10 @@ export const api = {
    * The main process owns the root order — project, session scratch,
    * attachments — because only it can see the scratch store.
    */
-  fsResolveRef: (ref: string, sessionId?: string) =>
+  fsResolveRef: (ref: string, sessionId?: string, interactive = false) =>
     invoke<FsChatRefResolveResult>(IPC.invoke.fsResolveRef, {
       ref,
+      interactive,
       ...(sessionId ? { sessionId } : {}),
     }),
   composerCommands: () =>

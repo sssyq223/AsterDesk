@@ -25,6 +25,10 @@ import {
 import { TranscriptHistory, TranscriptTail } from "./AssistantTurn";
 import { latestRevealMessageId, StreamingRevealContext } from "../../../lib/streaming-text";
 import { useTranscriptScroll } from "./hooks/useTranscriptScroll";
+import {
+  resolveTranscriptRunning,
+  transcriptHasLiveTurn,
+} from "../../../lib/transcript-live-turn";
 import type { TranscriptSearchTarget } from "../../../lib/transcript-reading";
 import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
 import { DisclosureAnchorContext } from "../../../lib/disclosure-anchor-context";
@@ -141,6 +145,15 @@ function TranscriptBody({
   const latestTurnResult = useAppStore((state) =>
     sessionId ? state.latestTurnResults[sessionId] : undefined,
   );
+  // Whether the runtime has published any status for this session yet. Until it
+  // has, the store cannot tell "idle" apart from "not reported yet", so the
+  // transcript's own streaming rows decide the layout instead.
+  const runtimeReported = useAppStore((state) =>
+    sessionId
+      ? state.agentStatuses[sessionId] !== undefined ||
+        state.latestTurnResults[sessionId] !== undefined
+      : false,
+  );
   const request = firstTurnRequest(messages);
   // A provider reconnect can clear both `runningSessions` and the phase status
   // for one or more commits. Keep the live turn identity across that gap so
@@ -173,9 +186,13 @@ function TranscriptBody({
   ) {
     runtimeTurnLatchRef.current.active = false;
   }
-  const transcriptRunning =
-    !readingWindow &&
-    (runtimeSignal || runtimeTurnLatchRef.current.active);
+  const transcriptRunning = resolveTranscriptRunning({
+    readingWindow,
+    runtimeSignal,
+    latched: runtimeTurnLatchRef.current.active,
+    runtimeReported,
+    hasLiveTurn: transcriptHasLiveTurn(messages),
+  });
   const approvalPending = useAppStore((state) =>
     Boolean(
       sessionId && state.pendingPlans[sessionId]?.status === "pending",

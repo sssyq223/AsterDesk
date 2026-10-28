@@ -250,6 +250,36 @@ export class BrowserCdp {
     this.uids.clear();
   }
 
+  private async focusInputTarget(wc: WebContents): Promise<void> {
+    // DOM focus alone does not transfer native focus from the embedder.
+    // Chromium may otherwise deliver insertText/key events to its composer.
+    if (wc.isDestroyed()) throw Object.assign(new Error("Browser input target was destroyed"), {
+      code: "BROWSER_INPUT_FOCUS_FAILED",
+    });
+    const host = wc.hostWebContents;
+    if (host?.isDestroyed()) throw Object.assign(new Error("Browser input owner was destroyed"), {
+      code: "BROWSER_INPUT_FOCUS_FAILED",
+    });
+    if (host) {
+      const focused = await host.executeJavaScript(`(() => {
+        const guest = Array.from(document.querySelectorAll('#work-panel-guest-host webview'))
+          .find(element => { try { return element.getWebContentsId() === ${wc.id}; } catch { return false; } });
+        if (!guest || getComputedStyle(guest).visibility !== 'visible' || !guest.getBoundingClientRect().width) return false;
+        guest.focus();
+        return document.activeElement === guest;
+      })()`);
+      if (!focused) throw Object.assign(new Error("Browser input guest is not visible or focusable"), {
+        code: "BROWSER_INPUT_FOCUS_FAILED",
+      });
+    }
+    wc.focus();
+    if (wc.isDestroyed() || !wc.isFocused()) {
+      throw Object.assign(new Error("Browser input target could not acquire focus"), {
+        code: "BROWSER_INPUT_FOCUS_FAILED",
+      });
+    }
+  }
+
   async send(wc: WebContents, method: string, params?: unknown): Promise<unknown> {
     if (!isAllowedCdpMethod(method)) {
       throw Object.assign(new Error(`CDP method not allowed: ${method}`), {
@@ -257,6 +287,7 @@ export class BrowserCdp {
       });
     }
     await this.attach(wc);
+    if (method.startsWith("Input.")) await this.focusInputTarget(wc);
     return wc.debugger.sendCommand(
       method,
       (params && typeof params === "object" ? params : {}) as Record<string, unknown>,
@@ -316,7 +347,7 @@ export class BrowserCdp {
     // The guest can lose native focus when the work-panel tab or plugin view
     // changes. Bring the target to the front before dispatching trusted CDP
     // input so the page receives click events as well as wheel events.
-    wc.focus();
+    await this.focusInputTarget(wc);
     await wc.debugger.sendCommand("Page.bringToFront");
     await wc.debugger.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId });
     const model = (await wc.debugger.sendCommand("DOM.getBoxModel", { backendNodeId })) as {
@@ -328,7 +359,7 @@ export class BrowserCdp {
     }
     const x = (quad[0] + quad[2] + quad[4] + quad[6]) / 4;
     const y = (quad[1] + quad[3] + quad[5] + quad[7]) / 4;
-    await wc.debugger.sendCommand("Input.dispatchMouseEvent", {
+    await this.send(wc, "Input.dispatchMouseEvent", {
       type: "mousePressed",
       x,
       y,
@@ -337,7 +368,7 @@ export class BrowserCdp {
       clickCount: 1,
       pointerType: "mouse",
     });
-    await wc.debugger.sendCommand("Input.dispatchMouseEvent", {
+    await this.send(wc, "Input.dispatchMouseEvent", {
       type: "mouseReleased",
       x,
       y,

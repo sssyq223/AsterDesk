@@ -312,8 +312,16 @@ export const ActivityGroup = memo(function ActivityGroup({
 }: ActivityGroupProps) {
   const { t } = useTranslation();
   const showThinking = useAppStore(state => state.settings?.showThinking === true);
-  const items = useMemo(() => rawItems.filter(item => item.kind !== "thinking" ||
-    (showThinking && Boolean(thinkingText(item.message).trim()))), [rawItems, showThinking]);
+  // Reasoning always stays in this group: it is what the live header reads to
+  // say what the model is doing, and what the group body interleaves between
+  // calls. The toggle only decides whether those rows get their own expandable
+  // treatment inside the group -- never whether the reasoning text exists at
+  // all. Blank frames are dropped in both modes.
+  const items = useMemo(
+    () => rawItems.filter(item =>
+      item.kind !== "thinking" || Boolean(thinkingText(item.message).trim())),
+    [rawItems],
+  );
   const detailsId = useId();
   const delegateItems = items.filter(isDelegationActivityItem);
   // One delegation reads the same as five: the card is how a delegation is
@@ -391,7 +399,6 @@ export const ActivityGroup = memo(function ActivityGroup({
   const wasActiveRef = useRef(live);
   const messages = items.map((item) => item.message);
   const renderedItems = useMemo(() => aggregateThinkingItems(items), [items]);
-  const toolStepCount = renderedItems.filter((item) => item.kind === "tool").length;
   const hasRenderableContent = hasRenderableActivity(renderedItems);
   const topologyTiming = hasSubagentTopology
     ? delegationTimingBounds(delegateItems, delegationTimings)
@@ -423,24 +430,12 @@ export const ActivityGroup = memo(function ActivityGroup({
   const latestTool = [...renderedItems].reverse().find((item) => item.kind === "tool");
   const liveLatestTool = lastItem?.kind === "tool" ? lastItem : latestTool;
   const onlyThinking = items.every((item) => item.kind === "thinking");
-  const hasThinkingItems = renderedItems.some(
-    (item) => item.kind === "thinking" && Boolean(activityItemDetail(item).trim()),
-  );
-  const showThinkingOnly = hasThinkingItems && !hasSubagentTopology && toolStepCount === 0;
   // Do not use the merged thinking item for the live label. Providers can emit
   // adjacent thinking messages; showing the accumulated text makes two
   // separate thoughts run together on one line. The live row represents only
   // the latest thought, while the completed process remains collapsed.
   const latestThinking = [...items].reverse().find((item) => item.kind === "thinking");
   const thinkingLiveDetail = latestThinking ? activityItemDetail(latestThinking) : "";
-  const thinkingActive = Boolean(
-    latestThinking &&
-      isTransientThinkingVisible(
-        latestThinking.message,
-        turnActive,
-        responseStarted,
-      ),
-  );
   const currentToolRunning = Boolean(
     lastItem?.kind === "tool" &&
       (lastItem.message.toolStatus === "running" ||
@@ -464,10 +459,6 @@ export const ActivityGroup = memo(function ActivityGroup({
             : "chat.subagentsFinished",
       { count: subagentSummary.total },
     );
-  } else if (showThinkingOnly) {
-    // Show the provider's English thought while it is streaming; the whole group
-    // disappears when the response settles instead of leaving a Thought row.
-    label = thinkingActive ? thinkingLiveDetail : "";
   } else if (live && lastItem?.kind === "tool") {
     label = [
       t(TOOL_RUNNING_KEYS[getToolAction(lastItem.message.toolName)]),
@@ -487,7 +478,7 @@ export const ActivityGroup = memo(function ActivityGroup({
       ? (isActive ? "正在思考" : "已思考")
       : t("chat.processedFor", { time: elapsed });
   }
-  if (!hasSubagentTopology && !showThinkingOnly) {
+  if (!hasSubagentTopology) {
     const currentMemory = lastItem?.kind === "tool" ? memoryToolDisplay(lastItem.message, t) : null;
     if (live && currentMemory) {
       label = [currentMemory.label, currentMemory.summary].filter(Boolean).join(" · ");
@@ -520,14 +511,12 @@ export const ActivityGroup = memo(function ActivityGroup({
   const memoryIcon = live
     ? !!liveLatestTool && !!memoryToolDisplay(liveLatestTool.message, t)
     : renderedItems.some(item => item.kind === "tool") && renderedItems.every(item => item.kind === "tool" && !!memoryToolDisplay(item.message, t));
-  const headerIcon = !hasSubagentTopology && !showThinkingOnly && memoryIcon ? (
+  const headerIcon = !hasSubagentTopology && memoryIcon ? (
     <Fingerprint size={15} aria-hidden />
   ) : hasSubagentTopology ? (
     <IconWorkflow size={15} />
   ) : live && liveLatestIcon ? (
     liveLatestIcon
-  ) : showThinkingOnly ? (
-    <IconSparkles size={15} />
   ) : hasMixedToolActions ? (
     <IconWrench size={15} />
   ) : latestTool ? (
@@ -556,19 +545,67 @@ export const ActivityGroup = memo(function ActivityGroup({
   }, [live, embedded, hasSubagentTopology]);
 
   if (!hasRenderableContent) return null;
-  if (showThinkingOnly) {
-    return <>{renderedItems.map(item => item.kind === "thinking" ? (
-      <ThinkingRow key={item.message.id} message={item.message}
-        streaming={isTransientThinkingVisible(item.message, turnActive, responseStarted)} />
-    ) : null)}</>;
+  // A thought-only run is one transcript step, never a disclosure of its own.
+  // Rendering it through the group chrome put the live text inside the 34px
+  // activity header, so it sat lower than the prose and the reconnect row.
+  // Off: it is a transient live line that must share the prose baseline and
+  // leave no block behind once the answer starts. On: it is a plain thinking
+  // row, the same tool-row shape every other call in the turn uses.
+  if (onlyThinking) {
+    const thoughts = renderedItems.filter(
+      (item) => item.kind === "thinking" && Boolean(thinkingText(item.message).trim()),
+    );
+    if (!thoughts.length) return null;
+    if (showThinking) {
+      return (
+        <>
+          {thoughts.map((item) => (
+            <ThinkingRow key={item.message.id} message={item.message}
+              streaming={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
+              // Same live contract as a thought row inside a tool group: print
+              // while it streams, fold back into the completed label afterwards.
+              autoOpen={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
+              onUserInteraction={claimDisclosure} />
+          ))}
+        </>
+      );
+    }
+    const liveThought = thoughts
+      .filter((item) =>
+        isTransientThinkingVisible(item.message, turnActive, responseStarted),
+      )
+      .map((item) => thinkingText(item.message).trim())
+      .filter(Boolean)
+      .join("\n\n");
+    return liveThought ? (
+      <div className="tool-activity-thinking-inline" role="note">{liveThought}</div>
+    ) : null;
   }
+  // Off: reasoning is a live ticker, never a durable row. It is shown only while
+  // the model is actually thinking and the answer has not started, so a settled
+  // thought is not archived next to completed calls. On: each thought keeps its
+  // own expandable row and the toggle never changes whether the text exists.
+  const transientThinking = showThinking
+    ? ""
+    : renderedItems
+        .filter(
+          (item) =>
+            item.kind === "thinking" &&
+            isTransientThinkingVisible(item.message, turnActive, responseStarted),
+        )
+        .map((item) => thinkingText(item.message).trim())
+        .filter(Boolean)
+        .join("\n\n");
   const renderActivityItems = () => {
     let renderedTopology = false;
-    if (showThinkingOnly) return null;
     return renderedItems.map((item) => {
-      if (item.kind === "thinking") return <ThinkingRow key={item.message.id} message={item.message}
-        streaming={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
-        onUserInteraction={claimDisclosure} />;
+      if (item.kind === "thinking") {
+        if (!showThinking) return null;
+        return <ThinkingRow key={item.message.id} message={item.message}
+          streaming={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
+          autoOpen={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
+          onUserInteraction={claimDisclosure} />;
+      }
       if (hasSubagentTopology && isDelegationActivityItem(item)) {
         if (renderedTopology) return null;
         renderedTopology = true;
@@ -603,7 +640,6 @@ export const ActivityGroup = memo(function ActivityGroup({
   };
   return <ActivityGroupView className={`tool-activity-group ${hasSubagentTopology ? "has-subagents" : ""} ${open ? "open" : ""} ${live ? "active" : ""}${runtimeActivity ? ` phase-${runtimeActivity.phase}` : ""}`}
     open={open} titleRef={titleRef} detailsId={detailsId} onToggle={toggleDisclosure}
-    thinking={showThinkingOnly ? <span>{thinkingLiveDetail}</span> : undefined}
     header={<>
             <span className={`tool-activity-icon${hasMixedToolActions ? " mixed" : ""}${
               hideThinkingHeaderIcon ? " is-hidden" : ""
@@ -628,6 +664,10 @@ export const ActivityGroup = memo(function ActivityGroup({
             </span>
     </>}>
                 {!live ? <DisclosureCollapseRail label={t("chat.collapseDetails")} onCollapse={collapseDisclosure} /> : null}
+                {!live ? <DisclosureCollapseRail label={t("chat.collapseDetails")} onCollapse={collapseDisclosure} /> : null}
+                {transientThinking ? (
+                  <div className="tool-activity-thinking-inline" role="note">{transientThinking}</div>
+                ) : null}
                 {renderActivityItems()}
   </ActivityGroupView>;
 }, activityGroupPropsEqual);

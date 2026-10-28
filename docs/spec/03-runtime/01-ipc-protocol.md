@@ -1701,6 +1701,21 @@ visible session's workspace.
   restoring the snapshot; it returns `rolledBack`, `alreadyRolledBack`,
   `conflict`, or `unavailable` and never overwrites a conflicting later edit.
 
+### Work-panel guest hosting (ADR 0303)
+
+- `asterdesk/workPanel/guests/get()` returns the normal IPC envelope containing
+  `{ revision, guests }`. Only the current main-window main frame may invoke it.
+- `asterdesk/workPanel/guests/changed` sends the same snapshot only to that window.
+  Each descriptor contains `{ id, src, partition, bounds, visible, layer }`;
+  `layer` is `plugin` or `page`. These are ephemeral main-issued attachment
+  capabilities, not stored tab data or a public plugin/MCP API.
+- Renderer subscribes before the initial read, ignores older/equal revisions,
+  mounts each identity once and only changes geometry/visibility thereafter.
+  It never chooses preload, preferences or target URL through this channel.
+- Existing browser/plugin bounds and visibility channels remain unchanged.
+  `ASTERDESK_WORK_PANEL_BACKEND=native` publishes no DOM guest descriptors and
+  keeps native overlay hiding. The new channels do not alter Host RPC schemas.
+
 ### browser (D100, D333)
 
 Chrome and agent CDP live in bundled plugin `pi.browser` over `pi.browser.*`.

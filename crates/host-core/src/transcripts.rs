@@ -751,6 +751,40 @@ pub fn read_transcript_page_with_layout(
     read_indexed_window(data_dir, session_id, layout, message_start, message_limit, CheckpointRead::Page)
 }
 
+/// Full-fidelity input for read-only context reconstruction. Never load old full checkpoints.
+pub fn read_context_with_layout(
+    data_dir: &Path, session_id: &str, layout: &TranscriptLayout,
+) -> Result<TranscriptRead> {
+    let mut latest = read_transcript_page_with_layout(data_dir, session_id, layout,
+        layout.message_count(), Some(0))?;
+    let checkpoint = latest.compactions.pop();
+    let mut start = 0;
+    if let Some(ref checkpoint) = checkpoint {
+        // Locate only the suffix through the checkpoint boundary. The existing
+        // layout index avoids parsing retained payloads of all older checkpoints.
+        #[derive(Deserialize)]
+        struct IdOnly { id: String }
+        let path = transcript_path(data_dir, session_id)?;
+        let mut reader = BufReader::new(File::open(path)?);
+        let mut line = String::new();
+        for index in (0..layout.message_count()).rev() {
+            reader.seek(SeekFrom::Start(layout.message_offsets[index]))?;
+            line.clear();
+            reader.read_line(&mut line)?;
+            if serde_json::from_str::<IdOnly>(&line).ok()
+                .is_some_and(|message| message.id == checkpoint.through_message_id) {
+                // Retain the containing request so steering/tool boundaries replay correctly.
+                start = layout.request_boundaries.iter().rev()
+                    .find(|(position, _)| *position <= index).map(|(position, _)| *position).unwrap_or(0);
+                break;
+            }
+        }
+    }
+    let mut read = read_transcript_messages_with_layout(data_dir, session_id, layout, start, None)?;
+    read.compactions = checkpoint.into_iter().collect();
+    Ok(read)
+}
+
 /// Boundary extension must not reload the checkpoint chain for every prefix.
 pub fn read_transcript_messages_with_layout(
     data_dir: &Path, session_id: &str, layout: &TranscriptLayout,
@@ -1803,4 +1837,46 @@ mod tests {
         assert!(!revisions_path(dir.path(), "s1").unwrap().exists());
         remove_session_files(dir.path(), "s1");
     }
+    #[test]
+    fn cold_context_reads_latest_checkpoint_and_containing_request_only() {
+        let dir = tempdir().unwrap();
+        let created = "2026-10-27T00:00:00Z";
+        let user = |id: &str| record(id, "full user content");
+        append_message(dir.path(), "cold", created, &user("old")).unwrap();
+        append_message(dir.path(), "cold", created, &user("boundary")).unwrap();
+        let cp = CompactionRecord { id: "cp".into(),
+            provider_id: None, model_id: None, created_at: created.into(),
+            summary: "preserved summary".into(), first_kept_message_id: Some("boundary".into()),
+            through_message_id: "boundary".into(), tokens_before: 100000,
+            usage: None, retained_tail: Some(serde_json::json!([{ "role": "user", "content": "kept" }])),
+            details: Some(serde_json::json!({ "retainedTailShape": "recent_window" })),
+        };
+        append_compaction(dir.path(), "cold", created, &cp).unwrap();
+        append_message(dir.path(), "cold", created, &user("after")).unwrap();
+        let layout = refresh_layout(dir.path(), "cold", TranscriptLayout::default()).unwrap();
+        let read = read_context_with_layout(dir.path(), "cold", &layout).unwrap();
+        assert_eq!(read.messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["boundary", "after"]);
+        assert_eq!(read.compactions.len(), 1);
+        assert_eq!(read.compactions[0].retained_tail, cp.retained_tail);
+        // Missing summary boundary must fall back to full messages, never a fabricated tail.
+        let mut invalid = cp.clone(); invalid.id = "invalid".into(); invalid.through_message_id = "missing".into();
+        append_compaction(dir.path(), "cold", created, &invalid).unwrap();
+        let layout = refresh_layout(dir.path(), "cold", layout).unwrap();
+        let read = read_context_with_layout(dir.path(), "cold", &layout).unwrap();
+        assert_eq!(read.messages.len(), 3);
+    }
+
+    #[test]
+    fn cold_context_without_checkpoint_keeps_full_messages_and_empty_is_valid() {
+        let dir = tempdir().unwrap();
+        let empty = read_context_with_layout(dir.path(), "empty", &TranscriptLayout::default()).unwrap();
+        assert!(empty.messages.is_empty()); assert!(empty.compactions.is_empty());
+        let created = "2026-10-27T00:00:00Z";
+        let message = record("u", &"x".repeat(10000));
+        append_message(dir.path(), "full", created, &message).unwrap();
+        let layout = refresh_layout(dir.path(), "full", TranscriptLayout::default()).unwrap();
+        let read = read_context_with_layout(dir.path(), "full", &layout).unwrap();
+        assert_eq!(read.messages[0].blocks, message.blocks);
+    }
+
 }

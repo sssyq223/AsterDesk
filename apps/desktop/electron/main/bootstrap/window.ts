@@ -1,3 +1,4 @@
+import { workPanelGuestBackend, workPanelSurfaces } from "../work-panel-surface";
 import { app, BrowserWindow, nativeImage, nativeTheme, screen, type Tray } from "electron";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -202,16 +203,18 @@ export async function createWindow({
       : {}),
     webPreferences: {
       preload: join(__dirname, "../preload/index.cjs"),
+      webviewTag: workPanelGuestBackend === "webview",
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
       // Preload runs in a sandbox and cannot import Electron's main-only `app`
       // module. Pass the display locale at process creation so it remains
       // available synchronously before the renderer's first paint.
-      additionalArguments: [`--asterdesk-locale=${app.getLocale()}`],
+      additionalArguments: [`--asterdesk-locale=${app.getLocale()}`, `--asterdesk-work-panel-backend=${workPanelGuestBackend}`],
     },
   });
   const window = windowState.mainWindow;
+  workPanelSurfaces.setWindow(window);
   if (process.platform === "win32") {
     const iconPath = windowsIconPath();
     if (iconPath) {

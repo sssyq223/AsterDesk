@@ -20,7 +20,7 @@ function fixture() {
     const code = ts.transpileModule(readFileSync(file, "utf8"), { compilerOptions: {
       target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true,
     } }).outputText;
-    const require = (name) => name === "electron" ? electron : name.startsWith(".")
+    const require = (name) => name === "./work-panel-surface" ? { workPanelSurfaces: {} } : name === "electron" ? electron : name.startsWith(".")
       ? load(resolve(dirname(file), name + ".ts")) : nativeRequire(name);
     vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: file })(require, mod, mod.exports);
     return mod.exports;
@@ -34,12 +34,12 @@ function fixture() {
     isLoading: () => false, navigationHistory: { canGoBack: () => false, canGoForward: () => false },
     loadURL: (url) => handler(url), stop() {},
   };
-  const entry = { view: { webContents: wc }, fileRoot: null, favicon: "", watcher: null, watchedDir: null, reloadTimer: null };
+  const entry = { view: { webContents: wc, ready: Promise.resolve(wc), destroyed: false }, fileRoot: null, favicon: "", watcher: null, watchedDir: null, reloadTimer: null };
   pane.bindTo = () => entry;
   pane.activeEntry = () => entry;
   pane.stateFor = (owner) => ({ url: owner.view.webContents.getURL(), title: "Old page", isLoading: false });
   pane.publish = () => {};
-  return { pane, wc, entry, opened, failExternal: (e) => { externalError = e; },
+  return { pane, wc, entry, opened, readState: () => BrowserPane.prototype.stateFor.call(pane, entry), failExternal: (e) => { externalError = e; },
     loadWith: (fn) => { handler = fn; }, setUrl: (url) => { currentUrl = url; } };
 }
 const target = "http://127.0.0.1:7864/settings/system/";
@@ -84,6 +84,7 @@ test("a superseded request cannot open the old target externally or poison the n
   f.loadWith(() => new Promise((_, reject) => { rejectOld = reject; }));
   const first = f.pane.navigateAndWait(target);
   const rejected = assert.rejects(first, /ERR_ABORTED/);
+  await Promise.resolve(); // Let the ready guest start the old navigation.
   f.loadWith(async (url) => f.setUrl(url));
   await f.pane.navigateAndWait("https://example.com/new");
   rejectOld(new Error("ERR_ABORTED")); await rejected;
@@ -119,4 +120,17 @@ test("failed browser actions are guarded after selecting the agent tab, before a
   const guard = source.slice(source.indexOf("  private requireWebContents()"));
   assert.ok(guard.indexOf("this.pane.setTabId") < guard.indexOf("this.pane.assertNavigationReady()"));
   assert.ok(guard.indexOf("this.pane.assertNavigationReady()") < guard.indexOf("this.pane.getWebContents()"));
+});
+
+
+test("the inert guest bootstrap is not a page, URL, title or CDP target", () => {
+  const f = fixture(); f.setUrl("about:blank#asterdesk-guest-fixture");
+  assert.equal(f.pane.hasPage(), false);
+  assert.equal(f.pane.getWebContents(), null);
+  const state = f.readState();
+  assert.equal(state.url, ""); assert.equal(state.title, "");
+  assert.equal(state.isLoading, false); assert.equal(state.canGoBack, false);
+  f.setUrl(target);
+  assert.equal(f.pane.hasPage(), true); assert.equal(f.pane.getWebContents(), f.wc);
+  assert.equal(f.readState().url, target);
 });

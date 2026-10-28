@@ -1,3 +1,4 @@
+import { createContextStatusReader } from "../runtime/context-status";
 import { assertPromptAdmission } from "../runtime/prompt-admission";
 import { IPC, ErrorCodes, compactionRecordId, isGlobalPermissionMode, isRpcTimeoutError, type AgentEventEnvelope, type AgentPromptRequest, type AgentSteerRequest, type UiMessage, type AgentQueuePushRequest, type AgentStopRequest, type AskToolResolution, type GlobalPermissionMode, type MessageUsage, type PlanExecutionFinishStatus, type PlanResolutionResult, type PlanResolveRequest, type PromptEnhancementRequest, type SessionSummarizeTitleRequest, canonicalThinkingLevel, type ThinkingLevel } from "@asterdesk/shared";
 import type { FinishTurn } from "../runtime/plans";
@@ -854,10 +855,13 @@ export function registerAgentIpc({
     return sidecar.call("agent.retryNow", req);
   });
 
-  handle(IPC.invoke.agentGetStatus, async (sessionId: string) => {
-    if (!sidecar) throw new Error("sidecar unavailable");
-    return sidecar.call("agent.getStatus", { sessionId });
+  const readContextStatus = createContextStatusReader({
+    host: () => host,
+    sidecar: () => sidecar,
+    resolveAgentRuntimeLaunch,
+    logger,
   });
+  handle(IPC.invoke.agentGetStatus, readContextStatus);
 
   // The Host-owned turn queue (D375 / D386). The renderer mirrors it; the
   // headless module admits, orders, and drains it.

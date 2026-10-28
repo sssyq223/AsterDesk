@@ -975,6 +975,38 @@ identify the platform validation still needed.
 - **Status**: Unit-covered (`bundled-plugins`, `browser-cdp`,
   `browser-preview-tool`); full Electron journey pending
 
+##### ADR 0303: DOM guest overlay/lifecycle gate
+
+- Input isolation regression: focus a sentinel host draft, focus only the guest
+  DOM field, then use public CDP `Input.insertText` / `Input.dispatchKeyEvent` /
+  mouse events. The intended guest must receive them and the host draft must
+  remain identical. Hide the guest and retry: reject with
+  `BROWSER_INPUT_FOCUS_FAILED` without modifying the host. This case must not
+  pre-focus the webview, since that masks the original regression.
+
+- Run `node --test test/work-panel-surface.test.mjs` and
+  `node test/work-panel-guests.electron.mjs` from `apps/desktop`. After building,
+  run `node scripts/e2e-work-panel-guests.mjs` from the repository root
+  (`ASTERDESK_HOST_BIN` selects an existing Host executable).
+- Automated: main-owner/partition/one-shot attach, hostile preferences,
+  main-frame-only snapshot IPC, cancellation/timeout/crash, native selection;
+  real Electron plugin + browser guests with overlay pointer hit testing,
+  no click-through, live page under overlays, CDP input/AX/viewport/full-page
+  screenshots, retained form/scroll/tab identity, browser LRU and cleanup.
+- Desktop acceptance still required: actual project/settings/context menus and
+  tooltips over a live page, address bar/history/favicon, local live reload,
+  session switching/collapse, plugin disable, IME composition/shortcuts/drag-drop,
+  DPI changes and persisted cookies after restart. Repeat the native fallback
+  journey with `ASTERDESK_WORK_PANEL_BACKEND=native` set before launch.
+- Screenshots from Browser must exclude application overlays; application
+  screenshots must show overlays above the still-live guests. No snapshot swap.
+- Test profiles/artifacts stay in scratch. Do not use real session records or
+  real model requests. Compare failing test identities against the clean source
+  baseline; equal counts alone are not a regression gate.
+- Status: isolated production-module Electron gate and built-application project
+  dialog overlap/live-page/collapse flow covered; packaged user acceptance, IME
+  and the remaining platform matrix pending.
+
 #### E2E-008c: Quiet intervals explain active work
 
 - **Preconditions**: A deterministic provider fixture can delay the first

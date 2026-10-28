@@ -11,7 +11,7 @@ const panel = await read("../src/components/workpanel/WorkPanel.tsx");
 const gitPanel = await read("../src/components/workpanel/GitWorkspacePanel.tsx");
 
 test("the branch chip opens the Git panel instead of the sidebar footer card", () => {
-  assert.match(composer, /activeSessionSummary\?\.projectPath\?\.trim\(\) \? workspaceBranch : undefined/);
+  assert.match(composer, /projectBranch=\{!assistant \? projectBranch : undefined\}/);
   // The chip itself is the entry point, so it must be a real button.
   assert.match(toolbar, /className="composer-branch-chip"/);
   assert.match(toolbar, /onClick=\{openGitWorkspace\}/);
@@ -23,7 +23,10 @@ test("the branch chip opens the Git panel instead of the sidebar footer card", (
 });
 
 test("temporary chats hide branch chips while project chats show them", () => {
-  assert.match(composer, /activeSessionSummary\?\.projectPath\?\.trim\(\) \? workspaceBranch : undefined/);
+  // Temporary chats have no project path, so the resolver returns no branch and
+  // the toolbar renders no chip; a project chat always resolves one.
+  assert.match(composer, /projectBranch=\{!assistant \? projectBranch : undefined\}/);
+  assert.match(composer, /resolveProjectBranch\(\{[\s\S]*?projectPath: activeSessionSummary\?\.projectPath/);
   assert.match(toolbar, /className="composer-branch-chip"/);
 });
 
