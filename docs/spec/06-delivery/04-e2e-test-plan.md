@@ -13955,6 +13955,14 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Pending acceptance: packaged UI behavior and real-model choice of reuse/ask/spawn, including an independent-review workflow. Protocol and synthetic tests are not a claim of real-model acceptance.
 
 
+### Assistant withdrawal eligibility with hidden collaboration receipts
+
+- Open withdrawal on an assistant conversation whose latest visible user round contains hidden sessionMessage records. Select the actual user-authored message, not an internal receipt. Show the unsupported reason and only a Close action; do not submit a known-invalid withdrawal.
+- Repeat with an attachment; verify the same preflight behavior. If a receipt arrives after opening, a stale confirmation must not call withdrawal. A failed submission remains closable without offering repeated mutation from that dialog.
+- Plain text withdrawal and busy/changed-session guards remain unchanged. No collaboration audit records, tasks, files or memory are deleted or cancelled. Host withdrawal restrictions are unchanged; this is a presentation/preflight fix, not support for withdrawing collaboration rounds.
+- Automated: assistant-withdrawal-dialog.test.mjs. Packaged interaction remains pending manual acceptance.
+
+
 ### Assistant empty welcome titlebar clearance
 
 - Fresh or cleared assistant conversations show all three welcome bubbles below the overlay titlebar, with at least 12 CSS pixels of clearance. Reserve the toolbar height without depending on the removed in-flow contact header.

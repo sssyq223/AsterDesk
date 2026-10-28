@@ -4,6 +4,14 @@ import { useAppStore } from "../stores/app-store";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { Button } from "./ui";
 
+function withdrawalBlockReason(messages: ReturnType<typeof useAppStore.getState>["messages"], messageId: string): string {
+  const index = messages.findIndex(message => message.id === messageId);
+  if (index < 0) return "消息已变化，请关闭后重试。";
+  if (messages[index].attachments?.length) return "这轮问答包含附件，暂不支持撤回。";
+  if (messages.slice(index).some(message => message.sessionMessage)) return "这轮问答包含协作回执，暂不支持撤回。协作记录和已派出的任务会保留；你可以关闭窗口后继续提问。";
+  return "";
+}
+
 type Target = { sessionId: string; messageId: string; tailId: string | undefined };
 
 export function useAssistantWithdrawal(sessionId: string | null | undefined) {
@@ -11,7 +19,7 @@ export function useAssistantWithdrawal(sessionId: string | null | undefined) {
   const request = () => {
     const state = useAppStore.getState();
     if (!sessionId || state.activeSessionId !== sessionId || state.isRunning || state.runningSessions[sessionId]) return;
-    const message = state.messages.findLast(item => item.role === "user");
+    const message = state.messages.findLast(item => item.role === "user" && !item.sessionMessage);
     if (message) setTarget({ sessionId, messageId: message.id, tailId: state.messages.at(-1)?.id });
   };
   return { request, dialog: target ? <AssistantWithdrawalDialog target={target} onClose={() => setTarget(null)} /> : null };
@@ -25,6 +33,7 @@ function AssistantWithdrawalDialog({ target, onClose }: { target: Target; onClos
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const active = useAppStore(s => s.activeSessionId);
+  const blockedReason = useAppStore(s => withdrawalBlockReason(s.messages, target.messageId));
   const running = useAppStore(s => s.isRunning || !!s.runningSessions[target.sessionId]);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -34,8 +43,10 @@ function AssistantWithdrawalDialog({ target, onClose }: { target: Target; onClos
   useEffect(() => { if (active !== target.sessionId && !inFlight.current) onClose(); }, [active, target.sessionId, onClose]);
   const close = () => { if (!inFlight.current) onClose(); };
   const confirm = async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || error) return;
     const state = useAppStore.getState();
+    const reason = withdrawalBlockReason(state.messages, target.messageId);
+    if (reason) { setError(reason); return; }
     if (state.activeSessionId !== target.sessionId || state.isRunning || state.runningSessions[target.sessionId] ||
         state.messages.findLast(item => item.role === "user")?.id !== target.messageId || state.messages.at(-1)?.id !== target.tailId) {
       setError("对话状态已变化，请取消后重新选择撤回。");
@@ -58,12 +69,12 @@ function AssistantWithdrawalDialog({ target, onClose }: { target: Target; onClos
           else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
         }
       }}>
-      <h2 id={id + "-title"} className="session-rename-dialog-title">撤回最近一轮？</h2>
+      <h2 id={id + "-title"} className="session-rename-dialog-title">{blockedReason ? "暂时无法撤回" : "撤回最近一轮？"}</h2>
       <p id={id + "-description"} className="session-rename-dialog-description">移除最近一次提问及其后的回复。不会撤销任务、文件操作或已保存的记忆。撤回后可以重新提问。</p>
-      {error ? <p role="alert">{error}</p> : null}
+      {blockedReason || error ? <p role="alert">{blockedReason || error}</p> : null}
       <div className="session-rename-dialog-actions">
-        <Button variant="ghost" disabled={busy} onClick={close}>取消</Button>
-        <Button disabled={busy || running} onClick={() => void confirm()}>{busy ? "正在撤回…" : "撤回最近一轮"}</Button>
+        <Button variant="ghost" disabled={busy} onClick={close}>{blockedReason || error ? "关闭" : "取消"}</Button>
+        {!blockedReason && !error && <Button disabled={busy || running} onClick={() => void confirm()}>{busy ? "正在撤回…" : "撤回最近一轮"}</Button>}
       </div>
     </section>
   </div>, document.body);
