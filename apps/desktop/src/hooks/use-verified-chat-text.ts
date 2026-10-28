@@ -1,43 +1,19 @@
 import type { MessageAttachment } from "@asterdesk/shared";
-import { useEffect, useMemo, useState } from "react";
-import { api } from "../lib/api";
+import { useMemo } from "react";
 import { splitChatText } from "../lib/chat-links";
-import { chatFileCandidates, createChatFileVerificationQueue, verifiedChatSegments, verifyChatFiles } from "../lib/verified-chat-files";
+import { verifiedChatSegments } from "../lib/verified-chat-files";
 import { useAppStore } from "../stores/app-store";
 
-const scheduleVerification = createChatFileVerificationQueue();
-const EMPTY: ReadonlySet<string> = new Set();
-
-/** Confirmation belongs to this text and workspace path/session, never the next one. */
+/**
+ * User prose has a stable first paint: only explicit @ refs and structured
+ * attachments become chips. Never promote a bare path after an async lookup:
+ * that changes line wrapping/height on mount, session switch and history reload.
+ * File existence and permissions are still checked by the opener on click.
+ */
 export function useVerifiedChatText(text: string, attachments?: readonly MessageAttachment[]) {
   const workspacePath = useAppStore((s) => s.workspace?.path);
-  const sessionId = useAppStore((s) => s.activeSessionId);
-  const request = useMemo(() => {
-    const segments = splitChatText(text, workspacePath);
-    const trusted = new Set(attachments?.map((attachment) => attachment.ref));
-    return { segments, trusted, sessionId, paths: chatFileCandidates(segments, trusted) };
-  }, [text, workspacePath, sessionId, attachments]);
-  const [result, setResult] = useState<{
-    request: typeof request;
-    verified: ReadonlySet<string>;
-  } | null>(null);
-  useEffect(() => {
-    if (request.paths.length === 0) return;
-    const controller = new AbortController();
-    void verifyChatFiles(
-      request.paths,
-      (path) => scheduleVerification(
-        async () => (await api.fsResolveRef(path, request.sessionId ?? undefined)).match != null,
-        controller.signal,
-      ),
-      controller.signal,
-      // Avoid logging the message, path, or an arbitrary IPC error payload.
-      () => console.warn("Chat file reference verification failed"),
-    ).then((verified) => {
-      if (!controller.signal.aborted) setResult({ request, verified });
-    });
-    return () => controller.abort();
-  }, [request]);
-  const verified = new Set([...request.trusted, ...(result?.request === request ? result.verified : EMPTY)]);
-  return verifiedChatSegments(request.segments, verified);
+  return useMemo(() => verifiedChatSegments(
+    splitChatText(text, workspacePath),
+    new Set(attachments?.map((attachment) => attachment.ref)),
+  ), [text, workspacePath, attachments]);
 }
