@@ -83,7 +83,9 @@ export function useOpenChatFileRef() {
       void (async () => {
         let match = null;
         try {
-          match = (await api.fsResolveRef(anchored ?? raw, sessionId)).match;
+          const result = await api.fsResolveRef(anchored ?? raw, sessionId, true);
+          if (result.cancelled) return;
+          match = result.match;
         } catch {
           match = null;
         }
@@ -149,9 +151,10 @@ export function useRevealChatFileRef() {
         : null;
       void (async () => {
         try {
-          const match = (await api.fsResolveRef(anchored ?? raw, sessionId)).match;
-          if (!match) throw new Error("file reference did not resolve");
-          await api.fsReveal(match.absolutePath);
+          const result = await api.fsResolveRef(anchored ?? raw, sessionId, true);
+          if (result.cancelled || useAppStore.getState().activeSessionId !== sessionId) return;
+          if (!result.match) throw new Error("file reference did not resolve");
+          await api.fsReveal(result.match.absolutePath, sessionId);
         } catch {
           showToast(t("chat.fileRefMissing", { name: raw }), {
             variant: "error",

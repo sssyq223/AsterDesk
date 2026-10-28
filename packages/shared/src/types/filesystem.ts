@@ -128,4 +128,5 @@ export type FsChatRefMatch = {
 
 export type FsChatRefResolveResult = {
   match: FsChatRefMatch | null;
+  cancelled?: boolean;
 };
