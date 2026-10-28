@@ -8,7 +8,7 @@ const hostSource = readFileSync(resolve("electron/main/browser-host.ts"), "utf8"
 const closeSource = readFileSync(resolve("electron/main/ipc/plugin-ui-ipc.ts"), "utf8");
 const viewTabSource = readFileSync(resolve("src/components/workpanel/PluginViewTab.tsx"), "utf8");
 
-test("each browser tab owns its own native view", () => {
+test("each browser tab owns its own guest surface", () => {
   // One shared WebContentsView made every navigation destroy the page the user
   // was already on: opening a page in the background threw away the previous
   // tab's scroll position, form input and running scripts.
@@ -19,7 +19,7 @@ test("each browser tab owns its own native view", () => {
     "a single shared view is what loses the previous page",
   );
   assert.match(paneSource, /private createEntry\(\): PaneEntry \{/);
-  assert.match(paneSource, /new WebContentsView\(\{/);
+  assert.match(paneSource, /workPanelSurfaces\.create\(\{/);
 });
 
 test("switching tabs re-attaches a page instead of reloading it", () => {
@@ -48,14 +48,15 @@ test("an agent-opened page gets its own guest and is adopted, not reloaded", () 
   assert.match(hostSource, /this\.pane\.adoptPending\(nextTab \?\? undefined, next \?\? undefined\)/);
   assert.match(paneSource, /adoptPending\(tabId: string \| undefined, sessionId\?: string\): boolean \{/);
   // A successful target is reused; a failed target must actually retry the load.
-  assert.match(paneSource, /if \(!retryFailedNavigation && !wc\.isDestroyed\(\) && wc\.getURL\(\) === target\)/);
+  assert.match(paneSource, /this\.load\(entry, target, retryFailedNavigation\)/);
+  assert.match(paneSource, /if \(!force && wc\.getURL\(\) === target && !wc\.isLoading\(\)\) return/);
 });
 
 test("closing a tab releases its guest", () => {
   // Every live tab is a renderer process. Without a release path a long session
   // would keep every page it ever opened alive until the window closed.
   assert.match(paneSource, /disposeTab\(tabId: string\): void \{/);
-  assert.match(paneSource, /if \(!entry\.view\.webContents\.isDestroyed\(\)\) entry\.view\.webContents\.close\(\)/);
+  assert.match(paneSource, /entry\.view\.destroy\(\)/);
   assert.match(hostSource, /disposeTab\(tabId: string\): void \{/);
   assert.match(closeSource, /if \(browser && tabId\) browserHost\.disposeTab\(tabId\)/);
   assert.doesNotMatch(viewTabSource, /api\.pluginViewClose\(/);

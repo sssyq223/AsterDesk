@@ -1,4 +1,5 @@
-import { session, shell, WebContentsView, type BrowserWindow } from "electron";
+import { session, shell, type BrowserWindow } from "electron";
+import { workPanelSurfaces, type WorkPanelSurface } from "./work-panel-surface";
 import { join } from "node:path";
 import { parseAllowedExternalUrl } from "./safe-open-external";
 import {
@@ -79,7 +80,7 @@ export type PluginViewBounds = {
 type LiveView = {
   key: string;
   pluginId: string;
-  view: WebContentsView;
+  view: WorkPanelSurface;
   /** Absolute path to this view's HTML entry; its URL is rebuilt from it. */
   htmlPath: string;
   /** Monotonic counter; lowest value is the least recently shown. */
@@ -133,7 +134,7 @@ export class PluginViewHost {
     const channel = `pi-plugin-panel-event:${event}`;
     for (const entry of this.views.values()) {
       const wc = entry.view.webContents;
-      if (wc.isDestroyed()) continue;
+      if (!wc || wc.isDestroyed()) continue;
       try {
         wc.send(channel, payload);
       } catch {
@@ -146,11 +147,13 @@ export class PluginViewHost {
     if (this.window === window) return;
     this.detachVisible();
     this.window = window;
+    workPanelSurfaces.setWindow(window);
   }
 
   /** Whether a live web contents exists for this view. */
   has(pluginId: string, viewId: string): boolean {
-    return this.views.has(pluginViewKey(pluginId, viewId));
+    const entry = this.views.get(pluginViewKey(pluginId, viewId));
+    return Boolean(entry && !entry.view.destroyed);
   }
 
   /**
@@ -160,7 +163,7 @@ export class PluginViewHost {
   pluginIdForSender(senderId: number): string | null {
     for (const entry of this.views.values()) {
       const wc = entry.view.webContents;
-      if (!wc.isDestroyed() && wc.id === senderId) return entry.pluginId;
+      if (wc && !wc.isDestroyed() && wc.id === senderId) return entry.pluginId;
     }
     return null;
   }
@@ -179,7 +182,7 @@ export class PluginViewHost {
     const key = pluginViewKey(request.pluginId, request.viewId);
     const location = normalizeLocation(request.location);
     const existing = this.views.get(key);
-    if (existing) {
+    if (existing && !existing.view.destroyed) {
       existing.usedAt = ++this.clock;
       this.deliverLocation(existing, location);
       return;
@@ -195,9 +198,9 @@ export class PluginViewHost {
       loaded: false,
     };
     this.views.set(key, entry);
-    view.webContents.once("did-finish-load", () => {
-      entry.loaded = true;
-    });
+    void view.ready.then((wc) => {
+      wc.once("did-finish-load", () => { entry.loaded = true; });
+    }).catch(() => {});
     this.load(entry);
     this.evictBeyondLimit();
   }
@@ -221,19 +224,18 @@ export class PluginViewHost {
       return;
     }
     const wc = entry.view.webContents;
-    if (wc.isDestroyed()) return;
+    if (!wc || wc.isDestroyed()) return;
     wc.send(`pi-plugin-panel-event:${PLUGIN_VIEW_LOCATION_EVENT}`, {
       path: delivery.location,
     });
   }
 
   private load(entry: LiveView): void {
-    void entry.view.webContents
-      .loadURL(viewEntryUrl(entry.htmlPath, entry.location))
-      .catch(() => {
-        // Load failures surface to the user as the tab's empty state; the view
-        // stays cached so a plugin reload can retry into the same slot.
-      });
+    const target = viewEntryUrl(entry.htmlPath, entry.location);
+    void entry.view.ready.then(async wc => {
+      if (entry.view.destroyed || target !== viewEntryUrl(entry.htmlPath, entry.location)) return;
+      await wc.loadURL(target);
+    }).catch(() => { /* A closed/evicted pending view cannot reload itself. */ });
   }
 
   setBounds(bounds: PluginViewBounds): void {
@@ -266,10 +268,7 @@ export class PluginViewHost {
     if (this.visibleKey && this.visibleKey !== key) this.detachVisible();
     entry.usedAt = ++this.clock;
     if (!this.window || this.window.isDestroyed()) return;
-    const children = this.window.contentView.children;
-    if (!children.includes(entry.view)) {
-      this.window.contentView.addChildView(entry.view);
-    }
+    entry.view.setVisible(true);
     entry.view.setBounds(this.bounds);
     this.visibleKey = key;
     this.emitSurface();
@@ -295,18 +294,13 @@ export class PluginViewHost {
     if (!entry) return;
     if (this.visibleKey === key) this.detachVisible();
     this.views.delete(key);
-    if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close();
+    entry.view.destroy();
   }
 
   private detachVisible(): void {
     const entry = this.visibleKey ? this.views.get(this.visibleKey) : null;
     this.visibleKey = null;
-    if (entry && this.window && !this.window.isDestroyed()) {
-      const children = this.window.contentView.children;
-      if (children.includes(entry.view)) {
-        this.window.contentView.removeChildView(entry.view);
-      }
-    }
+    entry?.view.setVisible(false);
     this.emitSurface();
   }
 
@@ -341,7 +335,7 @@ export class PluginViewHost {
     }
   }
 
-  private createView(request: PluginViewOpenRequest): WebContentsView {
+  private createView(request: PluginViewOpenRequest): WorkPanelSurface {
     const ses = session.fromPartition(pluginSessionPartition(request.pluginId), {
       cache: true,
     });
@@ -351,9 +345,8 @@ export class PluginViewHost {
       onBlockedRequest: this.onBlockedRequest,
     });
 
-    const view = new WebContentsView({
-      webPreferences: {
-        session: ses,
+    const view = workPanelSurfaces.create({
+        partition: pluginSessionPartition(request.pluginId),
         preload: join(__dirname, "../preload/plugin-panel.js"),
         contextIsolation: true,
         nodeIntegration: false,
@@ -364,9 +357,8 @@ export class PluginViewHost {
           `--pi-plugin-panel-theme=${request.theme}`,
           PLUGIN_PANEL_EMBEDDED_ARGUMENT,
         ],
-      },
-    });
-    const wc = view.webContents;
+    }, "plugin");
+    void view.ready.then((wc) => {
     // A docked view gets exactly one web contents. `window.open` would mint a
     // chromeless window outside the egress policy applied above.
     wc.setWindowOpenHandler(({ url }) => {
@@ -374,6 +366,7 @@ export class PluginViewHost {
       if (allowed) void shell.openExternal(allowed);
       return { action: "deny" };
     });
+    }).catch(() => {});
     return view;
   }
 }

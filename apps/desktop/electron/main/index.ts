@@ -1,3 +1,4 @@
+import { workPanelSurfaces } from "./work-panel-surface";
 import {
   app,
   BrowserWindow,
@@ -1350,8 +1351,8 @@ function registerIpc() {
 // and cannot attach a <webview> instead of inheriting Chromium's defaults.
 app.on("web-contents-created", (_event, contents) => {
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
-  contents.on("will-attach-webview", (event) => {
-    event.preventDefault();
+  contents.on("will-attach-webview", (event, preferences, params) => {
+    if (!workPanelSurfaces.authorize(contents, preferences, params)) event.preventDefault();
   });
 });
 

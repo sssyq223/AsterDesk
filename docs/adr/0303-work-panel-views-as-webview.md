@@ -1,6 +1,6 @@
 # ADR 0303: Move work-panel browser and plugin views from native views to `<webview>`
 
-- Status: Proposed
+- Status: Accepted; implementation under desktop acceptance
 - Date: 2026-10-28
 - Deciders: AsterDesk core
 - Related: [ADR 0019](0019-work-panel-subsystems.md) ·
@@ -101,8 +101,10 @@ swapping the backend rather than by reverting a rewrite.
 
 What changes in responsibility:
 
-- The main process stops *owning geometry* (`clampGuestBounds` / `guestBounds` /
-  `applyGuest`).
+- The renderer owns DOM placement. Stage 1 retains the main-owned geometry
+  constraints (`clampGuestBounds` / `guestBounds` / `applyGuest`): the bundled
+  browser toolbar and the page remain separate documents. Removing that chain
+  requires the separately scoped toolbar migration, not this backend change.
 - The main process keeps *owning policy and identity*: partition, permissions,
   external-link handoff, `file://` root sandboxing, history, the CDP allowlist,
   plugin egress policy, and — new — the authority to decide whether a given
@@ -238,21 +240,21 @@ into another's session.
 
 1. `electron/main/browser-view.ts` — split the policy/state machine from the
    hosting backend; add the `<webview>` backend
-2. `electron/main/browser-host.ts` — remove the geometry chain from the shared
-   path, keep identity and policy
+2. `electron/main/browser-host.ts` — retain the clamped geometry chain, identity
+   and policy in stage 1
 3. `electron/main/plugin-view-host.ts` — same split, keyed by plugin id
 4. `electron/main/bootstrap/window.ts` — `webviewTag: true` on the main window
 5. `electron/main/index.ts` — replace the blanket deny with an allowlisted
    attach handler that rewrites `webPreferences`; other contents keep the deny
 6. `src/components/workpanel/*` — `<webview>` surface plus the persistent guest
-   registry; replace rect measurement
+   registry; retain rect measurement for the two-document plugin boundary
 7. `resources/plugins/pi.browser/views/browser.html` — either keep the reported
    rect (stage 1) or adopt the new layout once the toolbar migrates (stage 2)
 8. `src/lib/blocking-overlay.ts` — stop detaching browser views; keep the
    registry for surfaces that stay native
 9. `electron/main/browser-cdp.ts` — adapt guest `WebContents` acquisition and
    attach lifecycle
-10. IPC — `browserSetVisible` and the bounds channels change meaning or disappear
+10. IPC — retain visibility/bounds channels; add main-window-only guest snapshots
 11. tests — see Acceptance
 
 Explicitly **out of scope**: chat scrolling, queueing, context/compaction
@@ -373,6 +375,50 @@ isolated guest but render chrome in trusted DOM.
   `resources/plugins/pi.browser` UI would move into the host
 - Verdict: likely the correct end state; must be scoped as its own deliverable
   rather than smuggled into the backend swap.
+
+## Implementation and validation (2026-10-28)
+
+- `WorkPanelSurface` selects DOM guests by default; setting
+  `ASTERDESK_WORK_PANEL_BACKEND=native` before launch explicitly restores the
+  native backend. This is a process setting, not plugin-controlled input.
+- Main issues a random one-shot identity, exact partition and inert
+  `about:blank#asterdesk-guest-<id>` document. The global attach hook rejects
+  unknown owners, partitions and replay, replacing all renderer preferences
+  with a main-owned allowlist. Target navigation waits for verified attachment
+  and policy installation. Remote pages receive no plugin preload.
+- `WorkPanelGuestHost` has document lifetime, independent of React tab/session
+  mounts and StrictMode. It never reparents a retained guest or resets `src`.
+  Snapshot revisions fence initial replies against newer events. Visibility
+  changes preserve geometry, input and scroll state. Browser/plugin caps stay
+  8/4. Close, eviction, timeout, crash and window replacement invalidate guests.
+- The fixed host layer is 21 (above the dock at 20, below settings at 30,
+  dialogs at 40 and toasts at 1200). DOM overlays no longer hide these guests;
+  native fallback still uses the existing blocking-overlay mechanism.
+- Unit gate: `node --test test/work-panel-surface.test.mjs` covers identity,
+  hostile preferences, replay, partition, IPC frame, timeout/cancel, crash and
+  native fallback. Production-module integration:
+  `node test/work-panel-guests.electron.mjs` runs isolated Electron fixtures,
+  real CDP input/AX/viewport and full-page capture, overlay hit testing, live
+  counters, state retention, LRU and cleanup. Artifacts/profile are written to
+  `PI_SCRATCH_DIR` (OS temp when unset), never the user's profile.
+- This fixture is not full-application acceptance. Packaged application menus,
+  real IME composition, shortcuts, drag/drop, DPI transitions and native-backend
+  desktop journeys still require the acceptance matrix above. Chinese text
+  insertion alone is not an IME test. No claim is made that a plugin's internal
+  menu can cross the separate page guest boundary.
+
+### Input focus isolation follow-up
+
+Real desktop testing exposed CDP `Input.insertText` writing into the host
+composer despite the target DOM field being focused. The same failure was
+reproduced in an isolated Electron fixture. Guest `WebContents.focus()` alone
+still reproduced it; focusing the matching visible host `<webview>` element
+before the guest fixes the tested route. All `Input.*` calls and the ordinary
+click path now share this gate; hidden or unfocusable guests reject with
+`BROWSER_INPUT_FOCUS_FAILED`. Regression tests start with a host draft focused,
+assert it remains unchanged during guest text/key/mouse operations, and verify
+hidden guest input rejects. This is input routing, not a permission granted to
+remote page scripts.
 
 ## Revision history
 

@@ -1,4 +1,5 @@
-import { app, shell, WebContentsView, type BrowserWindow } from "electron";
+import { app, shell, type BrowserWindow } from "electron";
+import { workPanelSurfaces, type WorkPanelSurface } from "./work-panel-surface";
 import { BrowserHistory } from "./browser-history";
 import { statSync, watch, type FSWatcher } from "node:fs";
 import { dirname, isAbsolute, resolve, sep } from "node:path";
@@ -22,6 +23,8 @@ import { isAllowedHttpUrl, parseAllowedExternalUrl } from "./safe-open-external"
 
 const PARTITION = "persist:work-browser";
 const LIVE_RELOAD_DEBOUNCE_MS = 250;
+// The inert attachment document is not a navigated browser page.
+const GUEST_BOOTSTRAP_PREFIX = "about:blank#asterdesk-guest-";
 
 
 
@@ -93,9 +96,10 @@ type PaneEntry = {
   pendingSessionId?: string;
   pendingLocation?: string;
   navigationSequence?: number;
+  navigation?: { sequence: number | undefined; target: string; promise: Promise<void> };
   failedNavigation?: { url: string; error: Error };
   agentConnected?: boolean;
-  view: WebContentsView;
+  view: WorkPanelSurface;
   fileRoot: string | null;
   favicon: string;
   watcher: FSWatcher | null;
@@ -134,6 +138,7 @@ export class BrowserPane {
     if (this.window === window) return;
     this.detach();
     this.window = window;
+    workPanelSurfaces.setWindow(window);
   }
 
   /**
@@ -225,7 +230,7 @@ export class BrowserPane {
   /** True when the active tab already holds a live document. */
   hasPage(): boolean {
     const wc = this.activeEntry()?.view.webContents;
-    return Boolean(wc && !wc.isDestroyed() && wc.getURL());
+    return Boolean(wc && !wc.isDestroyed() && wc.getURL() && !wc.getURL().startsWith(GUEST_BOOTSTRAP_PREFIX));
   }
 
   /** The tab id the renderer can match; a pending guest has no name yet. */
@@ -236,7 +241,7 @@ export class BrowserPane {
 
   setAgentConnected(guestId: number, connected: boolean): void {
     for (const entry of this.entries.values()) {
-      if (entry.view.webContents.id !== guestId) continue;
+      if (entry.view.webContents?.id !== guestId) continue;
       entry.agentConnected = connected;
       const state = this.stateFor(entry);
       if (state) this.onState(state);
@@ -253,15 +258,17 @@ export class BrowserPane {
     if (!entry || !wc || wc.isDestroyed()) return null;
     const key = Array.from(this.entries).find(([, candidate]) => candidate === entry)?.[0];
     const tabId = key === undefined ? undefined : this.reportedTabId(key);
+    const url = wc.getURL();
+    const bootstrap = url.startsWith(GUEST_BOOTSTRAP_PREFIX);
     return {
       agentConnected: entry.agentConnected === true,
-      url: wc.getURL(),
-      title: wc.getTitle(),
+      url: bootstrap ? "" : url,
+      title: bootstrap ? "" : wc.getTitle(),
       ...(entry.favicon ? { favicon: entry.favicon } : {}),
       ...(tabId ? { tabId } : {}),
-      isLoading: wc.isLoading(),
-      canGoBack: wc.navigationHistory.canGoBack(),
-      canGoForward: wc.navigationHistory.canGoForward(),
+      isLoading: !bootstrap && wc.isLoading(),
+      canGoBack: !bootstrap && wc.navigationHistory.canGoBack(),
+      canGoForward: !bootstrap && wc.navigationHistory.canGoForward(),
     };
   }
 
@@ -272,7 +279,7 @@ export class BrowserPane {
 
   getWebContents() {
     const wc = this.activeEntry()?.view.webContents;
-    if (!wc || wc.isDestroyed()) return null;
+    if (!wc || wc.isDestroyed() || wc.getURL().startsWith(GUEST_BOOTSTRAP_PREFIX)) return null;
     return wc;
   }
 
@@ -328,33 +335,32 @@ export class BrowserPane {
     if (!target) throw new Error("Unsupported or invalid browser navigation URL");
     if (localPath) this.watchDirForReload(entry, dirname(localPath));
     else this.clearLiveReload(entry);
-    const wc = entry.view.webContents;
-    // Already showing this page: keep the live document rather than reloading
-    // it, which is what makes an adopted agent navigation cost one load.
-    if (!retryFailedNavigation && !wc.isDestroyed() && wc.getURL() === target) {
-      if (this.visible) this.attach();
-      return this.getState();
-    }
-    if (this.visible) this.attach();
     const sequence = entry.navigationSequence;
+    if (this.visible && this.activeEntry() === entry) this.attach();
+    this.load(entry, target, retryFailedNavigation);
+    const navigation = entry.navigation;
+    if (!navigation || navigation.sequence !== sequence || navigation.target !== target) {
+      throw new Error("Navigation superseded or guest closed");
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
-        wc.loadURL(target),
+        navigation.promise,
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error("Navigation timed out")), Math.max(1, timeoutMs));
         }),
       ]);
       if (sequence !== entry.navigationSequence) throw new Error("Navigation superseded by a newer request");
     } catch (cause) {
-      if (sequence !== entry.navigationSequence || wc.isDestroyed()) throw cause;
+      const wc = entry.view.webContents;
+      if (sequence !== entry.navigationSequence || entry.view.destroyed) throw cause;
       const detail = cause instanceof Error ? cause.message : String(cause);
       const error = Object.assign(new Error(
         "Navigation to " + target + " failed: " + detail +
         ". The retained embedded page is not the requested page; this is not evidence of a redirect.",
       ), { code: "BROWSER_NAVIGATION_FAILED" });
       entry.failedNavigation = { url: target, error };
-      wc.stop();
+      wc?.stop();
       if (this.activeEntry() === entry) this.publish();
       // Fall back only to the original web URL, never an old page or a file/protocol handler.
       if (/^https?:\/\//i.test(target)) {
@@ -382,7 +388,7 @@ export class BrowserPane {
     } else if (action === "reload") {
       wc.reload();
     } else if (action === "stop") {
-      wc.stop();
+      wc?.stop();
     }
   }
 
@@ -412,7 +418,7 @@ export class BrowserPane {
 
   openExternal(): void {
     const entry = this.activeEntry();
-    const url = entry?.failedNavigation?.url ?? entry?.view.webContents.getURL();
+    const url = entry?.failedNavigation?.url ?? entry?.view.webContents?.getURL();
     if (!entry || !url) return;
     const allowed = parseAllowedExternalUrl(url);
     if (allowed) {
@@ -443,7 +449,7 @@ export class BrowserPane {
     this.entries.delete(key);
     this.clearLiveReload(entry);
     this.removeFromWindow(entry.view);
-    if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close();
+    entry.view.destroy();
   }
 
   private activeEntry(): PaneEntry | undefined {
@@ -479,7 +485,7 @@ export class BrowserPane {
 
   private ensureEntry(): PaneEntry {
     const existing = this.entries.get(this.activeKey);
-    if (existing && !existing.view.webContents.isDestroyed()) {
+    if (existing && !existing.view.destroyed) {
       this.touch(this.activeKey);
       return existing;
     }
@@ -498,45 +504,36 @@ export class BrowserPane {
   }
 
   /** Load a target unless this guest already shows it. */
-  private load(entry: PaneEntry, target: string): void {
-    const wc = entry.view.webContents;
-    if (wc.isDestroyed() || wc.getURL() === target) return;
-    void wc.loadURL(target).catch(() => {
-      // Navigation failures surface through did-fail-load → state push.
+  private load(entry: PaneEntry, target: string, force = false): void {
+    const sequence = entry.navigationSequence;
+    const promise = entry.view.ready.then(async (wc) => {
+      if (entry.view.destroyed || sequence !== entry.navigationSequence) {
+        throw new Error("Navigation superseded or guest closed");
+      }
+      if (!force && wc.getURL() === target && !wc.isLoading()) return;
+      await wc.loadURL(target);
+    });
+    entry.navigation = { sequence, target, promise };
+    void promise.catch((error) => {
+      if (!entry.view.destroyed && sequence === entry.navigationSequence) {
+        entry.failedNavigation = { url: target, error: error instanceof Error ? error : new Error(String(error)) };
+      }
     });
   }
 
   private attach(): void {
     const entry = this.activeEntry();
     if (!this.window || this.window.isDestroyed() || !entry) return;
-    const view = entry.view;
-    const children = this.window.contentView.children;
-    // The guest hole sits on top of plugin chrome. Re-adding a plugin view
-    // after this pane is attached would cover the guest unless we keep it last.
-    if (children.includes(view) && children[children.length - 1] !== view) {
-      this.window.contentView.removeChildView(view);
-    }
-    if (!this.window.contentView.children.includes(view)) {
-      this.window.contentView.addChildView(view);
-    }
-    view.setBounds(this.bounds);
-    // Re-adding the guest keeps it above the plugin chrome and restores native
-    // pointer hit testing. Do not focus it here: bounds updates also happen
-    // while the user is typing in the shell or another browser control, and a
-    // programmatic focus on every resize would steal that input. A user click
-    // (or an explicit browser action) can still focus the page naturally.
+    entry.view.setBounds(this.bounds);
+    entry.view.setVisible(true);
   }
 
   private detach(): void {
-    if (!this.window || this.window.isDestroyed()) return;
     for (const entry of this.entries.values()) this.removeFromWindow(entry.view);
   }
 
-  private removeFromWindow(view: WebContentsView): void {
-    if (!this.window || this.window.isDestroyed()) return;
-    if (this.window.contentView.children.includes(view)) {
-      this.window.contentView.removeChildView(view);
-    }
+  private removeFromWindow(view: WorkPanelSurface): void {
+    view.setVisible(false);
   }
 
   /** Watch the previewed file's directory so page + asset edits re-render. */
@@ -557,7 +554,7 @@ export class BrowserPane {
     entry.reloadTimer = setTimeout(() => {
       entry.reloadTimer = null;
       const wc = entry.view.webContents;
-      if (!wc.isDestroyed() && wc.getURL().startsWith("file:")) {
+      if (wc && !wc.isDestroyed() && wc.getURL().startsWith("file:")) {
         wc.reloadIgnoringCache();
       }
     }, LIVE_RELOAD_DEBOUNCE_MS);
@@ -583,14 +580,9 @@ export class BrowserPane {
   }
 
   private createEntry(): PaneEntry {
-    const view = new WebContentsView({
-      webPreferences: {
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        partition: PARTITION,
-      },
-    });
+    const view = workPanelSurfaces.create({
+      sandbox: true, contextIsolation: true, nodeIntegration: false, partition: PARTITION,
+    }, "page");
     const entry: PaneEntry = {
       view,
       fileRoot: null,
@@ -599,7 +591,7 @@ export class BrowserPane {
       watchedDir: null,
       reloadTimer: null,
     };
-    const wc = view.webContents;
+    void view.ready.then((wc) => {
     wc.setWindowOpenHandler(({ url }) => {
       const allowed = parseAllowedExternalUrl(url);
       if (allowed) void shell.openExternal(allowed);
@@ -627,7 +619,7 @@ export class BrowserPane {
       if (mainFrame) failedLoad = true;
     });
     wc.on("did-finish-load", () => {
-      if (failedLoad || wc.isDestroyed()) return;
+      if (failedLoad || wc.isDestroyed() || wc.getURL().startsWith(GUEST_BOOTSTRAP_PREFIX)) return;
       void this.history.record(wc.getURL(), wc.getTitle(), Date.now(), entry.favicon).catch(() => {
         // History persistence failure must not interrupt navigation.
       });
@@ -662,6 +654,7 @@ export class BrowserPane {
       push();
     });
     wc.on("did-fail-load", push);
+    }).catch(() => { /* A closed or evicted pending guest must not navigate. */ });
     return entry;
   }
 }

@@ -26,6 +26,11 @@ function fixture() {
   const electron = { app: {}, shell: {}, WebContentsView: class {
     webContents = new Contents(); setBounds() {} setVisible() {} setBackgroundColor() {}
   } };
+  const surfaces = { setWindow() {}, create() {
+    const wc = new Contents();
+    return { webContents: wc, ready: Promise.resolve(wc), get destroyed() { return wc.destroyed; },
+      setBounds() {}, setVisible() {}, destroy() { wc.close(); } };
+  } };
   const cache = new Map();
   function load(file) {
     if (cache.has(file)) return cache.get(file).exports;
@@ -33,7 +38,7 @@ function fixture() {
     const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: {
       target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true,
     } }).outputText;
-    const require = name => name === 'electron' ? electron : name.startsWith('.')
+    const require = name => name === './work-panel-surface' ? { workPanelSurfaces: surfaces } : name === 'electron' ? electron : name.startsWith('.')
       ? load(resolve(dirname(file), name + '.ts')) : nativeRequire(name);
     vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: file })(require, module, module.exports);
     return module.exports;

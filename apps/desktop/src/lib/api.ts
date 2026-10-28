@@ -305,6 +305,7 @@ declare global {
       on: (channel: string, listener: (...args: unknown[]) => void) => () => void;
       channels: typeof IPC;
       platform: NodeJS.Platform;
+      workPanelGuestBackend?: "native" | "webview";
       /** Authoritative OS locale passed from the main process at window creation. */
       locale?: string;
       /** Resolve a native dropped File to its source path. */

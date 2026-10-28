@@ -160,7 +160,7 @@ test("the view host routes every request through those rules", () => {
   );
   assert.match(
     viewHostSource,
-    /loadURL\(viewEntryUrl\(entry\.htmlPath, entry\.location\)\)/,
+    /const target = viewEntryUrl\(entry\.htmlPath, entry\.location\);[\s\S]*entry\.view\.ready\.then[\s\S]*await wc\.loadURL\(target\)/,
   );
 
   const deliver = viewHostSource.slice(
