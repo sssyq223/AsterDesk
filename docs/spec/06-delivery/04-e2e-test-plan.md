@@ -13953,3 +13953,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Verify exact-name tool admission at all layers, normal plugin dispatch/permissions, denied Bash/forged names, denied higher-permission targets, no nested worker spawning, and idempotent delivery. Existing task grants remain unchanged for durable review/reporting, and old duplicate tasks are not migrated or restarted.
 - Automated coverage: assistant-collaboration-reuse.test.mjs (real launch expression, scope/disabled cases, normal plugins and sidebar grouping), session-collaboration-service.test.mjs (creation notification before dispatch), runtime assistant catalog tests, assistant-host-policy.test.ts, and Rust assistant_identity_reuses_collaboration_without_direct_execution (actual plugin dispatch and collaboration RPC).
 - Pending acceptance: packaged UI behavior and real-model choice of reuse/ask/spawn, including an independent-review workflow. Protocol and synthetic tests are not a claim of real-model acceptance.
+
+
+### Assistant empty welcome titlebar clearance
+
+- Fresh or cleared assistant conversations show all three welcome bubbles below the overlay titlebar, with at least 12 CSS pixels of clearance. Reserve the toolbar height without depending on the removed in-flow contact header.
+- Existing transcript scroll behavior, ordinary home centering, composer placement and stored data remain unchanged.
+- Automated: `apps/desktop/test/fixtures/assistant-welcome-layout-check.cjs` checks production CSS and welcome text with current empty-state markup at 100%/150% zoom, narrow/wide widths and light/dark themes. This is a browser layout fixture, not packaged Electron E2E; restart/clear-session acceptance remains manual.
