@@ -43,12 +43,45 @@ export function useContextUsageSnapshot(
   useEffect(() => {
     if (!coldSessionId || !coldKey || live || hasContextEstimate(restored)) return;
     let cancelled = false;
-    void api.getStatus(coldSessionId).then((result) => {
-      if (cancelled || result.status.sessionId !== coldSessionId || !hasContextEstimate(result.status) || result.status.isRunning || result.status.currentTurnId) return;
-      setCold({ key: coldKey, status: result.status });
-      if (identity) writeContextEstimate(identity, result.status);
-    }).catch(() => { /* Unknown stays unknown; never block the transcript. */ });
-    return () => { cancelled = true; };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Entering a session races the runtime sidecar: the first status read can land
+    // before the sidecar is up (main throws "sidecar unavailable"), or before it can
+    // reconstruct a cold estimate. That used to be a single silent miss, so the meter
+    // stayed blank until the user sent a message and live status took over. Retry on
+    // a short bounded backoff; each attempt is cheap and the main process already
+    // deduplicates concurrent cold reads per session.
+    const RETRY_DELAYS_MS = [400, 1200, 3000, 6000];
+    const scheduleRetry = (attempt: number) => {
+      const delay = RETRY_DELAYS_MS[attempt];
+      if (cancelled || delay === undefined) return;
+      timer = setTimeout(() => read(attempt), delay);
+    };
+    const read = (attempt: number) => {
+      void api.getStatus(coldSessionId).then((result) => {
+        if (cancelled) return;
+        // A settled estimate is the only thing worth publishing. Anything else is
+        // transient (sidecar still warming up, session mid-turn) and gets retried.
+        if (result.status.sessionId === coldSessionId && hasContextEstimate(result.status) &&
+          !result.status.isRunning && !result.status.currentTurnId) {
+          setCold({ key: coldKey, status: result.status });
+          if (identity) writeContextEstimate(identity, result.status);
+          return;
+        }
+        scheduleRetry(attempt + 1);
+      }).catch(() => {
+        // Unknown stays unknown; never block the transcript. Retrying is safe
+        // because a missing estimate is never cached.
+        scheduleRetry(attempt + 1);
+      });
+    };
+    read(0);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+    // `identity` is intentionally not a dependency: it is a fresh object every
+    // render, and `coldKey` already pins every input it is derived from.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coldSessionId, coldKey, live, restored]);
   return live ? status : restored ?? (cold?.key === coldKey ? cold?.status : undefined);
 }

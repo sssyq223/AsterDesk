@@ -855,7 +855,12 @@ export function registerAgentIpc({
     return sidecar.call("agent.retryNow", req);
   });
 
-  const readContextStatus = createContextStatusReader({ host, sidecar, resolveAgentRuntimeLaunch, logger });
+  const readContextStatus = createContextStatusReader({
+    host: () => host,
+    sidecar: () => sidecar,
+    resolveAgentRuntimeLaunch,
+    logger,
+  });
   handle(IPC.invoke.agentGetStatus, readContextStatus);
 
   // The Host-owned turn queue (D375 / D386). The renderer mirrors it; the

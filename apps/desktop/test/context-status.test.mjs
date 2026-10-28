@@ -48,3 +48,23 @@ test('concurrent reads share a single reconstruction', async () => {
   const { read, calls } = setup(); const results = await Promise.all([read('s'), read('s')]);
   assert.equal(calls.filter(x => x === 'session.getContext').length, 1); assert.equal(results[0], results[1]);
 });
+test('backend handles are resolved per call, so a late-bound sidecar still reconstructs', async () => {
+  // Regression: the IPC layer builds this reader once at registration time, when
+  // host/sidecar are still null. Capturing those values made every cold read throw
+  // and the composer ring stayed blank until a prompt produced live status.
+  let sidecar = null;
+  let host = null;
+  const read = createContextStatusReader({
+    sidecar: () => sidecar,
+    host: () => host,
+    resolveAgentRuntimeLaunch: async () => ({ modelId: 'm', sidecarParams: { provider: { modelId: 'm' } } }),
+    logger: { app: () => {} },
+  });
+  await assert.rejects(() => read('s'), /sidecar unavailable/);
+  const session = { id: 's', updatedAt: 't', messageCount: 3, modelId: 'm', providerId: 'p', messages: [], compaction: { id: 'c' } };
+  sidecar = { call: async () => idle };
+  host = { call: async (method) => (method === 'settings.get' ? {} : { session }) };
+  const result = await read('s');
+  assert.equal(result.status.contextTokens, 42000);
+  assert.equal(result.status.contextWindow, 312000);
+});
