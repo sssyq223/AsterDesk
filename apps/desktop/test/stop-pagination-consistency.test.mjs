@@ -70,15 +70,21 @@ test('undo of an unanswered paged request preserves unseen history and the readi
  assert.equal(f.get().latestTurnResults.s.errorCode,'TURN_ABORTED');
 });
 
-test('the actual transcript latch releases stopped turns but accepts a different new turn',()=>{
+test('the actual transcript latch releases stopped turns but accepts a different new turn',async()=>{
  const source=readFileSync(new URL('../src/features/chat/transcript/ChatTranscript.tsx',import.meta.url),'utf8');
  const start=source.indexOf('  const confirmedAbort ='),end=source.indexOf('  const approvalPending',start);
  assert.ok(start>=0&&end>start);
  const code=ts.transpileModule(source.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
- const run=new Function('latestTurnResult','runtimeTurnId','isRunning','agentActivity','runtimeTurnLatchRef','request','readingWindow',code+'return transcriptRunning;');
- const terminal={turnId:'old',status:'completed',errorCode:'TURN_ABORTED'};
- const latch=()=>({current:{active:true,turnId:'old'}});
- assert.equal(run(terminal,'old',false,{phase:'waiting-model'},latch(),{id:'request'},false),false);
- assert.equal(run(terminal,undefined,false,undefined,latch(),{id:'request'},false),false);
- assert.equal(run(terminal,'new',true,{phase:'waiting-model'},latch(),{id:'next'},false),true);
+// The slice below now delegates the final decision to the extracted helper, so
+// the test injects the real implementation instead of stubbing the predicate.
+const { resolveTranscriptRunning, transcriptHasLiveTurn } = await import(
+  "../src/lib/transcript-live-turn.ts"
+);
+const run=new Function('latestTurnResult','runtimeTurnId','isRunning','agentActivity','runtimeTurnLatchRef','request','readingWindow','resolveTranscriptRunning','transcriptHasLiveTurn','runtimeReported','messages',code+'return transcriptRunning;');
+const terminal={turnId:'old',status:'completed',errorCode:'TURN_ABORTED'};
+const latch=()=>({current:{active:true,turnId:'old'}});
+const decide=(...args)=>run(...args,resolveTranscriptRunning,transcriptHasLiveTurn,true,[]);
+assert.equal(decide(terminal,'old',false,{phase:'waiting-model'},latch(),{id:'request'},false),false);
+assert.equal(decide(terminal,undefined,false,undefined,latch(),{id:'request'},false),false);
+assert.equal(decide(terminal,'new',true,{phase:'waiting-model'},latch(),{id:'next'},false),true);
 });
