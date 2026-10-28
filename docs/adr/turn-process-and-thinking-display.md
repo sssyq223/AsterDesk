@@ -32,26 +32,31 @@ Assistant errors and stopped trailing partial answers stay outside the process.
 Tool/delegation detail controls, permission cards, and transcript actions retain
 their existing behavior.
 
-Settings → AI → Defaults includes `thinkingDisplayMode`, an optional
-`detailed | compact` AppSettings field. Absent or unrecognized values display
-as detailed. Compact mode renders no reasoning text or excerpt: while a
-thinking-only message streams it shows a status indicator, and when reasoning
-ends the thinking row disappears. Answer text ends that indicator even while
-the assistant message is still streaming. A completed thinking-only process
-leaves no empty header. Tool rows and progress text remain expandable.
-Changing the setting updates mounted history and nested thinking rows.
+Settings → AI → Defaults exposes `showThinking`, a boolean AppSettings field
+(absent reads as off). Reasoning is never a block of its own beside the prose:
+it always belongs to the activity group whose calls it explains, as a row
+between them (thought, call, thought, call). `showThinking` therefore only
+decides whether those rows are kept. Off renders the group's calls alone; on
+renders the reasoning interleaved, each run expandable in place. Changing the
+setting updates mounted history immediately.
+
+The legacy `thinkingDisplayMode` (`detailed | compact`) field is retained for
+stored settings compatibility but no longer selects a projection: every turn
+groups its process, and reasoning placement is governed by `showThinking`.
 
 The field uses the existing host-owned settings JSON; no database migration or
 schema/protocol version change is required. It does not alter provider thinking
 levels, runtime/model context, stored reasoning, export, permissions, or copy
 payloads. Process durations use message/tool timestamps and recorded durations;
 a live UI clock adds no persisted fields. Step counts include rendered thinking,
-tool and intermediate-text items and omit hidden compact-mode thinking.
+tool and intermediate-text items and omit reasoning the setting hides once it
+has settled; a still-live thought keeps its step so the clock does not lose a
+suffix at the moment the answer starts.
 
 ## Consequences
 
-- Compact completed turns have one process disclosure plus the visible answer.
-- Detailed mode does not group that work; compact remains the collapsed process.
+- Completed turns have one process disclosure plus the visible answer.
+- Reasoning lives inside that disclosure, never at prose level.
 - Unchanged activity groups keep their memoized boundary during text deltas;
   the process wrapper does not move execution or persistence into the renderer.
 - This groups loaded transcript entries; it does not reconstruct history that

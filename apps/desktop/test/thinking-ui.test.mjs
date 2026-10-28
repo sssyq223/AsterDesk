@@ -242,13 +242,14 @@ test("thinking groups use opt-in disclosures while tool summaries remain visible
   assert.match(transcriptSource, /if \(userInteractedRef\.current\) return/);
   assert.match(transcriptSource, /const \{ open, toggle: toggleDisclosure, collapse: collapseDisclosure \}/);
   assert.match(transcriptSource, /useAutomaticDisclosure\(false, revealRequest\)/);
-  assert.match(transcriptActivityGroupSource, /const hasThinkingItems = renderedItems\.some/);
-  assert.match(transcriptActivityGroupSource, /const showThinkingOnly = hasThinkingItems && !hasSubagentTopology && toolStepCount === 0/);
-  assert.match(transcriptActivityGroupSource, /state.settings\?\.showThinking === true/);
-  assert.match(transcriptActivityGroupSource, /rawItems\.filter\(item => item.kind !== "thinking" \|\|/);
+  // Reasoning is a row inside the group: there is no prose-level thinking block,
+  // so the group always renders its own disclosure and the toggle only filters
+  // which rows it keeps.
+  assert.doesNotMatch(transcriptActivityGroupSource, /showThinkingOnly/);
+  assert.match(transcriptActivityGroupSource, /state\.settings\?\.showThinking === true/);
+  assert.match(transcriptActivityGroupSource, /rawItems\.filter\(\s*item =>\s*item\.kind !== "thinking" \|\|/);
   assert.match(transcriptActivityGroupSource, /<ThinkingRow[\s\S]*?message=\{item\.message\}/);
   assert.doesNotMatch(transcriptActivityGroupSource, /Markdown source=\{thinkingText\(item\.message\)\}/);
-  assert.doesNotMatch(transcriptActivityGroupSource, /if \(showThinkingOnly && !thinkingActive\) return null/);
   assert.match(transcriptSource, /const disclosure = useAutomaticDisclosure\(false/);
   assert.match(transcriptSource, /onClick=\{toggleRow\}/);
   assert.match(transcriptSource, /onCollapse=\{collapseDisclosure\}/);

@@ -149,8 +149,10 @@ test("720/320 parent-column SSR keeps long lifecycle names, descriptions and ful
         assert.ok(html.includes(`<span class="${summaryClass}">${description}</span>`));
       }
       const thinking = { ...base, role: "assistant", thinking: description };
+      // The row always renders its text; whether reasoning appears at all is the
+      // owning activity group's decision, not this component's.
       useAppStore.getInitialState().settings = { showThinking: false };
-      assert.doesNotMatch(render(ThinkingRow, { message: thinking, streaming: false, autoOpen: true }), /tool-row thinking|prose-chat thinking-prose/);
+      assert.match(render(ThinkingRow, { message: thinking, streaming: false, autoOpen: true }), /prose-chat thinking-prose/);
       useAppStore.getInitialState().settings = { showThinking: true };
       const collapsed = render(ThinkingRow, { message: thinking, streaming: false });
       assert.match(collapsed, /aria-expanded="false"/);

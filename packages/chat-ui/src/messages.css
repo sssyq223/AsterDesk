@@ -3993,6 +3993,14 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
 .turn-process-step > .transcript-compaction-row { margin-block: 0; }
 .turn-process-step > .tool-activity-group { margin-block: 0; }
 
+/* A bare step row — the collapsed "thought for Ns" line above the answer — used
+   to keep the global `.tool-row` 6px block margin while its siblings
+   (`.tool-activity-group`, `.assistant-turn-fragment`) had theirs zeroed. This
+   column is a flex box, so those margins never collapse with the 8px
+   `--chat-transcript-row-gap`: the thought-to-prose distance read 14px while the
+   prose-to-tool distance read 8px. Row rhythm belongs to the gap alone. */
+.turn-process-step > .tool-row { margin-block: 0; }
+
 /* A tool batch is already grouped by its disclosure; don't indent its
    summary rows a second time relative to the surrounding prose. The collapse
    wrapper clips this box to 0fr while shut, so any top padding here is invisible

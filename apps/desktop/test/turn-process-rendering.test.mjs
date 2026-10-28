@@ -212,7 +212,11 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.match(expanded, /aria-expanded="true"/);
     assert.match(processHeader(expanded), /tool-activity-caret/);
     assert.doesNotMatch(expanded, /<div[^>]* hidden="" inert="">/);
+    // Off mode is a transient ticker: a settled thought leaves no block, no
+    // thinking-prose row and no archived inline note beside the finished calls.
     assert.doesNotMatch(expanded, /thinking-prose/);
+    assert.doesNotMatch(expanded, /tool-row thinking/);
+    assert.doesNotMatch(expanded, /tool-activity-thinking-inline/);
     assert.doesNotMatch(expanded, /REASONING/);
     assert.match(expanded, /data-message-id="tool"/);
     assert.match(expanded, /INTERMEDIATE/);
