@@ -6699,33 +6699,47 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     };
   }
 
-  it("bounds repeated summaries instead of carrying unbounded history", async () => {
+  it.each(["short", "long"])("preserves the complete %s summary on save and next preparation", async (size) => {
+    const completeSummary = size === "long"
+      ? "  important decision\n" + "earlier facts ".repeat(2_000)
+        + "\nCRITICAL MIDDLE CONSTRAINT\n" + "later facts ".repeat(2_000) + "\nnext steps  "
+      : "  important decision\nnext steps  ";
     const runtime = createRuntime({
       host: { call: vi.fn().mockResolvedValue(undefined) },
       onEvent: vi.fn(),
       history,
     });
-    vi.spyOn(runtime as any, "contextBudget").mockReturnValue(overBudget());
-    vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue(
-      summaryResult("important decision\n" + "stale narration ".repeat(20_000)),
-    );
     try {
-      const build = await (runtime as any).buildCheckpoint(
-        new AbortController().signal,
-        "completed_turn",
-      );
+      vi.spyOn(runtime as any, "contextBudget").mockReturnValue(overBudget());
+      vi.spyOn(runtime as any, "generateCompaction").mockResolvedValue(summaryResult(completeSummary));
+      const build = await (runtime as any).buildCheckpoint(new AbortController().signal, "completed_turn");
       expect(build.ok).toBe(true);
-      expect(build.checkpoint.summary.length).toBeLessThanOrEqual(16_000);
-      expect(build.checkpoint.summary).toContain("important decision");
+      expect(build.checkpoint.summary).toBe(completeSummary);
       expect(build.checkpoint.details).toMatchObject({
-        summaryPolicy: "memory_decay",
-        summaryOriginalChars: expect.any(Number),
-        summaryStoredChars: expect.any(Number),
+        summaryPolicy: "full_summary",
+        summaryOriginalChars: completeSummary.length,
+        summaryStoredChars: completeSummary.length,
       });
-    } finally {
-      await runtime.dispose();
-    }
+      if (size === "long") {
+        expect(build.checkpoint.summary.length).toBeGreaterThan(16_000);
+        expect(build.checkpoint.summary).toContain("CRITICAL MIDDLE CONSTRAINT");
+        expect(build.checkpoint.summary).not.toContain("[context recovery summary shortened]");
+      }
+      const restored = createRuntime({
+        history: [...history, { id: "next-user", role: "user", content: "continue after compaction",
+          createdAt: "2026-07-28T00:01:00Z", status: "complete" }],
+        compaction: build.checkpoint,
+      });
+      try {
+        const next = (restored as any).prepareCompactionInput(
+          (restored as any).entriesWithCompaction(), overBudget(),
+        );
+        expect(next.ok).toBe(true);
+        expect(next.value.previousSummary).toBe(completeSummary);
+      } finally { await restored.dispose(); }
+    } finally { await runtime.dispose(); }
   });
+
 
   it("keeps exact reference projects in the checkpoint beside the model summary", async () => {
     const runtime = createRuntime({

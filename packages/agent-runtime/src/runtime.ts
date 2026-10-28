@@ -800,10 +800,6 @@ const COMPACTION_FALLBACK_KEEP_RECENT_RATIO = 0.25;
 const COMPACTION_FALLBACK_MAX_KEEP_RECENT_TOKENS = 12_000;
 const COMPACTION_FALLBACK_MAX_SUMMARY_CHARS = 12_000;
 const COMPACTION_FALLBACK_NOTICE_TOKENS = 512;
-/** Keep iterative summaries bounded so every generation does not inherit an
- * ever-growing copy of the previous summary. */
-const COMPACTION_SUMMARY_MAX_CHARS = 16_000;
-const COMPACTION_SUMMARY_MIN_CHARS = 4_000;
 /**
  * Keep a bounded literal user-message anchor window beside the generated
  * summary. The summary is still the primary checkpoint, but it must not be the
@@ -7180,9 +7176,6 @@ Delegation rules:
     const previousSummary = stripCompactionFallbackNotice(
       prepared.value.previousSummary,
     );
-    const boundedPreviousSummary = previousSummary
-      ? this.decayCompactionSummary(previousSummary, budget)
-      : undefined;
     const previousCompaction = [...entries]
       .reverse()
       .find((entry): entry is CompactionEntry => entry.type === "compaction");
@@ -7198,9 +7191,9 @@ Delegation rules:
       value: this.piWindowPreparation(
         {
           ...prepared.value,
-          ...(boundedPreviousSummary === prepared.value.previousSummary
+          ...(previousSummary === prepared.value.previousSummary
             ? {}
-            : { previousSummary: boundedPreviousSummary }),
+            : { previousSummary: previousSummary }),
         },
         retainedUserTokens,
         retentionMode,
@@ -7656,16 +7649,6 @@ Delegation rules:
     };
   }
 
-  private decayCompactionSummary(summary: string, budget: ContextBudget): string {
-    const maxChars = Math.min(
-      COMPACTION_SUMMARY_MAX_CHARS,
-      Math.max(
-        COMPACTION_SUMMARY_MIN_CHARS,
-        Math.floor(budget.hardLimit * 4 * 0.12),
-      ),
-    );
-    return boundedText(summary, maxChars);
-  }
 
   /**
    * Stamp the checkpoint with its generation so the context inspector can show
@@ -8222,7 +8205,9 @@ Delegation rules:
         recoverable: false,
       };
     }
-    const summary = this.decayCompactionSummary(result.value.summary, budget);
+    // Keep the model-authored summary verbatim. Request safety checks are
+    // separate from storage; never silently discard its middle to fit a cap.
+    const summary = result.value.summary;
     return {
       ok: true,
       entries,
@@ -8237,7 +8222,7 @@ Delegation rules:
           ...this.checkpointDetails(preparation.value as ShapedPreparation),
           ...(isRecord(result.value.details) ? result.value.details : {}),
           strategy: "summary" satisfies CompactionStrategy,
-          summaryPolicy: "memory_decay",
+          summaryPolicy: "full_summary",
           summaryOriginalChars: result.value.summary.length,
           summaryStoredChars: summary.length,
           retainedTailMode: retentionMode,
