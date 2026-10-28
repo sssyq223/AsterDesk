@@ -545,10 +545,39 @@ export const ActivityGroup = memo(function ActivityGroup({
   }, [live, embedded, hasSubagentTopology]);
 
   if (!hasRenderableContent) return null;
-  // Off: a thought-only group has no tool row to belong to. While it is the live
-  // phase its header already is the ticker, but once the turn settles it must
-  // leave entirely instead of becoming a durable "已思考" block.
-  if (!showThinking && onlyThinking && !thinkingIsLive) return null;
+  // A thought-only run is one transcript step, never a disclosure of its own.
+  // Rendering it through the group chrome put the live text inside the 34px
+  // activity header, so it sat lower than the prose and the reconnect row.
+  // Off: it is a transient live line that must share the prose baseline and
+  // leave no block behind once the answer starts. On: it is a plain thinking
+  // row, the same tool-row shape every other call in the turn uses.
+  if (onlyThinking) {
+    const thoughts = renderedItems.filter(
+      (item) => item.kind === "thinking" && Boolean(thinkingText(item.message).trim()),
+    );
+    if (!thoughts.length) return null;
+    if (showThinking) {
+      return (
+        <>
+          {thoughts.map((item) => (
+            <ThinkingRow key={item.message.id} message={item.message}
+              streaming={isTransientThinkingVisible(item.message, turnActive, responseStarted)}
+              onUserInteraction={claimDisclosure} />
+          ))}
+        </>
+      );
+    }
+    const liveThought = thoughts
+      .filter((item) =>
+        isTransientThinkingVisible(item.message, turnActive, responseStarted),
+      )
+      .map((item) => thinkingText(item.message).trim())
+      .filter(Boolean)
+      .join("\n\n");
+    return liveThought ? (
+      <div className="tool-activity-thinking-inline" role="note">{liveThought}</div>
+    ) : null;
+  }
   // Off: reasoning is a live ticker, never a durable row. It is shown only while
   // the model is actually thinking and the answer has not started, so a settled
   // thought is not archived next to completed calls. On: each thought keeps its
