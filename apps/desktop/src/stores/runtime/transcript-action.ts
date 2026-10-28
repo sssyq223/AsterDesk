@@ -10,28 +10,8 @@ export async function prepareTranscriptAction(
   const state = get();
   const id = state.activeSessionId;
   if (!id || state.isRunning) return null;
-  // A visible row is already canonical enough to target by id. The main
-  // process performs the durable truncate by that id, so waiting for every
-  // older history page only freezes the inline editor after a stopped turn.
-  // Load the full transcript only when the requested row is not mounted.
-  if (state.messages.some((message) => message.id === messageId)) return state;
-  let messages;
-  try {
-    // Cache ownership is checked after this asynchronous read, too: a new
-    // turn may have already appended a live tail while the read was pending.
-    messages = await runtime.loadFullSessionMessages(id, false);
-  } catch (error) {
-    if (get().activeSessionId === id)
-      get().showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
-    return null;
-  }
-  const current = get();
-  if (!messages || current.activeSessionId !== id || current.isRunning || current.selectingSessionId ||
-    current.messages !== state.messages) return null;
-  if (!messages.some((message) => message.id === messageId)) return null;
-  runtime.cacheSessionTranscript(id, messages, { messageStart: 0, hasMoreBefore: false });
-  set({ messages, sessionHistory: {
-    ...current.sessionHistory, [id]: { messageStart: 0, hasMoreBefore: false },
-  } });
-  return get();
+  // Actions are initiated by rendered rows. A missing id is a stale click,
+  // never a reason to hydrate and mount the whole conversation.
+  if (!state.messages.some((message) => message.id === messageId)) return null;
+  return state;
 }

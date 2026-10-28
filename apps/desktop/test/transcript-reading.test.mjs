@@ -301,7 +301,7 @@ test("a session switch cannot let an old nested search open the new session's pa
   assert.equal(r.view(), undefined);
 });
 
-test("an explicit old-message action loads canonical input only when required", async () => {
+test("a stale message action never expands the visible transcript", async () => {
   let state = {
     activeSessionId: "s",
     messages: [message("tail")],
@@ -328,11 +328,11 @@ test("an explicit old-message action loads canonical input only when required", 
   };
   assert.equal(await prepareTranscriptAction(access, runtime, "tail"), state);
   assert.equal(reads, 0);
-  await prepareTranscriptAction(access, runtime, "old");
-  assert.equal(reads, 1);
-  assert.equal(state.messages, full);
-  assert.equal(cached, full);
-  assert.deepEqual(state.sessionHistory.s, { messageStart: 0, hasMoreBefore: false });
+  assert.equal(await prepareTranscriptAction(access, runtime, "old"), null);
+  assert.equal(reads, 0);
+  assert.deepEqual(state.messages.map((message) => message.id), ["tail"]);
+  assert.equal(cached, undefined);
+  assert.deepEqual(state.sessionHistory.s, { hasMoreBefore: false });
 });
 
 test("action preparation cannot overwrite a later navigation or newly started turn", async () => {

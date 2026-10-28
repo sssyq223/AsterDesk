@@ -56,6 +56,34 @@ export function createTranscriptSlice({
   | "rollbackWorkspaceChange"
   | "abort"
 > {
+  // Hold before the first await: repeated clicks must not reuse a truncated id.
+  const pendingTranscriptActions = new Set<string>();
+  const withTranscriptAction = async <T>(action: () => Promise<T>, fallback: T): Promise<T> => {
+    const id = get().activeSessionId;
+    if (!id || pendingTranscriptActions.has(id)) return fallback;
+    pendingTranscriptActions.add(id);
+    try { return await action(); } finally { pendingTranscriptActions.delete(id); }
+  };
+
+  async function refreshActionPage(sessionId: string): Promise<void> {
+    const detail = await api.getSession(sessionId, {
+      conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
+    });
+    if (!detail.session) return;
+    const page = boundTranscriptToConversationPage(
+      detail.session.messages, TRANSCRIPT_CONVERSATION_PAGE_SIZE,
+    );
+    const history = {
+      messageStart: (detail.session.messageStart ?? 0) + (detail.session.messages.length - page.length),
+      hasMoreBefore: Boolean(detail.session.hasMoreBefore) || (detail.session.messages.length - page.length) > 0,
+    };
+    runtime.cacheSessionTranscript(sessionId, page, history);
+    set((current) => current.activeSessionId === sessionId ? {
+      messages: page,
+      sessionHistory: { ...current.sessionHistory, [sessionId]: history },
+    } : {});
+  }
+
   return {
     compactContext: async () => {
       const state = get();
@@ -125,7 +153,7 @@ export function createTranscriptSlice({
       await get().editUserMessage(root.id, root.content, root.attachments);
     },
 
-    editUserMessage: async (messageId, content, attachments) => {
+    editUserMessage: async (messageId, content, attachments) => withTranscriptAction(async () => {
       const prepared = await prepareTranscriptAction({ get, set }, runtime, messageId);
       const state = get();
       if (!prepared || state.activeSessionId !== prepared.activeSessionId || state.isRunning) return false;
@@ -183,53 +211,33 @@ export function createTranscriptSlice({
         });
         return true;
       } catch (error) {
-        try {
-          const detail = await api.getSession(sessionId);
-          set((current) => ({
-            messages:
-              current.activeSessionId === sessionId
-                ? detail.session?.messages ?? kept
-                : current.messages,
-            isRunning:
-              current.activeSessionId === sessionId ? false : current.isRunning,
-            runningSessions: { ...current.runningSessions, [sessionId]: false },
-            latestTurnResults: {
-              ...current.latestTurnResults,
-              [sessionId]: {
-                status: "failed",
-                turnId: `${sessionId}:${Date.now()}`,
-                finishedAt: Date.now(),
-                errorCode: (error as { code?: string })?.code,
-              },
+        runtime.forgetOptimisticUserMessage(sessionId, optimisticMessage.id);
+        // Truncation may already have succeeded. Never resurrect the old ids.
+        try { await refreshActionPage(sessionId); } catch { /* keep the bounded page */ }
+        set((current) => ({
+          runningSessions: { ...current.runningSessions, [sessionId]: false },
+          latestTurnResults: {
+            ...current.latestTurnResults,
+            [sessionId]: {
+              status: "failed",
+              turnId: `${sessionId}:${Date.now()}`,
+              finishedAt: Date.now(),
+              errorCode: (error as { code?: string })?.code,
             },
-            sessionOutcomes: { ...current.sessionOutcomes, [sessionId]: "failed" },
+          },
+          sessionOutcomes: { ...current.sessionOutcomes, [sessionId]: "failed" },
+          ...(current.activeSessionId === sessionId ? {
+            isRunning: false,
             error: error instanceof Error ? error.message : String(error),
             errorCode: (error as { code?: string })?.code ?? null,
-          }));
-        } catch {
-          set((current) => ({
-            isRunning:
-              current.activeSessionId === sessionId ? false : current.isRunning,
-            runningSessions: { ...current.runningSessions, [sessionId]: false },
-            latestTurnResults: {
-              ...current.latestTurnResults,
-              [sessionId]: {
-                status: "failed",
-                turnId: `${sessionId}:${Date.now()}`,
-                finishedAt: Date.now(),
-                errorCode: (error as { code?: string })?.code,
-              },
-            },
-            sessionOutcomes: { ...current.sessionOutcomes, [sessionId]: "failed" },
-            error: error instanceof Error ? error.message : String(error),
-            errorCode: (error as { code?: string })?.code ?? null,
-          }));
-        }
+            errorRetriable: false,
+          } : {}),
+        }));
         return false;
       }
-    },
+    }, false),
 
-    retryLastPrompt: async () => {
+    retryLastPrompt: async () => withTranscriptAction(async () => {
       const state = get();
       if (state.isRunning) return;
       const sessionId = state.activeSessionId;
@@ -272,9 +280,8 @@ export function createTranscriptSlice({
           truncateFromMessageId,
         });
       } catch (error) {
+        try { await refreshActionPage(sessionId); } catch { /* keep the bounded page */ }
         set((current) => ({
-          isRunning:
-            current.activeSessionId === sessionId ? false : current.isRunning,
           runningSessions: { ...current.runningSessions, [sessionId]: false },
           latestTurnResults: {
             ...current.latestTurnResults,
@@ -286,12 +293,15 @@ export function createTranscriptSlice({
             },
           },
           sessionOutcomes: { ...current.sessionOutcomes, [sessionId]: "failed" },
-          error: error instanceof Error ? error.message : String(error),
-          errorCode: (error as { code?: string })?.code ?? null,
-          errorRetriable: false,
+          ...(current.activeSessionId === sessionId ? {
+            isRunning: false,
+            error: error instanceof Error ? error.message : String(error),
+            errorCode: (error as { code?: string })?.code ?? null,
+            errorRetriable: false,
+          } : {}),
         }));
       }
-    },
+    }, undefined),
 
     clearError: () => set({ error: null, errorCode: null, errorRetriable: null }),
 
@@ -384,57 +394,40 @@ export function createTranscriptSlice({
       }
     },
 
-    deleteMessage: async (messageId) => {
-      const sessionId = get().activeSessionId;
-      if (!sessionId || get().isRunning) return;
-      const fullMessages = await runtime.loadFullSessionMessages(sessionId);
-      if (!fullMessages || get().activeSessionId !== sessionId) return;
-      set((current) =>
-        current.activeSessionId === sessionId
-          ? {
-              messages: fullMessages,
-              sessionHistory: {
-                ...current.sessionHistory,
-                [sessionId]: { messageStart: 0, hasMoreBefore: false },
-              },
-            }
-          : {},
-      );
-      const state = get();
-      const index = state.messages.findIndex((message) => message.id === messageId);
-      if (index < 0) return;
-      const target = state.messages[index];
-      let end = index + 1;
-      if (target.role === "user") {
-        while (
-          end < state.messages.length &&
-          state.messages[end].role !== "user"
-        ) {
-          end += 1;
-        }
-      }
-      const previous = state.messages;
-      const next = [...previous.slice(0, index), ...previous.slice(end)];
-      const fullWindow = { messageStart: 0, hasMoreBefore: false };
-      runtime.cacheSessionTranscript(sessionId, next, fullWindow);
-      set((current) => ({
-        messages: next,
-        sessionHistory: { ...current.sessionHistory, [sessionId]: fullWindow },
-        error: null,
-        errorCode: null,
-      }));
+    deleteMessage: async (messageId) => withTranscriptAction(async () => {
+      const initial = get();
+      const sessionId = initial.activeSessionId;
+      if (!sessionId || initial.isRunning || initial.runningSessions[sessionId]) return;
+      if (!initial.messages.some((message) => message.id === messageId)) return;
       try {
+        // replaceSessionMessages replaces the entire transcript: never send only
+        // the visible page. Full input is private and must not enter UI caches.
+        const fullMessages = await runtime.loadFullSessionMessages(sessionId, false);
+        if (!fullMessages || get().activeSessionId !== sessionId
+          || get().isRunning || get().runningSessions[sessionId]) return;
+        const index = fullMessages.findIndex((message) => message.id === messageId);
+        if (index < 0) {
+          await refreshActionPage(sessionId);
+          return;
+        }
+        let end = index + 1;
+        if (fullMessages[index].role === "user") {
+          while (end < fullMessages.length && fullMessages[end].role !== "user") end++;
+        }
+        const next = [...fullMessages.slice(0, index), ...fullMessages.slice(end)];
         await api.replaceSessionMessages(sessionId, next);
+        await refreshActionPage(sessionId);
+        set((current) => current.activeSessionId === sessionId
+          ? { error: null, errorCode: null, errorRetriable: false } : {});
       } catch (error) {
-        runtime.cacheSessionTranscript(sessionId, previous, fullWindow);
-        set((current) => ({
-          messages:
-            current.activeSessionId === sessionId ? previous : current.messages,
+        try { await refreshActionPage(sessionId); } catch { /* preserve the visible page */ }
+        set((current) => current.activeSessionId === sessionId ? {
           error: error instanceof Error ? error.message : String(error),
           errorCode: (error as { code?: string })?.code ?? null,
-        }));
+          errorRetriable: false,
+        } : {});
       }
-    },
+    }, undefined),
 
     rollbackWorkspaceChange: async (messageId, snapshotId) => {
       const state = get();
