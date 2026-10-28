@@ -628,7 +628,7 @@ export class BrowserPane {
     });
     wc.on("did-finish-load", () => {
       if (failedLoad || wc.isDestroyed()) return;
-      void this.history.record(wc.getURL(), wc.getTitle()).catch(() => {
+      void this.history.record(wc.getURL(), wc.getTitle(), Date.now(), entry.favicon).catch(() => {
         // History persistence failure must not interrupt navigation.
       });
     });
@@ -654,6 +654,11 @@ export class BrowserPane {
     wc.on("page-favicon-updated", (_event, favicons) => {
       entry.favicon =
         Array.isArray(favicons) && typeof favicons[0] === "string" ? favicons[0] : "";
+      if (!failedLoad && !wc.isDestroyed() && entry.favicon) {
+        void this.history.updateFavicon(wc.getURL(), entry.favicon).catch(() => {
+          // An icon write must not interrupt browsing or revive removed history.
+        });
+      }
       push();
     });
     wc.on("did-fail-load", push);

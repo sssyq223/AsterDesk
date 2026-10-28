@@ -2147,6 +2147,14 @@ async fn handle_request(
             };
             Ok(json!({ "session": session }))
         }
+        "session.getContext" => {
+            let id = params.get("id").and_then(|v| v.as_str())
+                .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let session = sessions::get_session_context(&st.db, id)
+                .map_err(|e| rpc_err(1003, e.to_string(), "SESSION_GET_FAILED"))?;
+            Ok(json!({ "session": session }))
+        }
         "session.get" => {
             let id = params
                 .get("id")

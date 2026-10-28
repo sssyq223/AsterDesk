@@ -96,7 +96,8 @@ test('hook restores idle startup, rejects live fallback and cannot rebind an old
  const s=store(),effects=[],refs=[];let cursor=0;
  const exports={};
  new Function('require','exports',js)((name)=>{
-  if(name==='react')return {useMemo:f=>f(),useEffect:f=>effects.push(f),useRef:v=>{const i=cursor++;return refs[i]??(refs[i]={current:v})}};
+  if(name==='../lib/api')return {api:{getStatus:async()=>({status:{sessionId:'a',isRunning:false}})}};
+  if(name==='react')return {useState:()=>[undefined,()=>{}],useMemo:f=>f(),useEffect:f=>effects.push(f),useRef:v=>{const i=cursor++;return refs[i]??(refs[i]={current:v})}};
   if(name==='../lib/context-usage-snapshot')return {...snapshotExports,readContextEstimate:k=>read(k,s),writeContextEstimate:(k,v)=>write(k,v,s)};
   throw Error(name);
  },exports);
@@ -109,4 +110,25 @@ test('hook restores idle startup, rejects live fallback and cannot rebind an old
  assert.equal(read(identity(changed,[tail],mark,312000),s),undefined);
  run(changed,{...status,contextTokens:260000});
  assert.equal(read(identity(changed,[tail],mark,312000),s).contextTokens,260000);
+});
+
+
+test('cold hook fetches missing estimate, publishes it locally and ignores cancelled responses', async () => {
+ const source=readFileSync(new URL('../src/hooks/useContextUsageSnapshot.ts',import.meta.url),'utf8');
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const effects=[],refs=[];let cursor=0,local,resolve,calls=0;
+ const exports={};
+ new Function('require','exports',js)((name)=>{
+  if(name==='../lib/api')return {api:{getStatus:()=>{calls++;return new Promise(r=>resolve=r)}}};
+  if(name==='react')return {useState:()=>[local,v=>local=v],useMemo:f=>f(),useEffect:f=>effects.push(f),useRef:v=>{const i=cursor++;return refs[i]??(refs[i]={current:v})}};
+  if(name==='../lib/context-usage-snapshot')return {...snapshotExports,readContextEstimate:()=>undefined,writeContextEstimate:()=>{}};
+  throw Error(name);
+ },exports);
+ const run=(sess,st)=>{cursor=0;const value=exports.useContextUsageSnapshot(sess,[tail],mark,312000,st);const cleanup=effects.splice(0).map(f=>f());return {value,cleanup};};
+ let first=run(session,undefined);assert.equal(first.value,undefined);assert.equal(calls,1);
+ resolve({status});await Promise.resolve();assert.equal(run(session,undefined).value.contextTokens,259431);
+ const switched=run({...session,id:'b'},undefined);assert.equal(switched.value,undefined);
+ switched.cleanup.forEach(f=>f?.());resolve({status:{...status,sessionId:'b'}});await Promise.resolve();
+ assert.equal(local.status.sessionId,'a');
+ const before=calls;assert.equal(run(session,{sessionId:'a',isRunning:true}).value.isRunning,true);assert.equal(calls,before);
 });

@@ -295,6 +295,14 @@ to later refresh and inference; the vendor picker does not collect them.
   `AGENT_BUSY` before forwarding and normalizes the host's persisted
   running-turn `CONFLICT` fallback to `AGENT_BUSY`; an unknown source or
   `throughMessageId` returns `NOT_FOUND`
+- `session.getContext` — `{ id }` returns `{ session }` (or `null`) for read-only
+  model-context reconstruction. It reads the newest complete checkpoint and the
+  full-content transcript suffix from the request containing its boundary. With
+  no checkpoint or a missing boundary it falls back to full message restoration,
+  never a truncated renderer page; older heavy checkpoint payloads are skipped.
+  It does not construct an Agent, run tools, request a model, or mutate history.
+  Desktop cold status estimation shares the runtime restoration/token estimator;
+  concurrent reads are deduplicated and live status/session changes take precedence.
 - `session.get` — `summaryOnly: true` returns the SQLite session metadata in
   `{ session }` without opening or indexing transcript/checkpoint files. A missing
   session returns `null`. This boolean option cannot be combined with transcript

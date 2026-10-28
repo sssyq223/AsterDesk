@@ -1520,13 +1520,28 @@ pub fn get_session_with_options(
     id: &str,
     options: SessionReadOptions,
 ) -> Result<Option<SessionDetail>> {
+    get_session_read(db, id, options, false)
+}
+
+/// Restores only the current model context, without UI truncation or old checkpoint payloads.
+pub fn get_session_context(db: &Database, id: &str) -> Result<Option<SessionDetail>> {
+    get_session_read(db, id, SessionReadOptions::default(), true)
+}
+
+fn get_session_read(
+    db: &Database, id: &str, options: SessionReadOptions, context_only: bool,
+) -> Result<Option<SessionDetail>> {
     let summary = get_session_summary(db, id)?;
     let Some(summary) = summary else {
         return Ok(None);
     };
 
     let (records, compactions, message_start, has_more_before, message_end, has_more_after) =
-        if let Some(raw_limit) = options.conversation_limit.filter(|limit| *limit > 0) {
+        if context_only {
+            let layout = session_layout(db, id)?;
+            let read = transcripts::read_context_with_layout(db.data_dir(), id, &layout)?;
+            (dedupe_records(read.messages), read.compactions, None, None, None, None)
+        } else if let Some(raw_limit) = options.conversation_limit.filter(|limit| *limit > 0) {
             let layout = session_layout(db, id)?;
             let (start, end) = conversation_window(db, id, &layout, options.message_before,
                 raw_limit.min(50) as usize)?;

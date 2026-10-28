@@ -1195,6 +1195,8 @@
 }
 
 .message-meta-chip.model {
+  /* Plain text must not be clipped by the inherited pill-shaped corners. */
+  border-radius: 0;
   padding-inline: 0;
   background: transparent;
   overflow: hidden;

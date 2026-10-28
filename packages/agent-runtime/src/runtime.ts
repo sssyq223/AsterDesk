@@ -2043,6 +2043,9 @@ export class DesktopAgentRuntime {
   private planningState: PlanningState;
   private pendingPlanId?: string;
   private currentAssistant?: UiMessage;
+  // Once an accepted user echo follows this bubble, recovery must not rewrite
+  // that earlier slot with a reply to the new input (including retryNow).
+  private currentAssistantHasSteeringAfter = false;
   private pluginTools: PluginToolDef[];
   private readonly assistantCoordinator: boolean;
   private pluginSkills: PluginSkillDef[];
@@ -3163,207 +3166,13 @@ Delegation rules:
    * turns stay transcript-only; meaningful partial output is normalized into
    * a completed assistant response so a later prompt can continue it. */
   private historyToEntries(history: UiMessage[]): MessageEntry[] {
-    const api = apiBindingForProviderModel(this.provider).api;
-    const deepSeekCompletionsReplay =
-      api === "openai-completions" &&
-      (
-        this.model.compat as
-          | { requiresReasoningContentOnAssistantMessages?: boolean }
-          | undefined
-      )?.requiresReasoningContentOnAssistantMessages === true;
-    const entries: MessageEntry[] = [];
-    const append = (id: string, message: AgentMessage): MessageEntry => {
-      const entry: MessageEntry = {
-        type: "message",
-        id,
-        seq: entries.length,
-        parentId: entries.at(-1)?.id ?? null,
-        timestamp: timestampMs(message.timestamp),
-        message,
-      };
-      entries.push(entry);
-      return entry;
-    };
-    // Tool rows attach their calls to the assistant message that made them
-    // (the nearest one above), keeping each call adjacent to its result as
-    // the provider APIs require.
-    let toolCarrier: AssistantMessage | undefined;
-    let interruptedToolCarrier: AssistantMessage | undefined;
-    for (const m of history) {
-      // Subagent rows belong to the transcript and to review, never to the
-      // parent's model context (ADR 0062): the parent only ever saw the `Task`
-      // report, and replaying a delegate's messages would both contradict that
-      // and reintroduce the context cost delegation exists to avoid.
-      if (m.parentToolCallId) continue;
-      const timestamp = Date.parse(m.createdAt) || Date.now();
-      if (m.role === "user") {
-        // Steering may split a call from its result. Preserve its carrier for
-        // replay, but never attach results across an ordinary user-turn boundary.
-        interruptedToolCarrier = m.steering
-          ? toolCarrier ?? interruptedToolCarrier
-          : undefined;
-        toolCarrier = undefined;
-        const attachments = (m.attachments ?? []).map((attachment) =>
-          runtimeAttachmentFromMessage(
-            attachment,
-            attachment.data,
-          ),
-        );
-        const content = promptContent({
-          text: m.sessionMessage ? formatSessionMessage(m.content, m.sessionMessage) : m.content,
-          attachments,
-        });
-        if (
-          !(m.content || "").trim() &&
-          !attachments.some((attachment) => attachment.data)
-        ) {
-          continue;
-        }
-        append(m.id, { role: "user", content, timestamp });
-      } else if (m.role === "assistant") {
-        interruptedToolCarrier = undefined;
-        toolCarrier = undefined;
-        const content: AssistantMessage["content"] = [];
-        if (m.thinking?.trim()) {
-          // Completions DeepSeek replay needs thinkingSignature so convertMessages
-          // maps the block to reasoning_content instead of dropping it (#296).
-          content.push({
-            type: "thinking" as const,
-            thinking: m.thinking,
-            ...(deepSeekCompletionsReplay
-              ? { thinkingSignature: "reasoning_content" as const }
-              : {}),
-          });
-        }
-        const replay = m.hostedSearch?.replay;
-        if (Array.isArray(replay)) {
-          for (const block of replay) {
-            if (!block || typeof block !== "object" || block.type !== "hostedSearch") {
-              continue;
-            }
-            content.push(block as unknown as AssistantMessage["content"][number]);
-          }
-        }
-        if (m.content?.trim()) {
-          content.push({ type: "text" as const, text: m.content });
-        }
-        const failed = m.status === "error" || m.isError || m.error;
-        if (failed) {
-          // Keep meaningful partial reasoning/text as a completed assistant
-          // response for the next prompt. The provider error itself remains a
-          // transcript-only row; an empty failure is still dropped.
-          if (content.length > 0) {
-            append(`${m.id}:continuation`, {
-              role: "assistant",
-              content,
-              api,
-              provider: this.provider.id,
-              model: this.provider.modelId,
-              usage: usageToPi(m.usage),
-              stopReason: "stop",
-              timestamp,
-            });
-          }
-          continue;
-        }
-        // Kept even when empty: a call-only turn has no text of its own and
-        // becomes the carrier for the tool rows that follow. Assistants that
-        // end up with no content and no calls are dropped at the end.
-        const assistant: AssistantMessage = {
-          role: "assistant",
-          content,
-          api,
-          provider: this.provider.id,
-          model: this.provider.modelId,
-          usage: usageToPi(m.usage),
-          stopReason: "stop",
-          timestamp,
-        };
-        append(m.id, assistant);
-        toolCarrier = assistant;
-      } else if (m.role === "tool") {
-        if (!m.toolCallId || !m.toolName) continue;
-        if (!toolCarrier && interruptedToolCarrier) {
-          // A steering row splits the durable transcript, not the running tool
-          // batch. Replay a call-only carrier next to its result without moving
-          // the user row or duplicating earlier prose, reasoning or tool calls.
-          toolCarrier = {
-            ...interruptedToolCarrier,
-            content: [],
-            usage: usageToPi(undefined),
-            stopReason: "toolUse",
-            timestamp,
-          };
-          append(`${m.id}:steering-carrier`, toolCarrier);
-          interruptedToolCarrier = undefined;
-        }
-        if (!toolCarrier) {
-          // A tool row without its originating assistant call is an orphan
-          // from an interrupted/truncated branch. Recreating a synthetic call
-          // here can turn a stale result into an invalid Responses
-          // function_call_output, so leave it transcript-only.
-          continue;
-        }
-        toolCarrier.content.push({
-          type: "toolCall",
-          id: m.toolCallId,
-          name: m.toolName,
-          arguments: isRecord(m.toolArgs)
-            ? (m.toolArgs as Record<string, unknown>)
-            : {},
-        });
-        toolCarrier.stopReason = "toolUse";
-        append(
-          m.id,
-          toolResultFromUi(
-            m,
-            timestamp,
-            visionFromModelConfig(this.provider.modelConfig),
-          ),
-        );
-      }
-    }
-    return entries.filter(
-      (entry) =>
-        entry.message.role !== "assistant" || entry.message.content.length > 0,
-    );
+    return restoredHistoryEntries(history, this.provider, this.model);
   }
 
   private entriesWithCompaction(
     checkpoint: ContextCompactionRecord | undefined = this.activeCompaction,
   ): Entry[] {
-    const entries: Entry[] = [...this.fullEntries];
-    if (!checkpoint) return entries;
-    const throughIndex = entries.findIndex(
-      (entry) => entry.id === checkpoint.throughMessageId,
-    );
-    if (throughIndex < 0) return entries;
-    const compactionEntry: CompactionEntry = {
-      type: "compaction",
-      id: checkpoint.id,
-      seq: throughIndex + 1,
-      parentId: checkpoint.throughMessageId,
-      timestamp: timestampMs(checkpoint.createdAt),
-      summary: checkpoint.summary,
-      tokensBefore: checkpoint.tokensBefore,
-      // pi 0.84 dereferences `retainedTail` unconditionally when it finds a
-      // previous compaction entry, so a checkpoint restored without a usable
-      // tail has to read as empty rather than absent.
-      retainedTail:
-        (retainedTailForContext(checkpoint.retainedTail, checkpoint.details) ??
-        []).map(clearPreCompactionUsage),
-      details: toJsonValue(checkpoint.details),
-      // Desktop-owned checkpoints are not pi extension-hook compactions.
-      fromHook: false,
-      usage: checkpoint.usage as Usage | undefined,
-    };
-    entries.splice(throughIndex + 1, 0, compactionEntry);
-    // Inserting mid-path breaks the seq/position correspondence the rest of
-    // this file maintains. Renumber into fresh objects: `this.fullEntries`
-    // holds the live entries and must not be mutated through the copy.
-    return checkpointUsageEntries(entries, checkpoint).map((entry, seq) =>
-      entry.seq === seq ? entry : { ...entry, seq },
-    );
+    return restoredContextEntries(this.fullEntries, checkpoint);
   }
 
   private appendLiveEntry(id: string, message: AgentMessage): void {
@@ -8671,13 +8480,25 @@ Delegation rules:
         if (event.message.role === "assistant") {
           this.clearAgentActivity();
           const content = assistantContent((event.message as any).content);
-          const retryingAssistant =
+          const recoveryAssistant =
             this.providerRetryInProgress ||
             this.silentTurnRerunInProgress ||
             this.progressTurnRerunInProgress ||
             this.goalContinuationInProgress
               ? this.currentAssistant
               : undefined;
+          const retryingAssistant = this.currentAssistantHasSteeringAfter
+            ? undefined : recoveryAssistant;
+          if (recoveryAssistant && !retryingAssistant && recoveryAssistant.status === "streaming") {
+            // Preserve the abandoned partial response before the steering echo.
+            // Its replacement is a new bubble after that echo, not an update to
+            // the precedingAssistant snapshot already persisted by the Host.
+            this.emit({ type: "message_end", message: { ...recoveryAssistant, status: "aborted" } });
+          }
+          this.currentAssistantHasSteeringAfter = false;
+          this.providerRetryInProgress = false;
+          this.silentTurnRerunInProgress = false;
+          this.progressTurnRerunInProgress = false;
           const initialText =
             content.hasText
               ? content.text
@@ -8691,7 +8512,7 @@ Delegation rules:
             ...(content.hasThinking && content.thinking
               ? { thinking: content.thinking }
               : {}),
-            createdAt: nowIso(),
+            createdAt: retryingAssistant?.createdAt ?? nowIso(),
             status: "streaming",
             modelId: this.provider.modelId,
             providerId: this.provider.id,
@@ -8701,9 +8522,6 @@ Delegation rules:
             // failed partial response is replaced instead of leaving a
             // duplicate error row when the second request succeeds. The same
             // applies to a silent-turn re-run: one bubble, no empty row.
-            this.providerRetryInProgress = false;
-            this.silentTurnRerunInProgress = false;
-            this.progressTurnRerunInProgress = false;
             this.emit({ type: "message_update", message: this.currentAssistant });
           } else {
             this.emit({ type: "message_start", message: this.currentAssistant });
@@ -9891,6 +9709,7 @@ Delegation rules:
     const queued: AgentMessage = { role: "user", content: promptContent(input), timestamp: Date.now() };
     this.pendingSteering.set(queued, message.id);
     this.agent.steer(queued);
+    if (this.currentAssistant) this.currentAssistantHasSteeringAfter = true;
     this.steeringReceipts.set(message.id, expectedTurnId);
     this.steeringWaitAbort?.abort();
     // Main persists this echo through the same outbox as assistant messages.
@@ -10050,4 +9869,229 @@ Delegation rules:
     if (this.compactionInProgress) this.compactionAborted = true;
     this.compactionAbort?.abort();
   }
+}
+
+function restoredHistoryEntries(history: UiMessage[], provider: RuntimeProviderConfig, model: ReturnType<typeof buildProviderModel>): MessageEntry[] {
+    const api = apiBindingForProviderModel(provider).api;
+    const deepSeekCompletionsReplay =
+      api === "openai-completions" &&
+      (
+        model.compat as
+          | { requiresReasoningContentOnAssistantMessages?: boolean }
+          | undefined
+      )?.requiresReasoningContentOnAssistantMessages === true;
+    const entries: MessageEntry[] = [];
+    const append = (id: string, message: AgentMessage): MessageEntry => {
+      const entry: MessageEntry = {
+        type: "message",
+        id,
+        seq: entries.length,
+        parentId: entries.at(-1)?.id ?? null,
+        timestamp: timestampMs(message.timestamp),
+        message,
+      };
+      entries.push(entry);
+      return entry;
+    };
+    // Tool rows attach their calls to the assistant message that made them
+    // (the nearest one above), keeping each call adjacent to its result as
+    // the provider APIs require.
+    let toolCarrier: AssistantMessage | undefined;
+    let interruptedToolCarrier: AssistantMessage | undefined;
+    for (const m of history) {
+      // Subagent rows belong to the transcript and to review, never to the
+      // parent's model context (ADR 0062): the parent only ever saw the `Task`
+      // report, and replaying a delegate's messages would both contradict that
+      // and reintroduce the context cost delegation exists to avoid.
+      if (m.parentToolCallId) continue;
+      const timestamp = Date.parse(m.createdAt) || Date.now();
+      if (m.role === "user") {
+        // Steering may split a call from its result. Preserve its carrier for
+        // replay, but never attach results across an ordinary user-turn boundary.
+        interruptedToolCarrier = m.steering
+          ? toolCarrier ?? interruptedToolCarrier
+          : undefined;
+        toolCarrier = undefined;
+        const attachments = (m.attachments ?? []).map((attachment) =>
+          runtimeAttachmentFromMessage(
+            attachment,
+            attachment.data,
+          ),
+        );
+        const content = promptContent({
+          text: m.sessionMessage ? formatSessionMessage(m.content, m.sessionMessage) : m.content,
+          attachments,
+        });
+        if (
+          !(m.content || "").trim() &&
+          !attachments.some((attachment) => attachment.data)
+        ) {
+          continue;
+        }
+        append(m.id, { role: "user", content, timestamp });
+      } else if (m.role === "assistant") {
+        interruptedToolCarrier = undefined;
+        toolCarrier = undefined;
+        const content: AssistantMessage["content"] = [];
+        if (m.thinking?.trim()) {
+          // Completions DeepSeek replay needs thinkingSignature so convertMessages
+          // maps the block to reasoning_content instead of dropping it (#296).
+          content.push({
+            type: "thinking" as const,
+            thinking: m.thinking,
+            ...(deepSeekCompletionsReplay
+              ? { thinkingSignature: "reasoning_content" as const }
+              : {}),
+          });
+        }
+        const replay = m.hostedSearch?.replay;
+        if (Array.isArray(replay)) {
+          for (const block of replay) {
+            if (!block || typeof block !== "object" || block.type !== "hostedSearch") {
+              continue;
+            }
+            content.push(block as unknown as AssistantMessage["content"][number]);
+          }
+        }
+        if (m.content?.trim()) {
+          content.push({ type: "text" as const, text: m.content });
+        }
+        const failed = m.status === "error" || m.isError || m.error;
+        if (failed) {
+          // Keep meaningful partial reasoning/text as a completed assistant
+          // response for the next prompt. The provider error itself remains a
+          // transcript-only row; an empty failure is still dropped.
+          if (content.length > 0) {
+            append(`${m.id}:continuation`, {
+              role: "assistant",
+              content,
+              api,
+              provider: provider.id,
+              model: provider.modelId,
+              usage: usageToPi(m.usage),
+              stopReason: "stop",
+              timestamp,
+            });
+          }
+          continue;
+        }
+        // Kept even when empty: a call-only turn has no text of its own and
+        // becomes the carrier for the tool rows that follow. Assistants that
+        // end up with no content and no calls are dropped at the end.
+        const assistant: AssistantMessage = {
+          role: "assistant",
+          content,
+          api,
+          provider: provider.id,
+          model: provider.modelId,
+          usage: usageToPi(m.usage),
+          stopReason: "stop",
+          timestamp,
+        };
+        append(m.id, assistant);
+        toolCarrier = assistant;
+      } else if (m.role === "tool") {
+        if (!m.toolCallId || !m.toolName) continue;
+        if (!toolCarrier && interruptedToolCarrier) {
+          // A steering row splits the durable transcript, not the running tool
+          // batch. Replay a call-only carrier next to its result without moving
+          // the user row or duplicating earlier prose, reasoning or tool calls.
+          toolCarrier = {
+            ...interruptedToolCarrier,
+            content: [],
+            usage: usageToPi(undefined),
+            stopReason: "toolUse",
+            timestamp,
+          };
+          append(`${m.id}:steering-carrier`, toolCarrier);
+          interruptedToolCarrier = undefined;
+        }
+        if (!toolCarrier) {
+          // A tool row without its originating assistant call is an orphan
+          // from an interrupted/truncated branch. Recreating a synthetic call
+          // here can turn a stale result into an invalid Responses
+          // function_call_output, so leave it transcript-only.
+          continue;
+        }
+        toolCarrier.content.push({
+          type: "toolCall",
+          id: m.toolCallId,
+          name: m.toolName,
+          arguments: isRecord(m.toolArgs)
+            ? (m.toolArgs as Record<string, unknown>)
+            : {},
+        });
+        toolCarrier.stopReason = "toolUse";
+        append(
+          m.id,
+          toolResultFromUi(
+            m,
+            timestamp,
+            visionFromModelConfig(provider.modelConfig),
+          ),
+        );
+      }
+    }
+    return entries.filter(
+      (entry) =>
+        entry.message.role !== "assistant" || entry.message.content.length > 0,
+    );
+  }
+
+
+function restoredContextEntries(
+  fullEntries: MessageEntry[], checkpoint?: ContextCompactionRecord,
+): Entry[] {
+    const entries: Entry[] = [...fullEntries];
+    if (!checkpoint) return entries;
+    const throughIndex = entries.findIndex(
+      (entry) => entry.id === checkpoint.throughMessageId,
+    );
+    if (throughIndex < 0) return entries;
+    const compactionEntry: CompactionEntry = {
+      type: "compaction",
+      id: checkpoint.id,
+      seq: throughIndex + 1,
+      parentId: checkpoint.throughMessageId,
+      timestamp: timestampMs(checkpoint.createdAt),
+      summary: checkpoint.summary,
+      tokensBefore: checkpoint.tokensBefore,
+      // pi 0.84 dereferences `retainedTail` unconditionally when it finds a
+      // previous compaction entry, so a checkpoint restored without a usable
+      // tail has to read as empty rather than absent.
+      retainedTail:
+        (retainedTailForContext(checkpoint.retainedTail, checkpoint.details) ??
+        []).map(clearPreCompactionUsage),
+      details: toJsonValue(checkpoint.details),
+      // Desktop-owned checkpoints are not pi extension-hook compactions.
+      fromHook: false,
+      usage: checkpoint.usage as Usage | undefined,
+    };
+    entries.splice(throughIndex + 1, 0, compactionEntry);
+    // Inserting mid-path breaks the seq/position correspondence the rest of
+    // this file maintains. Renumber into fresh objects: `fullEntries`
+    // holds the live entries and must not be mutated through the copy.
+    return checkpointUsageEntries(entries, checkpoint).map((entry, seq) =>
+      entry.seq === seq ? entry : { ...entry, seq },
+    );
+  }
+
+/** Read-only reconstruction: no Agent instance, tools, host subscriptions or model request. */
+export function estimateRestoredContext(
+  history: UiMessage[], checkpoint: ContextCompactionRecord | undefined,
+  provider: RuntimeProviderConfig,
+): { contextTokens: number; contextWindow: number; contextGeneration: number } {
+  const model = buildProviderModel(provider);
+  const entries = restoredContextEntries(restoredHistoryEntries(history, provider, model), checkpoint);
+  const messages = buildSessionContext(entries, {
+    api: model.api, provider: model.provider, model: model.id,
+    requiresCompletionsReasoningReplay: model.api === "openai-completions" &&
+      (model.compat as { requiresReasoningContentOnAssistantMessages?: boolean } | undefined)
+        ?.requiresReasoningContentOnAssistantMessages === true,
+  }).messages;
+  return {
+    contextTokens: estimateDurableContextTokens(messages),
+    contextWindow: Math.max(1, Math.round(model.contextWindow || DEFAULT_CONTEXT_WINDOW)),
+    contextGeneration: checkpoint ? checkpointGeneration(checkpoint.details) : 0,
+  };
 }
