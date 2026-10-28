@@ -8,3 +8,8 @@
 .assistant-task-dialog-body [role=alert]{color:var(--ds-error,#c33)}
 .assistant-task-dialog-body .assistant-task{max-width:100%;box-sizing:border-box}
 .assistant-task-dialog-body select{max-width:100%}
+
+.assistant-proposal-fold{border:1px solid var(--ds-border-subtle);border-radius:12px;margin-bottom:10px;padding:12px}
+.assistant-proposal-fold > summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+.assistant-proposal-fold > summary small{display:block;margin:5px 0 0 18px;font-weight:400;color:var(--ds-text-secondary)}
+.assistant-proposal-fold > summary:focus-visible{outline:2px solid var(--ds-text-muted);outline-offset:3px}

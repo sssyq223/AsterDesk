@@ -47,7 +47,6 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
   const { snapshot, busy, error, mutate, refresh } = useAssistantTaskSnapshot();
   const [open, setOpen] = useState(false);
   const [managing, setManaging] = useState(false);
-  const seen = useRef(new Set<string>());
   const operation = useRef(false);
   const source = snapshot?.sessions.find(s => s.sessionId === sessionId);
   const proposals = source ? snapshot?.proposals?.filter(p => p.sourceSessionId === sessionId) ?? [] : [];
@@ -56,10 +55,8 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
   const ids = JSON.stringify(proposals.map(p => p.requestId));
   useEffect(() => {
     const current: string[] = JSON.parse(ids);
-    const fresh = current.some(id => !seen.current.has(id));
-    current.forEach(id => seen.current.add(id));
-    if (fresh) setOpen(true);
-    else if (!current.length) setOpen(false);
+    // Restored and newly arriving proposals never interrupt the conversation.
+    if (!current.length) setOpen(false);
   }, [ids]);
   const close = () => { if (!busy && !operation.current) setOpen(false); };
   const run = async (action: () => ReturnType<typeof api.assistantCreate>) => {
@@ -72,16 +69,18 @@ export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
   return <>
     {managing && <AssistantPanel onClose={() => setManaging(false)} />}
     {!open && !managing && createPortal(<div className="assistant-task-confirm-launcher">
-      {!!proposals.length && <Button onClick={() => setOpen(true)} aria-haspopup="dialog">待确认任务 · {proposals.length}</Button>}
+      {!!proposals.length && <Button onClick={() => setOpen(true)} aria-haspopup="dialog">待确认 {proposals.length} · 展开</Button>}
       {!!tasks.length && <Button onClick={() => setManaging(true)} aria-haspopup="dialog">{activeTasks.length ? `后台任务 · ${activeTasks.length}` : "任务与汇报"}</Button>}
       {(error || unavailable) && <Button onClick={() => setOpen(true)}>任务状态暂不可用</Button>}
     </div>, document.body)}
     {open && <ProposalDialog busy={busy} onClose={close}>
       {error && <div role="alert"><p>{error}</p><Button disabled={busy} onClick={refresh}>重新读取状态</Button></div>}
       {unavailable && <p role="status">电脑后台暂不可用，任务记录仍保留。</p>}
-      {proposals.map(p => <ProposalCard key={p.requestId} proposal={p} projectPath={p.projectPath ?? source?.projectPath} busy={busy}
+      {proposals.map(p => <details key={p.requestId} className="assistant-proposal-fold">
+        <summary><span>{p.title}</span><small>待确认 · 展开详情</small></summary>
+        <ProposalCard proposal={p} projectPath={p.projectPath ?? source?.projectPath} busy={busy}
         onConfirm={sessionId => { const { createdAt, candidates, ...input } = p; void run(() => api.assistantCreate({ ...input, sessionId })); }}
-        onDiscard={() => { void run(() => api.assistantControl({ id: p.requestId, action: "cancel" })); }} />)}
+        onDiscard={() => { void run(() => api.assistantControl({ id: p.requestId, action: "cancel" })); }} /></details>)}
     </ProposalDialog>}
   </>;
 }

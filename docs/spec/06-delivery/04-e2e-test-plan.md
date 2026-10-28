@@ -13960,3 +13960,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Fresh or cleared assistant conversations show all three welcome bubbles below the overlay titlebar, with at least 12 CSS pixels of clearance. Reserve the toolbar height without depending on the removed in-flow contact header.
 - Existing transcript scroll behavior, ordinary home centering, composer placement and stored data remain unchanged.
 - Automated: `apps/desktop/test/fixtures/assistant-welcome-layout-check.cjs` checks production CSS and welcome text with current empty-state markup at 100%/150% zoom, narrow/wide widths and light/dark themes. This is a browser layout fixture, not packaged Electron E2E; restart/clear-session acceptance remains manual.
+
+
+### Assistant proposal cards stay collapsed by default
+
+- Restored and newly arriving proposals show a compact counted launcher; neither automatically opens a confirmation dialog. Opening it leaves every proposal detail collapsed. Keyboard activation expands one proposal; Escape closes the idle dialog without discarding anything.
+- Confirmation still requires the existing explicit consent and session selection, with synchronous duplicate guards. Discard continues through the existing controller API. Background task management, ordinary conversations, provider retry policy and error presentation remain unchanged.
+- Automated: assistant-task-dialog.test.mjs and assistant-proposal-card.test.mjs; fixtures/assistant-cards-browser-check.cjs mounts the actual task controller and CSS with mocked API, card body and shell. Check four long proposals remain compact and the conversation does not move. Packaged Electron acceptance remains pending.

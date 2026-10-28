@@ -24,16 +24,17 @@ function nodes(tree){if(!tree||typeof tree!=='object')return[];if(Array.isArray(
 const find=(tree,type)=>nodes(tree).find(n=>n.type===type);
 const dialog=tree=>nodes(tree).find(n=>typeof n.type==='function');
 const proposal={requestId:'p',sourceSessionId:'assistant',title:'Inspect',projectPath:'D:/repo',objective:'Read only',acceptance:'Report',createdAt:1,candidates:[]};
-test('old task history never renders in transcript; new proposal opens once and can reopen without cancellation',()=>{
+test('restored and new proposals stay collapsed until explicitly opened',()=>{
  const h=harness();assert.equal(h.render(),null);
- h.view.snapshot.proposals=[proposal];h.render();let tree=h.render();assert.ok(dialog(tree));assert.equal(find(tree,'portal'),undefined);
+ h.view.snapshot.proposals=[proposal];h.render();let tree=h.render();assert.equal(dialog(tree),undefined);assert.ok(find(tree,'portal'));
+ find(tree,'Button').props.onClick();tree=h.render();assert.ok(dialog(tree));assert.equal(find(tree,'details').props.open,undefined);
  dialog(tree).props.onClose();tree=h.render();assert.equal(dialog(tree),undefined);assert.ok(find(tree,'portal'));assert.equal(h.calls.length,0);
  h.view.snapshot={...h.view.snapshot,proposals:[{...proposal}]};tree=h.render();assert.equal(dialog(tree),undefined);
  find(tree,'Button').props.onClick();assert.ok(dialog(h.render()));
  h.view.snapshot.proposals=[];assert.equal(h.render(),null);
 });
 test('confirmation is guarded synchronously and closes only after successful reconciliation',async()=>{
- const h=harness();h.view.snapshot.proposals=[proposal];h.render();let tree=h.render();
+ const h=harness();h.view.snapshot.proposals=[proposal];find(h.render(),'Button').props.onClick();let tree=h.render();
  const card=find(tree,'ProposalCard');card.props.onConfirm(null);card.props.onConfirm(null);dialog(tree).props.onClose();
  assert.equal(h.calls.length,1);assert.ok(dialog(h.render()));assert.equal(h.calls[0].sessionId,null);assert.equal(h.calls[0].candidates,undefined);
  h.resolve({...h.view.snapshot,proposals:[]});await new Promise(ok=>setImmediate(ok));assert.equal(h.render(),null);
