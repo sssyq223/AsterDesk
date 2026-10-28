@@ -14007,3 +14007,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Restored and newly arriving proposals show a compact counted launcher; neither automatically opens a confirmation dialog. Opening it leaves every proposal detail collapsed. Keyboard activation expands one proposal; Escape closes the idle dialog without discarding anything.
 - Confirmation still requires the existing explicit consent and session selection, with synchronous duplicate guards. Discard continues through the existing controller API. Background task management, ordinary conversations, provider retry policy and error presentation remain unchanged.
 - Automated: assistant-task-dialog.test.mjs and assistant-proposal-card.test.mjs; fixtures/assistant-cards-browser-check.cjs mounts the actual task controller and CSS with mocked API, card body and shell. Check four long proposals remain compact and the conversation does not move. Packaged Electron acceptance remains pending.
+
+
+### Assistant memory freshness without routine disclaimers
+
+- Stable background, preferences and decisions may be reused directly. A historical pending restart or task status must not be asserted as current fact when freshness affects the answer; qualify the observation or check only the relevant state. New user information supersedes older records.
+- Do not append a generic stale-memory disclaimer to every response or automatically start an investigation. No dedicated application-status tool is introduced.
+- Automated: `assistant-prompt.test.ts` protects the prompt contract; this is not proof of model compliance. Manual acceptance: ask about a stable branch decision, then provide a new restart observation against an older handoff and ask about progress. Verify concise answers, no repeated disclaimers, and no claim that restart proves Goal acceptance.
