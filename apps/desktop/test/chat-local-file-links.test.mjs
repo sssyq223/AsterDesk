@@ -12,6 +12,8 @@ import {
   localPathFromLinkDestination,
   LOCAL_FILE_HREF_SCHEME,
   remarkChatFileLinks,
+  resolvePreviewTarget,
+  splitChatText,
 } from "../src/lib/chat-links.ts";
 
 const markdownSource = await readFile(
@@ -151,4 +153,72 @@ test("the renderer wires the transform, the scheme, and the path tooltip", () =>
   assert.match(markdownSource, /const localFilePath = decodeLocalFileHref\(href\);/);
   assert.match(markdownSource, /title=\{anchorTitle\}/);
   assert.equal(LOCAL_FILE_HREF_SCHEME, "asterdesk-file");
+});
+
+/*
+ * The same gap from the other direction: a path the assistant wrapped in
+ * backticks, and a bare Windows path typed straight into prose. Both were plain
+ * text, because `inlineCode` was skipped outright and the scan only understood
+ * `/`-separated shapes, so `C:\...` was chopped to its leaf name.
+ */
+const BARE_SCRIPT = "C:\\Users\\me\\scratch\\Reset-Assistant.cmd";
+
+function paragraph(children) {
+  return { type: "root", children: [{ type: "paragraph", children }] };
+}
+
+test("a backticked path becomes a link while real code stays code", () => {
+  const tree = paragraph([
+    { type: "inlineCode", value: BARE_SCRIPT },
+    { type: "inlineCode", value: "npm run build" },
+    { type: "inlineCode", value: "`literal`" },
+  ]);
+  linkifyMdastTree(tree, "D:\\AsterDesk");
+  const [path, command, literal] = tree.children[0].children;
+  assert.equal(path.type, "link");
+  assert.equal(decodeLocalFileHref(path.url), BARE_SCRIPT);
+  assert.equal(path.children[0].value, BARE_SCRIPT, "the visible text keeps its backticks-free path");
+  // A command with a space, and a snippet that is not a path, keep code styling.
+  assert.equal(command.type, "inlineCode");
+  assert.equal(command.value, "npm run build");
+  assert.equal(literal.type, "inlineCode");
+});
+
+test("a bare windows path links even when it lives outside the workspace", () => {
+  const tree = paragraph([
+    { type: "text", value: `双击 ${BARE_SCRIPT} 运行。` },
+  ]);
+  linkifyMdastTree(tree, "D:\\AsterDesk");
+  const link = tree.children[0].children.find((node) => node.type === "link");
+  assert.ok(link, "the drive-qualified path must be linkified");
+  // The whole path survives; the old scan matched only the `Reset-Assistant.cmd`
+  // tail, which resolved to nothing outside the root and stayed plain text.
+  assert.equal(decodeLocalFileHref(link.url), BARE_SCRIPT);
+  assert.equal(link.children[0].value, BARE_SCRIPT);
+});
+
+test("a drive path under the workspace still resolves to a workspace-relative target", () => {
+  const target = resolvePreviewTarget("D:\\AsterDesk\\apps\\desktop\\package.json", "D:\\AsterDesk");
+  assert.equal(target?.kind, "file");
+  assert.equal(target?.path, "apps/desktop/package.json");
+});
+
+test("sentence punctuation stays outside the link", () => {
+  // The scan is greedy, so `...\Reset-Assistant.cmd.` swallowed the period and
+  // the whole reference then failed to resolve, leaving the path unlinked.
+  const segments = splitChatText(`脚本在 ${BARE_SCRIPT}. 然后运行。`, "D:\\AsterDesk");
+  const target = segments.find((segment) => segment.kind === "target");
+  assert.ok(target, "the path before the period must still linkify");
+  assert.equal(target.text, BARE_SCRIPT);
+  assert.equal(segments.at(-1).text, ". 然后运行。");
+
+  // A trailing colon or comma is punctuation too, not part of the path.
+  for (const tail of [",", ";", "!", "?", "。", "，"]) {
+    const parts = splitChatText(`${BARE_SCRIPT}${tail}`, "D:\\AsterDesk");
+    assert.equal(
+      parts.find((segment) => segment.kind === "target")?.text,
+      BARE_SCRIPT,
+      `trailing ${tail} must not be absorbed`,
+    );
+  }
 });

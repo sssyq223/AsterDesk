@@ -37,8 +37,11 @@ const KNOWN_BARE_NAMES = new Set([
   "CHANGELOG",
 ]);
 
+// Accepts both separators and a drive prefix: a Windows path arrives as
+// `C:\Users\me\x.cmd`, and rejecting it here dropped the token before the
+// resolver could keep it.
 const FILE_TOKEN_RE =
-  /^(?:~\/|\/)?(?:\.{1,2}\/)?[\p{L}\p{N}_@+.-]+(?:\/[\p{L}\p{N}_@+.-]+)*(?::\d+(?:-\d+)?(?::\d+)?)?$/u;
+  /^(?:[A-Za-z]:)?(?:~[\\/]|[\\/])?(?:\.{1,2}[\\/])?[\p{L}\p{N}_@+.-]+(?:[\\/][\p{L}\p{N}_@+.-]+)*(?::\d+(?:-\d+)?(?::\d+)?)?$/u;
 
 const AT_QUOTED_RE = /^@"([^"\n]+)"$/;
 const AT_UNQUOTED_RE = /^@(\/?[^\s]+)$/;
@@ -61,10 +64,14 @@ function leafName(path: string): string {
 }
 
 function isLikelyFilePath(path: string): boolean {
-  const base = path.split("/").pop() ?? "";
+  // A Windows path arrives with `\`, so the leaf and the "has a separator"
+  // test both have to read either separator; otherwise `C:\...\x.cmd` looked
+  // like a single bare name and failed the extension allowlist.
+  const normalized = path.replaceAll("\\", "/");
+  const base = normalized.split("/").pop() ?? "";
   const dotIndex = base.lastIndexOf(".");
   const ext = dotIndex > 0 ? base.slice(dotIndex + 1).toLowerCase() : "";
-  if (path.includes("/")) {
+  if (normalized.includes("/")) {
     if (ext && ext.length <= 8) return true;
     if (KNOWN_BARE_NAMES.has(base)) return true;
     return false;
@@ -375,8 +382,14 @@ export function resolvePreviewTarget(
   }
   const file = parseFileRef(trimmed);
   if (!file) return null;
+  // Prefer the workspace-relative form so the work-panel preview can still
+  // open files that live under the root. Only a drive path that falls outside
+  // it survives as an absolute local path, which the OS handler can open and
+  // the renderer turns into the internal file scheme.
   const rel = toWorkspaceRel(file, root, baseDir);
-  return rel ? { kind: "file", path: rel } : null;
+  if (rel) return { kind: "file", path: rel };
+  if (isWindowsAbsolutePath(file)) return { kind: "file", path: file };
+  return null;
 }
 
 /** Tool-call args → preview target (Read/Write/Edit paths, fetch URLs). */
@@ -417,8 +430,15 @@ export type ChatTextSegment =
 // instead of chipping a suffix that could never open. The extension tail
 // uses `(?![A-Za-z0-9_])` rather than `\b`: in unicode mode `\b` treats CJK
 // letters as word characters, which would stop `App.tsx文件` from linking.
+//
+// A drive-qualified path is scanned first because it is the one shape whose
+// separator is `\`, which none of the other alternatives accept: without it
+// `C:\Users\me\x.cmd` was chopped to the bare `x.cmd` tail, and that tail only
+// resolved when the same leaf happened to sit under the workspace root. The
+// run stops at whitespace, quotes, and the punctuation that ends a sentence,
+// and a trailing dot is trimmed below so `...done.` keeps its period.
 const SCAN_RE =
-  /@"[^"\n]+"|@[^\s]+|https?:\/\/[^\s<>"'()[\]{}]+|(?:~\/)?\/?\.{1,2}\/(?:[\p{L}\p{N}_@+.-]+\/)*[\p{L}\p{N}_@+.-]+(?::\d+(?::\d+)?)?|(?:~\/)?\/?(?:[\p{L}\p{N}_@+.-]+\/)+[\p{L}\p{N}_@+.-]+(?::\d+(?::\d+)?)?|[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_])/gu;
+  /@"[^"\n]+"|@[^\s]+|https?:\/\/[^\s<>"'()[\]{}]+|[A-Za-z]:[\\/][^\s<>"'|?*]+|(?:~\/)?\/?\.{1,2}\/(?:[\p{L}\p{N}_@+.-]+\/)*[\p{L}\p{N}_@+.-]+(?::\d+(?::\d+)?)?|(?:~\/)?\/?(?:[\p{L}\p{N}_@+.-]+\/)+[\p{L}\p{N}_@+.-]+(?::\d+(?::\d+)?)?|[\p{L}\p{N}_@+-][\p{L}\p{N}_@+.-]*\.[A-Za-z0-9]{1,8}(?![A-Za-z0-9_])/gu;
 
 /**
  * Split plain chat text (user messages) into literal runs and previewable
@@ -435,13 +455,22 @@ export function splitChatText(
   for (const match of text.matchAll(SCAN_RE)) {
     const raw = match[0];
     const start = match.index ?? 0;
-    const target = resolvePreviewTarget(raw, root, baseDir);
+    // A path ends a sentence as often as not (`...\Reset-Assistant.cmd.`), and
+    // the scan is greedy, so the period lands inside the token and the whole
+    // reference then fails to resolve. Retry once without the punctuation and
+    // leave it behind as literal text.
+    let token = raw;
+    let target = resolvePreviewTarget(token, root, baseDir);
+    while (!target && token.length > 1 && /[.,;:!?。，；：！？、]$/.test(token)) {
+      token = token.slice(0, -1);
+      target = resolvePreviewTarget(token, root, baseDir);
+    }
     if (!target) continue;
     if (start > last) segments.push({ kind: "text", text: text.slice(last, start) });
     const label =
-      target.kind === "file" ? leafName(target.path) : raw;
-    segments.push({ kind: "target", text: raw, label, target });
-    last = start + raw.length;
+      target.kind === "file" ? leafName(target.path) : token;
+    segments.push({ kind: "target", text: token, label, target });
+    last = start + token.length;
   }
   if (segments.length === 0) return [{ kind: "text", text }];
   if (last < text.length) segments.push({ kind: "text", text: text.slice(last) });
@@ -463,7 +492,8 @@ export type MdastNode = {
 
 const SKIP_MDAST = new Set([
   "code",
-  "inlineCode",
+  // `inlineCode` is handled explicitly: a bare path in backticks is a file
+  // reference, while anything else keeps its code styling untouched.
   "link",
   "image",
   "definition",
@@ -493,6 +523,22 @@ export function linkifyMdastTree(
     for (const child of node.children) {
       if (!child || typeof child.type !== "string") continue;
       if (child.type === "link") encodeLocalLinkNode(child, source);
+      // Inline code that holds nothing but a path is a file reference, not
+      // code: assistants wrap paths in backticks to keep them intact, and the
+      // reader still expects to open them. The code node is wrapped rather than
+      // replaced, so the path keeps its code styling and its source span (the
+      // transcript search locates hits on those offsets). Only an exact
+      // single-token value converts, so real snippets are untouched.
+      if (!nextSkip && child.type === "inlineCode" && typeof child.value === "string") {
+        const code = child.value.trim();
+        if (code && !/\s/.test(code)) {
+          const target = resolvePreviewTarget(code, root, baseDir);
+          if (target) {
+            next.push({ type: "link", url: hrefForTarget(target), children: [child] });
+            continue;
+          }
+        }
+      }
       if (!nextSkip && child.type === "text" && typeof child.value === "string") {
         const segments = splitChatText(child.value, root, baseDir);
         if (segments.length === 1 && segments[0].kind === "text") {
