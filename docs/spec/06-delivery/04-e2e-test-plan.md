@@ -23,6 +23,23 @@
 
 ## 1. Goals
 
+### E2E-TRANSCRIPT-budgeted-tool-details
+
+- Use synthetic history with more than ten turns, a turn above 512 KiB / 256
+  records, tool results above 64 KiB, and ordinary assistant text above 4 KiB.
+- Switch sessions, refresh, load earlier, and navigate a search hit. Verify UI
+  requests pass both budgets, ordinary pages retain complete turns (at most ten),
+  and one oversized turn remains accessible. Ordinary text retains its old cap.
+- Collapsed tools make no detail requests. Open a display-truncated row and
+  verify one exact-ID read, a busy state, and the original full text/copy value
+  through the existing tool presentation. Execution truncation stays visible.
+- Delay the response, collapse or switch panes/messages/revisions, then settle
+  it: no stale full content may appear or enter the session cache. Reopen and
+  simulate a read error/missing message; Retry must recover without duplicates.
+- Automated boundary/hook coverage: `tool-message-detail.test.mjs`,
+  `history-read-contract.test.mjs`, and `transcript-reading.test.mjs`.
+  Native-app E2E remains a separate validation step; these tests use no real data.
+
 ### E2E-PLUGIN-appearance-extension-lifecycle
 
 - **Preconditions:** A fixture plugin declares `ui.theme`, `ui.settings`, one

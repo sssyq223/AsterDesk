@@ -266,6 +266,9 @@ export function registerSessionIpc({
             messageLimit?: number;
             conversationLimit?: number;
             contentLimit?: number;
+            toolContentLimit?: number;
+            historyByteBudget?: number;
+            historyRecordBudget?: number;
           },
     ) => {
       if (!host) throw new Error("host unavailable");
@@ -294,6 +297,12 @@ export function registerSessionIpc({
           ...(Number.isInteger(request.contentLimit) && request.contentLimit! > 0
             ? { contentLimit: request.contentLimit }
             : {}),
+          ...(Number.isInteger(request.toolContentLimit) && request.toolContentLimit! > 0
+            ? { toolContentLimit: request.toolContentLimit } : {}),
+          ...(Number.isInteger(request.historyByteBudget) && request.historyByteBudget! > 0
+            ? { historyByteBudget: request.historyByteBudget } : {}),
+          ...(Number.isInteger(request.historyRecordBudget) && request.historyRecordBudget! > 0
+            ? { historyRecordBudget: request.historyRecordBudget } : {}),
         }),
         sessionCapabilityContext(),
       ]);
@@ -302,6 +311,23 @@ export function registerSessionIpc({
         : result;
     },
   );
+  handle(IPC.invoke.sessionGetMessage, async (input?: { id?: unknown; messageId?: unknown }) => {
+    if (!host) throw new Error("host unavailable");
+    const id = typeof input?.id === "string" ? input.id.trim() : "";
+    const messageId = typeof input?.messageId === "string" ? input.messageId.trim() : "";
+    if (!id || !messageId || id.length > 256 || messageId.length > 256) {
+      throw Object.assign(new Error("session id and message id required (at most 256 characters)"), {
+        errorCode: ErrorCodes.INVALID_ARGUMENT,
+      });
+    }
+    // Native transcripts are source-owned; never fall through to another backend.
+    if (id.startsWith("native-pi:")) {
+      throw Object.assign(new Error("Native Pi message detail reads are not supported"), {
+        errorCode: ErrorCodes.INVALID_ARGUMENT,
+      });
+    }
+    return host.call("session.getMessage", { id, messageId });
+  });
   handle(IPC.invoke.sessionCollaboration, async (input?: { sessionId?: unknown }) => {
     if (!host) throw new Error("host unavailable");
     const sessionId = typeof input?.sessionId === "string" ? input.sessionId.trim() : "";

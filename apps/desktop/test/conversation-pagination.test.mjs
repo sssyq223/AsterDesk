@@ -35,7 +35,7 @@ test('ordinary history requests groups, coalesces requests and preserves live ta
  const live=state.messages;
  const pending=runtime.actions.loadTranscriptPage('s','before');
  await runtime.actions.loadTranscriptPage('s','before');assert.equal(calls.length,1);
- assert.deepEqual(calls[0],{messageBefore:78,conversationLimit:10,contentLimit:65536});
+ assert.deepEqual(calls[0],{messageBefore:78,conversationLimit:10,contentLimit:65536,toolContentLimit:4096,historyByteBudget:524288,historyRecordBudget:256});
  resolve({session:{messages:rows.slice(18,78),messageStart:18,messageEnd:78,hasMoreBefore:true,hasMoreAfter:true}});await pending;
  assert.equal(state.messages,live);assert.equal(state.transcriptViews.s.messages.length,120);
  assert.equal(state.transcriptViews.s.messageStart,18);

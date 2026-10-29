@@ -323,6 +323,48 @@ to later refresh and inference; the vendor picker does not collect them.
   positions, clamped against the cached transcript layout rather than the
   deduplicated session index counter, and a window is served by seeking to its
   first selected line instead of scanning the history before it.
+  Alternatively, `conversationLimit` (integer `1..50`) selects complete
+  conversations and excludes `messageLimit`/`messageAround`. Boundaries retain
+  host `turn_id` ownership and exclude steering/nested user messages; leading
+  system/import records belong to the first conversation. The newest in-progress
+  conversation includes all currently persisted records, without waiting for completion.
+  Optional UI-only `historyByteBudget` and `historyRecordBudget` require
+  `conversationLimit` and cannot combine with `summaryOnly: true`, `messageLimit`,
+  or `messageAround`. Each must be a positive unsigned 64-bit JSON integer;
+  zero, negative, fractional, null, nonnumeric, and out-of-range values return
+  `INVALID_PARAMS` (1002). Large valid budgets are compared without allocating
+  from or adding to them. Budgeted pages cap `conversationLimit` at ten;
+  unbudgeted conversation reads retain their existing `1..50` behavior.
+  The UI requests `conversationLimit: 10`, `historyByteBudget: 524288` (512 KiB),
+  and `historyRecordBudget: 256`, alongside its existing `contentLimit` preview.
+  Before decoding full message records, the host selects the newest contiguous
+  complete conversations using the cached physical message offsets and request
+  boundaries. It stops before adding an older conversation that would exceed
+  either supplied budget, never skips a conversation, and always includes at
+  least one complete conversation when the requested range is nonempty, even
+  when that conversation alone exceeds both budgets. The record budget counts
+  physical message lines before last-write deduplication. The byte budget counts
+  the source offset span (conservatively including intervening/trailing
+  compaction lines), not serialized response bytes, retained memory, or a hard
+  response-size ceiling. Checkpoint previews/newest full checkpoint behavior and
+  the `contentLimit` tool/text projection remain unchanged. Physical
+  `messageStart`/`messageEnd` and `hasMoreBefore`/`hasMoreAfter` semantics do not
+  change; use the returned start for the next older page. Omitting budgets
+  preserves existing reads; model `session.getContext`/restoration never uses
+  these UI budgets.
+  Optional `toolContentLimit` independently overrides `contentLimit` for
+  `role: "tool"` rows (including `navigationParent`); other roles continue to use
+  `contentLimit`. It accepts positive unsigned JSON integers, clamps at 262144
+  characters like `contentLimit`, and rejects invalid/zero values with
+  `INVALID_PARAMS` (1002). It cannot combine with `summaryOnly: true`.
+  The desktop uses `toolContentLimit: 4096` and `contentLimit: 65536`.
+  The cap applies to canonical text/thinking blocks and structured tool
+  arguments/results before UI projection, not just the top-level `content`.
+  `UiMessage.displayTruncated: true` identifies actual display clipping
+  (including structured values); false is omitted and defaults to false on
+  input. It is display-only, never written into transcript metadata or used in
+  model reconstruction. No-limit reads and message detail remain lossless and
+  omit the marker; supplying a budget alone does not truncate message content.
   Optional `messageAround` centers that window on a stable message ID resolved
   against the canonical file, requires `messageLimit`, and excludes
   `messageBefore`. Missing IDs return no session. The focused user/assistant
@@ -333,6 +375,16 @@ to later refresh and inference; the vendor picker does not collect them.
   contains the latest matching Task tool-call projection from the same canonical
   transcript. It is capped separately and does not widen the window or alter its
   cursors. Ordinary and uncapped reads omit this navigation-only field.
+- `session.getMessage` — `{ id, messageId }` returns `{ message: UiMessage | null }`
+  with complete canonical display content for exactly one message in the given
+  live session. Both parameters must be nonempty strings; unsafe native session
+  paths are rejected with `INVALID_PARAMS` (1002). Missing/deleted sessions,
+  unknown message IDs, and IDs belonging only to another session return null.
+  It uses the transcript layout's physical offsets and reverse identity lookup
+  to preserve last-write-wins for duplicate physical records, then decodes only
+  the selected message in full. No checkpoint payloads/model restoration,
+  Agent construction, or history mutation occur. Tool disclosure may cache this
+  response locally; it does not replace the model context or paginated history.
 - `session.delete`
 - `session.getScratchPath` — the session's scratch directory (D114), created
   on demand

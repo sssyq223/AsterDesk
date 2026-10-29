@@ -68,14 +68,17 @@ export function createTranscriptSlice({
   async function refreshActionPage(sessionId: string): Promise<void> {
     const detail = await api.getSession(sessionId, {
       conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
+      contentLimit: 64 * 1024,
+      toolContentLimit: 4096,
+      historyByteBudget: 512 * 1024,
+      historyRecordBudget: 256,
     });
     if (!detail.session) return;
-    const page = boundTranscriptToConversationPage(
-      detail.session.messages, TRANSCRIPT_CONVERSATION_PAGE_SIZE,
-    );
+    const page = detail.session.messages;
     const history = {
-      messageStart: (detail.session.messageStart ?? 0) + (detail.session.messages.length - page.length),
-      hasMoreBefore: Boolean(detail.session.hasMoreBefore) || (detail.session.messages.length - page.length) > 0,
+      messageStart: detail.session.messageStart ?? 0,
+      hasMoreBefore: Boolean(detail.session.hasMoreBefore),
+      contentLimited: true,
     };
     runtime.cacheSessionTranscript(sessionId, page, history);
     set((current) => current.activeSessionId === sessionId ? {
@@ -541,7 +544,10 @@ export function createTranscriptSlice({
       if (native) {
         // Native Pi is source-owned: refresh, never rewrite its messages.
         try {
-          const detail = await api.getSession(sessionId, { conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE, contentLimit: 64 * 1024 });
+          const detail = await api.getSession(sessionId, {
+            conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE, contentLimit: 64 * 1024,
+            toolContentLimit: 4096, historyByteBudget: 512 * 1024, historyRecordBudget: 256,
+          });
           if (detail.session && isOriginalTurn()) {
             const rows = stoppedRows(detail.session.messages ?? []);
             const window = { messageStart: detail.session.messageStart ?? 0,

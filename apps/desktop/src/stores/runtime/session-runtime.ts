@@ -5,7 +5,7 @@ import type {
   UiMessage,
 } from "@asterdesk/shared";
 import { applyMessageUpdate } from "@asterdesk/shared";
-import { api } from "../../lib/api";
+import { api, type SessionHistoryReadOptions } from "../../lib/api";
 import { createNavigationIntentController } from "../../lib/navigation-intent";
 import {
   dedupeSessionMessages,
@@ -74,12 +74,7 @@ export type SessionRuntime = {
   syncTranscriptProjection: (state: AppState, previous: AppState) => void;
   loadSessionDetail: (
     id: string,
-    options?: {
-      messageBefore?: number;
-      messageLimit?: number;
-      conversationLimit?: number;
-      contentLimit?: number;
-    },
+    options?: SessionHistoryReadOptions,
   ) => ReturnType<typeof api.getSession>;
   loadFullSessionMessages: (id: string, cache?: boolean) => Promise<UiMessage[] | null>;
   insertOptimisticUserMessage: (sessionId: string, message: UiMessage) => void;
@@ -163,15 +158,13 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
 
   function loadSessionDetail(
     id: string,
-    options?: {
-      messageBefore?: number;
-      messageLimit?: number;
-      conversationLimit?: number;
-      contentLimit?: number;
-    },
+    options?: SessionHistoryReadOptions,
   ) {
     const requestKey = JSON.stringify([id, options?.messageBefore ?? null,
-      options?.messageLimit ?? null, options?.conversationLimit ?? null, options?.contentLimit ?? null]);
+      options?.messageAround ?? null, options?.messageLimit ?? null,
+      options?.conversationLimit ?? null, options?.contentLimit ?? null,
+      options?.toolContentLimit ?? null, options?.historyByteBudget ?? null,
+      options?.historyRecordBudget ?? null]);
     const active = sessionDetailLoads.get(requestKey);
     if (options?.messageBefore === undefined) displayedDetailRequests.set(id, requestKey);
     if (active) return active;

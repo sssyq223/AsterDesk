@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -8,6 +9,8 @@ import {
 import { useTranslation } from "react-i18next";
 import type { UiMessage } from "@asterdesk/shared";
 import { formatToolDuration } from "../../../lib/tool-display";
+import { useToolMessageDetail } from "../../../hooks/use-tool-message-detail";
+import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { toolResultPayload } from "../../../lib/tool-presentation";
 import {
   delegationIsCreating,
@@ -135,7 +138,7 @@ function SubagentFailureCard({
  * Reports and counters remain omitted from this compact surface.
  */
 export function SubagentDetail({
-  message,
+  message: preview,
   delegate,
   delegationStatuses,
   delegationFailures,
@@ -148,6 +151,9 @@ export function SubagentDetail({
   delegationTimings?: ReadonlyMap<string, SubagentTiming>;
 }) {
   const { t } = useTranslation();
+  const sessionId = useContext(ToolDetailSessionContext);
+  const detail = useToolMessageDetail(sessionId ?? undefined, preview, true);
+  const message = detail.message;
   const agentName = delegateAgentName(message, delegate);
   const modelId = delegateModelId(message);
   const thinkingLevel = delegateThinkingLevel(message);
@@ -268,6 +274,10 @@ export function SubagentDetail({
           ) : null}
         </div>
       </header>
+      {detail.busy ? <p role="status" aria-busy="true">{t("common.loading")}</p> : null}
+      {detail.error ? <div role="alert"><p>{detail.error}</p>
+        <button type="button" onClick={detail.retry}>{t("search.retry")}</button>
+      </div> : null}
       <section className="subagent-detail-task" aria-labelledby={taskLabelId}>
         <div className="subagent-detail-section-label" id={taskLabelId}>
           {t("panel.subagentTask")}

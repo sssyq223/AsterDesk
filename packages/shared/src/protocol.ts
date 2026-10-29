@@ -94,6 +94,7 @@ export const IPC = {
     sessionSearch: "asterdesk/session/search",
     sessionSearchContext: "asterdesk/session/searchContext",
     sessionGet: "asterdesk/session/get",
+    sessionGetMessage: "asterdesk/session/getMessage",
     sessionCollaboration: "asterdesk/session/collaboration",
     /** Validate and select a durable session from a reviewed host operation. */
     sessionOpen: "asterdesk/session/open",

@@ -81,7 +81,8 @@ test("a search jump keeps complete focused text without changing live/model inpu
   });
   const live = r.get().messages;
   await r.navigateTranscript(target("old"));
-  assert.deepEqual(calls, [["s", { messageAround: "old", messageLimit: 60, contentLimit: 65536 }]]);
+  assert.deepEqual(calls, [["s", { messageAround: "old", messageLimit: 60, contentLimit: 65536,
+    toolContentLimit: 4096 }]]);
   assert.equal(r.visible()[0].content, content);
   assert.equal(r.view().focus.messageId, "old");
   assert.equal(r.view().loading, null);
@@ -170,6 +171,9 @@ test("ordinary history uses the same page ownership and keeps receiving live out
     "continue the reading cursor, not the live cache cursor",
   );
   assert.equal(calls[1].conversationLimit, 10);
+  assert.equal(calls[1].historyByteBudget, 512 * 1024);
+  assert.equal(calls[1].historyRecordBudget, 256);
+  assert.equal(calls[1].toolContentLimit, 4096);
   assert.equal(calls[1].messageLimit, undefined);
   assert.deepEqual(
     r.visible().map((m) => m.id),

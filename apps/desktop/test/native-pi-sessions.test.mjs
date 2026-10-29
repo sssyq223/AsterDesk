@@ -17,7 +17,7 @@ test("native abort bypasses smart-stop rewrite and refreshes source detail", () 
   const abort = transcript.slice(transcript.indexOf("abort: async"));
   assert.match(abort, /api\.abort\(sessionId\)/);
   const branch = abort.slice(abort.indexOf("      if (native) {"), abort.indexOf("      if (native ||"));
-  assert.match(branch, /await api\.getSession\(sessionId, \{ conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE/);
+  assert.match(branch, /await api\.getSession\(sessionId, \{\s*conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE/);
   assert.doesNotMatch(branch, /replaceSessionMessages/);
 
 });

@@ -200,6 +200,21 @@ impl TranscriptLayout {
     pub fn message_count(&self) -> usize {
         self.message_offsets.len()
     }
+
+    /// Source span for physical message lines, without reading their bodies.
+    /// Intervening/trailing checkpoint lines are conservatively included.
+    pub fn message_source_bytes(&self, start: usize, end: usize) -> u64 {
+        let end = end.min(self.message_count());
+        if start >= end {
+            return 0;
+        }
+        let end_offset = self
+            .message_offsets
+            .get(end)
+            .copied()
+            .unwrap_or(self.file_len);
+        end_offset.saturating_sub(self.message_offsets[start])
+    }
 }
 
 /// Resolve a stable ID without materializing historical message bodies. The
@@ -733,6 +748,9 @@ enum CheckpointRead { Full, Page, None }
 #[cfg(test)]
 thread_local! { static INDEXED_CHECKPOINT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
+#[cfg(test)]
+thread_local! { pub(crate) static INDEXED_MESSAGE_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
 pub fn read_transcript_window_with_layout(
     data_dir: &Path,
     session_id: &str,
@@ -846,6 +864,8 @@ fn read_indexed_window(
         }
         let trimmed = line.trim();
         if is_message {
+            #[cfg(test)]
+            INDEXED_MESSAGE_READS.with(|count| count.set(count.get() + 1));
             match serde_json::from_str::<MessageRecord>(trimmed) {
                 Ok(record) => out.messages.push(record),
                 Err(error) => {
@@ -1879,4 +1899,19 @@ mod tests {
         assert_eq!(read.messages[0].blocks, message.blocks);
     }
 
+    #[test]
+    fn source_byte_budget_uses_offsets_including_checkpoint_gaps_without_io() {
+        let layout = TranscriptLayout {
+            message_offsets: vec![100, 200, 10_000, 10_100],
+            compaction_offsets: vec![300, 10_200],
+            file_len: 20_000,
+            ..Default::default()
+        };
+        assert_eq!(layout.message_source_bytes(0, 2), 9_900);
+        assert_eq!(layout.message_source_bytes(2, 4), 10_000);
+        assert_eq!(layout.message_source_bytes(2, usize::MAX), 10_000);
+        assert_eq!(layout.message_source_bytes(4, 4), 0);
+        assert_eq!(layout.message_source_bytes(usize::MAX, 0), 0);
+        assert_eq!(TranscriptLayout::default().message_source_bytes(0, 1), 0);
+    }
 }
