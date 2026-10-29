@@ -10,7 +10,7 @@ type Host = { call<T>(method: string, params?: Record<string, unknown>): Promise
 type Input = { requestId: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string; reportAt?: number; sessionId?: string | null };
 type Registration = { input: Input; expiresAt: number; grant?: AssistantTaskGrant; activated?: boolean; cancelled?: boolean; revoked?: boolean; error?: string; retryAt?: number };
 type Proposal = { input: Input; createdAt: number; candidates?: Candidate[]; cancelled?: boolean };
-type State = { version: 1; primarySessionId?: string; sessions: { projectPath: string; sessionId: string }[]; registrations: Registration[]; proposals?: Proposal[]; reports: (TaskReport & { key: string })[] };
+type State = { version: 1; primarySessionId?: string; sessions: { projectPath?: string; sessionId: string }[]; registrations: Registration[]; proposals?: Proposal[]; reports: (TaskReport & { key: string })[] };
 export type AssistantControllerDependencies = {
   dataDir: string; host: () => Host | null; available: () => boolean; now?: () => number;
   collaboration: {
@@ -39,7 +39,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     if (loaded) return;
     try {
       const value = JSON.parse(await readFile(path, "utf8")) as State;
-      if (value?.version !== 1 || !Array.isArray(value.sessions) || !Array.isArray(value.registrations) || !Array.isArray(value.reports) || (value.proposals !== undefined && !Array.isArray(value.proposals)) || value.registrations.some(r => !r.input?.requestId || !r.input?.sourceSessionId || !Number.isFinite(r.expiresAt)) || value.sessions.some(s => !s.projectPath || !s.sessionId)) throw Error("助理任务登记文件损坏，已停止调度；不会自动清空");
+      if (value?.version !== 1 || !Array.isArray(value.sessions) || !Array.isArray(value.registrations) || !Array.isArray(value.reports) || (value.proposals !== undefined && !Array.isArray(value.proposals)) || value.registrations.some(r => !r.input?.requestId || !r.input?.sourceSessionId || !Number.isFinite(r.expiresAt)) || value.sessions.some(s => !s.sessionId || s.projectPath !== undefined && (typeof s.projectPath !== "string" || !s.projectPath.trim()))) throw Error("助理任务登记文件损坏，已停止调度；不会自动清空");
       state = value;
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     loaded = true;
@@ -154,6 +154,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       if ((state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).length >= 10) throw Error("请先处理待确认提案");
       await validateSelection(input);
       const project = input.projectPath ?? state.sessions.find(s => s.sessionId === sessionId)!.projectPath;
+      if (!project) throw Error("Project task requires an explicit project directory");
       const candidates = await sessionCandidates(project,sessionId);
       if (input.sessionId && !candidates.some(c => c.sessionId === input.sessionId)) candidates.push(...await sessionCandidates(project,sessionId,undefined,input.sessionId));
       const proposal: Proposal = {input,createdAt:now(),candidates}; const next = structuredClone(state); (next.proposals ??= []).push(proposal); await save(next); deps.changed(); return receipt(proposal);
@@ -181,13 +182,13 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     }),
     snapshot: () => serial(snapshot),
     open: (_projectPath?: string) => serial(async () => {
-      await load(); const home = join(deps.dataDir,"assistant","workspace"); await mkdir(home,{recursive:true}); const project = await canonical(home);
+      await load();
       const existing = state.sessions.find(s => s.sessionId === state.primarySessionId);
       if (existing) { const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, messageLimit: 1, contentLimit: 1 }); if (value.session) { await host().call("session.assistant.register", {sessionId:existing.sessionId}); return existing; } throw Error("助理会话已被删除；请先处理关联任务，暂不自动创建替代会话"); }
-      const { session } = await host().call<{ session: { id: string } }>("session.create", { projectPath: project, title: "私人助理", mode: "agent", permissionMode: "ask" });
+      const { session } = await host().call<{ session: { id: string } }>("session.create", { title: "私人助理", mode: "agent", permissionMode: "ask" });
       if (!session?.id) throw Error("创建助理会话失败");
       await host().call("session.assistant.register", {sessionId:session.id});
-      const next = structuredClone(state), entry = { projectPath: project, sessionId: session.id }; next.primarySessionId = session.id; next.sessions.push(entry); await save(next); deps.changed(); return entry;
+      const next = structuredClone(state), entry = { sessionId: session.id }; next.primarySessionId = session.id; next.sessions.push(entry); await save(next); deps.changed(); return entry;
     }),
     create: (raw: Input) => serial(async () => {
       await load(); const input: Input = { requestId: clean(raw?.requestId,80), sourceSessionId: clean(raw?.sourceSessionId,200), sessionId:raw?.sessionId == null ? null : clean(raw.sessionId,200), ...(raw?.projectPath !== undefined ? {projectPath:await resolveProject(raw.projectPath)} : {}), title: clean(raw?.title,200), objective: clean(raw?.objective,16000), acceptance: clean(raw?.acceptance,8000), ...(raw?.reportAt !== undefined ? { reportAt: raw.reportAt } : {}) };

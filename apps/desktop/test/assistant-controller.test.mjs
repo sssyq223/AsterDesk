@@ -1,20 +1,139 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { register } from 'node:module';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile, rm, stat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const {createAssistantController}=await import('../electron/main/services/assistant-controller.ts');
-async function fixture(t) {
+async function fixture(t, ledger) {
  const dir=await mkdtemp(join(process.env.PI_SCRATCH_DIR,'assistant-controller-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  let time=100000,available=true,failGrant=false,seq=0,changes=0;const receipts=new Map(),grants=new Map(),messages=new Map(),sessions=[];const calls=[];
  const host={async call(method,input){calls.push([method,input]);if(method==='session.assistant.register')return {registered:true};if(method==='memory.assistantSessions')return {sessions:[{sessionId:'old',title:'Project',running:false}],hasMore:false};if(method==='projects.list')return {projects:[{path:dir}]};if(method==='session.create'){const session={id:'assistant',projectPath:dir};sessions.push(session);return {session}}if(method==='session.get')return {session:sessions.find(s=>s.id===input.id)};if(method==='session.list')return {sessions};if(method==='session.collaboration.result')return {message:messages.get(input.messageId)};if(method==='session.collaboration.status')return {status:sessions.find(s=>s.id===input.sessionId)?.liveStatus??'idle'};throw Error(method)}};
  const deps={dataDir:dir,host:()=>host,available:()=>available,now:()=>time,changed(){changes++},log(){},collaboration:{async drain(){},async createDesktopTaskGrant(source,{taskId,expiresAt,projectPath}){if(failGrant)throw Error('offline');if(!grants.has(taskId))grants.set(taskId,{id:taskId,sourceSessionId:source,projectPath:projectPath||dir,expiresAt,pluginId:'asterdesk.desktop-assistant'});return grants.get(taskId)},async dispatchTaskGrant(grant,input){if(!receipts.has(input.idempotencyKey)){const receipt={sessionId:input.sessionId||'worker-'+(++seq),messageId:'message-'+seq};receipts.set(input.idempotencyKey,receipt);messages.set(receipt.messageId,{id:receipt.messageId,status:'running'});calls.push(['dispatch',input])}return receipts.get(input.idempotencyKey)},async cancelDesktopTask(grant,receipt){calls.push(['cancel',grant]);if(receipt)messages.set(receipt.messageId,{id:receipt.messageId,status:'cancelled'})}}};
- let controller=createAssistantController(deps);await controller.open(dir);
+ if (ledger !== undefined) { await mkdir(join(dir,'assistant')); await writeFile(join(dir,'assistant','controller.json'),typeof ledger === 'string' ? ledger : JSON.stringify(ledger,null,2)); }
+ let controller=createAssistantController(deps);if (ledger === undefined) await controller.open(dir);
  return {dir,calls,sessions,messages,receipts,grants,get changes(){return changes},get controller(){return controller},restart(){controller=createAssistantController(deps)},time(value){time=value},fail(value){failGrant=value},available(value){available=value},input:{requestId:'task1',sourceSessionId:'assistant',projectPath:dir,title:'项目任务',objective:'实现功能',acceptance:'测试和独立评审通过',reportAt:110000}};
 }
+
+const identityLedger = (session = {sessionId:'assistant'}) => ({version:1,primarySessionId:'assistant',sessions:[session],registrations:[],reports:[]});
+
+test('pathless version-1 identity loads without rewriting the ledger or granting ordinary chats assistant authority', async t => {
+ const f=await fixture(t,identityLedger());
+ const path=join(f.dir,'assistant','controller.json');
+ const before=await readFile(path,'utf8'), metadata=await stat(path);
+ assert.equal(await f.controller.isAssistantSession('ordinary'),false);
+ assert.equal(await f.controller.isAssistantSession('assistant'),true);
+ assert.deepEqual((await f.controller.snapshot()).sessions,[{sessionId:'assistant'}]);
+ assert.deepEqual((await f.controller.managementStatus('assistant')).tasks,[]);
+ await assert.rejects(f.controller.managementStatus('ordinary'),/PERMISSION_DENIED/);
+ await assert.rejects(f.controller.proposeTask('ordinary','call',{title:'a',objective:'b',acceptance:'c'}),/PERMISSION_DENIED/);
+ await f.controller.tick();
+ f.sessions.push({id:'assistant'});
+ assert.deepEqual(await f.controller.open(),{sessionId:'assistant'});
+ f.restart();
+ assert.equal(await f.controller.isAssistantSession('ordinary'),false);
+ assert.equal(await f.controller.isAssistantSession('assistant'),true);
+ assert.equal(await readFile(path,'utf8'),before);
+ const after=await stat(path);assert.equal(after.mtimeMs,metadata.mtimeMs);assert.equal(after.ino,metadata.ino);
+ assert.deepEqual(await readdir(join(f.dir,'assistant')),['controller.json']);
+ assert.equal(f.calls.some(([method])=>method==='session.create'),false);
+ assert.equal(f.changes,0);assert.equal(f.grants.size,0);
+});
+
+test('project-bound version-1 identities and task listing remain compatible alongside pathless identities', async t => {
+ const f=await fixture(t);
+ await f.controller.create(f.input);
+ const path=join(f.dir,'assistant','controller.json');
+ const ledger=JSON.parse(await readFile(path,'utf8'));
+ ledger.sessions=[{sessionId:'assistant',projectPath:f.dir},{sessionId:'pathless'}];
+ const before=JSON.stringify(ledger,null,2);await writeFile(path,before);f.restart();
+ assert.equal(await f.controller.isAssistantSession('ordinary'),false);
+ assert.equal(await f.controller.isAssistantSession('assistant'),true);
+ assert.equal(await f.controller.isAssistantSession('pathless'),true);
+ assert.equal((await f.controller.snapshot()).tasks.length,1);
+ assert.equal((await f.controller.managementStatus('assistant')).tasks[0].id,'task1');
+ assert.deepEqual((await f.controller.managementStatus('pathless')).tasks,[]);
+ assert.equal(await readFile(path,'utf8'),before);
+});
+
+test('provided invalid project paths and corrupt ledgers fail closed for both ordinary and assistant identity queries', async t => {
+ const invalid=[null,'',' \t\n',false,0,42,{},[]].map(projectPath=>identityLedger({sessionId:'assistant',projectPath}));
+ invalid.push('{broken',null,{...identityLedger(),version:2},{...identityLedger(),sessions:{}},
+  {...identityLedger(),registrations:{}},{...identityLedger(),reports:{}},{...identityLedger(),proposals:{}},
+  identityLedger({projectPath:'some-project'}),identityLedger({sessionId:''}),identityLedger(null),
+  {...identityLedger(),registrations:[{input:{requestId:'task',sourceSessionId:'assistant'},expiresAt:'invalid'}]});
+ for (const ledger of invalid) {
+  const f=await fixture(t,ledger);const path=join(f.dir,'assistant','controller.json');const before=await readFile(path,'utf8');
+  await assert.rejects(f.controller.isAssistantSession('ordinary'));
+  await assert.rejects(f.controller.isAssistantSession('assistant'));
+  await assert.rejects(f.controller.snapshot());
+  assert.equal(await readFile(path,'utf8'),before);assert.equal(f.calls.length,0);assert.equal(f.changes,0);
+ }
+});
+
+test('pathless non-primary proposals require an explicit project before candidate lookup or persistence', async t => {
+ const ledger=identityLedger();delete ledger.primarySessionId;
+ const f=await fixture(t,ledger);const path=join(f.dir,'assistant','controller.json');const before=await readFile(path,'utf8');
+ const raw={title:'Inspect',objective:'Read only',acceptance:'Findings'};
+ await assert.rejects(f.controller.proposeTask('assistant','missing-project',raw),/Project task requires an explicit project directory/);
+ assert.equal(f.calls.some(([method])=>method==='session.list'),false);
+ assert.equal(await readFile(path,'utf8'),before);assert.equal(f.grants.size,0);
+ const result=await f.controller.proposeTask('assistant','explicit-project',{...raw,projectPath:f.dir});
+ assert.equal(result.status,'awaiting_user_confirmation');assert.equal(f.grants.size,0);
+});
+
+test('new assistant creation matches the pathless package contract without a synthetic workspace', async t => {
+ const f=await fixture(t);
+ const create=f.calls.find(([method])=>method==='session.create')[1];
+ assert.deepEqual(create,{title:'私人助理',mode:'agent',permissionMode:'ask'});
+ assert.deepEqual((await f.controller.snapshot()).sessions,[{sessionId:'assistant'}]);
+ await assert.rejects(stat(join(f.dir,'assistant','workspace')),{code:'ENOENT'});
+});
+
+test('real session-launch resolver preserves ordinary and assistant policy with a pathless identity ledger', async t => {
+ const {createSessionLaunchRuntime}=await import('../electron/main/runtime/session-launch.ts');
+ const {capabilitiesFromModelConfig}=await import('@asterdesk/agent-runtime');
+ const f=await fixture(t,identityLedger());
+ const path=join(f.dir,'assistant','controller.json'), before=await readFile(path,'utf8');
+ const provider={id:'fixture',name:'Fixture',enabled:true,authKind:'none',baseUrl:'http://127.0.0.1:1/v1',apiStyle:'openai-chat',models:[{id:'model',thinkingLevels:['off']}]};
+ const shell={id:'bash',label:'Bash',dialect:'posix',available:true,isDefault:true};
+ const calls=[];
+ const runtime=createSessionLaunchRuntime({
+  isAssistantSession:id=>f.controller.isAssistantSession(id),
+  runtimeState:{host:{isAvailable:()=>true,async call(method){
+   calls.push(method);
+   if(method==='commandShells.list')return {configuredId:'bash',effective:shell,fallback:false,choices:[shell]};
+   if(method==='providers.list')return {providers:[provider]};
+   if(method==='providers.getSecret')return {};
+   if(method==='agents.active')return {subagents:[]};
+   if(method==='agents.disabledBuiltins')return {disabled:[]};
+   if(method==='skills.active')return {skills:[]};
+   if(method==='mcp.active')return {servers:[]};
+   throw Error(`Unexpected launch host call: ${method}`);
+  }}},
+  logger:{app(){}},userMcp:{setRecords(){},toolsForProject:async()=>[]},
+  plugins:{listLoaded:()=>[],getSkills:()=>[],getTools:()=>[],getAgentExtensions:()=>[]},
+  sessionProjects:new Map(),dataDir:f.dir,vendorOAuth:{},
+  modelsDevCatalog:{ensureLoaded:async()=>{},findModel:()=>undefined},
+  getWorkspacePath:()=>null,pluginActiveInProject:()=>true,
+  bindingForModel:(row,id)=>row.models.find(m=>m.id===id),modelsDevModelFor:()=>undefined,
+  effectiveSubagentModelConfig:(_row,_id,modelConfig)=>({modelConfig,capabilities:capabilitiesFromModelConfig(modelConfig)}),
+  normalizeThinkingLevel:()=> 'off',
+ });
+ const launch=id=>runtime.resolveAgentRuntimeLaunch(id,{providerId:'fixture',modelId:'model',mode:'agent'},{});
+ const ordinary=(await launch('ordinary')).sidecarParams;
+ assert.equal(ordinary.assistantCoordinator,false);
+ const assistant=(await launch('assistant')).sidecarParams;
+ assert.equal(assistant.assistantCoordinator,true);
+ assert.equal(assistant.allowSubagents,false);
+ assert.equal(await readFile(path,'utf8'),before);
+ // Corruption must not silently downgrade an assistant to ordinary execution rights.
+ await writeFile(path,'{broken');f.restart();const count=calls.length;
+ await assert.rejects(launch('ordinary'));await assert.rejects(launch('assistant'));
+ assert.equal(calls.length,count);
+});
 test('desktop task dispatch -> independent review -> explicit acceptance; persistent report and no duplicate registration',async t=>{
  const f=await fixture(t);let s=await f.controller.create(f.input);assert.equal(s.tasks.length,1);await f.controller.create(f.input);assert.equal(f.grants.size,1);
  await f.controller.tick();await f.controller.tick();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'running');const work=s.tasks[0].receipt;

@@ -14011,6 +14011,12 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Packaged live acceptance (pending): ask the assistant to inspect a named worktree read-only. Verify it discovers the path via AssistantStatus, displays that path in the confirmation card and creates/reuses an authorized worker in exactly that directory. Observe result reporting; do not treat a proposal or test pass as dispatch or user acceptance.
 - Existing session-choice confirmation and old tasks are intentionally unchanged. Do not resume or rewrite an old wrong-directory task during verification.
 
+### Assistant pathless identity ledger compatibility
+
+- Version-1 controller session entries may omit `projectPath`; a provided value must remain a non-blank string. New environment assistants are pathless, while existing project-bound entries remain unchanged. Identity reads must not migrate or rewrite the ledger, and corruption must fail closed rather than return ordinary-session permissions.
+- Automated: `assistant-controller.test.mjs` loads scratch-only pathless/project-bound ledgers, checks ordinary=false and assistant=true, unchanged bytes/file metadata, source-scoped task listing, explicit-project proposal guards, invalid provided paths and damaged ledgers. The production `resolveAgentRuntimeLaunch` is exercised with the real controller and mocked Host/provider dependencies for both identities and corruption; this is not an Electron/model send test.
+- Packaged acceptance (pending): in an isolated profile with a valid pathless assistant identity, send an ordinary chat and verify its response; reopen the assistant and verify its identity/restrictions remain intact. Repeat checks from "Message deletion and attachment editing regression" below. Do not modify production ledgers or reset user data as a workaround.
+
 ### Assistant single confirmation for initial session selection
 
 - Proposals include bounded same-workspace session candidates and optional sessionId recommendation. The first confirmation card lets the user choose a fresh worker or eligible existing context. Changing the selection clears consent. Recommendations are not authorization. The create endpoint allows selection changes only, retaining exact proposal objective, acceptance, directory and schedule checks.
