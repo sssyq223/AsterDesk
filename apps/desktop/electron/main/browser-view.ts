@@ -6,6 +6,8 @@ import { dirname, isAbsolute, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { BrowserState } from "@asterdesk/shared";
 import { isAllowedHttpUrl, parseAllowedExternalUrl } from "./safe-open-external";
+import { isRemoteFavicon } from "./favicon-data";
+import { inlineFavicon } from "./favicon-inline";
 
 /**
  * Work panel embedded preview browser (D100, ADR 0019).
@@ -644,8 +646,26 @@ export class BrowserPane {
     wc.on("did-navigate-in-page", push);
     wc.on("page-title-updated", push);
     wc.on("page-favicon-updated", (_event, favicons) => {
-      entry.favicon =
+      const raw =
         Array.isArray(favicons) && typeof favicons[0] === "string" ? favicons[0] : "";
+      entry.favicon = raw;
+      // The browser chrome is a plugin view under an egress allowlist that
+      // cancels every remote request, so it can never render this URL itself.
+      // Read the bytes here, where the network is reachable, and replace the
+      // icon with the inlined form once it arrives.
+      if (raw && isRemoteFavicon(raw)) {
+        void inlineFavicon(raw).then((inlined) => {
+          // A newer navigation may have replaced the icon while this loaded.
+          if (!inlined || entry.favicon !== raw) return;
+          entry.favicon = inlined;
+          if (!failedLoad && !wc.isDestroyed()) {
+            void this.history.updateFavicon(wc.getURL(), inlined).catch(() => {
+              // An icon write must not interrupt browsing or revive removed history.
+            });
+          }
+          push();
+        });
+      }
       if (!failedLoad && !wc.isDestroyed() && entry.favicon) {
         void this.history.updateFavicon(wc.getURL(), entry.favicon).catch(() => {
           // An icon write must not interrupt browsing or revive removed history.

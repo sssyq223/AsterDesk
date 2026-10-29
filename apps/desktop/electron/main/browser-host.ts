@@ -3,6 +3,8 @@ import type { BrowserPane } from "./browser-view";
 import { BrowserCdp } from "./browser-cdp";
 import { planNavigateTab } from "./browser-tab-plan";
 import type { NavigateTabPlan } from "./browser-tab-plan";
+import { isRemoteFavicon } from "./favicon-data";
+import { inlineFavicon } from "./favicon-inline";
 
 export type { NavigateTabPlan, planNavigateTab } from "./browser-tab-plan";
 import { writeFileSync, mkdirSync } from "node:fs";
@@ -248,7 +250,22 @@ export class BrowserHost {
     return this.pane.getState();
   }
 
-  getHistory() { return this.pane.history.list(); }
+  async getHistory() {
+    const entries = await this.pane.history.list();
+    // Icons have to be inlined here: the browser chrome is a plugin view under
+    // an egress allowlist, so it cannot fetch a remote icon itself. This covers
+    // both entries recorded before inlining existed and entries that never got
+    // an icon at all - `page-favicon-updated` only fires for pages that declare
+    // one, and a short visit can finish loading before it does.
+    return await Promise.all(
+      entries.map(async (entry) => {
+        const inlined = await this.pane.history.ensureFavicon(entry, (url) =>
+          inlineFavicon(url),
+        );
+        return inlined ? { ...entry, favicon: inlined } : entry;
+      }),
+    );
+  }
   removeHistory(url: unknown) { return this.pane.history.remove(url); }
   clearHistory() { return this.pane.history.clear(); }
 
