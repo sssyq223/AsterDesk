@@ -1327,6 +1327,7 @@
 }
 .work-panel-tab-ai {
   flex: 0 0 auto;
+  margin-inline-start: auto;
   padding: 1px 4px;
   border-radius: var(--radius-3xs);
   font-size: var(--text-browser-badge);

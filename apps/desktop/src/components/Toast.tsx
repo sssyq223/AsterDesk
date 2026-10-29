@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type AnimationEvent } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useAppStore, type ToastItem, type ToastVariant } from "../stores/app-store";
 import {
@@ -76,14 +77,15 @@ function ToastCard({ item }: { item: ToastItem }) {
   );
 }
 
-/** Global toast stack — mount once per shell, above dialogs (z-toast). */
+/** Escape shell isolation so z-toast also sits above body-owned DOM guests. */
 export function ToastHost() {
   const toasts = useAppStore((s) => s.toasts);
-  return (
+  return createPortal(
     <div className="toast-viewport" aria-live="polite">
       {toasts.map((item) => (
         <ToastCard key={item.id} item={item} />
       ))}
-    </div>
+    </div>,
+    document.body,
   );
 }

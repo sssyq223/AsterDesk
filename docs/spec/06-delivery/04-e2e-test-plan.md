@@ -977,6 +977,10 @@ identify the platform validation still needed.
 
 ##### ADR 0303: DOM guest overlay/lifecycle gate
 
+- Trigger a real ToastHost error over the browser. Its body portal must paint
+  and hit-test above the guest even when `.app-shell` has `isolation: isolate`.
+  Assert actual overlap; a toast outside the guest rectangle is not evidence.
+
 - Dock motion: sample opening and closing intermediate frames. Inner content
   width and page viewport must stay constant while the dock clip changes. Guest
   clip/opacity must follow the dock, and disappear synchronously on unmount even

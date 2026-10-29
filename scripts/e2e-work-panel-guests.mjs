@@ -217,6 +217,19 @@ try {
   await settle();await delay(100);
   assert.equal(await evaluate("!!document.querySelector('.work-panel:not(.is-exiting)')"),true);
   await send('Emulation.setEmulatedMedia',{features:[]});
+  await evaluate(`window.__ASTERDESK__.showToast('Personal assistants cannot be deleted through this action',{variant:'error',durationMs:60000});true`);
+  await settle();
+  const toastLayer=await evaluate(`(()=>{
+    const toast=document.querySelector('.toast-viewport');
+    const panel=document.querySelector('.work-panel-viewport').getBoundingClientRect();
+    toast.style.left=(panel.left+160)+'px';toast.style.top='100px';
+    const card=toast.querySelector('.toast');const r=card.getBoundingClientRect();
+    const x=Math.max(panel.left+10,r.left+10), y=r.top+r.height/2;
+    return {root:toast.parentElement===document.body,overlap:x<Math.min(r.right,panel.right),hit:!!document.elementFromPoint(x,y)?.closest('.toast'),chatRight:document.querySelector('.work-panel').previousElementSibling.getBoundingClientRect().right,panelLeft:panel.left};
+  })()`);
+  assert.ok(toastLayer.root && toastLayer.overlap && toastLayer.hit,'real toast paints and hit-tests above guest');
+  assert.ok(toastLayer.chatRight<=toastLayer.panelLeft+1,'browser clip does not cover chat allocation');
+  await writeFile(join(temp,'toast-over-browser.png'),Buffer.from((await send('Page.captureScreenshot')).data,'base64'));
   const intervals=manualOpen.slice(1).map((s,i)=>s.time-manualOpen[i].time);
   const metrics={checks:['real application overlay layering and live page','session close/reopen intermediate frames','fixed content width','zero page resize during session motion','manual close/open intermediate frames','rapid A/B switches keep correct panel','page identity and form retained'],pageId:page.id,manualOpenFrames:manualOpen.length,maxFrameInterval:Math.max(...intervals)};
   await writeFile(join(temp,'result.json'),JSON.stringify({ok:true,...metrics},null,2));
