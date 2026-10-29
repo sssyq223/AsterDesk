@@ -14034,6 +14034,17 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   the draft, Cancel restores the original attachments, text-only resend remains
   enabled, and removing the final attachment from an image-only message disables
   empty submission. Removing every attachment must pass an explicit empty array.
+- Both hover-button and context-menu deletion require the same in-app modal.
+  Verify localized title, role-specific scope, Confirm/Cancel, initial Cancel
+  focus, keyboard containment and focus restoration; no archive-erasure claims.
+  Cancel, Escape and backdrop dismissal preserve messages. Confirm exactly once
+  removes the original target; repeated clicks while pending cannot resubmit.
+- Switch sessions while open (including same-ID messages and switching back),
+  remove the target, or start a turn: the dialog closes and stale callbacks do
+  not delete. Read-only and collaboration restrictions remain unchanged; store
+  errors remain visible. Deterministic coverage: `message-delete-dialog.test.mjs`
+  plus `transcript-action-recovery.test.mjs`; the isolated Electron script covers
+  both entry points, cancellation/Escape, focus and confirmed durable deletion.
 - Delete an earlier user message: its reply disappears, later turns remain, and
   the next session read responds. The renderer must never fetch full history or
   send retained images/content to the delete endpoint. Verify an over-64-MiB

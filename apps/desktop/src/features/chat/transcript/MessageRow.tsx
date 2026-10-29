@@ -26,6 +26,7 @@ import {
 import { TooltipButton } from "../../../components/ui";
 import { userMessageMenuItems } from "./menu-items";
 import { SessionMessageOrigin } from "./SessionMessageOrigin";
+import { useMessageDeleteConfirmation } from "./MessageDeleteDialog";
 import { sessionMessageDisplayText } from "../../../lib/session-message-display";
 import {
   CopyButton,
@@ -50,12 +51,12 @@ export const MessageRow = memo(function MessageRow({
   const { copyText, copyTextWithImages, selectText } = useChatTextActions();
   const editUserMessage = useAppStore((s) => s.editUserMessage);
   const activateMessageRevision = useAppStore((s) => s.activateMessageRevision);
-  const deleteMessage = useAppStore((s) => s.deleteMessage);
   const assistant = useContext(AssistantPresentationContext);
   const isUser = message.role === "user";
   const isSessionMessage = Boolean(message.sessionMessage);
   const displayContent = sessionMessageDisplayText(message.content || "", message.sessionMessage, (key) => t(key));
   const editableUserMessage = isUser && !isSessionMessage;
+  const deletion = useMessageDeleteConfirmation(message, isRunning || Boolean(assistant) || !editableUserMessage);
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
   const openFileRef = useOpenChatFileRef();
   // Slash prompts are stored expanded; editing works on the typed form so the
@@ -134,7 +135,7 @@ export const MessageRow = memo(function MessageRow({
           : null,
         actions: { copyText, copyTextWithImages, selectText },
         onEdit: beginEdit,
-        onDelete: () => void deleteMessage(message.id),
+        onDelete: deletion.request,
         onActivateRevision: (index) =>
           void activateMessageRevision(message.id, index),
       }),
@@ -346,11 +347,11 @@ export const MessageRow = memo(function MessageRow({
                 tooltip={deleteLabel}
                 ariaLabel={deleteLabel}
                 disabled={isRunning}
-                onClick={() => void deleteMessage(message.id)}
+                onClick={deletion.request}
               >
                 <IconTrash size={13} />
               </TooltipButton>
             ) : null}
           </div>
-        )) : null} /></>;
+        )) : null} />{deletion.dialog}</>;
 });

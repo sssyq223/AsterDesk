@@ -147,6 +147,22 @@ try {
   await click('[data-message-id="image-only"] .message-edit-cancel');
   await evaluate(`document.querySelector('${row}').scrollIntoView({block:'center'});true`);
   await click(`${row} button.copy-btn.danger`);
+  await waitFor(()=>evaluate(`!!document.querySelector('.message-delete-dialog')`),'delete confirmation');
+  assert.equal(await evaluate(`!!document.querySelector('${row}')`),true,'opening does not delete');
+  assert.equal(await evaluate(`document.querySelector('.message-delete-cancel') === document.activeElement`),true,'cancel receives focus');
+  await click('.message-delete-cancel');
+  assert.equal(await evaluate(`!!document.querySelector('${row}') && !document.querySelector('.message-delete-dialog')`),true,'cancel preserves message');
+  await click(`${row} button.copy-btn.danger`);
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await waitFor(()=>evaluate(`!document.querySelector('.message-delete-dialog')`),'escape closes confirmation');
+  const menuPoint=await evaluate(`(() => { const r=document.querySelector('${row} .message-bubble').getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
+  for(const type of ['mousePressed','mouseReleased']) await send('Input.dispatchMouseEvent',{type,...menuPoint,button:'right',clickCount:1});
+  await waitFor(()=>evaluate(`!!document.querySelector('[data-context-menu-item="delete"]')`),'message menu');
+  await click('[data-context-menu-item="delete"]');
+  await waitFor(()=>evaluate(`!!document.querySelector('.message-delete-dialog')`),'menu delete confirmation');
+  assert.equal(await evaluate(`!!document.querySelector('${row}')`),true,'menu opening does not delete');
+  await click('.message-delete-confirm');
   await waitFor(()=>evaluate(`!document.querySelector('${row}')`),'delete completed');
   const result=await evaluate(`window.piDesktop.invoke('asterdesk/session/get',${JSON.stringify(sessionId)},{conversationLimit:10})`);
   assert.equal(result.ok,true,JSON.stringify(result));
@@ -155,7 +171,7 @@ try {
   assert.ok(messages.some(m=>m.id==='u2')&&messages.some(m=>m.id==='a2'),'later round retained');
   assert.equal(messages.find(m=>m.id==='image-only').attachments.length,1);
   await writeFile(join(temp,'after-delete.png'),Buffer.from((await send('Page.captureScreenshot')).data,'base64'));
-  await writeFile(join(temp,'result.json'),JSON.stringify({ok:true,ids:messages.map(m=>m.id),checks:['edit image previews','remove individual image','cancel restores images','all images removed with text','image-only cannot submit empty','delete removes only owned round','next RPC responds']},null,2));
+  await writeFile(join(temp,'result.json'),JSON.stringify({ok:true,ids:messages.map(m=>m.id),checks:['edit image previews','remove individual image','cancel restores images','all images removed with text','image-only cannot submit empty','delete confirmation from button and menu','cancel and Escape preserve message','confirmation focuses cancel','confirmed delete removes only owned round','next RPC responds']},null,2));
   console.log('PASS message deletion and attachment edit interactions');
 } catch(error) {
   failed=true;console.error(error);console.error(output);

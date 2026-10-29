@@ -587,6 +587,23 @@ may be retained while exactly one workspace supplies the visible shell context.
 
 ## 2. Streaming message behavior
 
+### Message deletion confirmation
+
+- Both the message action button and its context-menu Delete item open the same
+  application-owned modal, titled "Delete message", with localized Confirm and
+  Cancel buttons. Opening, Cancel, Escape, and backdrop dismissal never delete.
+- The description explains that deleting a user message removes its replies up
+  to (but not including) the next user message; for other roles it describes
+  removing only that message. It does not promise permanent archive erasure.
+  Existing role/permission restrictions and running-session guards remain intact.
+- Confirmation is bound to the original session and message. Session switches,
+  message removal, or loss of eligibility dismiss it; stale confirmations cannot
+  target another session's same-ID message. Submission is single-flight and uses
+  the existing store action/error surface, without changing Host semantics.
+- The shared overlay portal keeps the dialog outside transcript layout. Cancel
+  receives initial focus, Tab stays inside, and dismissal restores connected
+  trigger focus. Native plugin views are shielded while the modal is open.
+
 ### 2.1 Token rendering
 
 - Tokens append to the current assistant MessageBubble as they arrive
