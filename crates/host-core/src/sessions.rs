@@ -2366,6 +2366,35 @@ pub fn withdraw_assistant_round(db: &Database, session_id: &str, expected: &str)
     replace_messages(db, session_id, &detail.messages[..index])
 }
 
+/// Delete by durable identity under the RPC lock, without a transcript-sized
+/// request. A human message owns the following non-user messages in its round.
+/// Retain replacement's collaboration checks, index repair and turn attribution.
+pub fn delete_message(db: &Database, session_id: &str, message_id: &str) -> Result<usize> {
+    if session_has_running_turn(db, session_id)? {
+        return Err(anyhow!("CONFLICT: cannot delete messages in a running session"));
+    }
+    let detail = get_session(db, session_id)?
+        .ok_or_else(|| anyhow!("NOT_FOUND: session not found"))?;
+    let mut messages = detail.messages;
+    let index = messages.iter().position(|message| message.id == message_id)
+        .ok_or_else(|| anyhow!("NOT_FOUND: message is not in this session"))?;
+    let mut end = index + 1;
+    if messages[index].role == "user" {
+        while end < messages.len() && messages[end].role != "user" {
+            end += 1;
+        }
+    }
+    if messages[index..end].iter().any(|message| message.session_message.is_some()) {
+        return Err(anyhow!("PERMISSION_DENIED: collaboration messages cannot be deleted"));
+    }
+    let deleted_count = end - index;
+    messages.drain(index..end);
+    replace_messages(db, session_id, &messages)?;
+    // A settled inflight snapshot must not restore the deleted answer later.
+    let _ = transcripts::remove_inflight(db.data_dir(), session_id);
+    Ok(deleted_count)
+}
+
 pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage]) -> Result<()> {
     let session_created = session_created_at(db, session_id)?;
     crate::session_collaboration::validate_replacement(db, session_id, messages)?;
@@ -5989,6 +6018,48 @@ mod tests {
             )
             .unwrap();
         assert_eq!(owning.as_deref(), Some(turn.as_str()));
+    }
+
+    #[test]
+    fn delete_message_preserves_neighbors_and_rejects_stale_ids() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        for (id, role) in [("u0", "user"), ("u1", "user"), ("a1", "assistant"), ("u2", "user"), ("a2", "assistant")] {
+            let mut message = user_msg(id, id, "2025-05-01T00:00:00Z");
+            message.role = role.into();
+            append_message(&db, &session.id, &message, None).unwrap();
+        }
+        assert_eq!(delete_message(&db, &session.id, "u1").unwrap(), 2);
+        assert_eq!(delete_message(&db, &session.id, "a2").unwrap(), 1);
+        let detail = get_session(&db, &session.id).unwrap().unwrap();
+        assert_eq!(detail.messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["u0", "u2"]);
+        assert!(delete_message(&db, &session.id, "u1").unwrap_err().to_string().contains("NOT_FOUND"));
+        assert_eq!(get_session(&db, &session.id).unwrap().unwrap().messages.len(), 2);
+    }
+
+    #[test]
+    fn delete_message_rejects_running_turn_without_changing_history() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let turn = begin_turn(&db, &session.id, Some("p1"), Some("m1")).unwrap();
+        append_message(&db, &session.id, &user_msg("u1", "keep", "2025-05-01T00:00:00Z"), Some(&turn)).unwrap();
+        assert!(delete_message(&db, &session.id, "u1").unwrap_err().to_string().contains("CONFLICT"));
+        assert_eq!(get_session(&db, &session.id).unwrap().unwrap().messages.len(), 1);
+    }
+
+    #[test]
+    fn delete_message_handles_history_larger_than_rpc_limit() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let body = "x".repeat(1024 * 1024);
+        for i in 0..66 {
+            append_message(&db, &session.id, &user_msg(&format!("u{i}"), &body, "2025-05-01T00:00:00Z"), None).unwrap();
+        }
+        assert_eq!(delete_message(&db, &session.id, "u33").unwrap(), 1);
+        let detail = get_session(&db, &session.id).unwrap().unwrap();
+        assert_eq!(detail.messages.len(), 65);
+        assert!(!detail.messages.iter().any(|m| m.id == "u33"));
+        assert!(detail.messages.iter().all(|m| m.content == body));
     }
 
     #[test]

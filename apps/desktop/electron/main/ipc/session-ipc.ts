@@ -434,6 +434,40 @@ export function registerSessionIpc({
     },
   );
   handle(
+    IPC.invoke.sessionDeleteMessage,
+    async (input: { sessionId: string; messageId: string }) => {
+      if (!host) throw new Error("host unavailable");
+      const sessionId = String(input?.sessionId ?? "").trim();
+      const messageId = String(input?.messageId ?? "").trim();
+      if (!sessionId || !messageId) throw new Error("sessionId and messageId required");
+      rejectNativeMutation(sessionId, "message deletion");
+      const release = await acquireSessionOperation(sessionId);
+      try {
+        if (activeTurns.has(sessionId)) {
+          throw Object.assign(new Error("Cannot delete messages in a running session"), {
+            errorCode: ErrorCodes.AGENT_BUSY,
+          });
+        }
+        await persistenceOutbox.flush(() => host);
+        if (persistenceOutbox.size(sessionId) > 0) {
+          throw Object.assign(new Error("Session messages are still being saved; retry deletion after persistence recovers"), {
+            errorCode: ErrorCodes.CONFLICT,
+          });
+        }
+        const result = await host.call("session.deleteMessage", { sessionId, messageId });
+        // Only discard the live context after the durable mutation succeeded.
+        if (sidecar) {
+          sidecar.clearProjectInstructionRoot(sessionId);
+          sidecar.clearVendorAuthBindings(sessionId);
+          await sidecar.call("agent.disposeSession", { sessionId });
+        }
+        return result;
+      } finally {
+        release();
+      }
+    },
+  );
+  handle(
     IPC.invoke.sessionReplaceMessages,
     async (input: { sessionId: string; messages: unknown[]; withdrawLastUserId?: string }) => {
       if (!host) throw new Error("host unavailable");

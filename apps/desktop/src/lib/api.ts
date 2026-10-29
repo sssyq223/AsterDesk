@@ -901,6 +901,8 @@ export const api = {
       IPC.invoke.scheduledRun,
       id,
     ),
+  deleteSessionMessage: (sessionId: string, messageId: string) =>
+    invoke<{ ok: boolean; deletedCount: number }>(IPC.invoke.sessionDeleteMessage, { sessionId, messageId }),
   replaceSessionMessages: (sessionId: string, messages: UiMessage[], withdrawLastUserId?: string) =>
     invoke(IPC.invoke.sessionReplaceMessages, { sessionId, messages, withdrawLastUserId }),
   saveSessionRevision: (input: {

@@ -2374,6 +2374,29 @@ async fn handle_request(
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "ok": true }))
         }
+        "session.deleteMessage" => {
+            let session_id = params.get("sessionId").and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
+            let message_id = params.get("messageId").and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "messageId required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let deleted = sessions::delete_message(&st.db, session_id, message_id)
+                .map_err(|error| {
+                    let message = error.to_string();
+                    if message.starts_with("NOT_FOUND") {
+                        rpc_err(1007, message, "NOT_FOUND")
+                    } else if message.starts_with("CONFLICT") {
+                        rpc_err(1002, message, "CONFLICT")
+                    } else if message.starts_with("PERMISSION_DENIED") {
+                        rpc_err(1002, message, "PERMISSION_DENIED")
+                    } else {
+                        rpc_err(1000, message, "INTERNAL")
+                    }
+                })?;
+            Ok(json!({ "ok": true, "deletedCount": deleted }))
+        }
         "session.replaceMessages" => {
             let session_id = params
                 .get("sessionId")

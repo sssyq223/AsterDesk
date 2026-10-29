@@ -105,6 +105,7 @@ export const IPC = {
     sessionImportRun: "asterdesk/session/importRun",
     modelConfigImportScan: "asterdesk/modelConfig/importScan",
     modelConfigImportRun: "asterdesk/modelConfig/importRun",
+    sessionDeleteMessage: "asterdesk/session/deleteMessage",
     sessionReplaceMessages: "asterdesk/session/replaceMessages",
     sessionSaveRevision: "asterdesk/session/saveRevision",
     sessionListRevisions: "asterdesk/session/listRevisions",

@@ -40,25 +40,36 @@ test('same-session edits and deletes cannot overlap before the first await',asyn
  await f.slice.deleteMessage('old');
  release();await first;assert.equal(prompts,1);
 });
-test('delete keeps full canonical input private, sends complete retained history, renders only refreshed page',async t=>{
- const f=fixture();const full=Array.from({length:100},(_,i)=>msg('history-'+i));full.push(msg('old'),msg('reply','assistant'),msg('canonical'));
- f.runtime.loadFullSessionMessages=async(id,cache)=>{assert.equal(id,'s');assert.equal(cache,false);return full};
- mock(t,'replaceSessionMessages',async(id,next)=>{
-  assert.equal(id,'s');assert.equal(next.length,101);assert.equal(next[0].id,'history-0');
+test('delete sends identities only and refreshes a bounded page without any full read',async t=>{
+ const f=fixture();let calls=0;
+ mock(t,'replaceSessionMessages',async()=>assert.fail('no full transcript replacement'));
+ mock(t,'deleteSessionMessage',async(...args)=>{
+  calls++;assert.deepEqual(args,['s','old']);
   assert.deepEqual(f.get().messages.map(m=>m.id),['old','reply']);
  });
  mock(t,'getSession',async(_id,options)=>{assert.equal(options.conversationLimit,10);return page});
- await f.slice.deleteMessage('old');
+ await f.slice.deleteMessage('old');assert.equal(calls,1);
  assert.deepEqual(f.get().messages.map(m=>m.id),['canonical']);
  assert.ok(f.writes.every(s=>s.messages.length<=2));assert.ok(f.cached.every(c=>c[1].length<=2));
 });
-test('delete failure never mounts full input or clears pagination',async t=>{
- const f=fixture();f.runtime.loadFullSessionMessages=async()=>[...Array.from({length:200},(_,i)=>msg('h'+i)),msg('old')];
- mock(t,'replaceSessionMessages',async()=>{throw Error('NOT_FOUND')});
+test('delete failure releases the action lock for the next attempt',async t=>{
+ const f=fixture();let calls=0;
+ mock(t,'deleteSessionMessage',async()=>{if(++calls===1)throw Error('NOT_FOUND')});
+ mock(t,'getSession',async()=>({session:{...page.session,messages:[msg('old')]}}));
+ await f.slice.deleteMessage('old');assert.equal(f.get().error,'NOT_FOUND');
+ await f.slice.deleteMessage('old');assert.equal(calls,2);assert.equal(f.get().error,null);
+ assert.equal(f.get().sessionHistory.s.hasMoreBefore,true);
+});
+test('late delete response does not overwrite another conversation',async t=>{
+ const f=fixture();
+ mock(t,'deleteSessionMessage',async()=>{f.set({activeSessionId:'other',messages:[msg('other')],error:'other error'});throw Error('old error')});
  mock(t,'getSession',async()=>page);
- await f.slice.deleteMessage('old');
- assert.ok(f.writes.every(s=>s.messages.length<=2));assert.equal(f.get().sessionHistory.s.hasMoreBefore,true);
- assert.equal(f.get().error,'NOT_FOUND');
+ await f.slice.deleteMessage('old');assert.equal(f.get().error,'other error');assert.equal(f.get().messages[0].id,'other');
+});
+test('edit can explicitly remove every attachment without restoring originals',async t=>{
+ const f=fixture();f.get().messages[0].attachments=[{kind:'image',ref:'data:image/png;base64,YQ==',name:'old.png'}];
+ mock(t,'prompt',async input=>{assert.deepEqual(input.attachments,[]);assert.equal(input.content,'only text')});
+ assert.equal(await f.slice.editUserMessage('old','only text',[]),true);
 });
 test('late edit failure leaves another session messages and error untouched',async t=>{
  const f=fixture();

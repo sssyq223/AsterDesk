@@ -36,6 +36,7 @@ import {
 } from "../../../lib/subagent-topology";
 import {
   projectTurnProcess,
+  isFailedAssistantPart,
   projectThinkingVisibility,
   processPartHasVisibleContent,
   resolveThinkingDisplayMode,
@@ -664,7 +665,6 @@ export const AssistantTurn = memo(function AssistantTurn({
               thinkingDisplayMode={thinkingDisplayMode} responseStarted={responseStarted} showThinking={showThinking}
               stepCountOverride={stableStepCount}
               showHeader={!isActive || !hideProcessHeader}
-              runtimePhase={runtimePhase}
               processPhase={processPhase}>
               {(open) => process.map((part, index) => {
                 const key = part.kind === "message"
@@ -689,7 +689,10 @@ export const AssistantTurn = memo(function AssistantTurn({
                   );
                 // Persistence does not imply visibility: checkpoints keep their
                 // chronological position, but fold with the turn's process.
-                const showStep = open ||
+                // A reconnect can close a partial response before steering
+                // and resumed work. Keep it visible here, never move it below
+                // that later work or hide it when the final answer settles.
+                const showStep = open || isFailedAssistantPart(part) ||
                   ((isActive || preserveUnfinishedProcess) &&
                     (part.kind === "activity" || hasVisibleMessage));
                 return userMessage
@@ -715,6 +718,14 @@ export const AssistantTurn = memo(function AssistantTurn({
         {!assistant && groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current)
           ? trailingMessages.map((part) => renderPart(part, entry.parts.indexOf(part)))
           : null}
+        {/* Waiting describes the next output, after all existing turn content.
+            The process disclosure excludes trailing prose and steering, so it
+            cannot own this slot without placing the wait above newer rows. */}
+        {!assistant && isActive && runtimePhase ? (
+          <div className="transcript-runtime-phase" data-turn-tail-phase="true" aria-live="polite">
+            {runtimePhase}
+          </div>
+        ) : null}
       </div>
     </div>
   );

@@ -28,7 +28,14 @@ completed process areas collapsed. Manual disclosure choices survive
 streaming and completion. Search navigation opens the containing process.
 Tool failures open an unclaimed active process so the invocation error stays
 visible even in compact mode; that does not mark the whole turn as failed.
-Assistant errors and stopped trailing partial answers stay outside the process.
+Trailing assistant errors and stopped partial answers stay outside the process.
+When reconnect recovery closes a partial answer before steering and resumed
+work, that earlier failed/aborted text stays at its chronological process
+position and remains visible even in a collapsed settled process. Failure
+status alone must never extract an earlier message into the trailing answer
+lane. Runtime waiting indicators belong after the entire turn, including its
+trailing answer and steering messages, not inside the earlier process disclosure.
+An inactive or empty phase reserves no additional tail row.
 Tool/delegation detail controls, permission cards, and transcript actions retain
 their existing behavior.
 
@@ -65,7 +72,9 @@ suffix at the moment the answer starts.
 ## Validation
 
 `turn-process.test.mjs` covers projection, timing, partial/error answers and
-legacy settings. `test:e2e:transcript` exercises real React/Chromium disclosure,
+legacy settings. `reconnect-order.test.mjs` exercises production projection and
+React SSR for reconnect partials, steering, resumed tools, waiting indicators,
+and completed/collapsed turns. `test:e2e:transcript` exercises real React/Chromium disclosure,
 streaming, search, mode selection, mounted-history updates and the existing
 100-group render boundary. `test:e2e:transcript-disclosure` retains the scroll
 anchor gate; `test:e2e:theme-surfaces` checks the surrounding theme controls.

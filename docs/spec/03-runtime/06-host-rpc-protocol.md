@@ -375,7 +375,7 @@ to later refresh and inference; the vendor picker does not collect them.
   ids and non-negative `tokensBefore`; it does not insert a message/search row
   or change the visible transcript projection
 - `session.replaceMessages` — atomic transcript rewrite (temp-file rename +
-  one index transaction, D119) used by message delete and unanswered
+  one index transaction, D119) used by unanswered
   renderer smart-stop undo; it preserves the
   newest checkpoint only while both its boundary and optional first-kept id
   remain valid in the rewritten prefix, and it carries each surviving message's
@@ -384,6 +384,14 @@ to later refresh and inference; the vendor picker does not collect them.
   taken outside the RPC lock can delete a message appended in between.
   Regenerating and retrying use `session.truncateFrom` instead so the kept
   prefix never crosses the JSON-RPC pipe (ADR 0216)
+- `session.deleteMessage` — `{ sessionId, messageId }` deletes the named message
+  under the host state lock. A user root also removes the following non-user
+  messages up to the next user root; later rounds are retained. Returns only
+  `{ ok, deletedCount }`. Unknown identities are `NOT_FOUND`; running turns are
+  `CONFLICT`; collaboration records remain protected. No transcript array crosses
+  the pipe. Desktop invokes it through `asterdesk/session/deleteMessage` after
+  acquiring the session operation lock and draining pending appends, then drops
+  the live runtime context and refreshes the latest ten conversation rounds.
 - `session.truncateFrom` — host-owned suffix cut for regenerate / retry /
   edit-resend: `{ sessionId, fromMessageId?, truncateBefore? }`. Identity
   wins; an unknown `fromMessageId` is `NOT_FOUND`. Under the state lock it

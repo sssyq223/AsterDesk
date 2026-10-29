@@ -77,8 +77,10 @@ export class PersistenceOutbox {
     await this.persist();
   }
 
-  size(): number {
-    return this.entries.length;
+  size(sessionId?: string): number {
+    return sessionId === undefined
+      ? this.entries.length
+      : this.entries.filter((entry) => entry.sessionId === sessionId).length;
   }
 
   private async flushLoop(getHost: () => HostProcess | null): Promise<void> {

@@ -42,8 +42,20 @@ used the whole-transcript primitive.
    before the live transcript is cut.
 
 `session.replaceMessages` remains for callers that truly replace the whole
-array (message delete, unanswered smart Stop). It is still unsafe as a
-read-modify-write from a snapshot taken outside the lock.
+array (unanswered smart Stop). It is still unsafe as a read-modify-write from a
+snapshot taken outside the lock.
+
+### Message deletion follow-up (2026-10-29)
+
+Message deletion now follows the same host-owned identity pattern through
+`session.deleteMessage { sessionId, messageId }`. The host removes the selected
+message (and, for a human root, its following non-user round) under the RPC lock,
+preserving later rounds, collaboration protection and retained turn ownership.
+Running turns and unknown identities fail without mutation. Electron serializes
+with session operations, drains pending appends before deletion, rejects a
+remaining session outbox, and disposes the runtime only after durable success.
+Only counts cross the pipe; renderer refresh remains bounded to ten rounds.
+The additive method ships with the desktop and does not raise the NDJSON cap.
 
 ## Alternatives considered
 

@@ -977,6 +977,13 @@ identify the platform validation still needed.
 
 ##### ADR 0303: DOM guest overlay/lifecycle gate
 
+- Titlebar geometry: in plain-chat and open-work-panel layouts, visible window
+  buttons and standalone SideAsk/dock controls are 44px wide and fill the 46px
+  titlebar. Their SVG centers, sidebar brand and conversation title line boxes
+  share the 23px vertical center (allow 1px rounding). Window controls are
+  contiguous and Close reaches the right edge. Hover must fill the hit target;
+  internal work-panel and preview toolbar buttons retain their compact size.
+
 - Trigger a real ToastHost error over the browser. Its body portal must paint
   and hit-test above the guest even when `.app-shell` has `isolation: isolate`.
   Assert actual overlap; a toast outside the guest rectangle is not evidence.
@@ -13820,6 +13827,24 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Specs:** 04-ux/06-settings-ia, 04-ux/08-component-spec,
   04-ux/09-interaction-patterns; ADR turn-process-and-thinking-display.
 
+### E2E-CHAT-reconnect-partial-order
+
+- **Preconditions:** An isolated fixture with a partial assistant answer, provider
+  retry, steering input, resumed assistant text, and a subsequent tool call.
+- **Steps:** Close the old partial as aborted on retry recovery. Continue tools,
+  show a waiting/retry phase, then finish with a final answer. Repeat with a
+  second interruption, an error partial, no final answer, and a normal new user
+  boundary. Reload and collapse the completed turn's process.
+- **Expected:** Old partial, steering, resumed work and waiting phase retain
+  their chronological order, with each message displayed once. Earlier failed
+  text stays readable after collapse rather than being extracted below newer
+  messages. A genuinely trailing stopped answer stays ahead of trailing steering.
+  No transcript rewrite, runtime retry change or hidden failure text is required.
+- **Automation:** `reconnect-order.test.mjs` tests production projection and
+  React SSR, including collapsed visibility. `turn-process*.test.mjs` and
+  `assistant-turns.test.mjs` retain the existing stop, compaction and steering
+  contracts. Packaged desktop/provider reconnect acceptance remains separate.
+
 ### E2E-RPC-unicode-separators
 
 - **Preconditions:** Built host-core, shared package and agent runtime; isolated
@@ -13967,3 +13992,20 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Revalidate reuse at confirmation and selection. Archived, wrong-directory, assistant-owned, busy or unknown-state sessions are ineligible. Host rechecks status before a new delivery, after idempotent receipt lookup. A dispatch-time SESSION_BUSY conflict pauses immediately without transport retries or silent substitution; explicit recovery may create a fresh worker.
 - Automated: first-card selection/consent reset; recommendation override; repeat confirmation and restart; fresh worker despite existing candidates; direct reuse and fresh review; stale candidate rejection before grant; post-confirmation busy state; dispatch-time busy pause and recovery; duplicate delivery receipt replay without consuming additional budget.
 - Packaged live acceptance remains pending: confirm a read-only proposal once, observe execution in the selected workspace/session and subsequent independent review/report. Verify busy-target conflict messaging and both assistant chat/task-panel entry points. Do not equate deterministic tests with real-model or user acceptance.
+
+### Message deletion and attachment editing regression (2026-10-29)
+
+- Run `node scripts/e2e-message-actions.mjs` after desktop and Host builds, with
+  `ASTERDESK_HOST_BIN` selecting the matching binary. It creates only disposable
+  profiles/local PNG attachments and never sends a model request.
+- Verify the edit form previews each attachment, individual removal affects only
+  the draft, Cancel restores the original attachments, text-only resend remains
+  enabled, and removing the final attachment from an image-only message disables
+  empty submission. Removing every attachment must pass an explicit empty array.
+- Delete an earlier user message: its reply disappears, later turns remain, and
+  the next session read responds. The renderer must never fetch full history or
+  send retained images/content to the delete endpoint. Verify an over-64-MiB
+  fixture in `sessions::tests::delete_message_handles_history_larger_than_rpc_limit`.
+- Busy sessions, collaboration messages, missing identities and an undrained
+  persistence outbox reject without mutation. Failure releases locks so a later
+  attempt can succeed; late results must not replace another session's UI.
