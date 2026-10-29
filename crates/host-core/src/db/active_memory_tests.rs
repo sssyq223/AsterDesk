@@ -237,7 +237,6 @@ fn assistant_memory_is_independent_isolated_durable_and_revocable() {
     let id;
     {
         let db = enabled_db(&path);
-        crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
         crate::assistant_identity::register(&db, "excluded").unwrap();
         db.set_setting("activeMemory", &json!({"enabled":false,"sessionIds":[]})).unwrap();
         assert!(db.active_memory_allowed("excluded").unwrap());
@@ -256,7 +255,6 @@ fn assistant_memory_is_independent_isolated_durable_and_revocable() {
         assert!(db.active_memory_directory("excluded", None, None, 0, 20).unwrap().to_string().contains("Verified project update"));
     }
     let db = Database::open(&path).unwrap();
-    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
     assert!(db.execute_memory_tool("memory_get", &json!({"id":id}), "excluded", None).is_ok());
     db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":["pilot"],"assistantEnabled":false})).unwrap();
     assert!(db.active_memory_allowed("pilot").unwrap());
@@ -271,7 +269,6 @@ fn assistant_cross_project_grant_is_read_only_bounded_and_revocable() {
     let project = dir.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
     let db = enabled_db(&dir.path().join("pi.sqlite"));
-    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
     crate::assistant_identity::register(&db, "excluded").unwrap();
     let saved = db.execute_memory_tool("memory_save", &json!({
         "title":"ProjectFingerprint", "content":format!("ProjectFingerprint {}", "verified ".repeat(200)),
@@ -326,7 +323,6 @@ fn handoff_update_preserves_one_record_and_rejects_stale_progress() {
 fn assistant_directory_is_opt_in_paginated_metadata_not_progress() {
     let dir = tempfile::tempdir().unwrap();
     let db = enabled_db(&dir.path().join("directory.sqlite"));
-    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
     crate::assistant_identity::register(&db,"excluded").unwrap();
     let args=json!({"sessionQuery":"Directory fixture"});
     assert!(db.assistant_session_summaries("excluded",&args).is_err());
@@ -361,7 +357,6 @@ fn assistant_search_shares_full_text_matching_and_keeps_read_boundaries() {
     let project = dir.path().join("agent-memory");
     std::fs::create_dir_all(&project).unwrap();
     let db = enabled_db(&dir.path().join("search.sqlite"));
-    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
     crate::assistant_identity::register(&db, "excluded").unwrap();
     let old = db.execute_memory_tool("memory_save", &json!({
         "title":"Handoff: AsterDesk lifecycle", "content":"agent-memory: baseline tests passed; older acceptance pending",
@@ -431,7 +426,6 @@ fn assistant_directory_browses_authorized_scopes_and_revokes_cleanly() {
     let root = std::env::var_os("PI_SCRATCH_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
     let dir = tempfile::tempdir_in(root).unwrap();
     let db = enabled_db(&dir.path().join("directory.sqlite"));
-    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
     crate::assistant_identity::register(&db, "excluded").unwrap();
     let today = chrono::Local::now().date_naive().to_string();
     let first = db.execute_memory_tool("memory_save", &json!({"title":"Current nonproject handoff", "content":"Latest release; user acceptance pending", "date":today}), "pilot", None).unwrap();
@@ -507,7 +501,6 @@ fn memory_search_fallback_preserves_authorized_filters() {
     let db = enabled_db(&dir.path().join("fallback-boundaries.sqlite"));
     let project = dir.path().join("foreign");
     std::fs::create_dir_all(&project).unwrap();
-    crate::assistant_identity::initialize(db.conn(), dir.path()).unwrap();
     crate::assistant_identity::register(&db, "excluded").unwrap();
     let saved = db.execute_memory_tool("memory_save", &json!({"title":"Orchid","content":"Watering schedule","date":"2020-01-02"}), "pilot", project.to_str()).unwrap();
     let args = json!({"query":"Orchid absentword","scope":"daily","date":"2020-01-02","includeGlobal":false});

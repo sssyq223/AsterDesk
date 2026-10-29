@@ -2036,6 +2036,16 @@ async fn handle_request(
                 .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
             Ok(json!({ "exists": exists }))
         }
+        "session.assistant.is" => {
+            let id = params.get("sessionId").and_then(|v| v.as_str())
+                .filter(|id| !id.is_empty() && id.trim() == *id && id.len() <= 200
+                    && !id.chars().any(char::is_control))
+                .ok_or_else(|| rpc_err(1002, "valid sessionId required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let is_assistant = crate::assistant_identity::is_assistant(&st.db, id)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(json!({"isAssistant": is_assistant}))
+        }
         "session.assistant.restart" => {
             let mut st = state.lock().await;
             crate::assistant_identity::restart::restart(&mut st, params)

@@ -5104,7 +5104,6 @@ mod tests {
     #[test]
     fn assistant_withdrawal_is_latest_idle_and_preserves_earlier_history() {
         let db = test_db();
-        crate::assistant_identity::initialize(db.conn(), db.data_dir()).unwrap();
         let session = create_session(&db, None, None, None, None, None).unwrap();
         for (id, text) in [("first", "Earlier context"), ("last", "Question to withdraw")] {
             append_message(&db, &session.id, &user_msg(id, text, "2025-05-01T00:00:00Z"), None).unwrap();

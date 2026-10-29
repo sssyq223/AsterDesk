@@ -203,8 +203,12 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     await load(); return { primarySessionId: state.primarySessionId, tasks: (await tasks()).sort((a,b) => b.createdAt-a.createdAt).slice(0,100), sessions: state.sessions, proposals: (state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).map(p => ({...p.input, createdAt:p.createdAt, candidates:p.candidates})), pending: state.registrations.filter(r => !r.activated).map(r => ({ id: r.input.requestId, sourceSessionId: r.input.sourceSessionId, title: r.input.title, error: r.cancelled ? "登记已取消" : r.error || "正在登记授权", cancelled: r.cancelled })), reports: state.reports.slice(-100).reverse(), available: deps.available() };
   }
   const api = {
-    // Launch may run inside a task tick: never wait on that same scheduling queue.
-    isAssistantSession: async (sessionId: string) => { if (!loaded) await serial(load); return state.sessions.some(s=>s.sessionId===sessionId); },
+    // Identity is Host-owned, independent of task/restart recovery and its scheduling queue.
+    isAssistantSession: async (sessionId: string) => {
+      const result = await host().call<{ isAssistant: boolean }>("session.assistant.is", { sessionId });
+      if (typeof result?.isAssistant !== "boolean") throw Error("Host returned an invalid assistant identity");
+      return result.isAssistant;
+    },
     proposeTask: (sessionId: string, toolCallId: string, raw: {title?:unknown;objective?:unknown;acceptance?:unknown;reportAt?:unknown;projectPath?:unknown;sessionId?:unknown}) => serial(async () => {
       await load();
       if (!state.sessions.some(s => s.sessionId === sessionId)) throw Error("PERMISSION_DENIED: not a registered assistant session");

@@ -334,6 +334,26 @@ to later refresh and inference; the vendor picker does not collect them.
   transcript. It is capped separately and does not widen the window or alter its
   cursors. Ordinary and uncapped reads omit this navigation-only field.
 - `session.delete`
+- `session.assistant.is({ sessionId })` — read-only trusted desktop identity lookup,
+  returning `{ isAssistant: boolean }` from Host-owned `assistant_session_identities`.
+  `sessionId` must be a nonempty string of at most 200 UTF-8 bytes, with no surrounding
+  whitespace or control characters; malformed input is `INVALID_PARAMS`. Ordinary,
+  unknown and retired IDs return false; database failures return `INTERNAL`, never
+  false. Retirement removes the identity atomically and prevents legacy reimport
+  or registration. The lookup does not read transcripts, controller/task/restart
+  files, register identities, or trigger recovery. Desktop launch and reverse-RPC
+  classification use only this lookup and propagate failures (including invalid
+  responses); they never fall back to ordinary executor privileges.
+  Registration remains in assistant creation/reopen paths. Host imports legacy
+  controller identities once and atomically persists a migration-complete marker.
+  Completed profiles never consult controller/task/restart files for identity or
+  startup, even when those files later become corrupt or unreadable. A first,
+  unfinished legacy migration still fails closed on unreadable or invalid identity
+  data; table existence alone is not proof of migration completion. This endpoint
+  does not guess identities or bypass failed authoritative initialization. Actual
+  task APIs and scheduler retain corruption errors and never reset or rewrite bad
+  files. Ordinary chat classification and registered assistant restrictions remain
+  independent of local scheduling state after successful initialization.
 - `session.getScratchPath` — the session's scratch directory (D114), created
   on demand
 - `session.rename({ id, title })` trims and validates the title at the host
