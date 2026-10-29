@@ -14016,6 +14016,14 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated: `assistant-prompt.test.ts` protects the prompt contract; this is not proof of model compliance. Manual acceptance: ask about a stable branch decision, then provide a new restart observation against an older handoff and ask about progress. Verify concise answers, no repeated disclaimers, and no claim that restart proves Goal acceptance.
 
 
+### Assistant delegation feedback and stable receipt placement
+
+- An Ask assistant attempting to send to an Auto worker must remain denied. Show a sanitized explanation that this transfer was blocked by the permission-mode mismatch; a single-tool approval does not upgrade the assistant mode. A later successful spawn stays a distinct receipt rather than making the whole task look failed. Do not reveal raw tool payloads or promise a future explanation.
+- Render each successful send/spawn receipt at its chronological activity position. Append progress and final text and verify the same chip DOM node remains before those replies. Duplicate projections of one receipt render once; separate receipts to the same worker remain separate. Restored history preserves this order.
+- The sidebar current task and recent exchanges must not repeat the same messageId. Deduplicate before the two-entry limit, retain genuinely different receipts even when their text matches, and omit an empty recent section. Do not mutate Host history or permission settings.
+- Automated coverage: assistant-coordination-ui.test.mjs plus assistant-visible-parts, assistant-work-links and session-collaboration-archive tests. The isolated browser fixture assistant-coordination-ui-browser-check.cjs exercises production AssistantTurn, AssistantWorkLinks and SessionHoverCard with mocked surrounding dependencies; it is not packaged/live-model acceptance. Set ASTERDESK_TEST_ROOT and PI_SCRATCH_DIR; Playwright is expected under scratch/browser-check/node_modules.
+- Packaged acceptance remains pending: manually restart the repaired build, inspect the historical failed-reuse/successful-spawn turn, append another response and open its worker hover card. No automatic app restart or permission escalation.
+
 ### Assistant action continuity and collaboration context isolation
 
 - Memory is relevant background, not a replacement for requested execution. Ask for a current inspection with an older handoff available: the assistant acknowledges briefly, delegates to a suitable worker, follows the exact receipt and reports the observed result. Historical-only questions may use dated records without dispatch. Existing managed work must not be duplicated.

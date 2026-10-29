@@ -14,6 +14,6 @@ test("tool errors are readable, deduplicated and stay before later replies",()=>
 });
 test("hidden tool payloads and reasoning never become assistant replies",()=>{
  assert.deepEqual(assistantVisibleParts([{kind:"activity",items:[{message:{id:"ok",content:"secret payload",toolStatus:"success"}}]}, {kind:"message",message:{id:"user",role:"user",content:"hello"}}]),[]);
- assert.equal(assistantToolFailure({content:'{"internal":"payload"}'}),"这项操作未成功，助理会说明影响及下一步。");
+ assert.equal(assistantToolFailure({content:'{"internal":"payload"}'}),"这次操作未成功；不代表后续尝试或整个任务失败。");
  assert.equal(assistantToolFailure({toolStatus:"denied"}),"这项操作未获授权，未执行。");
 });

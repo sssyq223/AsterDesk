@@ -14,6 +14,7 @@ import {
   sessionPreview,
   sessionReferenceAvailable,
   visibleCreatedSessions,
+  visibleRecentExchanges,
 } from "./session-collaboration-view";
 import type { SessionHoverCardData } from "./useSessionHoverCard";
 
@@ -98,6 +99,7 @@ export function SessionHoverCard({
         : session.permissionMode === "accept-edits" ? "chat.permissionAcceptEdits"
           : session.permissionMode === "ask" ? "chat.permissionAsk" : "chat.modeAgent";
   const result = summary ? currentCollaborationResult(summary) : undefined;
+  const recentExchanges = visibleRecentExchanges(summary);
   const modelLabel = summary?.modelName || summary?.providerName;
   const timestamp = (value: string | undefined) => formatSessionTimestamp(value, i18n.language);
   const openSessionReference = (reference: SessionReference) => {
@@ -205,11 +207,11 @@ export function SessionHoverCard({
           <span className="sidebar-session-hover-card-preview">{sessionPreview(summary.currentTask.text)}</span>
         </div>
       ) : null}
-      {summary?.recentExchanges.length ? (
+      {recentExchanges.length ? (
         <div className="sidebar-session-hover-card-section">
           <span className="sidebar-session-hover-card-section-label">{t("sessionCollaboration.recentMessages")}</span>
           <ol className="sidebar-session-hover-card-exchanges">
-            {summary.recentExchanges.slice(0, 2).map((exchange) => (
+            {recentExchanges.map((exchange) => (
               <li key={exchange.messageId}>
                 <span className="sidebar-session-hover-card-peer">
                   {t(exchange.direction === "incoming" ? "sessionCollaboration.receivedFrom" : "sessionCollaboration.sentTo", {

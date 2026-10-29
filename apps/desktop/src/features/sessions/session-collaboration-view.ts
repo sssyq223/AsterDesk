@@ -35,6 +35,17 @@ export function visibleCreatedSessions<T extends { sessionId: string }>(
     !(sessionMeta[reference.sessionId]?.archived ?? archived.get(reference.sessionId) ?? false));
 }
 
+/** Keep each receipt in one sidebar section, preserving Host order and input data. */
+export function visibleRecentExchanges(summary: SessionCollaborationSummary | undefined) {
+  const seen = new Set<string>();
+  if (summary?.currentTask) seen.add(summary.currentTask.messageId);
+  return (summary?.recentExchanges ?? []).filter(exchange => {
+    if (seen.has(exchange.messageId)) return false;
+    seen.add(exchange.messageId);
+    return true;
+  }).slice(0, 2);
+}
+
 export function sessionPreview(value: string | undefined, limit = 300): string {
   const text = (value ?? "").replace(/\s+/g, " ").trim();
   return text.length > limit ? `${text.slice(0, limit).trimEnd()}…` : text;
