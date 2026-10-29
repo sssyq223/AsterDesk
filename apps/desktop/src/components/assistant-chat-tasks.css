@@ -1,1 +1,15 @@
-.assistant-chat-tasks{max-width:680px;width:100%;box-sizing:border-box;margin:24px 0;font-size:14px;color:var(--ds-text-primary,#171717)}.assistant-chat-tasks p{line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}.assistant-task-system-label{font-size:12px;color:var(--ds-text-muted,#777)}.assistant-task-state,.assistant-task-report{margin:12px 0;padding:12px 16px;border:1px solid var(--ds-border-subtle,#ddd);border-radius:12px;background:var(--ds-bg-secondary,#fafafa);overflow-wrap:anywhere}.assistant-task-report summary{cursor:pointer;font-size:13px}.assistant-task-report pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto}.assistant-chat-tasks [role=alert]{color:var(--ds-error,#c33)}
+.assistant-task-confirm-launcher{position:fixed;right:24px;top:64px;z-index:40;max-width:calc(100vw - 48px)}
+.assistant-task-confirm-launcher button{box-shadow:0 4px 18px rgba(0,0,0,.12)}
+.dialog.assistant-task-dialog{display:flex;flex-direction:column;overflow:hidden;padding:0;color:var(--ds-text-primary);background:var(--ds-bg-primary);border:1px solid var(--ds-border-subtle);border-radius:16px}
+.assistant-task-dialog-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 20px;border-bottom:1px solid var(--ds-border-subtle);flex-shrink:0}
+.assistant-task-dialog-header h2{margin:0;font-size:16px;font-weight:600}
+.assistant-task-dialog-body{padding:16px 20px;min-height:0;overflow:auto;overscroll-behavior:contain}
+.assistant-task-dialog-body p{white-space:pre-wrap;overflow-wrap:anywhere}
+.assistant-task-dialog-body [role=alert]{color:var(--ds-error,#c33)}
+.assistant-task-dialog-body .assistant-task{max-width:100%;box-sizing:border-box}
+.assistant-task-dialog-body select{max-width:100%}
+
+.assistant-proposal-fold{border:1px solid var(--ds-border-subtle);border-radius:12px;margin-bottom:10px;padding:12px}
+.assistant-proposal-fold > summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+.assistant-proposal-fold > summary small{display:block;margin:5px 0 0 18px;font-weight:400;color:var(--ds-text-secondary)}
+.assistant-proposal-fold > summary:focus-visible{outline:2px solid var(--ds-text-muted);outline-offset:3px}

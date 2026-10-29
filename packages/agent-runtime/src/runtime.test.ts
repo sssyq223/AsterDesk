@@ -311,15 +311,21 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const host={call:vi.fn(),onNotification:vi.fn(()=>()=>{})};
     const runtime = createRuntime({host,assistantCoordinator:true, pluginTools:[
       {name:"AssistantStatus",description:"status",parameters:{type:"object",properties:{}}},
+      {name:"plugin_pi_session_orchestrator_SessionTask",description:"Existing collaboration",parameters:{type:"object",properties:{}}},
       {name:"evil_execution",description:"execute",parameters:{type:"object",properties:{}}}
     ]});
     try {
-      expect([...(runtime as any).toolCatalog.keys()]).toEqual(["AssistantStatus"]);
-      expect((runtime as any).activeTools().map((t:any)=>t.name)).toEqual(["AssistantStatus"]);
+      expect([...(runtime as any).toolCatalog.keys()]).toEqual(["AssistantStatus", "plugin_pi_session_orchestrator_SessionTask"]);
+      expect((runtime as any).activeTools().map((t:any)=>t.name)).toEqual(["AssistantStatus", "plugin_pi_session_orchestrator_SessionTask"]);
       expect((runtime as any).isToolAllowedInMode("ToolSearch")).toBe(false);
       const bash=(runtime as any).buildToolDefinitions().find((t:any)=>t.name==="Bash");
       await expect(bash.execute("forged",{command:"echo forbidden"})).rejects.toThrow("management tools only");
       expect(host.call).not.toHaveBeenCalled();
+      host.call.mockResolvedValue({ok:true,content:{sessionId:"worker",messageId:"receipt"}});
+      const collaboration=(runtime as any).activeTools().find((t:any)=>t.name==="plugin_pi_session_orchestrator_SessionTask");
+      await collaboration.execute("coordination",{action:"status",sessionIds:["worker"]});
+      const forwarded=host.call.mock.calls.find((call:any[])=>call[0]==="tools.execute");
+      expect(forwarded?.[1]).toMatchObject({toolName:"plugin_pi_session_orchestrator_SessionTask",args:{action:"status",sessionIds:["worker"]}});
       expect(runtime.matches({assistantCoordinator:false} as any)).toBe(false);
       const prompt = (runtime as any).baseSystemPrompt;
       expect(prompt).toContain("a coordinator, not a coding executor");

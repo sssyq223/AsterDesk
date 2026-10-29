@@ -683,7 +683,8 @@ export function useAppShellRuntime() {
       const store = useAppStore.getState();
       const revealImportedProjects =
         event.reason === "plugin.session.import" ||
-        event.reason === "plugin.session.importBatch";
+        event.reason === "plugin.session.importBatch" ||
+        event.reason === "session.collaboration";
       void store
         .refreshSessions(
           revealImportedProjects ? { revealImportedProjects: true } : undefined,

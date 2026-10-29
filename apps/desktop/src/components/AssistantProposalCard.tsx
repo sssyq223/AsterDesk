@@ -33,6 +33,7 @@ export function ProposalCard({ proposal: p, projectPath, busy, onConfirm, onDisc
       </select>
     </label>
     <p>本次确认同时确定工作会话；执行结束后新建独立评审会话，不会再次询问同一选择。</p>
+    <p>工具权限在助理菜单「角色与设置 → 工具执行权限」中设置。默认每次询问时，Bash 仍需到工作会话批准；本次确认只授权派工，不会自动开启完全访问。修改权限后请重新确认新任务，已有工作会话和任务授权不会自动变更。</p>
     <label className="assistant-consent"><input type="checkbox" disabled={busy || !eligible} checked={consent} onChange={event => setConsent(event.target.checked)} />
       授权在所选目录内后台派工与独立评审，最长 24 小时、最多 8 次派工。新会话沿用助理会话的权限上限及模型，未配置时使用应用默认模型；复用会话保留原模型，不自动切换。
     </label>

@@ -1,6 +1,7 @@
+import { assistantVisibleMessages } from "../../../lib/assistant-visible-messages";
 import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalDialog";
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
-import { memo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
+import { memo, useMemo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
 import "./assistant-conversation.css";
 import { AssistantChatTasks } from "../../../components/AssistantChatTasks";
@@ -86,10 +87,12 @@ export const ChatTranscript = memo(function ChatTranscript(
   props: ChatTranscriptProps,
 ) {
   const assistant = useAssistantPresentation(props.sessionId);
+  // Presentation only: preserve the original messages for model context and audit.
+  const visibleMessages = useMemo(() => assistantVisibleMessages(props.messages, assistant), [assistant, props.messages]);
   return (
     <AssistantPresentationContext.Provider value={assistant}>
     <TranscriptMenuProvider>
-      {assistant ? <AssistantTimeProvider messages={props.messages}><TranscriptBody {...props} /></AssistantTimeProvider> : <TranscriptBody {...props} />}
+      {assistant ? <AssistantTimeProvider messages={visibleMessages}><TranscriptBody {...props} messages={visibleMessages} /></AssistantTimeProvider> : <TranscriptBody {...props} />}
     </TranscriptMenuProvider>
     </AssistantPresentationContext.Provider>
   );

@@ -1378,11 +1378,8 @@ async fn handle_request(
     match method {
         method if method.starts_with("session.collaboration.") => {
             let st = state.lock().await;
-            if matches!(method, "session.collaboration.spawn" | "session.collaboration.send") {
-                let source = params.get("sourceSessionId").and_then(|v| v.as_str()).unwrap_or("");
-                crate::assistant_identity::require_executor(&st.db, source)
-                    .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
-            }
+            // Collaboration is coordination, not direct execution. All sources use
+            // the same Agent-mode, permission-ceiling and worker-budget checks.
             crate::session_collaboration::handle(&st.db, method, &params)
                 .map_err(session_collaboration_rpc_err)
         }
@@ -3946,7 +3943,7 @@ async fn handle_request(
             }
             {
                 let st = state.lock().await;
-                crate::assistant_identity::require_executor(&st.db, &p.session_id)
+                crate::assistant_identity::require_tool(&st.db, &p.session_id, &p.tool_name)
                     .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
             }
             let execution_timeout_ms = tools::effective_timeout_ms(&p.tool_name, p.timeout_ms);
@@ -4432,7 +4429,7 @@ async fn handle_request(
 
                 {
                     let st = state.lock().await;
-                    crate::assistant_identity::require_executor(&st.db, &p.session_id)
+                    crate::assistant_identity::require_tool(&st.db, &p.session_id, &p.tool_name)
                         .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
                 }
                 let mut result = if tools::is_desktop_dispatched(&p.tool_name) {
@@ -5496,7 +5493,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn assistant_identity_direct_rpc_denies_execution_and_plain_delegation() {
+    async fn assistant_identity_reuses_collaboration_without_direct_execution() {
         let root = std::env::var_os("PI_SCRATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
         let dir = tempfile::tempdir_in(root).unwrap();
         let mut app = AppState::open(dir.path()).unwrap();
@@ -5516,14 +5513,30 @@ mod tests {
         handle_request(state.clone(), "memory.settings.set", json!({"enabled":false,"sessionIds":[],"assistantEnabled":false}), tx.clone()).await.unwrap();
         let error = handle_request(state.clone(), "tools.execute", json!({"sessionId":id,"toolCallId":"blocked-memory","toolName":"memory_save","args":{"scope":"daily","title":"Denied","content":"No permission"},"mode":"agent"}), tx.clone()).await.unwrap();
         assert_eq!(error["ok"], false);
-        for tool in ["Bash", "Read", "Write", "PatchEdit", "plugin_evil", "memory_execute"] {
+        for tool in ["Bash", "Read", "Write", "PatchEdit", "plugin_evil", "memory_execute", "plugin_pi_session_orchestrator_SessionTask ", "plugin_pi_session_orchestrator_Exec"] {
             let error = handle_request(state.clone(), "tools.execute", json!({"sessionId":id,"toolCallId":"blocked-call","toolName":tool,"args":{},"mode":"agent","assistantCoordinator":false}), tx.clone()).await.unwrap_err();
             assert!(format!("{:?}",error).contains("PERMISSION_DENIED"), "{tool}: {error:?}");
         }
-        for method in ["session.collaboration.spawn", "session.collaboration.send"] {
-            let error = handle_request(state.clone(), method, json!({"sourceSessionId":id}), tx.clone()).await.unwrap_err();
-            assert!(format!("{:?}",error).contains("PERMISSION_DENIED"));
-        }
+        handle_request(state.clone(), "session.configure", json!({"id":id,"mode":"agent","permissionMode":"auto"}), tx.clone()).await.unwrap();
+        // A missing desktop runner must time out, not reject assistant identity.
+        let forwarded = handle_request(state.clone(), "tools.execute", json!({"sessionId":id,"toolCallId":"ordinary-collaboration","toolName":"plugin_pi_session_orchestrator_SessionTask","args":{"action":"list"},"mode":"agent","timeoutMs":10}), tx.clone()).await.unwrap();
+        assert_eq!(forwarded["errorCode"], "TOOL_TIMEOUT", "{forwarded}");
+        let spawn = json!({"sourceSessionId":id,"pluginId":"pi.session-orchestrator","content":"Inspect only","title":"Ordinary worker","idempotencyKey":"assistant-spawn","notifyOnCompletion":false});
+        let receipt = handle_request(state.clone(), "session.collaboration.spawn", spawn.clone(), tx.clone()).await.unwrap();
+        let worker = receipt["sessionId"].as_str().unwrap();
+        let replay = handle_request(state.clone(), "session.collaboration.spawn", spawn, tx.clone()).await.unwrap();
+        assert_eq!(receipt["message"]["id"], replay["message"]["id"]);
+        let session = handle_request(state.clone(), "session.get", json!({"id":worker}), tx.clone()).await.unwrap();
+        assert!(session["session"]["projectPath"].is_null());
+        let linked = handle_request(state.clone(), "session.collaboration.status", json!({"sessionId":id}), tx.clone()).await.unwrap();
+        assert!(linked.to_string().contains(worker), "{linked}");
+        let sent = handle_request(state.clone(), "session.collaboration.send", json!({"sourceSessionId":id,"pluginId":"pi.session-orchestrator","sessionId":worker,"content":"Report current progress only","kind":"message","idempotencyKey":"assistant-send","notifyOnCompletion":false}), tx.clone()).await.unwrap();
+        assert_eq!(sent["message"]["targetSessionId"], worker);
+        let nested = handle_request(state.clone(), "session.collaboration.spawn", json!({"sourceSessionId":worker,"pluginId":"pi.session-orchestrator","content":"Nested","idempotencyKey":"nested"}), tx.clone()).await.unwrap_err();
+        assert!(format!("{nested:?}").contains("PERMISSION_DENIED"));
+        handle_request(state.clone(), "session.configure", json!({"id":id,"mode":"agent","permissionMode":"ask"}), tx.clone()).await.unwrap();
+        let escalated = handle_request(state.clone(), "session.collaboration.send", json!({"sourceSessionId":id,"pluginId":"pi.session-orchestrator","sessionId":worker,"content":"Do more","idempotencyKey":"escalation"}), tx.clone()).await.unwrap_err();
+        assert!(format!("{escalated:?}").contains("PERMISSION_DENIED"));
         handle_request(state.clone(), "session.configure", json!({"id":id,"mode":"agent","permissionMode":"auto"}), tx.clone()).await.unwrap();
         let st = state.lock().await;
         assert!(crate::assistant_identity::is_assistant(&st.db,id).unwrap());

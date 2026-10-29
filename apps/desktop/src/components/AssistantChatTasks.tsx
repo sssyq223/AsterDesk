@@ -1,42 +1,86 @@
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../lib/api";
 import { useAssistantTaskSnapshot } from "../lib/use-assistant-task-snapshot";
+import { useBlockingOverlay } from "../lib/blocking-overlay";
+import { CentralDialog } from "./CentralDialog";
 import { ProposalCard } from "./AssistantProposalCard";
+import { AssistantPanel } from "./AssistantPanel";
 import { Button } from "./ui";
 import "./assistant-chat-tasks.css";
 
-const labels: Record<string, string> = {
-  pending: "已登记，待安排", selecting: "正在查找合适会话", dispatching: "正在派工",
-  running: "工作会话执行中", reviewing: "独立评审中", retry_wait: "等待重试",
-  needs_confirmation: "需要你确认", paused: "已暂停调度", cancelling: "正在取消",
-  completed: "已完成", cancelled: "已取消",
-};
+/** Mounted only while open: native views must not cover the confirmation. */
+function ProposalDialog({ children, busy, onClose }: {
+  children: React.ReactNode; busy: boolean; onClose: () => void;
+}) {
+  const root = useRef<HTMLElement>(null);
+  useBlockingOverlay();
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    root.current?.focus();
+    return () => { if (previous?.isConnected) previous.focus(); };
+  }, []);
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); onClose(); }
+    };
+    document.addEventListener("keydown", keydown);
+    return () => document.removeEventListener("keydown", keydown);
+  }, [onClose]);
+  return <CentralDialog onClose={onClose}>
+    <section ref={root} tabIndex={-1} onKeyDown={event => {
+        if (event.key !== "Tab") return;
+        const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]')).filter(node => node.getClientRects().length > 0);
+        const first = items[0], last = items.at(-1);
+        if (!first || !last) { event.preventDefault(); return; }
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === event.currentTarget)) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && (document.activeElement === last || document.activeElement === event.currentTarget)) { event.preventDefault(); first.focus(); }
+      }} className="dialog assistant-task-dialog" role="dialog" aria-modal="true" aria-label="确认助理任务" aria-busy={busy}>
+      <header className="assistant-task-dialog-header"><h2>确认助理任务</h2><Button disabled={busy} onClick={onClose}>关闭</Button></header>
+      <div className="assistant-task-dialog-body">{children}</div>
+    </section>
+  </CentralDialog>;
+}
 
-/** A durable system projection, not assistant-authored messages or an approval tool. */
+/** This controller never inserts task history or variable-height cards into the transcript. */
 export function AssistantChatTasks({ sessionId }: { sessionId: string }) {
   const { snapshot, busy, error, mutate, refresh } = useAssistantTaskSnapshot();
+  const [open, setOpen] = useState(false);
+  const [managing, setManaging] = useState(false);
+  const operation = useRef(false);
   const source = snapshot?.sessions.find(s => s.sessionId === sessionId);
   const proposals = source ? snapshot?.proposals?.filter(p => p.sourceSessionId === sessionId) ?? [] : [];
-  const tasks = source ? snapshot?.tasks.filter(t => t.sourceSessionId === sessionId).slice(0, 5) ?? [] : [];
-  const pending = source ? snapshot?.pending.filter(r => r.sourceSessionId === sessionId) ?? [] : [];
-  const reports = source ? snapshot?.reports.filter(r => r.sourceSessionId === sessionId).slice(0, 3) ?? [] : [];
-  if (!error && (!source || (!proposals.length && !tasks.length && !pending.length && !reports.length && snapshot?.available))) return null;
-  return <section className="assistant-chat-tasks" aria-label="助理任务确认与汇报">
-    <p className="assistant-task-system-label">任务系统状态 · 不依赖模型在线</p>
-    {error && <div role="alert"><p>{error}</p><Button disabled={busy} onClick={refresh}>重新读取状态</Button></div>}
-    {snapshot && !snapshot.available && <p role="status">电脑后台暂不可用，以下为保留记录，不代表工作正在执行。</p>}
-    {proposals.map(p => <ProposalCard key={p.requestId} proposal={p} projectPath={p.projectPath ?? source?.projectPath} busy={busy}
-      onConfirm={sessionId => { const { createdAt, candidates, ...input } = p; void mutate(() => api.assistantCreate({...input,sessionId})); }}
-      onDiscard={() => { void mutate(() => api.assistantControl({ id: p.requestId, action: "cancel" })); }} />)}
-    {pending.map(r => <article key={r.id} className="assistant-task-state"><strong>{r.title}</strong><p>{r.error}</p></article>)}
-    {tasks.map(task => <article key={task.id} className="assistant-task-state">
-      <strong>{task.title}</strong><p>{labels[task.state] || task.state}</p><p>{task.reason}</p>
-      {task.state === "needs_confirmation" && <p>请在“任务与汇报”中选择会话或核验结果；需要工具审批时打开对应工作会话。</p>}
-    </article>)}
-    {reports.map(report => <details key={report.key} className="assistant-task-report">
-      <summary>汇报：{report.title} · {new Date(report.observedAt).toLocaleString()}</summary>
-      <p>记录时状态：{labels[report.state] || report.state}</p><p>{report.reason}</p>
-      <pre>{report.summary || "当时尚未产生结果摘要"}</pre>
-    </details>)}
-    {(tasks.length > 0 || reports.length > 0) && <p className="assistant-task-system-label">显示最近任务与汇报；完整记录及暂停、会话选择、验收操作在“任务与汇报”中。</p>}
-  </section>;
+  const tasks = snapshot?.tasks?.filter(task => task.sourceSessionId === sessionId) ?? [];
+  const activeTasks = tasks.filter(task => !["completed", "cancelled"].includes(task.state));
+  const ids = JSON.stringify(proposals.map(p => p.requestId));
+  useEffect(() => {
+    const current: string[] = JSON.parse(ids);
+    // Restored and newly arriving proposals never interrupt the conversation.
+    if (!current.length) setOpen(false);
+  }, [ids]);
+  const close = () => { if (!busy && !operation.current) setOpen(false); };
+  const run = async (action: () => ReturnType<typeof api.assistantCreate>) => {
+    if (busy || operation.current) return;
+    operation.current = true;
+    try { await mutate(action); } finally { operation.current = false; }
+  };
+  const unavailable = snapshot?.available === false;
+  if (!proposals.length && !tasks.length && !error && !unavailable) return null;
+  return <>
+    {managing && <AssistantPanel onClose={() => setManaging(false)} />}
+    {!open && !managing && createPortal(<div className="assistant-task-confirm-launcher">
+      {!!proposals.length && <Button onClick={() => setOpen(true)} aria-haspopup="dialog">待确认 {proposals.length} · 展开</Button>}
+      {!!tasks.length && <Button onClick={() => setManaging(true)} aria-haspopup="dialog">{activeTasks.length ? `后台任务 · ${activeTasks.length}` : "任务与汇报"}</Button>}
+      {(error || unavailable) && <Button onClick={() => setOpen(true)}>任务状态暂不可用</Button>}
+    </div>, document.body)}
+    {open && <ProposalDialog busy={busy} onClose={close}>
+      {error && <div role="alert"><p>{error}</p><Button disabled={busy} onClick={refresh}>重新读取状态</Button></div>}
+      {unavailable && <p role="status">电脑后台暂不可用，任务记录仍保留。</p>}
+      {proposals.map(p => <details key={p.requestId} className="assistant-proposal-fold">
+        <summary><span>{p.title}</span><small>待确认 · 展开详情</small></summary>
+        <ProposalCard proposal={p} projectPath={p.projectPath ?? source?.projectPath} busy={busy}
+        onConfirm={sessionId => { const { createdAt, candidates, ...input } = p; void run(() => api.assistantCreate({ ...input, sessionId })); }}
+        onDiscard={() => { void run(() => api.assistantControl({ id: p.requestId, action: "cancel" })); }} /></details>)}
+    </ProposalDialog>}
+  </>;
 }

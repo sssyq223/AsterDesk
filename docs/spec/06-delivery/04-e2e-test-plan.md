@@ -14009,3 +14009,63 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Busy sessions, collaboration messages, missing identities and an undrained
   persistence outbox reject without mutation. Failure releases locks so a later
   attempt can succeed; late results must not replace another session's UI.
+### Assistant task proposal dialog (2026-10-27)
+
+- Task proposals use the shared central portal dialog with native-view shielding, bounded inner scrolling, Escape/backdrop closing and keyboard focus containment. The compact reopen launcher is portaled outside transcript flow; proposal/history height must not displace chat messages.
+- Open each newly observed proposal once per mounted assistant view; closing leaves it pending and available from the launcher or Tasks and reports. Refreshing the same proposal must not reopen it. Switching away and back may rediscover pending proposals.
+- Confirmation/discard guards apply synchronously before rerender. Closing never cancels work. Existing tasks/reports are managed in Tasks and reports, not repeated beneath every reply. Backend/read errors remain accessible without inserting history cards.
+- Automated: `assistant-task-dialog.test.mjs`, `assistant-proposal-card.test.mjs`, `assistant-panel-layout.test.mjs`; controller lifecycle, no old-history output, reopen, duplicate confirmation guard, selection and consent, shared shell structure. These are deterministic tests, not packaged visual acceptance.
+- Pending desktop acceptance: long proposals at narrow/wide sizes in both themes; native browser shielding; Tab/Shift+Tab, Escape, focus restoration; pending operation and failure retention; unchanged transcript scroll position as proposals appear, close and complete. No automatic task cancellation or permission widening.
+
+### Assistant execution permission settings (2026-10-27)
+
+- Root cause: dedicated assistants start in `ask`, and collaboration workers inherit that mode. A task grant authorizes dispatch, not every Bash call. Do not replace the safe default with automatic full access.
+- Role and settings exposes a separate execution-permission selector using the existing desktop session configuration API. Resolve the dedicated assistant identity and read a bounded session window; never configure the currently selected project session by accident. Changing the selector or saving persona text grants no authority. Only Apply execution permission persists the choice; `auto` and `inherit` require an additional risk acknowledgment, reset on selection change.
+- Keep persona and permission mutations under a shared synchronous close/submit guard. Failed reads disable applying; failed writes retain the selected mode and show an error. The setting applies to the source and later newly created workers, not existing worker sessions or persisted task-grant ceilings. Existing tasks require deliberate management and new authorization if a higher ceiling is needed; no automatic retry, cancellation, migration or grant upgrade.
+- Automated: assistant-permission-settings.test.mjs checks dedicated identity/bounded read, explicit consent, consent reset, duplicate prevention, failure retention and disabled saving on read failure. Host task_grants tests verify ask/accept-edits/auto worker inheritance and that old ask grants/workers remain unchanged and cannot authorize higher-mode deliveries.
+- Pending packaged acceptance: open Role and settings, verify ask remains the default, save an explicitly acknowledged permission choice, reopen to verify persistence, then confirm a NEW task and inspect the worker permission and harmless Bash execution. In ask mode approve interactively in the worker; in auto mode verify normal tools do not wait for routine approval. Existing real task is not resumed by this change. Approval notifications/status propagation remain separate follow-up work.
+### Assistant internal collaboration presentation and phase ownership
+
+- Assistant transcript projection excludes messages with structured sessionMessage provenance before time markers and turn grouping. Durable messages and model context remain unchanged; ordinary coding-session collaboration stays visible. Genuine user messages and assistant summaries remain visible. No text-based filtering or deletion.
+- A fixed, out-of-flow background-task launcher opens the existing task management dialog with execution/review session links. It does not register projects, move sessions, or insert variable-height task history into chat. Pending proposals retain their independent dialog and reopen action.
+- Work and review deliveries explicitly describe the current phase; workers return evidence rather than spawning reviewers or asking the source to create another proposal. Coordinator guidance treats worker messages as internal evidence, not fresh user authority, and checks durable status before acting. This guidance is not a Host-level duplicate-proposal guarantee; nested-worker restrictions remain unchanged.
+- Automated: assistant-visible-messages.test.mjs and assistant-task-dialog.test.mjs cover provenance filtering, original-input preservation, unchanged ordinary chats, transcript integration, and background launcher navigation. Existing controller/core/permission/render regressions also run. Prompt assertions verify wording only, not live-model compliance.
+- Pending packaged acceptance: worker internal sends never appear as user bubbles; summaries remain visible; task launcher opens execution and review sessions even when the worktree is not registered in the sidebar; new task proceeds execution -> independent review without another proposal. Existing duplicate proposals/tasks are not automatically cancelled or retried.
+
+### Assistant reuse of ordinary collaboration
+
+- Enable the existing Session Orchestrator and open the assistant. Verify its original tool is available, while unrelated execution plugins and direct file/command tools remain unavailable. Disable/scope out the plugin: it must disappear, not be replaced by a parallel implementation.
+- Ask about an existing session: use bounded status/result and handoff evidence, not a new task proposal or transcript scan. Ask to contact that session: retain the normal target permission ceiling and active-turn provenance. Worker text is evidence, not fresh user authorization.
+- Explicitly delegate ordinary nonproject work: a normal session appears in the existing sidebar list; creator/peer links and message receipts allow later follow-up. A project task opening a new worktree reveals its normal project group without stealing selection or adding an assistant section. Closing an old project is respected during subsequent status updates.
+- Verify exact-name tool admission at all layers, normal plugin dispatch/permissions, denied Bash/forged names, denied higher-permission targets, no nested worker spawning, and idempotent delivery. Existing task grants remain unchanged for durable review/reporting, and old duplicate tasks are not migrated or restarted.
+- Automated coverage: assistant-collaboration-reuse.test.mjs (real launch expression, scope/disabled cases, normal plugins and sidebar grouping), session-collaboration-service.test.mjs (creation notification before dispatch), runtime assistant catalog tests, assistant-host-policy.test.ts, and Rust assistant_identity_reuses_collaboration_without_direct_execution (actual plugin dispatch and collaboration RPC).
+- Pending acceptance: packaged UI behavior and real-model choice of reuse/ask/spawn, including an independent-review workflow. Protocol and synthetic tests are not a claim of real-model acceptance.
+
+
+### Assistant withdrawal eligibility with hidden collaboration receipts
+
+- Open withdrawal on an assistant conversation whose latest visible user round contains hidden sessionMessage records. Select the actual user-authored message, not an internal receipt. Show the unsupported reason and only a Close action; do not submit a known-invalid withdrawal.
+- Repeat with an attachment; verify the same preflight behavior. If a receipt arrives after opening, a stale confirmation must not call withdrawal. A failed submission remains closable without offering repeated mutation from that dialog.
+- Plain text withdrawal and busy/changed-session guards remain unchanged. No collaboration audit records, tasks, files or memory are deleted or cancelled. Host withdrawal restrictions are unchanged; this is a presentation/preflight fix, not support for withdrawing collaboration rounds.
+- Automated: assistant-withdrawal-dialog.test.mjs. Packaged interaction remains pending manual acceptance.
+
+
+### Assistant empty welcome titlebar clearance
+
+- Fresh or cleared assistant conversations show all three welcome bubbles below the overlay titlebar, with at least 12 CSS pixels of clearance. Reserve the toolbar height without depending on the removed in-flow contact header.
+- Existing transcript scroll behavior, ordinary home centering, composer placement and stored data remain unchanged.
+- Automated: `apps/desktop/test/fixtures/assistant-welcome-layout-check.cjs` checks production CSS and welcome text with current empty-state markup at 100%/150% zoom, narrow/wide widths and light/dark themes. This is a browser layout fixture, not packaged Electron E2E; restart/clear-session acceptance remains manual.
+
+
+### Assistant proposal cards stay collapsed by default
+
+- Restored and newly arriving proposals show a compact counted launcher; neither automatically opens a confirmation dialog. Opening it leaves every proposal detail collapsed. Keyboard activation expands one proposal; Escape closes the idle dialog without discarding anything.
+- Confirmation still requires the existing explicit consent and session selection, with synchronous duplicate guards. Discard continues through the existing controller API. Background task management, ordinary conversations, provider retry policy and error presentation remain unchanged.
+- Automated: assistant-task-dialog.test.mjs and assistant-proposal-card.test.mjs; fixtures/assistant-cards-browser-check.cjs mounts the actual task controller and CSS with mocked API, card body and shell. Check four long proposals remain compact and the conversation does not move. Packaged Electron acceptance remains pending.
+
+
+### Assistant memory freshness without routine disclaimers
+
+- Stable background, preferences and decisions may be reused directly. A historical pending restart or task status must not be asserted as current fact when freshness affects the answer; qualify the observation or check only the relevant state. New user information supersedes older records.
+- Do not append a generic stale-memory disclaimer to every response or automatically start an investigation. No dedicated application-status tool is introduced.
+- Automated: `assistant-prompt.test.ts` protects the prompt contract; this is not proof of model compliance. Manual acceptance: ask about a stable branch decision, then provide a new restart observation against an older handoff and ask about progress. Verify concise answers, no repeated disclaimers, and no claim that restart proves Goal acceptance.

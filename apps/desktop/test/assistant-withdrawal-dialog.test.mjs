@@ -33,3 +33,20 @@ test('confirmation rejects a changed conversation or newer messages',()=>{
 test('repeated confirmation and cancellation during submission cannot duplicate or abandon withdrawal',async()=>{
  const h=harness(),ui=h.open();ui.confirm.props.onClick();ui.confirm.props.onClick();ui.cancel.props.onClick();assert.deepEqual(h.calls,['u']);assert(h.target);h.resolve();await new Promise(r=>setImmediate(r));assert.equal(h.target,null);
 });
+
+
+test('hidden collaboration receipts select the real user round and show only Close',()=>{
+ const h=harness();h.state.messages.push({id:'receipt',role:'user',sessionMessage:{kind:'completion'}});
+ const ui=h.open();assert.equal(h.target.messageId,'u');assert.equal(ui.confirm,false);
+ assert.equal(ui.cancel.props.children,'关闭');ui.cancel.props.onClick();assert.equal(h.target,null);assert.deepEqual(h.calls,[]);
+});
+test('attachments are blocked before submission',()=>{
+ const h=harness();h.state.messages[0].attachments=[{name:'example'}];const ui=h.open();
+ assert.equal(ui.confirm,false);assert.deepEqual(h.calls,[]);
+});
+test('collaboration arriving after dialog opens prevents stale confirmation',()=>{
+ const h=harness();const ui=h.open();
+ h.state.messages.push({id:'receipt',role:'user',sessionMessage:{kind:'completion'}});
+ ui.confirm.props.onClick();assert.deepEqual(h.calls,[]);assert.match(h.errors.join(' '),/协作回执/);
+ ui.cancel.props.onClick();assert.equal(h.target,null);
+});

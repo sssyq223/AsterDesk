@@ -296,3 +296,35 @@ fn busy_target_blocks_new_delivery_but_replays_existing_receipt() {
     let count: i64 = db.conn().query_row("SELECT COUNT(*) FROM assistant_task_deliveries WHERE grant_id=?1", params![grant.id], |r| r.get(0)).unwrap();
     assert_eq!(count, 1);
 }
+
+#[test]
+fn desktop_workers_inherit_explicit_source_permissions_without_upgrading_old_grants() {
+    let dir = tempfile::tempdir_in(std::env::var("PI_SCRATCH_DIR").unwrap()).unwrap();
+    let db = Database::open(&dir.path().join("permission-settings.sqlite")).unwrap();
+    let source = session(&db, dir.path());
+    let make_grant = |task: &str| {
+        let value = handle(&db, "session.collaboration.taskGrant.createDesktop", &json!({
+            "taskId": task, "sourceSessionId": source, "expiresAt": now_ms()+60000,
+            "providerId": "provider", "modelId": "model", "maxDeliveries": 8
+        })).unwrap();
+        serde_json::from_value::<Grant>(value["grant"].clone()).unwrap()
+    };
+    let original = make_grant("original-ask");
+    let work = dispatch(&db, &json!({"grantId":original.id,"idempotencyKey":"initial","content":"inspect"})).unwrap();
+    let original_worker = work["message"]["targetSessionId"].as_str().unwrap();
+    assert_eq!(permissions::effective_mode(&db, original_worker).unwrap(), "ask");
+    for mode in ["accept-edits", "auto"] {
+        // Simulate the persisted result of an explicit desktop permission selection.
+        db.conn().execute("UPDATE sessions SET permission_mode=?1 WHERE id=?2", params![mode, source]).unwrap();
+        assert!(dispatch(&db, &json!({"grantId":original.id,"idempotencyKey":mode,"content":"inspect"})).is_err());
+        assert_eq!(get(&db, &original.id).unwrap().permission_ceiling, "ask");
+        assert_eq!(permissions::effective_mode(&db, original_worker).unwrap(), "ask");
+        let grant = make_grant(mode);
+        assert_eq!(grant.permission_ceiling, mode);
+        let delivery = dispatch(&db, &json!({"grantId":grant.id,"idempotencyKey":"new","content":"inspect"})).unwrap();
+        let worker = delivery["message"]["targetSessionId"].as_str().unwrap();
+        assert_eq!(permissions::effective_mode(&db, worker).unwrap(), mode);
+        let message_id = delivery["message"]["id"].as_str().unwrap();
+        super::super::settlement::begin_turn(&db, worker, message_id, Some("provider"), Some("model")).unwrap();
+    }
+}
