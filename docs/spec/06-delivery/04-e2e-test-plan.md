@@ -14142,3 +14142,17 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Stable background, preferences and decisions may be reused directly. A historical pending restart or task status must not be asserted as current fact when freshness affects the answer; qualify the observation or check only the relevant state. New user information supersedes older records.
 - Do not append a generic stale-memory disclaimer to every response or automatically start an investigation. No dedicated application-status tool is introduced.
 - Automated: `assistant-prompt.test.ts` protects the prompt contract; this is not proof of model compliance. Manual acceptance: ask about a stable branch decision, then provide a new restart observation against an older handoff and ask about progress. Verify concise answers, no repeated disclaimers, and no claim that restart proves Goal acceptance.
+
+### Settings capability panel inset regression
+
+- MCP, Skills and Subagents: verify a 16px shell inset, 12px header-to-list gap,
+  20px between groups and 8px tile gaps in light/dark themes at 1440, 1000 and
+  720px widths. Long descriptions and action controls must not overflow.
+- Automated: `agent-capability-settings.test.mjs` and
+  `fixtures/capability-spacing-browser-check.cjs` under `apps/desktop/test`.
+  The browser fixture mounts real pages and production CSS, replacing only the
+  host API with demo data. It also checks search/no-match, keyboard switches,
+  failed-toggle rollback, focus visibility and reduced-motion loading.
+- Run the fixture with Node, `PI_SCRATCH_DIR`, an installed Playwright module via
+  `ASTERDESK_PLAYWRIGHT_PATH`, and optionally `ASTERDESK_BROWSER_PATH`. Screenshots
+  and geometry JSON remain in scratch. This is not packaged Electron acceptance.

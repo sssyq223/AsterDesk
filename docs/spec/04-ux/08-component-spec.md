@@ -3797,3 +3797,12 @@ match the requested deletion. Never trim leading newlines or normalize all BRs.
 Remember proven placeholder nodes weakly so native redo cannot restore them.
 Explicit line breaks, IME composition, file references, and chip deletion retain
 their normal behavior. The input owns and disposes the native event listeners.
+
+### Settings capability panel spacing
+
+MCP, Skills and Subagents share a 16px panel inset in both themes, including
+loading, empty and populated states. Group labels and row tiles align to that
+inset. Keep 12px between a group header and its list, 20px before the next group,
+and 8px between tiles. Subagents must not override that shared tile gap.
+Preserve existing row padding, typography, truncation, focus rings and controls;
+these spacing rules do not apply to other settings panels.

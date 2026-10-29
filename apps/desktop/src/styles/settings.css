@@ -1500,6 +1500,12 @@
  * states reuse the same row anatomy.
  */
 
+/* Inset the shared MCP, skills and subagents shell in every theme/state. */
+.settings-panel.agent-capability-panel {
+  padding: 16px;
+  gap: 8px;
+}
+
 .agent-capability-page {
   display: flex;
   min-width: 0;
@@ -1732,12 +1738,12 @@
   min-width: 0;
   align-items: center;
   gap: 8px;
-  padding: 10px 8px;
-  /* Leave a small breathing gap between import actions and the first tile. */
+  padding: 0;
+  margin-bottom: 4px;
 }
 
-.agent-capability-group:first-child {
-  padding-top: 0;
+.agent-capability-group:not(:first-child) {
+  margin-top: 12px;
 }
 
 .agent-capability-group-label {
@@ -1795,7 +1801,7 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 /* Rows follow the provider-row rhythm: quiet icon, name + badges, meta. */
@@ -3793,9 +3799,6 @@
 
 /* Subagent index rows are summaries; the editor sheet owns the full definition.
    Keep the list scannable and leave command/tool details behind the click. */
-.agent-subagents-page .agent-capability-list {
-  gap: 4px;
-}
 .agent-subagents-page .agent-capability-row {
   min-height: 56px;
   gap: 14px;
