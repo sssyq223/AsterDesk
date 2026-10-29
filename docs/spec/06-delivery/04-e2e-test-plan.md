@@ -4553,6 +4553,32 @@ identify the platform validation still needed.
 - **Status**: Unit-covered (`icon-tooltip.test.mjs` source contract); rendered
   pointer/Escape/blur validation Draft
 
+#### E2E-UI-native-title-theme: Shell HTML titles use the shared tooltip
+
+- **Preconditions**: A queue row with long text, an HTML-title-only control, a
+  disabled titled button, and existing `Tooltip` / `TooltipButton` controls.
+- **Steps**: Hover queue text, update its title while hovered, insert a titled
+  node, change/remove/empty its title, and focus a titled control. Traverse
+  inherited titles and an empty-title boundary. Move between these controls and
+  explicit shared tooltips. Scroll, click, press Escape, blur, remove the anchor,
+  and switch sessions, both during the delay and while the tooltip is visible.
+- **Expected**: One shared rounded/shadowed bubble after 300ms; no nonempty native
+  title remains on adopted shell nodes. Queue geometry/direct children and hit
+  targets stay unchanged. Disabled hover works. Title-only names are preserved
+  without overriding explicit ARIA, visible text, or associated labels. All exit
+  paths cancel pending hints. iframe/webview/document titles and guest content
+  remain untouched. Portal overlays are covered. Streaming mutations do not
+  rescan the document, and host teardown restores the original attributes.
+- **Specs linked**: `04-ux/07-ui-design-system.md §11.7`
+- **Automation**: `node --test apps/desktop/test/native-title-tooltip.test.mjs`
+  (isolated Chromium, actual React host/shared hook/queue component; browser path
+  may be supplied with `ASTERDESK_TEST_BROWSER`; temporary files use
+  `PI_SCRATCH_DIR` or the OS temporary directory). Existing source contracts:
+  `node --test apps/desktop/test/icon-tooltip.test.mjs`.
+- **Status**: Component/browser interaction coverage implemented and run on
+  Windows Edge. Full Electron/native-pointer and assistive-technology checks
+  remain manual; no release packaging or user-profile access is required.
+
 #### E2E-UI-row-actions-do-not-swallow-the-row-click: A hidden row action is inert
 
 - **Preconditions**: AsterDesk is open with two retained projects, each with

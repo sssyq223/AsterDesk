@@ -1186,12 +1186,43 @@ Status badge colors: success (green), warning (amber), error (red), info (indigo
 | Property | Value |
 |---|---|
 | Font | text-xs |
-| Padding | px-2 py-1 |
-| Radius | radius-sm |
-| Background | bg-tertiary (dark); bg-slate-800 (light) |
-| Text | text-primary |
-| Delay | 300ms show, 100ms hide |
-| Max width | 240px |
+| Padding | 6px 10px |
+| Radius | 4px |
+| Background | `--ds-bg-elevated-opaque` in both themes |
+| Text | `--ds-text-secondary` |
+| Border / shadow | `--ds-border-default` / `--ds-raised-shadow` |
+| Delay | 300ms show; explicit component triggers retain 100ms leave grace |
+| Max width | `calc(100vw - 16px)`; long text wraps |
+
+All shell HTML `title` hints, including queued prompt text and disabled controls,
+use the same `ui.tsx` tooltip hook, portal bubble, `.ui-tooltip` style, and
+single-visible registry as `Tooltip` / `TooltipButton`. There is no native black
+browser hint alongside the themed bubble and no additional trigger wrapper or
+change to click targets, text truncation, flex/grid geometry, or tab order.
+
+`NativeTitleTooltipHost` is mounted once at the renderer root. Its shell-document
+adapter moves the label to `data-ui-title`, retaining an empty `title` sentinel
+so React title removal/empty-string updates remain observable. Initial titles,
+new nodes, and subsequent title updates are adopted; mutation processing visits
+only changed attributes and added/removed subtrees, not the whole transcript.
+Pointer and focus lookup uses the nearest titled ancestor; an explicitly empty
+title blocks inheritance. Explicit shared-tooltip triggers take precedence.
+Title-only controls receive a fallback `aria-label` only when they lack an
+existing accessible name; explicit ARIA, visible text, associated form labels,
+and image alternatives are not replaced. Generated labels track title changes
+and are removed when no longer owned.
+
+Leaving a native-title trigger, scrolling, clicking, Escape, focus/window blur,
+a hidden document, trigger removal, or session/page switching dismisses the
+adapter immediately, including pending delayed shows. Pending and visible hints
+share the existing registry, preventing overlap with explicit tooltip components.
+Teardown restores adapted attributes. Component `title` props, document titles,
+iframe/webview names, guest DOM, and external pages are not migrated; the adapter
+never enters another document or a shadow root.
+
+Regression coverage: `apps/desktop/test/native-title-tooltip.test.mjs` renders the
+real queue component and shared tooltips in isolated Chromium; see
+`E2E-UI-native-title-theme` in the E2E test plan.
 
 ### 11.8 Toast
 
