@@ -430,6 +430,30 @@ remote page scripts.
   allowlist-based `webPreferences` posture, the official
   `<webview>` warning, the rollback path, and the test-identity baseline.
 
+## Dock motion follow-up
+
+The DOM migration retained native-view timing: session selection remounted the
+panel, and guest visibility/bounds arrived asynchronously after the chat layout
+changed. This could paint an outgoing browser over the incoming conversation.
+The shell now keeps its identity across selection, invalidates old completion
+callbacks, and retains outgoing tab props only for the bounded exit animation.
+An open destination cancels the exit without replaying a full panel mount.
+
+For the DOM backend, the inner content is pinned to the final width and right
+edge, as sidebar contents already are. Only the outer allocation is animated.
+The persistent guest host mirrors the dock clip and opacity locally, before
+paint and through intermediate frames. It does not resize/reparent/reload a
+webview to animate it, nor send per-frame presentation IPC. Main still owns
+identity, visibility, bounds and all security policy; the local clip can only
+restrict that presentation. Unmount suppresses stale guests before the hide IPC
+round trip. Pointer and CDP input are disabled during motion/exit. The native
+fallback retains its hide-before-exit protection.
+
+Validation covers intermediate CSS frames, fixed page viewport, no reload or
+form loss, input rejection during exit, A/B session switching, rapid reversals,
+manual toggle, overlays and reduced motion. These are not a universal frame-rate
+guarantee for arbitrary pages or transcripts; desktop acceptance remains needed.
+
 ## References
 
 - https://www.electronjs.org/docs/latest/api/webview-tag — warning, internal

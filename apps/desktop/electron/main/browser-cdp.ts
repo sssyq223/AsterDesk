@@ -264,7 +264,7 @@ export class BrowserCdp {
       const focused = await host.executeJavaScript(`(() => {
         const guest = Array.from(document.querySelectorAll('#work-panel-guest-host webview'))
           .find(element => { try { return element.getWebContentsId() === ${wc.id}; } catch { return false; } });
-        if (!guest || getComputedStyle(guest).visibility !== 'visible' || !guest.getBoundingClientRect().width) return false;
+        if (!guest || guest.dataset.inputBlocked === 'true' || getComputedStyle(guest).visibility !== 'visible' || !guest.getBoundingClientRect().width) return false;
         guest.focus();
         return document.activeElement === guest;
       })()`);

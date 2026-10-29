@@ -977,6 +977,16 @@ identify the platform validation still needed.
 
 ##### ADR 0303: DOM guest overlay/lifecycle gate
 
+- Dock motion: sample opening and closing intermediate frames. Inner content
+  width and page viewport must stay constant while the dock clip changes. Guest
+  clip/opacity must follow the dock, and disappear synchronously on unmount even
+  before a main hide reply. Reject CDP input during motion/exit. Preserve page
+  identity, form and scroll state; no screenshot replacement or reparenting.
+- In the built app, alternate a browser session with a plain session, manually
+  toggle the panel, and reverse the switch before exit completes. The destination
+  must win without a stale callback closing it. Repeat with reduced motion.
+  `scripts/e2e-work-panel-guests.mjs` records intermediate geometry in scratch.
+
 - Input isolation regression: focus a sentinel host draft, focus only the guest
   DOM field, then use public CDP `Input.insertText` / `Input.dispatchKeyEvent` /
   mouse events. The intended guest must receive them and the host draft must

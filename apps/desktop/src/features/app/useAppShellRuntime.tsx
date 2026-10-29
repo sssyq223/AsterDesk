@@ -273,8 +273,8 @@ export function useAppShellRuntime() {
     setWorkPanelMaximized((current) => !current);
   }, []);
 
-  // Presentation belongs to the selected conversation too. A close animation
-  // from A must never survive into B, even if both logical open flags are equal.
+  // Invalidate old async completions on selection, but retain the dock allocation
+  // while it exits. The destination owns the transition, not the outgoing session.
   useLayoutEffect(() => {
     if (workPanelPresentationOwnerRef.current === activeSessionId) return;
     workPanelPresentationOwnerRef.current = activeSessionId;
@@ -283,9 +283,10 @@ export function useAppShellRuntime() {
     workPanelExitClosing.current = false;
     workPanelExitingRef.current = false;
     const visible = ready && page !== "settings" && (workPanelOpen || subagentPanelOpen);
-    presentedWorkPanelRef.current = visible;
-    setPresentedWorkPanelOpen(visible);
-    setWorkPanelExiting(false);
+    const retainForExit = !visible && presentedWorkPanelRef.current;
+    presentedWorkPanelRef.current = visible || retainForExit;
+    setPresentedWorkPanelOpen(visible || retainForExit);
+    setWorkPanelExiting(retainForExit);
     setWorkPanelMaximized(false);
   }, [activeSessionId, page, ready, workPanelOpen, subagentPanelOpen]);
 
@@ -399,7 +400,7 @@ export function useAppShellRuntime() {
       finishWorkPanelExit(generation);
     }, 220);
     return () => window.clearTimeout(timer);
-  }, [workPanelExiting, finishWorkPanelExit]);
+  }, [activeSessionId, workPanelExiting, finishWorkPanelExit]);
 
   // If the panel disappears without an exit commit (the active session closed
   // it, or the route changed), restore a sidebar this layout mechanism

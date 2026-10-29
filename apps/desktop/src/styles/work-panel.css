@@ -44,13 +44,11 @@
     opacity: 0;
     flex-basis: 0;
     width: 0;
-    transform: translateX(8px);
   }
   to {
     opacity: 1;
     flex-basis: var(--work-panel-width);
     width: var(--work-panel-width);
-    transform: translateX(0);
   }
 }
 
@@ -59,14 +57,35 @@
     opacity: 1;
     flex-basis: var(--work-panel-width);
     width: var(--work-panel-width);
-    transform: translateX(0);
   }
   to {
     opacity: 0;
     flex-basis: 0;
     width: 0;
-    transform: translateX(8px);
   }
+}
+
+/* The clip owns the animated width, not the content. Keep the resize handle
+   outside it. DOM guests mirror this clip locally without resizing their page. */
+.work-panel-viewport {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.work-panel[data-guest-backend="webview"] .work-panel-viewport {
+  position: absolute;
+  inset: 0;
+}
+
+.work-panel[data-guest-backend="webview"] .work-panel-main {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: var(--work-panel-width);
+  min-width: var(--work-panel-width);
+  height: 100%;
 }
 
 .work-panel-main {

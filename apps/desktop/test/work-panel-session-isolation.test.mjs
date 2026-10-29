@@ -50,16 +50,16 @@ test('native IPC ignores stale hides and closes without closing the current chro
  await handlers.get(IPC.invoke.pluginViewSetVisible)({pluginId:'pi.browser',viewId:'browser',sessionId:'B',tabId:'tab-B',visible:false});
  assert.equal(calls.at(-1)[0],'visible');
 });
-test('switching sessions cancels the old presentation even when both panels are open',async()=>{
+for (const destinationOpen of [true, false]) test('session switch fences stale completion and preserves dock exit: '+destinationOpen,async()=>{
  const source=read('../src/features/app/useAppShellRuntime.tsx'),tree=ts.createSourceFile('shell.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
  let reset;
  function visit(n){if(ts.isCallExpression(n)&&n.expression.getText(tree)==='useLayoutEffect'&&n.arguments[0]?.getText(tree).includes('workPanelPresentationOwnerRef.current === activeSessionId'))reset=n.arguments[0];ts.forEachChild(n,visit);}visit(tree);assert.ok(reset,'session-owned transition reset required');
  const refs={workPanelPresentationOwnerRef:{current:'A'},workPanelReservationRequest:{current:1},workPanelExitGeneration:{current:1},workPanelExitClosing:{current:true},workPanelExitingRef:{current:true},presentedWorkPanelRef:{current:true}};
- let displayed=true,exiting=true;const deps={...refs,activeSessionId:'B',ready:true,page:'chat',workPanelOpen:true,subagentPanelOpen:false,setPresentedWorkPanelOpen:x=>displayed=x,setWorkPanelExiting:x=>exiting=x,setWorkPanelMaximized:()=>{}};
+ let displayed=true,exiting=true;const deps={...refs,activeSessionId:'B',ready:true,page:'chat',workPanelOpen:destinationOpen,subagentPanelOpen:false,setPresentedWorkPanelOpen:x=>displayed=x,setWorkPanelExiting:x=>exiting=x,setWorkPanelMaximized:()=>{}};
  let release;const old=commitWorkPanelPresentation({reservation:new Promise(r=>release=r),isCurrent:()=>refs.workPanelReservationRequest.current===1,commit:()=>{displayed=false;}});
  const compiled=ts.transpileModule(`const reset=${reset.getText(tree)};`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  new Function(...Object.keys(deps),compiled+'return reset;')(...Object.values(deps))();release();assert.equal(await old,false);
- assert.equal(displayed,true);assert.equal(exiting,false);assert.equal(refs.workPanelPresentationOwnerRef.current,'B');
+ assert.equal(displayed,true);assert.equal(exiting,!destinationOpen);assert.equal(refs.workPanelPresentationOwnerRef.current,'B');
 });
 
 test('an obsolete session restore cannot navigate the newly selected page',async()=>{

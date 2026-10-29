@@ -246,7 +246,6 @@ export function AppShell() {
 
           {(presentedWorkPanelOpen || workPanelExiting) && (
             <WorkPanel
-              key={activeSessionId ?? "no-session"}
               panelBlocked={searchOpen}
               exiting={workPanelExiting}
               onExitAnimationEnd={() =>

@@ -91,12 +91,13 @@ try {
   await new Promise(resolve=>fixtureServer.listen(0,'127.0.0.1',resolve));
   fixtureUrl='http://127.0.0.1:'+fixtureServer.address().port+'/guest.html';
   const host = new Host(binary, join(temp, "data"));
-  let sessionId;
+  let sessionId, plainSessionId;
   try {
     await host.start();
     await host.call("workspace.set", { path: temp });
     const { session } = await host.call("session.create", { title: "Guest overlay regression" });
     sessionId = session.id;
+    plainSessionId = (await host.call("session.create", { title: "Plain motion fixture" })).session.id;
   } finally {
     await host.stop();
   }
@@ -132,6 +133,7 @@ try {
   await settle();
   await click('.app-work-panel-toggle');
   await waitFor(() => evaluate(`!!document.querySelector('[data-work-panel-launcher-item="pi.browser/browser"]')`), 'browser launcher');
+  await settle();
   await click('[data-work-panel-launcher-item="pi.browser/browser"]');
   let chrome;
   await waitFor(async () => { chrome = (await targets()).find(t => t.url.includes('/pi.browser/views/browser.html')); return !!chrome; }, 'browser plugin guest');
@@ -164,8 +166,62 @@ try {
   const pageAfter=(await targets()).find(t=>t.id===page.id);
   assert.ok(pageAfter,'collapse retains page identity');
   assert.equal(await guestEval(pageAfter,'marker'),'retained');
-  await writeFile(join(temp,'result.json'),JSON.stringify({ok:true,checks:['real browser plugin and page','real toast screenshot','real project dialog pointer layering','guests stay visible and live under dialog','dialog close retains page','panel collapse retains page'],pageId:page.id},null,2));
-  console.log('PASS full application guest overlay flow');
+  async function recordMotion(label, action) {
+    await evaluate(`(() => {
+      window.motionSamples=[];window.motionRecording=true;
+      const sample=()=>{
+        if(!window.motionRecording)return;
+        const panel=document.querySelector('.work-panel');const host=document.querySelector('#work-panel-guest-host');
+        const viewport=panel?.querySelector('.work-panel-viewport')?.getBoundingClientRect();
+        const content=panel?.querySelector('.work-panel-main')?.getBoundingClientRect();
+        motionSamples.push({time:performance.now(),width:viewport?.width??0,left:viewport?.left??innerWidth,contentWidth:content?.width??0,clip:host?.style.clipPath,opacity:host?.style.opacity,visible:[...(host?.querySelectorAll('webview')??[])].filter(e=>getComputedStyle(e).visibility==='visible').length});
+        requestAnimationFrame(()=>setTimeout(sample,0));
+      };sample();return true;
+    })()`);
+    await action();
+    await delay(330);
+    const samples=await evaluate('window.motionRecording=false;window.motionSamples');
+    await writeFile(join(temp,label+'.json'),JSON.stringify(samples,null,2));
+    return samples;
+  }
+  const fullWidth=await evaluate("document.querySelector('.work-panel-main').getBoundingClientRect().width");
+  await guestEval(page,'window.motionResizes=0;addEventListener("resize",()=>motionResizes++)');
+  const closing=await recordMotion('session-close',()=>evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(plainSessionId)})`));
+  assert.ok(closing.some(s=>s.width>2&&s.width<fullWidth-2),'session close has intermediate frames');
+  assert.ok(closing.filter(s=>s.width>1).every(s=>Math.abs(s.contentWidth-fullWidth)<2),'session close pins content width');
+  assert.equal(closing.at(-1).width,0,'plain session releases dock');
+  assert.equal(closing.at(-1).visible,0,'plain session has no ghost guests');
+  const reopening=await recordMotion('session-reopen',()=>evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(sessionId)})`));
+  assert.ok(reopening.some(s=>s.width>2&&s.width<fullWidth-2),'session reopen has intermediate frames');
+  assert.equal(await guestEval(page,'marker'),'retained');
+  assert.equal(await guestEval(page,'motionResizes'),0,'session motion does not resize live page');
+  const manualClose=await recordMotion('manual-close',()=>click('.work-panel-close',false));
+  const manualOpen=await recordMotion('manual-open',()=>click('.app-work-panel-toggle',false));
+  assert.ok(manualClose.some(s=>s.width>2&&s.width<fullWidth-2));
+  assert.ok(manualOpen.some(s=>s.width>2&&s.width<fullWidth-2));
+  for(let i=0;i<3;i++){
+    await evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(plainSessionId)})`);
+    await delay(35);
+    await evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(sessionId)})`);
+    await delay(50);
+  }
+  await settle();await delay(250);
+  assert.equal(await evaluate("!!document.querySelector('.work-panel:not(.is-exiting)')"),true,'rapid switch keeps destination panel');
+  assert.equal(await guestEval(page,'marker'),'retained');
+  assert.equal(await guestEval(page,'document.querySelector("input").value'),'retained 中文');
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  await evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(plainSessionId)})`);
+  await delay(250);
+  assert.equal(await evaluate("!!document.querySelector('.work-panel')"),false,'reduced motion closes without a stuck dock');
+  await evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(sessionId)})`);
+  await settle();await delay(100);
+  assert.equal(await evaluate("!!document.querySelector('.work-panel:not(.is-exiting)')"),true);
+  await send('Emulation.setEmulatedMedia',{features:[]});
+  const intervals=manualOpen.slice(1).map((s,i)=>s.time-manualOpen[i].time);
+  const metrics={checks:['real application overlay layering and live page','session close/reopen intermediate frames','fixed content width','zero page resize during session motion','manual close/open intermediate frames','rapid A/B switches keep correct panel','page identity and form retained'],pageId:page.id,manualOpenFrames:manualOpen.length,maxFrameInterval:Math.max(...intervals)};
+  await writeFile(join(temp,'result.json'),JSON.stringify({ok:true,...metrics},null,2));
+  await writeFile(join(temp,'motion-final.png'),Buffer.from((await send('Page.captureScreenshot')).data,'base64'));
+  console.log('PASS full application dock motion',JSON.stringify(metrics));
 } catch(error) {
   failed=true;console.error(error);console.error(output);
   if(socket?.readyState===1) { try {await writeFile(join(temp,'failure.png'),Buffer.from((await send('Page.captureScreenshot')).data,'base64'));console.error(await evaluate(`({title:document.title,buttons:[...document.querySelectorAll('button')].map(b=>({text:b.textContent?.slice(0,60),action:b.getAttribute('data-action'),tool:b.getAttribute('data-work-panel-launcher-item')})).slice(-60)})`));}catch{}}

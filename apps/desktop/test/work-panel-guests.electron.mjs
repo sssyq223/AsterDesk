@@ -14,8 +14,9 @@ const root=mkdtempSync(join(process.env.PI_SCRATCH_DIR||tmpdir(),'work-panel-gue
 for(const dir of ['main','preload','fixtures'])mkdirSync(join(root,dir));
 const source=rel=>JSON.stringify(join(desktop,rel).replaceAll('\\','/'));
 const fixture=`<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#e5f0fc;font:18px sans-serif}header{height:45px;background:#c7defa}section{height:1400px;background:linear-gradient(#e5f0fc,#bedcff)}</style><header>Live page · 中文 <b id="ticks"></b></header><input id="field" value="initial"><button id="hit">Click guest</button><section>Retained state</section><script>window.ticks=0;window.hits=0;setInterval(()=>document.querySelector('#ticks').textContent=++ticks,30);document.querySelector('#hit').onclick=()=>hits++</script>`;
+const motionCss=readFileSync(join(desktop,'src/styles/work-panel.css'),'utf8');
 writeFileSync(join(root,'fixtures','page.html'),fixture);writeFileSync(join(root,'fixtures','plugin.html'),fixture);
-writeFileSync(join(root,'host.html'),`<!doctype html><meta charset="utf-8"><style>body{margin:0;background:white;font:18px sans-serif}#dialog{position:fixed;left:250px;top:220px;width:300px;height:150px;background:#b52c40;color:white;padding:20px;border-radius:12px;z-index:30}#toast{position:fixed;left:40px;top:120px;background:#154873;color:white;z-index:1200;padding:10px}button{font:18px sans-serif}</style><h3>Production guest host integration</h3><div id="dialog">DOM dialog above live browser<br><button id="overlay">Click overlay</button></div><div id="toast">Toast above both guests</div><script>window.overlayClicks=0;document.querySelector('#overlay').onclick=()=>overlayClicks++</script><script src="renderer.js"></script><script>GuestTest.startWorkPanelGuestHost();GuestTest.startWorkPanelGuestHost()</script>`);
+writeFileSync(join(root,'host.html'),`<!doctype html><meta charset="utf-8"><style>body{margin:0;background:white;font:18px sans-serif}#dialog{position:fixed;left:250px;top:220px;width:300px;height:150px;background:#b52c40;color:white;padding:20px;border-radius:12px;z-index:30}#toast{position:fixed;left:40px;top:120px;background:#154873;color:white;z-index:1200;padding:10px}button{font:18px sans-serif}</style><style>${motionCss}</style><h3>Production guest host integration</h3><div id="dialog">DOM dialog above live browser<br><button id="overlay">Click overlay</button></div><div id="toast">Toast above both guests</div><script>window.overlayClicks=0;document.querySelector('#overlay').onclick=()=>overlayClicks++</script><script src="renderer.js"></script><script>GuestTest.startWorkPanelGuestHost();GuestTest.startWorkPanelGuestHost()</script>`);
 const main=`
 import {app,BrowserWindow} from 'electron';
 import assert from 'node:assert/strict';import {writeFileSync} from 'node:fs';import {join} from 'node:path';
@@ -104,6 +105,41 @@ app.whenReady().then(async()=>{
  writeFileSync(join(root,'overlay.png'),(await win.webContents.capturePage()).toPNG());
  await win.webContents.executeJavaScript('(()=>{const e=document.createElement("webview");e.src="about:blank#unregistered";e.setAttribute("nodeintegration","");document.body.append(e)})()');await delay(100);
  check('unregistered attach denied',result.events.some(e=>e==='denied:about:blank#unregistered'));
+ await wc.executeJavaScript('window.motionResizes=0;addEventListener("resize",()=>motionResizes++)');
+ const motion=await win.webContents.executeJavaScript(\`(async()=>{
+   const shell=document.createElement('div');shell.className='app-shell';
+   shell.style='position:fixed;left:30px;top:70px;width:750px;height:560px;display:flex;justify-content:flex-end;--motion-duration-normal:200ms;--motion-duration-fast:150ms;--motion-ease-out:ease-out;--motion-ease-in:ease-in';
+   shell.innerHTML='<aside class="work-panel" data-guest-backend="webview" style="--work-panel-width:750px"><div class="work-panel-viewport"><div class="work-panel-main"><div class="work-plugin-view-surface" style="height:100%"></div></div></div></aside>';
+   document.body.append(shell);window.motionShell=shell;
+   const panel=shell.firstElementChild;const host=document.querySelector('#work-panel-guest-host');
+   const paint=async()=>{await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)};
+   const animation=panel.getAnimations()[0];animation.pause();const samples=[];
+   for(const time of [0,40,80,120,160,200]){
+     animation.currentTime=time;await paint();
+     const clip=panel.querySelector('.work-panel-viewport').getBoundingClientRect();
+     samples.push({time,width:clip.width,left:clip.left,contentWidth:panel.querySelector('.work-panel-main').getBoundingClientRect().width,clipPath:host.style.clipPath,opacity:host.style.opacity,inputBlocked:[...host.querySelectorAll('webview')].every(e=>e.dataset.inputBlocked==='true')});
+   }
+   animation.finish();await paint();return samples;
+ })()\`);
+ result.motion=motion;
+ check('opening has intermediate widths, not one final jump',motion.filter(s=>s.width>1&&s.width<749).length>=3);
+ check('browser content viewport stays fixed throughout opening',motion.every(s=>s.contentWidth===750));
+ check('local guest clip tracks animated allocation',motion.every(s=>Math.abs(Number(s.clipPath.match(/ ([0-9.]+)px\\)$/)?.[1])-s.left)<1));
+ check('opening blocks input during partial frames',motion.filter(s=>s.time<200).every(s=>s.inputBlocked));
+ const close=await win.webContents.executeJavaScript(\`(async()=>{
+   const panel=motionShell.firstElementChild;panel.dataset.exiting='true';panel.classList.add('is-exiting');
+   const animation=panel.getAnimations()[0];animation.pause();animation.currentTime=70;
+   await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);
+   const r=panel.querySelector('.work-panel-viewport').getBoundingClientRect();
+   return {width:r.width,left:r.left,clip:document.querySelector('#work-panel-guest-host').style.clipPath};
+ })()\`);
+ check('closing preserves an intermediate clipped dock',close.width>0&&close.width<750);
+ await assert.rejects(cdp.send(wc,'Input.insertText',{text:'blocked while closing'}),{code:'BROWSER_INPUT_FOCUS_FAILED'});
+ writeFileSync(join(root,'motion-closing.png'),(await win.webContents.capturePage()).toPNG());
+ await win.webContents.executeJavaScript('motionShell.remove()');
+ check('unmount hides guests before main hide IPC',await win.webContents.executeJavaScript("[...document.querySelectorAll('#work-panel-guest-host webview')].every(e=>getComputedStyle(e).visibility==='hidden')"));
+ check('motion never resizes or reloads the page',await wc.executeJavaScript('motionResizes===0&&instanceMarker==="retained-instance"'));
+ check('motion preserves form content',await wc.executeJavaScript('document.querySelector("#field").value')===input);
  const pending=workPanelSurfaces.create({partition:'isolated-cancel'},'page');pending.destroy();await assert.rejects(pending.ready);check('pending attach cancellation',!workPanelSurfaces.snapshot().guests.some(s=>s.id===pending.id));
  for(let i=0;i<10;i++)await pane.navigateAndWait(join(root,'fixtures','page.html'),root,5000,'lru-'+i);
  check('browser guest LRU bounded',workPanelSurfaces.snapshot().guests.filter(g=>g.layer==='page').length<=8);
