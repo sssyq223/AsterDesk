@@ -1116,20 +1116,31 @@ export function createQueueSlice({
           }
           const errorRow = assistantErrorMessage(messageError);
           set((state) => {
+            const status = state.agentStatuses[startedIn];
+            // Submission cleared the preceding result. A result now present was
+            // published by the terminal event and owns the real turn identity.
+            const terminal = state.latestTurnResults[startedIn];
+            const turnId = terminal?.turnId ?? status?.currentTurnId ?? `${startedIn}:${optimisticMessage.id}`;
+            const newerTurn = terminal && status?.currentTurnId && status.currentTurnId !== terminal.turnId;
             return {
-              isRunning:
-                state.activeSessionId === startedIn ? false : state.isRunning,
-              runningSessions: { ...state.runningSessions, [startedIn]: false },
-              latestTurnResults: {
-                ...state.latestTurnResults,
-                [startedIn]: {
-                  status: "failed",
-                  turnId: `${startedIn}:${Date.now()}`,
-                  finishedAt: Date.now(),
-                  errorCode: messageError.code,
+              ...(!newerTurn ? {
+                isRunning: state.activeSessionId === startedIn ? false : state.isRunning,
+                runningSessions: { ...state.runningSessions, [startedIn]: false },
+                agentStatuses: status ? {
+                  ...state.agentStatuses,
+                  [startedIn]: { ...status, isRunning: false, currentTurnId: undefined, turnStartedAt: undefined, activity: undefined },
+                } : state.agentStatuses,
+                latestTurnResults: {
+                  ...state.latestTurnResults,
+                  [startedIn]: terminal ?? {
+                    status: "failed" as const,
+                    turnId,
+                    finishedAt: Date.now(),
+                    errorCode: messageError.code,
+                  },
                 },
-              },
-              sessionOutcomes: { ...state.sessionOutcomes, [startedIn]: "failed" },
+                sessionOutcomes: { ...state.sessionOutcomes, [startedIn]: "failed" as const },
+              } : {}),
               ...(state.activeSessionId === startedIn
                 ? { messages: [...state.messages, errorRow] }
                 : {}),

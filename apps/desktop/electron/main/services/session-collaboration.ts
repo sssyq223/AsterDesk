@@ -24,7 +24,15 @@ export async function readSessionCollaboration(
   host: Host,
   sidecar: Sidecar | null,
   sessionId: string,
+  messageId?: string,
 ): Promise<SessionCollaborationSummary> {
+  if (messageId) {
+    const { message } = await host.call<{ message: SessionCollaborationMessage }>("session.collaboration.message", { messageId });
+    if (!message || message.targetSessionId !== sessionId) throw new Error("Collaboration message does not belong to this session");
+    // A narrow durable receipt, not the worker's newest task or full transcript.
+    return { sessionId, title: message.targetTitle, status: message.status, observedAt: new Date().toISOString(),
+      result: { messageId: message.id, status: message.status }, recentExchanges: [] };
+  }
   const [summary, live] = await Promise.all([
     host.call<SessionCollaborationSummary>("session.collaboration.status", { sessionId }),
     sidecar?.call<{ status: AgentStatus }>("agent.getStatus", { sessionId }),

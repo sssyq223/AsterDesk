@@ -14014,3 +14014,78 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Stable background, preferences and decisions may be reused directly. A historical pending restart or task status must not be asserted as current fact when freshness affects the answer; qualify the observation or check only the relevant state. New user information supersedes older records.
 - Do not append a generic stale-memory disclaimer to every response or automatically start an investigation. No dedicated application-status tool is introduced.
 - Automated: `assistant-prompt.test.ts` protects the prompt contract; this is not proof of model compliance. Manual acceptance: ask about a stable branch decision, then provide a new restart observation against an older handoff and ask about progress. Verify concise answers, no repeated disclaimers, and no claim that restart proves Goal acceptance.
+
+
+### Assistant progress lookup stays passive
+
+- With sufficient relevant handoffs, a progress question should return a concise answer without sending messages to workers, waking old conversations, spawning sessions or waiting for fresh replies. Stop when evidence is sufficient; do not search indefinitely or poll several sessions to corroborate the same facts.
+- Explicit coordination/fresh verification or a material unresolved gap may justify contacting the most relevant session. Explain why briefly and disclose missing replies only when they affect the conclusion. Minor uncertainty does not require investigation. No runtime permission or collaboration-tool capability is removed.
+- Automated: assistant-prompt.test.ts protects this prompt contract only. Live acceptance pending: compare a memory-backed progress question against an explicit request for fresh worker verification, checking actual send/wait calls rather than response text alone.
+
+
+### Assistant waiting dots cycle without layout shifts
+
+- Both pre-answer and active-turn assistant waiting bubbles reveal one, two, then three dots in a 1.2-second loop. Keep bubble width stable and retain the accessible status label; reduced-motion uses static dots. Ordinary conversation indicators are unchanged.
+- Browser fixture: `apps/desktop/test/fixtures/assistant-dots-check.cjs` checks production CSS at each animation phase and repeat, fixed width, both source slots and reduced-motion fallback. Packaged Electron acceptance remains pending.
+
+
+### Assistant bubble spacing remains uniform across turns
+
+- Assistant conversation: use the narrower existing user-to-assistant spacing for subsequent assistant-to-user transitions too. Remove the settled-turn bonus margin, use symmetric assistant row padding and match the user metadata gap. Preserve hover timestamps and prose line height.
+- Only rendered time markers add a larger separation; the existing over-30-minute/day-boundary policy is unchanged. Ordinary coding and collaboration transcript spacing is unchanged.
+- Browser fixture: `apps/desktop/test/fixtures/assistant-spacing-check.cjs` loads shared and desktop production CSS and checks alternating bubble gaps (46px in the fixture), a larger time break, unchanged ordinary settled-turn margin and visible hover metadata. The waiting-dot fixture also passes. Full packaged Electron acceptance is pending.
+
+
+### Explicit assistant model settings
+
+- User decision: configure the assistant model and thinking level in Role and Settings, using the ordinary session configuration API. Remove prompt-time model synchronization and assistant-specific overrides that force global defaults.
+- The model settings section loads the registered assistant identity, lists enabled providers/models and applies provider/model/thinking only on explicit user action. Preserve current session mode and permissions; existing workers are unchanged. Ordinary collaboration inheritance applies to subsequently created workers.
+- Configuration controls are disabled while the assistant is running; Host configuration guards remain authoritative. Role, model and permission actions share the dialog's save lock.
+- Automated: assistant model settings, controller, sidebar identity and ordinary subagent launch suites pass (29 tests); desktop TypeScript and build pass. Real launch resolution honors the saved model and off/medium/high/omit values without configuration writes. No live visual/provider acceptance yet.
+- Superseded implementation failure: prompt-time session.configure after durable turn creation triggered PLAN_CONFIGURATION_BLOCKED. That synchronization has now been removed, not moved and not bypassed.
+- Follow-up implemented: failed-send state cleanup and transcript latch settlement now have dedicated regression tests (see below). Packaged/live acceptance remains pending; removing the configuration trigger alone was not treated as a waiting-state fix.
+
+### Assistant identity is not a project workspace
+
+- New assistant sessions use ordinary projectless session creation. The internal assistant state directory is storage, not a user project and not an inherited worker workspace.
+- Controller loading accepts an absent project path, retains legacy project-bound entries, and still rejects malformed supplied paths. Reopening restores the same identity without creating another session. Explicit project tasks retain project validation, grants, reuse selection and review behavior.
+- Automated: the controller/model-settings suite passes 29 tests and desktop TypeScript passes. No Host permission rules or ordinary-session settings were changed.
+- User approved resetting the two old assistant conversations, pending proposals and task ledger while retaining role settings, ordinary worker sessions, project files and durable memory. The one-time offline reset is backed up and tested on a database copy; it rejects a running application, changed assistant IDs/proposals, new tasks and unsettled collaboration. Production reset completed on the next restart; ordinary workers, settings and durable memory were retained. Do not run the reset again.
+- Pending: package/restart with explicit model settings and sidebar fixes, then a same-document live execution comparison. Verify the intended access mode through normal settings. Projectless reset is already complete; do not claim that project binding alone caused the original refusal.
+
+
+### Automatic plugin reload notification and failed-send settlement
+
+- Successful development-plugin hot reload remains logged and publishes plugin state updates, but does not raise a toast. Failed hot reload remains logged and raises the existing failure notification. Manual reload UI feedback is unchanged.
+- On a prompt rejection, preserve terminal event identity when already published, otherwise use the active turn identity. Clear that session's running flag, activity, current turn and start time. Keep diagnostic context and unrelated sessions untouched; retain the visible error. Busy admission rejection must not stop an existing turn.
+- A terminal setup failure without a runtime turn ID releases the transcript latch. Reconnect gaps without terminal evidence keep it. A subsequent request must not inherit the prior latch's turn ID. A delayed failure acknowledgement cannot stop an already-admitted queued turn.
+- Treat the locally recorded terminal result as settlement evidence for late status/start events, while allowing durable context checkpoints without resurrecting activity and permitting new turn identities.
+- Automated: 107 tests pass across queue-immediate, transcript-live-turn, retry-status-order, plugin-reload-notification, plugin-hot-reload, assistant-model-settings, sidebar-assistant-identity, queued-turn-finalization and transcript-action-recovery. Desktop TypeScript/build and git diff --check pass.
+- Expanded active-turn-surface check still fails its existing messages.css source-location assertion: the baseline file imports shared chat-ui CSS instead of defining planning-state-indicator inline. Those files were not changed in this fix.
+- Live acceptance pending: package/restart; trigger a failed assistant send, confirm one terminal error without endless waiting, retry normally, and confirm successful automatic plugin reload is silent while a failed reload remains visible. No package or shortcut change in this round.
+
+
+### Assistant settings tabs and delegated work links (2026-10-29)
+
+- Open assistant settings: Role / Model and Permissions tabs keep drafts mounted; only the selected panel scrolls. Arrow/Home/End navigation and Tab trapping exclude hidden controls. Shared save locks prevent concurrent writes and closing during save. Ordinary model/permission application behavior is unchanged.
+- Successful SessionTask send/spawn produces a compact worker-session link in the assistant turn. Click opens that ordinary session; raw payloads are never rendered. Queued/running spin; only the matching durable collaboration message completing gets a check. Failed/cancelled/interrupted and unavailable records remain distinct and never imply success. Completion means the execution receipt, not independent acceptance of the project.
+- Reload after the worker has handled other tasks: the original message ID still resolves the original result. A wrong-session receipt is rejected. A missing worker/link opens no unrelated session and shows a recoverable error. Slow reads show unknown, not an endless claim of running.
+- An independent document request must not pull AsterDesk product-development handoffs solely because the path occurred in debugging. Use focused task memory or delegate the artifact inspection. Keep acknowledgement brief, keep the existing ellipsis waiting indicator, and still give a concise final result.
+
+
+### Combined assistant configuration save (2026-10-29 follow-up)
+
+- Model/thinking/permissions share one retained form and a compact bottom-right Save; no full-width Apply actions. Switching tabs retains drafts. Role saving remains separate.
+- Loading/selecting never configures sessions. Save submits one ordinary configureSession call for the dedicated assistant, using fresh mode and only changed model/permission fields. Workers and existing grants remain untouched.
+- Changing to full access or inherited authority requires an explicit checkbox; selecting another permission resets consent. Unchanged authority is omitted from model-only writes. Load failure, active execution, duplicate submits and shared busy locks prevent writes.
+- Save failure keeps drafts/consent and an error for retry. Successful save closes the dialog; a sidebar refresh failure must not misreport configuration as failed. Test narrow/dark layouts, focus trapping, hidden tabs and footer button widths.
+
+
+### Restart personal assistant (desktop-only reset)
+
+- Right-click the personal assistant entry and choose Restart assistant. The explicit confirmation distinguishes clearing assistant chat, tasks, persona, association index and model/permission overrides from preserving ordinary work sessions, registered projects, project files and shared long-term/daily memory. Cancelling has no side effects.
+- Only an explicit main-window IPC request may initiate the reset. Agent reverse RPC, plugins and ordinary session deletion cannot invoke it or remove the protected identity.
+- Refuse reset while assistant turns, queued work, pending collaboration or nonterminal managed tasks remain. Explain how to settle work; do not silently kill workers or abandon live tasks.
+- Use an idempotent durable request receipt and controller restart intent. Repeat/retry after process failure must produce the same fresh assistant, not multiple identities, and must complete pending cleanup before task scheduling resumes.
+- On success, switch to the new projectless assistant, refresh sidebar/settings and evict retired assistant UI caches. Defaults apply to the fresh identity; shared provider credentials/settings and ordinary workers remain unchanged.
+- Test with isolated temporary profile/SQLite and explicit preservation fingerprints. Never run destructive acceptance against the developer's real profile automatically. Verify backup scope, errors before/after Host commit, stale confirmation, duplicate clicks and recovery after reopening.

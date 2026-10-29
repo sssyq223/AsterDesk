@@ -234,6 +234,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     for (const [channel, action] of [
       [IPC.invoke.assistantSnapshot, () => assistant.snapshot()],
       [IPC.invoke.assistantOpen, (value: any) => assistant.open(value)],
+      [IPC.invoke.assistantRestart, (value: any) => assistant.restart(value)],
       [IPC.invoke.assistantCreate, (value: any) => assistant.create(value)],
       [IPC.invoke.assistantControl, (value: any) => assistant.control(value)],
     ] as const) handleWithEvent(channel, async (event, value) => { assertMainWindowSender(event); return action(value); });

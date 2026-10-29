@@ -1,3 +1,5 @@
+import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
+import { assistantWorkLinks } from "../../../lib/assistant-work-links";
 import { assistantVisibleParts } from "./assistant-visible-parts";
 import { AssistantTimeMarker } from "./AssistantTimeMarker";
 import {
@@ -652,6 +654,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                 <StreamingAssistantMessage message={part.message} isActive={isActive} />
               </div></Fragment>
             ))}
+            <AssistantWorkLinks links={assistantWorkLinks(entry.parts)} />
             {isActive && !entry.parts.some(part => part.kind === "message" && part.message.role === "assistant" && part.message.status === "streaming" && part.message.content?.trim()) ? <div className="assistant-chat-bubble assistant-chat-typing" role="status" aria-label="助理正在回复"><span aria-hidden="true">•••</span></div> : null}
           </div>
             {metaActions}

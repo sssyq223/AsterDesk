@@ -20,6 +20,14 @@ function fixture() {
 }
 
 describe("assistant policy at the real reverse-RPC boundary", () => {
+  it.each(["assistant", "ordinary"])("blocks desktop-only assistant restart from %s reverse RPC", async sessionId => {
+    const f = fixture();
+    const result = await f.request("session.assistant.restart", { sessionId, requestId: "reset-test", confirmed: true });
+    expect(result.error).toBeDefined();
+    expect(f.call).not.toHaveBeenCalled();
+    expect(f.local).not.toHaveBeenCalled();
+  });
+
   it.each(["Bash","Read","Write","PatchEdit","ToolSearch","Task","BrowserPreview","plugin_evil","mcp_exec","memory_execute","AssistantCreate"])(
     "rejects %s before either local or Rust execution", async toolName => {
       const f=fixture();

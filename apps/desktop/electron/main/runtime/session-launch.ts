@@ -276,9 +276,7 @@ export function createSessionLaunchRuntime({
       "providers.list",
       { includeDisabled: false },
     );
-    const requestedProviderId = assistantCoordinator
-      ? settings.defaultProviderId ?? overrides.providerId ?? session.providerId
-      : overrides.providerId ?? session.providerId;
+    const requestedProviderId = overrides.providerId ?? session.providerId;
     const extensionAgentKey = requestedProviderId
       ? trustedExtensionAgentKeyFromProviderId(requestedProviderId)
       : undefined;
@@ -318,8 +316,7 @@ export function createSessionLaunchRuntime({
     }
     const modelId = isExtensionAgent
       ? overrides.modelId ?? session.modelId
-      : (assistantCoordinator && provider.id === settings.defaultProviderId ? settings.defaultModelId : undefined) ||
-      (provider.id === requestedProviderId
+      : (provider.id === requestedProviderId
         ? overrides.modelId ?? session.modelId
         : undefined) ||
       (provider.id === settings.defaultProviderId
@@ -379,11 +376,7 @@ export function createSessionLaunchRuntime({
     const thinkingCapabilities = capabilitiesFromModelConfig(modelConfig);
     const thinkingLevel = clampThinkingLevel(
       thinkingCapabilities,
-      normalizeThinkingLevel(
-        overrides.thinkingLevel ??
-          (provider.id === requestedProviderId ? session.thinkingLevel : undefined) ??
-          storedModel?.defaultThinkingLevel,
-      ),
+      normalizeThinkingLevel(overrides.thinkingLevel ?? session.thinkingLevel),
     );
     const projectPath =
       typeof session.projectPath === "string" && session.projectPath.trim()

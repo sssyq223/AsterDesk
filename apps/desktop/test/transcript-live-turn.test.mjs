@@ -94,3 +94,21 @@ test("a reading window never paints the live layout", () => {
     false,
   );
 });
+
+
+test("runtime latch settles failed setup and preserves reconnect and retry boundaries",async()=>{
+ const {advanceTranscriptTurnLatch:advance}=await import('../src/lib/transcript-live-turn.ts');
+ let latch={sessionId:'s',active:false};
+ const input={sessionId:'s',requestId:'u1',runtimeSignal:true};
+ latch=advance(latch,input);assert.equal(latch.active,true);assert.equal(latch.turnId,undefined);
+ latch=advance(latch,{...input,runtimeSignal:false,terminalTurnId:'setup-failure'});assert.equal(latch.active,false);
+ latch=advance(latch,{...input,requestId:'u2',runtimeTurnId:'real'});
+ latch=advance(latch,{...input,requestId:'u2',runtimeSignal:false});assert.equal(latch.active,true,'reconnect gap retains latch');
+ latch=advance(latch,{...input,requestId:'u2',runtimeSignal:false,terminalTurnId:'older'});assert.equal(latch.active,true);
+ latch=advance(latch,{...input,requestId:'u2',runtimeSignal:false,terminalTurnId:'real'});assert.equal(latch.active,false);
+ latch=advance(latch,{...input,requestId:'u3'});assert.equal(latch.turnId,undefined,'retry must not retain old identity');
+ latch=advance(latch,{...input,requestId:'u3',runtimeSignal:false,terminalTurnId:'second-setup-failure'});assert.equal(latch.active,false);
+ latch=advance(latch,{...input,runtimeTurnId:'aborted'});
+ latch=advance(latch,{...input,runtimeSignal:false,confirmedAbort:true});assert.equal(latch.active,false);
+ latch=advance(latch,{sessionId:'other',runtimeSignal:false});assert.equal(latch.turnId,undefined);
+});

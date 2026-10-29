@@ -13,14 +13,17 @@ function resolve(assistantCoordinator,settings,overrides,session,providers){
 }
 const providers=[{id:'default',models:[{id:'first'},{id:'chosen'}]},{id:'old',models:[{id:'old-model'}]}];
 const settings={defaultProviderId:'default',defaultModelId:'chosen'},session={providerId:'old',modelId:'old-model'};
-test('assistant uses application default provider and model ahead of saved/override selection',()=>{
- assert.deepEqual(resolve(true,settings,{providerId:'old',modelId:'old-model'},session,providers),{providerId:'default',modelId:'chosen'});
+test('assistant retains its explicit model rather than rewriting it from shared defaults',()=>{
+ assert.deepEqual(resolve(true,settings,{providerId:'old',modelId:'old-model'},session,providers),{providerId:'old',modelId:'old-model'});
 });
 test('ordinary worker sessions retain their existing model selection',()=>{
  assert.deepEqual(resolve(false,settings,{},session,providers),{providerId:'old',modelId:'old-model'});
 });
-test('assistant follows a changed default on the next launch',()=>{
- assert.deepEqual(resolve(true,{...settings,defaultModelId:'first'},{},session,providers),{providerId:'default',modelId:'first'});
+test('a restarted assistant with unset binding uses shared defaults without changing them',()=>{
+ const unbound={};
+ assert.deepEqual(resolve(true,settings,{},unbound,providers),{providerId:'default',modelId:'chosen'});
+ assert.deepEqual(resolve(true,{...settings,defaultModelId:'first'},{},unbound,providers),{providerId:'default',modelId:'first'});
+ assert.deepEqual(unbound,{});
 });
 test('without an application default the existing fallback is preserved',()=>{
  assert.deepEqual(resolve(true,{}, {},session,providers),{providerId:'old',modelId:'old-model'});

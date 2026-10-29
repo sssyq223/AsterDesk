@@ -4,6 +4,9 @@ use rusqlite::{params, Connection};
 use std::path::Path;
 use crate::db::Database;
 
+#[path = "assistant_restart.rs"]
+pub mod restart;
+
 pub fn initialize(conn: &Connection, data_dir: &Path) -> Result<()> {
     conn.execute_batch("CREATE TABLE IF NOT EXISTS assistant_session_identities (session_id TEXT PRIMARY KEY NOT NULL, created_at INTEGER NOT NULL);")?;
     let path = data_dir.join("assistant").join("controller.json");
@@ -21,6 +24,7 @@ pub fn initialize(conn: &Connection, data_dir: &Path) -> Result<()> {
     }).collect::<Result<_>>()?;
     let tx = conn.unchecked_transaction()?;
     for id in ids {
+        if restart::is_retired(&tx, id)? { continue; }
         tx.execute("INSERT OR IGNORE INTO assistant_session_identities (session_id,created_at) VALUES (?1,?2)",params![id,crate::db::now_ms()])?;
     }
     tx.commit()?;
@@ -32,7 +36,7 @@ pub fn is_assistant(db: &Database, id: &str) -> Result<bool> {
 }
 
 pub fn register(db: &Database, id: &str) -> Result<()> {
-    if id.trim().is_empty() || !crate::sessions::session_exists(db,id)? {
+    if id.trim().is_empty() || restart::is_retired(db.conn(), id)? || !crate::sessions::session_exists(db,id)? {
         return Err(anyhow!("assistant session not found"));
     }
     db.conn().execute("INSERT OR IGNORE INTO assistant_session_identities (session_id,created_at) VALUES (?1,?2)",params![id,crate::db::now_ms()])?;

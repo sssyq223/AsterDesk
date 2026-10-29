@@ -6,11 +6,16 @@ import { readGitProjectWorktrees } from "../git-project";
 import type { AssistantTaskGrant } from "./session-collaboration";
 import type { SessionCollaborationMessage } from "@asterdesk/shared";
 
+type RestartReceipt = { sessionId: string; retiredSessionIds: string[] };
+type RestartIntent = { version: 1; requestId: string; confirmed: true; backupHash: string; receipt?: RestartReceipt; completed?: true; rejected?: true };
+const restartId = (value: unknown): value is string => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const validReceipt = (value: RestartReceipt | undefined): value is RestartReceipt => !!value && typeof value.sessionId === "string" && !!value.sessionId && Array.isArray(value.retiredSessionIds) && value.retiredSessionIds.every(id => typeof id === "string" && !!id && id !== value.sessionId);
 type Host = { call<T>(method: string, params?: Record<string, unknown>): Promise<T> };
 type Input = { requestId: string; sourceSessionId: string; projectPath?: string; title: string; objective: string; acceptance: string; reportAt?: number; sessionId?: string | null };
 type Registration = { input: Input; expiresAt: number; grant?: AssistantTaskGrant; activated?: boolean; cancelled?: boolean; revoked?: boolean; error?: string; retryAt?: number };
 type Proposal = { input: Input; createdAt: number; candidates?: Candidate[]; cancelled?: boolean };
-type State = { version: 1; primarySessionId?: string; sessions: { projectPath: string; sessionId: string }[]; registrations: Registration[]; proposals?: Proposal[]; reports: (TaskReport & { key: string })[] };
+type State = { version: 1; restartRequestId?: string; primarySessionId?: string; sessions: { projectPath?: string; sessionId: string }[]; registrations: Registration[]; proposals?: Proposal[]; reports: (TaskReport & { key: string })[] };
 export type AssistantControllerDependencies = {
   dataDir: string; host: () => Host | null; available: () => boolean; now?: () => number;
   collaboration: {
@@ -35,14 +40,76 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   let state: State = { version: 1, sessions: [], registrations: [], reports: [] }, loaded = false;
   let tail: Promise<unknown> = Promise.resolve(), timer: ReturnType<typeof setTimeout> | undefined, stopped = false;
   const serial = <T>(fn: () => Promise<T>): Promise<T> => { const result = tail.then(fn); tail = result.catch(() => undefined); return result; };
-  async function load() {
+  async function loadState() {
     if (loaded) return;
     try {
       const value = JSON.parse(await readFile(path, "utf8")) as State;
-      if (value?.version !== 1 || !Array.isArray(value.sessions) || !Array.isArray(value.registrations) || !Array.isArray(value.reports) || (value.proposals !== undefined && !Array.isArray(value.proposals)) || value.registrations.some(r => !r.input?.requestId || !r.input?.sourceSessionId || !Number.isFinite(r.expiresAt)) || value.sessions.some(s => !s.projectPath || !s.sessionId)) throw Error("助理任务登记文件损坏，已停止调度；不会自动清空");
+      if (value?.version !== 1 || !Array.isArray(value.sessions) || !Array.isArray(value.registrations) || !Array.isArray(value.reports) || (value.proposals !== undefined && !Array.isArray(value.proposals)) || value.registrations.some(r => !r.input?.requestId || !r.input?.sourceSessionId || !Number.isFinite(r.expiresAt)) || value.sessions.some(s => !s.sessionId || (s.projectPath !== undefined && (typeof s.projectPath !== "string" || !s.projectPath.trim())))) throw Error("助理任务登记文件损坏，已停止调度；不会自动清空");
       state = value;
     } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     loaded = true;
+  }
+  const restartPath = join(deps.dataDir, "assistant", "restart.json");
+  const backupPath = (id: string) => join(deps.dataDir, "assistant", "restart-backups", id + ".json");
+  const receiptPath = (id: string) => join(deps.dataDir, "assistant", "restart-receipts", id + ".json");
+  async function readOptional(file: string): Promise<any> {
+    try { return JSON.parse(await readFile(file, "utf8")); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined; throw error; }
+  }
+  async function writeDurable(file: string, value: unknown) {
+    await mkdir(dirname(file), { recursive: true }); const temp = file + "." + randomUUID() + ".tmp";
+    try { const handle = await open(temp, "wx", 0o600); try { await handle.writeFile(JSON.stringify(value)); await handle.sync(); } finally { await handle.close(); } await rename(temp, file); }
+    finally { await unlink(temp).catch(() => undefined); }
+  }
+  async function readIntent(): Promise<RestartIntent | undefined> {
+    const intent = await readOptional(restartPath);
+    if (intent === undefined) return;
+    if (intent.version !== 1 || intent.confirmed !== true || !restartId(intent.requestId) || !/^[a-f0-9]{64}$/.test(intent.backupHash) ||
+        (intent.receipt !== undefined && !validReceipt(intent.receipt)) || (intent.completed !== undefined && intent.completed !== true) || (intent.completed && !intent.receipt) ||
+        (intent.rejected !== undefined && intent.rejected !== true) || (intent.rejected && (intent.receipt !== undefined || intent.completed !== undefined))) {
+      throw Error("助理重启记录无效，已停止调度；不会清空数据");
+    }
+    return intent;
+  }
+  function freshState(intent: RestartIntent): State {
+    return { version: 1, restartRequestId: intent.requestId, primarySessionId: intent.receipt!.sessionId, sessions: [{ sessionId: intent.receipt!.sessionId }], registrations: [], proposals: [], reports: [] };
+  }
+  async function finishRestart(intent: RestartIntent) {
+    return core.exclusiveRestart(async (ledger, clear) => {
+      const backup = await readOptional(backupPath(intent.requestId));
+      if (!backup || digest(backup) !== intent.backupHash || backup.requestId !== intent.requestId) throw Error("助理重启备份无效，已停止调度");
+      const beforeState = digest(state) === digest(backup.controller);
+      const afterState = !!intent.receipt && digest(state) === digest(freshState(intent));
+      const beforeTasks = digest(ledger) === digest(backup.ledger);
+      const afterTasks = !!intent.receipt && ledger.tasks.length === 0;
+      if ((!beforeState && !afterState) || (!beforeTasks && !afterTasks)) throw Error("助理重启记录已过期或数据已变化，拒绝清空新数据");
+      if (!intent.receipt) {
+        let receipt: RestartReceipt;
+        try { receipt = await host().call<RestartReceipt>("session.assistant.restart", { requestId: intent.requestId, confirmed: true }); }
+        catch (error) {
+          // Host precommit refusals are not permission to restart later when idle.
+          // Numeric RPC codes and message text are ambiguous; INTERNAL/transport
+          // failures may be after commit and must retain idempotent recovery.
+          const rpcError = error as { data?: { errorCode?: unknown }; errorCode?: unknown } | null;
+          const code = rpcError?.data?.errorCode ?? rpcError?.errorCode;
+          if (code === "AGENT_BUSY" || code === "INVALID_PARAMS") await writeDurable(restartPath, { ...intent, rejected: true });
+          throw error;
+        }
+        if (!validReceipt(receipt) || !state.sessions.every(s => receipt.retiredSessionIds.includes(s.sessionId))) throw Error("助理重启回执不匹配；请重试同一次重启");
+        intent = { ...intent, receipt }; await writeDurable(restartPath, intent);
+      }
+      await clear();
+      await save(freshState(intent));
+      await writeDurable(receiptPath(intent.requestId), intent.receipt);
+      await writeDurable(restartPath, { ...intent, completed: true });
+      deps.changed(); return intent.receipt!;
+    });
+  }
+  async function load() {
+    await loadState();
+    const intent = await readIntent();
+    if (intent && !intent.completed && !intent.rejected) await finishRestart(intent);
+    else if (intent?.completed && (state.restartRequestId !== intent.requestId || state.primarySessionId !== intent.receipt?.sessionId)) throw Error("助理重启记录与当前身份不符，已停止调度");
   }
   async function save(next: State) {
     await mkdir(dirname(path), { recursive: true }); const temp = `${path}.${randomUUID()}.tmp`;
@@ -154,6 +221,7 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       if ((state.proposals ?? []).filter(p => !p.cancelled && !state.registrations.some(r => r.input.requestId === p.input.requestId)).length >= 10) throw Error("请先处理待确认提案");
       await validateSelection(input);
       const project = input.projectPath ?? state.sessions.find(s => s.sessionId === sessionId)!.projectPath;
+      if (!project) throw Error("Project task requires an explicit project directory");
       const candidates = await sessionCandidates(project,sessionId);
       if (input.sessionId && !candidates.some(c => c.sessionId === input.sessionId)) candidates.push(...await sessionCandidates(project,sessionId,undefined,input.sessionId));
       const proposal: Proposal = {input,createdAt:now(),candidates}; const next = structuredClone(state); (next.proposals ??= []).push(proposal); await save(next); deps.changed(); return receipt(proposal);
@@ -180,14 +248,36 @@ export function createAssistantController(deps: AssistantControllerDependencies)
         proposals:(state.proposals ?? []).filter(p=>p.input.sourceSessionId===sessionId && !p.cancelled && !state.registrations.some(r=>r.input.requestId===p.input.requestId)).slice(-10).map(p=>({id:p.input.requestId,title:p.input.title,projectPath:p.input.projectPath,status:"awaiting_user_confirmation"})), notice:"提案须用户确认才登记任务；以真实任务状态为准，不得把提案说成已派工。"};
     }),
     snapshot: () => serial(snapshot),
+    restart: (input: { requestId: string; confirmed: true }) => serial(async () => {
+      if (!input || input.confirmed !== true || !restartId(input.requestId) || Object.keys(input).some(key => !["requestId", "confirmed"].includes(key))) throw Error("重启助理需要明确确认，且不能指定会话或路径");
+      await loadState();
+      const pending = await readIntent();
+      if (pending && !pending.completed && !pending.rejected) {
+        if (pending.requestId !== input.requestId) throw Error("上一次助理重启尚未完成，请重试原请求");
+        return finishRestart(pending);
+      }
+      const prior = pending?.completed && pending.requestId === input.requestId ? pending.receipt : await readOptional(receiptPath(input.requestId));
+      if (prior !== undefined) {
+        if (!validReceipt(prior) || state.restartRequestId !== input.requestId || state.primarySessionId !== prior.sessionId) throw Error("助理重启请求已过期，请刷新后重新确认");
+        return prior as RestartReceipt;
+      }
+      await load();
+      if (state.registrations.some(r => (!r.activated && !r.cancelled) || (r.cancelled && r.grant && !r.revoked))) throw Error("请先在任务与汇报中完成或取消待登记任务，并等待撤销完成，再重启助理");
+      await core.exclusiveRestart(async ledger => {
+        const backup = { requestId: input.requestId, controller: state, ledger };
+        await writeDurable(backupPath(input.requestId), backup);
+        await writeDurable(restartPath, { version: 1, requestId: input.requestId, confirmed: true, backupHash: digest(backup) });
+      });
+      return finishRestart((await readIntent())!);
+    }),
     open: (_projectPath?: string) => serial(async () => {
-      await load(); const home = join(deps.dataDir,"assistant","workspace"); await mkdir(home,{recursive:true}); const project = await canonical(home);
+      await load();
       const existing = state.sessions.find(s => s.sessionId === state.primarySessionId);
       if (existing) { const value = await host().call<{ session?: { id: string } }>("session.get", { id: existing.sessionId, messageLimit: 1, contentLimit: 1 }); if (value.session) { await host().call("session.assistant.register", {sessionId:existing.sessionId}); return existing; } throw Error("助理会话已被删除；请先处理关联任务，暂不自动创建替代会话"); }
-      const { session } = await host().call<{ session: { id: string } }>("session.create", { projectPath: project, title: "私人助理", mode: "agent", permissionMode: "ask" });
+      const { session } = await host().call<{ session: { id: string } }>("session.create", { title: "私人助理", mode: "agent", permissionMode: "ask" });
       if (!session?.id) throw Error("创建助理会话失败");
       await host().call("session.assistant.register", {sessionId:session.id});
-      const next = structuredClone(state), entry = { projectPath: project, sessionId: session.id }; next.primarySessionId = session.id; next.sessions.push(entry); await save(next); deps.changed(); return entry;
+      const next = structuredClone(state), entry = { sessionId: session.id }; next.primarySessionId = session.id; next.sessions.push(entry); await save(next); deps.changed(); return entry;
     }),
     create: (raw: Input) => serial(async () => {
       await load(); const input: Input = { requestId: clean(raw?.requestId,80), sourceSessionId: clean(raw?.sourceSessionId,200), sessionId:raw?.sessionId == null ? null : clean(raw.sessionId,200), ...(raw?.projectPath !== undefined ? {projectPath:await resolveProject(raw.projectPath)} : {}), title: clean(raw?.title,200), objective: clean(raw?.objective,16000), acceptance: clean(raw?.acceptance,8000), ...(raw?.reportAt !== undefined ? { reportAt: raw.reportAt } : {}) };

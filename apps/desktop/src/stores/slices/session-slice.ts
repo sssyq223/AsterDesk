@@ -534,6 +534,7 @@ export function createSessionSlice({
         const selected = get().sessions.find((session) => session.id === id);
         if (
           selected &&
+          !opts?.skipModelPin &&
           sessionNeedsModelPin(selected) &&
           get().pendingPlans[id]?.status !== "pending"
         ) {

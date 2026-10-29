@@ -1,28 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Ellipsis, Fingerprint, ListTodo, UserRound } from "lucide-react";
+import { Ellipsis, Fingerprint, ListTodo, RotateCcw, UserRound } from "lucide-react";
 import { api } from "../lib/api";
 import { AnchoredMenu } from "./settings/AnchoredMenu";
 import { AssistantPersonaDialog } from "./AssistantPersonaDialog";
+import { AssistantRestartDialog } from "./AssistantRestartDialog";
 import { AssistantPanel } from "./AssistantPanel";
 import { UnifiedMemoryManager } from "./UnifiedMemoryManager";
 import "./assistant-menu.css";
 
-type Panel = "persona" | "tasks" | "memory" | null;
+type Panel = "persona" | "tasks" | "memory" | "restart" | null;
 
 /** Assistant controls live in the sidebar, not the conversational transcript. */
-export function AssistantMenu() {
+export function AssistantMenu({ operationBusy = false, beginOperation = () => true, endOperation = () => {}, onRestarted = () => {} }: {
+  operationBusy?: boolean; beginOperation?: () => boolean; endOperation?: () => void; onRestarted?: (sessionId: string) => void;
+} = {}) {
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [sessionId, setSessionId] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const request = useRef(0);
+  const inFlight = useRef(false);
   const trigger = useRef<HTMLButtonElement | null>(null);
   useEffect(() => () => { request.current++; }, []);
+  useEffect(() => {
+    const entry = trigger.current?.closest(".sidebar-assistant-entry");
+    const contextMenu = (event: Event) => { event.preventDefault(); event.stopPropagation(); setOpen(true); };
+    entry?.addEventListener("contextmenu", contextMenu);
+    return () => entry?.removeEventListener("contextmenu", contextMenu);
+  }, []);
   const closeMenu = useCallback(() => {
     request.current++;
     setOpen(false);
-    setBusy(false);
     setError("");
   }, []);
   const closePanel = () => {
@@ -30,11 +39,13 @@ export function AssistantMenu() {
     trigger.current?.focus();
   };
   const showPanel = (next: Panel) => {
+    if (inFlight.current || operationBusy) return;
     closeMenu();
     setPanel(next);
   };
   const openMemory = async () => {
-    if (busy) return;
+    if (inFlight.current || operationBusy || !beginOperation()) return;
+    inFlight.current = true;
     const current = ++request.current;
     setBusy(true);
     setError("");
@@ -50,7 +61,7 @@ export function AssistantMenu() {
       if (request.current !== current) return;
       setBusy(false);
       setError(cause instanceof Error ? cause.message : String(cause));
-    }
+    } finally { inFlight.current = false; setBusy(false); endOperation(); }
   };
   return <>
     <AnchoredMenu open={open} onClose={closeMenu} label="助理菜单" role="menu"
@@ -72,11 +83,13 @@ export function AssistantMenu() {
         onKeyDown={event => { if (event.key === "ArrowDown") { event.preventDefault(); setOpen(true); } }}>
         <Ellipsis size={16} aria-hidden="true" />
       </button>}>
-      <button type="button" role="menuitem" disabled={busy} onClick={() => showPanel("persona")}><UserRound size={16} aria-hidden="true" /><span>角色与设置</span></button>
-      <button type="button" role="menuitem" disabled={busy} onClick={() => void openMemory()}><Fingerprint size={16} aria-hidden="true" /><span>{busy ? "正在打开记忆…" : "助理记忆"}</span></button>
-      <button type="button" role="menuitem" disabled={busy} onClick={() => showPanel("tasks")}><ListTodo size={16} aria-hidden="true" /><span>任务与汇报</span></button>
+      <button type="button" role="menuitem" disabled={busy || operationBusy} onClick={() => showPanel("persona")}><UserRound size={16} aria-hidden="true" /><span>角色与设置</span></button>
+      <button type="button" role="menuitem" disabled={busy || operationBusy} onClick={() => void openMemory()}><Fingerprint size={16} aria-hidden="true" /><span>{busy ? "正在打开记忆…" : "助理记忆"}</span></button>
+      <button type="button" role="menuitem" disabled={busy || operationBusy} onClick={() => showPanel("tasks")}><ListTodo size={16} aria-hidden="true" /><span>任务与汇报</span></button>
+      <button type="button" role="menuitem" disabled={busy || operationBusy} onClick={() => showPanel("restart")}><RotateCcw size={16} aria-hidden="true" /><span>重启助理</span></button>
       {error && <p role="alert">{error}</p>}
     </AnchoredMenu>
+    {panel === "restart" && <AssistantRestartDialog onClose={closePanel} beginOperation={beginOperation} endOperation={endOperation} onRestarted={onRestarted} />}
     {panel === "persona" && <AssistantPersonaDialog onClose={closePanel} />}
     {panel === "tasks" && <AssistantPanel onClose={closePanel} />}
     {panel === "memory" && sessionId && <UnifiedMemoryManager sessionId={sessionId} onClose={closePanel} />}

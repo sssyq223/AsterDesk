@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFileSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
+const src = fileURLToPath(new URL('../src/', import.meta.url));
+const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
+const message = id => ({ id, role: 'user', content: id });
+const detail = (id, text = id) => ({ session: { id, messages: [message(text)], messageStart: 4, hasMoreBefore: true } });
+function fixture() {
+  let state = { retainedTranscripts: {}, runningSessions: {}, agentStatuses: {}, sessionHistory: {}, messages: [] };
+  const reads = [], cache = new Map();
+  const api = { getSession(id, options) { const request = deferred(); reads.push({ id, options, ...request }); return request.promise; } };
+  function load(path) {
+    if (cache.has(path)) return cache.get(path);
+    const exports = {}; cache.set(path, exports);
+    const code = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true }, fileName: path }).outputText;
+    new Function('require', 'exports', code)(id => {
+      if (id.endsWith('/api')) return { api };
+      if (id === '@asterdesk/shared') return load(resolve(src, '../../../packages/shared/src/index.ts'));
+      if (!id.startsWith('.')) return createRequire(path)(id);
+      const base = resolve(dirname(path), id.replace(/\.js$/, '.ts'));
+      const file = [base, base + '.ts', resolve(base, 'index.ts')].find(existsSync);
+      assert.ok(file, id); return load(file);
+    }, exports);
+    return exports;
+  }
+  const { createSessionRuntime } = load(resolve(src, 'stores/runtime/session-runtime.ts'));
+  const runtime = createSessionRuntime({ get: () => state, set: update => { state = { ...state, ...(typeof update === 'function' ? update(state) : update) }; } });
+  return { runtime, reads, get: () => state, set: patch => { state = { ...state, ...patch }; } };
+}
+function absent(runtime, id) {
+  assert.equal(runtime.sessionTranscriptCache.has(id), false);
+  assert.equal(runtime.sessionHistoryCache.has(id), false);
+  assert.equal(runtime.liveSessionTranscripts.has(id), false);
+}
+
+test('retirement invalidates outstanding prefetch and paginated detail responses before they publish', async () => {
+  const { runtime, reads } = fixture();
+  runtime.cacheSessionTranscript('old', [message('cached')], { messageStart: 0, hasMoreBefore: false });
+  runtime.liveSessionTranscripts.add('old');
+  const prefetch = runtime.loadSessionDetail('old', { conversationLimit: 10, contentLimit: 65536 });
+  assert.equal(runtime.loadSessionDetail('old', { conversationLimit: 10, contentLimit: 65536 }), prefetch);
+  const page = runtime.loadSessionDetail('old', { messageBefore: 4, messageLimit: 100 });
+  runtime.forgetRetiredAssistant('old'); absent(runtime, 'old');
+  reads[0].resolve(detail('old', 'late prefetch')); reads[1].resolve(detail('old', 'late page'));
+  assert.deepEqual(await prefetch, { session: null }); assert.deepEqual(await page, { session: null });
+  absent(runtime, 'old');
+  assert.deepEqual(await runtime.loadSessionDetail('old'), { session: null });
+  assert.equal(reads.length, 2, 'retired ID never issues another read');
+});
+
+test('retiring a full-history read suppresses both cached and noncached result publication', async () => {
+  for (const cache of [true, false]) {
+    const f = fixture(); const full = f.runtime.loadFullSessionMessages('old', cache);
+    f.runtime.forgetRetiredAssistant('old'); f.reads[0].resolve(detail('old', 'late full history'));
+    assert.equal(await full, null); absent(f.runtime, 'old');
+    assert.equal(await f.runtime.loadFullSessionMessages('old', cache), null); assert.equal(f.reads.length, 1);
+  }
+});
+
+test('late cache writers and stream projections cannot resurrect retired IDs', () => {
+  const f = fixture(); const rows = [message('stale')];
+  f.runtime.forgetRetiredAssistant('old'); f.runtime.forgetRetiredAssistant('old');
+  f.runtime.cacheSessionTranscript('old', rows, { messageStart: 0, hasMoreBefore: false });
+  f.set({ activeSessionId: 'old', messages: rows, runningSessions: { old: true }, retainedTranscripts: { old: rows } });
+  f.runtime.syncTranscriptProjection(f.get(), { ...f.get(), messages: [] });
+  f.runtime.cacheBackgroundTranscriptEvent({ sessionId: 'old', ts: 1, event: { type: 'message_start', message: message('late') } });
+  absent(f.runtime, 'old');
+  f.runtime.cacheSessionTranscript('worker', rows); assert.deepEqual(f.runtime.sessionTranscriptCache.get('worker'), rows);
+});
+
+test('late retired completion does not clear or disrupt fresh identity inflight deduplication', async () => {
+  const { runtime, reads } = fixture();
+  const old = runtime.loadSessionDetail('old'); runtime.forgetRetiredAssistant('old');
+  const fresh = runtime.loadSessionDetail('fresh');
+  reads[0].resolve(detail('old')); await old;
+  assert.equal(runtime.loadSessionDetail('fresh'), fresh); assert.equal(reads.length, 2);
+  reads[1].resolve(detail('fresh')); await fresh;
+  absent(runtime, 'old'); assert.deepEqual(runtime.sessionTranscriptCache.get('fresh'), [message('fresh')]);
+});
+
+test('ordinary detail reads deduplicate, retry after rejection, and keep the latest displayed window', async () => {
+  const { runtime, reads } = fixture();
+  const first = runtime.loadSessionDetail('worker', { conversationLimit: 10 });
+  assert.equal(runtime.loadSessionDetail('worker', { conversationLimit: 10 }), first);
+  const newer = runtime.loadSessionDetail('worker', { conversationLimit: 20 });
+  reads[0].resolve(detail('worker', 'earlier window')); await first;
+  assert.equal(runtime.loadSessionDetail('worker', { conversationLimit: 20 }), newer, 'older cleanup leaves newer inflight request intact');
+  assert.equal(runtime.sessionTranscriptCache.has('worker'), false);
+  reads[1].resolve(detail('worker', 'latest window')); await newer;
+  assert.deepEqual(runtime.sessionTranscriptCache.get('worker'), [message('latest window')]);
+  const failed = runtime.loadSessionDetail('worker'); const rejection = assert.rejects(failed, /offline/);
+  reads[2].reject(Error('offline')); await rejection;
+  const retry = runtime.loadSessionDetail('worker'); assert.equal(reads.length, 4);
+  reads[3].resolve(detail('worker', 'retry')); await retry;
+  assert.deepEqual(runtime.sessionTranscriptCache.get('worker'), [message('retry')]);
+});
+
+test('ordinary full-history reads preserve caching and cache=false behavior', async () => {
+  const { runtime, reads } = fixture();
+  const full = runtime.loadFullSessionMessages('worker'); reads[0].resolve(detail('worker', 'full'));
+  assert.deepEqual(await full, [message('full')]);
+  assert.deepEqual(runtime.sessionHistoryCache.get('worker'), { messageStart: 0, hasMoreBefore: false });
+  const uncached = runtime.loadFullSessionMessages('worker', false); reads[1].resolve(detail('worker', 'export'));
+  assert.deepEqual(await uncached, [message('export')]); assert.deepEqual(runtime.sessionTranscriptCache.get('worker'), [message('full')]);
+});

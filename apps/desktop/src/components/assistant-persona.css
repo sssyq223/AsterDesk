@@ -21,3 +21,25 @@
 .assistant-permission-settings select { width: 100%; min-height: 36px; box-sizing: border-box; color: var(--ds-text-primary); background: var(--ds-bg-secondary); border: 1px solid var(--ds-border-subtle); border-radius: 8px; padding: 6px 10px; font: inherit; }
 .assistant-permission-settings .assistant-permission-consent { display: flex; align-items: flex-start; gap: 8px; line-height: 1.6; }
 .assistant-permission-consent input { flex: 0 0 auto; width: 16px; height: 16px; margin-top: 4px; }
+
+/* Keep navigation and actions visible; only the selected panel scrolls. */
+.dialog.assistant-persona-dialog { overflow: hidden; max-height: min(760px, calc(100dvh - 48px)); }
+.assistant-settings-tabs { display:flex; gap:6px; flex-shrink:0; border-bottom:1px solid var(--ds-border-subtle); padding-bottom:8px; }
+.assistant-settings-tabs button { border:0; border-radius:10px; padding:9px 22px; color:var(--ds-text-secondary); background:transparent; cursor:pointer; }
+.assistant-settings-tabs button[aria-selected="true"] { background:var(--ds-bg-secondary); color:var(--ds-text-primary); font-weight:600; }
+.assistant-settings-body { min-height:0; overflow:auto; }
+.assistant-settings-body [role="tabpanel"]:not([hidden]) { display:flex; flex-direction:column; gap:12px; }
+.assistant-persona-dialog [hidden] { display:none !important; }
+.assistant-settings-body textarea { min-height:120px; height:clamp(120px, 22vh, 220px); }
+.assistant-settings-body .assistant-permission-settings { border-top:0; padding-top:0; margin-top:0; }
+.assistant-persona-dialog .assistant-persona-actions { flex-shrink:0; }
+
+/* Combined model/permission drafts share the dialog footer Save action. */
+.assistant-model-fields { display:grid; grid-template-columns:minmax(0, 1fr) minmax(140px, .42fr); gap:16px; }
+.assistant-model-fields label, .assistant-permission-fields { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.assistant-configuration-form { gap:18px; }
+.assistant-configuration-form .assistant-settings-note { font-size:13px; }
+.assistant-configuration-form .assistant-permission-consent { padding:10px 12px; border-radius:10px; background:var(--ds-bg-secondary); font-size:13px; }
+.assistant-persona-actions > button, .assistant-settings-retry { flex:0 0 auto; width:auto; }
+.assistant-settings-retry { align-self:flex-start; }
+@media (max-width:600px) { .assistant-model-fields { grid-template-columns:minmax(0, 1fr); } }

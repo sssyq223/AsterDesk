@@ -4,12 +4,14 @@ import { api } from "../lib/api";
 import { useBlockingOverlay } from "../lib/blocking-overlay";
 import { Button, Textarea } from "./ui";
 import "./assistant-persona.css";
-import { AssistantPermissionSettings } from "./AssistantPermissionSettings";
+import { AssistantModelSettings } from "./AssistantModelSettings";
 
 export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
   useBlockingOverlay();
   const dialog = useRef<HTMLElement>(null);
   const saving = useRef(false);
+  const [tab, setTab] = useState<"role" | "model">("role");
+  const [configurationReady, setConfigurationReady] = useState(false);
   const [value, setValue] = useState("");
   const [timeAwareness, setTimeAwareness] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -41,7 +43,7 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
       onClick={event => event.stopPropagation()} onKeyDown={event => {
         if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
         if (event.key === "Tab") {
-          const controls = dialog.current?.querySelectorAll<HTMLElement>("button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled)");
+          const controls = Array.from(dialog.current?.querySelectorAll<HTMLElement>("button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled)") ?? []).filter(node => !node.closest("[hidden]") && node.tabIndex !== -1);
           if (!controls?.length) { event.preventDefault(); return; }
           const first = controls[0], last = controls[controls.length - 1];
           if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog.current)) { event.preventDefault(); last.focus(); }
@@ -49,7 +51,20 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
         }
       }}>
       <h2>助理设置</h2>
-      <p>设定助理的称呼、语气、背景和办事习惯。角色随本机资料保存，不随模型切换而改变。</p>
+      <div className="assistant-settings-tabs" role="tablist" aria-label="助理设置分类">
+        {([['role', '角色'], ['model', '模型与权限']] as const).map(([id, label]) =>
+          <button key={id} type="button" role="tab" id={`assistant-tab-${id}`} aria-selected={tab === id}
+            aria-controls={`assistant-panel-${id}`} tabIndex={tab === id ? 0 : -1} disabled={busy}
+            onKeyDown={event => {
+              const tabs = ["role", "model"] as const;
+              const index = tabs.indexOf(tab);
+              const next = event.key === "ArrowRight" ? tabs[(index + 1) % 2] : event.key === "ArrowLeft" ? tabs[(index + 1) % 2] : event.key === "Home" ? tabs[0] : event.key === "End" ? tabs[1] : undefined;
+              if (next) { event.preventDefault(); setTab(next); document.getElementById(`assistant-tab-${next}`)?.focus(); }
+            }} onClick={() => setTab(id)}>{label}</button>)}
+      </div>
+      <div className="assistant-settings-body">
+      <section role="tabpanel" id="assistant-panel-role" aria-labelledby="assistant-tab-role" hidden={tab !== 'role'}>
+      <p>设定助理的称呼、语气和办事习惯。角色随本机保存，不随模型切换改变。</p>
       <label htmlFor="assistant-persona-text">角色描述</label>
       <Textarea id="assistant-persona-text" rows={10} maxLength={8000} value={value} disabled={loading || busy || !loaded}
         aria-describedby="assistant-persona-help" onChange={event => setValue(event.target.value)}
@@ -62,13 +77,19 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
         <span>时间感知</span>
       </label>
       <p id="assistant-time-help">开启后，每轮请求附上运行设备的当前时间、星期和时区。默认关闭；这不是定时任务开关，不会自动创建提醒，也不影响已登记的定时任务。</p>
-      <AssistantPermissionSettings busy={busy} isBusy={() => saving.current} onBusyChange={value => { saving.current = value; setBusy(value); }} />
+      </section>
+      <section role="tabpanel" id="assistant-panel-model" aria-labelledby="assistant-tab-model" hidden={tab !== 'model'}>
+      <AssistantModelSettings busy={busy} isBusy={() => saving.current} onBusyChange={value => { saving.current = value; setBusy(value); }}
+        onReadyChange={setConfigurationReady} onSaved={onClose} />
+      </section>
+      </div>
       {error && <p role="alert">{error}</p>}
       <div className="assistant-persona-actions">
-        <Button variant="ghost" disabled={loading || busy || !loaded} onClick={() => setValue("")}>恢复默认角色</Button>
+        <Button hidden={tab !== "role"} variant="ghost" disabled={loading || busy || !loaded} onClick={() => setValue("")}>恢复默认角色</Button>
         <span />
         <Button variant="ghost" disabled={busy} onClick={close}>取消</Button>
-        <Button disabled={loading || busy || !loaded || value.length > 8000} onClick={() => void save()}>{busy ? "保存中…" : "保存"}</Button>
+        {tab === "role" ? <Button disabled={loading || busy || !loaded || value.length > 8000} onClick={() => void save()}>{busy ? "保存中…" : "保存"}</Button>
+          : <Button type="submit" form="assistant-configuration-form" disabled={busy || !configurationReady}>{busy ? "保存中…" : "保存"}</Button>}
       </div>
     </section>
   </CentralDialog>;

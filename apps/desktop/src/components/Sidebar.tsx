@@ -17,6 +17,7 @@ import { TooltipButton, cx } from "./ui";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
+import { assistantIdentityIds, ordinarySidebarSessions } from "../lib/sidebar-assistant-identity";
 import { SessionHoverCard } from "../features/sessions/SessionHoverCard";
 import { useSessionHoverCard } from "../features/sessions/useSessionHoverCard";
 import { isDefaultSessionTitle, useAppStore } from "../stores/app-store";
@@ -286,6 +287,7 @@ export function Sidebar({
 
   const [assistantOpening, setAssistantOpening] = useState(false);
   const [assistantSessionId, setAssistantSessionId] = useState<string>();
+  const [assistantSessionIds, setAssistantSessionIds] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => {
     let disposed = false;
     let revision = 0;
@@ -293,7 +295,10 @@ export function Sidebar({
       const request = ++revision;
       try {
         const snapshot = await api.assistantSnapshot();
-        if (!disposed && request === revision) setAssistantSessionId(snapshot.primarySessionId);
+        if (!disposed && request === revision) {
+          setAssistantSessionId(snapshot.primarySessionId);
+          setAssistantSessionIds(assistantIdentityIds(snapshot));
+        }
       } catch { /* Status lookup must not interrupt navigation. */ }
     };
     void refresh();
@@ -541,6 +546,7 @@ export function Sidebar({
     try {
       const source = await api.assistantOpen();
       setAssistantSessionId(source.sessionId);
+      setAssistantSessionIds(ids => new Set([...ids, source.sessionId]));
       await selectSession(source.sessionId);
       setPage("chat");
     } catch (error) { setAssistantEntryError(error instanceof Error ? error.message : String(error)); }
@@ -683,9 +689,10 @@ export function Sidebar({
   }, [t]);
 
   const filtered = useMemo(() => {
+    const ordinary = ordinarySidebarSessions(sessions, assistantSessionIds);
     const candidates = showArchived
-      ? sessions
-      : sessions.filter(
+      ? ordinary
+      : ordinary.filter(
           (session) => !sessionArchived(session, sessionMeta[session.id]),
         );
     // SideAsk branches are anchored in the source transcript and should not
@@ -707,7 +714,7 @@ export function Sidebar({
     // their title, controls New Task reuse, so a manual rename never changes
     // the empty-slot behavior.
     return visible;
-  }, [sessions, showArchived, sessionMeta, t]);
+  }, [sessions, assistantSessionIds, showArchived, sessionMeta, t]);
 
   const compareSessions = useCallback((a: SessionSummary, b: SessionSummary) => {
     const aMeta = sessionMeta[a.id] ?? {};
@@ -1309,6 +1316,7 @@ export function Sidebar({
 
   const deleteSession = async (session: SessionSummary) => {
     closeMenus();
+    if (assistantSessionIds.has(session.id)) return;
     const wasActive = activeSessionId === session.id;
     const sameScope = session.projectPath
       ? projectEntries.find(
@@ -1345,6 +1353,7 @@ export function Sidebar({
    * its own. The menu stays open between the two clicks.
    */
   const requestDeleteSession = (session: SessionSummary) => {
+    if (assistantSessionIds.has(session.id)) { closeMenus(); return; }
     if (armedDelete !== session.id) {
       setArmedDelete(session.id);
       return;
@@ -2024,7 +2033,7 @@ export function Sidebar({
       );
     }
     const session = sessionMenu
-      ? sessions.find((item) => item.id === sessionMenu)
+      ? filtered.find((item) => item.id === sessionMenu)
       : undefined;
     const entry = projectMenu
       ? projectEntries.find((item) => item.key === projectMenu)
@@ -2288,7 +2297,10 @@ export function Sidebar({
         <div className="sidebar-assistant-entry">
           <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconStar size={14} aria-hidden /><span>私人助理</span>
             {assistantStatus ? <span className="assistant-entry-status">{renderSessionStatus(assistantStatus)}</span> : null}</button>
-          <AssistantMenu />
+          <AssistantMenu operationBusy={assistantOpening}
+            beginOperation={() => { if (assistantOpeningRef.current) return false; assistantOpeningRef.current = true; setAssistantOpening(true); return true; }}
+            endOperation={() => { assistantOpeningRef.current = false; setAssistantOpening(false); }}
+            onRestarted={id => { setAssistantSessionId(id); setAssistantSessionIds(new Set([id])); setAssistantEntryError(""); }} />
         </div>
         {assistantEntryError ? <div className="sidebar-assistant-error" role="alert">{assistantEntryError}</div> : null}
       </div>

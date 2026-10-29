@@ -205,7 +205,7 @@ export type AppState = {
   returnToLatestTranscript: (sessionId: string) => void;
   selectSession: (
     id: string,
-    opts?: { record?: boolean } & NavigationOptions,
+    opts?: { record?: boolean; /** Keep a freshly reset assistant unbound during initialization. */ skipModelPin?: boolean } & NavigationOptions,
   ) => Promise<void>;
   newSession: (options?: { projectPath?: string | null }) => Promise<void>;
   forkSession: (id: string) => Promise<void>;
@@ -313,6 +313,7 @@ export type AppState = {
   /** Move an idle session into an already-known project, preserving history. */
   moveSessionProject: (id: string, projectPath: string) => Promise<boolean>;
   deleteSession: (id: string) => Promise<void>;
+  forgetRetiredAssistantSessions: (ids: string[]) => void;
   setSessionSort: (sort: SessionSort) => void;
   setSessionArchiveVisibility: (show: boolean) => void;
   setSessionView: (view: Partial<SessionView> | boolean) => void;

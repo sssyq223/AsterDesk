@@ -72,6 +72,8 @@ export type SessionRuntime = {
     window?: SessionHistoryWindow,
   ) => void;
   syncTranscriptProjection: (state: AppState, previous: AppState) => void;
+  /** Permanently retire an assistant identity for this renderer lifetime. */
+  forgetRetiredAssistant: (id: string) => void;
   loadSessionDetail: (
     id: string,
     options?: {
@@ -135,6 +137,8 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   const sessionConfigurationFlushes = new Map<string, Promise<void>>();
   const sessionDetailLoads = new Map<string, ReturnType<typeof api.getSession>>();
   const displayedDetailRequests = new Map<string, string>();
+  const retiredAssistantIds = new Set<string>();
+  const sessionReadGenerations = new Map<string, number>();
   const toolStartsByCallId = new Map<string, ToolStart>();
   const optimisticUserMessageIdsBySession = new Map<string, Set<string>>();
   const emptyOptimisticMessageIds = new Set<string>();
@@ -143,11 +147,24 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   // Retain the navigation kind independently of the pending/loading indicator.
   let sessionSelectionIntent: number | null = null;
 
+  function forgetRetiredAssistant(id: string): void {
+    retiredAssistantIds.add(id);
+    sessionReadGenerations.set(id, (sessionReadGenerations.get(id) ?? 0) + 1);
+    displayedDetailRequests.delete(id);
+    for (const key of sessionDetailLoads.keys()) {
+      if (JSON.parse(key)[0] === id) sessionDetailLoads.delete(key);
+    }
+    sessionTranscriptCache.delete(id);
+    sessionHistoryCache.delete(id);
+    liveSessionTranscripts.delete(id);
+  }
+
   function cacheSessionTranscript(
     id: string,
     messages: UiMessage[],
     window?: SessionHistoryWindow,
   ): void {
+    if (retiredAssistantIds.has(id)) return;
     const normalized = dedupeSessionMessages(messages);
     sessionTranscriptCache.delete(id);
     sessionTranscriptCache.set(id, normalized);
@@ -170,12 +187,17 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
       contentLimit?: number;
     },
   ) {
+    if (retiredAssistantIds.has(id)) return Promise.resolve({ session: null });
+    const generation = sessionReadGenerations.get(id) ?? 0;
     const requestKey = JSON.stringify([id, options?.messageBefore ?? null,
       options?.messageLimit ?? null, options?.conversationLimit ?? null, options?.contentLimit ?? null]);
     const active = sessionDetailLoads.get(requestKey);
     if (options?.messageBefore === undefined) displayedDetailRequests.set(id, requestKey);
     if (active) return active;
     const request = api.getSession(id, options).then((detail) => {
+      // A forgotten prefetch must not publish its result or revive a retired cache.
+      if (retiredAssistantIds.has(id) || (sessionReadGenerations.get(id) ?? 0) !== generation ||
+          sessionDetailLoads.get(requestKey) !== request) return { session: null };
       if (detail.session && options?.messageBefore === undefined && displayedDetailRequests.get(id) === requestKey) {
         const state = get();
         const liveMessages =
@@ -216,7 +238,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   function syncTranscriptProjection(state: AppState, previous: AppState) {
     if (state.messages === previous.messages && state.activeSessionId === previous.activeSessionId) return;
     const id = state.activeSessionId;
-    if (!id) return;
+    if (!id || retiredAssistantIds.has(id)) return;
     if (state.runningSessions[id] || previous.runningSessions[id]) liveSessionTranscripts.add(id);
     cacheSessionTranscript(id, state.messages, state.sessionHistory[id]);
     if (state.retainedTranscripts[id] === state.messages) return;
@@ -225,8 +247,10 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   }
 
   async function loadFullSessionMessages(id: string, cache = true): Promise<UiMessage[] | null> {
+    if (retiredAssistantIds.has(id)) return null;
+    const generation = sessionReadGenerations.get(id) ?? 0;
     const detail = await api.getSession(id);
-    if (!detail.session) return null;
+    if (retiredAssistantIds.has(id) || (sessionReadGenerations.get(id) ?? 0) !== generation || !detail.session) return null;
     const messages = detail.session.messages ?? [];
     if (cache) cacheSessionTranscript(id, messages, {
         messageStart: 0,
@@ -405,6 +429,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
 
   function cacheBackgroundTranscriptEvent(envelope: AgentEventEnvelope): void {
     const { sessionId } = envelope;
+    if (retiredAssistantIds.has(sessionId)) return;
     const state = get();
     const current =
       sessionTranscriptCache.get(sessionId) ?? state.retainedTranscripts[sessionId];
@@ -443,6 +468,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
     liveSessionTranscripts,
     sessionHistoryCache,
     syncTranscriptProjection,
+    forgetRetiredAssistant,
     submittedComposerDrafts,
     pendingSessionConfigurations,
     sessionConfigurationFlushes,

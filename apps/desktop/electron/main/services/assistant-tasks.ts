@@ -104,6 +104,21 @@ export class AssistantTasks {
   private async load() {
     if (!this.ready) { const value = await this.store.load(); validateLedger(value); this.ledger = copy(value); this.ready = true; }
   }
+  /** Hold the task queue across the Host reset and durable local commit. */
+  exclusiveRestart<T>(action: (ledger: TaskLedger, clear: () => Promise<void>) => Promise<T>): Promise<T> {
+    return this.serial(async () => {
+      // Re-read disk: recovery must not trust a cached pre-reset ledger.
+      const ledger = await this.store.load(); validateLedger(ledger);
+      this.ledger = copy(ledger); this.ready = true;
+      if (ledger.tasks.some(task => task.state !== "completed" && task.state !== "cancelled")) {
+        throw Error("请先在任务与汇报中完成或取消所有未结束任务（包括暂停、待确认及撤销中的任务），再重启助理");
+      }
+      return action(copy(ledger), async () => {
+        const next: TaskLedger = { version: 1, tasks: [] };
+        await this.store.save(next); this.ledger = next;
+      });
+    });
+  }
   private async update(id: string, change: (task: AssistantTask) => void) {
     const next = copy(this.ledger), task = next.tasks.find(row => row.id === id);
     if (!task) throw new Error("Task not found");

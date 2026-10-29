@@ -1,0 +1,35 @@
+import type { UiMessage, SessionCollaborationSummary } from "@asterdesk/shared";
+import type { AssistantTurnPart } from "./assistant-turns";
+export type AssistantWorkLink = { messageId: string; sessionId: string; title: string };
+function object(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value === "string") { try { return object(JSON.parse(value)); } catch { return; } }
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+export function assistantWorkLink(message: UiMessage): AssistantWorkLink | undefined {
+  if (!message.toolName?.endsWith("SessionTask") || (message.status === "error" || message.toolStatus === "error" || message.toolStatus === "denied")) return;
+  const args = object(message.toolArgs);
+  if (!args || !["send", "spawn"].includes(String(args.action)) || args.kind === "completion") return;
+  const result = object(message.toolResult ?? message.content);
+  if (!result || result.isError) return;
+  const candidates = [object(result.details), result,
+    ...(Array.isArray(result.content) ? result.content.map(x => object(object(x)?.text)) : [])];
+  for (const data of candidates) {
+    if (data?.accepted !== true || typeof data.messageId !== "string" || typeof data.sessionId !== "string" || !data.messageId.trim() || !data.sessionId.trim()) continue;
+    return { messageId: data.messageId, sessionId: data.sessionId,
+      title: typeof args.title === "string" && args.title.trim() ? args.title.trim().slice(0, 80) : "已安排工作" };
+  }
+}
+export function assistantWorkLinks(parts: AssistantTurnPart[]): AssistantWorkLink[] {
+  const links = new Map<string, AssistantWorkLink>();
+  for (const part of parts) if (part.kind === "activity") {
+    for (const item of part.items) {
+      const link = assistantWorkLink(item.message);
+      if (link) links.set(link.messageId, link);
+    }
+  }
+  return [...links.values()];
+}
+export function assistantWorkState(summary: SessionCollaborationSummary | undefined, id: string) {
+  if (summary?.result?.messageId === id) return summary.result.status;
+  return summary?.recentExchanges.find(row => row.messageId === id)?.status ?? "unknown";
+}

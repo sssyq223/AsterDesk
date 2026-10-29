@@ -15,6 +15,20 @@ async function fixture(t) {
  let controller=createAssistantController(deps);await controller.open(dir);
  return {dir,calls,sessions,messages,receipts,grants,get changes(){return changes},get controller(){return controller},restart(){controller=createAssistantController(deps)},time(value){time=value},fail(value){failGrant=value},available(value){available=value},input:{requestId:'task1',sourceSessionId:'assistant',projectPath:dir,title:'项目任务',objective:'实现功能',acceptance:'测试和独立评审通过',reportAt:110000}};
 }
+test('assistant is projectless and restores the same identity without a hidden project',async t=>{
+ const f=await fixture(t);
+ const creates=f.calls.filter(([method])=>method==='session.create');
+ assert.equal(creates.length,1);
+ assert.equal(Object.hasOwn(creates[0][1],'projectPath'),false);
+ const saved=JSON.parse(await readFile(join(f.dir,'assistant','controller.json'),'utf8'));
+ assert.equal(saved.sessions.length,1);
+ assert.equal(Object.hasOwn(saved.sessions[0],'projectPath'),false);
+ const id=saved.primarySessionId;
+ f.restart();
+ const reopened=await f.controller.open();
+ assert.equal(reopened.sessionId,id);
+ assert.equal(f.calls.filter(([method])=>method==='session.create').length,1);
+});
 test('desktop task dispatch -> independent review -> explicit acceptance; persistent report and no duplicate registration',async t=>{
  const f=await fixture(t);let s=await f.controller.create(f.input);assert.equal(s.tasks.length,1);await f.controller.create(f.input);assert.equal(f.grants.size,1);
  await f.controller.tick();await f.controller.tick();await f.controller.tick();s=await f.controller.snapshot();assert.equal(s.tasks[0].state,'running');const work=s.tasks[0].receipt;

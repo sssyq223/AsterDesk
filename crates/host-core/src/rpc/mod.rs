@@ -2036,6 +2036,11 @@ async fn handle_request(
                 .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?;
             Ok(json!({ "exists": exists }))
         }
+        "session.assistant.restart" => {
+            let mut st = state.lock().await;
+            crate::assistant_identity::restart::restart(&mut st, params)
+                .map_err(session_collaboration_rpc_err)
+        }
         "session.assistant.register" => {
             let id = params.get("sessionId").and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
@@ -5343,6 +5348,9 @@ async fn handle_request(
         )),
     }
 }
+
+#[cfg(test)]
+mod assistant_restart_tests;
 
 #[cfg(test)]
 mod tests {

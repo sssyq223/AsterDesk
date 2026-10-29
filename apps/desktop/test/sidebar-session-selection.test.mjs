@@ -109,6 +109,7 @@ function fixture(assistantIds = []) {
   });
   const get = () => state;
   const set = (next) => { state = { ...state, ...(typeof next === "function" ? next(state) : next) }; };
+  useAppStore.setState = set;
   const { createSessionRuntime } = load(resolve(src, "stores/runtime/session-runtime.ts"));
   const { createSessionSlice } = load(resolve(src, "stores/slices/session-slice.ts"));
   const { createProjectSlice } = load(resolve(src, "stores/slices/project-slice.ts"));
@@ -147,7 +148,7 @@ function fixture(assistantIds = []) {
   };
   const row = (id) => nodes().find((node) => node.props["data-sidebar-session-row"] === id);
   const main = (id) => row(id).props.children.find((node) => node?.props?.className === "thread-item-main");
-  return { get, set, runtime, reads, projects, toasts, selections, row, main, nodes,
+  return { get, set, runtime, reads, projects, toasts, selections, row, main, nodes, api, load,
     request: (id) => { const d = deferredPromise(); requests.set(id, d); return d; },
     project: (path) => { const d = deferredPromise(); projectRequests.set(path, d); return d; },
     refresh: () => refreshRequest = deferredPromise(),
@@ -352,3 +353,49 @@ for (const cold of [false, true]) {
     assert.deepEqual(f.get().openProjectPaths,[existing.path]);
   });
 }
+
+
+test("assistant restart selects its fresh identity without pinning configured shared defaults", async () => {
+  const f = fixture(["a"]), pending = f.request("a"), configurations = [];
+  const unbound = { ...summary("a"), mode: "agent", providerId: undefined, modelId: undefined, permissionMode: "ask", thinkingLevel: "off" };
+  const settings = { defaultProviderId: "default", defaultModelId: "chosen" };
+  const values = new Map();
+  const previousStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) } });
+  try {
+    f.set({ sessions: [unbound], settings, providers: [{ id: "default", models: [{ id: "chosen" }] }],
+      configureActiveSession: async config => { configurations.push(config); },
+      refreshSessions: async () => {}, setPage: page => f.set({ page }), forgetRetiredAssistantSessions: noop,
+    });
+    f.api.configureSession = async (...args) => { configurations.push(args); };
+    f.api.assistantRestart = async () => ({ sessionId: "a", retiredSessionIds: ["old"] });
+    f.api.assistantSnapshot = async () => ({ primarySessionId: "a", sessions: [{ sessionId: "a" }] });
+    f.api.getSettings = async () => settings;
+    const { createAssistantRestartAttempt } = f.load(resolve(src, "lib/assistant-restart.ts"));
+    const restarting = createAssistantRestartAttempt().run();
+    pending.resolve({ session: { ...unbound, messages: [] } });
+    await restarting; await flush();
+    assert.equal(f.get().activeSessionId, "a");
+    assert.deepEqual(configurations, [], "neither active-session nor direct configuration is sent");
+    assert.equal(f.get().sessions[0].providerId, undefined);
+    assert.equal(f.get().sessions[0].modelId, undefined);
+    assert.equal(f.get().sessions[0].permissionMode, "ask");
+    assert.deepEqual(f.get().settings, settings);
+  } finally { if (previousStorage === undefined) delete globalThis.localStorage; else Object.defineProperty(globalThis, "localStorage", previousStorage); }
+});
+
+test("ordinary selection still durably pins the shared default for an unbound session", async () => {
+  const f = fixture(), pending = f.request("a"), configurations = [];
+  const unbound = { ...summary("a"), mode: "agent", providerId: undefined, modelId: undefined, permissionMode: "ask", thinkingLevel: "off" };
+  f.set({ sessions: [unbound], settings: { defaultProviderId: "default", defaultModelId: "chosen" },
+    providers: [{ id: "default", models: [{ id: "chosen" }] }],
+    configureActiveSession: async config => { configurations.push(config); },
+  });
+  const selecting = f.get().selectSession("a");
+  pending.resolve({ session: { ...unbound, messages: [] } });
+  await selecting; await flush();
+  assert.deepEqual(configurations, [{ mode: "agent", providerId: "default", modelId: "chosen", thinkingLevel: "off" }]);
+  assert.equal(f.get().sessions[0].providerId, "default");
+  assert.equal(f.get().sessions[0].modelId, "chosen");
+  assert.equal(f.get().sessions[0].permissionMode, "ask");
+});

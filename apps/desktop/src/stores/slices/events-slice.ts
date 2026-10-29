@@ -193,7 +193,8 @@ export function createEventsSlice({
       // A confirmed local abort is authoritative even if its terminal event is late.
       const locallyAborted = terminal?.errorCode === "TURN_ABORTED" &&
         (!incomingTurnId || terminal.turnId === incomingTurnId);
-      if (startsTurn && locallyAborted) return;
+      if (startsTurn && (locallyAborted ||
+          (incomingTurnId && terminal?.turnId === incomingTurnId))) return;
       if (startsTurn && incomingTurnId) {
         latestEventTurnIds.set(envelope.sessionId, incomingTurnId);
         settledEventTurnIds.delete(envelope.sessionId);
@@ -203,8 +204,7 @@ export function createEventsSlice({
         compactingSessions.add(envelope.sessionId);
       }
       const latestTurnId = latestEventTurnIds.get(envelope.sessionId);
-      const settledTurnId = settledEventTurnIds.get(envelope.sessionId) ??
-        (locallyAborted ? terminal?.turnId : undefined);
+      const settledTurnId = terminal?.turnId ?? settledEventTurnIds.get(envelope.sessionId);
       const currentStatus = get().agentStatuses[envelope.sessionId];
       const advancesContextGeneration =
         event.type === "status" &&

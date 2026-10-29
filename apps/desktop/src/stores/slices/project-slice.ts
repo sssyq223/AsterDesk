@@ -233,6 +233,7 @@ export function createProjectSlice({
   | "renameSession"
   | "moveSessionProject"
   | "deleteSession"
+  | "forgetRetiredAssistantSessions"
   | "setSessionSort"
   | "setSessionArchiveVisibility"
   | "setSessionView"
@@ -555,6 +556,17 @@ export function createProjectSlice({
         ),
       }));
       return true;
+    },
+
+    // Only called with the dedicated restart receipt; never invoke ordinary deletion.
+    forgetRetiredAssistantSessions: (ids) => {
+      for (const id of ids) {
+        runtime.forgetRetiredAssistant(id);
+        clearLocalSessionState(
+          { get, set, runtime, manualSessionTitles, withoutRecordKey }, id,
+        );
+      }
+      persistCurrentSidebar(get);
     },
 
     deleteSession: async (id) => {

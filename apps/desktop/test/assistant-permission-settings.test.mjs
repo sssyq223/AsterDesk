@@ -2,41 +2,50 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import ts from 'typescript';
-const source=readFileSync(new URL('../src/components/AssistantPermissionSettings.tsx',import.meta.url),'utf8');
+const source=readFileSync(new URL('../src/components/AssistantModelSettings.tsx',import.meta.url),'utf8');
 const settle=()=>new Promise(ok=>setImmediate(ok));
-function harness({failure=false,loadFailure=false}={}) {
- const slots=[];let cursor=0,effects=[],busy=false,finish;
- const calls=[];const result=new Promise((resolve,reject)=>{finish=failure?()=>reject(Error('permission save failed')):()=>resolve({session:{id:'dedicated-assistant',mode:'agent',permissionMode:'auto'}})});
+function harness({failure=false,loadFailure=false,running=false}={}) {
+ const slots=[];let cursor=0,effects=[],busy=false,ready=false,saved=0;
+ const calls=[];let session={id:'dedicated-assistant',mode:'agent',permissionMode:'ask',providerId:'p',modelId:'a',thinkingLevel:'off'};
  const react={useState(value){const i=cursor++;if(!(i in slots))slots[i]=value;return[slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v]},useRef(value){const i=cursor++;if(!(i in slots))slots[i]={current:value};return slots[i]},useEffect(fn,deps){const i=cursor++;if(!slots[i]||deps.some((d,j)=>d!==slots[i][j])){slots[i]=deps;effects.push(fn)}}};
- const api={assistantOpen:async()=>({sessionId:'dedicated-assistant'}),getSession:async(id,options)=>{calls.push(['read',id,options]);if(loadFailure)throw Error('offline');return{session:{id,mode:'agent',permissionMode:'ask'}}},configureSession:async(id,config)=>{calls.push(['save',id,config]);return result}};
+ const api={assistantOpen:async()=>({sessionId:session.id}),getSession:async(id,options)=>{calls.push(['read',id,options]);if(loadFailure)throw Error('offline');return{session}},listProviders:async()=>({providers:[{id:'p',enabled:true,name:'Provider',models:[{id:'a'},{id:'b'}]}]}),getSettings:async()=>({}),configureSession:async(id,config)=>{calls.push(['save',id,config]);if(failure)throw Error('save failed');session={...session,...config};return{session}}};
+ const useAppStore=fn=>fn({runningSessions:running?{[session.id]:true}:{},agentStatuses:{}});useAppStore.getState=()=>({refreshSessions:async()=>{}});
  const jsx=(type,props)=>({type,props});const exports={};
- new Function('require','exports',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(name=>name==='react'?react:name==='react/jsx-runtime'?{jsx,jsxs:jsx}:name.endsWith('/api')?{api}:{Button:'Button'},exports);
- return {calls,finish,render(){cursor=0;effects=[];const tree=exports.AssistantPermissionSettings({busy,onBusyChange:value=>busy=value});effects.forEach(fn=>fn());return tree}};
+ new Function('require','exports',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText)(name=>name==='react'?react:name==='react/jsx-runtime'?{jsx,jsxs:jsx}:name==='@asterdesk/shared'?{initialThinkingLevelForBinding:()=> 'off',sessionThinkingMenuLevels:()=>['off','high']}:name.endsWith('/api')?{api}:name.endsWith('/app-store')?{useAppStore}:{AssistantPermissionSettings:'Permission'},exports);
+ const onReadyChange=value=>ready=value;
+ return {calls,get ready(){return ready},get saved(){return saved},setFailure(value){failure=value},render(){cursor=0;effects=[];const tree=exports.AssistantModelSettings({busy,isBusy:()=>busy,onBusyChange:value=>busy=value,onReadyChange,onSaved:()=>saved++});effects.forEach(fn=>fn());return tree}};
 }
 function nodes(tree){if(!tree||typeof tree!=='object')return[];if(Array.isArray(tree))return tree.flatMap(nodes);return[tree,...nodes(tree.props?.children)]}
-const find=(tree,type)=>nodes(tree).find(n=>n.type===type);
-const apply=tree=>nodes(tree).find(n=>n.type==='Button'&&n.props.children==='应用执行权限');
-async function ready(options){const h=harness(options);h.render();await settle();return h}
-test('loads only the dedicated assistant; opening and selecting never grant authority',async()=>{
- const h=await ready();let tree=h.render();assert.equal(find(tree,'select').props.value,'ask');assert.equal(apply(tree).props.disabled,true);
- assert.deepEqual(h.calls,[['read','dedicated-assistant',{messageLimit:1,contentLimit:1}]]);
- find(tree,'select').props.onChange({target:{value:'auto'}});tree=h.render();assert.equal(apply(tree).props.disabled,true);apply(tree).props.onClick();assert.equal(h.calls.length,1);
- find(tree,'input').props.onChange({target:{checked:true}});tree=h.render();assert.equal(apply(tree).props.disabled,false);
- find(tree,'select').props.onChange({target:{value:'inherit'}});tree=h.render();assert.equal(find(tree,'input').props.checked,false);assert.equal(apply(tree).props.disabled,true);
+const field=(tree,id)=>nodes(tree).find(n=>n.props?.id===id);
+const permission=tree=>nodes(tree).find(n=>n.type==='Permission');
+const submit=tree=>tree.props.onSubmit({preventDefault(){}});
+const writes=h=>h.calls.filter(c=>c[0]==='save');
+async function ready(options){const h=harness(options);h.render();await settle();h.render();return h}
+test('opening and selecting only draft; full access and inherit require explicit consent',async()=>{
+ const h=await ready();assert.equal(h.ready,false);assert.equal(writes(h).length,0);
+ permission(h.render()).props.onChange('auto');let tree=h.render();assert.equal(h.ready,false);submit(tree);await settle();assert.equal(writes(h).length,0);
+ permission(tree).props.onConsentChange(true);tree=h.render();assert.equal(h.ready,true);
+ permission(tree).props.onChange('inherit');tree=h.render();assert.equal(permission(tree).props.consent,false);assert.equal(h.ready,false);
 });
-test('explicit consent applies only source permission, prevents duplicates and reconciles success',async()=>{
- const h=await ready();find(h.render(),'select').props.onChange({target:{value:'auto'}});find(h.render(),'input').props.onChange({target:{checked:true}});
- const button=apply(h.render());button.props.onClick();button.props.onClick();assert.equal(h.calls.filter(c=>c[0]==='save').length,1);
- assert.deepEqual(h.calls[1],['save','dedicated-assistant',{mode:'agent',permissionMode:'auto'}]);assert.equal(find(h.render(),'select').props.disabled,true);
- h.finish();await settle();const tree=h.render();assert.equal(find(tree,'select').props.value,'auto');assert.equal(apply(tree).props.disabled,true);assert.ok(nodes(tree).some(n=>n.props?.role==='status'));
+test('one Save applies both drafts once to dedicated assistant and uses current mode',async()=>{
+ const h=await ready();field(h.render(),'assistant-model').props.onChange({target:{value:'["p","b"]'}});
+ permission(h.render()).props.onChange('auto');permission(h.render()).props.onConsentChange(true);
+ const tree=h.render();submit(tree);submit(tree);await settle();
+ assert.deepEqual(writes(h),[['save','dedicated-assistant',{mode:'agent',providerId:'p',modelId:'b',thinkingLevel:'off',permissionMode:'auto'}]]);assert.equal(h.saved,1);
+ h.render();assert.equal(h.ready,false);
 });
-test('save failure retains selected mode and confirmation for retry without claiming success',async()=>{
- const h=await ready({failure:true});find(h.render(),'select').props.onChange({target:{value:'auto'}});find(h.render(),'input').props.onChange({target:{checked:true}});apply(h.render()).props.onClick();h.finish();await settle();const tree=h.render();
- assert.equal(find(tree,'select').props.value,'auto');assert.equal(find(tree,'input').props.checked,true);assert.equal(apply(tree).props.disabled,false);assert.ok(nodes(tree).some(n=>n.props?.role==='alert'));assert.ok(!nodes(tree).some(n=>n.props?.role==='status'));
+test('model-only save omits authority; permission-only save omits model fields',async()=>{
+ const model=await ready();field(model.render(),'assistant-thinking').props.onChange({target:{value:'high'}});submit(model.render());await settle();assert.equal('permissionMode' in writes(model)[0][2],false);
+ const p=await ready();permission(p.render()).props.onChange('accept-edits');submit(p.render());await settle();assert.deepEqual(writes(p)[0][2],{mode:'agent',permissionMode:'accept-edits'});
 });
-test('load failure cannot save any permission',async()=>{
- const h=await ready({loadFailure:true});const tree=h.render();assert.equal(find(tree,'select').props.disabled,true);assert.equal(apply(tree).props.disabled,true);apply(tree).props.onClick();assert.equal(h.calls.filter(c=>c[0]==='save').length,0);
+test('save failure retains combined draft and consent for retry',async()=>{
+ const h=await ready({failure:true});permission(h.render()).props.onChange('auto');permission(h.render()).props.onConsentChange(true);submit(h.render());await settle();let tree=h.render();assert.equal(h.saved,0);assert.equal(h.ready,true);assert.equal(permission(tree).props.consent,true);assert.equal(permission(tree).props.value,'auto');assert.ok(nodes(tree).some(n=>n.props?.role==='alert'));
+ h.setFailure(false);submit(tree);await settle();assert.equal(h.saved,1);
 });
-test('persona dialog shares its synchronous close guard and includes selector in focus trap',()=>{
- const dialog=readFileSync(new URL('../src/components/AssistantPersonaDialog.tsx',import.meta.url),'utf8');assert.match(dialog,/AssistantPermissionSettings busy=\{busy\}/);assert.match(dialog,/saving.current = value; setBusy\(value\)/);assert.match(dialog,/select:not\(:disabled\)/);
+test('loading failure and running assistant cannot write',async()=>{
+ for(const options of [{loadFailure:true},{running:true}]){const h=await ready(options);permission(h.render()).props.onChange('accept-edits');submit(h.render());await settle();assert.equal(writes(h).length,0);assert.equal(h.ready,false);}
+});
+test('two mounted tabs share compact footer Save and synchronous close guard',()=>{
+ const dialog=readFileSync(new URL('../src/components/AssistantPersonaDialog.tsx',import.meta.url),'utf8');assert.match(dialog,/form="assistant-configuration-form"/);assert.match(dialog,/saving.current = value; setBusy\(value\)/);assert.equal((dialog.match(/role="tabpanel"/g)||[]).length,2);assert.equal(source.includes('应用模型设置'),false);
+ const fields=readFileSync(new URL('../src/components/AssistantPermissionSettings.tsx',import.meta.url),'utf8');assert.equal(fields.includes('configureSession'),false);assert.equal(fields.includes('应用执行权限'),false);
 });

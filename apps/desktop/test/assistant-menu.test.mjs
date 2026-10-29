@@ -11,11 +11,12 @@ function harness() {
   const modules={
     react:{useState:value=>{const i=cursor++;if(!(i in slots))slots[i]=value;return [slots[i],next=>{slots[i]=typeof next==='function'?next(slots[i]):next;}];},useRef:value=>{const i=cursor++;return slots[i]??(slots[i]={current:value});},useCallback:f=>f,useEffect:()=>{}},
     'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'fragment'},
-    'lucide-react':{Ellipsis:'ellipsis',Fingerprint:'fingerprint',ListTodo:'tasks-icon',UserRound:'role-icon'},
+    'lucide-react':{Ellipsis:'ellipsis',Fingerprint:'fingerprint',ListTodo:'tasks-icon',UserRound:'role-icon',RotateCcw:'restart-icon'},
     '../lib/api':{api:{assistantOpen:()=>{calls++;return pending;}}},
     './settings/AnchoredMenu':{AnchoredMenu:'menu'},
     './AssistantPersonaDialog':{AssistantPersonaDialog:'persona'},
     './AssistantPanel':{AssistantPanel:'tasks'},
+    './AssistantRestartDialog':{AssistantRestartDialog:'restart'},
     './UnifiedMemoryManager':{UnifiedMemoryManager:'memory'},
     './assistant-menu.css':{},
   };
@@ -30,7 +31,7 @@ test('assistant entry uses a single sidebar menu with fingerprint and role icons
  const sidebar=readFileSync(new URL('../src/components/Sidebar.tsx',import.meta.url),'utf8');
  const chat=readFileSync(new URL('../src/components/ChatSurface.tsx',import.meta.url),'utf8');
  const css=readFileSync(new URL('../src/components/assistant-menu.css',import.meta.url),'utf8');
- assert.match(sidebar,/<AssistantMenu \/>/);assert.doesNotMatch(chat,/AssistantContactHeader/);
+ assert.match(sidebar,/<AssistantMenu operationBusy=\{assistantOpening\}/);assert.doesNotMatch(chat,/AssistantContactHeader/);
  assert.match(css,/\.assistant-menu-trigger\s*\{[^}]*opacity:\s*0/);
  assert.match(css,/:hover \.assistant-menu-trigger/);assert.match(css,/:focus-within \.assistant-menu-trigger/);
  assert.match(css,/aria-expanded="true"/);
@@ -40,7 +41,7 @@ test('assistant entry uses a single sidebar menu with fingerprint and role icons
 });
 
 test('role and task selections close the menu and open only their panel',()=>{
- for(const [index,panel]of [[0,'persona'],[2,'tasks']]){const h=harness();h.open();h.select(index);assert.equal(h.menu().props.open,false);assert.equal(h.render().filter(Boolean).at(-1).type,panel);assert.equal(h.calls,0);}
+ for(const [index,panel]of [[0,'persona'],[2,'tasks'],[3,'restart']]){const h=harness();h.open();h.select(index);assert.equal(h.menu().props.open,false);assert.equal(h.render().filter(Boolean).at(-1).type,panel);assert.equal(h.calls,0);}
 });
 
 test('memory resolves the dedicated assistant instead of a selected worker',async()=>{
@@ -52,7 +53,7 @@ test('memory resolves the dedicated assistant instead of a selected worker',asyn
 test('dismissal ignores late memory lookup and failures stay visible without opening a panel',async()=>{
  const h=harness();h.open();h.select(1);h.menu().props.onClose();h.resolve({sessionId:'late'});await new Promise(r=>setImmediate(r));assert.equal(h.render().filter(Boolean).length,1);
  const failed=harness();failed.open();failed.select(1);failed.reject(new Error('lookup unavailable'));await new Promise(r=>setImmediate(r));
- assert.equal(failed.menu().props.open,true);assert.equal(failed.menu().props.children[3].props.role,'alert');assert.equal(failed.menu().props.children[3].props.children,'lookup unavailable');
+ assert.equal(failed.menu().props.open,true);assert.equal(failed.menu().props.children[4].props.role,'alert');assert.equal(failed.menu().props.children[4].props.children,'lookup unavailable');
 });
 
 test('assistant entry shares live session status and aligns its trailing status slot', async () => {

@@ -302,7 +302,7 @@ export function registerSessionIpc({
         : result;
     },
   );
-  handle(IPC.invoke.sessionCollaboration, async (input?: { sessionId?: unknown }) => {
+  handle(IPC.invoke.sessionCollaboration, async (input?: { sessionId?: unknown; messageId?: unknown }) => {
     if (!host) throw new Error("host unavailable");
     const sessionId = typeof input?.sessionId === "string" ? input.sessionId.trim() : "";
     rejectNativeMutation(sessionId, "collaboration");
@@ -311,7 +311,11 @@ export function registerSessionIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
-    return readSessionCollaboration(host, sidecar, sessionId);
+    const messageId = typeof input?.messageId === "string" ? input.messageId.trim() : undefined;
+    if (input?.messageId !== undefined && (!messageId || messageId.length > 256)) {
+      throw Object.assign(new Error("messageId must be a non-empty string of at most 256 characters"), { errorCode: ErrorCodes.INVALID_ARGUMENT });
+    }
+    return readSessionCollaboration(host, sidecar, sessionId, messageId);
   });
   handle(IPC.invoke.sessionOpen, async (rawSessionId: string) => {
     if (!host) throw new Error("host unavailable");

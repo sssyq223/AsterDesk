@@ -1,3 +1,4 @@
+import { advanceTranscriptTurnLatch } from "../../../lib/transcript-live-turn";
 import { assistantVisibleMessages } from "../../../lib/assistant-visible-messages";
 import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalDialog";
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
@@ -166,26 +167,14 @@ function TranscriptBody({
     turnId?: string;
     active: boolean;
   }>({ sessionId, active: false });
-  if (runtimeTurnLatchRef.current.sessionId !== sessionId) {
-    runtimeTurnLatchRef.current = { sessionId, active: false };
-  }
   const confirmedAbort = latestTurnResult?.errorCode === "TURN_ABORTED" &&
     (runtimeTurnId ? latestTurnResult.turnId === runtimeTurnId : !isRunning);
   const runtimeSignal = !confirmedAbort &&
     (isRunning || agentActivity !== undefined || runtimeTurnId !== undefined);
-  if (confirmedAbort) runtimeTurnLatchRef.current.active = false;
-  if (runtimeSignal) {
-    runtimeTurnLatchRef.current.active = true;
-    runtimeTurnLatchRef.current.requestId = request?.id;
-    runtimeTurnLatchRef.current.turnId =
-      runtimeTurnId ?? runtimeTurnLatchRef.current.turnId;
-  } else if (
-    runtimeTurnLatchRef.current.active &&
-    runtimeTurnLatchRef.current.turnId &&
-    latestTurnResult?.turnId === runtimeTurnLatchRef.current.turnId
-  ) {
-    runtimeTurnLatchRef.current.active = false;
-  }
+  runtimeTurnLatchRef.current = advanceTranscriptTurnLatch(runtimeTurnLatchRef.current, {
+    sessionId, requestId: request?.id, runtimeTurnId, runtimeSignal,
+    terminalTurnId: latestTurnResult?.turnId, confirmedAbort,
+  });
   const transcriptRunning = resolveTranscriptRunning({
     readingWindow,
     runtimeSignal,

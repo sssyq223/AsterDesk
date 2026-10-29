@@ -51,3 +51,39 @@ export function resolveTranscriptRunning(input: {
   if (input.runtimeSignal || input.latched) return true;
   return !input.runtimeReported && input.hasLiveTurn;
 }
+
+export type TranscriptTurnLatch = {
+  sessionId?: string;
+  requestId?: string;
+  turnId?: string;
+  active: boolean;
+};
+
+/** Retain reconnect gaps, but release terminal setup failures without a turn ID. */
+export function advanceTranscriptTurnLatch(
+  previous: TranscriptTurnLatch,
+  input: {
+    sessionId?: string;
+    requestId?: string;
+    runtimeTurnId?: string;
+    runtimeSignal: boolean;
+    terminalTurnId?: string;
+    confirmedAbort?: boolean;
+  },
+): TranscriptTurnLatch {
+  const current = previous.sessionId === input.sessionId
+    ? previous : { sessionId: input.sessionId, active: false };
+  if (input.confirmedAbort) return { ...current, active: false };
+  if (input.runtimeSignal) {
+    const sameRequest = current.active && current.requestId === input.requestId;
+    return {
+      sessionId: input.sessionId, requestId: input.requestId, active: true,
+      turnId: input.runtimeTurnId ?? (sameRequest ? current.turnId : undefined),
+    };
+  }
+  if (current.active && input.terminalTurnId &&
+      (!current.turnId || current.turnId === input.terminalTurnId)) {
+    return { ...current, active: false };
+  }
+  return current;
+}

@@ -446,16 +446,17 @@ export function createPluginServices({
         pluginId: status.pluginId,
       });
     },
-    // Hot reload happens without anyone asking for it, so it has to report
-    // itself: the plugins page reads status from the host, not from the edit.
+    // Automatic reload success is diagnostic-only; failures need user attention.
     onPluginReloaded: ({ pluginId, name, ok, message }) => {
       logger.app("plugin", ok ? "info" : "error", "development plugin reloaded", {
         pluginId,
         data: { ok, message },
       });
-      sendToRenderer(IPC.event.toast, {
-        message: ok ? `Reloaded ${name}` : `Reload failed: ${name} — ${message ?? ""}`,
-      });
+      if (!ok) {
+        sendToRenderer(IPC.event.toast, {
+          message: `Reload failed: ${name} — ${message ?? ""}`,
+        });
+      }
       // Views were loaded from the previous revision of the plugin's files.
       pluginViews.closePlugin(pluginId);
       if (pluginId === BROWSER_PLUGIN_ID) browserHost.disposeGuest();

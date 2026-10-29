@@ -731,3 +731,61 @@ test('durable queue start upgrades only an owned provisional row, not a canonica
   slice.applyQueueChanged({ ...event, dispatch: { status: 'failed', entry } });
   assert.strictEqual(get().messages[0], canonical, 'late failure cannot retract the durable echo');
 });
+
+
+test("failed prompt clears runtime activity and keeps the real turn identity", async () => {
+ const {get,slice}=fixture(); get().runningSessions={};get().queuedPrompts={};
+ const other={isRunning:true,currentTurnId:'other',activity:{phase:'working'}};
+ get().agentStatuses.s2=other;
+ api.prompt=async()=>{
+  get().agentStatuses.s1={isRunning:true,currentTurnId:'real',turnStartedAt:123,contextTokens:42,activity:{phase:'waiting-model'}};
+  throw Object.assign(Error('blocked'),{code:'PLAN_CONFIGURATION_BLOCKED'});
+ };
+ assert.equal(await slice.sendPrompt('request'),true);
+ assert.equal(get().latestTurnResults.s1.turnId,'real');
+ assert.equal(get().latestTurnResults.s1.errorCode,'PLAN_CONFIGURATION_BLOCKED');
+ assert.equal(get().runningSessions.s1,false);
+ assert.equal(get().agentStatuses.s1.activity,undefined);
+ assert.equal(get().agentStatuses.s1.currentTurnId,undefined);
+ assert.equal(get().agentStatuses.s1.turnStartedAt,undefined);
+ assert.equal(get().agentStatuses.s1.contextTokens,42);
+ assert.strictEqual(get().agentStatuses.s2,other);
+ assert.equal(get().messages.at(-1).content,'blocked');
+});
+
+test("failure before any status settles and a retry starts independently", async()=>{
+ const {get,slice}=fixture();get().runningSessions={};get().queuedPrompts={};get().agentStatuses={};
+ api.prompt=async()=>{throw Object.assign(Error('not ready'),{code:'AGENT_UNAVAILABLE'});};
+ assert.equal(await slice.sendPrompt('request'),false);
+ const failed=get().latestTurnResults.s1;
+ assert.equal(failed.status,'failed');assert.ok(failed.turnId);assert.equal(get().runningSessions.s1,false);
+ api.prompt=async()=>{
+  assert.equal(get().latestTurnResults.s1,undefined);
+  get().agentStatuses.s1={isRunning:true,currentTurnId:'retry',activity:{phase:'waiting-model'}};
+  return {accepted:true};
+ };
+ assert.equal(await slice.sendPrompt('retry'),true);
+ assert.equal(get().agentStatuses.s1.currentTurnId,'retry');assert.equal(get().runningSessions.s1,true);
+});
+
+test("IPC rejection preserves a preceding terminal event rather than inventing another turn",async()=>{
+ const {get,slice}=fixture();get().runningSessions={};get().queuedPrompts={};
+ const terminal={turnId:'real-ended',status:'failed',finishedAt:123,errorCode:'PROVIDER_TIMEOUT'};
+ api.prompt=async()=>{get().agentStatuses.s1={isRunning:false};get().latestTurnResults.s1=terminal;throw Error('timeout');};
+ await slice.sendPrompt('request');assert.strictEqual(get().latestTurnResults.s1,terminal);
+});
+
+test("late IPC rejection cannot terminate a newer queued turn",async()=>{
+ const {get,slice}=fixture();get().runningSessions={};get().queuedPrompts={};
+ let rejectOld;
+ api.prompt=()=>new Promise((_,reject)=>{rejectOld=reject;});
+ const old=slice.sendPrompt('old');
+ // Main has settled the first request and admitted the queued turn.
+ const terminal={turnId:'old',status:'failed',finishedAt:123,errorCode:'PROVIDER_TIMEOUT'};
+ get().latestTurnResults.s1=terminal;
+ get().runningSessions.s1=true;
+ get().agentStatuses.s1={isRunning:true,currentTurnId:'new',activity:{phase:'waiting-model'}};
+ rejectOld(Error('late failure'));await old;
+ assert.equal(get().runningSessions.s1,true);assert.equal(get().agentStatuses.s1.currentTurnId,'new');
+ assert.strictEqual(get().latestTurnResults.s1,terminal);
+});

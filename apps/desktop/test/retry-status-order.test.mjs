@@ -86,3 +86,17 @@ test('TURN_ABORTED records a settled result rather than deleting the clock relea
  assert.equal(f.get().latestTurnResults.s.errorCode,'TURN_ABORTED');assert.equal(f.get().latestTurnResults.s.turnId,'turn');
  assert.equal(f.get().agentStatuses.s.currentTurnId,undefined);
 });
+
+
+test('IPC-only failure is terminal evidence for late status and durable checkpoints',()=>{
+ const f=fixture();f.emit({type:'agent_start'});f.emit(f.status(1));
+ Object.assign(f.get().agentStatuses.s,{isRunning:false,currentTurnId:undefined,activity:undefined});
+ f.get().runningSessions.s=false;
+ f.get().latestTurnResults.s={turnId:'turn',status:'failed',finishedAt:Date.now(),errorCode:'PLAN_CONFIGURATION_BLOCKED'};
+ f.emit(f.status(2));f.emit({type:'agent_start'});
+ assert.equal(f.get().agentStatuses.s.activity,undefined);assert.equal(f.get().runningSessions.s,false);
+ f.emit(f.status(3,{contextGeneration:2,contextTokens:99}));
+ assert.equal(f.get().agentStatuses.s.contextTokens,99);assert.equal(f.get().agentStatuses.s.isRunning,false);
+ f.emit({type:'agent_start'},'next');f.emit(f.status(1,{currentTurnId:'next'}),'next');
+ assert.equal(f.get().runningSessions.s,true);assert.equal(f.get().agentStatuses.s.currentTurnId,'next');
+});

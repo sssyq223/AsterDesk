@@ -992,6 +992,9 @@ fn insert_recovered_session_row(
 /// Restore a missing sessions row (and its search index) from an orphaned
 /// JSONL transcript. Returns true when a row was inserted (D318).
 pub fn restore_orphaned_session(db: &Database, session_id: &str) -> Result<bool> {
+    if crate::assistant_identity::restart::is_retired(db.conn(), session_id)? {
+        return Ok(false);
+    }
     if session_created_at(db, session_id).is_ok() {
         return Ok(false);
     }
@@ -1079,6 +1082,9 @@ pub fn recover_orphaned_sessions(db: &Database) -> Result<usize> {
 }
 
 fn ensure_session_for_append(db: &Database, session_id: &str) -> Result<String> {
+    if crate::assistant_identity::restart::is_retired(db.conn(), session_id)? {
+        return Err(anyhow!("session retired by assistant restart"));
+    }
     match session_created_at(db, session_id) {
         Ok(created) => Ok(created),
         Err(error) if error.to_string().starts_with("session not found") => {
@@ -3106,6 +3112,9 @@ pub fn import_session(
     summary: &SessionSummary,
     messages: &[UiMessage],
 ) -> Result<bool> {
+    if crate::assistant_identity::restart::is_retired(db.conn(), &summary.id)? {
+        return Err(anyhow!("session retired by assistant restart"));
+    }
     validate_thinking_level(&summary.thinking_level)?;
     let mode = normalize_mode(Some(&summary.mode));
     let conn = db.conn();
