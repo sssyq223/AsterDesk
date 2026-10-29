@@ -1752,14 +1752,23 @@ Single message render — either user (plaintext) or assistant (markdown streami
   (D157).
 - Assistant meta: optional model badge under the answer. The compact
   Codex-style context inspector lives in the composer right toolbar,
-  immediately left of the model × reasoning chip, and always mirrors the
-  newest assistant turn that reported usage (D347). Occupancy, remaining
-  capacity, used/window counts, turn total, and provider
-  input/output/cache/reasoning/hit-rate are that turn's newest usage-bearing
-  assistant message (the last model request), using
-  `input + output + reasoning + cacheRead + cacheWrite` (D355). They are not
-  the sum of every model call in the visual tool-loop. It is hidden until that
-  usage exists. The trigger keeps a small capacity ring beside the
+  immediately left of the model × reasoning chip. Provider
+  input/output/cache/reasoning/hit-rate describe the newest usage-bearing
+  assistant request, not the sum of the visual tool-loop (D347, D355).
+  Occupancy and remaining capacity instead use the effective runtime context
+  estimate or its identity- and generation-matched display cache; historical
+  provider usage is never a substitute. Unknown occupancy displays `—`, not
+  zero. Opening an existing session actively reads status without sending a
+  prompt or creating an Agent. Missing estimates retry at 400, 1200, 3000 and
+  6000 ms, then back off to 30 seconds and a 60-second cap while foreground
+  and unknown. Success, hiding, switching and unmount stop scheduled reads.
+  Backend readiness, focus, visibility and reconnect can accelerate recovery.
+  Only one read is in flight per hook. Session/turn/checkpoint
+  changes cancel obsolete reads. A running flag without numbers cannot block
+  a fresh status read, but cannot reuse an idle cache either. Settled estimates
+  remain usable after terminal events; a new checkpoint requires its own
+  generation. The inspector is hidden until request usage exists. The trigger
+  keeps a small capacity ring beside the
   percentage and omits the redundant `Context` label; the leading figure
   (ring arc, percentage, token label, popover heading, tooltip, and
   `aria-label`) follows `settings.contextUsageDisplay` — `"remaining"`

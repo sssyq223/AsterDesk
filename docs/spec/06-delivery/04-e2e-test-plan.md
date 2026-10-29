@@ -3647,10 +3647,10 @@ identify the platform validation still needed.
   an outside click, or Escape, which returns focus to the trigger. Provider
   values remain exact, tool values remain visibly approximate through the `~`
   aggregate total, and no per-tool list, source badge, progress bar, or
-  explanatory estimate paragraph is rendered. Occupancy, turn total, and
-  provider cache/input/output/reasoning/hit-rate are the last usage-bearing
-  assistant message, not the summed tool-loop, so cache read stays on the
-  same scale as the context window. The cache hit rate is omitted
+  explanatory estimate paragraph is rendered. Occupancy uses the effective
+  runtime context estimate, never historical request usage. Provider
+  cache/input/output/reasoning/hit-rate remain the last usage-bearing request,
+  not the summed tool-loop. The cache hit rate is omitted
   when cache-read metadata is absent rather than inferred. A published 1m-class
   limit (for example `gpt-5.6-luna` at 1,050,000 tokens) is shown instead of
   128k, the same effective window is used by the agent runtime, and a non-default
@@ -3668,6 +3668,19 @@ identify the platform validation still needed.
 - **Status**: Unit-covered (`transcript-style.test.mjs`,
   `context-usage.test.mjs`, `latest-turn-context.test.mjs`, runtime
   usage mapping); full scenario Draft
+- **Cold-open recovery regression:** In an isolated profile, open an existing
+  session with request usage but no runtime or display cache; do not send.
+  Delay backend availability beyond all four quick retry delays. Without a
+  ready event or user input, confirm the foreground low-frequency retry recovers
+  the percentage; hiding pauses reads and success stops them. There must be no
+  prompt/Agent creation or provider request. Repeat
+  with an unknown running/preparing frame, a focus/visibility reconnect, and
+  a session switch while a response is delayed. Old session/turn/checkpoint
+  responses must not publish. Terminal events retain a valid estimate; a
+  committed compaction accepts only the new generation. Errors remain `—`,
+  not historical usage or fake zero. Unit coverage:
+  `context-usage-snapshot.test.mjs`, `context-status.test.mjs`; isolated Electron
+  no-send verification remains a separate release/candidate gate.
 
 #### E2E-061a: Regenerate replaces the current turn in place
 
