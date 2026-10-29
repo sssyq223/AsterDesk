@@ -2,15 +2,14 @@ import { describe, expect, it } from "vitest";
 import { ASSISTANT_COORDINATOR_PROMPT } from "./assistant-prompt.js";
 
 describe("assistant memory freshness guidance", () => {
-  it("keeps progress lookup passive unless material evidence or requested coordination requires contact", () => {
-    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("stop once they support the requested conclusion");
-    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Looking up or reusing an existing conversation does not mean waking it up");
-    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Do not send messages, spawn workers, or wait for fresh replies merely to corroborate an adequate handoff");
-    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("do not poll several sessions for redundant confirmation");
-    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("explicitly requested coordination or fresh verification");
-    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("a material unresolved gap prevents a useful answer");
-    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("choose the most relevant session first, not a broadcast");
-    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Summarize any missing reply or timeout that affects the conclusion");
+  it("uses memory as context and follows requested execution through workers", () => {
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("not as a substitute for carrying out the current request");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Delegate requested execution and follow through to its result");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("create an ordinary worker without inventing a project requirement");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Follow existing tasks rather than duplicating them");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("clearly labeled as historical");
+    expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("Do not send messages, spawn workers");
+    expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("Use spawn only for explicitly requested new work");
   });
 
   it("preserves stable context while qualifying only relevant volatile claims", () => {

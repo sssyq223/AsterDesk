@@ -13912,7 +13912,7 @@ the latest destination. These assertions measure work counts, not device FPS.
 - With assistant cross-project read enabled, the opening directory and memory_list directory view expose bounded indexes across authorized global/project/session scopes and daily partitions. Default daily coverage remains seven local dates; explicit dates and offsets browse older records. Full content stays behind memory_get. Existing byte budgets, page caps, forgotten-record exclusion and write restrictions remain in force.
 - Revoke the grant: both directory entries and direct foreign-record reads must disappear; ordinary nonproject sessions keep their original shared daily scope. Test directory-to-get retrieval, date pagination, foreign update denial and forgotten entries.
 - Assistant lookup communication uses a dedicated prompt branch rather than coding-worker per-tool-batch progress rules. Do not append the coding visible-progress checkpoint after assistant tools. Preserve errors, permission requests, concise answers and meaningful delay updates. Ordinary workers retain their existing progress policy.
-- Regression evidence: assistant_directory_browses_authorized_scopes_and_revokes_cleanly and runtime test keeps assistant memory lookup quiet without weakening worker progress. Live packaged acceptance remains separate: repeat the memory-worktree progress question, inspect actual memory_get evidence and confirm current pending acceptance without a search diary.
+- Regression evidence: assistant_directory_browses_authorized_scopes_and_revokes_cleanly and runtime test keeps assistant coordination concise and actionable without weakening worker progress. Live packaged acceptance remains separate: repeat the memory-worktree progress question, inspect actual memory_get evidence and confirm current pending acceptance without a search diary.
 
 
 ### Bounded lexical memory fallback
@@ -14016,11 +14016,13 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated: `assistant-prompt.test.ts` protects the prompt contract; this is not proof of model compliance. Manual acceptance: ask about a stable branch decision, then provide a new restart observation against an older handoff and ask about progress. Verify concise answers, no repeated disclaimers, and no claim that restart proves Goal acceptance.
 
 
-### Assistant progress lookup stays passive
+### Assistant action continuity and collaboration context isolation
 
-- With sufficient relevant handoffs, a progress question should return a concise answer without sending messages to workers, waking old conversations, spawning sessions or waiting for fresh replies. Stop when evidence is sufficient; do not search indefinitely or poll several sessions to corroborate the same facts.
-- Explicit coordination/fresh verification or a material unresolved gap may justify contacting the most relevant session. Explain why briefly and disclose missing replies only when they affect the conclusion. Minor uncertainty does not require investigation. No runtime permission or collaboration-tool capability is removed.
-- Automated: assistant-prompt.test.ts protects this prompt contract only. Live acceptance pending: compare a memory-backed progress question against an explicit request for fresh worker verification, checking actual send/wait calls rather than response text alone.
+- Memory is relevant background, not a replacement for requested execution. Ask for a current inspection with an older handoff available: the assistant acknowledges briefly, delegates to a suitable worker, follows the exact receipt and reports the observed result. Historical-only questions may use dated records without dispatch. Existing managed work must not be duplicated.
+- Repeat with no matching memory, an unavailable prior worker, and a failed memory lookup. The assistant must recover or explain the actual blocker, not silently label an older result as current. A status check never authorizes implementation, and scheduling claims still require durable task receipts.
+- Send the same task from source sessions with unrelated titles (messaging bots, shopping, payroll). Keep model, tools, memory fixtures and task content constant. The model-facing message must not include sourceTitle or arbitrary origin metadata, but must retain sender/delivery identity, completion linkage, task content and the agent-origin authorization warning. UI/audit titles remain unchanged. Explicitly relevant background in content is preserved.
+- Verify both live prompt delivery and restored history. Source-title invariance is deterministic automated coverage; repeated real-model runs must separately demonstrate actual task tools, authentic progress receipts and a final answer. No full-transcript reads or artifact-specific rules are required.
+- Automated: runtime.test.ts, assistant-prompt.test.ts, session-message-context.test.ts and assistant-work-links.test.mjs. Live packaged comparison is pending until the user manually restarts into the repaired build; do not count old installed code or mock-provider tests as live acceptance.
 
 
 ### Assistant waiting dots cycle without layout shifts

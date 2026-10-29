@@ -43,5 +43,5 @@ test('assistant-only task entry, retained tabs and scoped-memory rules remain wi
  assert.equal((dialog.match(/role="tabpanel"/g)||[]).length,2);
  assert.ok(dialog.includes('node.tabIndex !== -1'));assert.ok(dialog.includes('ArrowRight'));
  const prompt=readFileSync(new URL('packages/agent-runtime/src/assistant-prompt.ts',root),'utf8');
- assert.ok(prompt.includes('not incidental mentions'));assert.ok(prompt.includes('one short sentence'));
+ assert.ok(prompt.includes('not incidental keyword matches'));assert.ok(prompt.includes('one short sentence'));
 });

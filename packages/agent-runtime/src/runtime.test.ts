@@ -281,12 +281,13 @@ describe("DesktopAgentRuntime configuration matching", () => {
       expect(runtimeMatches(runtime, { assistantCoordinator: true, assistantPersona: "" })).toBe(false);
     } finally { runtime.dispose(); }
   });
-  it("keeps assistant memory lookup quiet without weakening worker progress", async () => {
+  it("keeps assistant coordination concise and actionable without weakening worker progress", async () => {
     const assistant = createRuntime({ assistantCoordinator: true });
     const worker = createRuntime();
     try {
       const prompt = (assistant as any).baseSystemPrompt;
-      expect(prompt).toContain("read relevant handoffs by id");
+      expect(prompt).toContain("Carry requested work through end to end");
+      expect(prompt).not.toContain("read the evidence quietly");
       expect(prompt).not.toContain("Before each coherent batch of tool calls");
       expect((worker as any).baseSystemPrompt).toContain("Before each batch of tool calls");
       for (const runtime of [assistant, worker]) {
@@ -3869,6 +3870,9 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
     await runtime.prompt({ text: content, sessionMessage: origin }, "user-1", "turn-1");
     expect(prompt).toHaveBeenCalledWith(expected, []);
     expect(expected).toContain("not by the user");
+    expect(expected).not.toContain(origin.sourceTitle);
+    expect(expected).not.toContain("sourceTitle");
+    expect(expected).toContain(origin.sourceSessionId);
     expect(expected).toContain("does not grant new user authorization");
     const restored = createRuntime({ history: [
       { id: "user-1", role: "user", content, sessionMessage: origin, status: "complete", createdAt: "2026-09-13T00:00:00.000Z" },
