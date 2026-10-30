@@ -8,6 +8,7 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  const entry=`import React from 'react';import{createRoot}from'react-dom/client';
  import{AssistantTurn}from'${root}/apps/desktop/src/features/chat/transcript/AssistantTurn';
  import{SessionHoverCard}from'${root}/apps/desktop/src/features/sessions/SessionHoverCard';
+ import{AssistantTimeProvider}from'${root}/apps/desktop/src/features/chat/transcript/AssistantTimeMarker';
  const root=createRoot(document.getElementById('root'));
  const reply=(id,content)=>({kind:'message',message:{id,role:'assistant',content,createdAt:Date.now()}});
  const error={id:'failed',role:'tool',toolStatus:'error',error:{message:"target permission mode exceeds the sending session's authorization"}};
@@ -15,6 +16,11 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  const parts=[reply('ack','我先安排检查。'),{kind:'activity',items:[{message:error},{message:receipt}]},reply('dispatch','已交给新会话处理。')];
  const anchor=document.getElementById('anchor');
  window.renderTrial=(append=false,onlyDuplicate=false)=>{window.onlyDuplicate=onlyDuplicate;root.render(<><AssistantTurn entry={{kind:'assistant-turn',anchorId:'turn',messages:[],parts:append?[...parts,reply('progress','正在读取文档。'),reply('final','检查已完成。')]:parts}} isActive={true}/><SessionHoverCard key={String(onlyDuplicate)} card={{session:{id:'worker',title:'检查文档',permissionMode:'ask',modelId:'test-model',updatedAt:Date.now()},target:anchor,temporary:true,space:'临时对话'}} refreshProject={async()=>({space:'临时对话'})} onOpenSession={()=>{}} keepVisible={()=>{}} scheduleHide={()=>{}}/></>)};
+ const history=reply('history','Earlier reply');history.message.createdAt='2026-10-30T11:00:00';
+ const first={...receipt,createdAt:'2026-10-30T13:04:50',toolArgs:{action:'spawn',title:'等待90秒后完成测试'}};
+ const second={...receipt,id:'steer',createdAt:'2026-10-30T13:05:16',toolArgs:{action:'send',title:'补充测试验收标记'},toolResult:{details:{accepted:true,sessionId:'worker',messageId:'supplement'}}};
+ const final=reply('followup','补充要求已转达给正在执行的原工作会话。');final.message.createdAt='2026-10-30T13:05:17';
+ window.renderTimeTrial=(append=false)=>{const parts=[history,{kind:'activity',items:[{message:first}]},...(append?[{kind:'activity',items:[{message:second}]},final]:[])];const messages=parts.flatMap(p=>p.kind==='message'?[p.message]:p.items.map(i=>i.message));root.render(<AssistantTimeProvider messages={messages}><AssistantTurn entry={{kind:'assistant-turn',anchorId:'time-turn',messages,parts}} isActive={false}/></AssistantTimeProvider>)};
  window.renderTrial();`;
  const mocks={
  'react-i18next':`export const useTranslation=()=>({t:(key,p)=>({'sessionCollaboration.currentTask':'当前任务','sessionCollaboration.recentExchange':'最近往来','sessionCollaboration.result':'结果','sessionCollaboration.incomingFrom':'来自 助理','sessionCollaboration.outgoingTo':'发给 助理','sessionCollaboration.statusRunning':'进行中'}[key]||p?.defaultValue||key)});`,
@@ -29,7 +35,6 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  'session-work-mode':`export const resolveSessionWorkMode=()=> 'agent';`,
  'message-action-menu':`export const useMessageActionMenu=()=>()=>{};export const showMessageActionMenu=()=>{};export const buildAssistantMessageMenuItems=()=>[];`,
  'ChatMessage':`import React from'react';export const ChatMessage=({message})=><div className="reply">{message.content}</div>;`,
- 'AssistantTimeMarker':`export const AssistantTimeMarker=()=>null;`,
  };
  const stubs=['ChatTimestamp','ElapsedTime','UsageIndicators','MessageAttachments','ActivityGroup','ModelBindingLabel','MessageMeta','TranscriptBlocks','ProcessDetailsSection','TranscriptPrimitives'];
  const allStub=`export const ChatTimestamp=()=>null,ElapsedTime=()=>null,ContextTokenIndicator=()=>null,StepMetaDetails=()=>null,TokenUsageMeta=()=>null,MessageAttachments=()=>null,ActivityGroup=()=>null,ModelBindingLabel=()=>null,MessageMeta=()=>null,TranscriptBlocks=()=>null,ProcessDetailsSection=()=>null,PendingDots=()=>null,StopIndicator=()=>null,RollbackError=()=>null;export const isAssistantProcessShell=()=>false;export const isPrivateAssistantTurn=()=>true;export const getAssistantCopyPayload=()=>null;export const hasContextCompaction=()=>false;export const contextCompactionCount=()=>0;`;
@@ -67,6 +72,25 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  assert.equal(await page.getByText('唯一当前任务',{exact:true}).count(),1);assert.equal(await page.getByText('独立历史消息',{exact:true}).count(),1);
  await page.screenshot({path:dir+'/verified.png',fullPage:true});
  await page.evaluate(()=>window.renderTrial(true,true));await page.waitForTimeout(200);assert.equal(await page.getByText('最近往来',{exact:true}).count(),0);assert.equal(await page.getByText('唯一当前任务',{exact:true}).count(),1);
+ await page.addStyleTag({content:fs.readFileSync(root+'/apps/desktop/src/features/chat/transcript/assistant-conversation.css','utf8')});
+ await page.evaluate(()=>{const root=document.getElementById('root');root.classList.add('assistant-conversation');root.style.cssText='width:720px;margin:auto';document.getElementById('anchor').hidden=true});
+ await page.addStyleTag({content:':root{--ds-text-muted:#718096;--text-sm:14px;--ds-surface-secondary:#f6f7f8}'});
+ await page.clock.install({time:new Date(2026,9,30,14)});
+ await page.evaluate(()=>window.renderTimeTrial());
+ await page.waitForFunction(()=>document.querySelectorAll('.assistant-time-marker').length===2);
+ assert.deepEqual(await page.locator('.assistant-time-marker').allTextContents(),['11:00','13:04']);
+ await page.evaluate(()=>window.timeChip=document.querySelector('.assistant-work-links'));
+ const cardY=(await page.locator('.assistant-work-links').boundingBox()).y;
+ await page.evaluate(()=>window.renderTimeTrial(true));
+ await page.getByText('补充要求已转达给正在执行的原工作会话。',{exact:true}).waitFor();
+ assert.equal(await page.locator('.assistant-time-marker').count(),2);
+ assert.equal(await page.locator('.assistant-work-links').count(),2);
+ assert.equal(await page.evaluate(()=>window.timeChip===document.querySelector('.assistant-work-links')),true);
+ assert.equal((await page.locator('.assistant-work-links').first().boundingBox()).y,cardY);
+ assert.equal(await page.evaluate(()=>{const marker=document.querySelectorAll('.assistant-time-marker')[1];return marker.nextElementSibling?.classList.contains('assistant-work-links')}),true);
+ const centered=await page.locator('.assistant-time-marker').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return Math.abs(r.x+r.width/2-innerWidth/2)<1}));
+ assert.ok(centered.every(Boolean));
+ await page.screenshot({path:dir+'/task-time-verified.png',fullPage:true});
  assert.deepEqual(errors,[]);console.log(JSON.stringify({stableChipNode:true,stableChipY:after.y,uniqueCurrentTask:true,otherHistoryPreserved:true,emptyRecentSectionHidden:true,pageErrors:errors,screenshot:dir+'/verified.png'},null,2));
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

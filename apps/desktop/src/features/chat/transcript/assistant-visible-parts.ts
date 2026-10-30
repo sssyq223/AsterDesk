@@ -32,7 +32,7 @@ export function assistantToolFailure(message: UiMessage): string {
 type AssistantVisiblePart =
   | { kind: "message"; message: UiMessage }
   | { kind: "error"; id: string; text: string }
-  | { kind: "work-link"; link: AssistantWorkLink };
+  | { kind: "work-link"; link: AssistantWorkLink; messageId: string };
 
 export function assistantVisibleParts(parts: readonly AssistantTurnPart[]): AssistantVisiblePart[] {
   const seenErrors = new Set<string>();
@@ -55,7 +55,7 @@ export function assistantVisibleParts(parts: readonly AssistantTurnPart[]): Assi
         const link = assistantWorkLink(message);
         if (link && !seenReceipts.has(link.messageId)) {
           seenReceipts.add(link.messageId);
-          visible.push({ kind: "work-link", link });
+          visible.push({ kind: "work-link", link, messageId: message.id });
         }
       }
     }

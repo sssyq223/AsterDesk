@@ -1,17 +1,25 @@
 import type { UiMessage } from "@asterdesk/shared";
+import { assistantWorkLink } from "./assistant-work-links";
 
 export function localDayKey(value: number): string {
   const d = new Date(value);
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
-/** Use visible dialogue only; tools/thinking cannot reset the conversation gap. */
+/** Visible dialogue and dispatch cards share gaps; hidden tools/thinking do not. */
 export function assistantTimeBreaks(messages: readonly UiMessage[]): ReadonlyMap<string, string> {
   const result = new Map<string, string>();
   let previous: number | undefined;
+  const receipts = new Set<string>();
   for (const message of messages) {
-    if (message.role !== "user" && message.role !== "assistant") continue;
-    if (!message.content?.trim() && !(message.role === "user" && message.attachments?.length)) continue;
+    const dialogue = (message.role === "user" || message.role === "assistant") &&
+      (message.content?.trim() || (message.role === "user" && message.attachments?.length));
+    const link = message.role === "tool" && !message.error ? assistantWorkLink(message) : undefined;
+    if (!dialogue && !link) continue;
+    if (link) {
+      if (receipts.has(link.messageId)) continue;
+      receipts.add(link.messageId);
+    }
     const at = Date.parse(message.createdAt ?? "");
     if (!Number.isFinite(at)) continue;
     if (previous === undefined || at - previous > 30 * 60_000 || localDayKey(at) !== localDayKey(previous)) {

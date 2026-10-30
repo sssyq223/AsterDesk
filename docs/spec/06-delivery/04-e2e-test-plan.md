@@ -14179,6 +14179,8 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 - Assistant conversation: use the narrower existing user-to-assistant spacing for subsequent assistant-to-user transitions too. Remove the settled-turn bonus margin, use symmetric assistant row padding and match the user metadata gap. Preserve hover timestamps and prose line height.
 - Only rendered time markers add a larger separation; the existing over-30-minute/day-boundary policy is unchanged. Ordinary coding and collaboration transcript spacing is unchanged.
+- Visible dispatch cards participate in those same time groups using the originating tool message ID and timestamp, not the worker session or receipt ID. After a long gap, a dispatch-only turn shows its time before the first card immediately; adding a second card and a textual reply within the interval must not move that time below the cards or duplicate it. Hidden tools, failed dispatch receipts and duplicate receipts do not reset the gap. Reopening history preserves the same grouping.
+- Automated coverage: `assistant-time-markers.test.mjs` checks card-only, strict threshold, midnight, deduplication and hidden-tool cases; `assistant-coordination-ui-browser-check.cjs` mounts the production turn/time components and verifies marker placement and stable card DOM before/after appending replies. Packaged desktop acceptance remains pending.
 - Browser fixture: `apps/desktop/test/fixtures/assistant-spacing-check.cjs` loads shared and desktop production CSS and checks alternating bubble gaps (46px in the fixture), a larger time break, unchanged ordinary settled-turn margin and visible hover metadata. The waiting-dot fixture also passes. Full packaged Electron acceptance is pending.
 
 

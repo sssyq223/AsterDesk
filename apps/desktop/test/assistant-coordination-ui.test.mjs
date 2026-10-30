@@ -60,6 +60,7 @@ test('production renderers consume chronological links and filtered recent excha
  const turn=readFileSync(new URL('../src/features/chat/transcript/AssistantTurn.tsx',import.meta.url),'utf8');
  assert.match(turn,/part\.kind === "work-link"/);
  assert.match(turn,/key=\{`work:\$\{part\.link\.messageId\}`\}/);
+ assert.match(turn, /AssistantTimeMarker messageId=\{part\.messageId\}/);
  assert.doesNotMatch(turn,/assistantWorkLinks\(entry\.parts\)/);
  const hover=readFileSync(new URL('../src/features/sessions/SessionHoverCard.tsx',import.meta.url),'utf8');
  assert.match(hover,/recentExchanges\.length \?/);
