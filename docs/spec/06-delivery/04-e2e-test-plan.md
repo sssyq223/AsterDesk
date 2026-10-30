@@ -1014,6 +1014,14 @@ identify the platform validation still needed.
   toggle the panel, and reverse the switch before exit completes. The destination
   must win without a stale callback closing it. Repeat with reduced motion.
   `scripts/e2e-work-panel-guests.mjs` records intermediate geometry in scratch.
+- Session navigation restores the destination dock allocation before paint,
+  without retaining the outgoing exit or replaying an enter animation. Repeat
+  both directions with existing long histories (not empty-session substitutes),
+  delayed reservation replies, and rapid A/B/A selection. New transcript text
+  must not first appear at the outgoing width. Manual same-session open/close
+  still animates; subsequent sidebar changes retain their width transition.
+  Source tests and isolated CSS geometry do not replace built-app acceptance.
+
 
 - Input isolation regression: focus a sentinel host draft, focus only the guest
   DOM field, then use public CDP `Input.insertText` / `Input.dispatchKeyEvent` /

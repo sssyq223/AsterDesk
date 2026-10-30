@@ -50,16 +50,42 @@ test('native IPC ignores stale hides and closes without closing the current chro
  await handlers.get(IPC.invoke.pluginViewSetVisible)({pluginId:'pi.browser',viewId:'browser',sessionId:'B',tabId:'tab-B',visible:false});
  assert.equal(calls.at(-1)[0],'visible');
 });
-for (const destinationOpen of [true, false]) test('session switch fences stale completion and preserves dock exit: '+destinationOpen,async()=>{
- const source=read('../src/features/app/useAppShellRuntime.tsx'),tree=ts.createSourceFile('shell.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
- let reset;
- function visit(n){if(ts.isCallExpression(n)&&n.expression.getText(tree)==='useLayoutEffect'&&n.arguments[0]?.getText(tree).includes('workPanelPresentationOwnerRef.current === activeSessionId'))reset=n.arguments[0];ts.forEachChild(n,visit);}visit(tree);assert.ok(reset,'session-owned transition reset required');
- const refs={workPanelPresentationOwnerRef:{current:'A'},workPanelReservationRequest:{current:1},workPanelExitGeneration:{current:1},workPanelExitClosing:{current:true},workPanelExitingRef:{current:true},presentedWorkPanelRef:{current:true}};
- let displayed=true,exiting=true;const deps={...refs,activeSessionId:'B',ready:true,page:'chat',workPanelOpen:destinationOpen,subagentPanelOpen:false,setPresentedWorkPanelOpen:x=>displayed=x,setWorkPanelExiting:x=>exiting=x,setWorkPanelMaximized:()=>{}};
- let release;const old=commitWorkPanelPresentation({reservation:new Promise(r=>release=r),isCurrent:()=>refs.workPanelReservationRequest.current===1,commit:()=>{displayed=false;}});
- const compiled=ts.transpileModule(`const reset=${reset.getText(tree)};`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
- new Function(...Object.keys(deps),compiled+'return reset;')(...Object.values(deps))();release();assert.equal(await old,false);
- assert.equal(displayed,true);assert.equal(exiting,!destinationOpen);assert.equal(refs.workPanelPresentationOwnerRef.current,'B');
+function shellEffect(marker, hook) {
+ const source=read('../src/features/app/useAppShellRuntime.tsx');
+ const tree=ts.createSourceFile('shell.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+ let effect;
+ function visit(n){if(ts.isCallExpression(n)&&n.expression.getText(tree)===hook&&n.arguments[0]?.getText(tree).includes(marker))effect=n.arguments[0];ts.forEachChild(n,visit);}
+ visit(tree);assert.ok(effect,marker);
+ const js=ts.transpileModule('const run='+effect.getText(tree)+';', {compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ return deps=>new Function(...Object.keys(deps),js+';return run;')(...Object.values(deps))();
+}
+for (const destinationOpen of [true, false]) test('session switch fences stale completion and adopts destination allocation before paint: '+destinationOpen,async()=>{
+ const run=shellEffect('workPanelPresentationOwnerRef.current === activeSessionId','useLayoutEffect');
+ const refs={workPanelPresentationOwnerRef:{current:'A'},workPanelReservationRequest:{current:1},workPanelExitGeneration:{current:1},workPanelExitClosing:{current:true},instantPanelIntentRef:{current:undefined}};
+ let displayed=!destinationOpen,exiting=true,instant=false;
+ const deps={...refs,activeSessionId:'B',ready:true,page:'chat',workPanelOpen:destinationOpen,subagentPanelOpen:false,setPresentedWorkPanelOpen:x=>displayed=x,setWorkPanelExiting:x=>exiting=x,setInstantSessionLayout:x=>instant=x,setInstantSessionWidths:()=>{},setWorkPanelMaximized:()=>{}};
+ let release;const reservation=new Promise(r=>release=r);let stale=false;
+ const pending=commitWorkPanelPresentation({reservation,isCurrent:()=>refs.workPanelReservationRequest.current===1,commit:()=>stale=true});
+ run(deps);assert.equal(displayed,destinationOpen);assert.equal(exiting,false);assert.equal(instant,true);assert.deepEqual(refs.instantPanelIntentRef.current,{owner:'B',open:destinationOpen});
+ assert.equal(refs.workPanelExitGeneration.current,2);assert.equal(refs.workPanelExitClosing.current,false);
+ release();await pending;assert.equal(stale,false);
+ // Re-rendering the same owner must not restart the switch or cancel a manual toggle.
+ run({...deps,workPanelOpen:!destinationOpen});assert.equal(displayed,destinationOpen);assert.equal(refs.workPanelExitGeneration.current,2);
+});
+for(const open of [true,false]) test('session layout does not wait for reservation, manual toggle restores motion: '+open,async()=>{
+ const run=shellEffect('const shouldPresent =','useEffect');
+ let requests=0,animations=0,commits=0,instant=true;
+ const deps={ready:true,page:'chat',activeSessionId:'B',workPanelOpen:open,subagentPanelOpen:false,workPanelReservationRequest:{current:1},instantPanelIntentRef:{current:{owner:'B',open}},api:{setWorkPanelReservation:()=>{requests++;return new Promise(()=>{});}},setInstantSessionLayout:x=>instant=x,workPanelExitGeneration:{current:1},workPanelExitClosing:{current:false},presentedWorkPanelRef:{current:open},workPanelExitingRef:{current:false},setWorkPanelExiting:x=>{if(x)animations++;},beginWorkPanelExit:()=>animations++,commitWorkPanelPresentation:()=>commits++,setPresentedWorkPanelOpen:()=>{}};
+ run(deps);assert.equal(requests,1);assert.equal(instant,true);assert.equal(commits,0);assert.equal(animations,0);
+ run({...deps,workPanelOpen:!open});assert.equal(instant,false);assert.equal(deps.instantPanelIntentRef.current,undefined);
+ if(open)assert.equal(animations,1);else assert.equal(commits,1);
+});
+test('session layout disables dock motion without changing manual animation rules',()=>{
+ const css=read('../src/styles/work-panel.css'),shell=read('../src/features/app/AppShell.tsx');
+ assert.match(shell,/instantSessionLayout && "session-layout-instant"/);
+ assert.match(css,/session-width-instant[\s\S]*?--chat-width-transition: 0s/);
+ assert.match(css,/session-layout-instant \.work-panel[\s\S]*?animation: none !important;/);
+ assert.match(css,/animation: work-panel-in/);assert.match(css,/animation: work-panel-out/);
 });
 
 test('an obsolete session restore cannot navigate the newly selected page',async()=>{
@@ -104,4 +130,11 @@ test('legacy retained browser IDs are migrated per owner without losing selectio
  assert.equal(a.tabs[1].location,browser.location);assert.deepEqual(a.tabs[0],tool);
  const again=switchWorkPanelContextState({A:a},undefined,context,'A').visible;
  assert.deepEqual(again,a,'restoring an already scoped ID is idempotent');
+});
+
+test('width suppression ends after paint and cancels frames on another switch',()=>{
+ const run=shellEffect('if (!instantSessionWidths) return','useEffect');
+ const frames=new Map();let next=0,widths=true;
+ const cleanup=run({instantSessionWidths:true,setInstantSessionWidths:x=>widths=x,window:{requestAnimationFrame:fn=>{frames.set(++next,fn);return next;},cancelAnimationFrame:id=>frames.delete(id)}});
+ frames.get(1)();assert.equal(widths,true);frames.get(2)();assert.equal(widths,false);cleanup();assert.equal(frames.size,0);
 });

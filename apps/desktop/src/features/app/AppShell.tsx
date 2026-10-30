@@ -66,6 +66,8 @@ export function AppShell() {
     runMenuCommand,
     handleSidebarAnimationEnd,
     presentedWorkPanelOpen,
+    instantSessionLayout,
+    instantSessionWidths,
     workPanelExiting,
     workPanelExitGeneration,
     finishWorkPanelExit,
@@ -294,6 +296,8 @@ export function AppShell() {
       ref={appShellRef}
       className={cx(
         "app-shell",
+        instantSessionLayout && "session-layout-instant",
+        instantSessionWidths && "session-width-instant",
         !ready && "app-shell-boot",
         page === "settings" && ready && "settings-mode",
         sidebarCollapsed && "sidebar-collapsed",
