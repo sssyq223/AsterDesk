@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const deEntries: ChangelogEntry[] = [
   {
+    version: "0.16.8",
+    date: "2026-10-30",
+    highlights: [
+      "Mit dem persönlichen Desktop-Assistenten Ideen besprechen, Anfragen klären und Aufgaben an reguläre Sitzungen mit Abschlussberichten delegieren.",
+      "Während delegierter Arbeit weiterchatten: verknüpfte Aufgabenkarten und kurze Rückmeldungen statt wiederholter Wartemeldungen.",
+      "Verbesserte Zielsteuerung und Erinnerung, gemeinsame Chat-Komponenten für Desktop und Smartphone sowie zuverlässigeres Laden des Verlaufs und der Laufzeit.",
+    ],
+  },
+  {
     version: "0.16.7",
     date: "2026-10-23",
     highlights: [

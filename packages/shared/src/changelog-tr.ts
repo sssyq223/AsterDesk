@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.16.8",
+    date: "2026-10-30",
+    highlights: [
+      "Masaüstü kişisel asistanıyla fikirleri tartışın, istekleri netleştirin ve tamamlanma raporlarıyla işleri normal oturumlara devredin.",
+      "Devredilen işler sürerken konuşmaya devam edin; tekrarlanan bekleme mesajları yerine bağlantılı görev kartları ve kısa bildirimlerle durumu izleyin.",
+      "İyileştirilmiş hedef kontrolleri ve bellek, masaüstü ve telefon için ortak sohbet bileşenleri, daha güvenilir geçmiş yükleme ve geçen süre gösterimiyle çalışmayı sürdürün.",
+    ],
+  },
+  {
     version: "0.16.7",
     date: "2026-10-23",
     highlights: [

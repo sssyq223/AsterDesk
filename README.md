@@ -458,6 +458,8 @@ AsterDesk is an early preview under active development.
 
 The current **0.16.x** line includes the desktop shell, streaming agent runtime, Agent / Plan / Goal workflows, permission-aware workspace tools, projects and sessions, session imports, local MCP control, MCP / Skills / Subagents, background delegation, multi-provider model configuration, plugins and marketplace support, asynchronous context compaction, SideAsk branches, notifications, release notes, and cross-platform packaging.
 
+Version **0.16.8** adds the desktop personal assistant: discuss ideas, confirm requests, delegate to work sessions, and receive completion reports while continuing to chat. Its core interaction flow has passed user acceptance; long-running recovery and advanced scheduling remain ongoing work.
+
 Current priorities include:
 
 - macOS tagged-release qualification

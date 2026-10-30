@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.16.8",
+    date: "2026-10-30",
+    highlights: [
+      "데스크톱 개인 비서와 아이디어를 논의하고 요청을 구체화한 뒤 일반 세션에 작업을 위임하고 완료 보고를 받으세요.",
+      "위임한 작업이 실행되는 동안에도 대화를 이어가고, 반복적인 대기 메시지 대신 연결된 작업 카드와 간결한 보고로 상태를 확인하세요.",
+      "개선된 목표 제어와 메모리, 데스크톱과 휴대폰의 공통 채팅 구성 요소, 더 안정적인 기록 로딩과 경과 시간 표시를 제공합니다.",
+    ],
+  },
+  {
     version: "0.16.7",
     date: "2026-10-23",
     highlights: [

@@ -615,6 +615,8 @@ AsterDesk 目前仍处于 Early Preview，并在高频迭代。
 - Release Notes
 - macOS / Windows / Linux 打包
 
+**0.16.8** 新增桌面私人助理：讨论想法、确认需求、委派工作会话，聊天期间也能接收完成汇报。核心交互流程已通过用户验收，长时恢复与高级调度仍在持续完善。
+
 目前重点继续解决：
 
 - macOS Release 签名与分发体验

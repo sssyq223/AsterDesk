@@ -29,6 +29,15 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.16.8",
+    date: "2026-10-30",
+    highlights: [
+      "Use the desktop personal assistant to discuss ideas, clarify requests, and delegate work to ordinary sessions with completion reports.",
+      "Keep talking while delegated work runs, with linked task cards and concise updates instead of repeated waiting messages.",
+      "Continue work with improved Goal controls and memory, shared desktop/phone chat components, and more reliable history loading and elapsed timing.",
+    ],
+  },
+  {
     version: "0.16.7",
     date: "2026-10-23",
     highlights: [
@@ -876,6 +885,15 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.16.8",
+    date: "2026-10-30",
+    highlights: [
+      "使用桌面私人助理讨论想法、澄清需求，并将任务交给普通会话执行，完成后主动汇报。",
+      "派工期间仍可继续聊天，通过关联任务卡跟进状态，避免反复发送等待消息。",
+      "改进目标控制和记忆能力，共享桌面与手机聊天组件，优化历史加载和用时显示。",
+    ],
+  },
+  {
     version: "0.16.7",
     date: "2026-10-23",
     highlights: [
@@ -1722,6 +1740,15 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.16.8",
+    date: "2026-10-30",
+    highlights: [
+      "使用桌面私人助理討論想法、釐清需求，並將任務交給一般工作階段執行，完成後主動回報。",
+      "委派工作期間仍可繼續聊天，透過關聯任務卡追蹤狀態，避免反覆傳送等待訊息。",
+      "改善目標控制與記憶功能，共用桌面與手機聊天元件，最佳化歷史載入和耗時顯示。",
+    ],
+  },
   {
     version: "0.16.7",
     date: "2026-10-23",

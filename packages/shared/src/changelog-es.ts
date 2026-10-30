@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const esEntries: ChangelogEntry[] = [
   {
+    version: "0.16.8",
+    date: "2026-10-30",
+    highlights: [
+      "Habla de ideas con el asistente personal de escritorio, aclara solicitudes y delega trabajo en sesiones normales con informes al finalizar.",
+      "Sigue conversando mientras se ejecuta el trabajo delegado, con tarjetas de tareas vinculadas y mensajes breves en lugar de avisos de espera repetidos.",
+      "Continúa el trabajo con mejores controles de objetivos y memoria, componentes de chat compartidos entre escritorio y móvil y mejoras en el historial y el tiempo transcurrido.",
+    ],
+  },
+  {
     version: "0.16.7",
     date: "2026-10-23",
     highlights: [

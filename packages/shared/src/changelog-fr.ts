@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.16.8",
+    date: "2026-10-30",
+    highlights: [
+      "Discutez de vos idées avec l’assistant personnel de bureau, précisez vos demandes et déléguez le travail à des sessions ordinaires avec un compte rendu final.",
+      "Continuez à discuter pendant le travail délégué, avec des cartes de tâches liées et des retours concis plutôt que des messages d’attente répétés.",
+      "Poursuivez le travail avec des commandes d’objectif et une mémoire améliorées, des composants de chat partagés entre ordinateur et téléphone et un historique et un chronométrage plus fiables.",
+    ],
+  },
+  {
     version: "0.16.7",
     date: "2026-10-23",
     highlights: [
