@@ -1,6 +1,6 @@
 import type { UiMessage, SessionCollaborationSummary } from "@asterdesk/shared";
 import type { AssistantTurnPart } from "./assistant-turns";
-export type AssistantWorkLink = { messageId: string; sessionId: string; title: string };
+export type AssistantWorkLink = { messageId: string; sessionId: string; title: string; taskTitle?: string };
 function object(value: unknown): Record<string, unknown> | undefined {
   if (typeof value === "string") { try { return object(JSON.parse(value)); } catch { return; } }
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -16,6 +16,7 @@ export function assistantWorkLink(message: UiMessage): AssistantWorkLink | undef
   for (const data of candidates) {
     if (data?.accepted !== true || typeof data.messageId !== "string" || typeof data.sessionId !== "string" || !data.messageId.trim() || !data.sessionId.trim()) continue;
     return { messageId: data.messageId, sessionId: data.sessionId,
+      ...(typeof args.title === "string" && args.title.trim() ? { taskTitle: args.title.trim().slice(0, 80) } : {}),
       title: typeof args.title === "string" && args.title.trim() ? args.title.trim().slice(0, 80) : "已安排工作" };
   }
 }
@@ -28,6 +29,10 @@ export function assistantWorkLinks(parts: AssistantTurnPart[]): AssistantWorkLin
     }
   }
   return [...links.values()];
+}
+/** Explicit dispatch titles belong to receipts, not mutable worker identities. */
+export function assistantWorkTitle(link: AssistantWorkLink, summaryTitle?: string, sessionTitle?: string): string {
+  return link.taskTitle || summaryTitle || sessionTitle || link.title;
 }
 export function assistantWorkState(summary: SessionCollaborationSummary | undefined, id: string) {
   if (summary?.result?.messageId === id) return summary.result.status;

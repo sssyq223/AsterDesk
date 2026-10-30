@@ -14276,3 +14276,9 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Merge checks: 300 runtime/prompt/context tests, 629 Host tests and runtime/desktop typechecks pass. Assistant controller compatibility is covered by 29 tests, including scheduling corruption isolated from Host identity and the production launch resolver.
 - Broad desktop regression: 438 passed initially. Ten static source/style assertions also fail on the respective pre-merge parents (interaction-performance: 3; transcript-style: 6; work-panel: 1). The plugin-work-panel-views invocation requires the desktop cwd; rerunning there passes all 16 tests. These inherited assertions remain open, not claimed green.
 - Composer browser fixture uses isolated React with mocked surrounding controls; real installed-model acceptance remains manual. The coordination fixture mock exports the incoming failed-part predicate while testing assistant task-card stability.
+
+### Assistant receipt-specific task titles (2026-10-30)
+
+- Delegate an initial task, then reuse the same worker for a different assignment. Each dispatch supplies a concise title; both cards open the same session but display their own receipt-specific title, unaffected by worker renames or summary refresh.
+- Legacy receipts without an explicit title retain summary/session/result fallback labels. No new title-generation call, worker rename, or change to receipt status and completion handling is introduced.
+- Verify title precedence and legacy fallback in assistant-work-links tests; manually confirm model-supplied titles after packaging.

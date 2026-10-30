@@ -3,7 +3,7 @@ import test from 'node:test';
 import { register } from 'node:module';
 import { readFileSync } from 'node:fs';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
-const { assistantWorkLink, assistantWorkLinks, assistantWorkState } = await import('../src/lib/assistant-work-links.ts');
+const { assistantWorkLink, assistantWorkLinks, assistantWorkState, assistantWorkTitle } = await import('../src/lib/assistant-work-links.ts');
 const { readSessionCollaboration } = await import('../electron/main/services/session-collaboration.ts');
 const receipt={accepted:true,action:'send',messageId:'receipt-1',sessionId:'worker',status:'running'};
 const message={role:'tool',toolName:'plugin_pi_session_orchestrator_SessionTask',toolArgs:{action:'send',kind:'task'},toolResult:{content:[{type:'text',text:JSON.stringify(receipt)}],details:receipt,isError:false}};
@@ -44,4 +44,19 @@ test('assistant-only task entry, retained tabs and scoped-memory rules remain wi
  assert.ok(dialog.includes('node.tabIndex !== -1'));assert.ok(dialog.includes('ArrowRight'));
  const prompt=readFileSync(new URL('packages/agent-runtime/src/assistant-prompt.ts',root),'utf8');
  assert.ok(prompt.includes('not incidental keyword matches'));assert.ok(prompt.includes('give one brief acknowledgement before acting'));assert.ok(prompt.includes('rely on the linked task card instead of sending an acknowledgement'));
+});
+
+
+test('reused workers keep independent receipt titles and legacy fallbacks', () => {
+ const tool = (messageId, title) => ({toolName:'plugin_pi_session_orchestrator_SessionTask',status:'success',toolArgs:{action:'send',title},toolResult:{details:{accepted:true,sessionId:'worker',messageId,title:'Old worker title'}}});
+ const old = assistantWorkLink(tool('old', 'Inspect document'));
+ const next = assistantWorkLink(tool('next', 'Prepare confirmation checklist'));
+ assert.equal(assistantWorkTitle(old, 'Renamed worker', 'Renamed worker'), 'Inspect document');
+ assert.equal(assistantWorkTitle(next, 'Inspect document', 'Inspect document'), 'Prepare confirmation checklist');
+ assert.equal(old.sessionId,next.sessionId);
+ assert.notEqual(old.messageId,next.messageId);
+ const legacy = assistantWorkLink(tool('legacy', undefined));
+ assert.equal(assistantWorkTitle(legacy, 'Summary title', 'Session title'), 'Summary title');
+ assert.equal(assistantWorkTitle(legacy, undefined, 'Session title'), 'Session title');
+ assert.equal(assistantWorkTitle(legacy), '已安排工作');
 });

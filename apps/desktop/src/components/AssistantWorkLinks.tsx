@@ -4,7 +4,7 @@ import { CheckCircle2, CircleAlert, LoaderCircle, ChevronRight, CircleHelp } fro
 import type { SessionCollaborationSummary } from "@asterdesk/shared";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
-import { assistantWorkState, type AssistantWorkLink } from "../lib/assistant-work-links";
+import { assistantWorkState, assistantWorkTitle, type AssistantWorkLink } from "../lib/assistant-work-links";
 import "./assistant-work-links.css";
 
 export function AssistantWorkLinks({ links }: { links: AssistantWorkLink[] }) {
@@ -36,7 +36,7 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
   const label = done ? "已完成" : state === "queued" ? "排队中" : active ? "进行中" : state === "failed" ? "失败" : state === "cancelled" ? "已取消" : state === "interrupted" ? "已中断" : "状态待确认";
   const Icon = done ? CheckCircle2 : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
   const sessionTitle = useAppStore(state => state.sessions.find(session => session.id === link.sessionId)?.title);
-  const title = summary?.title || sessionTitle || link.title;
+  const title = assistantWorkTitle(link, summary?.title, sessionTitle);
   return <div>
     <button type="button" className="assistant-work-link" disabled={opening} aria-label={`${title} · ${label}，打开工作会话`}
       title={`${title} · ${label}`} onClick={() => {
