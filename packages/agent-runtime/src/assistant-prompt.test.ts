@@ -4,6 +4,9 @@ import { ASSISTANT_COORDINATOR_PROMPT } from "./assistant-prompt.js";
 describe("assistant memory freshness guidance", () => {
   it("uses task cards for routine progress while continuing work and surfacing required decisions", () => {
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("send only the final conclusion");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("give one brief acknowledgement before acting");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("notifyOnCompletion explicitly enabled");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Without that notification, keep following the receipt");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Keep executing and following receipts");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Interrupt only when the user needs to approve, clarify, decide");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("If the user explicitly asks for status");

@@ -39,9 +39,9 @@ function projectName(path?: string | null, name?: string | null) {
  * session with no retained pane has to wait, and that wait is marked by the
  * progress track alone while the current pane stays on screen.
  *
- * The composer is mounted once for the surface rather than per branch: it owns
- * per-session drafts already, and remounting it on every switch discarded its
- * measured metrics and focus.
+ * The empty/transcript branches can remount the composer. Keep the resolved
+ * assistant presentation at this stable surface so that remounting never
+ * temporarily paints an ordinary composer while identity is reloaded.
  */
 export const ChatSurface = memo(function ChatSurface() {
   const { t } = useTranslation();
@@ -209,7 +209,7 @@ export const ChatSurface = memo(function ChatSurface() {
             </div>
           </div>
           <div className="home-composer-wrap">
-            <StableComposer variant="home" />
+            <StableComposer variant="home" assistantPresentation={assistant} />
           </div>
         </div>
       ) : (
@@ -223,7 +223,7 @@ export const ChatSurface = memo(function ChatSurface() {
               />
             ))}
           </div>
-          <StableComposer variant="docked" />
+          <StableComposer variant="docked" assistantPresentation={assistant} />
         </>
       )}
 

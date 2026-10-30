@@ -2178,6 +2178,8 @@ export class DesktopAgentRuntime {
    * as accepted user steering enters the model context.
    */
   private allowSilentCompletion = false;
+  /** One response boundary after an accepted, callback-enabled assistant dispatch. */
+  private pendingAssistantDispatch?: { sessionId: string; messageId: string };
   private silentTurnRerunInProgress = false;
   private suppressSilentTurnRunEnd = false;
   /** Autonomous plan/goal execution: one progress-only continue (#43). */
@@ -2324,7 +2326,7 @@ export class DesktopAgentRuntime {
       // find out whether anything happened. Every clause below is one of those
       // observed failures stated as a hard rule.
       this.assistantCoordinator
-        ? "Collaboration: answer in the user's language. Carry requested work through end to end: delegate execution, follow the actual result, and report the final conclusion. During normal execution, rely on task cards instead of intermediate chat messages. Interrupt only for required approval, clarification, decisions, or actual blockers needing user attention. Answer explicit status questions from evidence. Silence is not a reason to stop work or omit the final result."
+        ? "Collaboration: answer in the user's language. Carry requested work through end to end: acknowledge a new user request briefly before acting, delegate execution, follow the actual result, and report the final conclusion. During normal execution, rely on task cards instead of intermediate chat messages. Interrupt only for required approval, clarification, decisions, or actual blockers needing user attention. Answer explicit status questions from evidence. Silence is not a reason to stop work or omit the final result."
         : this.behaviorMode === "fast"
         ? "Collaboration: answer in the same language the user writes in. Fast mode keeps tool choreography efficient, but it never makes the work silent. Before each coherent batch of tool calls, write one short visible sentence naming the goal and the immediate next action in the same assistant message as the calls; never emit a tool call first and explain afterward. Limit a batch to at most six tool calls, then report what the results showed and the next step before starting another batch. During long work, send a brief visible milestone at least every 30 seconds or four tool calls, whichever comes first, and whenever the plan or outcome changes. If one tool runs for a long time, say what you are waiting for before calling it and summarize the result when it returns. These sentences must say what you are checking, changing, or waiting for in user-facing terms; hidden reasoning, tool rows, and activity indicators do not count as communication. Never put progress or the conclusion only in reasoning. For browser work, name the page and the action you are about to take. If the user asks what you are doing or changes direction, answer that message visibly before continuing. Whatever the user asked must be answered in your visible text. Make the final message self-contained: the outcome, what you changed, verification, and anything still open. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change."
         : "Collaboration: answer in the same language the user writes in. Before each batch of tool calls, write one short sentence saying what you are about to do in the same assistant message as those calls; never leave the user with no new text for more than one tool batch or 30 seconds of work. Limit a batch to at most six tool calls, then report what the results showed and the next step before starting another batch. During long work, send a brief visible milestone at least every 30 seconds or four tool calls, whichever comes first, and whenever the plan or outcome changes. If one tool runs for a long time, say what you are waiting for before calling it and summarize the result when it returns. Hidden reasoning, tool rows, and activity indicators do not count as communication, and progress or the conclusion must never live only there. If the user asks what you are doing or changes direction, answer that message visibly before continuing. Whatever the user asked must be answered in your visible text. Make the final message self-contained: the outcome, what you changed, verification, and anything still open, without asking the user to re-read intermediate updates. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change.",
@@ -6507,6 +6509,7 @@ Delegation rules:
     this.pendingSilentTurnRerun = false;
     this.silentTurnRerunAttempted = false;
     this.allowSilentCompletion = false;
+    this.pendingAssistantDispatch = undefined;
     this.silentTurnRerunInProgress = false;
     this.suppressSilentTurnRunEnd = false;
     this.pendingProgressTurnRerun = false;
@@ -8572,6 +8575,7 @@ Delegation rules:
             // says next answers the user, not a completion notice, so the
             // ordinary response contract applies again.
             this.allowSilentCompletion = false;
+            this.pendingAssistantDispatch = undefined;
           } else {
             this.pendingUserMessageId = undefined;
           }
@@ -8692,9 +8696,12 @@ Delegation rules:
           // tool batch, so later replies in the same run answer tool results
           // or user input under the ordinary contract. A provider failure
           // keeps it for the retried attempt.
-          const exemptSilence = silence && this.allowSilentCompletion;
+          // An accepted callback-enabled dispatch is ongoing work, not a lost answer.
+          // The durable collaboration receipt/card owns progress until its completion notice.
+          const exemptSilence = silence && (this.allowSilentCompletion || Boolean(this.pendingAssistantDispatch));
           if (!failed && !aborted) {
             this.allowSilentCompletion = false;
+            this.pendingAssistantDispatch = undefined;
             // Provider retries belong to this one request boundary. A tool-use
             // response is a successful boundary too: its follow-up request must
             // start at attempt 1 instead of inheriting failures accumulated by
@@ -8999,6 +9006,23 @@ Delegation rules:
           const endedAt = Date.now();
           const activeTool = this.activeToolCalls.get(event.toolCallId);
           this.activeToolCalls.delete(event.toolCallId);
+          // Only this known management tool's actual result can arm quiet waiting.
+          // Never trust model prose, history, or another tool's lookalike payload.
+          this.pendingAssistantDispatch = undefined;
+          const args = activeTool?.args;
+          const result = event.result;
+          const receipt = isRecord(result) && isRecord(result.details) ? result.details : undefined;
+          if (this.assistantCoordinator && !this.runCancelled && !event.isError &&
+              activeTool?.toolName === "plugin_pi_session_orchestrator_SessionTask" &&
+              isRecord(args) && args.notifyOnCompletion === true &&
+              (args.action === "spawn" || (args.action === "send" && (args.kind === undefined || args.kind === "task"))) &&
+              isRecord(result) && result.isError !== true && receipt?.accepted === true &&
+              receipt.action === args.action && receipt.status === "running" &&
+              typeof receipt.sessionId === "string" && receipt.sessionId.trim() &&
+              typeof receipt.messageId === "string" && receipt.messageId.trim() &&
+              (args.action !== "send" || args.sessionId === receipt.sessionId)) {
+            this.pendingAssistantDispatch = { sessionId: receipt.sessionId, messageId: receipt.messageId };
+          }
           if (
             this.activeToolCalls.size === 0 &&
             !this.disposed &&

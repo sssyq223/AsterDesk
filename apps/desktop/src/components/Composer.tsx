@@ -82,9 +82,12 @@ export {
 export function Composer({
   variant = "docked",
   prefill,
+  assistantPresentation,
 }: {
   variant?: "home" | "docked";
   prefill?: ComposerPrefill | null;
+  /** Resolved by the stable chat surface; presentation only, never authority. */
+  assistantPresentation?: boolean;
 }) {
   const { t } = useTranslation();
   const sendPrompt = useAppStore((s) => s.sendPrompt);
@@ -101,7 +104,8 @@ export function Composer({
   const settings = useAppStore((s) => s.settings);
   const sessions = useAppStore((s) => s.sessions);
   const activeSessionId = useAppStore((s) => s.activeSessionId);
-  const assistant = useAssistantPresentation(activeSessionId);
+  const localAssistant = useAssistantPresentation(assistantPresentation === undefined ? activeSessionId : undefined);
+  const assistant = assistantPresentation ?? localAssistant;
 
   const activeSessionSummary = sessions.find(
     (session) => session.id === activeSessionId,

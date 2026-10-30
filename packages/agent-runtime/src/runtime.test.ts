@@ -4852,6 +4852,105 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     await runtime.dispose();
   });
 
+  it.each([
+    { name: "spawn with callback", allowed: true },
+    { name: "send with callback", action: "send", allowed: true },
+    { name: "ordinary worker", assistant: false },
+    { name: "notification disabled", notify: false },
+    { name: "notification omitted", notify: undefined },
+    { name: "tool error", error: true },
+    { name: "payload error", payloadError: true },
+    { name: "rejected dispatch", accepted: false },
+    { name: "already completed", status: "completed" },
+    { name: "missing receipt id", messageId: "" },
+    { name: "wrong tool", tool: "Read" },
+    { name: "send target mismatch", action: "send", target: "other" },
+    { name: "non-task send", action: "send", kind: "message" },
+    { name: "cancelled", cancelled: true },
+  ])("bounds assistant quiet waiting: $name", async (sample) => {
+    const c = sample as Record<string, any>;
+    const runtime = createRuntime({ assistantCoordinator: c.assistant !== false });
+    const internal = runtime as any;
+    const action = c.action ?? "spawn";
+    internal.activeToolCalls.set("dispatch", {
+      toolName: c.tool ?? "plugin_pi_session_orchestrator_SessionTask", startedAt: Date.now(),
+      args: { action, sessionId: c.target ?? "worker", kind: c.kind ?? "task",
+        notifyOnCompletion: Object.hasOwn(c, "notify") ? c.notify : true },
+    });
+    internal.runCancelled = c.cancelled === true;
+    await internal.handleAgentEvent({ type: "tool_execution_end", toolCallId: "dispatch", isError: c.error === true,
+      result: { content: [], isError: c.payloadError === true, details: {
+        accepted: c.accepted !== false, action, sessionId: "worker", messageId: c.messageId ?? "receipt", status: c.status ?? "running",
+      } },
+    });
+    expect(Boolean(internal.pendingAssistantDispatch)).toBe(c.allowed === true);
+    internal.runCancelled = false;
+    const message = assistantMessage({ content: [] });
+    await internal.handleAgentEvent({ type: "message_start", message });
+    await internal.handleAgentEvent({ type: "message_end", message });
+    expect(internal.pendingSilentTurnRerun).toBe(c.allowed !== true);
+    expect(internal.pendingAssistantDispatch).toBeUndefined();
+    await runtime.dispose();
+  });
+
+  it("settles callback-backed dispatch quietly and reports the later completion", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ assistantCoordinator: true, onEvent });
+    const internal = runtime as any;
+    const agent = internal.agent;
+    const handle = internal.handleAgentEvent.bind(runtime);
+    const empty = assistantMessage({ content: [] });
+    agent.waitForIdle = vi.fn(async () => undefined);
+    agent.continue = vi.fn(async () => undefined);
+    agent.prompt = vi.fn(async () => {
+      const args = { action: "spawn", notifyOnCompletion: true };
+      await handle({ type: "tool_execution_start", toolCallId: "dispatch", toolName: "plugin_pi_session_orchestrator_SessionTask", args });
+      await handle({ type: "tool_execution_end", toolCallId: "dispatch", isError: false,
+        result: { content: [], details: { action: "spawn", accepted: true, status: "running", sessionId: "worker", messageId: "receipt" } } });
+      await handle({ type: "message_start", message: empty });
+      await handle({ type: "message_end", message: empty });
+      await handle({ type: "turn_end" });
+      await handle({ type: "agent_end", messages: [] });
+    });
+    await runtime.prompt("inspect the file", "request");
+    expect(agent.continue).not.toHaveBeenCalled();
+    expect(onEvent.mock.calls.map(([e]) => e.event).some(e => e.type === "error")).toBe(false);
+    expect(internal.pendingAssistantDispatch).toBeUndefined();
+    const final = assistantMessage({ content: [{ type: "text", text: "Inspection completed." }] });
+    agent.prompt = vi.fn(async () => {
+      await handle({ type: "message_start", message: final });
+      await handle({ type: "message_end", message: final });
+      await handle({ type: "turn_end" });
+      await handle({ type: "agent_end", messages: [] });
+    });
+    await runtime.prompt({ text: "Worker result", sessionMessage: {
+      messageId: "notice", sourceSessionId: "worker", sourceTitle: "Worker", targetSessionId: "session-1",
+      kind: "completion", replyToMessageId: "receipt",
+    } }, "notice");
+    expect(onEvent.mock.calls.map(([e]) => e.event)).toContainEqual(expect.objectContaining({
+      type: "message_end", message: expect.objectContaining({ content: "Inspection completed.", status: "complete" }),
+    }));
+    await runtime.dispose();
+  });
+
+  it("revokes quiet dispatch eligibility on steering, unrelated tools and a new run", async () => {
+    const runtime = createRuntime({ assistantCoordinator: true });
+    const internal = runtime as any;
+    const receipt = { sessionId: "worker", messageId: "receipt" };
+    internal.pendingAssistantDispatch = receipt;
+    const user = { role: "user", content: "new question", timestamp: 1 };
+    internal.pendingSteering.set(user, "steer");
+    await internal.handleAgentEvent({ type: "message_end", message: user });
+    expect(internal.pendingAssistantDispatch).toBeUndefined();
+    internal.pendingAssistantDispatch = receipt;
+    await internal.handleAgentEvent({ type: "tool_execution_end", toolCallId: "other", isError: false, result: { content: [] } });
+    expect(internal.pendingAssistantDispatch).toBeUndefined();
+    internal.pendingAssistantDispatch = receipt;
+    internal.resetRunRecoveryState();
+    expect(internal.pendingAssistantDispatch).toBeUndefined();
+    await runtime.dispose();
+  });
+
   it("recovers a silent turn with one automatic re-run", async () => {
     const onEvent = vi.fn();
     const runtime = createRuntime({ onEvent });
