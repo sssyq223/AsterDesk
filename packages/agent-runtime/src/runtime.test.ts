@@ -288,6 +288,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
       const prompt = (assistant as any).baseSystemPrompt;
       expect(prompt).toContain("Carry requested work through end to end");
       expect(prompt).not.toContain("read the evidence quietly");
+      expect(prompt).toContain("rely on task cards instead of intermediate chat messages");
+      expect(prompt).not.toContain("briefly acknowledge it");
       expect(prompt).not.toContain("Before each coherent batch of tool calls");
       expect((worker as any).baseSystemPrompt).toContain("Before each batch of tool calls");
       for (const runtime of [assistant, worker]) {

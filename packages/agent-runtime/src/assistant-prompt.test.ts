@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import { ASSISTANT_COORDINATOR_PROMPT } from "./assistant-prompt.js";
 
 describe("assistant memory freshness guidance", () => {
+  it("uses task cards for routine progress while continuing work and surfacing required decisions", () => {
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("send only the final conclusion");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Keep executing and following receipts");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Interrupt only when the user needs to approve, clarify, decide");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("If the user explicitly asks for status");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("A running receipt alone does not prove tools have executed");
+    expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("Give a short acknowledgement before checking");
+    expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("briefly acknowledge the request");
+    expect(ASSISTANT_COORDINATOR_PROMPT).not.toContain("acknowledge it in one short sentence");
+    expect(ASSISTANT_COORDINATOR_PROMPT).toContain("rely on the linked task card instead of sending an acknowledgement");
+  });
+
   it("uses memory as context and follows requested execution through workers", () => {
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("not as a substitute for carrying out the current request");
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("Delegate requested execution and follow through to its result");
