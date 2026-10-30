@@ -14266,6 +14266,13 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Reconnect within that turn and complete it: the elapsed label must not restart;
   terminal elapsed time includes the initial wait. The model-response phase timer
   remains independent. A distinct runtime retry must still get its fresh start.
+- Open an idle historical session, then deliver a new cross-session task while
+  that pane is mounted. Its elapsed time must start with the new request, never
+  the previous user message. Repeat with runtime status arriving before the
+  new prompt, a stale runtime timestamp, and unrelated pending entries.
+- Pending continuity requires the same request ID or send timestamp; a different
+  request or a pending entry predating a known terminal boundary is not owned
+  by the new turn. Idle transcript rendering must not create pending clocks.
 - Automated: `apps/desktop/test/turn-timing-recovery.test.mjs` and
   `apps/desktop/test/turn-process.test.mjs`. These use synthetic timestamps;
   packaged first-request reconnect acceptance remains a separate live check.
