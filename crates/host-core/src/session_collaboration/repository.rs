@@ -17,6 +17,8 @@ pub struct Message {
     pub kind: String,
     pub content: String,
     pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_outcome: Option<Value>,
     pub notify_on_completion: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn_id: Option<String>,
@@ -35,7 +37,7 @@ pub struct Message {
 
 pub(super) const SELECT: &str = "SELECT id,plugin_id,source_session_id,source_title,
  target_session_id,target_title,kind,content,status,notify_on_completion,turn_id,
- reply_to_message_id,result,error,created_at,updated_at,remaining_hops,permission_ceiling
+ reply_to_message_id,result,error,created_at,updated_at,remaining_hops,permission_ceiling,(SELECT outcome_json FROM session_collaboration_outcomes WHERE message_id=session_collaboration_messages.id)
  FROM session_collaboration_messages";
 
 pub(super) fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
@@ -58,6 +60,7 @@ pub(super) fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
         updated_at: ms_to_ts(row.get(15)?),
         remaining_hops: row.get(16)?,
         permission_ceiling: row.get(17)?,
+        task_outcome: row.get::<_, Option<String>>(18)?.and_then(|text|serde_json::from_str(&text).ok()),
     })
 }
 

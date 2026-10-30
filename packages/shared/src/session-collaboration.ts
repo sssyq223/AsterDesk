@@ -1,5 +1,6 @@
 /** Host-owned provenance and delivery projections for durable session collaboration. */
 export type SessionMessageKind = "task" | "message" | "completion";
+export type SessionTaskOutcome = { state: "paused"; evidenceMessageId: string; note: string; recordedAt: string; recordedBySessionId: string };
 export type SessionMessageStatus = "queued" | "running" | "completed" | "failed" | "cancelled" | "interrupted";
 
 export type SessionMessageOrigin = {
@@ -24,6 +25,7 @@ export type SessionCollaborationMessage = {
   kind: SessionMessageKind;
   content: string;
   status: SessionMessageStatus;
+  taskOutcome?: SessionTaskOutcome;
   notifyOnCompletion: boolean;
   /** Host snapshot; a later settings change cannot elevate queued work. */
   permissionCeiling: "ask" | "accept-edits" | "auto";
@@ -50,6 +52,7 @@ export type SessionCollaborationSummary = {
     senderSession: SessionReference;
     text: string;
     status: SessionMessageStatus;
+    taskOutcome?: SessionTaskOutcome;
     turnId?: string;
     createdAt: string;
   };
@@ -57,6 +60,7 @@ export type SessionCollaborationSummary = {
     messageId: string;
     turnId?: string;
     status: SessionMessageStatus;
+    taskOutcome?: SessionTaskOutcome;
     text?: string;
     error?: string;
   };
@@ -66,6 +70,7 @@ export type SessionCollaborationSummary = {
     peer: SessionReference;
     kind: SessionMessageKind;
     status: SessionMessageStatus;
+    taskOutcome?: SessionTaskOutcome;
     preview: string;
     createdAt: string;
   }>;
@@ -110,6 +115,7 @@ export type SessionCollaborationDelivery = {
   sessionId: string;
   messageId: string;
   status: SessionMessageStatus;
+  taskOutcome?: SessionTaskOutcome;
   turnId?: string;
 };
 

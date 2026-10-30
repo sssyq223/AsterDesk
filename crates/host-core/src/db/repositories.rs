@@ -135,6 +135,7 @@ impl Database {
                 tx.execute_batch(SCHEMA_LATEST)?;
                 tx.execute_batch(PLAN_APPROVALS_SCHEMA)?;
                 tx.execute_batch(crate::session_collaboration::SCHEMA)?;
+                tx.execute_batch(include_str!("../session_collaboration/outcomes.sql"))?;
                 tx.execute_batch(crate::session_collaboration::TASK_GRANTS_SCHEMA)?;
                 tx.execute_batch(MEMORY_SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -194,7 +195,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21 | 22 | 23 | 24 => {}
+            21 | 22 | 23 | 24 | 25 => {}
             SCHEMA_VERSION => {}
             other => {
                 return Err(anyhow!(
@@ -249,6 +250,15 @@ impl Database {
                 CREATE INDEX idx_session_collaboration_turn ON session_collaboration_messages(turn_id) WHERE turn_id IS NOT NULL;")
                 .with_context(|| format!("migrate collaboration steering; backup {} remains", backup.display()))?;
             tx.pragma_update(None, "user_version", 25)?;
+            tx.commit()?;
+        }
+        let outcome_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if outcome_version == 25 {
+            let backup = create_migration_backup(&conn, path, 25)?;
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch(include_str!("../session_collaboration/outcomes.sql"))
+                .with_context(|| format!("migrate collaboration outcomes; backup {} remains", backup.display()))?;
+            tx.pragma_update(None, "user_version", 26)?;
             tx.commit()?;
         }
         crate::assistant_identity::initialize(&conn, &data_dir)?;

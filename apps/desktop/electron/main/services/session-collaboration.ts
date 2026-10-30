@@ -31,7 +31,7 @@ export async function readSessionCollaboration(
     if (!message || message.targetSessionId !== sessionId) throw new Error("Collaboration message does not belong to this session");
     // A narrow durable receipt, not the worker's newest task or full transcript.
     return { sessionId, title: message.targetTitle, status: message.status, observedAt: new Date().toISOString(),
-      result: { messageId: message.id, status: message.status }, recentExchanges: [] };
+      result: { messageId: message.id, status: message.status, taskOutcome: message.taskOutcome }, recentExchanges: [] };
   }
   const [summary, live] = await Promise.all([
     host.call<SessionCollaborationSummary>("session.collaboration.status", { sessionId }),
@@ -379,6 +379,14 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           return host.call("session.collaboration.result", {
             sessionId: text(data, "sessionId"), messageId: text(data, "messageId", false), turnId: text(data, "turnId", false),
           });
+        case "session/collaboration/recordPause": {
+          const context = sender(input);
+          return host.call("session.collaboration.recordPause", {
+            ...context, sessionId: text(data, "sessionId"),
+            messageId: text(data, "messageId"),
+            evidenceMessageId: text(data, "evidenceMessageId"), note: text(data, "note"),
+          });
+        }
         case "session/collaboration/cancel": {
           const result = await cancel(host, {
             sessionId: text(data, "sessionId"), messageId: text(data, "messageId", false),

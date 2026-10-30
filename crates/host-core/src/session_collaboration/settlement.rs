@@ -91,6 +91,7 @@ pub(super) fn callback(db: &Database, message: &Message) -> Result<Option<Messag
         source_title: message.target_title.clone(),
         target_session_id: message.source_session_id.clone(),
         target_title,
+        task_outcome: None,
         kind: "completion".into(),
         content,
         status: "queued".into(),

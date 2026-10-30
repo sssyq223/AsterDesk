@@ -39,6 +39,12 @@ export const SESSION_COLLABORATION_OPERATIONS: McpControlOperation[] = [
     pluginOnly: true,
   },
   {
+    id: "session/collaboration/recordPause", channel: "internal:session-collaboration", risk: "write",
+    description: "Record a verified safe pause for an owned completed task; does not stop execution.",
+    argumentShape: ["{sessionId,messageId,evidenceMessageId,note}"],
+    pluginOnly: true,
+  },
+  {
     id: "session/collaboration/cancel", channel: "internal:session-collaboration", risk: "write",
     description: "Cancel this plugin's received task without deleting the reusable session or transcript.",
     argumentShape: ["{sessionId,messageId?}"],

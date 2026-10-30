@@ -67,3 +67,12 @@ test('production renderers consume chronological links and filtered recent excha
  assert.match(hover,/recentExchanges\.map/);
  assert.doesNotMatch(hover,/summary\.recentExchanges\.slice/);
 });
+
+test('paused business outcome does not falsify execution status', async()=>{
+ const {assistantWorkState}=await import('../src/lib/assistant-work-links.ts');
+ const result={messageId:'task',status:'completed',taskOutcome:{state:'paused'}};
+ assert.equal(assistantWorkState({result,recentExchanges:[]},'task'),'paused');
+ for(const status of ['running','cancelled','failed','interrupted']) assert.equal(assistantWorkState({result:{...result,status},recentExchanges:[]},'task'),status);
+ assert.equal(assistantWorkState({result:{messageId:'next',status:'running'},recentExchanges:[result]},'task'),'paused');
+ assert.equal(assistantWorkState({result:{messageId:'task',status:'completed',text:'paused'},recentExchanges:[]},'task'),'completed');
+});

@@ -35,6 +35,6 @@ export function assistantWorkTitle(link: AssistantWorkLink, summaryTitle?: strin
   return link.taskTitle || summaryTitle || sessionTitle || link.title;
 }
 export function assistantWorkState(summary: SessionCollaborationSummary | undefined, id: string) {
-  if (summary?.result?.messageId === id) return summary.result.status;
-  return summary?.recentExchanges.find(row => row.messageId === id)?.status ?? "unknown";
+  const receipt = summary?.result?.messageId === id ? summary.result : summary?.recentExchanges.find(row => row.messageId === id);
+  return receipt?.status === "completed" && receipt.taskOutcome?.state === "paused" ? "paused" : receipt?.status ?? "unknown";
 }

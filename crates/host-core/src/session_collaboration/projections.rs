@@ -225,7 +225,7 @@ pub(super) fn summary(db: &Database, id: &str) -> Result<Value> {
         let peer_title = if incoming { &message.source_title } else { &message.target_title };
         json!({"messageId":message.id,"direction":if incoming {"incoming"}else{"outgoing"},
             "peer":{"sessionId":peer_id,"title":peer_title,"available":peer_available},
-            "kind":message.kind,"status":message.status,"preview":repository::bounded(&message.content,240),"createdAt":message.created_at})
+            "kind":message.kind,"status":message.status,"taskOutcome":message.task_outcome,"preview":repository::bounded(&message.content,240),"createdAt":message.created_at})
     }).collect();
     let mut value = json!({"sessionId":id,"title":title,"status":status,"observedAt":ms_to_ts(now_ms()),"recentExchanges":exchanges});
     if let Some(model) = model_key {
@@ -251,7 +251,7 @@ pub(super) fn summary(db: &Database, id: &str) -> Result<Value> {
         if !matches!(message.status.as_str(), "queued" | "running")
             && message.turn_id.as_deref() == turn.as_ref().map(|(id, _)| id.as_str())
         {
-            value["result"] = json!({"messageId":message.id,"turnId":message.turn_id,"status":message.status,"text":message.result,"error":message.error});
+            value["result"] = json!({"messageId":message.id,"turnId":message.turn_id,"status":message.status,"text":message.result,"error":message.error,"taskOutcome":message.task_outcome});
         }
     }
     if let Some(task) = value.get_mut("currentTask").and_then(Value::as_object_mut) {

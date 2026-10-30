@@ -28,7 +28,7 @@ const pluginAgentComplete = load("../electron/main/plugin-agent-complete.ts", {
   "@asterdesk/shared": await import("@asterdesk/shared"),
 });
 
-const { createSessionCollaborationService } = load("../electron/main/services/session-collaboration.ts", {
+const { createSessionCollaborationService, readSessionCollaboration } = load("../electron/main/services/session-collaboration.ts", {
   "node:crypto": crypto,
   "../agent-host-bridge": { DESKTOP_PRINCIPAL: { kind: "desktop" } },
   "../plugin-agent-complete": pluginAgentComplete,
@@ -436,3 +436,19 @@ for (const outcome of ["steered", "queued", "started", "uncertain"]) {
     assert.equal(attempts,1);
   });
 }
+
+test("pause registration uses authenticated dispatcher and exact evidence", async()=>{
+ const calls=[];
+ const host={call:async(method,args)=>{calls.push({method,args});return {message:{id:"task",taskOutcome:{state:"paused"}}};}};
+ const {service}=createService({host,activeTurns:{"source-session":"turn-1"}});
+ const args={sessionId:"worker",messageId:"task",evidenceMessageId:"evidence",note:"confirmed",sourceSessionId:"forged",pluginId:"forged"};
+ const result=await service.invoke({operation:"session/collaboration/recordPause",source:"plugin",args:[args],pluginContext:{pluginId:"demo-plugin",sessionId:"source-session",turnId:"turn-1",invocationId:"invocation-1"}});
+ assert.equal(result.message.taskOutcome.state,"paused");
+ assert.deepEqual(calls,[{method:"session.collaboration.recordPause",args:{sourceSessionId:"source-session",pluginId:"demo-plugin",sourceTurnId:"turn-1",sessionId:"worker",messageId:"task",evidenceMessageId:"evidence",note:"confirmed"}}]);
+ await assert.rejects(service.invoke({operation:"session/collaboration/recordPause",source:"plugin",args:[args]}));
+});
+test("receipt projection preserves paused business outcome", async()=>{
+ const outcome={state:"paused",evidenceMessageId:"evidence",note:"confirmed"};
+ const summary=await readSessionCollaboration({call:async()=>({message:{id:"task",targetSessionId:"worker",targetTitle:"Worker",status:"completed",taskOutcome:outcome}})},null,"worker","task");
+ assert.equal(summary.result.status,"completed");assert.deepEqual(summary.result.taskOutcome,outcome);
+});

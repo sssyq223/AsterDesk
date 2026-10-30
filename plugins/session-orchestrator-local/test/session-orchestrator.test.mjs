@@ -9,7 +9,7 @@ const rejectsCode = (code) => (error) => error.code === code;
 
 test("manifest and registration share the bounded reviewed tool schema", async (t) => {
   const h = await loadHarness(t);
-  assert.equal(manifest.version, "0.7.2-asterdesk.3");
+  assert.equal(manifest.version, "0.7.2-asterdesk.4");
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.id, "pi.session-orchestrator");
   assert.deepEqual(manifest.permissions, ["agent.tool.register", "desktop.control", "models.list"]);
@@ -18,7 +18,7 @@ test("manifest and registration share the bounded reviewed tool schema", async (
   assert.equal(h.registered.tool.description, descriptor.description);
   assert.equal(descriptor.risk, "high");
   assert.deepEqual(descriptor.schema.properties.action.enum,
-    ["spawn", "send", "supervise", "status", "wait", "result", "accept", "cancel", "list", "models"]);
+    ["spawn", "send", "supervise", "status", "wait", "result", "accept", "cancel", "list", "models", "recordPause"]);
   for (const locale of ["en", "zh-CN"]) {
     assert.ok(manifest.i18n[locale].description);
     assert.ok(manifest.i18n[locale].safetyNotes);
@@ -445,4 +445,16 @@ test("send steering is explicit, validated, and forwarded without widening autho
   assert.equal(args.delivery,"steer"); assert.equal(args.notifyOnCompletion,false);
   assert.equal(args.sourceSessionId,undefined); assert.equal(args.permissionMode,undefined);
   await assert.rejects(h.execute({action:"send", sessionId:"existing", message:"bad", delivery:"interrupt"}), rejectsCode("INVALID_ARGUMENT"));
+});
+
+test("recordPause forwards explicit evidence without execution or authority changes", async(t)=>{
+ const h=await loadHarness(t);
+ const args={action:"recordPause",sessionId:"existing",messageId:"task",evidenceMessageId:"evidence",note:"Stopped after segment 1"};
+ const result=await h.execute(args);
+ assert.equal(result.message.taskOutcome.state,"paused");
+ const call=h.calls.at(-1);
+ assert.equal(call.operation,prefix+"recordPause");
+ assert.deepEqual(call.args[0],{sessionId:"existing",messageId:"task",evidenceMessageId:"evidence",note:args.note});
+ for(const key of ["messageId","evidenceMessageId","note"]) await assert.rejects(h.execute({...args,[key]:""}),rejectsCode("INVALID_ARGUMENT"));
+ await assert.rejects(h.execute({...args,memoryEnabled:true}),rejectsCode("INVALID_ARGUMENT"));
 });

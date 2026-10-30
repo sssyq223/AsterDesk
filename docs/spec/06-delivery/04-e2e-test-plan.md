@@ -14302,3 +14302,23 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   receipts and raised execution privileges. Existing human steering stays intact.
 - Packaged real-model acceptance is required in addition to mocked/runtime/ledger
   tests; do not treat a worker's later new-turn response as same-turn steering.
+
+### Assistant safe-pause outcome cards
+
+- Dispatch a segmented harmless wait; steer a pause at the next safe boundary.
+  Before confirmation, do not show paused. After the original dispatcher verifies
+  the completed same-turn steering result and calls `recordPause`, the original
+  task card shows a pause icon and paused label, not a completed checkmark.
+- Reload/restart: the paused outcome persists; existing v25 databases migrate to
+  v26 with a pre-migration backup and unchanged receipts. Receipt-scoped reads
+  preserve the business outcome. Active observers refresh late annotations.
+- Resume in the original worker from the confirmed checkpoint. The old receipt
+  remains paused while the new receipt is independently running/completed.
+  Failed/cancelled/interrupted receipts must never display paused.
+- Reject forged caller/plugin, wrong target, missing note, running receipts,
+  unrelated/no-turn evidence, empty evidence result and stale task annotations.
+  Repeating the same annotation is idempotent. Ordinary metadata/prose cannot
+  synthesize an outcome. Deleting a receipt cascades its annotation.
+- Automated coverage: Host session_collaboration pause tests, plugin recordPause
+  forwarding, desktop service authentication/projection and assistant work-state
+  tests. Real-model registration and packaged UI acceptance remain separate.

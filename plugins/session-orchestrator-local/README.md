@@ -187,3 +187,19 @@ and permission ceilings. It cannot grant new user authorization or bypass a
 pending approval. Each accepted correction has its own receipt and settles with
 the receiving turn. Use `notifyOnCompletion: false` for supplemental messages when
 the original task already owns the final callback, avoiding redundant reports.
+
+### Verified safe-pause outcomes (0.7.2-asterdesk.4)
+
+A pause is not a stopped execution process. Send `delivery: "steer"` to request a
+safe-boundary pause, then read/wait for the completed steering receipt and verify
+that its result confirms where work stopped. Call `recordPause` with the original
+**task** `messageId`, that same-turn `evidenceMessageId`, target `sessionId`, and a
+non-empty `note`. This records a business outcome only; it cannot stop a runtime.
+The Host accepts only the original dispatcher/plugin, completed task and message
+receipts sharing a turn, and a non-empty evidence result. It rejects failed,
+cancelled, active, unrelated or stale receipts. Evidence ownership/settlement is
+validated, not the semantic truth of model prose; the coordinator must review it.
+Receipt execution status stays `completed`; `taskOutcome.state` becomes `paused`.
+Resume with a new send to the same worker and only remaining work; old receipt
+cards retain their paused history. Do not use keyword matching or backfill old
+results. Matching desktop/Host and plugin updates are required.

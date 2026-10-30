@@ -1,6 +1,6 @@
 import { observeSessionCollaboration } from "../features/sessions/session-collaboration-reader";
 import { useEffect, useState } from "react";
-import { CheckCircle2, CircleAlert, LoaderCircle, ChevronRight, CircleHelp } from "lucide-react";
+import { CheckCircle2, CircleAlert, LoaderCircle, ChevronRight, CircleHelp, PauseCircle } from "lucide-react";
 import type { SessionCollaborationSummary } from "@asterdesk/shared";
 import { api } from "../lib/api";
 import { useAppStore } from "../stores/app-store";
@@ -18,13 +18,17 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
   useEffect(() => {
     setSummary(undefined); setFailedRead(false);
     let terminal = false;
+    let completed = false;
     return observeSessionCollaboration({
       sessionId: link.sessionId,
       read: id => api.getSessionCollaboration(id, link.messageId),
       isVisible: () => !terminal && document.visibilityState !== "hidden",
+      refreshMs: () => completed ? 30_000 : 4_000,
       onSummary: next => {
         setSummary(next); setFailedRead(false);
-        terminal = ["completed", "failed", "cancelled", "interrupted"].includes(assistantWorkState(next, link.messageId));
+        const state = assistantWorkState(next, link.messageId);
+        completed = state === "completed";
+        terminal = ["paused", "failed", "cancelled", "interrupted"].includes(state);
       },
       onUnavailable: () => setFailedRead(true),
     });
@@ -33,8 +37,8 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
   const active = state === "queued" || state === "running";
   const done = state === "completed";
   const failed = ["failed", "cancelled", "interrupted"].includes(state);
-  const label = done ? "已完成" : state === "queued" ? "排队中" : active ? "进行中" : state === "failed" ? "失败" : state === "cancelled" ? "已取消" : state === "interrupted" ? "已中断" : "状态待确认";
-  const Icon = done ? CheckCircle2 : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
+  const label = state === "paused" ? "已暂停" : done ? "已完成" : state === "queued" ? "排队中" : active ? "进行中" : state === "failed" ? "失败" : state === "cancelled" ? "已取消" : state === "interrupted" ? "已中断" : "状态待确认";
+  const Icon = state === "paused" ? PauseCircle : done ? CheckCircle2 : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
   const sessionTitle = useAppStore(state => state.sessions.find(session => session.id === link.sessionId)?.title);
   const title = assistantWorkTitle(link, summary?.title, sessionTitle);
   return <div>
