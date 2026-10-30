@@ -2178,7 +2178,7 @@ export class DesktopAgentRuntime {
    * as accepted user steering enters the model context.
    */
   private allowSilentCompletion = false;
-  /** One response boundary after an accepted, callback-enabled assistant dispatch. */
+  /** Accepted callback-enabled dispatch, consumed at the tool-turn boundary. */
   private pendingAssistantDispatch?: { sessionId: string; messageId: string };
   private silentTurnRerunInProgress = false;
   private suppressSilentTurnRunEnd = false;
@@ -2536,10 +2536,22 @@ Delegation rules:
       steeringMode: "all",
       // Explicit graceful Stop finishes at the next assistant/tool boundary.
       // Queuing and immediate steering never set this flag.
-      shouldStopAfterTurn: async () => {
-        if (!this.gracefulStopRequested) return false;
-        this.gracefulStopRequested = false;
-        return true;
+      shouldStopAfterTurn: async (turn) => {
+        if (this.gracefulStopRequested) {
+          this.gracefulStopRequested = false;
+          this.pendingAssistantDispatch = undefined;
+          return true;
+        }
+        const dispatch = this.pendingAssistantDispatch;
+        this.pendingAssistantDispatch = undefined;
+        // The result is already retained. Yield before another model request;
+        // the durable collaboration notification resumes final reporting.
+        // Mixed tool turns and queued input must continue normally.
+        return Boolean(dispatch && this.assistantCoordinator && !this.runCancelled &&
+          turn.toolResults.length === 1 &&
+          turn.toolResults[0].toolName === "plugin_pi_session_orchestrator_SessionTask" &&
+          !turn.toolResults[0].isError && this.pendingSteering.size === 0 &&
+          !this.agent.hasQueuedMessages());
       },
     });
 
@@ -8696,9 +8708,8 @@ Delegation rules:
           // tool batch, so later replies in the same run answer tool results
           // or user input under the ordinary contract. A provider failure
           // keeps it for the retried attempt.
-          // An accepted callback-enabled dispatch is ongoing work, not a lost answer.
-          // The durable collaboration receipt/card owns progress until its completion notice.
-          const exemptSilence = silence && (this.allowSilentCompletion || Boolean(this.pendingAssistantDispatch));
+          // Dispatch waiting yields at the tool boundary, never through an empty reply.
+          const exemptSilence = silence && this.allowSilentCompletion;
           if (!failed && !aborted) {
             this.allowSilentCompletion = false;
             this.pendingAssistantDispatch = undefined;

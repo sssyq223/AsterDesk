@@ -4884,11 +4884,12 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
       } },
     });
     expect(Boolean(internal.pendingAssistantDispatch)).toBe(c.allowed === true);
+    expect(await internal.agent.shouldStopAfterTurn({ toolResults: [{ toolName: "plugin_pi_session_orchestrator_SessionTask", isError: c.error === true }] })).toBe(c.allowed === true);
     internal.runCancelled = false;
     const message = assistantMessage({ content: [] });
     await internal.handleAgentEvent({ type: "message_start", message });
     await internal.handleAgentEvent({ type: "message_end", message });
-    expect(internal.pendingSilentTurnRerun).toBe(c.allowed !== true);
+    expect(internal.pendingSilentTurnRerun).toBe(true);
     expect(internal.pendingAssistantDispatch).toBeUndefined();
     await runtime.dispose();
   });
@@ -4907,8 +4908,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
       await handle({ type: "tool_execution_start", toolCallId: "dispatch", toolName: "plugin_pi_session_orchestrator_SessionTask", args });
       await handle({ type: "tool_execution_end", toolCallId: "dispatch", isError: false,
         result: { content: [], details: { action: "spawn", accepted: true, status: "running", sessionId: "worker", messageId: "receipt" } } });
-      await handle({ type: "message_start", message: empty });
-      await handle({ type: "message_end", message: empty });
+      expect(await agent.shouldStopAfterTurn({ toolResults: [{ toolName: "plugin_pi_session_orchestrator_SessionTask", isError: false }] })).toBe(true);
       await handle({ type: "turn_end" });
       await handle({ type: "agent_end", messages: [] });
     });
@@ -4947,6 +4947,83 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     expect(internal.pendingAssistantDispatch).toBeUndefined();
     internal.pendingAssistantDispatch = receipt;
     internal.resetRunRecoveryState();
+    expect(internal.pendingAssistantDispatch).toBeUndefined();
+    await runtime.dispose();
+  });
+
+  it.each(["idle", "steering", "fast-completion"])("yields dispatch without a second model request and preserves %s input", async (scenario) => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ assistantCoordinator: true, onEvent });
+    const internal = runtime as any;
+    const agent = internal.agent;
+    const name = "plugin_pi_session_orchestrator_SessionTask";
+    let release!: () => void;
+    let toolStarted = false;
+    const requests: any[][] = [];
+    const notice = { messageId: "done-receipt", sourceSessionId: "worker", sourceTitle: "Worker",
+      targetSessionId: "session-1", kind: "completion" as const, replyToMessageId: "receipt" };
+    agent.state.tools = [{
+      name, label: name, description: "Delegate", parameters: Type.Object({ action: Type.String(), notifyOnCompletion: Type.Boolean() }),
+      execute: async () => {
+        toolStarted = true;
+        if (scenario !== "idle") await new Promise<void>(resolve => { release = resolve; });
+        return { content: [{ type: "text", text: "accepted" }], details: {
+          accepted: true, action: "spawn", status: "running", sessionId: "worker", messageId: "receipt",
+        } };
+      },
+    }];
+    vi.spyOn(internal, "activeTools").mockReturnValue(agent.state.tools);
+    agent.streamFunction = (_model: unknown, context: any) => {
+      requests.push(structuredClone(context.messages));
+      const first = requests.length === 1;
+      const stream = createAssistantMessageEventStream();
+      queueMicrotask(() => {
+        const answer = assistantMessage({ content: first ? [
+          { type: "text", text: "I will check." },
+          { type: "toolCall", id: "dispatch", name, arguments: { action: "spawn", notifyOnCompletion: true } },
+        ] : [{ type: "text", text: "Handled input " + requests.length }], stopReason: first ? "toolUse" : "stop" });
+        stream.push({ type: "done", reason: first ? "toolUse" : "stop", message: answer as AssistantMessage });
+      });
+      return stream;
+    };
+    const abort = vi.spyOn(agent, "abort");
+    try {
+      const run = runtime.prompt("Inspect", "initial", "dispatch-turn");
+      if (scenario !== "idle") {
+        await vi.waitFor(() => expect(toolStarted).toBe(true));
+        await runtime.steer(scenario === "steering" ? { text: "Another question" } : { text: "Worker finished", sessionMessage: notice }, "dispatch-turn", { id: "interrupt", role: "user", content: scenario === "steering" ? "Another question" : "Worker finished", steering: true, status: "complete", createdAt: new Date().toISOString() });
+        release();
+      }
+      await run;
+      expect(abort).not.toHaveBeenCalled();
+      expect(requests).toHaveLength(scenario === "idle" ? 1 : 2);
+      expect(agent.state.messages.some((m: any) => m.role === "toolResult" && m.toolCallId === "dispatch")).toBe(true);
+      expect(internal.pendingAssistantDispatch).toBeUndefined();
+      if (scenario === "idle") {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        expect(requests).toHaveLength(1);
+        await runtime.prompt("Can we discuss something else?", "new-question");
+        expect(requests).toHaveLength(2);
+        await runtime.prompt({ text: "Worker finished", sessionMessage: notice }, "completion");
+        expect(requests).toHaveLength(3);
+      } else {
+        const input = JSON.stringify(requests[1]);
+        expect(input).toContain(scenario === "steering" ? "Another question" : "Worker finished");
+      }
+      const events = onEvent.mock.calls.map(([e]) => e.event);
+      expect(events.some(e => e.type === "error")).toBe(false);
+      expect(events.filter(e => e.type === "message_end" && e.message.role === "assistant").every(e => e.message.content?.trim())).toBe(true);
+    } finally { release?.(); await runtime.dispose(); }
+  });
+
+  it.each(["mixed-tools", "queued-followup", "pending-steering", "no-results", "ordinary"])("does not yield dispatch with %s", async (reason) => {
+    const runtime = createRuntime({ assistantCoordinator: reason !== "ordinary" });
+    const internal = runtime as any;
+    internal.pendingAssistantDispatch = { sessionId: "worker", messageId: "receipt" };
+    const result = { toolName: "plugin_pi_session_orchestrator_SessionTask", isError: false };
+    if (reason === "queued-followup") internal.agent.followUp({ role: "user", content: "next", timestamp: 1 });
+    if (reason === "pending-steering") internal.pendingSteering.set({}, "next");
+    expect(await internal.agent.shouldStopAfterTurn({ toolResults: reason === "no-results" ? [] : reason === "mixed-tools" ? [result, result] : [result] })).toBe(false);
     expect(internal.pendingAssistantDispatch).toBeUndefined();
     await runtime.dispose();
   });
