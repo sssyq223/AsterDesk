@@ -527,6 +527,9 @@ export function createSessionSlice({
         if (detail.session) {
           runtime.cacheSessionTranscript(id, selectedMessages, historyWindow);
         }
+        // Publish the checkpoint before ending the loading phase. Otherwise a
+        // ready transcript can briefly be mistaken for an uncompacted session.
+        rememberSessionCompactions(id, detail.session);
         commitSelection(selectedMessages, false, historyWindow);
         if (
           currentState.runningSessions[id] !== true &&
@@ -534,7 +537,6 @@ export function createSessionSlice({
         ) {
           runtime.liveSessionTranscripts.delete(id);
         }
-        rememberSessionCompactions(id, detail.session);
         void get().restorePendingPlan(id);
         void get().acknowledgeSessionOutcome(id);
         const selected = get().sessions.find((session) => session.id === id);

@@ -9,19 +9,23 @@ export function useContextUsageSnapshot(
   checkpoint: ContextCompactionMark | undefined,
   configuredWindow: number,
   status: AgentStatus | undefined,
+  historyReady = true,
 ) {
-  const identity = contextSnapshotIdentity(session, messages, checkpoint, configuredWindow);
-  const [cold, setCold] = useState<{ key: string; status: AgentStatus }>();
+  const identity = historyReady ? contextSnapshotIdentity(session, messages, checkpoint, configuredWindow) : undefined;
+  const [cold, setCold] = useState<{ key: string; scope: string; pendingHistory: boolean; status: AgentStatus }>();
   const bindings = useRef(new WeakMap<AgentStatus, { fingerprint: string | undefined; sessionId: string | undefined }>());
   const sessionId = identity?.sessionId;
   const fingerprint = identity?.fingerprint;
   const generation = identity?.generation;
   const modelId = identity?.modelId;
   const coldSessionId = session?.id;
-  const expectedGeneration = checkpoint?.generation ?? 0;
+  // Missing history is not proof of generation zero. Only fresh reads may
+  // supply a generation before the selected transcript has been hydrated.
+  const expectedGeneration = checkpoint?.generation ?? (historyReady ? 0 : undefined);
   const busy = status?.sessionId === coldSessionId && !!(status?.isRunning || status?.currentTurnId);
   const binding = status ? bindings.current.get(status) : undefined;
-  const live = !!coldSessionId && status?.sessionId === coldSessionId &&
+  const live = historyReady && !!coldSessionId && status?.sessionId === coldSessionId &&
+    (!session?.modelId || status.modelId === session.modelId) &&
     hasContextEstimate(status) && (status.contextGeneration ?? 0) === expectedGeneration &&
     (busy || !binding || binding.fingerprint === fingerprint);
   // A write made while live must be visible when that frame becomes unknown.
@@ -30,7 +34,8 @@ export function useContextUsageSnapshot(
     sessionId && fingerprint && generation !== undefined ? { sessionId, fingerprint, generation } : undefined,
   ), [sessionId, fingerprint, generation, live]);
   useEffect(() => {
-    if (!status) return;
+    // Do not permanently bind an early status to an incomplete identity.
+    if (!status || !identity) return;
     if (!bindings.current.has(status)) {
       bindings.current.set(status, { fingerprint, sessionId });
     }
@@ -45,11 +50,52 @@ export function useContextUsageSnapshot(
   const coldKey = session ? JSON.stringify([session.id, session.updatedAt, session.messageCount,
     session.providerId, session.modelId, session.thinkingLevel, configuredWindow,
     tail?.id, tail?.createdAt, tail?.status, checkpoint?.id, expectedGeneration,
+    busy, status?.currentTurnId, historyReady]) : undefined;
+  const entryScope = session ? JSON.stringify([session.id, session.updatedAt, session.messageCount,
+    session.providerId, session.modelId, session.thinkingLevel, configuredWindow,
     busy, status?.currentTurnId]) : undefined;
-  const currentCold = cold?.key === coldKey ? cold?.status : undefined;
-  const available = live || !!currentCold || (!busy && hasContextEstimate(restored));
+  const previousScope = useRef(entryScope);
+  const entryHandoff = cold?.pendingHistory && cold.scope === entryScope && previousScope.current === entryScope;
+  const currentCold = cold && cold.scope === entryScope && previousScope.current === entryScope &&
+    (cold.key === coldKey || entryHandoff) &&
+    (expectedGeneration === undefined || (cold.status.contextGeneration ?? 0) === expectedGeneration)
+    ? cold.status : undefined;
   useEffect(() => {
-    if (!coldSessionId || !coldKey || available) return;
+    if (previousScope.current !== entryScope) setCold(undefined);
+    previousScope.current = entryScope;
+    // Adopt a fresh entry result once against the fully loaded identity. Later
+    // tail replacements must again invalidate it, even if metadata is unchanged.
+    if (historyReady && currentCold && cold?.pendingHistory && coldKey && entryScope) {
+      setCold({ key: coldKey, scope: entryScope, pendingHistory: false, status: currentCold });
+      if (identity) writeContextEstimate(identity, currentCold);
+    }
+  }, [historyReady, currentCold, cold, coldKey, entryScope]);
+  const available = live || !!currentCold || (!busy && hasContextEstimate(restored));
+  // A send invalidates the exact cold/cache identity before runtime publishes
+  // its next estimate. Keep the last observed estimate only for append-only
+  // handoff in the same model/checkpoint domain; it must not suppress refresh.
+  const continuityKey = session ? JSON.stringify([session.id, session.providerId,
+    session.modelId, session.thinkingLevel, configuredWindow, checkpoint?.id,
+    expectedGeneration]) : undefined;
+  const lastObserved = useRef<{ key: string; ids: string[]; status: AgentStatus | NonNullable<typeof restored> } | undefined>(undefined);
+  const known = live ? status : hasContextEstimate(currentCold) ? currentCold :
+    !busy && hasContextEstimate(restored) ? restored : undefined;
+  const prior = lastObserved.current;
+  const appendOnly = prior !== undefined && prior.ids.length <= messages.length &&
+    prior.ids.every((id, index) => messages[index]?.id === id);
+  const sending = busy || (messages.length > (prior?.ids.length ?? messages.length) && tail?.role === "user");
+  const carried = prior && prior.key === continuityKey && appendOnly && sending
+    ? prior.status : undefined;
+  useEffect(() => {
+    if (known && continuityKey) {
+      lastObserved.current = { key: continuityKey, ids: messages.map(message => message.id), status: known };
+    } else if (prior && (prior.key !== continuityKey || !appendOnly || !sending)) {
+      lastObserved.current = undefined;
+    }
+  });
+
+  useEffect(() => {
+    if (!coldSessionId || !coldKey || !entryScope || available) return;
     let cancelled = false;
     let inFlight = false;
     let complete = false;
@@ -71,9 +117,10 @@ export function useContextUsageSnapshot(
         const result = await api.getStatus(coldSessionId);
         if (cancelled) return;
         if (result.status.sessionId === coldSessionId && hasContextEstimate(result.status) &&
-          (result.status.contextGeneration ?? 0) === expectedGeneration) {
+          (!session?.modelId || result.status.modelId === session.modelId) &&
+          (expectedGeneration === undefined || (result.status.contextGeneration ?? 0) === expectedGeneration)) {
           complete = true;
-          setCold({ key: coldKey, status: result.status });
+          setCold({ key: coldKey, scope: entryScope, pendingHistory: !historyReady, status: result.status });
           if (identity) writeContextEstimate(identity, result.status);
         }
       } catch {
@@ -110,8 +157,8 @@ export function useContextUsageSnapshot(
     };
     // `identity` is intentionally not a dependency: `coldKey` pins its inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [coldSessionId, coldKey, expectedGeneration, available]);
+  }, [coldSessionId, coldKey, entryScope, expectedGeneration, available]);
   // A running/preparing flag is not an estimate. It blocks idle cache reuse,
   // but must not block an authoritative read (which may repair a stale flag).
-  return live ? status : currentCold ?? (!busy ? restored : undefined);
+  return known ?? carried;
 }

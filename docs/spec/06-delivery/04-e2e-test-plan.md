@@ -14291,3 +14291,38 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Merge checks: 300 runtime/prompt/context tests, 629 Host tests and runtime/desktop typechecks pass. Assistant controller compatibility is covered by 29 tests, including scheduling corruption isolated from Host identity and the production launch resolver.
 - Broad desktop regression: 438 passed initially. Ten static source/style assertions also fail on the respective pre-merge parents (interaction-performance: 3; transcript-style: 6; work-panel: 1). The plugin-work-panel-views invocation requires the desktop cwd; rerunning there passes all 16 tests. These inherited assertions remain open, not claimed green.
 - Composer browser fixture uses isolated React with mocked surrounding controls; real installed-model acceptance remains manual. The coordination fixture mock exports the incoming failed-part predicate while testing assistant task-card stability.
+
+
+### Context estimate continuity during send
+
+- With an existing numeric composer context estimate, send another message in
+  the same session. Keep the last observed estimate visible during the handoff;
+  continue refreshing and adopt the next runtime estimate without a dash gap.
+- Never carry the value across sessions, provider/model/thinking/window changes,
+  checkpoint generations, or a replaced/truncated transcript. The carry is
+  component-local display state, not provider usage or a persisted cache update.
+- Test cold entry separately from send continuity using the cases below. A
+  session without any validated estimate still displays unknown until one is
+  available; do not substitute historical provider usage or fabricate zero.
+
+### Context estimate restoration before transcript hydration
+
+- Delay the initial transcript page, then resolve a fresh status read containing
+  an authoritative estimate and a nonzero compaction generation. The composer
+  must show the estimate before parent messages or request usage are available.
+  Request totals, throughput, and cache rate remain unavailable, not zero.
+- Deliver the matching transcript and checkpoint. Keep the same numeric display
+  across that handoff without a redundant status query. Publish the checkpoint
+  before marking the initial history page ready. Retained warm history may use
+  its exact cache immediately during background revalidation.
+- An idle status observed before transcript identity is complete must not become
+  permanently bound to an undefined fingerprint. After hydration it may be
+  accepted only with matching session/model/generation; subsequent metadata or
+  transcript edits must invalidate the binding as before.
+- During an entry read, change session, provider, model, thinking, context window,
+  or checkpoint generation. Reject stale completions and keep refresh/retry
+  active. A one-time entry handoff must not survive later transcript replacement.
+- Verify with the actual hook and inspector in React StrictMode, then separately
+  with the packaged desktop on a real long session after user-authorized restart.
+  Isolated success is not proof of zero-latency cold backend reads: without an
+  authoritative result or a fully validated cache, the first frame stays unknown.
