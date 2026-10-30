@@ -152,7 +152,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
     return parsePluginModelKey(chosen.key);
   }
 
-  async function dispatch(message: SessionCollaborationMessage, signal?: AbortSignal, durableTask = false): Promise<SessionCollaborationDelivery> {
+  async function dispatch(message: SessionCollaborationMessage, signal?: AbortSignal, durableTask = false, steer = false): Promise<SessionCollaborationDelivery> {
     const existing = dispatching.get(message.id);
     if (existing) return existing;
     const operation = (async () => {
@@ -167,30 +167,35 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         if (current.status !== "queued") return delivery(current);
         const bridge = deps.getBridge();
         if (!bridge || !deps.getSidecar()) fail("HOST_UNAVAILABLE", "The Agent runtime is unavailable");
-        if (bridge.queue.list(current.targetSessionId).some((entry) => entry.sessionMessageId === current.id)) {
-          return delivery(current);
-        }
+        const queued = bridge.queue.list(current.targetSessionId).find((entry) => entry.sessionMessageId === current.id);
+        if (queued && !steer) return delivery(current);
         if (current.pluginId !== DESKTOP_ASSISTANT && !deps.isPluginLoaded(current.pluginId)) fail("ABORTED", "The sending plugin is no longer enabled");
         // beginTurn rechecks the persisted authorization ceiling at execution,
         // including when a queued turn resumes after settings have changed.
-        await bridge.agentHost.startTurn(DESKTOP_PRINCIPAL, {
+        const admission = queued ? undefined : await bridge.agentHost.startTurn(DESKTOP_PRINCIPAL, {
           sessionId: current.targetSessionId,
           input: { text: current.content, sessionMessageId: current.id },
           admission: "queue",
           idempotencyKey: `session-message:${current.id}`,
           context: { requestId: `session-message:${current.id}` },
         });
+        const queuedId = queued?.id ?? (admission?.turn.status === "queued" ? admission.turn.id : undefined);
+        const immediate = steer && queuedId
+          ? await bridge.agentHost.sendQueuedNow(DESKTOP_PRINCIPAL, queuedId) : undefined;
         checkCurrent(host);
         const accepted = (await host.call<{ message: SessionCollaborationMessage }>(
           "session.collaboration.message", { messageId: current.id },
         )).message;
         if (signal?.aborted) await cancel(host, { sessionId: current.targetSessionId, messageId: current.id });
         deps.onChanged();
-        return delivery(accepted);
+        return { ...delivery(accepted),
+          delivery: immediate?.delivery ?? (accepted.status === "queued" ? "queued" : "started"),
+          ...(immediate?.cleanupPending ? { cleanupPending: true } : {}),
+        };
       } catch (error) {
         // A full callback inbox is deferred until a later queue/turn change.
         // It must not turn a successfully completed original task into failure.
-        if (!durableTask && deps.getHost() === host && !(message.kind === "completion" && errorCode(error) === "AGENT_BUSY")) {
+        if (!steer && !durableTask && deps.getHost() === host && !(message.kind === "completion" && errorCode(error) === "AGENT_BUSY")) {
           // The host persists free text, so the code is embedded to keep the
           // stored failure machine-readable and bounded.
           const persisted = `${errorCode(error) ?? "FAILED"}: ${errorMessage(error)}`;
@@ -388,6 +393,9 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           const source = sender(input);
           const spawn = input.operation.endsWith("/spawn");
           const content = text(data, spawn ? "task" : "content");
+          if (data.delivery !== undefined && (spawn || !["queue", "steer"].includes(String(data.delivery)))) {
+            fail("INVALID_ARGUMENT", "delivery is queue or steer and is only supported by send");
+          }
           const memoryEnabled = data.memoryEnabled;
           if (memoryEnabled !== undefined && typeof memoryEnabled !== "boolean") fail("INVALID_ARGUMENT", "memoryEnabled must be a boolean");
           const notify = data.notifyOnCompletion;
@@ -405,7 +413,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           });
           checkCurrent(host, input.signal);
           if (spawn) deps.onChanged();
-          return dispatch(response.message, input.signal);
+          return dispatch(response.message, input.signal, false, data.delivery === "steer");
         }
         default: fail("NOT_FOUND", "Unknown session collaboration operation");
       }

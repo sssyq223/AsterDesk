@@ -104,6 +104,9 @@ export type SessionCollaborationSpawnRequest = {
 };
 
 export type SessionCollaborationDelivery = {
+  /** Admission outcome, distinct from durable task completion. */
+  delivery?: "queued" | "started" | "steered";
+  cleanupPending?: boolean;
   sessionId: string;
   messageId: string;
   status: SessionMessageStatus;

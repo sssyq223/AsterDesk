@@ -254,6 +254,11 @@ pub fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
             tx.commit()?;
             Ok(json!({"message":message}))
         }
+        "session.collaboration.prepareSteer" => {
+            let message = provenance::validate_steering(db, string(input, "sessionId", 256)?,
+                string(input, "messageId", 256)?, string(input, "turnId", 256)?)?;
+            Ok(json!({"message": message}))
+        }
         "session.collaboration.message" => {
             Ok(json!({"message":get(db,string(input,"messageId",256)?)?}))
         }

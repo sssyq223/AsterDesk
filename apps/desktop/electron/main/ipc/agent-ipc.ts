@@ -5,7 +5,7 @@ import type { FinishTurn } from "../runtime/plans";
 import { expandSlashInvocation, enhancePromptDraft, summarizeSessionTitle, visionFromModelConfig, type ComposerTemplate, type RuntimeProviderConfig } from "@asterdesk/agent-runtime";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
 import { appendPromptFallbackPaths, durableUserMessageId, preparePromptAttachments, type PreparedPromptAttachment } from "../prompt-attachments";
-import { executionFromResponse, resolveSessionMessageInput } from "@asterdesk/host-runtime";
+import { executionFromResponse, resolveSessionMessageInput, resolveSessionSteeringInput } from "@asterdesk/host-runtime";
 import type { AgentExtensionBridge } from "../agent-extensions";
 import type { AgentHostBridge } from "../agent-host-bridge";
 import type { AgentSidecar } from "../agent-sidecar";
@@ -281,9 +281,10 @@ export function registerAgentIpc({
     rejectNativeAgentOperation(req.sessionId);
     // A lost acknowledgement can be retried after finalization without replay.
     const context = await sidecar.call<{ projectPath?: string; supportsVision: boolean; accepted?: boolean }>(
-      "agent.steeringContext", { sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, messageId: req.messageId },
+      "agent.steeringContext", { sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, messageId: req.sessionMessageId ?? req.messageId },
     );
     if (context.accepted) return { accepted: true, turnId: req.expectedTurnId };
+    const collaboration = await resolveSessionSteeringInput(host, req);
     // A steering input belongs to the turn it names: it is refused once that
     // turn was cancelled, has started finalizing, or no longer owns the session.
     if (!isTurnDispatchable(req.sessionId, req.expectedTurnId)) {
@@ -298,9 +299,10 @@ export function registerAgentIpc({
       id: req.sessionId, messageLimit: 1,
     });
     const message: UiMessage = {
-      id: req.messageId || durableUserMessageId(undefined, session.session?.messages ?? []),
+      id: collaboration?.origin.messageId || req.messageId || durableUserMessageId(undefined, session.session?.messages ?? []),
       role: "user",
-      content: req.content,
+      content: collaboration?.content ?? req.content,
+      ...(collaboration ? { sessionMessage: collaboration.origin } : {}),
       status: "complete",
       createdAt: new Date().toISOString(),
       steering: true,
@@ -310,7 +312,7 @@ export function registerAgentIpc({
     // never turn into a normal prompt or alter the next turn's configuration.
     return sidecar.call<{ accepted: boolean; turnId: string }>("agent.steer", {
       sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, message,
-      content: appendPromptFallbackPaths(req.content, prepared),
+      content: appendPromptFallbackPaths(collaboration?.content ?? req.content, prepared),
       attachments: prepared.filter((attachment) => attachment.inlineData).map((attachment) => ({
         path: attachment.message.ref, name: attachment.message.name, kind: attachment.message.kind,
         mimeType: attachment.message.mimeType, size: attachment.message.size, data: attachment.inlineData,

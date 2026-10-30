@@ -14282,3 +14282,21 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Delegate an initial task, then reuse the same worker for a different assignment. Each dispatch supplies a concise title; both cards open the same session but display their own receipt-specific title, unaffected by worker renames or summary refresh.
 - Legacy receipts without an explicit title retain summary/session/result fallback labels. No new title-generation call, worker rename, or change to receipt status and completion handling is introduced.
 - Verify title precedence and legacy fallback in assistant-work-links tests; manually confirm model-supplied titles after packaging.
+
+### Explicit cross-session steering and queue fallback (2026-10-30)
+
+- Send a harmless long-running task to a nonproject worker. During its tool wait,
+  send a unique marker with `delivery: "steer"`; verify the marker reaches the
+  same turn, retains authenticated agent provenance, and is not user authorization.
+- Both original and correction receipts settle on that turn; callback opt-in is
+  per receipt, idempotent across repeated settlement. No marker means no pass.
+- Omit delivery: correction must remain queued, then start a separate turn without
+  the former "cannot be edited or regenerated" error. Test explicit queue too.
+- End the target before steering admission: return queued/started, never steered.
+  Repeat the same delivery key after a lost acknowledgement: no duplicate execution.
+- Exercise the desktop queue Send Now button on collaboration input as well as
+  ordinary human input. Both use the same queue runtime, but origins stay distinct.
+- Reject wrong-session receipts, altered content, attachments/edits, cancelled
+  receipts and raised execution privileges. Existing human steering stays intact.
+- Packaged real-model acceptance is required in addition to mocked/runtime/ledger
+  tests; do not treat a worker's later new-turn response as same-turn steering.

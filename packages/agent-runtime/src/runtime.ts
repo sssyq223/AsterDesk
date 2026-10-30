@@ -9726,7 +9726,9 @@ Delegation rules:
   steer(input: RuntimePrompt, expectedTurnId: string, message: UiMessage): { accepted: boolean; turnId: string } {
     if (this.hasSteeringReceipt(expectedTurnId, message.id)) return { accepted: true, turnId: expectedTurnId };
     this.steeringContext(expectedTurnId);
-    const queued: AgentMessage = { role: "user", content: promptContent(input), timestamp: Date.now() };
+    const steeringInput = message.sessionMessage
+      ? { ...input, text: formatSessionMessage(input.text, message.sessionMessage) } : input;
+    const queued: AgentMessage = { role: "user", content: promptContent(steeringInput), timestamp: Date.now() };
     this.pendingSteering.set(queued, message.id);
     this.agent.steer(queued);
     if (this.currentAssistant) this.currentAssistantHasSteeringAfter = true;

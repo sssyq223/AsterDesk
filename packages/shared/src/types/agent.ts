@@ -68,7 +68,7 @@ export type AgentPromptAttachment = {
 
 export type AgentSteerRequest = Pick<
   AgentPromptRequest,
-  "sessionId" | "content" | "attachments" | "messageId"
+  "sessionId" | "content" | "attachments" | "messageId" | "sessionMessageId"
 > & {
   expectedTurnId: string;
 };

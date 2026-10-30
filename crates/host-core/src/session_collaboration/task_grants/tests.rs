@@ -214,7 +214,7 @@ fn task_grant_v23_migration_preserves_existing_sessions() {
         db.conn()
             .query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        24
+        crate::db::SCHEMA_VERSION
     );
     assert!(session_scope(&db, &source).is_ok());
     assert_eq!(

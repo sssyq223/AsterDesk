@@ -194,7 +194,7 @@ impl Database {
                 archive_legacy_db(path, legacy)?;
                 return Self::open(path);
             }
-            21 | 22 | 23 => {}
+            21 | 22 | 23 | 24 => {}
             SCHEMA_VERSION => {}
             other => {
                 return Err(anyhow!(
@@ -239,6 +239,16 @@ impl Database {
             tx.execute_batch(crate::session_collaboration::TASK_GRANTS_SCHEMA)
                 .with_context(|| format!("migrate task grants; backup {} remains", backup.display()))?;
             tx.pragma_update(None, "user_version", 24)?;
+            tx.commit()?;
+        }
+        let steering_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if steering_version == 24 {
+            let backup = create_migration_backup(&conn, path, 24)?;
+            let tx = conn.unchecked_transaction()?;
+            tx.execute_batch("DROP INDEX IF EXISTS idx_session_collaboration_turn;
+                CREATE INDEX idx_session_collaboration_turn ON session_collaboration_messages(turn_id) WHERE turn_id IS NOT NULL;")
+                .with_context(|| format!("migrate collaboration steering; backup {} remains", backup.display()))?;
+            tx.pragma_update(None, "user_version", 25)?;
             tx.commit()?;
         }
         crate::assistant_identity::initialize(&conn, &data_dir)?;

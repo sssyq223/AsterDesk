@@ -9,7 +9,7 @@ const rejectsCode = (code) => (error) => error.code === code;
 
 test("manifest and registration share the bounded reviewed tool schema", async (t) => {
   const h = await loadHarness(t);
-  assert.equal(manifest.version, "0.7.2-asterdesk.2");
+  assert.equal(manifest.version, "0.7.2-asterdesk.3");
   assert.equal(manifest.schemaVersion, 1);
   assert.equal(manifest.id, "pi.session-orchestrator");
   assert.deepEqual(manifest.permissions, ["agent.tool.register", "desktop.control", "models.list"]);
@@ -434,4 +434,15 @@ test("memory selection forwards true and false, preserves omission and rejects u
   assert.equal(Object.hasOwn(h.calls.filter(c => c.operation === prefix + "send").at(-1).args[0], "memoryEnabled"), false);
   await assert.rejects(h.execute({ action: "spawn", task: "Plan", memoryEnabled: "yes" }), rejectsCode("INVALID_ARGUMENT"));
   await assert.rejects(h.execute({ action: "status", sessionId: "existing", memoryEnabled: true }), rejectsCode("INVALID_ARGUMENT"));
+});
+
+test("send steering is explicit, validated, and forwarded without widening authority", async (t) => {
+  const h = await loadHarness(t);
+  await h.execute({action:"send", sessionId:"existing", message:"normal"});
+  assert.equal(h.calls.findLast(c=>c.operation===prefix+"send").args[0].delivery, undefined);
+  await h.execute({action:"send", sessionId:"existing", message:"correction", kind:"message", delivery:"steer"});
+  const args=h.calls.findLast(c=>c.operation===prefix+"send").args[0];
+  assert.equal(args.delivery,"steer"); assert.equal(args.notifyOnCompletion,false);
+  assert.equal(args.sourceSessionId,undefined); assert.equal(args.permissionMode,undefined);
+  await assert.rejects(h.execute({action:"send", sessionId:"existing", message:"bad", delivery:"interrupt"}), rejectsCode("INVALID_ARGUMENT"));
 });

@@ -402,3 +402,37 @@ test("ordinary spawn publishes the existing sidebar refresh before dispatch star
   }});
   await invokeSpawn(service,{task:"Inspect only"});assert.equal(announced,true);
 });
+
+for (const outcome of ["steered", "queued", "started", "uncertain"]) {
+  test(`explicit steering reports admission and preserves uncertain receipts: ${outcome}`, async () => {
+    const message = sessionMessage();
+    const host = createHost("steering", method => {
+      if (["session.collaboration.send", "session.collaboration.message"].includes(method)) return {message};
+      return {};
+    });
+    let attempts = 0;
+    const bridge = {
+      queue: {list: () => [{id:"queued-turn",sessionMessageId:message.id}]},
+      agentHost: {
+        startTurn: async () => { throw Error("must reuse the existing queue record"); },
+        sendQueuedNow: async (_principal,id) => {
+          assert.equal(id,"queued-turn"); attempts++;
+          if(outcome === "uncertain") throw Error("lost acknowledgement");
+          message.status = outcome === "queued" ? "queued" : "running";
+          return {delivery:outcome};
+        },
+      },
+    };
+    const {service}=createService({host,bridge,activeTurns:{"source-session":"turn-1"}});
+    const args={sessionId:message.targetSessionId,content:message.content,delivery:"steer"};
+    if(outcome === "uncertain") {
+      await assert.rejects(invokeSessionSend(service,args),/lost acknowledgement/);
+      assert.equal(methodCalls(host,"session.collaboration.fail").length,0);
+    } else {
+      const receipt=await invokeSessionSend(service,args);
+      assert.equal(receipt.delivery,outcome);
+      assert.equal(receipt.messageId,message.id);
+    }
+    assert.equal(attempts,1);
+  });
+}

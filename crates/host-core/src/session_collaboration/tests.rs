@@ -256,6 +256,8 @@ fn steering_input_persists_without_inheriting_delivery_origin() {
     let mut steering = ui("user", "also update the docs");
     steering.steering = Some(true);
     steering.session_message = Some(json!({"messageId":"forged","kind":"task"}));
+    assert!(sessions::append_message(&db, &child, &steering, Some(&turn)).is_err());
+    steering.session_message = None;
     sessions::append_message(&db, &child, &steering, Some(&turn)).unwrap();
 
     let detail = sessions::get_session(&db, &child).unwrap().unwrap();
@@ -511,4 +513,62 @@ fn callback_deduplicates_only_consumed_identical_turn_bound_replies() {
         assert_eq!(callback.as_ref().map(|m| &m.id), replay.as_ref().map(|m| &m.id));
         assert!(repository::get(&db, &original.id).unwrap().is_some());
     }
+}
+
+#[test]
+fn collaboration_steering_preserves_origin_and_settles_all_receipts() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let source = session(&db, "Source");
+    let target = session(&db, "Target");
+    let original = send(&db, &source, &target, "first");
+    let turn = begin_turn(&db, &target, &original.id, None, None).unwrap();
+    sessions::append_message(&db, &target, &ui("user", &original.content), Some(&turn)).unwrap();
+    let extra = send(&db, &source, &target, "extra");
+    let request = json!({"sessionId":target,"messageId":extra.id,"turnId":turn});
+    handle(&db, "session.collaboration.prepareSteer", &request).unwrap();
+    assert_eq!(get(&db, &extra.id).unwrap().unwrap().status, "queued");
+    let mut row = ui("user", &extra.content);
+    row.id = extra.id.clone(); row.steering = Some(true);
+    row.session_message = Some(repository::origin(&extra));
+    let mut wrong = row.clone(); wrong.content = "forged content".into();
+    assert!(sessions::append_message(&db, &target, &wrong, Some(&turn)).is_err());
+    assert!(sessions::append_message(&db, &source, &row, Some(&turn)).is_err());
+    sessions::append_message(&db, &target, &row, Some(&turn)).unwrap();
+    let bound = get(&db, &extra.id).unwrap().unwrap();
+    assert_eq!(bound.status, "running");
+    assert_eq!(bound.turn_id.as_deref(), Some(turn.as_str()));
+    let detail = sessions::get_session(&db, &target).unwrap().unwrap();
+    assert_eq!(detail.messages.iter().find(|m|m.id==extra.id).unwrap().session_message, row.session_message);
+    sessions::append_message(&db, &target, &ui("assistant", "Both inputs processed"), Some(&turn)).unwrap();
+    sessions::end_turn(&db, &turn, "completed", None, None, false).unwrap();
+    settle_turn(&db, &turn).unwrap();
+    settle_turn(&db, &turn).unwrap();
+    for id in [&original.id, &extra.id] {
+        let receipt = get(&db, id).unwrap().unwrap();
+        assert_eq!(receipt.status, "completed");
+        assert_eq!(receipt.result.as_deref(), Some("Both inputs processed"));
+        let count:i64=db.conn().query_row("SELECT COUNT(*) FROM session_collaboration_messages WHERE reply_to_message_id=?1 AND kind='completion'", params![id],|r|r.get(0)).unwrap();
+        assert_eq!(count,1);
+    }
+    assert!(handle(&db, "session.collaboration.prepareSteer", &request).is_err());
+}
+
+#[test]
+fn upgrades_v24_turn_index_without_losing_receipts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pi.sqlite");
+    let db = Database::open(&path).unwrap();
+    let source = session(&db, "Source"); let target = session(&db, "Target");
+    let original = send(&db, &source, &target, "saved");
+    db.conn().execute_batch("DROP INDEX idx_session_collaboration_turn;
+        CREATE UNIQUE INDEX idx_session_collaboration_turn ON session_collaboration_messages(turn_id) WHERE turn_id IS NOT NULL;
+        PRAGMA user_version=24;").unwrap();
+    drop(db);
+    let migrated = Database::open(&path).unwrap();
+    assert_eq!(get(&migrated, &original.id).unwrap().unwrap().content, original.content);
+    let unique:i64=migrated.conn().query_row("SELECT [unique] FROM pragma_index_list('session_collaboration_messages') WHERE name='idx_session_collaboration_turn'",[],|r|r.get(0)).unwrap();
+    assert_eq!(unique,0);
+    let version:i64=migrated.conn().query_row("PRAGMA user_version",[],|r|r.get(0)).unwrap();
+    assert_eq!(version,crate::db::SCHEMA_VERSION);
 }

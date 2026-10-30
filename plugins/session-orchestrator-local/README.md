@@ -166,3 +166,24 @@ are published from [pi-desktop-plugins](https://github.com/vastsa/pi-desktop-plu
 ## Worker memory selection
 
 The matching AsterDesk Host and local plugin 0.7.2-asterdesk.2 accept optional memoryEnabled on spawn/send. True opts the target into memory; false removes its authorization without deleting records; omission preserves existing/default settings. The desktop memory master switch must already be on for enabling. Assistant memory and other sessions are unchanged. Busy targets must settle before changing authorization. Authorization and delivery are transactional; reuse the same idempotency key only with the same memory choice. Other actions reject the option. Update Host and plugin together; this option is not supported by older hosts.
+
+## Explicit corrections to running work (AsterDesk local revision 3)
+
+`send({ sessionId, message, kind: "message", delivery: "steer" })` requests
+same-turn steering at a safe runtime boundary. `kind` describes message meaning;
+it does not select admission. Omitted `delivery` and `delivery: "queue"` keep the
+old behavior: finish the current turn, then run the next input.
+
+The matching AsterDesk host is required; upgrading the plugin alone does not add
+steering to an older host. The receipt reports `delivery: "steered"`, `"queued"`,
+or `"started"`; this is admission, not completion or proof of task acceptance.
+If the observed turn ended, the original receipt remains queued or starts a new
+turn. An uncertain transport result must be retried with the same idempotency key,
+not resent as a new task. `cleanupPending` means runtime acceptance succeeded but
+queue cleanup needs retry. Do not claim that a merely queued correction is applied.
+
+Steering retains authenticated sender provenance, the target model/configuration,
+and permission ceilings. It cannot grant new user authorization or bypass a
+pending approval. Each accepted correction has its own receipt and settles with
+the receiving turn. Use `notifyOnCompletion: false` for supplemental messages when
+the original task already owns the final callback, avoiding redundant reports.

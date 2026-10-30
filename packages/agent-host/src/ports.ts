@@ -52,6 +52,8 @@ export type TurnSteerRequest = {
   /** The runtime id of the running turn that must receive the input. */
   turnId: string;
   content: string;
+  /** Authenticated collaboration ledger identity, never an ordinary user row ID. */
+  collaborationMessageId?: string;
   sessionMessageId?: string;
   attachments?: AgentPromptAttachment[];
   principal: Principal;
