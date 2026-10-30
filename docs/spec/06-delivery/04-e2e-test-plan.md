@@ -14344,3 +14344,43 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated coverage: assistant-work-links tests cover service projections and
   card state; browser fixture checks the retry label and recovery. Real provider
   fault injection and packaged-app acceptance must be recorded separately.
+
+
+### Personal assistant one-shot reminders (2026-10-30)
+
+- Ask the assistant to remind the user to drink water in two minutes. It must
+  call `AssistantReminder list` for the current Host clock/timezone and persist
+  `create` before claiming registration. The confirmation names the exact local
+  date/time; the same row appears in Tasks and Reports. Missing or ambiguous
+  important time is clarified, not guessed. Repeat with persona time awareness
+  disabled. Worker messages must not become user scheduling authorization.
+- Close the task panel and switch to another conversation. At the deadline,
+  a durable reminder appears in the assistant conversation and an in-app toast
+  may notify the open renderer without changing pages or stopping active work.
+  Confirm no model/worker dispatch at due time. Repeat with the assistant model
+  offline and with an unrelated reply streaming; both the reminder and original
+  reply must remain intact. Pending approvals and composer drafts survive.
+- Edit text/time from the panel and verify the original due time no longer
+  triggers. Cancel another pending row and verify it never delivers. A stale
+  revision must reject rather than overwrite a newer edit. Cancel/update after
+  durable delivery intent must report that the reminder is no longer pending.
+- Reopen the application after a missed deadline. Deliver the overdue reminder
+  once, retain its original due time and mark late delivery. Reopen again and
+  verify no duplicate chat row. A lost append reply retries the same message ID;
+  five failed attempts stop automatically and leave visible failure guidance.
+- Reject ordinary workers, forged owners, extra executable fields, missing
+  revision, missing explicit timezone, invalid calendar dates, past or >366-day
+  deadlines and more than 100 active reminders. Corrupt storage must fail closed.
+  Pending reminders block identity reset before the Host reset call. A deleted
+  or retired owner is never recreated, reassigned or sent a reminder.
+- Evidence: `assistant-reminders.test.mjs`, `assistant-reminder-controller.test.mjs`,
+  `assistant-reminder-delivery.test.mjs`, existing controller/reset regressions,
+  and Host/runtime assistant policy tests. The browser fixture
+  `fixtures/assistant-reminder-browser-check.cjs` mounts the production React
+  component with isolated transport and checks create/edit/cancel. Set
+  `ASTERDESK_TEST_ROOT` and `PI_SCRATCH_DIR`; Playwright lives in scratch.
+- These automated checks do not prove real-model date interpretation, installed
+  Electron behavior, physical sleep/wake, or OS notification visibility. Record
+  those acceptances separately after the user manually restarts the new package.
+  Do not modify the real profile or create live reminders during isolated tests.
+- Contract: [Local one-shot reminders ADR](../../adr/assistant-one-shot-reminders.md).

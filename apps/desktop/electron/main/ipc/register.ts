@@ -232,6 +232,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   const assistant = dependencies.assistantController as ReturnType<typeof createAssistantController> | undefined;
   if (assistant) {
     for (const [channel, action] of [
+      [IPC.invoke.assistantReminder, (input: unknown) => assistant.reminderFromUi(input)],
       [IPC.invoke.assistantSnapshot, () => assistant.snapshot()],
       [IPC.invoke.assistantOpen, (value: any) => assistant.open(value)],
       [IPC.invoke.assistantRestart, (value: any) => assistant.restart(value)],

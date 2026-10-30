@@ -2279,3 +2279,32 @@ returns `{ ok: true }` and forwards to host `providers.reorder`. The sandboxed
 preload permits this channel through the shared IPC registry. Invalid placement
 or missing providers returns `INVALID_PARAMS`; configuration and defaults are
 unchanged. See [provider configuration](12-provider-config-schema.md).
+
+
+## Desktop one-shot reminder management
+
+The additive `IPC.invoke.assistantReminder` channel
+(`asterdesk/assistant/reminder`) accepts a reminder command with optional
+`requestId`. Desktop create requires a stable nonempty request ID; list,
+update and cancel do not create a new registration. Only the trusted main window
+may invoke this channel. It is not in the plugin/internal invoke map or RACP.
+The controller selects the current assistant owner; callers cannot select a
+session, ledger path, project or executable action.
+
+Commands: `list`; `create` with text and explicit-offset ISO dueAt; `update`
+with id/revision and optional text/dueAt; `cancel` with id/revision. Runtime
+validation rejects malformed inputs and unknown properties. Results include
+`now`, `timeZone`, `reminders`, and optionally `reminder`/`scheduledFor`.
+`AssistantSnapshot.reminders` is additive/optional for older clients.
+
+`AssistantReminder` is the authenticated assistant-only local tool using the
+same controller and the tool-call ID as registration key. Both runtime and Host
+policy enforce this boundary; model/persona text never authorizes a worker.
+
+After durable Host append, `IPC.event.assistantReminderDelivered`
+(`asterdesk/assistant/reminderDelivered`) carries `{sessionId, message}`. This
+is not an AgentEvent or a new model turn. The renderer deduplicates by stable
+message ID, preserves active streaming/approval/draft state, and never navigates
+automatically. Missing an event does not remove the durable chat message.
+See [the reminder ADR](../../adr/assistant-one-shot-reminders.md) for ownership,
+recovery, cancellation boundaries and local-availability limitations.

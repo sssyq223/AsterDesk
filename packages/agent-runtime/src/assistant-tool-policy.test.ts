@@ -5,6 +5,8 @@ describe("assistant management tool policy", () => {
   it("allows only exact registered management names", () => {
     expect(assistantToolAllowed("AssistantStatus")).toBe(true);
     expect(assistantToolAllowed("AssistantProposeTask")).toBe(true);
+    expect(assistantToolAllowed("AssistantReminder")).toBe(true);
+    expect(assistantToolAllowed("AssistantReminder ")).toBe(false);
     expect(assistantToolAllowed("plugin_pi_session_orchestrator_SessionTask")).toBe(true);
     for (const name of ["plugin_pi_session_orchestrator_SessionTask ", "plugin_pi_session_orchestrator_Exec", "plugin_evil_SessionTask"]) expect(assistantToolAllowed(name)).toBe(false);
     for (const name of ["Bash", "Read", "Write", "Edit", "PatchEdit", "ToolSearch", "Skill", "SessionTask", "AssistantStatus ", "assistantstatus", "AssistantDispatch", "plugin_pi_browser_Browser", "mcp_execute", ""]) {

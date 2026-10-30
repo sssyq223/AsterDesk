@@ -558,8 +558,10 @@ export type MemoryCandidate = {
   resolvedAt?: number;
 };
 export const api = {
+  onAssistantReminderDelivered: (listener: (value: { sessionId: string; message: import("@asterdesk/shared").UiMessage }) => void) => window.piDesktop?.on(IPC.event.assistantReminderDelivered, value => listener(value as { sessionId: string; message: import("@asterdesk/shared").UiMessage })) ?? (() => undefined),
   onAssistantTasksChanged: (listener: () => void) => window.piDesktop?.on(IPC.event.assistantTasksChanged, () => listener()) ?? (() => undefined),
   assistantRestart: (input: { requestId: string; confirmed: true }) => invoke<{sessionId:string;retiredSessionIds:string[]}>(IPC.invoke.assistantRestart, input),
+  assistantReminder: (input: import("@asterdesk/shared").AssistantReminderCommand & { requestId?: string }) => invoke<import("@asterdesk/shared").AssistantReminderResult>(IPC.invoke.assistantReminder, input),
   assistantSnapshot: () => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantSnapshot),
   assistantOpen: (projectPath?: string) => invoke<{projectPath:string;sessionId:string}>(IPC.invoke.assistantOpen, projectPath),
   assistantCreate: (input: import("@asterdesk/shared").AssistantCreateInput) => invoke<import("@asterdesk/shared").AssistantSnapshot>(IPC.invoke.assistantCreate, input),

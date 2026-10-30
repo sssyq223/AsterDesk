@@ -23,6 +23,7 @@ import type { RuntimeState } from "./context";
 import type { FinishTurn } from "./plans";
 
 export type SidecarRuntimeDependencies = {
+  assistantReminder?: (sessionId: string, toolCallId: string, args: unknown) => Promise<unknown>;
   assistantManagementStatus?: (sessionId: string, lookup?: { sessionQuery?: string; offset?: number; projectPath?: string }) => Promise<unknown>;
   assistantProposeTask: (sessionId: string, toolCallId: string, args: any) => Promise<unknown>;
   isAssistantSession: (sessionId: string) => Promise<boolean>;
@@ -61,6 +62,7 @@ export type SidecarRuntimeDependencies = {
 };
 
 export function createSidecarRuntime({
+  assistantReminder,
   assistantManagementStatus,
   assistantProposeTask,
   isAssistantSession,
@@ -531,6 +533,10 @@ export function createSidecarRuntime({
   s.setLocalTool("AssistantProposeTask", async ({ sessionId, toolCallId, args }) => ({
     ok:true, content:JSON.stringify(await assistantProposeTask(sessionId, toolCallId, args))
   }));
+  s.setLocalTool("AssistantReminder", async ({ sessionId, toolCallId, args }) => {
+    if (!assistantReminder) throw new Error("Assistant reminders unavailable");
+    return { ok: true, content: JSON.stringify(await assistantReminder(sessionId, toolCallId, args)) };
+  });
   s.setLocalTool("AssistantStatus", async ({ sessionId, args }) => {
     if (!assistantManagementStatus) throw new Error("Assistant management is unavailable");
     return {ok:true,content:JSON.stringify(await assistantManagementStatus(sessionId, args as { sessionQuery?: string; offset?: number; projectPath?: string }))};

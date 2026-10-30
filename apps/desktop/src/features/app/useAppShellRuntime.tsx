@@ -12,6 +12,7 @@ import {
   type ShortcutPlatform,
 } from "@asterdesk/shared";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createReminderDeliveryHandler } from "../../lib/assistant-reminder-delivery";
 import { useTranslation } from "react-i18next";
 import { installRendererApi } from "../../capture/renderer-api";
 import { StartupSplash } from "../../components/StartupSplash";
@@ -679,6 +680,10 @@ export function useAppShellRuntime() {
         })
         .catch(() => undefined);
     });
+    const offReminder = api.onAssistantReminderDelivered(createReminderDeliveryHandler({
+      update: updater => useAppStore.setState(state => updater(state)),
+      notify: text => useAppStore.getState().showToast(text),
+    }));
     const offSessionsChanged = api.onSessionsChanged((event) => {
       const store = useAppStore.getState();
       const revealImportedProjects =
@@ -827,6 +832,7 @@ export function useAppShellRuntime() {
       offBrowserPreview();
       offHostStatus();
       offNotificationChanged();
+      offReminder();
       offSessionsChanged();
       offNotificationActivated();
       window.removeEventListener("keydown", onKey);

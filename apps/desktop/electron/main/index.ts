@@ -1103,6 +1103,7 @@ const sessionCollaboration = createSessionCollaborationService({
 });
 
 const assistantController = createAssistantController({
+  reminderDelivered: (sessionId, message) => sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message }),
   dataDir, host: () => host, available: () => !!host && !!agentHostBridge && !quitting,
   collaboration: sessionCollaboration,
   changed: () => sendToRenderer(IPC.event.assistantTasksChanged, {}),
@@ -1168,6 +1169,7 @@ const eventPersistence = createEventPersistence({
 const { persistAgentEvent } = eventPersistence;
 
 const sidecarRuntime = createSidecarRuntime({
+  assistantReminder: (sessionId, toolCallId, args) => assistantController.reminder(sessionId, toolCallId, args),
   assistantManagementStatus: (sessionId, lookup) => assistantController.managementStatus(sessionId, lookup),
   assistantProposeTask: (sessionId, toolCallId, args) => assistantController.proposeTask(sessionId, toolCallId, args),
   isAssistantSession: sessionId => assistantController.isAssistantSession(sessionId),
