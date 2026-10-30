@@ -265,7 +265,7 @@ test("stopping a turn undoes an unanswered prompt or settles the partial reply",
 test("delete remains on user turns and is removed from assistant toolbar", async () => {
   const storeSource = await readStoreSource();
   assert.match(storeSource, /deleteMessage:\s*async \(messageId\)/);
-  assert.match(storeSource, /replaceSessionMessages\(sessionId,\s*next\)/);
+  assert.match(storeSource, /deleteSessionMessage\(sessionId,\s*messageId\)/);
   assert.match(transcriptSource, /deleteMessage\(message\.id\)/);
   assert.match(transcriptSource, /chat\.deleteMessage/);
   assert.match(transcriptSource, /const editableUserMessage = isUser && !isSessionMessage;/);
@@ -277,7 +277,7 @@ test("editing a user prompt regenerates it and keeps the old branch reachable", 
   const storeSource = await readStoreSource();
   // Edit lives on the user turn (the prompt is what gets rewritten), not on
   // the assistant answer.
-  assert.match(transcriptSource, /editUserMessage\(message\.id, next, message\.attachments\)/);
+  assert.match(transcriptSource, /editUserMessage\(message\.id, next, editAttachments\)/);
   assert.match(transcriptSource, /className="message-edit-input selectable"/);
   assert.match(transcriptSource, /chat\.editMessage/);
   assert.match(transcriptSource, /const retryEdit = async \(\)/);

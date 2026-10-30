@@ -39,6 +39,10 @@ Required (all **implemented**):
   dispatch. DOM field focus or WebContents focus alone is insufficient: Electron
   may route text to the embedder's active editor. Hidden/unfocusable/destroyed
   targets fail with `BROWSER_INPUT_FOCUS_FAILED`, never fallback to host input.
+  The DOM host also blocks pointer/CDP input while the dock is animating or
+  exiting: a clipped, moving target must not receive stale-coordinate input.
+  Local clipping can only restrict main-issued guest visibility, not authorize
+  a new guest, URL, partition or main-frame IPC sender.
   Owning surfaces replace the popup handler with their own URL policy; omission
   still denies popups instead of inheriting Chromium defaults.
 - Preload exposes a whitelist-checked `invoke`/`on` bridge only

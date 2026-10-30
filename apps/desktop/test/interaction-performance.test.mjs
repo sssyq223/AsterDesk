@@ -313,7 +313,7 @@ test("motion feedback is composited, bounded, and accessible", () => {
   assert.match(styles, /@keyframes route-surface-in/);
   assert.match(styles, /@keyframes work-panel-in/);
   assert.match(styles, /@keyframes work-panel-out/);
-  assert.match(styles, /translateX\(8px\)/);
+  assert.match(styles, /min-width: var\(--work-panel-width\)/);
   assert.match(styles, /\.composer-shell:focus-within/);
   assert.match(styles, /\.app-shell:has\(\.app-scenic-backdrop\[data-active="true"\]\)[\s\S]*?backdrop-filter:\s*blur/);
   assert.match(styles, /\.chat-error-notice > span[\s\S]*?overflow-wrap:\s*anywhere/);

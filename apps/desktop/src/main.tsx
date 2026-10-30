@@ -6,6 +6,8 @@ import { catalogs, flattenCatalog, resolveLocale } from "@asterdesk/i18n";
 import { MAC_TRAFFIC_LIGHT_EDGE_DIP } from "@asterdesk/shared";
 import App from "./App";
 import { PluginLauncher } from "./components/PluginLauncher";
+import { NativeTitleTooltipHost } from "./components/NativeTitleTooltipHost";
+import { useAppStore } from "./stores/app-store";
 import { initLanguageSync, resolveOsLocale } from "./lib/app-language";
 import { installScrollbarReveal } from "./lib/scrollbar-reveal";
 import "./styles/globals.css";
@@ -59,10 +61,17 @@ if (!rootEl) {
   throw new Error("root element missing");
 }
 
+function RendererTooltips() {
+  const sessionId = useAppStore((state) => state.activeSessionId);
+  const page = useAppStore((state) => state.page);
+  return <NativeTitleTooltipHost resetKey={`${page}:${sessionId ?? ""}`} />;
+}
+
 try {
   ReactDOM.createRoot(rootEl).render(
     <React.StrictMode>
       {rendererSurface === "plugin-launcher" ? <PluginLauncher /> : <App />}
+      <RendererTooltips />
     </React.StrictMode>,
   );
 } catch (error) {

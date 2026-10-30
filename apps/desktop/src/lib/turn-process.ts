@@ -113,11 +113,19 @@ export function shouldAutoOpenTurnProcess(
   return isActive;
 }
 
+/** Failed partials remain readable even when subsequent work collapses. */
+export function isFailedAssistantPart(part: AssistantTurnPart): boolean {
+  return part.kind === "message" && part.message.role === "assistant" &&
+    Boolean(part.message.error || part.message.status === "aborted" ||
+      part.message.status === "error");
+}
+
 /**
  * Only a trailing assistant text can be the answer: text followed by tools is
  * progress. The stream carries no final-answer marker, so a live trailing text
  * remains visible until a later activity establishes that it was intermediate.
- * Errors remain outside the disclosure even when more activity follows them.
+ * Interrupted/error text followed by resumed work stays at its original
+ * process position and remains visible when the disclosure is collapsed.
  */
 export function projectTurnProcess(entry: AssistantTurnEntry) {
   const last = entry.parts.filter((part) =>
@@ -125,7 +133,7 @@ export function projectTurnProcess(entry: AssistantTurnEntry) {
       (part.kind !== "message" || part.message.role !== "user"),
   ).at(-1);
   const answer =
-    last?.kind === "message" && last.message.content.trim()
+    last?.kind === "message" && (last.message.content.trim() || isFailedAssistantPart(last))
       ? last
       : undefined;
   const process: AssistantTurnPart[] = [];
@@ -133,8 +141,7 @@ export function projectTurnProcess(entry: AssistantTurnEntry) {
   const trailingMessages: Extract<AssistantTurnPart, { kind: "message" }>[] = [];
   const answerIndex = answer ? entry.parts.indexOf(answer) : -1;
   for (const part of entry.parts) {
-    if (part.kind === "message" && part.message.role === "assistant" &&
-        (part === answer || part.message.error || part.message.status === "aborted" || part.message.status === "error")) {
+    if (part.kind === "message" && part === answer) {
       responses.push(part);
     } else if (answerIndex >= 0 && entry.parts.indexOf(part) > answerIndex &&
         part.kind === "message" && part.message.role === "user") {
@@ -381,16 +388,27 @@ export function projectRuntimeTurnTimings(
     const pendingTiming = [...previous.values()].findLast(
       (timing) => timing.turnId.startsWith("pending:") && timing.endedAt === undefined,
     );
+    // A live pending clock already includes send/preparation time. Runtime
+    // adoption and reconnect status must never move that same clock forward.
+    // A completed attempt or a different real turn still starts a fresh clock.
+    const continuousStartedAt = (source: RuntimeTurnTiming): number | undefined => {
+      const previousStart = turnProcessTiming([], source).startedAt;
+      const continuous = source.endedAt === undefined && source.status === undefined &&
+        (source.turnId === requestTurnId || source.turnId.startsWith("pending:"));
+      return continuous && previousStart !== undefined && validActiveStartedAt !== undefined
+        ? Math.min(previousStart, validActiveStartedAt)
+        : validActiveStartedAt ?? previousStart ?? requestStartedAt;
+    };
     if (requestTurnId && requestTiming?.turnId !== requestTurnId) {
       const source = activeTiming ?? requestTiming ?? pendingTiming;
       next = new Map(next).set(request.id, source
         ? source.turnId === requestTurnId
-          ? validActiveStartedAt === undefined ? source : { ...source, startedAt: validActiveStartedAt }
+          ? continuousStartedAt(source) === source.startedAt ? source : { ...source, startedAt: continuousStartedAt(source) }
           : {
               // A new runtime identity must not inherit the previous runtime's
               // finish/status, even when both belong to the same user request.
               turnId: requestTurnId,
-              startedAt: validActiveStartedAt ?? turnProcessTiming([], source).startedAt ?? requestStartedAt,
+              startedAt: continuousStartedAt(source),
             }
         : {
             turnId: requestTurnId,

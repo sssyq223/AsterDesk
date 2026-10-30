@@ -594,8 +594,11 @@
  * panel changes MainPane width. AppShell ownership keeps it available on every
  * non-Settings route and above the panel header throughout both animations. */
 .app-work-panel-toggle {
+  width: var(--ds-titlebar-button-width);
+  min-width: var(--ds-titlebar-button-width);
+  height: var(--ds-toolbar-height);
   position: fixed;
-  top: calc((var(--ds-toolbar-height) - var(--ds-work-panel-toggle-size)) / 2);
+  top: 0;
   z-index: 30;
   pointer-events: auto;
   -webkit-app-region: no-drag;
@@ -629,9 +632,7 @@
 
 :root[data-platform="win32"] .app-work-panel-toggle,
 :root[data-platform="linux"] .app-work-panel-toggle {
-  right: calc(
-    var(--ds-window-controls-width) + var(--ds-work-panel-control-gap)
-  );
+  right: var(--ds-window-controls-width);
 }
 
 /* The macOS traffic lights own the window's top-left corner. Everything below
@@ -1007,12 +1008,12 @@
   right: 0;
   z-index: 1000; /* above every renderer surface and draggable titlebar */
   display: flex;
-  align-items: center;
+  align-items: stretch;
   width: var(--ds-window-controls-width);
   height: var(--ds-toolbar-height);
   box-sizing: border-box;
   padding-right: var(--ds-window-controls-edge-inset);
-  gap: var(--ds-work-panel-control-gap);
+  gap: 0;
   /* Paint a separate full hit band so page content cannot show through the
    * controls and panel actions cannot read as part of the same button group. */
   background: var(--ds-bg-primary);
@@ -1046,10 +1047,10 @@
   pointer-events: auto;
   box-sizing: border-box;
   display: inline-flex;
-  height: var(--ds-work-panel-toggle-size);
-  width: var(--ds-work-panel-toggle-size);
-  min-width: var(--ds-work-panel-toggle-size);
-  flex: 0 0 var(--ds-work-panel-toggle-size);
+  height: var(--ds-toolbar-height);
+  width: var(--ds-titlebar-button-width);
+  min-width: var(--ds-titlebar-button-width);
+  flex: 0 0 var(--ds-titlebar-button-width);
   align-items: center;
   justify-content: center;
   border: 0;

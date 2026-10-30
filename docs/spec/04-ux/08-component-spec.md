@@ -1752,14 +1752,23 @@ Single message render — either user (plaintext) or assistant (markdown streami
   (D157).
 - Assistant meta: optional model badge under the answer. The compact
   Codex-style context inspector lives in the composer right toolbar,
-  immediately left of the model × reasoning chip, and always mirrors the
-  newest assistant turn that reported usage (D347). Occupancy, remaining
-  capacity, used/window counts, turn total, and provider
-  input/output/cache/reasoning/hit-rate are that turn's newest usage-bearing
-  assistant message (the last model request), using
-  `input + output + reasoning + cacheRead + cacheWrite` (D355). They are not
-  the sum of every model call in the visual tool-loop. It is hidden until that
-  usage exists. The trigger keeps a small capacity ring beside the
+  immediately left of the model × reasoning chip. Provider
+  input/output/cache/reasoning/hit-rate describe the newest usage-bearing
+  assistant request, not the sum of the visual tool-loop (D347, D355).
+  Occupancy and remaining capacity instead use the effective runtime context
+  estimate or its identity- and generation-matched display cache; historical
+  provider usage is never a substitute. Unknown occupancy displays `—`, not
+  zero. Opening an existing session actively reads status without sending a
+  prompt or creating an Agent. Missing estimates retry at 400, 1200, 3000 and
+  6000 ms, then back off to 30 seconds and a 60-second cap while foreground
+  and unknown. Success, hiding, switching and unmount stop scheduled reads.
+  Backend readiness, focus, visibility and reconnect can accelerate recovery.
+  Only one read is in flight per hook. Session/turn/checkpoint
+  changes cancel obsolete reads. A running flag without numbers cannot block
+  a fresh status read, but cannot reuse an idle cache either. Settled estimates
+  remain usable after terminal events; a new checkpoint requires its own
+  generation. The inspector is hidden until request usage exists. The trigger
+  keeps a small capacity ring beside the
   percentage and omits the redundant `Context` label; the leading figure
   (ring arc, percentage, token label, popover heading, tooltip, and
   `aria-label`) follows `settings.contextUsageDisplay` — `"remaining"`
@@ -2093,6 +2102,15 @@ twice.
   a run that printed nothing opens on an empty body, not on its arguments.
 - Every block exposes a compact copy action that copies the full payload, not
   the visible slice.
+- Historical UI windows request at most ten complete conversations with soft
+  512 KiB / 256-record budgets; one oversized conversation remains readable.
+  Tools use a 4 KiB display preview while ordinary text keeps the 64 KiB limit.
+- A display-truncated tool loads its exact complete message only when opened.
+  Loading and recoverable errors remain visible alongside the preview. Full
+  details reuse these blocks and copy controls, stay component-local, and never
+  replace transcript/model caches. Collapse, pane switch, unmount, and message
+  replacement invalidate late completions. Execution-side truncation and
+  permission restrictions are unchanged by this display-only read.
 
 ### 9.4 Layout
 
@@ -3779,3 +3797,12 @@ match the requested deletion. Never trim leading newlines or normalize all BRs.
 Remember proven placeholder nodes weakly so native redo cannot restore them.
 Explicit line breaks, IME composition, file references, and chip deletion retain
 their normal behavior. The input owns and disposes the native event listeners.
+
+### Settings capability panel spacing
+
+MCP, Skills and Subagents share a 16px panel inset in both themes, including
+loading, empty and populated states. Group labels and row tiles align to that
+inset. Keep 12px between a group header and its list, 20px before the next group,
+and 8px between tiles. Subagents must not override that shared tile gap.
+Preserve existing row padding, typography, truncation, focus rings and controls;
+these spacing rules do not apply to other settings panels.

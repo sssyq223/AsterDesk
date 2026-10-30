@@ -833,22 +833,22 @@
  * inheriting a message row's geometry. */
 .sideask-panel-toggle {
   position: fixed;
-  top: calc((var(--ds-toolbar-height) - var(--ds-work-panel-toggle-size)) / 2);
+  top: 0;
   /* Keep the SideAsk control immediately left of the right-panel toggle.
      Both controls share the same viewport chrome lane; anchoring this one to
      the shell made it overlap or drift into the sidebar when the main pane
      was resized. */
   right: calc(
-    var(--ds-window-controls-width) + var(--ds-work-panel-toggle-size) +
-      2 * var(--ds-work-panel-control-gap)
+    var(--ds-window-controls-width) + var(--ds-titlebar-button-width) +
+      var(--ds-work-panel-control-gap)
   );
   z-index: 1201;
   pointer-events: auto;
   -webkit-app-region: no-drag;
   app-region: no-drag;
   display: inline-flex;
-  width: var(--ds-work-panel-toggle-size);
-  height: var(--ds-work-panel-toggle-size);
+  width: var(--ds-titlebar-button-width);
+  height: var(--ds-toolbar-height);
   box-sizing: border-box;
   align-items: center;
   justify-content: center;

@@ -23,6 +23,23 @@
 
 ## 1. Goals
 
+### E2E-TRANSCRIPT-budgeted-tool-details
+
+- Use synthetic history with more than ten turns, a turn above 512 KiB / 256
+  records, tool results above 64 KiB, and ordinary assistant text above 4 KiB.
+- Switch sessions, refresh, load earlier, and navigate a search hit. Verify UI
+  requests pass both budgets, ordinary pages retain complete turns (at most ten),
+  and one oversized turn remains accessible. Ordinary text retains its old cap.
+- Collapsed tools make no detail requests. Open a display-truncated row and
+  verify one exact-ID read, a busy state, and the original full text/copy value
+  through the existing tool presentation. Execution truncation stays visible.
+- Delay the response, collapse or switch panes/messages/revisions, then settle
+  it: no stale full content may appear or enter the session cache. Reopen and
+  simulate a read error/missing message; Retry must recover without duplicates.
+- Automated boundary/hook coverage: `tool-message-detail.test.mjs`,
+  `history-read-contract.test.mjs`, and `transcript-reading.test.mjs`.
+  Native-app E2E remains a separate validation step; these tests use no real data.
+
 ### E2E-PLUGIN-appearance-extension-lifecycle
 
 - **Preconditions:** A fixture plugin declares `ui.theme`, `ui.settings`, one
@@ -976,6 +993,27 @@ identify the platform validation still needed.
   `browser-preview-tool`); full Electron journey pending
 
 ##### ADR 0303: DOM guest overlay/lifecycle gate
+
+- Titlebar geometry: in plain-chat and open-work-panel layouts, visible window
+  buttons and standalone SideAsk/dock controls are 44px wide and fill the 46px
+  titlebar. Their SVG centers, sidebar brand and conversation title line boxes
+  share the 23px vertical center (allow 1px rounding). Window controls are
+  contiguous and Close reaches the right edge. Hover must fill the hit target;
+  internal work-panel and preview toolbar buttons retain their compact size.
+
+- Trigger a real ToastHost error over the browser. Its body portal must paint
+  and hit-test above the guest even when `.app-shell` has `isolation: isolate`.
+  Assert actual overlap; a toast outside the guest rectangle is not evidence.
+
+- Dock motion: sample opening and closing intermediate frames. Inner content
+  width and page viewport must stay constant while the dock clip changes. Guest
+  clip/opacity must follow the dock, and disappear synchronously on unmount even
+  before a main hide reply. Reject CDP input during motion/exit. Preserve page
+  identity, form and scroll state; no screenshot replacement or reparenting.
+- In the built app, alternate a browser session with a plain session, manually
+  toggle the panel, and reverse the switch before exit completes. The destination
+  must win without a stale callback closing it. Repeat with reduced motion.
+  `scripts/e2e-work-panel-guests.mjs` records intermediate geometry in scratch.
 
 - Input isolation regression: focus a sentinel host draft, focus only the guest
   DOM field, then use public CDP `Input.insertText` / `Input.dispatchKeyEvent` /
@@ -3626,10 +3664,10 @@ identify the platform validation still needed.
   an outside click, or Escape, which returns focus to the trigger. Provider
   values remain exact, tool values remain visibly approximate through the `~`
   aggregate total, and no per-tool list, source badge, progress bar, or
-  explanatory estimate paragraph is rendered. Occupancy, turn total, and
-  provider cache/input/output/reasoning/hit-rate are the last usage-bearing
-  assistant message, not the summed tool-loop, so cache read stays on the
-  same scale as the context window. The cache hit rate is omitted
+  explanatory estimate paragraph is rendered. Occupancy uses the effective
+  runtime context estimate, never historical request usage. Provider
+  cache/input/output/reasoning/hit-rate remain the last usage-bearing request,
+  not the summed tool-loop. The cache hit rate is omitted
   when cache-read metadata is absent rather than inferred. A published 1m-class
   limit (for example `gpt-5.6-luna` at 1,050,000 tokens) is shown instead of
   128k, the same effective window is used by the agent runtime, and a non-default
@@ -3647,6 +3685,19 @@ identify the platform validation still needed.
 - **Status**: Unit-covered (`transcript-style.test.mjs`,
   `context-usage.test.mjs`, `latest-turn-context.test.mjs`, runtime
   usage mapping); full scenario Draft
+- **Cold-open recovery regression:** In an isolated profile, open an existing
+  session with request usage but no runtime or display cache; do not send.
+  Delay backend availability beyond all four quick retry delays. Without a
+  ready event or user input, confirm the foreground low-frequency retry recovers
+  the percentage; hiding pauses reads and success stops them. There must be no
+  prompt/Agent creation or provider request. Repeat
+  with an unknown running/preparing frame, a focus/visibility reconnect, and
+  a session switch while a response is delayed. Old session/turn/checkpoint
+  responses must not publish. Terminal events retain a valid estimate; a
+  committed compaction accepts only the new generation. Errors remain `—`,
+  not historical usage or fake zero. Unit coverage:
+  `context-usage-snapshot.test.mjs`, `context-status.test.mjs`; isolated Electron
+  no-send verification remains a separate release/candidate gate.
 
 #### E2E-061a: Regenerate replaces the current turn in place
 
@@ -4531,6 +4582,32 @@ identify the platform validation still needed.
 - **Milestone**: M5
 - **Status**: Unit-covered (`icon-tooltip.test.mjs` source contract); rendered
   pointer/Escape/blur validation Draft
+
+#### E2E-UI-native-title-theme: Shell HTML titles use the shared tooltip
+
+- **Preconditions**: A queue row with long text, an HTML-title-only control, a
+  disabled titled button, and existing `Tooltip` / `TooltipButton` controls.
+- **Steps**: Hover queue text, update its title while hovered, insert a titled
+  node, change/remove/empty its title, and focus a titled control. Traverse
+  inherited titles and an empty-title boundary. Move between these controls and
+  explicit shared tooltips. Scroll, click, press Escape, blur, remove the anchor,
+  and switch sessions, both during the delay and while the tooltip is visible.
+- **Expected**: One shared rounded/shadowed bubble after 300ms; no nonempty native
+  title remains on adopted shell nodes. Queue geometry/direct children and hit
+  targets stay unchanged. Disabled hover works. Title-only names are preserved
+  without overriding explicit ARIA, visible text, or associated labels. All exit
+  paths cancel pending hints. iframe/webview/document titles and guest content
+  remain untouched. Portal overlays are covered. Streaming mutations do not
+  rescan the document, and host teardown restores the original attributes.
+- **Specs linked**: `04-ux/07-ui-design-system.md §11.7`
+- **Automation**: `node --test apps/desktop/test/native-title-tooltip.test.mjs`
+  (isolated Chromium, actual React host/shared hook/queue component; browser path
+  may be supplied with `ASTERDESK_TEST_BROWSER`; temporary files use
+  `PI_SCRATCH_DIR` or the OS temporary directory). Existing source contracts:
+  `node --test apps/desktop/test/icon-tooltip.test.mjs`.
+- **Status**: Component/browser interaction coverage implemented and run on
+  Windows Edge. Full Electron/native-pointer and assistive-technology checks
+  remain manual; no release packaging or user-profile access is required.
 
 #### E2E-UI-row-actions-do-not-swallow-the-row-click: A hidden row action is inert
 
@@ -13806,6 +13883,24 @@ plugin-form fixtures in an isolated temporary directory at runtime.
 - **Specs:** 04-ux/06-settings-ia, 04-ux/08-component-spec,
   04-ux/09-interaction-patterns; ADR turn-process-and-thinking-display.
 
+### E2E-CHAT-reconnect-partial-order
+
+- **Preconditions:** An isolated fixture with a partial assistant answer, provider
+  retry, steering input, resumed assistant text, and a subsequent tool call.
+- **Steps:** Close the old partial as aborted on retry recovery. Continue tools,
+  show a waiting/retry phase, then finish with a final answer. Repeat with a
+  second interruption, an error partial, no final answer, and a normal new user
+  boundary. Reload and collapse the completed turn's process.
+- **Expected:** Old partial, steering, resumed work and waiting phase retain
+  their chronological order, with each message displayed once. Earlier failed
+  text stays readable after collapse rather than being extracted below newer
+  messages. A genuinely trailing stopped answer stays ahead of trailing steering.
+  No transcript rewrite, runtime retry change or hidden failure text is required.
+- **Automation:** `reconnect-order.test.mjs` tests production projection and
+  React SSR, including collapsed visibility. `turn-process*.test.mjs` and
+  `assistant-turns.test.mjs` retain the existing stop, compaction and steering
+  contracts. Packaged desktop/provider reconnect acceptance remains separate.
+
 ### E2E-RPC-unicode-separators
 
 - **Preconditions:** Built host-core, shared package and agent runtime; isolated
@@ -13946,6 +14041,12 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Packaged live acceptance (pending): ask the assistant to inspect a named worktree read-only. Verify it discovers the path via AssistantStatus, displays that path in the confirmation card and creates/reuses an authorized worker in exactly that directory. Observe result reporting; do not treat a proposal or test pass as dispatch or user acceptance.
 - Existing session-choice confirmation and old tasks are intentionally unchanged. Do not resume or rewrite an old wrong-directory task during verification.
 
+### Assistant pathless identity ledger compatibility
+
+- Version-1 controller session entries may omit `projectPath`; a provided value must remain a non-blank string. New environment assistants are pathless, while existing project-bound entries remain unchanged. Identity reads must not migrate or rewrite the ledger, and corruption must fail closed rather than return ordinary-session permissions.
+- Automated: `assistant-controller.test.mjs` loads scratch-only pathless/project-bound ledgers, checks ordinary=false and assistant=true, unchanged bytes/file metadata, source-scoped task listing, explicit-project proposal guards, invalid provided paths and damaged ledgers. The production `resolveAgentRuntimeLaunch` is exercised with the real controller and mocked Host/provider dependencies for both identities and corruption; this is not an Electron/model send test.
+- Packaged acceptance (pending): in an isolated profile with a valid pathless assistant identity, send an ordinary chat and verify its response; reopen the assistant and verify its identity/restrictions remain intact. Repeat checks from "Message deletion and attachment editing regression" below. Do not modify production ledgers or reset user data as a workaround.
+
 ### Assistant single confirmation for initial session selection
 
 - Proposals include bounded same-workspace session candidates and optional sessionId recommendation. The first confirmation card lets the user choose a fresh worker or eligible existing context. Changing the selection clears consent. Recommendations are not authorization. The create endpoint allows selection changes only, retaining exact proposal objective, acceptance, directory and schedule checks.
@@ -13954,6 +14055,33 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated: first-card selection/consent reset; recommendation override; repeat confirmation and restart; fresh worker despite existing candidates; direct reuse and fresh review; stale candidate rejection before grant; post-confirmation busy state; dispatch-time busy pause and recovery; duplicate delivery receipt replay without consuming additional budget.
 - Packaged live acceptance remains pending: confirm a read-only proposal once, observe execution in the selected workspace/session and subsequent independent review/report. Verify busy-target conflict messaging and both assistant chat/task-panel entry points. Do not equate deterministic tests with real-model or user acceptance.
 
+### Message deletion and attachment editing regression (2026-10-29)
+
+- Run `node scripts/e2e-message-actions.mjs` after desktop and Host builds, with
+  `ASTERDESK_HOST_BIN` selecting the matching binary. It creates only disposable
+  profiles/local PNG attachments and never sends a model request.
+- Verify the edit form previews each attachment, individual removal affects only
+  the draft, Cancel restores the original attachments, text-only resend remains
+  enabled, and removing the final attachment from an image-only message disables
+  empty submission. Removing every attachment must pass an explicit empty array.
+- Both hover-button and context-menu deletion require the same in-app modal.
+  Verify localized title, role-specific scope, Confirm/Cancel, initial Cancel
+  focus, keyboard containment and focus restoration; no archive-erasure claims.
+  Cancel, Escape and backdrop dismissal preserve messages. Confirm exactly once
+  removes the original target; repeated clicks while pending cannot resubmit.
+- Switch sessions while open (including same-ID messages and switching back),
+  remove the target, or start a turn: the dialog closes and stale callbacks do
+  not delete. Read-only and collaboration restrictions remain unchanged; store
+  errors remain visible. Deterministic coverage: `message-delete-dialog.test.mjs`
+  plus `transcript-action-recovery.test.mjs`; the isolated Electron script covers
+  both entry points, cancellation/Escape, focus and confirmed durable deletion.
+- Delete an earlier user message: its reply disappears, later turns remain, and
+  the next session read responds. The renderer must never fetch full history or
+  send retained images/content to the delete endpoint. Verify an over-64-MiB
+  fixture in `sessions::tests::delete_message_handles_history_larger_than_rpc_limit`.
+- Busy sessions, collaboration messages, missing identities and an undrained
+  persistence outbox reject without mutation. Failure releases locks so a later
+  attempt can succeed; late results must not replace another session's UI.
 ### Assistant task proposal dialog (2026-10-27)
 
 - Task proposals use the shared central portal dialog with native-view shielding, bounded inner scrolling, Escape/backdrop closing and keyboard focus containment. The compact reopen launcher is portaled outside transcript flow; proposal/history height must not displace chat messages.
@@ -14116,3 +14244,35 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated: real SQLite/Host RPC `assistant_identity_lookup_*` tests and `assistant-identity-launch.test.mjs` (actual `resolveAgentRuntimeLaunch` wired to the real controller, filesystem/task-store spies, policy and no-rewrite assertions), plus controller/restart suites. These are deterministic integration tests, not packaged/provider E2E.
 - Cold-start regression: complete the atomic Host identity migration, corrupt or make the legacy controller unreadable, close and reopen the real SQLite database. Ordinary identities remain ordinary, registered assistants retain execution restrictions, and retired identities stay retired without rereading local scheduling files. Empty legacy profiles also persist completion. Failed first imports must not persist completion or partially import identities.
 - Pending packaged acceptance: use only a disposable profile and verify successful ordinary send plus visible assistant task errors, both before and after application restart. A corrupt identity index before the first successful migration still fails initialization closed; this change does not guess unimported identities or claim automatic repair of damaged legacy profiles.
+### Settings capability panel inset regression
+
+- MCP, Skills and Subagents: verify a 16px shell inset, 12px header-to-list gap,
+  20px between groups and 8px tile gaps in light/dark themes at 1440, 1000 and
+  720px widths. Long descriptions and action controls must not overflow.
+- Automated: `agent-capability-settings.test.mjs` and
+  `fixtures/capability-spacing-browser-check.cjs` under `apps/desktop/test`.
+  The browser fixture mounts real pages and production CSS, replacing only the
+  host API with demo data. It also checks search/no-match, keyboard switches,
+  failed-toggle rollback, focus visibility and reduced-motion loading.
+- Run the fixture with Node, `PI_SCRATCH_DIR`, an installed Playwright module via
+  `ASTERDESK_PLAYWRIGHT_PATH`, and optionally `ASTERDESK_BROWSER_PATH`. Screenshots
+  and geometry JSON remain in scratch. This is not packaged Electron acceptance.
+
+### Whole-turn clock continuity on runtime adoption
+
+- Send a request and let its pending timer advance before runtime status arrives.
+  Adopting a later runtime start must retain the earlier valid pending start,
+  including optimistic-to-durable message replacement and same-turn steering.
+- Reconnect within that turn and complete it: the elapsed label must not restart;
+  terminal elapsed time includes the initial wait. The model-response phase timer
+  remains independent. A distinct runtime retry must still get its fresh start.
+- Automated: `apps/desktop/test/turn-timing-recovery.test.mjs` and
+  `apps/desktop/test/turn-process.test.mjs`. These use synthetic timestamps;
+  packaged first-request reconnect acceptance remains a separate live check.
+
+### Agent-memory / git-repo-ui integration (2026-10-30)
+
+- Preserve Host-authoritative assistant identity, callback-boundary yield, composer presentation and receipt-specific collaboration alongside history budgets, full tool detail, message deletion and continuous first-request timing.
+- Merge checks: 300 runtime/prompt/context tests, 629 Host tests and runtime/desktop typechecks pass. Assistant controller compatibility is covered by 29 tests, including scheduling corruption isolated from Host identity and the production launch resolver.
+- Broad desktop regression: 438 passed initially. Ten static source/style assertions also fail on the respective pre-merge parents (interaction-performance: 3; transcript-style: 6; work-panel: 1). The plugin-work-panel-views invocation requires the desktop cwd; rerunning there passes all 16 tests. These inherited assertions remain open, not claimed green.
+- Composer browser fixture uses isolated React with mocked surrounding controls; real installed-model acceptance remains manual. The coordination fixture mock exports the incoming failed-part predicate while testing assistant task-card stability.

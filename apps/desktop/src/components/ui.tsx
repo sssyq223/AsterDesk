@@ -55,6 +55,12 @@ type TooltipSlot = {
 };
 
 let visibleTooltip: TooltipSlot | null = null;
+export const TOOLTIP_SHOW_DELAY_MS = 300;
+
+/** Also cancels a tooltip still waiting for its hover delay. */
+export function dismissActiveTooltip() {
+  visibleTooltip?.hide();
+}
 
 function claimTooltipSlot(slot: TooltipSlot) {
   if (visibleTooltip && visibleTooltip.slotId !== slot.slotId) {
@@ -76,6 +82,9 @@ function ensureTooltipGuards() {
   if (installedTooltipGuards) return;
   installedTooltipGuards = true;
   window.addEventListener("blur", () => visibleTooltip?.hide());
+  window.addEventListener("scroll", dismissActiveTooltip, true);
+  document.addEventListener("pointerdown", dismissActiveTooltip, true);
+  document.addEventListener("click", dismissActiveTooltip, true);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) visibleTooltip?.hide();
   });
@@ -108,7 +117,7 @@ function ensureTooltipGuards() {
 
 type TooltipPosition = { left: number; top: number; bottom: number };
 
-function useTooltip<T extends HTMLElement>(
+export function useTooltip<T extends HTMLElement>(
   label: string,
   disabled: boolean,
   delayMs: number,
@@ -171,7 +180,7 @@ function useTooltip<T extends HTMLElement>(
 
   const dismiss = () => {
     setDismissed(true);
-    if (visibleRef.current) setTooltipVisible(false);
+    hide();
   };
 
 
@@ -190,6 +199,8 @@ function useTooltip<T extends HTMLElement>(
 
     if (active) {
       if (!visibleRef.current) {
+        // Reserve the same slot during the delay, not just after painting.
+        claimTooltipSlot({ slotId, hide, anchor: anchorRef.current, hovered: hoveredRef.current });
         showTimerRef.current = window.setTimeout(() => {
           showTimerRef.current = null;
           setTooltipVisible(true);
@@ -314,7 +325,7 @@ function useTooltip<T extends HTMLElement>(
   };
 }
 
-function PortalTooltip({
+export function PortalTooltip({
   label,
   position,
   className,
@@ -361,7 +372,7 @@ export function Tooltip({
   className,
   ariaLabel,
   disabled = false,
-  delayMs = 300,
+  delayMs = TOOLTIP_SHOW_DELAY_MS,
   hideDelayMs = 100,
   tooltipClassName,
 }: {
@@ -386,6 +397,7 @@ export function Tooltip({
       <span
         ref={tooltip.anchorRef}
         className={className}
+        data-ui-tooltip="true"
         tabIndex={0}
         onPointerEnter={tooltip.onPointerEnter}
         onPointerLeave={tooltip.onPointerLeave}
@@ -424,7 +436,7 @@ export function TooltipButton({
   children,
   className,
   disabled = false,
-  tooltipDelayMs = 300,
+  tooltipDelayMs = TOOLTIP_SHOW_DELAY_MS,
   tooltipHideDelayMs = 100,
   tooltipClassName,
   ref,
@@ -447,6 +459,7 @@ export function TooltipButton({
     <>
       <button
         {...buttonProps}
+        data-ui-tooltip="true"
         ref={(node) => {
           tooltip.anchorRef.current = node;
           setRef(ref, node);

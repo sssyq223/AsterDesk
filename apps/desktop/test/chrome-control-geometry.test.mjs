@@ -240,39 +240,27 @@ test("the pressed work-panel toggle keeps the shared square engaged seat", () =>
   assert.doesNotMatch(styles, /\.app-work-panel-toggle[^{}]*\{[^}]*--ds-raised-shadow/);
 });
 
-test("SideAsk, panel, and native window controls share one square hit target", () => {
-  const sideAsk = styles.match(/\.sideask-panel-toggle\s*\{[^}]*\}/)?.[0] ?? "";
-  const windowControl = styles.match(/\.window-control-btn\s*\{[^}]*\}/)?.[0] ?? "";
-  for (const rule of [sideAsk, sharedChromeControlRule(), windowControl]) {
-    assert.match(rule, /height:\s*var\(--ds-work-panel-toggle-size\);/);
-    assert.match(rule, /width:\s*var\(--ds-work-panel-toggle-size\);/);
-    assert.match(rule, /border-radius:\s*0/);
+test("titlebar actions fill the band without enlarging internal toolbar controls", () => {
+  for (const selector of ["sideask-panel-toggle", "app-work-panel-toggle", "window-control-btn"]) {
+    const rule = styles.match(new RegExp(`\\.${selector}\\s*\\{[^}]*\\}`))?.[0] ?? "";
+    assert.match(rule, /height:\s*var\(--ds-toolbar-height\);/);
+    assert.match(rule, /width:\s*var\(--ds-titlebar-button-width\);/);
   }
-  assert.match(sideAsk, /background:\s*transparent;/);
-  assert.match(windowControl, /padding:\s*0;/);
-  assert.doesNotMatch(windowControl, /height:\s*100%/);
-  assert.match(styles, /\.window-control-btn:hover\s*\{[^}]*background:\s*var\(--ds-bg-hover\);/s);
-  assert.match(styles, /\.window-control-btn:active\s*\{[^}]*background:\s*var\(--ds-bg-active\);/s);
-  assert.match(styles, /\.sideask-panel-toggle\.active\s*\{[^}]*background:\s*var\(--ds-bg-active\);/s);
+  assert.match(sharedChromeControlRule(), /height:\s*var\(--ds-work-panel-toggle-size\);/);
+  assert.match(styles, /--ds-titlebar-button-width:\s*44px;/);
+  assert.match(styles, /--ds-toolbar-height:\s*46px;/);
+  const sideAsk = styles.match(/\.sideask-panel-toggle\s*\{[^}]*\}/)?.[0] ?? "";
+  assert.match(sideAsk, /top:\s*0;/);
+  assert.match(sideAsk, /var\(--ds-window-controls-width\) \+ var\(--ds-titlebar-button-width\)/);
 });
 
-test("the native control lane leaves a painted inset after Close", () => {
-  assert.match(styles, /--ds-window-controls-edge-inset:\s*4px;/);
-  assert.match(
-    styles,
-    /--ds-window-controls-buttons-width:\s*calc\(\s*3 \* var\(--ds-work-panel-toggle-size\)\s*\+\s*2 \* var\(--ds-work-panel-control-gap\)\s*\)/,
-  );
-  assert.match(
-    styles,
-    /--ds-window-controls-width:\s*calc\(\s*var\(--ds-window-controls-buttons-width\)\s*\+\s*var\(--ds-window-controls-edge-inset\)\s*\)/,
-  );
+test("native window buttons form a full-height contiguous band to the right edge", () => {
+  assert.match(styles, /--ds-window-controls-edge-inset:\s*0px;/);
+  assert.match(styles, /3 \* var\(--ds-titlebar-button-width\)/);
   const lane = styles.match(/\.window-controls\s*\{[^}]*\}/)?.[0] ?? "";
-  assert.match(lane, /right:\s*0;/);
-  assert.match(lane, /box-sizing:\s*border-box;/);
-  assert.match(
-    lane,
-    /padding-right:\s*var\(--ds-window-controls-edge-inset\);/,
-  );
+  assert.match(lane, /align-items:\s*stretch;/);
+  assert.match(lane, /gap:\s*0;/);
+  assert.match(lane, /height:\s*var\(--ds-toolbar-height\);/);
 });
 
 test("the preview action lane is derived from the control it reserves room for", () => {

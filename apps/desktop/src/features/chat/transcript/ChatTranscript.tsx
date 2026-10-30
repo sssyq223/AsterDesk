@@ -1,4 +1,5 @@
 import { advanceTranscriptTurnLatch } from "../../../lib/transcript-live-turn";
+import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleMessages } from "../../../lib/assistant-visible-messages";
 import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalDialog";
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
@@ -92,9 +93,11 @@ export const ChatTranscript = memo(function ChatTranscript(
   const visibleMessages = useMemo(() => assistantVisibleMessages(props.messages, assistant), [assistant, props.messages]);
   return (
     <AssistantPresentationContext.Provider value={assistant}>
+    <ToolDetailSessionContext.Provider value={props.paneVisible === false ? undefined : props.sessionId}>
     <TranscriptMenuProvider>
       {assistant ? <AssistantTimeProvider messages={visibleMessages}><TranscriptBody {...props} messages={visibleMessages} /></AssistantTimeProvider> : <TranscriptBody {...props} />}
     </TranscriptMenuProvider>
+    </ToolDetailSessionContext.Provider>
     </AssistantPresentationContext.Provider>
   );
 });

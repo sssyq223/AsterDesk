@@ -186,10 +186,12 @@
    * surface tone from the window top edge down. */
   --ds-settings-nav-width: 275px;
   --ds-toolbar-height: 46px;
+  --ds-titlebar-button-width: 44px;
   /* Square icon-only control. `.icon-btn` takes its width from its label, so an
      icon-only use pins both axes to this token instead. */
   --ds-control-size: 28px;
-  /* Work-panel controls share these geometry tokens so the header's safe lane
+  /* Internal work-panel controls retain compact geometry; full-height titlebar
+     actions use --ds-titlebar-button-width. The header's safe lane
      cannot drift away from the viewport-fixed toggle. */
   --ds-work-panel-toggle-size: 28px;
   --ds-work-panel-toggle-inset: 12px;
@@ -199,21 +201,18 @@
      viewport-fixed collapse toggle. One value keeps the three buttons reading
      as one group instead of a rail behind its own divider. */
   --ds-work-panel-control-gap: 4px;
-  /* Preview-mode shell actions are two chrome controls (the same 28px square as
-     the toggle beside them) with a 4px gap and an additional 8px buffer before
+  /* Preview-mode shell actions remain two compact 28px chrome controls with a 4px gap and an additional 8px buffer before
      the panel's first tab. Derived from the control it reserves room for, so the
      lane and the buttons cannot drift apart. */
   --ds-preview-action-lane-width: calc(
     2 * var(--ds-work-panel-toggle-size) + 4px + 8px
   );
-  /* Three renderer-drawn controls use the same 28px seat as the adjacent
-     SideAsk and work-panel controls, with one 4px gap between seats. Keep a
-     small painted inset after Close so its hit target does not touch the
-     physical window edge. The total lane remains the single reservation used
-     by titlebars and neighbouring shell controls. */
-  --ds-window-controls-edge-inset: 4px;
+  /* Window controls fill the titlebar height and form a contiguous 44px-wide
+     button band, including Close at the physical right edge. Internal toolbar
+     controls remain compact. Reserve the actual full-size window-control lane. */
+  --ds-window-controls-edge-inset: 0px;
   --ds-window-controls-buttons-width: calc(
-    3 * var(--ds-work-panel-toggle-size) + 2 * var(--ds-work-panel-control-gap)
+    3 * var(--ds-titlebar-button-width)
   );
   --ds-window-controls-width: calc(
     var(--ds-window-controls-buttons-width) +

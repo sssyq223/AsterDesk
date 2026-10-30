@@ -2167,6 +2167,21 @@ async fn handle_request(
                 .map_err(|e| rpc_err(1003, e.to_string(), "SESSION_GET_FAILED"))?;
             Ok(json!({ "session": session }))
         }
+        "session.getMessage" => {
+            let id = params.get("id").and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
+            let message_id = params.get("messageId").and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| rpc_err(1002, "messageId required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            // Apply the same native transcript-path guard before any file access.
+            crate::transcripts::transcript_path(st.db.data_dir(), id)
+                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            let message = sessions::get_session_message(&st.db, id, message_id)
+                .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            Ok(json!({ "message": message }))
+        }
         "session.get" => {
             let id = params
                 .get("id")
@@ -2176,7 +2191,7 @@ async fn handle_request(
                 let summary_only = value.as_bool().ok_or_else(||
                     rpc_err(1002, "summaryOnly must be boolean", "INVALID_PARAMS"))?;
                 if summary_only {
-                    if ["messageBefore", "messageAround", "messageLimit", "conversationLimit", "contentLimit"]
+                    if ["messageBefore", "messageAround", "messageLimit", "conversationLimit", "contentLimit", "toolContentLimit", "historyByteBudget", "historyRecordBudget"]
                         .iter().any(|key| params.get(*key).is_some()) {
                         return Err(rpc_err(1002, "summaryOnly cannot combine with transcript options", "INVALID_PARAMS"));
                     }
@@ -2198,6 +2213,30 @@ async fn handle_request(
                  message_limit.is_some() || message_around.is_some()) {
                 return Err(rpc_err(1002, "conversationLimit must be 1..50 and cannot combine with messageLimit/messageAround", "INVALID_PARAMS"));
             }
+            let read_history_budget = |key: &str| -> Result<Option<u64>, JsonRpcError> {
+                let Some(value) = params.get(key) else {
+                    return Ok(None);
+                };
+                if conversation_limit.is_none()
+                    || params.get("messageLimit").is_some()
+                    || params.get("messageAround").is_some()
+                {
+                    return Err(rpc_err(1002, "history budgets require conversationLimit and exclude messageLimit/messageAround", "INVALID_PARAMS"));
+                }
+                value
+                    .as_u64()
+                    .filter(|budget| *budget > 0)
+                    .map(Some)
+                    .ok_or_else(|| {
+                        rpc_err(
+                            1002,
+                            format!("{key} must be a positive unsigned 64-bit integer"),
+                            "INVALID_PARAMS",
+                        )
+                    })
+            };
+            let history_byte_budget = read_history_budget("historyByteBudget")?;
+            let history_record_budget = read_history_budget("historyRecordBudget")?;
             if message_before.is_some_and(|value| value < 0)
                 || message_limit.is_some_and(|value| value <= 0)
                 || (message_around.is_some()
@@ -2224,6 +2263,11 @@ async fn handle_request(
                     "INVALID_PARAMS",
                 ));
             }
+            let tool_content_limit = params.get("toolContentLimit").map(|value| {
+                value.as_u64().filter(|limit| *limit > 0)
+                    .map(|limit| limit.min(256 * 1024) as usize)
+                    .ok_or_else(|| rpc_err(1002, "toolContentLimit must be a positive integer", "INVALID_PARAMS"))
+            }).transpose()?;
             let st = state.lock().await;
             let session = sessions::get_session_with_options(
                 &st.db,
@@ -2233,7 +2277,10 @@ async fn handle_request(
                     message_before,
                     message_limit,
                     conversation_limit,
+                    history_byte_budget,
+                    history_record_budget,
                     content_limit,
+                    tool_content_limit,
                 },
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
@@ -2385,6 +2432,29 @@ async fn handle_request(
             sessions::append_compaction(&st.db, session_id, &compaction)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "ok": true }))
+        }
+        "session.deleteMessage" => {
+            let session_id = params.get("sessionId").and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
+            let message_id = params.get("messageId").and_then(Value::as_str)
+                .filter(|id| !id.trim().is_empty())
+                .ok_or_else(|| rpc_err(1002, "messageId required", "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            let deleted = sessions::delete_message(&st.db, session_id, message_id)
+                .map_err(|error| {
+                    let message = error.to_string();
+                    if message.starts_with("NOT_FOUND") {
+                        rpc_err(1007, message, "NOT_FOUND")
+                    } else if message.starts_with("CONFLICT") {
+                        rpc_err(1002, message, "CONFLICT")
+                    } else if message.starts_with("PERMISSION_DENIED") {
+                        rpc_err(1002, message, "PERMISSION_DENIED")
+                    } else {
+                        rpc_err(1000, message, "INTERNAL")
+                    }
+                })?;
+            Ok(json!({ "ok": true, "deletedCount": deleted }))
         }
         "session.replaceMessages" => {
             let session_id = params
@@ -5440,6 +5510,104 @@ mod tests {
         }
         assert!(handle_request(state.clone(), "session.get", json!({"id":session.id,"summaryOnly":true,"messageLimit":1}), tx.clone()).await.is_err());
         assert!(handle_request(state.clone(), "session.get", json!({"id":session.id,"summaryOnly":false}), tx.clone()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn session_history_budget_rpc_validation_and_forwarding() {
+        let root = std::env::var_os("PI_SCRATCH_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let session = sessions::create_session(&app.db, None, None, None, None, None).unwrap();
+        for index in 0..12 {
+            let message = serde_json::from_value(json!({
+                "id": format!("user-{index}"), "role": "user", "content": "x".repeat(1024),
+                "createdAt": "2025-05-01T00:00:00Z"
+            })).unwrap();
+            sessions::append_message(&app.db, &session.id, &message, None).unwrap();
+        }
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        for key in ["historyByteBudget", "historyRecordBudget"] {
+            for invalid in [json!(0), json!(-1), json!(1.5), json!(null), json!("256"), json!(true), json!(1e30)] {
+                let mut params = json!({"id": session.id, "conversationLimit": 10});
+                params[key] = invalid;
+                let error = handle_request(state.clone(), "session.get", params, tx.clone()).await.unwrap_err();
+                assert_eq!(error.data.unwrap()["errorCode"], "INVALID_PARAMS");
+            }
+            for extra in [json!({}), json!({"summaryOnly":true}), json!({"messageLimit":1}),
+                json!({"conversationLimit":10,"messageAround":null}), json!({"conversationLimit":0})] {
+                let mut params = extra;
+                params["id"] = json!(session.id);
+                params[key] = json!(256);
+                assert!(handle_request(state.clone(), "session.get", params, tx.clone()).await.is_err());
+            }
+            for (budget, expected) in [(1, 1), (u64::MAX, 10)] {
+                let mut params = json!({"id":session.id,"conversationLimit":50});
+                params[key] = json!(budget);
+                let read = handle_request(state.clone(), "session.get", params, tx.clone()).await.unwrap();
+                assert_eq!(read["session"]["messages"].as_array().unwrap().len(), expected);
+                assert_eq!(read["session"]["messageStart"], 12 - expected);
+            }
+        }
+        let read = handle_request(state.clone(), "session.get", json!({
+            "id":session.id,"conversationLimit":10,"historyByteBudget":524288,"historyRecordBudget":256
+        }), tx.clone()).await.unwrap();
+        assert_eq!(read["session"]["messages"].as_array().unwrap().len(), 10);
+        for method in ["session.get", "session.getContext"] {
+            let read = handle_request(state.clone(), method, json!({"id":session.id}), tx.clone()).await.unwrap();
+            assert_eq!(read["session"]["messages"].as_array().unwrap().len(), 12);
+            assert_eq!(read["session"]["messages"][0]["content"].as_str().unwrap().len(), 1024);
+        }
+    }
+
+    #[tokio::test]
+    async fn session_tool_content_detail_rpc_roundtrip_and_validation() {
+        let root = std::env::var_os("PI_SCRATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let session = sessions::create_session(&app.db, None, None, None, None, None).unwrap();
+        let other = sessions::create_session(&app.db, None, None, None, None, None).unwrap();
+        let tool = serde_json::from_value(json!({
+            "id":"tool-detail", "role":"tool", "content":"x".repeat(100_000),
+            "toolName":"Read", "toolResult":{"text":"y".repeat(100_000)},
+            "createdAt":"2025-05-01T00:00:00Z"
+        })).unwrap();
+        sessions::append_message(&app.db, &session.id, &tool, None).unwrap();
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let page = handle_request(state.clone(), "session.get", json!({
+            "id":session.id, "conversationLimit":10, "contentLimit":65536, "toolContentLimit":4096,
+            "historyByteBudget":524288, "historyRecordBudget":256
+        }), tx.clone()).await.unwrap();
+        assert_eq!(page["session"]["messages"][0]["content"].as_str().unwrap().len(), 4096);
+        assert_eq!(page["session"]["messages"][0]["displayTruncated"], true);
+        let detail = handle_request(state.clone(), "session.getMessage", json!({
+            "id":session.id, "messageId":"tool-detail"
+        }), tx.clone()).await.unwrap();
+        assert_eq!(detail["message"]["content"].as_str().unwrap().len(), 100_000);
+        assert_eq!(detail["message"]["toolResult"]["text"].as_str().unwrap().len(), 100_000);
+        assert!(detail["message"].get("displayTruncated").is_none());
+        for params in [json!({"id":other.id,"messageId":"tool-detail"}),
+            json!({"id":session.id,"messageId":"unknown"}), json!({"id":"missing","messageId":"tool-detail"})] {
+            let response = handle_request(state.clone(), "session.getMessage", params, tx.clone()).await.unwrap();
+            assert!(response["message"].is_null());
+        }
+        for params in [json!({}), json!({"id":session.id}), json!({"id":null,"messageId":"x"}),
+            json!({"id":"../escape","messageId":"x"}), json!({"id":session.id,"messageId":0}),
+            json!({"id":session.id,"messageId":""})] {
+            let error = handle_request(state.clone(), "session.getMessage", params, tx.clone()).await.unwrap_err();
+            assert_eq!(error.data.unwrap()["errorCode"], "INVALID_PARAMS");
+        }
+        for limit in [json!(0), json!(-1), json!(null), json!(1.5), json!("4096")] {
+            assert!(handle_request(state.clone(), "session.get", json!({"id":session.id,"toolContentLimit":limit}), tx.clone()).await.is_err());
+        }
+        assert!(handle_request(state.clone(), "session.get", json!({
+            "id":session.id, "summaryOnly":true, "toolContentLimit":4096
+        }), tx).await.is_err());
     }
 
     #[tokio::test]

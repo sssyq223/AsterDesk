@@ -329,6 +329,9 @@ export function createSessionSlice({
       await runtime.loadSessionDetail(id, {
         conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
         contentLimit: 64 * 1024,
+        toolContentLimit: 4096,
+        historyByteBudget: 512 * 1024,
+        historyRecordBudget: 256,
       });
     },
 
@@ -427,6 +430,9 @@ export function createSessionSlice({
         const detailPromise = runtime.loadSessionDetail(id, {
           conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
           contentLimit: 64 * 1024,
+          toolContentLimit: 4096,
+          historyByteBudget: 512 * 1024,
+          historyRecordBudget: 256,
         });
         let detail: Awaited<typeof detailPromise> | undefined;
         const retainedMessages =

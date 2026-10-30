@@ -257,10 +257,18 @@ export function WorkPanel({
 }) {
   const { t } = useTranslation();
   const blockingOverlayActive = useBlockingOverlayActive();
-  const rawTabs = useAppStore((s) => s.workPanelTabs);
+  const liveTabs = useAppStore((s) => s.workPanelTabs);
+  const liveTabId = useAppStore((s) => s.activeWorkPanelTabId);
+  const liveSessionId = useAppStore((s) => s.activeSessionId);
+  const requestedOpen = useAppStore((s) => s.workPanelOpen || Boolean(
+    s.subagentPanel && s.subagentPanel.sessionId === s.activeSessionId,
+  ));
+  // The shell survives session changes. Keep the outgoing tab's props during
+  // close so it does not briefly open the destination's empty browser chrome.
+  const presentation = useRef({ tabs: liveTabs, tabId: liveTabId, sessionId: liveSessionId });
+  if (requestedOpen) presentation.current = { tabs: liveTabs, tabId: liveTabId, sessionId: liveSessionId };
+  const { tabs: rawTabs, tabId: activeTabId, sessionId: activeSessionId } = presentation.current;
   const tabs = rawTabs.filter(isKnownWorkPanelTab);
-  const activeTabId = useAppStore((s) => s.activeWorkPanelTabId);
-  const activeSessionId = useAppStore((s) => s.activeSessionId);
   const pluginViews = useAppStore((s) => s.pluginViews);
   const width = useAppStore((s) => s.workPanelWidth);
   const activateTab = useAppStore((s) => s.activateWorkPanelTab);
@@ -275,7 +283,8 @@ export function WorkPanel({
     activeTab?.kind === "plugin" && activeTab.resource === "pi.browser/browser";
   const tabOrderKey = tabs.map((tab) => tab.id).join("\u001f");
   const tools = workPanelTools(t, pluginViews);
-  const [browserState, setBrowserState] = useState<BrowserState | null>(null);
+  const [observedBrowserState, setBrowserState] = useState<BrowserState | null>(null);
+  const browserState = observedBrowserState?.tabId === activeTabId ? observedBrowserState : null;
 
   const [panelDragWidth, setPanelDragWidth] = useState<number | null>(null);
   const panelResizeState = useRef<WorkPanelResizeState | null>(null);
@@ -835,7 +844,8 @@ export function WorkPanel({
           : null,
       )
     : t("panel.title");
-  const exitAnimationReady = exiting && nativeSurfaceReadyForExit;
+  const domGuests = window.piDesktop?.workPanelGuestBackend === "webview";
+  const exitAnimationReady = exiting && (domGuests || nativeSurfaceReadyForExit);
   const panelStyle = {
     width: renderPanelWidth,
     maxWidth: layout.maxPanelWidth,
@@ -852,6 +862,7 @@ export function WorkPanel({
       )}
       style={panelStyle}
       data-testid="work-panel"
+      data-guest-backend={domGuests ? "webview" : "native"}
       data-resizing={isResizing ? "true" : undefined}
       data-exiting={exiting ? "true" : undefined}
       onAnimationEnd={(event) => {
@@ -886,6 +897,7 @@ export function WorkPanel({
         onKeyDown={onPanelResizeKeyDown}
         onDoubleClick={onPanelResizeReset}
       />
+      <div className="work-panel-viewport">
       <div className="work-panel-main">
         <header className="work-panel-header">
           <div className="work-panel-tab-strip-wrap no-drag">
@@ -1112,7 +1124,7 @@ export function WorkPanel({
                     tabId={activeTab.id}
                     location={activeTab.location}
                     // Native WebContentsViews composite above renderer content.
-                    blocked={exiting || (window.piDesktop?.workPanelGuestBackend !== "webview" && (panelBlocked || blockingOverlayActive))}
+                    blocked={!domGuests && (exiting || panelBlocked || blockingOverlayActive)}
                   />
                 </div>
               );
@@ -1159,6 +1171,7 @@ export function WorkPanel({
             </div>
           )}
         </div>
+      </div>
       </div>
     </aside>
   );

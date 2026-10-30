@@ -1,5 +1,6 @@
 import { readFile, mkdir, writeFile, rename } from "node:fs/promises";
 import { dirname } from "node:path";
+import { faviconOrigin, isRemoteFavicon } from "./favicon-data";
 
 export type BrowserHistoryEntry = { url: string; title: string; visits: number; lastVisited: number; favicon?: string };
 
@@ -25,6 +26,9 @@ export class BrowserHistory {
   private entries: BrowserHistoryEntry[] | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly file: string;
+  /** Origins already asked for a fallback icon, whether or not one was found. */
+  private readonly iconProbes = new Map<string, boolean>();
+
   constructor(file: string) { this.file = file; }
 
   private async load() {
@@ -63,6 +67,33 @@ export class BrowserHistory {
   }
 
   list() { return this.run(async () => this.ranked()); }
+
+  /**
+   * The icon to show for an entry, inlined so the plugin view can render it.
+   *
+   * Returns `undefined` when there is nothing to upgrade. `fetchIcon` reads the
+   * bytes; it is injected so this module stays free of `electron` and of the
+   * network policy. Origins are probed at most once per process: the fallback
+   * guesses a well-known path, and a run of links to the same host must not
+   * become a run of identical requests.
+   */
+  async ensureFavicon(
+    entry: BrowserHistoryEntry,
+    fetchIcon: (url: string) => Promise<string | undefined>,
+  ): Promise<string | undefined> {
+    if (entry.favicon) {
+      if (!isRemoteFavicon(entry.favicon)) return undefined;
+      const inlined = await fetchIcon(entry.favicon);
+      if (inlined) await this.updateFavicon(entry.url, inlined).catch(() => undefined);
+      return inlined;
+    }
+    const origin = faviconOrigin(entry.url);
+    if (!origin || this.iconProbes.has(origin)) return undefined;
+    this.iconProbes.set(origin, true);
+    const inlined = await fetchIcon(`${origin}/favicon.ico`);
+    if (inlined) await this.updateFavicon(entry.url, inlined).catch(() => undefined);
+    return inlined;
+  }
 
   record(rawUrl: string, title: string, now = Date.now(), rawFavicon?: string) {
     return this.run(async () => {

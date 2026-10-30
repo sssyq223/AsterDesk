@@ -266,6 +266,9 @@ export function registerSessionIpc({
             messageLimit?: number;
             conversationLimit?: number;
             contentLimit?: number;
+            toolContentLimit?: number;
+            historyByteBudget?: number;
+            historyRecordBudget?: number;
           },
     ) => {
       if (!host) throw new Error("host unavailable");
@@ -294,6 +297,12 @@ export function registerSessionIpc({
           ...(Number.isInteger(request.contentLimit) && request.contentLimit! > 0
             ? { contentLimit: request.contentLimit }
             : {}),
+          ...(Number.isInteger(request.toolContentLimit) && request.toolContentLimit! > 0
+            ? { toolContentLimit: request.toolContentLimit } : {}),
+          ...(Number.isInteger(request.historyByteBudget) && request.historyByteBudget! > 0
+            ? { historyByteBudget: request.historyByteBudget } : {}),
+          ...(Number.isInteger(request.historyRecordBudget) && request.historyRecordBudget! > 0
+            ? { historyRecordBudget: request.historyRecordBudget } : {}),
         }),
         sessionCapabilityContext(),
       ]);
@@ -302,6 +311,23 @@ export function registerSessionIpc({
         : result;
     },
   );
+  handle(IPC.invoke.sessionGetMessage, async (input?: { id?: unknown; messageId?: unknown }) => {
+    if (!host) throw new Error("host unavailable");
+    const id = typeof input?.id === "string" ? input.id.trim() : "";
+    const messageId = typeof input?.messageId === "string" ? input.messageId.trim() : "";
+    if (!id || !messageId || id.length > 256 || messageId.length > 256) {
+      throw Object.assign(new Error("session id and message id required (at most 256 characters)"), {
+        errorCode: ErrorCodes.INVALID_ARGUMENT,
+      });
+    }
+    // Native transcripts are source-owned; never fall through to another backend.
+    if (id.startsWith("native-pi:")) {
+      throw Object.assign(new Error("Native Pi message detail reads are not supported"), {
+        errorCode: ErrorCodes.INVALID_ARGUMENT,
+      });
+    }
+    return host.call("session.getMessage", { id, messageId });
+  });
   handle(IPC.invoke.sessionCollaboration, async (input?: { sessionId?: unknown; messageId?: unknown }) => {
     if (!host) throw new Error("host unavailable");
     const sessionId = typeof input?.sessionId === "string" ? input.sessionId.trim() : "";
@@ -434,6 +460,40 @@ export function registerSessionIpc({
       };
       } finally {
         releaseSessionOperation();
+      }
+    },
+  );
+  handle(
+    IPC.invoke.sessionDeleteMessage,
+    async (input: { sessionId: string; messageId: string }) => {
+      if (!host) throw new Error("host unavailable");
+      const sessionId = String(input?.sessionId ?? "").trim();
+      const messageId = String(input?.messageId ?? "").trim();
+      if (!sessionId || !messageId) throw new Error("sessionId and messageId required");
+      rejectNativeMutation(sessionId, "message deletion");
+      const release = await acquireSessionOperation(sessionId);
+      try {
+        if (activeTurns.has(sessionId)) {
+          throw Object.assign(new Error("Cannot delete messages in a running session"), {
+            errorCode: ErrorCodes.AGENT_BUSY,
+          });
+        }
+        await persistenceOutbox.flush(() => host);
+        if (persistenceOutbox.size(sessionId) > 0) {
+          throw Object.assign(new Error("Session messages are still being saved; retry deletion after persistence recovers"), {
+            errorCode: ErrorCodes.CONFLICT,
+          });
+        }
+        const result = await host.call("session.deleteMessage", { sessionId, messageId });
+        // Only discard the live context after the durable mutation succeeded.
+        if (sidecar) {
+          sidecar.clearProjectInstructionRoot(sessionId);
+          sidecar.clearVendorAuthBindings(sessionId);
+          await sidecar.call("agent.disposeSession", { sessionId });
+        }
+        return result;
+      } finally {
+        release();
       }
     },
   );

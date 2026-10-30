@@ -26,6 +26,7 @@ import {
 import { TooltipButton } from "../../../components/ui";
 import { userMessageMenuItems } from "./menu-items";
 import { SessionMessageOrigin } from "./SessionMessageOrigin";
+import { useMessageDeleteConfirmation } from "./MessageDeleteDialog";
 import { sessionMessageDisplayText } from "../../../lib/session-message-display";
 import {
   CopyButton,
@@ -50,12 +51,12 @@ export const MessageRow = memo(function MessageRow({
   const { copyText, copyTextWithImages, selectText } = useChatTextActions();
   const editUserMessage = useAppStore((s) => s.editUserMessage);
   const activateMessageRevision = useAppStore((s) => s.activateMessageRevision);
-  const deleteMessage = useAppStore((s) => s.deleteMessage);
   const assistant = useContext(AssistantPresentationContext);
   const isUser = message.role === "user";
   const isSessionMessage = Boolean(message.sessionMessage);
   const displayContent = sessionMessageDisplayText(message.content || "", message.sessionMessage, (key) => t(key));
   const editableUserMessage = isUser && !isSessionMessage;
+  const deletion = useMessageDeleteConfirmation(message, isRunning || Boolean(assistant) || !editableUserMessage);
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
   const openFileRef = useOpenChatFileRef();
   // Slash prompts are stored expanded; editing works on the typed form so the
@@ -64,6 +65,7 @@ export const MessageRow = memo(function MessageRow({
     (editableUserMessage && message.command) || (message.content || "");
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(editSeed);
+  const [editAttachments, setEditAttachments] = useState(message.attachments ?? []);
   const [retryingEdit, setRetryingEdit] = useState(false);
   const messageBubbleRef = useRef<HTMLDivElement>(null);
   const copyLabel = t("chat.copy");
@@ -89,17 +91,27 @@ export const MessageRow = memo(function MessageRow({
   const hasImageAttachment = Boolean(
     message.attachments?.some((attachment) => attachment.kind === "image"),
   );
+  const beginEdit = () => {
+    setEditValue(editSeed);
+    setEditAttachments([...(message.attachments ?? [])]);
+    setEditing(true);
+  };
   const cancelEdit = () => {
+    if (retryingEdit) return;
+    setEditAttachments([...(message.attachments ?? [])]);
     setEditValue(editSeed);
     setEditing(false);
   };
   const retryEdit = async () => {
     const next = editValue.trim();
-    if (!editableUserMessage || retryingEdit || (!next && !message.attachments?.length)) return;
+    if (!editableUserMessage || retryingEdit || (!next && !editAttachments.length)) return;
     setRetryingEdit(true);
-    const saved = await editUserMessage(message.id, next, message.attachments);
-    setRetryingEdit(false);
-    if (saved) setEditing(false);
+    try {
+      const saved = await editUserMessage(message.id, next, editAttachments);
+      if (saved) setEditing(false);
+    } finally {
+      setRetryingEdit(false);
+    }
   };
   /*
     The pointer path to the actions the hover row already offers. Only a human
@@ -122,11 +134,8 @@ export const MessageRow = memo(function MessageRow({
           ? { count: revisionCount, active: activeRevision }
           : null,
         actions: { copyText, copyTextWithImages, selectText },
-        onEdit: () => {
-          setEditValue(editSeed);
-          setEditing(true);
-        },
-        onDelete: () => void deleteMessage(message.id),
+        onEdit: beginEdit,
+        onDelete: deletion.request,
         onActivateRevision: (index) =>
           void activateMessageRevision(message.id, index),
       }),
@@ -149,6 +158,26 @@ export const MessageRow = memo(function MessageRow({
                   void retryEdit();
                 }}
               >
+                {editAttachments.length ? (
+                  <div className="message-attachments message-edit-attachments" role="list" aria-label={t("chat.messageAttachments")}>
+                    {editAttachments.map((attachment, index) => (
+                      <div className="message-edit-attachment" role="listitem" key={`${attachment.ref}:${index}`}>
+                        {attachment.kind === "image" ? (
+                          <MessageAttachmentImage attachment={attachment} onOpenFile={openFileRef} galleryId={`edit-${message.id}`} />
+                        ) : (
+                          <FileRefChip name={attachment.name} path={attachment.ref} kind={attachment.kind} onOpen={openFileRef} />
+                        )}
+                        <button type="button" className="copy-btn icon message-edit-attachment-remove"
+                          disabled={retryingEdit}
+                          aria-label={t("chat.removeFileReference", { name: attachment.name })}
+                          title={t("chat.removeFileReference", { name: attachment.name })}
+                          onClick={() => setEditAttachments((current) => current.filter((_, i) => i !== index))}>
+                          <IconTrash size={13} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 <textarea
                   className="message-edit-input selectable"
                   value={editValue}
@@ -181,7 +210,7 @@ export const MessageRow = memo(function MessageRow({
                   <button
                     type="submit"
                     className="send-btn message-edit-submit"
-                    disabled={retryingEdit || (!editValue.trim() && !message.attachments?.length)}
+                    disabled={retryingEdit || (!editValue.trim() && !editAttachments.length)}
                   >
                     {retryingEdit ? t("chat.retryingEdit") : t("chat.retryEdit")}
                   </button>
@@ -307,10 +336,7 @@ export const MessageRow = memo(function MessageRow({
                 tooltip={editLabel}
                 ariaLabel={editLabel}
                 disabled={isRunning}
-                onClick={() => {
-                  setEditValue(editSeed);
-                  setEditing(true);
-                }}
+                onClick={beginEdit}
               >
                 <IconPencil size={13} />
               </TooltipButton>
@@ -321,11 +347,11 @@ export const MessageRow = memo(function MessageRow({
                 tooltip={deleteLabel}
                 ariaLabel={deleteLabel}
                 disabled={isRunning}
-                onClick={() => void deleteMessage(message.id)}
+                onClick={deletion.request}
               >
                 <IconTrash size={13} />
               </TooltipButton>
             ) : null}
           </div>
-        )) : null} /></>;
+        )) : null} />{deletion.dialog}</>;
 });

@@ -191,12 +191,11 @@ test("work panel uses the fixed-window internal dock", () => {
   assert.match(appSource, /finishWorkPanelExit/);
   assert.match(appSource, /onExitAnimationEnd=\{\(\) =>/);
   assert.match(appSource, /finishWorkPanelExit\(workPanelExitGeneration\.current\)/);
-  // Native surfaces hide via `blocked` before work-panel-out starts, so the
-  // guest clamped to the plugin view is gone before the dock CSS animation.
-  assert.match(
-    panelSource,
-    /blocked=\{exiting \|\| \(window\.piDesktop\?\.workPanelGuestBackend !== "webview" && \(panelBlocked \|\| blockingOverlayActive\)\)\}/,
-  );
+  // DOM guests remain live under a local clip; native fallback still hides.
+  assert.match(panelSource, /blocked=\{!domGuests && \(exiting \|\| panelBlocked \|\| blockingOverlayActive\)\}/);
+  assert.doesNotMatch(appSource, /<WorkPanel\s+key=\{activeSessionId/);
+  assert.match(panelSource, /const presentation = useRef/);
+  assert.match(globalStyles, /min-width: var\(--work-panel-width\)/);
   assert.match(panelSource, /nativeSurfaceReadyForExit/);
   assert.match(panelSource, /is-exit-pending/);
   assert.match(panelSource, /exitAnimationReady && "is-exiting"/);
@@ -216,7 +215,7 @@ test("work panel uses the fixed-window internal dock", () => {
   assert.doesNotMatch(globalStyles, /@keyframes work-panel-out-windows/);
   const motion = globalStyles.slice(globalStyles.indexOf("@keyframes work-panel-in"),
     globalStyles.indexOf(".work-panel-main {", globalStyles.indexOf("@keyframes work-panel-in")));
-  assert.match(motion, /translateX\(8px\)/);
+  assert.doesNotMatch(motion, /translateX/);
   assert.match(motion, /flex-basis: 0;/);
   assert.match(motion, /flex-basis: var\(--work-panel-width\);/);
   assert.match(motion, /width: var\(--work-panel-width\);/);
@@ -274,7 +273,7 @@ test("work panel header exposes a scrollable tab strip and direct new-page actio
   const pluginSurface = panelSource.slice(pluginSurfaceStart, pluginSurfaceEnd);
   assert.match(
     pluginSurface,
-    /blocked=\{exiting \|\| \(window\.piDesktop\?\.workPanelGuestBackend !== "webview" && \(panelBlocked \|\| blockingOverlayActive\)\)\}/s,
+    /blocked=\{!domGuests && \(exiting \|\| panelBlocked \|\| blockingOverlayActive\)\}/s,
   );
   assert.doesNotMatch(pluginSurface, /isResizing/);
   assert.doesNotMatch(panelSource, /createPortal|newTabMenuRef|menuOpen/);

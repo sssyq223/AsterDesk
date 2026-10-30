@@ -115,6 +115,14 @@ test("capability surfaces use the shared settings hierarchy", () => {
   assert.match(styles, /\.settings-icon-button\s*\{/);
 });
 
+test("capability panels inset all states and share group spacing without changing other panels", () => {
+  assert.match(styles, /\.settings-panel\.agent-capability-panel\s*\{[^}]*padding:\s*16px/);
+  assert.match(styles, /\.agent-capability-list\s*\{[^}]*gap:\s*8px/);
+  assert.match(styles, /\.agent-capability-group\s*\{[^}]*padding:\s*0;[^}]*margin-bottom:\s*4px/);
+  assert.match(styles, /\.agent-capability-group:not\(:first-child\)\s*\{[^}]*margin-top:\s*12px/);
+  assert.doesNotMatch(styles, /\.agent-subagents-page \.agent-capability-list\s*\{/);
+});
+
 test("the workbench reuses the shared segmented control instead of a third copy", () => {
   assert.match(layout, /"settings-segment", "agent-capability-segment"|settings-segment agent-capability-segment/);
   assert.match(layout, /"settings-segment-item"/);

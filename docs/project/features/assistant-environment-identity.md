@@ -3,7 +3,7 @@
 ## 本轮实现
 
 - 每个当前资料目录维护一个持久的 primarySessionId。侧栏进入不依赖当前项目，也无需先打开项目；切换项目和重启复用同一助理。
-- 当前环境仅为「这台电脑」。内部 assistant/workspace 只是会话运行所需的承载目录，不是任务目录，更不是全盘授权。
+- The environment assistant is created without a project directory, matching the working package. Existing project-bound identities are retained as-is; neither identity form authorizes a task workspace.
 - 新助理提案和任务登记必须明确 projectPath；控制器核对已登记项目，聊天与任务面板确认卡展示该目录。含糊时先询问，不默认将工作放到助理内部目录。
 - AssistantStatus 提供有上限的已登记项目元信息。目录发现不是文件扫描，不读取整个会话历史。既有候选工作会话匹配继续按任务目录进行。
 - 只有可信桌面任务授权入口且来源为 Host 登记助理时，才接受独立任务目录。插件入口不允许目录覆盖；派工从持久授权读取目录，不从本次派工载荷取得。错项目复用、同一任务编号更换目录仍拒绝。
@@ -16,6 +16,12 @@
 旧项目助理的会话、登记和任务记录保留，不删除、不合并聊天历史；新统一入口另建固定助理。旧任务保留原授权目录，原面板仍能查看记录。当前尚未把旧助理的长期记忆及全部任务摘要自动迁移到新助理聊天上下文。
 
 当前任务仍须选择已登记项目；尚未实现自动创建任意新项目目录、云电脑接入、跨设备身份同步、自动模型故障转移，也不表示整夜自主执行已通过验收。电脑关闭或休眠不能继续执行。默认聊天不等于免确认授权。
+
+### Version-1 ledger compatibility
+
+The controller accepts a session identity without `projectPath`; if supplied, the path must be a non-blank string. Identity lookup uses the authoritative Host registry, independently of the scheduling ledger. After successful Host identity migration, corrupt scheduling files neither block ordinary session launch nor downgrade assistant restrictions. Scheduling still fails closed on corrupt ledgers and never clears or rewrites them on read. The first failed legacy identity import remains fail-closed. Task listing remains source-session scoped; proposals without a resolvable task project are rejected before candidate lookup. Primary-assistant task creation still requires an explicit, authorized project. This compatibility rule does not grant identities from task files or alter message deletion.
+
+Regression coverage uses scratch-only ledgers, both identity forms, invalid provided paths, corrupt structures, and the production session-launch resolver with mocked Host/provider dependencies. Packaged send/delete acceptance and real-model execution remain separate.
 
 ## 验证
 

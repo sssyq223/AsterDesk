@@ -5,6 +5,7 @@ import {
   Fragment,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -13,6 +14,8 @@ import {
 import { useTranslation } from "react-i18next";
 import type { UiMessage } from "@asterdesk/shared";
 import { useOpenPreviewTarget } from "../../../hooks/use-preview-target";
+import { useToolMessageDetail } from "../../../hooks/use-tool-message-detail";
+import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { useFollowScroll } from "../../../hooks/use-follow-scroll";
 import { getToolPreviewTarget } from "../../../lib/chat-links";
 import {
@@ -170,6 +173,14 @@ export const ToolRow = memo(function ToolRow({
   // through its status icon/label without expanding the payload automatically.
   const disclosure = useAutomaticDisclosure(false);
   const { open, toggle: toggleDisclosure, collapse: collapseDisclosure } = disclosure;
+  const paneSessionId = useContext(ToolDetailSessionContext);
+  const activeSessionId = useAppStore(s => s.activeSessionId);
+  const detail = useToolMessageDetail(
+    paneSessionId === null ? activeSessionId : paneSessionId,
+    message,
+    variant !== "topology" && open,
+  );
+  const detailMessage = detail.message;
   const titleRef = disclosure.titleRef;
   const toggleRow = useCallback(() => {
     onUserInteraction?.();
@@ -214,11 +225,11 @@ export const ToolRow = memo(function ToolRow({
       ? (reviewChange ?? changeLineCountsFromMessage(message))
       : null;
   const command = runHead
-    ? getToolSummaryValue(message.toolName, message.toolArgs)
+    ? getToolSummaryValue(detailMessage.toolName, detailMessage.toolArgs)
     : "";
   // A delegation is always expandable: its brief, report and the delegate's
   // own rows all live in the body.
-  const hasDetails = hasToolDetails(message) || Boolean(delegate);
+  const hasDetails = message.displayTruncated || hasToolDetails(message) || Boolean(delegate);
   const chips = toolResultChips(message);
   // A lifecycle row (ADR 0089) is about subagents, so it is presented as one:
   // the agent names it reports on replace the bare delegation ids it was
@@ -243,12 +254,12 @@ export const ToolRow = memo(function ToolRow({
   // full payload walk once the row is actually expanded.
   const blocks =
     variant !== "topology" && open && hasDetails
-      ? buildToolPresentation(message, {
+      ? buildToolPresentation(detailMessage, {
           hideSummaryArg: true,
           ...(nestedReport ? { hideDelegateReport: true } : {}),
         })
       : null;
-  const generatedImages = generatedToolImages(message);
+  const generatedImages = generatedToolImages(detailMessage);
   const outcome =
     variant === "topology" ? subagentOutcome(message, delegationStatuses) : null;
   // A bare `running` Task row (no delegation result yet) is still being
@@ -584,11 +595,16 @@ export const ToolRow = memo(function ToolRow({
         </span>
       ) : null}</>}
     detailsId={detailsId}
-    details={inlineOpen && ((runHead && command) || (blocks && blocks.length > 0)) ? <>
+    details={inlineOpen && (message.displayTruncated || (runHead && command) || (blocks && blocks.length > 0)) ? <>
           <DisclosureCollapseRail
             label={t("chat.collapseDetails")}
             onCollapse={collapseRow}
           />
+          {detail.busy ? <p role="status" aria-busy="true">{t("common.loading")}</p> : null}
+          {detail.error ? <div role="alert">
+            <p>{detail.error}</p>
+            <button type="button" onClick={detail.retry}>{t("search.retry")}</button>
+          </div> : null}
           {runHead && command ? (
             <ToolDetailBlocks blocks={[{
               kind: "code", role: "command", text: command, lang: "bash", highlight: false,

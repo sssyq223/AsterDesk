@@ -68,14 +68,17 @@ export function createTranscriptSlice({
   async function refreshActionPage(sessionId: string): Promise<void> {
     const detail = await api.getSession(sessionId, {
       conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
+      contentLimit: 64 * 1024,
+      toolContentLimit: 4096,
+      historyByteBudget: 512 * 1024,
+      historyRecordBudget: 256,
     });
     if (!detail.session) return;
-    const page = boundTranscriptToConversationPage(
-      detail.session.messages, TRANSCRIPT_CONVERSATION_PAGE_SIZE,
-    );
+    const page = detail.session.messages;
     const history = {
-      messageStart: (detail.session.messageStart ?? 0) + (detail.session.messages.length - page.length),
-      hasMoreBefore: Boolean(detail.session.hasMoreBefore) || (detail.session.messages.length - page.length) > 0,
+      messageStart: detail.session.messageStart ?? 0,
+      hasMoreBefore: Boolean(detail.session.hasMoreBefore),
+      contentLimited: true,
     };
     runtime.cacheSessionTranscript(sessionId, page, history);
     set((current) => current.activeSessionId === sessionId ? {
@@ -400,22 +403,9 @@ export function createTranscriptSlice({
       if (!sessionId || initial.isRunning || initial.runningSessions[sessionId]) return;
       if (!initial.messages.some((message) => message.id === messageId)) return;
       try {
-        // replaceSessionMessages replaces the entire transcript: never send only
-        // the visible page. Full input is private and must not enter UI caches.
-        const fullMessages = await runtime.loadFullSessionMessages(sessionId, false);
-        if (!fullMessages || get().activeSessionId !== sessionId
-          || get().isRunning || get().runningSessions[sessionId]) return;
-        const index = fullMessages.findIndex((message) => message.id === messageId);
-        if (index < 0) {
-          await refreshActionPage(sessionId);
-          return;
-        }
-        let end = index + 1;
-        if (fullMessages[index].role === "user") {
-          while (end < fullMessages.length && fullMessages[end].role !== "user") end++;
-        }
-        const next = [...fullMessages.slice(0, index), ...fullMessages.slice(end)];
-        await api.replaceSessionMessages(sessionId, next);
+        // Resolve the deletion against durable history under the host lock.
+        // Never pull image-bearing history through the renderer/control pipe.
+        await api.deleteSessionMessage(sessionId, messageId);
         await refreshActionPage(sessionId);
         set((current) => current.activeSessionId === sessionId
           ? { error: null, errorCode: null, errorRetriable: false } : {});
@@ -554,7 +544,10 @@ export function createTranscriptSlice({
       if (native) {
         // Native Pi is source-owned: refresh, never rewrite its messages.
         try {
-          const detail = await api.getSession(sessionId, { conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE, contentLimit: 64 * 1024 });
+          const detail = await api.getSession(sessionId, {
+            conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE, contentLimit: 64 * 1024,
+            toolContentLimit: 4096, historyByteBudget: 512 * 1024, historyRecordBudget: 256,
+          });
           if (detail.session && isOriginalTurn()) {
             const rows = stoppedRows(detail.session.messages ?? []);
             const window = { messageStart: detail.session.messageStart ?? 0,

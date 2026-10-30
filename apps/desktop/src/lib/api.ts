@@ -359,6 +359,11 @@ export type SessionHistoryReadOptions = {
   messageLimit?: number;
   /** Maximum characters per displayed message/value field. */
   contentLimit?: number;
+  /** Tool-only display preview; ordinary text keeps contentLimit. */
+  toolContentLimit?: number;
+  /** Soft whole-conversation budgets selected before transcript decoding. */
+  historyByteBudget?: number;
+  historyRecordBudget?: number;
 };
 
 export function normalizeSettings(settings: AppSettings): AppSettings {
@@ -622,6 +627,8 @@ export const api = {
       ...result,
       session: normalizeSessionDetail(result.session),
     })),
+  getSessionMessage: (sessionId: string, messageId: string) =>
+    invoke<{ message: UiMessage | null }>(IPC.invoke.sessionGetMessage, { id: sessionId, messageId }),
   getSessionCollaboration: (sessionId: string, messageId?: string) =>
     invoke<SessionCollaborationSummary>(IPC.invoke.sessionCollaboration, { sessionId, ...(messageId ? { messageId } : {}) }),
   deleteSession: (id: string) => invoke(IPC.invoke.sessionDelete, id),
@@ -902,6 +909,8 @@ export const api = {
       IPC.invoke.scheduledRun,
       id,
     ),
+  deleteSessionMessage: (sessionId: string, messageId: string) =>
+    invoke<{ ok: boolean; deletedCount: number }>(IPC.invoke.sessionDeleteMessage, { sessionId, messageId }),
   replaceSessionMessages: (sessionId: string, messages: UiMessage[], withdrawLastUserId?: string) =>
     invoke(IPC.invoke.sessionReplaceMessages, { sessionId, messages, withdrawLastUserId }),
   saveSessionRevision: (input: {

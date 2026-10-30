@@ -24,6 +24,7 @@ import { IconArrowDown } from "../icons";
 import { DisclosureAnchorContext } from "../../lib/disclosure-anchor-context";
 import { TooltipButton } from "../ui";
 import { SubagentDetail } from "../ChatTranscript";
+import { ToolDetailSessionContext } from "../../lib/tool-detail-session-context";
 
 type SelectedSubagent = {
   item: DelegationActivityItem;
@@ -134,6 +135,7 @@ export function SubagentPanel({ selection }: { selection: SubagentPanelSelection
       >
         <div ref={contentRef}>
           {selected ? (
+            <ToolDetailSessionContext.Provider value={activeSessionId === selection.sessionId ? selection.sessionId : undefined}>
             <SubagentDetail
               message={selected.item.message}
               {...(selected.item.delegate
@@ -143,6 +145,7 @@ export function SubagentPanel({ selection }: { selection: SubagentPanelSelection
               delegationFailures={delegationFailures}
               delegationTimings={delegationTimings}
             />
+            </ToolDetailSessionContext.Provider>
           ) : (
             <div className="subagent-panel-empty" role="status">
               {t("panel.subagentEmpty")}

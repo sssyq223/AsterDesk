@@ -148,6 +148,9 @@ pub struct UiMessage {
     pub id: String,
     pub role: String,
     pub content: String,
+    /// Read-only display projection marker; never persisted in transcript metadata.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub display_truncated: bool,
     /// Host-authenticated agent-to-agent origin, never a human authorization.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_message: Option<Value>,
@@ -257,9 +260,15 @@ pub struct SessionReadOptions {
     pub message_limit: Option<i64>,
     /// UI-only pagination by whole user/assistant conversations.
     pub conversation_limit: Option<i64>,
+    /// Opt-in UI source-byte/physical-record budgets for conversation pages.
+    /// At least one complete conversation is returned even when over budget.
+    pub history_byte_budget: Option<u64>,
+    pub history_record_budget: Option<u64>,
     /// Maximum characters per UI text/value field. This is a presentation cap;
     /// the full transcript remains available to the sidecar's uncapped read.
     pub content_limit: Option<usize>,
+    /// Independent display cap for tool rows only; falls back to content_limit.
+    pub tool_content_limit: Option<usize>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -532,6 +541,7 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
             .map(|s| s.to_string())
             .unwrap_or_default();
         UiMessage {
+            display_truncated: false,
             id: record.id,
             role: record.role,
             content: text,
@@ -581,6 +591,7 @@ pub(crate) fn record_to_ui(record: MessageRecord) -> UiMessage {
             .collect::<Vec<_>>()
             .join("");
         UiMessage {
+            display_truncated: false,
             id: record.id,
             role: record.role,
             content,
@@ -639,64 +650,125 @@ fn truncate_display_text(text: String, limit: usize) -> (String, bool) {
     )
 }
 
-fn preview_value(value: Value, limit: usize) -> Value {
-    fn walk(value: Value, budget: &mut usize) -> Value {
-        if *budget == 0 {
+fn preview_value(value: Value, limit: usize) -> (Value, bool) {
+    // One shared structural budget, including keys, scalar values and JSON
+    // punctuation. Markers are allowed small overhead; this is not a wire cap.
+    // Never serialize a whole value merely to discover that it is too large.
+    const MAX_DEPTH: usize = 32;
+
+    fn spend(budget: &mut usize, cost: usize) -> bool {
+        if cost > *budget {
+            *budget = 0;
+            false
+        } else {
+            *budget -= cost;
+            true
+        }
+    }
+
+    // Count JSON-escaped UTF-8 bytes only until the remaining budget is spent.
+    // The returned character count lets the existing text marker keep a prefix.
+    fn string_prefix(text: &str, budget: &mut usize) -> (usize, bool) {
+        if !spend(budget, 2) { return (0, false); }
+        let mut chars = 0;
+        for ch in text.chars() {
+            let cost = match ch {
+                '"' | '\\' | '\n' | '\r' | '\t' | '\u{0008}' | '\u{000c}' => 2,
+                '\u{0000}'..='\u{001f}' => 6,
+                _ => ch.len_utf8(),
+            };
+            if !spend(budget, cost) { return (chars, false); }
+            chars += 1;
+        }
+        (chars, true)
+    }
+
+    fn walk(value: Value, budget: &mut usize, depth: usize, truncated: &mut bool) -> Value {
+        if *budget == 0 || depth >= MAX_DEPTH {
+            *budget = 0;
+            *truncated = true;
             return Value::String("[truncated for display]".into());
         }
         match value {
             Value::String(text) => {
-                let (clipped, _) = truncate_display_text(text, *budget);
-                *budget = (*budget).saturating_sub(clipped.chars().count());
-                Value::String(clipped)
+                let (chars, fits) = string_prefix(&text, budget);
+                if fits {
+                    Value::String(text)
+                } else {
+                    *truncated = true;
+                    Value::String(truncate_display_text(text, chars).0)
+                }
             }
             Value::Array(items) => {
                 let mut output = Vec::with_capacity(items.len().min(32));
+                let fits = spend(budget, 2);
+                *truncated |= !fits;
                 for item in items {
-                    if *budget == 0 || output.len() >= 256 {
+                    if *budget == 0 || output.len() >= 256 || !spend(budget, 1) {
+                        *budget = 0;
+                        *truncated = true;
                         output.push(Value::String("[truncated for display]".into()));
                         break;
                     }
-                    output.push(walk(item, budget));
+                    output.push(walk(item, budget, depth + 1, truncated));
                 }
                 Value::Array(output)
             }
             Value::Object(object) => {
                 let mut output = serde_json::Map::new();
+                let fits = spend(budget, 2);
+                *truncated |= !fits;
                 for (key, item) in object {
-                    if *budget == 0 || output.len() >= 256 {
+                    if *budget == 0 || output.len() >= 256 || !spend(budget, 2)
+                        || !string_prefix(&key, budget).1
+                    {
+                        *budget = 0;
+                        *truncated = true;
                         output.insert("_truncated".into(), Value::Bool(true));
                         break;
                     }
-                    output.insert(key, walk(item, budget));
+                    output.insert(key, walk(item, budget, depth + 1, truncated));
                 }
                 Value::Object(output)
             }
-            other => other,
+            scalar => {
+                let cost = match &scalar {
+                    Value::Null => 4,
+                    Value::Bool(true) => 4,
+                    Value::Bool(false) => 5,
+                    // A single serde_json number is bounded, unlike a subtree.
+                    Value::Number(number) => number.to_string().len(),
+                    _ => unreachable!(),
+                };
+                if spend(budget, cost) {
+                    scalar
+                } else {
+                    *truncated = true;
+                    Value::String("[truncated for display]".into())
+                }
+            }
         }
     }
 
     let mut budget = limit.max(1);
-    walk(value, &mut budget)
+    let mut truncated = false;
+    let preview = walk(value, &mut budget, 0, &mut truncated);
+    (preview, truncated)
 }
 
-fn cap_record_block_value(value: &mut Value, budget: &mut usize) {
-    let original = std::mem::take(value);
-    *value = match original {
-        Value::String(text) if *budget > 0 => {
-            let (clipped, _) = truncate_display_text(text, *budget);
-            *budget = budget.saturating_sub(clipped.chars().count());
-            Value::String(clipped)
-        }
-        Value::String(_) => Value::String(String::new()),
-        other => other,
-    };
+fn cap_record_block_value(value: &mut Value, budget: &mut usize) -> bool {
+    let Value::String(text) = value else { return false; };
+    let (clipped, truncated) = truncate_display_text(std::mem::take(text), *budget);
+    *budget = budget.saturating_sub(clipped.chars().count());
+    *text = clipped;
+    truncated
 }
 
-fn cap_record_blocks_for_display(record: &mut MessageRecord, limit: usize) {
+fn cap_record_blocks_for_display(record: &mut MessageRecord, limit: usize) -> bool {
     let Some(blocks) = record.blocks.as_array_mut() else {
-        return;
+        return false;
     };
+    let mut truncated = false;
     let mut text_budget = limit.max(1);
     let mut thinking_budget = limit.max(1);
     for block in blocks {
@@ -706,51 +778,81 @@ fn cap_record_blocks_for_display(record: &mut MessageRecord, limit: usize) {
         match object.get("type").and_then(Value::as_str) {
             Some("text") => {
                 if let Some(text) = object.get_mut("text") {
-                    cap_record_block_value(text, &mut text_budget);
+                    truncated |= cap_record_block_value(text, &mut text_budget);
                 }
             }
             Some("thinking") => {
                 if let Some(text) = object.get_mut("text") {
-                    cap_record_block_value(text, &mut thinking_budget);
+                    truncated |= cap_record_block_value(text, &mut thinking_budget);
                 }
             }
             Some("tool_call") => {
                 for key in ["args", "result"] {
                     if let Some(value) = object.get_mut(key) {
-                        *value = preview_value(std::mem::take(value), limit);
+                        let (preview, changed) = preview_value(std::mem::take(value), limit);
+                        *value = preview;
+                        truncated |= changed;
                     }
                 }
                 if let Some(text) = object.get_mut("text") {
-                    cap_record_block_value(text, &mut text_budget);
+                    truncated |= cap_record_block_value(text, &mut text_budget);
                 }
             }
             _ => {}
         }
     }
+    truncated
 }
 
 fn record_to_ui_for_display(mut record: MessageRecord, limit: usize) -> UiMessage {
-    // Bound the canonical block values before record_to_ui concatenates text
-    // blocks or clones tool payloads. This keeps a 50 MB selected line from
-    // producing another 50 MB temporary UI string on the host.
-    cap_record_blocks_for_display(&mut record, limit);
+    // Cap canonical blocks before concatenating text or cloning tool payloads.
+    let truncated = cap_record_blocks_for_display(&mut record, limit);
     let mut message = record_to_ui(record);
-    let (content, _) = truncate_display_text(message.content, limit);
+    message.display_truncated = truncated;
+    let (content, changed) = truncate_display_text(message.content, limit);
     message.content = content;
+    message.display_truncated |= changed;
     if let Some(thinking) = message.thinking.take() {
-        let (thinking, _) = truncate_display_text(thinking, limit);
+        let (thinking, changed) = truncate_display_text(thinking, limit);
         message.thinking = Some(thinking);
+        message.display_truncated |= changed;
     }
-    if let Some(args) = message.tool_args.take() {
-        message.tool_args = Some(preview_value(args, limit));
-    }
-    if let Some(result) = message.tool_result.take() {
-        message.tool_result = Some(preview_value(result, limit));
-    }
+    // Tool arguments/results were already capped in the canonical block pass.
     if let Some(error) = message.error.take() {
-        message.error = Some(preview_value(error, limit));
+        let (preview, changed) = preview_value(error, limit);
+        message.error = Some(preview);
+        message.display_truncated |= changed;
     }
     message
+}
+
+fn record_to_ui_with_options(record: MessageRecord, options: &SessionReadOptions) -> UiMessage {
+    let limit = if record.role == "tool" {
+        options.tool_content_limit.or(options.content_limit)
+    } else {
+        options.content_limit
+    };
+    let Some(limit) = limit else { return record_to_ui(record); };
+    // Search focus text stays lossless. Do not mark it clipped just because
+    // the ordinary content cap would have shortened this restored text.
+    let focused = options.message_around.as_deref() == Some(record.id.as_str())
+        && matches!(record.role.as_str(), "user" | "assistant");
+    if focused {
+        let mut record = record;
+        let content = record_index_text(&record);
+        if let Some(blocks) = record.blocks.as_array_mut() {
+            for block in blocks {
+                if block.get("type").and_then(Value::as_str) == Some("text") {
+                    block["text"] = Value::String(String::new());
+                }
+            }
+        }
+        let mut message = record_to_ui_for_display(record, limit);
+        if let Some(content) = content { message.content = content; }
+        message
+    } else {
+        record_to_ui_for_display(record, limit)
+    }
 }
 
 pub(crate) fn dedupe_records(records: Vec<MessageRecord>) -> Vec<MessageRecord> {
@@ -1434,14 +1536,17 @@ pub fn get_session(db: &Database, id: &str) -> Result<Option<SessionDetail>> {
     get_session_with_options(db, id, SessionReadOptions::default())
 }
 
-/// Load a session detail with an optional message window.
-/// The uncapped default is the canonical session-open snapshot; callers that
-/// intentionally jump through history can request an explicit bounded window.
-/// Choose complete conversation boundaries without materializing message bodies.
-fn conversation_window(db: &Database, id: &str, layout: &transcripts::TranscriptLayout,
-    before: Option<i64>, count: usize) -> Result<(usize, usize)> {
+/// Choose complete conversation boundaries before materializing message bodies.
+fn conversation_window(
+    db: &Database,
+    id: &str,
+    layout: &transcripts::TranscriptLayout,
+    options: &SessionReadOptions,
+) -> Result<(usize, usize)> {
     let total = layout.message_count();
-    if total == 0 { return Ok((0, 0)); }
+    if total == 0 {
+        return Ok((0, 0));
+    }
     let mut statement = db.conn().prepare_cached(
         "SELECT id, turn_id FROM messages WHERE session_id = ?1 AND role = 'user' AND turn_id IS NOT NULL")?;
     let turns: std::collections::HashMap<String, String> = statement
@@ -1452,16 +1557,51 @@ fn conversation_window(db: &Database, id: &str, layout: &transcripts::Transcript
     let mut first = true;
     for (position, message_id) in &layout.request_boundaries {
         if let Some(turn) = turns.get(message_id) {
-            if !seen_turns.insert(turn) { continue; }
+            if !seen_turns.insert(turn) {
+                continue;
+            }
         }
         // Leading system/import records belong to the first conversation.
-        if first { first = false; continue; }
+        if first {
+            first = false;
+            continue;
+        }
         starts.push(*position);
     }
-    let requested_end = before.map(|value| value.max(0) as usize).unwrap_or(total).min(total);
-    let end = starts.iter().copied().find(|position| *position >= requested_end).unwrap_or(total);
+    let requested_end = options
+        .message_before
+        .map(|value| value.max(0) as usize)
+        .unwrap_or(total)
+        .min(total);
+    let end = starts
+        .iter()
+        .copied()
+        .find(|position| *position >= requested_end)
+        .unwrap_or(total);
     let end_group = starts.partition_point(|position| *position < end);
-    let start = if end_group == 0 { 0 } else { starts[end_group.saturating_sub(count.max(1))] };
+    let budgeted = options.history_byte_budget.is_some() || options.history_record_budget.is_some();
+    // Preserve the legacy unbudgeted limit; budgeted UI pages contain at most ten turns.
+    let count = options
+        .conversation_limit
+        .unwrap_or(1)
+        .clamp(1, if budgeted { 10 } else { 50 }) as usize;
+    let first_group = end_group.saturating_sub(count);
+    let mut start = end;
+    for &candidate in starts[first_group..end_group].iter().rev() {
+        // Never split or drop the newest conversation, even if it alone exceeds
+        // either budget. Stop at the first older group that does not fit: no gaps.
+        if start != end
+            && (options
+                .history_byte_budget
+                .is_some_and(|budget| layout.message_source_bytes(candidate, end) > budget)
+                || options
+                    .history_record_budget
+                    .is_some_and(|budget| (end - candidate) as u64 > budget))
+        {
+            break;
+        }
+        start = candidate;
+    }
     Ok((start, end))
 }
 
@@ -1534,6 +1674,26 @@ pub fn get_session_context(db: &Database, id: &str) -> Result<Option<SessionDeta
     get_session_read(db, id, SessionReadOptions::default(), true)
 }
 
+/// Lossless read-only display detail, scoped to a live session. The physical
+/// reverse identity lookup preserves last-write-wins without model restoration.
+/// Only the selected message is decoded in full; no checkpoints are loaded.
+pub fn get_session_message(db: &Database, id: &str, message_id: &str) -> Result<Option<UiMessage>> {
+    if !session_exists(db, id)? {
+        return Ok(None);
+    }
+    let layout = session_layout(db, id)?;
+    if layout.message_count() == 0 {
+        return Ok(None);
+    }
+    let Some(position) = transcripts::find_message_position(db.data_dir(), id, &layout, message_id)? else {
+        return Ok(None);
+    };
+    let read = transcripts::read_transcript_messages_with_layout(
+        db.data_dir(), id, &layout, position, Some(1),
+    )?;
+    Ok(read.messages.into_iter().find(|record| record.id == message_id).map(record_to_ui))
+}
+
 fn get_session_read(
     db: &Database, id: &str, options: SessionReadOptions, context_only: bool,
 ) -> Result<Option<SessionDetail>> {
@@ -1547,10 +1707,9 @@ fn get_session_read(
             let layout = session_layout(db, id)?;
             let read = transcripts::read_context_with_layout(db.data_dir(), id, &layout)?;
             (dedupe_records(read.messages), read.compactions, None, None, None, None)
-        } else if let Some(raw_limit) = options.conversation_limit.filter(|limit| *limit > 0) {
+        } else if options.conversation_limit.is_some_and(|limit| limit > 0) {
             let layout = session_layout(db, id)?;
-            let (start, end) = conversation_window(db, id, &layout, options.message_before,
-                raw_limit.min(50) as usize)?;
+            let (start, end) = conversation_window(db, id, &layout, &options)?;
             let read = transcripts::read_transcript_page_with_layout(db.data_dir(), id, &layout,
                 start, Some(end.saturating_sub(start)))?;
             (dedupe_records(read.messages), read.compactions, Some(start as i64), Some(start > 0),
@@ -1634,25 +1793,10 @@ fn get_session_read(
     // renderer window may additionally request a display cap so a single
     // pasted or tool-produced multi-megabyte message never crosses the UI IPC
     // boundary. The uncapped path remains lossless for model reconstruction.
-    let messages: Vec<UiMessage> = match options.content_limit {
-        Some(limit) => records
-            .into_iter()
-            .map(|record| {
-                // An explicit search jump must retain the focused message's
-                // original text, including hits beyond the normal display cap.
-                // Neighbors and tool payloads keep their presentation limits.
-                let focused = options.message_around.as_deref() == Some(record.id.as_str())
-                    && matches!(record.role.as_str(), "user" | "assistant");
-                let content = focused.then(|| record_index_text(&record)).flatten();
-                let mut message = record_to_ui_for_display(record, limit);
-                if let Some(content) = content {
-                    message.content = content;
-                }
-                message
-            })
-            .collect(),
-        None => records.into_iter().map(record_to_ui).collect(),
-    };
+    let messages: Vec<UiMessage> = records
+        .into_iter()
+        .map(|record| record_to_ui_with_options(record, &options))
+        .collect();
     let parent_call_id = options.message_around.as_deref().and_then(|target| {
         messages
             .iter()
@@ -1662,10 +1806,7 @@ fn get_session_read(
     let navigation_parent = match parent_call_id {
         Some(call_id) => {
             transcripts::read_tool_call(db.data_dir(), id, &session_layout(db, id)?, call_id)?.map(
-                |record| match options.content_limit {
-                    Some(limit) => record_to_ui_for_display(record, limit),
-                    None => record_to_ui(record),
-                },
+                |record| record_to_ui_with_options(record, &options),
             )
         }
         None => None,
@@ -2370,6 +2511,35 @@ pub fn withdraw_assistant_round(db: &Database, session_id: &str, expected: &str)
         return Err(anyhow!("Latest round changed or contains collaboration messages"));
     }
     replace_messages(db, session_id, &detail.messages[..index])
+}
+
+/// Delete by durable identity under the RPC lock, without a transcript-sized
+/// request. A human message owns the following non-user messages in its round.
+/// Retain replacement's collaboration checks, index repair and turn attribution.
+pub fn delete_message(db: &Database, session_id: &str, message_id: &str) -> Result<usize> {
+    if session_has_running_turn(db, session_id)? {
+        return Err(anyhow!("CONFLICT: cannot delete messages in a running session"));
+    }
+    let detail = get_session(db, session_id)?
+        .ok_or_else(|| anyhow!("NOT_FOUND: session not found"))?;
+    let mut messages = detail.messages;
+    let index = messages.iter().position(|message| message.id == message_id)
+        .ok_or_else(|| anyhow!("NOT_FOUND: message is not in this session"))?;
+    let mut end = index + 1;
+    if messages[index].role == "user" {
+        while end < messages.len() && messages[end].role != "user" {
+            end += 1;
+        }
+    }
+    if messages[index..end].iter().any(|message| message.session_message.is_some()) {
+        return Err(anyhow!("PERMISSION_DENIED: collaboration messages cannot be deleted"));
+    }
+    let deleted_count = end - index;
+    messages.drain(index..end);
+    replace_messages(db, session_id, &messages)?;
+    // A settled inflight snapshot must not restore the deleted answer later.
+    let _ = transcripts::remove_inflight(db.data_dir(), session_id);
+    Ok(deleted_count)
 }
 
 pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage]) -> Result<()> {
@@ -3708,6 +3878,7 @@ mod tests {
 
     fn user_msg(id: &str, content: &str, ts: &str) -> UiMessage {
         UiMessage {
+            display_truncated: false,
             id: id.into(),
             role: "user".into(),
             content: content.into(),
@@ -4221,6 +4392,7 @@ mod tests {
         )
         .unwrap();
         let tool = UiMessage {
+            display_truncated: false,
             id: "m2".into(),
             role: "tool".into(),
             content: "ok".into(),
@@ -4481,6 +4653,7 @@ mod tests {
                     message_limit: Some(2),
                     conversation_limit: None,
                     content_limit: None,
+                    ..Default::default()
                 },
             )
             .unwrap()
@@ -4515,6 +4688,7 @@ mod tests {
                 message_limit: Some(2),
                 conversation_limit: None,
                 content_limit: None,
+                ..Default::default()
             },
         )
         .unwrap()
@@ -4572,6 +4746,7 @@ mod tests {
                 message_limit: Some(2),
                 conversation_limit: None,
                 content_limit: None,
+                ..Default::default()
             },
         )
         .unwrap()
@@ -4596,6 +4771,7 @@ mod tests {
                     message_limit: Some(2),
                     conversation_limit: None,
                     content_limit: None,
+                    ..Default::default()
                 },
             )
             .unwrap()
@@ -4636,6 +4812,7 @@ mod tests {
                 message_limit: Some(1),
                 conversation_limit: None,
                 content_limit: Some(128),
+                ..Default::default()
             },
         )
         .unwrap()
@@ -4681,6 +4858,7 @@ mod tests {
                 message_limit: Some(2),
                 conversation_limit: None,
                 content_limit: None,
+                ..Default::default()
             },
         )
         .unwrap()
@@ -4695,6 +4873,7 @@ mod tests {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
         let assistant = UiMessage {
+            display_truncated: false,
             id: "assistant-1".into(),
             role: "assistant".into(),
             content: "final answer".into(),
@@ -4778,6 +4957,7 @@ mod tests {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
         let assistant = UiMessage {
+            display_truncated: false,
             id: "assistant-search-1".into(),
             role: "assistant".into(),
             content: "answer with sources".into(),
@@ -6000,6 +6180,48 @@ mod tests {
     }
 
     #[test]
+    fn delete_message_preserves_neighbors_and_rejects_stale_ids() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        for (id, role) in [("u0", "user"), ("u1", "user"), ("a1", "assistant"), ("u2", "user"), ("a2", "assistant")] {
+            let mut message = user_msg(id, id, "2025-05-01T00:00:00Z");
+            message.role = role.into();
+            append_message(&db, &session.id, &message, None).unwrap();
+        }
+        assert_eq!(delete_message(&db, &session.id, "u1").unwrap(), 2);
+        assert_eq!(delete_message(&db, &session.id, "a2").unwrap(), 1);
+        let detail = get_session(&db, &session.id).unwrap().unwrap();
+        assert_eq!(detail.messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["u0", "u2"]);
+        assert!(delete_message(&db, &session.id, "u1").unwrap_err().to_string().contains("NOT_FOUND"));
+        assert_eq!(get_session(&db, &session.id).unwrap().unwrap().messages.len(), 2);
+    }
+
+    #[test]
+    fn delete_message_rejects_running_turn_without_changing_history() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let turn = begin_turn(&db, &session.id, Some("p1"), Some("m1")).unwrap();
+        append_message(&db, &session.id, &user_msg("u1", "keep", "2025-05-01T00:00:00Z"), Some(&turn)).unwrap();
+        assert!(delete_message(&db, &session.id, "u1").unwrap_err().to_string().contains("CONFLICT"));
+        assert_eq!(get_session(&db, &session.id).unwrap().unwrap().messages.len(), 1);
+    }
+
+    #[test]
+    fn delete_message_handles_history_larger_than_rpc_limit() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let body = "x".repeat(1024 * 1024);
+        for i in 0..66 {
+            append_message(&db, &session.id, &user_msg(&format!("u{i}"), &body, "2025-05-01T00:00:00Z"), None).unwrap();
+        }
+        assert_eq!(delete_message(&db, &session.id, "u33").unwrap(), 1);
+        let detail = get_session(&db, &session.id).unwrap().unwrap();
+        assert_eq!(detail.messages.len(), 65);
+        assert!(!detail.messages.iter().any(|m| m.id == "u33"));
+        assert!(detail.messages.iter().all(|m| m.content == body));
+    }
+
+    #[test]
     fn truncate_from_rejects_an_unknown_message() {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
@@ -6580,5 +6802,365 @@ mod tests {
         }).unwrap().unwrap();
         assert_eq!(page.messages.len(), 3);
         assert_eq!(page.has_more_before, Some(false));
+    }
+
+    fn budget_messages(tool_sizes: &[usize]) -> Vec<UiMessage> {
+        let mut messages = Vec::new();
+        for (group, size) in tool_sizes.iter().enumerate() {
+            for role in ["user", "tool", "assistant"] {
+                let mut message = user_msg(
+                    &format!("{role}-{group}"),
+                    &"x".repeat(if role == "tool" { *size } else { 8 }),
+                    "2025-05-01T00:00:00Z",
+                );
+                message.role = role.into();
+                if role == "tool" {
+                    message.tool_name = Some("Read".into());
+                }
+                messages.push(message);
+            }
+        }
+        messages
+    }
+
+    fn ui_history_options() -> SessionReadOptions {
+        SessionReadOptions {
+            conversation_limit: Some(10),
+            history_byte_budget: Some(512 * 1024),
+            history_record_budget: Some(256),
+            content_limit: Some(128),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn history_budget_small_turns_keep_ten_and_unbudgeted_reads_stay_lossless() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let messages = budget_messages(&[16; 23]);
+        replace_messages(&db, &session.id, &messages).unwrap();
+        for limit in [10, 50] {
+            let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+                conversation_limit: Some(limit),
+                ..ui_history_options()
+            }).unwrap().unwrap();
+            assert_eq!(page.message_start, Some(39));
+            assert_eq!(page.message_end, Some(69));
+            assert_eq!(page.messages.len(), 30);
+        }
+        let legacy = get_session_with_options(&db, &session.id, SessionReadOptions {
+            conversation_limit: Some(50),
+            ..Default::default()
+        }).unwrap().unwrap();
+        assert_eq!(legacy.messages.len(), messages.len());
+        assert_eq!(get_session(&db, &session.id).unwrap().unwrap().messages.len(), messages.len());
+        assert_eq!(get_session_context(&db, &session.id).unwrap().unwrap().messages.len(), messages.len());
+    }
+
+    #[test]
+    fn history_budget_mixed_large_tools_selects_before_reading_and_pages_without_gaps() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let sizes: Vec<_> = (0..23).map(|i| if i % 3 == 0 { 300 * 1024 } else { 16 }).collect();
+        let messages = budget_messages(&sizes);
+        replace_messages(&db, &session.id, &messages).unwrap();
+        let mut before = None;
+        let mut all = Vec::new();
+        loop {
+            transcripts::INDEXED_MESSAGE_READS.with(|count| count.set(0));
+            let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+                message_before: before,
+                ..ui_history_options()
+            }).unwrap().unwrap();
+            let start = page.message_start.unwrap();
+            let end = page.message_end.unwrap();
+            assert_eq!(end, before.unwrap_or(messages.len() as i64));
+            assert!(start < end);
+            assert_eq!(start % 3, 0);
+            assert_eq!(end % 3, 0);
+            assert!(page.messages.len() < 30);
+            // Counts full MessageRecord decodes, not the lightweight cold index scan.
+            transcripts::INDEXED_MESSAGE_READS.with(|count| assert_eq!(count.get(), (end - start) as usize));
+            assert_eq!(page.has_more_before, Some(start > 0));
+            assert_eq!(page.has_more_after, Some(end < messages.len() as i64));
+            let mut ids: Vec<_> = page.messages.into_iter().map(|m| m.id).collect();
+            ids.append(&mut all);
+            all = ids;
+            if start == 0 { break; }
+            before = Some(start);
+        }
+        let unique: std::collections::HashSet<_> = all.iter().collect();
+        assert_eq!(unique.len(), messages.len());
+        assert_eq!(all, messages.iter().map(|m| m.id.clone()).collect::<Vec<_>>());
+        let full = get_session_context(&db, &session.id).unwrap().unwrap();
+        assert_eq!(full.messages[1].content.len(), 300 * 1024);
+        let legacy = get_session_with_options(&db, &session.id, SessionReadOptions {
+            conversation_limit: Some(10), ..Default::default()
+        }).unwrap().unwrap();
+        assert_eq!(legacy.messages.len(), 30);
+        assert!(legacy.messages.iter().any(|m| m.content.len() == 300 * 1024));
+    }
+
+    #[test]
+    fn history_budget_records_and_exact_source_byte_boundary() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        replace_messages(&db, &session.id, &budget_messages(&[16; 12])).unwrap();
+        for budget in [6, 7] {
+            let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+                history_byte_budget: Some(u64::MAX),
+                history_record_budget: Some(budget),
+                ..ui_history_options()
+            }).unwrap().unwrap();
+            assert_eq!(page.messages.len(), 6);
+            assert_eq!(page.message_start, Some(30));
+        }
+        let layout = session_layout(&db, &session.id).unwrap();
+        let exact = layout.message_source_bytes(30, 36);
+        for (budget, expected) in [(exact, 6), (exact - 1, 3)] {
+            let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+                history_byte_budget: Some(budget),
+                history_record_budget: None,
+                ..ui_history_options()
+            }).unwrap().unwrap();
+            assert_eq!(page.messages.len(), expected);
+        }
+    }
+
+    #[test]
+    fn history_budget_one_giant_turn_is_complete_nonempty_and_previewed() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        replace_messages(&db, &session.id, &budget_messages(&[1024 * 1024])).unwrap();
+        let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+            history_record_budget: Some(1), ..ui_history_options()
+        }).unwrap().unwrap();
+        assert_eq!(page.messages.len(), 3);
+        assert_eq!(page.message_start, Some(0));
+        assert_eq!(page.message_end, Some(3));
+        assert_eq!(page.has_more_before, Some(false));
+        assert!(page.messages[1].content.contains("truncated for display"));
+        assert!(page.messages[1].content.len() < 256);
+        let full = get_session(&db, &session.id).unwrap().unwrap();
+        assert_eq!(full.messages[1].content.len(), 1024 * 1024);
+        let context = get_session_context(&db, &session.id).unwrap().unwrap();
+        assert_eq!(context.messages[1].content.len(), 1024 * 1024);
+        let empty = get_session_with_options(&db, &session.id, SessionReadOptions {
+            message_before: Some(0), ..ui_history_options()
+        }).unwrap().unwrap();
+        assert!(empty.messages.is_empty());
+        assert_eq!(empty.message_end, Some(0));
+    }
+
+    #[test]
+    fn history_budget_keeps_shared_turn_steering_nested_and_retry_boundaries() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let turn = begin_turn(&db, &session.id, None, None).unwrap();
+        for id in ["request", "guidance"] {
+            append_message(&db, &session.id, &user_msg(id, id, "2025-05-01T00:00:00Z"), Some(&turn)).unwrap();
+        }
+        for id in ["steering", "nested"] {
+            let mut message = user_msg(id, id, "2025-05-01T00:00:00Z");
+            if id == "steering" { message.steering = Some(true); }
+            else { message.parent_tool_call_id = Some("task".into()); }
+            append_message(&db, &session.id, &message, None).unwrap();
+        }
+        let (retry, _) = ui_to_record(&user_msg("request", "last write", "2025-05-01T00:00:01Z"));
+        transcripts::append_message(db.data_dir(), &session.id, "2025-05-01T00:00:00Z", &retry).unwrap();
+        append_message(&db, &session.id, &user_msg("next", "next", "2025-05-01T00:00:02Z"), None).unwrap();
+        let options = SessionReadOptions {
+            history_byte_budget: Some(1), history_record_budget: Some(1), ..ui_history_options()
+        };
+        let tail = get_session_with_options(&db, &session.id, options.clone()).unwrap().unwrap();
+        assert_eq!(tail.message_start, Some(5));
+        assert_eq!(tail.messages[0].id, "next");
+        let older = get_session_with_options(&db, &session.id, SessionReadOptions {
+            message_before: tail.message_start, ..options
+        }).unwrap().unwrap();
+        assert_eq!(older.message_start, Some(0));
+        assert_eq!(older.message_end, Some(5));
+        assert_eq!(older.messages.len(), 4);
+        assert_eq!(older.messages.iter().find(|m| m.id == "request").unwrap().content, "last write");
+        assert!(older.messages.iter().any(|m| m.steering == Some(true)));
+        assert!(older.messages.iter().any(|m| m.parent_tool_call_id.is_some()));
+    }
+
+    #[test]
+    fn tool_content_preview_caps_blocks_and_detail_is_lossless_without_persisting_marker() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let mut messages = budget_messages(&[100_000]);
+        messages[1].tool_args = Some(json!({"input": "a".repeat(100_000)}));
+        messages[1].tool_result = Some(json!({"content": [{"type":"text", "text":"r".repeat(100_000)}]}));
+        messages[2].content = "ordinary answer".repeat(1000);
+        replace_messages(&db, &session.id, &messages).unwrap();
+        let path = transcripts::transcript_path(db.data_dir(), &session.id).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let options = SessionReadOptions {
+            content_limit: Some(65536), tool_content_limit: Some(4096), ..ui_history_options()
+        };
+        let page = get_session_with_options(&db, &session.id, options).unwrap().unwrap();
+        let preview = &page.messages[1];
+        assert_eq!(preview.content.chars().count(), 4096);
+        assert!(preview.display_truncated);
+        assert_eq!(serde_json::to_value(preview).unwrap()["displayTruncated"], true);
+        assert!(preview.tool_args.as_ref().unwrap()["input"].as_str().unwrap().len() <= 4096);
+        assert!(preview.tool_result.as_ref().unwrap()["content"][0]["text"].as_str().unwrap().len() <= 4096);
+        assert_eq!(page.messages[2].content, messages[2].content);
+        assert!(!page.messages[2].display_truncated);
+        let mut record = ui_to_record(&messages[1]).0;
+        assert!(cap_record_blocks_for_display(&mut record, 4096));
+        assert!(record.blocks[0]["text"].as_str().unwrap().len() <= 4096);
+        assert!(record.blocks[0]["args"]["input"].as_str().unwrap().len() <= 4096);
+        assert!(record.blocks[0]["result"]["content"][0]["text"].as_str().unwrap().len() <= 4096);
+        transcripts::INDEXED_MESSAGE_READS.with(|count| count.set(0));
+        let detail = get_session_message(&db, &session.id, &messages[1].id).unwrap().unwrap();
+        transcripts::INDEXED_MESSAGE_READS.with(|count| assert_eq!(count.get(), 1));
+        assert_eq!(detail.content, messages[1].content);
+        assert_eq!(detail.tool_args, messages[1].tool_args);
+        assert_eq!(detail.tool_result, messages[1].tool_result);
+        assert!(!detail.display_truncated);
+        assert!(serde_json::to_value(&detail).unwrap().get("displayTruncated").is_none());
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert!(ui_to_record(preview).0.meta.as_ref().and_then(|meta| meta.get("displayTruncated")).is_none());
+        for full in [get_session(&db, &session.id), get_session_context(&db, &session.id)] {
+            let full = full.unwrap().unwrap();
+            assert_eq!(full.messages[1].tool_result, messages[1].tool_result);
+            assert!(!full.messages[1].display_truncated);
+        }
+        let tool_only = get_session_with_options(&db, &session.id, SessionReadOptions {
+            tool_content_limit: Some(4096), ..Default::default()
+        }).unwrap().unwrap();
+        assert!(tool_only.messages[1].display_truncated);
+        assert_eq!(tool_only.messages[2].content, messages[2].content);
+    }
+
+    #[test]
+    fn tool_content_detail_is_session_scoped_and_uses_last_physical_write() {
+        let db = test_db();
+        let first = create_session(&db, None, None, None, None, None).unwrap();
+        let other = create_session(&db, None, None, None, None, None).unwrap();
+        let message = user_msg("one", "original", "2025-05-01T00:00:00Z");
+        append_message(&db, &first.id, &message, None).unwrap();
+        assert!(get_session_message(&db, &other.id, "one").unwrap().is_none());
+        assert!(get_session_message(&db, "missing", "one").unwrap().is_none());
+        assert!(get_session_message(&db, &first.id, "unknown").unwrap().is_none());
+        let mut record = ui_to_record(&message).0;
+        record.blocks = json!([{"type":"text", "text":"last write"}]);
+        transcripts::append_message(db.data_dir(), &first.id, &message.created_at, &record).unwrap();
+        let detail = get_session_message(&db, &first.id, "one").unwrap().unwrap();
+        assert_eq!(detail.content, "last write");
+        assert!(!detail.display_truncated);
+        assert_eq!(session_layout(&db, &first.id).unwrap().message_count(), 2);
+    }
+
+    #[test]
+    fn tool_content_marker_tracks_actual_clipping_and_assistant_block_arguments() {
+        let mut message = user_msg("small", "small", "2025-05-01T00:00:00Z");
+        message.role = "tool".into();
+        message.tool_result = Some(json!({"ok":true}));
+        let record = ui_to_record(&message).0;
+        assert!(!record_to_ui_for_display(record.clone(), 4096).display_truncated);
+        let mut assistant = record;
+        assistant.role = "assistant".into();
+        assistant.blocks = json!([
+            {"type":"text", "text":"normal answer"},
+            {"type":"tool_call", "args":{"input":"x".repeat(100_000)}}
+        ]);
+        let options = SessionReadOptions {
+            tool_content_limit: Some(1), content_limit: Some(65536), ..Default::default()
+        };
+        let preview = record_to_ui_with_options(assistant.clone(), &options);
+        assert_eq!(preview.content, "normal answer");
+        assert!(preview.display_truncated);
+        assert!(!record_to_ui(assistant).display_truncated);
+        let focused = record_to_ui_with_options(ui_to_record(&user_msg("focus", &"x".repeat(10000), "now")).0,
+            &SessionReadOptions { content_limit: Some(128), message_around: Some("focus".into()), ..Default::default() });
+        assert_eq!(focused.content.len(), 10000);
+        assert!(!focused.display_truncated);
+    }
+
+    #[test]
+    fn tool_content_structural_budget_bounds_numeric_arrays_and_detail_stays_full() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let numbers = json!(vec![vec![1; 256]; 256]);
+        let mut tool = user_msg("numeric-tool", "small", "2025-05-01T00:00:00Z");
+        tool.role = "tool".into();
+        tool.tool_result = Some(numbers.clone());
+        tool.tool_args = Some(numbers.clone());
+        append_message(&db, &session.id, &tool, None).unwrap();
+        let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+            tool_content_limit: Some(4096), ..Default::default()
+        }).unwrap().unwrap();
+        let preview = &page.messages[0];
+        assert!(preview.display_truncated);
+        assert_eq!(preview.content, "small");
+        for value in [&preview.tool_result, &preview.tool_args] {
+            let value = value.as_ref().unwrap();
+            assert!(value.as_array().unwrap().len() < 16);
+            // Marker overhead is intentionally outside the soft source budget.
+            assert!(serde_json::to_vec(value).unwrap().len() < 4608);
+        }
+        let detail = get_session_message(&db, &session.id, "numeric-tool").unwrap().unwrap();
+        assert!(!detail.display_truncated);
+        assert_eq!(detail.tool_result, Some(numbers.clone()));
+        assert_eq!(detail.tool_args, Some(numbers));
+    }
+
+    #[test]
+    fn tool_content_structural_budget_counts_keys_booleans_and_escaped_strings() {
+        let long_key = "k".repeat(100_000);
+        let mut object = serde_json::Map::new();
+        object.insert(long_key.clone(), json!(true));
+        let (preview, clipped) = preview_value(Value::Object(object), 4096);
+        assert!(clipped);
+        assert!(preview.get(&long_key).is_none());
+        assert_eq!(preview, json!({"_truncated":true}));
+
+        let flags: serde_json::Map<String, Value> = (0..256)
+            .map(|i| (format!("flags-{i:03}"), json!(vec![true; 256])))
+            .collect();
+        let (preview, clipped) = preview_value(Value::Object(flags), 4096);
+        assert!(clipped);
+        assert!(preview.as_object().unwrap().len() < 8);
+        assert_eq!(preview["_truncated"], true);
+        assert!(serde_json::to_vec(&preview).unwrap().len() < 4608);
+
+        for text in ["\u{0001}".repeat(4096), "界".repeat(4096), "\"".repeat(4096)] {
+            let (preview, clipped) = preview_value(json!(text), 4096);
+            assert!(clipped);
+            assert!(serde_json::to_vec(&preview).unwrap().len() <= 4096);
+        }
+    }
+
+    #[test]
+    fn tool_content_structural_budget_keeps_small_values_and_caps_depth() {
+        let small = json!({
+            "ok": true, "false": false, "none": null,
+            "numbers": [0, -1, 1.25, 1e100],
+            "text": "a\\b\n界", "nested": [{"key": "value"}],
+            "empty": [{}, [], ""]
+        });
+        let (preview, clipped) = preview_value(small.clone(), 4096);
+        assert_eq!(preview, small);
+        assert!(!clipped);
+
+        let mut deep = json!(true);
+        for _ in 0..80 {
+            deep = Value::Array(vec![deep, json!(false)]);
+        }
+        let (preview, clipped) = preview_value(deep, 1_000_000);
+        assert!(clipped);
+        let mut node = &preview;
+        let mut depth = 0;
+        while let Some(array) = node.as_array() {
+            depth += 1;
+            node = &array[0];
+        }
+        assert_eq!(depth, 32);
+        assert_eq!(node, "[truncated for display]");
+        assert!(serde_json::to_vec(&preview).unwrap().len() < 2048);
     }
 }

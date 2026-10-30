@@ -99,7 +99,10 @@ export function SideAskPanel() {
     setSideAskReplyLoading(true);
     const loadReply = async () => {
       try {
-        const detail = await api.getSession(childId, { messageLimit: 100, contentLimit: 64 * 1024 });
+        const detail = await api.getSession(childId, {
+          conversationLimit: 10, contentLimit: 64 * 1024,
+          toolContentLimit: 4096, historyByteBudget: 512 * 1024, historyRecordBudget: 256,
+        });
         if (!current) return;
         const messages = detail.session?.messages ?? [];
         const questionIndex = messages.findIndex(

@@ -1701,6 +1701,21 @@
   isolation: isolate;
 }
 
+.message-edit-attachments {
+  padding: 12px 12px 0;
+}
+
+.message-edit-attachment {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.message-edit-attachment-remove {
+  flex-shrink: 0;
+}
+
 .message-edit:focus-within {
   box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--ds-focus) 28%, transparent);
 }
