@@ -388,16 +388,27 @@ export function projectRuntimeTurnTimings(
     const pendingTiming = [...previous.values()].findLast(
       (timing) => timing.turnId.startsWith("pending:") && timing.endedAt === undefined,
     );
+    // A live pending clock already includes send/preparation time. Runtime
+    // adoption and reconnect status must never move that same clock forward.
+    // A completed attempt or a different real turn still starts a fresh clock.
+    const continuousStartedAt = (source: RuntimeTurnTiming): number | undefined => {
+      const previousStart = turnProcessTiming([], source).startedAt;
+      const continuous = source.endedAt === undefined && source.status === undefined &&
+        (source.turnId === requestTurnId || source.turnId.startsWith("pending:"));
+      return continuous && previousStart !== undefined && validActiveStartedAt !== undefined
+        ? Math.min(previousStart, validActiveStartedAt)
+        : validActiveStartedAt ?? previousStart ?? requestStartedAt;
+    };
     if (requestTurnId && requestTiming?.turnId !== requestTurnId) {
       const source = activeTiming ?? requestTiming ?? pendingTiming;
       next = new Map(next).set(request.id, source
         ? source.turnId === requestTurnId
-          ? validActiveStartedAt === undefined ? source : { ...source, startedAt: validActiveStartedAt }
+          ? continuousStartedAt(source) === source.startedAt ? source : { ...source, startedAt: continuousStartedAt(source) }
           : {
               // A new runtime identity must not inherit the previous runtime's
               // finish/status, even when both belong to the same user request.
               turnId: requestTurnId,
-              startedAt: validActiveStartedAt ?? turnProcessTiming([], source).startedAt ?? requestStartedAt,
+              startedAt: continuousStartedAt(source),
             }
         : {
             turnId: requestTurnId,

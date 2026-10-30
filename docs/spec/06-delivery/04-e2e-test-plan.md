@@ -14156,3 +14156,15 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Run the fixture with Node, `PI_SCRATCH_DIR`, an installed Playwright module via
   `ASTERDESK_PLAYWRIGHT_PATH`, and optionally `ASTERDESK_BROWSER_PATH`. Screenshots
   and geometry JSON remain in scratch. This is not packaged Electron acceptance.
+
+### Whole-turn clock continuity on runtime adoption
+
+- Send a request and let its pending timer advance before runtime status arrives.
+  Adopting a later runtime start must retain the earlier valid pending start,
+  including optimistic-to-durable message replacement and same-turn steering.
+- Reconnect within that turn and complete it: the elapsed label must not restart;
+  terminal elapsed time includes the initial wait. The model-response phase timer
+  remains independent. A distinct runtime retry must still get its fresh start.
+- Automated: `apps/desktop/test/turn-timing-recovery.test.mjs` and
+  `apps/desktop/test/turn-process.test.mjs`. These use synthetic timestamps;
+  packaged first-request reconnect acceptance remains a separate live check.

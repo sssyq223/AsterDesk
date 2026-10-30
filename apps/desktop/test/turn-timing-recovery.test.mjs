@@ -58,3 +58,36 @@ test("missing historical time never fabricates a completed duration", () => {
   const timing = resolveTurnProcessTiming({ startedAt: 1000, endedAt: 500 }, {}, false);
   assert.equal(turnElapsedSeconds(timing, false, 20000), undefined);
 });
+
+
+test("first runtime adoption preserves elapsed send time through reconnect and completion", () => {
+  const pending = projectRuntimeTurnTimings(new Map(), request, undefined, undefined);
+  assert.equal(pending.get(request.id).startedAt, 1000);
+  const adopted = projectRuntimeTurnTimings(pending, request, "first", undefined, 61000);
+  assert.deepEqual(adopted.get(request.id), { turnId: "first", startedAt: 1000 });
+  assert.equal(turnElapsedSeconds(adopted.get(request.id), true, 62000), 61);
+  const reconnected = projectRuntimeTurnTimings(adopted, request, "first", undefined, 65000);
+  assert.equal(reconnected, adopted);
+  const done = projectRuntimeTurnTimings(reconnected, undefined, undefined,
+    { turnId: "first", finishedAt: 70000, status: "completed" });
+  assert.deepEqual(done.get(request.id), { turnId: "first", startedAt: 1000, endedAt: 70000, status: "completed" });
+  assert.equal(pending.get(request.id).turnId, "pending:request");
+});
+
+test("pending clock survives optimistic message id replacement", () => {
+  const previous = new Map([["optimistic", { turnId: "pending:optimistic", startedAt: 1000 }]]);
+  const next = projectRuntimeTurnTimings(previous, { ...request, id: "durable" }, "first", undefined, 61000);
+  assert.deepEqual(next.get("durable"), { turnId: "first", startedAt: 1000 });
+});
+
+test("same-turn steering retains the established clock when status arrives late", () => {
+  const previous = new Map([[request.id, { turnId: "first", startedAt: 1000 }]]);
+  const next = projectRuntimeTurnTimings(previous, { ...request, id: "steering", createdAt: new Date(60000).toISOString() }, "first", undefined, 61000);
+  assert.equal(next.get("steering").startedAt, 1000);
+});
+
+test("a different real runtime identity does not inherit unfinished attempt time", () => {
+  const previous = new Map([[request.id, { turnId: "old", startedAt: 1000 }]]);
+  const next = projectRuntimeTurnTimings(previous, request, "new", undefined, 61000);
+  assert.deepEqual(next.get(request.id), { turnId: "new", startedAt: 61000 });
+});
