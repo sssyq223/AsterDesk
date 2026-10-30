@@ -42,6 +42,8 @@ export type SessionCollaborationSummary = {
   title: string;
   status: "idle" | "waiting_permission" | SessionMessageStatus;
   observedAt: string;
+  /** Transient runtime hint, scoped to one running receipt/turn; never a durable outcome. */
+  activity?: { state: "retrying"; messageId: string; turnId: string };
   modelKey?: string;
   providerName?: string;
   modelName?: string;

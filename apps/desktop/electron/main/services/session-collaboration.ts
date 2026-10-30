@@ -19,6 +19,21 @@ export type AssistantTaskGrant = {
   createdAt: number; expiresAt: number; maxDeliveries: number; revokedAt: number | null;
 };
 
+/** Project only coarse, receipt-bound retry state; never expose provider diagnostics. */
+function collaborationRetryActivity(
+  live: AgentStatus | undefined,
+  sessionId: string,
+  receipt: { messageId: string; status: string; turnId?: string } | undefined,
+): SessionCollaborationSummary["activity"] {
+  if (!live?.isRunning || live.sessionId !== sessionId || live.pendingToolConfirmations > 0 ||
+      receipt?.status !== "running" || !receipt.turnId || live.currentTurnId !== receipt.turnId) return;
+  const activity = live.activity;
+  if (activity?.phase === "retrying" ||
+      (activity?.phase === "waiting-model" && (activity.retryAttempt ?? 0) > 0)) {
+    return { state: "retrying", messageId: receipt.messageId, turnId: receipt.turnId };
+  }
+}
+
 /** Shared by the plugin and the sidebar: durable outcomes plus live activity. */
 export async function readSessionCollaboration(
   host: Host,
@@ -26,22 +41,32 @@ export async function readSessionCollaboration(
   sessionId: string,
   messageId?: string,
 ): Promise<SessionCollaborationSummary> {
+  // Runtime availability must not hide a durable outcome. This hint is optional.
+  const readLive = async () => {
+    try { return (await sidecar?.call<{ status: AgentStatus }>("agent.getStatus", { sessionId }))?.status; }
+    catch { return undefined; }
+  };
   if (messageId) {
     const { message } = await host.call<{ message: SessionCollaborationMessage }>("session.collaboration.message", { messageId });
     if (!message || message.targetSessionId !== sessionId) throw new Error("Collaboration message does not belong to this session");
-    // A narrow durable receipt, not the worker's newest task or full transcript.
+    // Settled and queued receipts never borrow activity from a newer worker turn.
+    const live = message.status === "running" && message.turnId ? await readLive() : undefined;
+    const result = { messageId: message.id, turnId: message.turnId, status: message.status, taskOutcome: message.taskOutcome };
+    const activity = collaborationRetryActivity(live, sessionId, result);
     return { sessionId, title: message.targetTitle, status: message.status, observedAt: new Date().toISOString(),
-      result: { messageId: message.id, status: message.status, taskOutcome: message.taskOutcome }, recentExchanges: [] };
+      result, recentExchanges: [], ...(activity ? { activity } : {}) };
   }
   const [summary, live] = await Promise.all([
     host.call<SessionCollaborationSummary>("session.collaboration.status", { sessionId }),
-    sidecar?.call<{ status: AgentStatus }>("agent.getStatus", { sessionId }),
+    readLive(),
   ]);
-  if (live?.status.sessionId === sessionId && live.status.isRunning) {
+  if (live?.sessionId === sessionId && live.isRunning) {
+    const activity = collaborationRetryActivity(live, sessionId, summary.currentTask);
     return {
       ...summary,
-      status: live.status.pendingToolConfirmations > 0 ? "waiting_permission" : "running",
+      status: live.pendingToolConfirmations > 0 ? "waiting_permission" : "running",
       observedAt: new Date().toISOString(),
+      ...(activity ? { activity } : {}),
     };
   }
   return summary;

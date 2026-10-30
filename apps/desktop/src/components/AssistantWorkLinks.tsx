@@ -34,10 +34,10 @@ function WorkLink({ link }: { link: AssistantWorkLink }) {
     });
   }, [link.messageId, link.sessionId]);
   const state = failedRead ? "unknown" : assistantWorkState(summary, link.messageId);
-  const active = state === "queued" || state === "running";
+  const active = state === "queued" || state === "running" || state === "retrying";
   const done = state === "completed";
   const failed = ["failed", "cancelled", "interrupted"].includes(state);
-  const label = state === "paused" ? "已暂停" : done ? "已完成" : state === "queued" ? "排队中" : active ? "进行中" : state === "failed" ? "失败" : state === "cancelled" ? "已取消" : state === "interrupted" ? "已中断" : "状态待确认";
+  const label = state === "paused" ? "已暂停" : done ? "已完成" : state === "queued" ? "排队中" : state === "retrying" ? "连接异常，正在重试" : active ? "进行中" : state === "failed" ? "失败" : state === "cancelled" ? "已取消" : state === "interrupted" ? "已中断" : "状态待确认";
   const Icon = state === "paused" ? PauseCircle : done ? CheckCircle2 : active ? LoaderCircle : failed ? CircleAlert : CircleHelp;
   const sessionTitle = useAppStore(state => state.sessions.find(session => session.id === link.sessionId)?.title);
   const title = assistantWorkTitle(link, summary?.title, sessionTitle);

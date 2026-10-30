@@ -60,3 +60,74 @@ test('reused workers keep independent receipt titles and legacy fallbacks', () =
  assert.equal(assistantWorkTitle(legacy, undefined, 'Session title'), 'Session title');
  assert.equal(assistantWorkTitle(legacy), '已安排工作');
 });
+
+
+function retryFixture() {
+ const message={id:'receipt-1',targetSessionId:'worker',targetTitle:'Test',status:'running',turnId:'turn-1'};
+ const live={sessionId:'worker',isRunning:true,currentTurnId:'turn-1',pendingToolConfirmations:0,activity:{phase:'retrying',since:1,attempt:2,error:{code:'NETWORK_ERROR',message:'private transport details'}}};
+ const summary={sessionId:'worker',title:'Test',status:'running',observedAt:'now',currentTask:{messageId:message.id,status:'running',turnId:'turn-1'},recentExchanges:[]};
+ const calls=[];
+ const host={call:async(method)=>{calls.push(method);return method==='session.collaboration.message'?{message}:summary;}};
+ const sidecar={call:async(method,args)=>{assert.equal(method,'agent.getStatus');assert.deepEqual(args,{sessionId:'worker'});return {status:live};}};
+ return {message,live,summary,host,sidecar,calls,read:id=>readSessionCollaboration(host,sidecar,'worker',id)};
+}
+test('retry backoff and retry requests project the same minimal activity to status and exact cards',async()=>{
+ const f=retryFixture();
+ for(const activity of [{phase:'retrying',since:1,attempt:2,error:{message:'private transport details'}},{phase:'waiting-model',since:2,retryAttempt:2}]) {
+  f.live.activity=activity;
+  for(const id of [undefined,'receipt-1']) {
+   const value=await f.read(id);
+   assert.equal(value.status,'running');
+   assert.deepEqual(value.activity,{state:'retrying',messageId:'receipt-1',turnId:'turn-1'});
+   assert.equal(JSON.stringify(value).includes('private transport details'),false);
+   if(id) assert.equal(assistantWorkState(value,id),'retrying');
+  }
+ }
+});
+test('normal runtime activity clears retry visibility without a new delivery',async()=>{
+ const f=retryFixture();assert.ok((await f.read('receipt-1')).activity);
+ for(const activity of [undefined,{phase:'thinking',since:3},{phase:'waiting-model',since:3},{phase:'waiting-model',since:3,retryAttempt:0},{phase:'tool',since:3}]) {
+  f.live.activity=activity;
+  assert.equal((await f.read()).activity,undefined);
+  const value=await f.read('receipt-1');assert.equal(value.activity,undefined);assert.equal(assistantWorkState(value,'receipt-1'),'running');
+ }
+});
+test('retry hints require the same running session and nonempty turn, never a permission wait',async()=>{
+ for(const change of [{sessionId:'other'},{currentTurnId:'new-turn'},{currentTurnId:undefined},{isRunning:false},{pendingToolConfirmations:1}]) {
+  const f=retryFixture();Object.assign(f.live,change);
+  for(const id of [undefined,'receipt-1']) assert.equal((await f.read(id)).activity,undefined);
+ }
+ for(const turnId of [undefined,'']) {
+  const f=retryFixture();f.message.turnId=turnId;f.summary.currentTask.turnId=turnId;f.live.currentTurnId=turnId;
+  for(const id of [undefined,'receipt-1']) assert.equal((await f.read(id)).activity,undefined);
+ }
+ const f=retryFixture();f.live.pendingToolConfirmations=1;assert.equal((await f.read()).status,'waiting_permission');
+});
+test('queued and terminal receipt reads never consult the live runtime',async()=>{
+ for(const status of ['queued','completed','failed','cancelled','interrupted']) {
+  const f=retryFixture();f.message.status=status;f.summary.currentTask.status=status;
+  let reads=0;f.sidecar.call=async()=>{reads++;return {status:f.live};};
+  const value=await f.read('receipt-1');assert.equal(value.activity,undefined);assert.equal(assistantWorkState(value,'receipt-1'),status);assert.equal(reads,0);
+ }
+});
+test('general status does not attach retry to a settled or absent current task',async()=>{
+ for(const status of ['queued','completed','failed','cancelled','interrupted']) {
+  const f=retryFixture();f.summary.currentTask.status=status;assert.equal((await f.read()).activity,undefined);
+ }
+ const f=retryFixture();delete f.summary.currentTask;assert.equal((await f.read()).activity,undefined);
+});
+test('runtime read failure preserves durable outcomes and Host validation still fails closed',async()=>{
+ const f=retryFixture();f.sidecar.call=async()=>{throw Error('runtime disconnected');};
+ const value=await f.read('receipt-1');assert.equal(value.result.status,'running');assert.equal(value.activity,undefined);
+ assert.equal((await f.read()).status,'running');
+ assert.equal((await readSessionCollaboration(f.host,null,'worker','receipt-1')).activity,undefined);
+ f.host.call=async()=>{throw Error('unauthorized');};await assert.rejects(f.read('receipt-1'),/unauthorized/);
+});
+test('card retry hint is bound to receipt and never overrides settled or paused outcomes',()=>{
+ const activity={state:'retrying',messageId:'receipt-1',turnId:'turn-1'};
+ for(const status of ['queued','completed','failed','cancelled','interrupted']) {
+  assert.equal(assistantWorkState({result:{messageId:'receipt-1',status},activity,recentExchanges:[]},'receipt-1'),status);
+ }
+ assert.equal(assistantWorkState({result:{messageId:'receipt-1',status:'completed',taskOutcome:{state:'paused'}},activity,recentExchanges:[]},'receipt-1'),'paused');
+ assert.equal(assistantWorkState({result:{messageId:'receipt-1',status:'running'},activity:{...activity,messageId:'new-task'},recentExchanges:[]},'receipt-1'),'running');
+});

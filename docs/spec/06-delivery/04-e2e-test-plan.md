@@ -14322,3 +14322,25 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated coverage: Host session_collaboration pause tests, plugin recordPause
   forwarding, desktop service authentication/projection and assistant work-state
   tests. Real-model registration and packaged UI acceptance remain separate.
+
+
+### Collaboration model-connection retry visibility (2026-10-30)
+
+- Keep the coordinator on an independently reachable provider. Delegate a pure
+  analysis task to another provider, interrupt that worker's transport, and ask
+  the coordinator for progress while the worker shows reconnecting.
+- `SessionTask status` must expose a coarse receipt/turn-bound `activity.state`
+  of `retrying`; durable delivery status remains `running`. The coordinator can
+  report connection trouble rather than claiming normal progress. No error
+  bodies, retry counts, new dispatches or per-retry notifications are added.
+- The exact running task card displays “连接异常，正在重试” during backoff and
+  a subsequent retry request. Restore connectivity: normal runtime activity
+  clears the hint and terminal outcomes retain precedence.
+- A different turn, missing turn identity, wrong session, permission wait,
+  queued task, idle runtime or settled receipt must not acquire the hint.
+  Historical cards in the same worker keep their own outcomes.
+- An unavailable runtime must not prevent reading a durable receipt. Missing
+  live information is not proof of a healthy model connection.
+- Automated coverage: assistant-work-links tests cover service projections and
+  card state; browser fixture checks the retry label and recovery. Real provider
+  fault injection and packaged-app acceptance must be recorded separately.

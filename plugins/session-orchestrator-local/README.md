@@ -203,3 +203,16 @@ Receipt execution status stays `completed`; `taskOutcome.state` becomes `paused`
 Resume with a new send to the same worker and only remaining work; old receipt
 cards retain their paused history. Do not use keyword matching or backfill old
 results. Matching desktop/Host and plugin updates are required.
+
+
+## Live retry visibility
+
+`status` summaries may include `activity: { state: "retrying", messageId,
+turnId }`. This optional hint means the matching running delivery is recovering
+its model connection, not making normal task progress. Delivery `status` stays
+`running`; retry is not failure, completion, or permission to redispatch. The
+hint covers backoff and the next retry request, clears on normal activity, and
+never attaches to a different turn or settled receipt. Missing activity does
+not prove network health. Raw provider errors and retry counters are not exposed
+in this projection. Answer status questions briefly; do not poll or broadcast
+on every retry. Receipt-scoped desktop task cards use the same projection.
