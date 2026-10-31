@@ -9786,6 +9786,21 @@ This test plan spec is accepted when:
 
 #### E2E-199: Subagent editor offers preset templates and a provider-bounded model picker
 
+- **Built-in configuration regression**: Every builtin and global row offers a
+  persistent Edit button without hover. Clicking a builtin opens its existing
+  prompt, tool grants and advanced settings, not the creation template picker.
+  The builtin handle stays fixed. Save a unique prompt and model choice, reopen
+  the matching global row, and confirm both persisted. Editing the builtin row
+  again must open that document instead of creating a duplicate. Disabled
+  definitions and the master switch keep their original state. Repeated Save
+  clicks issue one write; a failed read cannot open a blank replacement and a
+  failed save keeps the draft for retry. Cancel writes nothing. Explain that
+  this is a global same-handle override for newly loaded tasks; disabling or
+  deleting it restores an enabled builtin under existing precedence rules.
+  Running delegates are not mutated. Check the dialog at 800x700 and with both
+  pointer and keyboard. Isolated mocked-API browser coverage does not replace
+  packaged persistence and real delegate acceptance.
+
 - **Preconditions**: A project-bound Agent session. At least one configured,
   runnable provider with model bindings exists in Settings. The
   `~/.agents/subagents` directory is empty. Builtins are present but no project

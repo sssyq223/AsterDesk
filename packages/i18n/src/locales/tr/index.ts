@@ -2169,6 +2169,7 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       errorTooBig: "Belge boyut sınırının üzerinde.",
     },
     subagents: {
+      builtinCustomizeHint: "Aynı adla genel yapılandırma olarak kaydedilir ve bir sonraki yeni görevde yerleşik varsayılanı geçersiz kılar. Genel listeden düzenleyin veya silin; özel yapılandırmayı kapatmak ya da silmek, etkin yerleşik sürümü geri getirir.",
       fallbackModels: "Yedek modeller",
       fallbackModelsHint: "Model yeniden denemeleri başarısız olursa sırayla denenir. Tamamlanan araç sonuçları korunur; Durdur tüm görevi iptal eder.",
       fallbackAdd: "Yedek model ekle",

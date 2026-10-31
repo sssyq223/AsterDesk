@@ -2134,6 +2134,7 @@ sklm: {
       "errorTooBig": "Das Dokument überschreitet die Größenbeschränkung."
     },
     "subagents": {
+      builtinCustomizeHint: "Wird als globale Konfiguration mit demselben Namen gespeichert und ersetzt beim nächsten neuen Auftrag die integrierten Vorgaben. In der globalen Liste bearbeiten oder löschen. Beim Deaktivieren oder Löschen wird die integrierte Version wieder wirksam, sofern sie aktiviert ist.",
       fallbackModels: "Ersatzmodelle",
       fallbackModelsHint: "Nach fehlgeschlagenen Modellwiederholungen der Reihe nach versuchen. Werkzeugergebnisse bleiben erhalten; Stopp beendet die gesamte Aufgabe.",
       fallbackAdd: "Ersatzmodell hinzufügen",

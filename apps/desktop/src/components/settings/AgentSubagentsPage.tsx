@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { AppSettings, SubagentDefinition, UserSubagentRecord } from "@asterdesk/shared";
+import type { AppSettings, UserSubagentRecord } from "@asterdesk/shared";
 import { api } from "../../lib/api";
 import { useAppStore } from "../../stores/app-store";
 import { useHostCollection } from "../../hooks/use-host-collection";
@@ -34,13 +34,11 @@ import {
 } from "./subagent-settings";
 import {
   IconBot,
-  IconCopy,
   IconFolderOpen,
   IconPencil,
   IconPlus,
   IconTrash,
 } from "../icons";
-import { TooltipButton } from "../ui";
 const GLOBAL_SUBAGENTS_PATH = "~/.agents/subagents";
 
 type SubagentEditorState = {
@@ -48,6 +46,8 @@ type SubagentEditorState = {
   editing: UserSubagentRecord | null;
   /** Selected template chip; set when Copy as mine pre-fills a builtin. */
   presetId?: string;
+  /** A same-handle user document customizes this shipped definition. */
+  builtinHandle?: string;
 };
 
 function builtinDisplayName(
@@ -79,7 +79,8 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
   const [editor, setEditor] = useState<SubagentEditorState | null>(null);
   const [saving, setSaving] = useState(false);
   const { armed, setArmed } = useArmedDelete();
-  const ownedHandles = useMemo(() => new Set(owned.map((row) => row.id)), [owned]);
+  const editorBusy = useRef(false);
+  const saveBusy = useRef(false);
   const [pendingAllowSubagents, setPendingAllowSubagents] = useState<boolean | null>(null);
   const toggleAllBusy = useRef(false);
   const allowSubagents = pendingAllowSubagents ?? settings?.allowSubagents ?? true;
@@ -173,33 +174,48 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
   };
 
   const openEdit = async (subagent: UserSubagentRecord) => {
+    if (editorBusy.current || saveBusy.current) return;
+    editorBusy.current = true;
     setBusyId(subagent.id);
     try {
       const result = await api.readUserSubagent(subagent.id);
       setEditor({
         draft: draftFromRecord(result.subagent ?? subagent, result.body ?? ""),
         editing: result.subagent ?? subagent,
+        builtinHandle: subagentPresetCopyKey(subagent.id, "name") ? subagent.id : undefined,
       });
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
     } finally {
+      editorBusy.current = false;
       setBusyId(null);
     }
   };
 
-  const copyBuiltin = (definition: SubagentDefinition) => {
+  const configureBuiltin = (definition: BuiltinSubagentRow) => {
+    if (editorBusy.current || saveBusy.current) return;
+    const existing = owned.find((row) => row.id === definition.name);
+    if (existing) {
+      void openEdit(existing);
+      return;
+    }
     setEditor({
-      draft: draftFromDefinition(definition),
+      draft: {
+        ...draftFromDefinition(definition),
+        id: definition.name,
+        name: definition.name,
+        enabled: definition.enabled,
+      },
       editing: null,
-      presetId: definition.name,
+      builtinHandle: definition.name,
     });
   };
 
   const save = async () => {
-    if (!editor) return;
-    const { draft, editing } = editor;
+    if (!editor || saveBusy.current) return;
+    const { draft, editing, builtinHandle } = editor;
     const payload = {
-      name: draft.name.trim(),
+      name: builtinHandle ?? draft.name.trim(),
       description: draft.description.trim(),
       body: draft.body,
       tools: mergeSubagentToolGrant(draft.inheritTools, draft.tools),
@@ -213,13 +229,14 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
       enabled: draft.enabled,
       scope: draft.scope,
     };
+    saveBusy.current = true;
     setSaving(true);
     try {
       if (editing) await api.updateUserSubagent(editing.id, payload);
       else await api.createUserSubagent(payload);
       await load();
       showToast(
-        t(editing ? "settings.subagentSaved" : "settings.subagentCreated", {
+        t(editing || builtinHandle ? "settings.subagentSaved" : "settings.subagentCreated", {
           name: payload.name,
         }),
         { variant: "success" },
@@ -228,6 +245,7 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
     } finally {
+      saveBusy.current = false;
       setSaving(false);
     }
   };
@@ -285,7 +303,6 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
   const renderBuiltin = (definition: BuiltinSubagentRow) => {
     const handle = definition.name;
     const name = builtinDisplayName(handle, t);
-    const canCopy = !ownedHandles.has(handle);
     const busy = busyId === `builtin:${handle}`;
     return (
       <CapabilityRow
@@ -298,7 +315,7 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
           <span className="agent-capability-badge">{t("extensions.subagents.sourceBuiltin")}</span>
         }
         description={definition.description || t("settings.noCapabilityDescription")}
-        onOpen={() => copyBuiltin(definition)}
+        onOpen={() => configureBuiltin(definition)}
         meta={
           definition.tools?.length ? (
             <>
@@ -310,16 +327,13 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
         }
         actions={
           <>
-            {canCopy ? (
-              <TooltipButton
-                type="button"
-                className="settings-icon-button"
-                tooltip={t("extensions.subagents.copy")}
-                onClick={() => copyBuiltin(definition)}
-              >
-                <IconCopy size={15} />
-              </TooltipButton>
-            ) : null}
+            <CapabilityButton
+              disabled={busy || busyId !== null}
+              onClick={() => configureBuiltin(definition)}
+            >
+              <IconPencil size={14} />
+              {t("extensions.subagents.edit")}
+            </CapabilityButton>
             <CapabilityToggle
               checked={definition.enabled}
               busy={busy}
@@ -383,16 +397,13 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
         }
         actions={
           <>
-            <TooltipButton
-              type="button"
-              className="settings-icon-button"
-              ariaLabel={t("extensions.subagents.rowActions", { name })}
-              tooltip={t("extensions.subagents.edit")}
-              disabled={busy}
+            <CapabilityButton
+              disabled={busy || busyId !== null}
               onClick={() => void openEdit(subagent)}
             >
-              <IconPencil size={15} />
-            </TooltipButton>
+              <IconPencil size={14} />
+              {t("extensions.subagents.edit")}
+            </CapabilityButton>
             <CapabilityRowMenu
               label={t("extensions.subagents.rowActions", { name })}
               items={items}
@@ -497,6 +508,7 @@ export function AgentSubagentsPage({ settings, saveSettings }: {
           setDraft={(draft) => setEditor((current) => (current ? { ...current, draft } : current))}
           editing={editor.editing}
           initialPresetId={editor.presetId}
+          builtinHandle={editor.builtinHandle}
           saving={saving}
           onClose={() => {
             if (!saving) setEditor(null);

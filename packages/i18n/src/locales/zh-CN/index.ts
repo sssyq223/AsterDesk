@@ -2200,6 +2200,7 @@ sklm: {
       errorTooBig: "正文超过了大小上限。",
     },
     subagents: {
+      builtinCustomizeHint: "保存为同名全局配置，覆盖内置默认值，下次新任务加载时生效。可在全局列表继续编辑或删除；停用或删除自定义配置后，仍启用的内置版本会恢复生效。",
       fallbackModels: "备用模型",
       fallbackModelsHint: "当前模型重试失败后按顺序切换，保留已完成的工具结果；停止会取消整个子任务。",
       fallbackAdd: "添加备用模型",

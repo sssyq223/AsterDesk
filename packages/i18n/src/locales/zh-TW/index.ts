@@ -2134,6 +2134,7 @@ sklm: {
       errorTooBig: "正文超過了大小上限。",
     },
     subagents: {
+      builtinCustomizeHint: "儲存為同名全域設定，覆蓋內建預設值，下次新任務載入時生效。可在全域清單繼續編輯或刪除；停用或刪除自訂設定後，仍啟用的內建版本會恢復生效。",
       fallbackModels: "備用模型",
       fallbackModelsHint: "目前模型重試失敗後依序切換，保留已完成的工具結果；停止會取消整個子任務。",
       fallbackAdd: "新增備用模型",
