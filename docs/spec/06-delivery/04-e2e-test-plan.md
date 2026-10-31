@@ -1760,6 +1760,23 @@ identify the platform validation still needed.
 
 #### E2E-144: Sending a prompt keeps the transcript at the latest turn
 
+- **Entry prefill and prepend ownership regression**: Open a cold session whose
+  folded recent page is shorter than the transcript viewport, then revisit it
+  after hiding the pane. Keep the existing entry veil until data, bounded older
+  prefill, dock geometry and bottom placement are stable. Delayed older pages
+  must not reveal an intermediate tail. Preparation requests at most three
+  distinct page heads and has a 2.5-second post-data fallback; failed/unchanged
+  heads must not loop. Repeat with no older history and a visible changed-files
+  strip. During followed collapse, keep the conclusion on the same bottom edge
+  before/after older rows prepend; short-tail top alignment must shrink to zero
+  as rows grow and must never accumulate scrollable whitespace. Manual readers
+  instead retain their visible message ID/offset, including reader movement
+  while the request is pending. A submitted 80% answer runway must not trigger
+  automatic history fill or be replaced by short-tail alignment. Exercise slow
+  history, continued streaming, and switching away during a pending request.
+  Browser fixtures verify the source contract; packaged acceptance remains a
+  separate manual check.
+
 - **Long-turn collapse regression**: Stream a multi-screen process until the
   submitted answer runway has been consumed, then let completion automatically
   collapse the process. With and without older history available, the followed

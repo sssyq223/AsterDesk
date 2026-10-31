@@ -50,12 +50,12 @@ function harness({ reserve = false, runway = 0 } = {}) {
     querySelector: () => ({ getBoundingClientRect: () => ({ top: layout.rowTop - el.scrollTop }) }),
     style: {
       setProperty: (_, value) => { layout.runway = Number.parseFloat(value); },
-      removeProperty: () => { layout.runway = 0; },
+      removeProperty: key => { if (key === "--submitted-turn-runway") layout.runway = 0; },
     },
   };
   let automatic;
   const deps = {
-    ...geometry,
+    ...geometry, alignTranscriptTail: () => {},
     animateSubmittedScroll: (opts) => animateSubmittedScroll({ ...opts, requestFrame: () => 0, cancelFrame: () => {} }),
     paneVisible: true, paneVisibleRef: ref(true), readingWindow: false,
     scrollRef: ref(el), contentRef: ref(content),
@@ -340,4 +340,44 @@ test('short-answer collapse keeps the original submitted reading anchor', () => 
   assert.equal(h.el.scrollTop, top);
   assert.equal(h.deps.submittedTurnActiveRef.current, true);
   assert.ok(h.layout.runway > 0);
+});
+
+
+test('manual downward return reaches the real tail before residual runway', () => {
+  const h = harness({ reserve: true }); h.run();
+  h.input({ type: 'wheel', deltaY: -100 });
+  h.el.scrollTop -= 120; h.scroll();
+  assert.ok(h.layout.runway > 0);
+  h.input({ type: 'wheel', deltaY: 100 });
+  h.el.scrollTop = Math.max(0, h.el.scrollHeight - h.layout.runway - h.el.clientHeight);
+  h.scroll();
+  assert.equal(h.layout.runway, 0, 'real tail contact consumes abandoned reserve immediately');
+  assert.equal(h.deps.userReleasedFollowRef.current, false);
+  assert.equal(h.deps.pinnedRef.current, true);
+  h.layout.body += 60; h.observe();
+  assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
+});
+
+test('downward input at the real tail consumes active runway without a second scroll event', () => {
+  const h = harness({ reserve: true }); h.run();
+  assert.ok(h.layout.runway > 0);
+  h.el.scrollTop = Math.max(0, h.el.scrollHeight - h.layout.runway - h.el.clientHeight);
+  h.input({ type: 'wheel', deltaY: 1 });
+  assert.equal(h.layout.runway, 0);
+  assert.equal(h.deps.submittedTurnActiveRef.current, false);
+  assert.equal(h.deps.userReleasedFollowRef.current, false);
+  assert.equal(h.deps.pinnedRef.current, true);
+});
+
+
+test('upward reading near the real tail keeps residual runway and does not repin', () => {
+  const h = harness({ reserve: true }); h.run();
+  const runway = h.layout.runway;
+  h.el.scrollTop = Math.max(0, h.el.scrollHeight - runway - h.el.clientHeight);
+  h.deps.lastScrollTopRef.current = h.el.scrollTop;
+  h.input({ type: 'wheel', deltaY: -20 });
+  h.el.scrollTop -= 10; h.scroll();
+  assert.equal(h.layout.runway, runway);
+  assert.equal(h.deps.userReleasedFollowRef.current, true);
+  assert.equal(h.deps.pinnedRef.current, false);
 });

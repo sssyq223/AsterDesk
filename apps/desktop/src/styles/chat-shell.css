@@ -287,7 +287,7 @@
   /* The docked composer has 20px side rails. Keep transcript prose on the
      same inner edge so tool rows and completion text do not sit wider than
      the input box. */
-  padding: 20px 20px calc(
+  padding: calc(20px + var(--transcript-history-fill, 0px)) 20px calc(
     var(--composer-dock-height, 228px) + 8px +
       var(--submitted-turn-runway, 0px)
   );
@@ -490,7 +490,7 @@
 :root[data-platform="win32"] .thread-content,
 :root[data-platform="linux"] .thread-content,
 :root[data-platform="darwin"] .thread-content {
-  padding-top: var(--ds-toolbar-height);
+  padding-top: calc(var(--ds-toolbar-height) + var(--transcript-history-fill, 0px));
 }
 
 

@@ -76,26 +76,21 @@ test("settle always lifts at the time cap even while the geometry keeps moving",
 test("a long transcript mounts under the settle veil and lifts it from measured geometry", () => {
   // The veil is decided in the same render as the complete first mount, so it
   // is in the frame that reveals the pane rather than one frame later.
-  assert.match(
-    transcript,
-    /const settleFirstCommit =\s*settleInitialRef\.current &&\s*!readingWindow &&\s*firstCommit &&\s*allHistoryEntries\.length > 0;[\s\S]*?useState<"covering" \| "leaving" \| "off">\(\s*\(\) => \(settleFirstCommit \? "covering" : "off"\),?\s*\)/,
-  );
-  // Sampling starts after the complete mount and pauses for hidden panes.
+  assert.match(transcript, /const settleFirstCommit =[\s\S]*?firstCommit;/);
+  assert.match(transcript, /settleFirstCommit \|\| sessionLoading/);
   assert.match(
     transcript,
     /if \(!veilCovering \|\| !paneVisible\) return;/,
   );
-  assert.match(transcript, /createTranscriptSettleState\(performance\.now\(\)\)/);
-  assert.match(
-    transcript,
-    /reduceTranscriptSettle\(\s*state,\s*\{ scrollHeight: el\.scrollHeight, clientHeight: el\.clientHeight \},/,
-  );
+  assert.match(transcript, /new TranscriptEntryPreparation\(\)/);
+  assert.match(transcript, /loadingOlder: historyLoadRef\.current !== null/);
+  assert.match(transcript, /if \(action === "load"\) current\.loadOlder\(true\)/);
   // Every sample re-pins a pinned transcript, so the reveal frame is at the tail.
   assert.match(
     transcript,
     /const sample = \(\) => \{\s*frame = 0;\s*if \(pinnedRef\.current\) scrollToBottom\(\);/,
   );
-  assert.match(transcript, /if \(step\.settled\) \{\s*setVeilPhase\("leaving"\);/);
+  assert.match(transcript, /if \(action === "reveal"\) \{\s*setVeilPhase\("leaving"\);/);
   assert.match(transcript, /setVeilPhase\("off"\),\s*TRANSCRIPT_VEIL_FADE_MS/);
   // The settle state still gates measurement and floating controls, but it no
   // longer paints a synthetic gray transcript over the real conversation.
