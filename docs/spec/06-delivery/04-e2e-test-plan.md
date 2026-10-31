@@ -1760,6 +1760,17 @@ identify the platform validation still needed.
 
 #### E2E-144: Sending a prompt keeps the transcript at the latest turn
 
+- **Long-turn collapse regression**: Stream a multi-screen process until the
+  submitted answer runway has been consumed, then let completion automatically
+  collapse the process. With and without older history available, the followed
+  viewport settles at the new bottom immediately; it must not wait for history
+  pages or another token to fill the viewport. Repeat with a result shorter than
+  one viewport, a visible changed-files strip, and history arriving afterward.
+  A short answer that never consumed its runway retains the initial reading
+  whitespace. Manual history reading and disclosure anchors must not be stolen.
+  Automated geometry/callback coverage and an isolated browser check are not
+  packaged desktop acceptance; verify the real long-session flow separately.
+
 - **Preconditions**: Chat route active; the selected session contains enough
   history to overflow the transcript viewport; the transcript is at the latest
   message or has been scrolled upward.

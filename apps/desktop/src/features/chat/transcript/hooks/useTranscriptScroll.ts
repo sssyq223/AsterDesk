@@ -374,6 +374,11 @@ export function useTranscriptScroll({
 
   automaticScrollRef.current = (behavior = "auto") => {
     if (!paneVisible || readingWindow || !scrollRef.current || !transcriptHasLayout(scrollRef.current)) return;
+    const phase = transcriptFollowPhase({
+      manual: userReleasedFollowRef.current,
+      reserve: submittedTurnActiveRef.current,
+      pinned: pinnedRef.current,
+    });
     const content = contentRef.current;
     if (content) {
       const padding = Number.parseFloat(getComputedStyle(content).paddingBottom) || 0;
@@ -383,15 +388,16 @@ export function useTranscriptScroll({
         clientHeight: scrollRef.current.clientHeight,
         clientWidth: scrollRef.current.clientWidth,
       };
-      layoutHeldRef.current = holdTranscriptForLayout(followLayoutRef.current, current, layoutHeldRef.current);
+      // A completed turn can collapse thousands of pixels without any reader
+      // input. Bottom-follow owns that shrink as well as streaming growth;
+      // waiting for history to grow again would strand the old tail position.
+      // Manual disclosure anchors and submitted-turn reserve retain their own
+      // placement rules above/below this branch.
+      layoutHeldRef.current = phase === "follow" ? false :
+        holdTranscriptForLayout(followLayoutRef.current, current, layoutHeldRef.current);
       followLayoutRef.current = current;
     }
     if (restoreDisclosureAnchor()) return;
-    const phase = transcriptFollowPhase({
-      manual: userReleasedFollowRef.current,
-      reserve: submittedTurnActiveRef.current,
-      pinned: pinnedRef.current,
-    });
     if (phase === "manual") return;
     if (phase === "reserve") {
       // Reflow of earlier messages must shrink obsolete reserve even during a

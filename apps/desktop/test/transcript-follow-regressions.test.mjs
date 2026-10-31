@@ -222,10 +222,10 @@ test('viewport resize releases a dock hold without waiting for another token', (
   assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
 });
 
-test('runtime-row collapse alone does not issue a second automatic jump', () => {
-  const h = harness(); h.run(); const count = h.writes.length;
+test('runtime-row collapse preserves bottom-follow ownership at the new bottom', () => {
+  const h = harness(); h.run();
   h.layout.body -= 34; h.observe(); h.run();
-  assert.equal(h.writes.length, count);
+  assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
   h.layout.body += 25; h.observe();
   assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
 });
@@ -297,4 +297,47 @@ test('dock growth cannot steal a manually retained reading position', () => {
   h.layout.inset += 70; h.observe(); h.run();
   assert.equal(h.el.scrollTop, top);
   assert.equal(h.deps.userReleasedFollowRef.current, true);
+});
+
+test('automatic long-turn collapse keeps the followed bottom without loading history', () => {
+  const h = harness();
+  h.layout.body = 12000;
+  h.run();
+  h.layout.body = 900;
+  h.observe(); h.frame();
+  assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
+  assert.equal(h.deps.pinnedRef.current, true);
+  assert.equal(h.deps.layoutHeldRef.current, false);
+  const writes = h.writes.length;
+  h.run();
+  assert.equal(h.writes.length > writes, true);
+});
+
+test('automatic collapse below one viewport follows the real bottom, not the old height', () => {
+  const h = harness();
+  h.layout.body = 12000; h.run();
+  h.layout.body = 240;
+  h.observe(); h.frame();
+  assert.equal(h.el.scrollTop, 0);
+  assert.equal(h.deps.submittedTurnRunwayRef.current, 0);
+  assert.equal(h.deps.layoutHeldRef.current, false);
+});
+
+test('manual reading remains owned by the reader across automatic collapse', () => {
+  const h = harness(); h.run();
+  h.deps.userReleasedFollowRef.current = true;
+  h.deps.pinnedRef.current = false;
+  const writes = h.writes.length;
+  h.layout.body = 900; h.observe(); h.frame();
+  assert.equal(h.writes.length, writes);
+  assert.equal(h.deps.userReleasedFollowRef.current, true);
+});
+
+test('short-answer collapse keeps the original submitted reading anchor', () => {
+  const h = harness({ reserve: true }); h.run();
+  const top = h.el.scrollTop;
+  h.layout.body -= 34; h.observe(); h.frame();
+  assert.equal(h.el.scrollTop, top);
+  assert.equal(h.deps.submittedTurnActiveRef.current, true);
+  assert.ok(h.layout.runway > 0);
 });
