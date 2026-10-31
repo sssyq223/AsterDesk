@@ -49,3 +49,16 @@ test('real event reducer completes the original streaming answer beside a remind
   assert.equal(state.messages.find(m => m.id === reminder.message.id), reminder.message);
   assert.equal(state.messages.length, 2); assert.equal(state.isRunning, true);
 });
+
+
+test('report toast uses explicit name, default fallback and removes duplicate report labels', async () => {
+ const { reminderNotificationText: text } = await import('../src/lib/assistant-reminder-delivery.ts');
+ assert.equal(text('进展汇报：10.28文档检查进展汇报', '小星'), '小星正在汇报「10.28文档检查」的进展');
+ for (const name of [undefined, '', '   ']) assert.equal(text('进展汇报：10.28文档检查', name), '私人助理正在汇报「10.28文档检查」的进展');
+ assert.equal(text('进展汇报：进展汇报：文档检查进展汇报进展汇报', ' 小星 '), '小星正在汇报「文档检查」的进展');
+ assert.equal(text('进展汇报：进展汇报'), '私人助理发来一份进展汇报');
+ assert.equal(text('进展汇报：进展汇报功能检查', '星'), '星正在汇报「进展汇报功能检查」的进展');
+ assert.equal(text('提醒：喝水', '小星'), '小星提醒你：喝水');
+ assert.ok(text('进展汇报：' + '长'.repeat(2000), '名'.repeat(100)).length < 160);
+ assert.equal(text('Other notice'), 'Other notice');
+});

@@ -20,3 +20,14 @@ test('Host-only scheduler delivers without model bridge and reopen does not repl
 test('Host absence preserves pending reminder and catches up on return',async t=>{const f=await fixture(t);await f.api.reminder('assistant','x',f.input);f.advance();f.hostUp(false);await f.api.tick();assert.equal((await f.api.snapshot()).reminders[0].state,'scheduled');f.hostUp(true);await f.api.tick();assert.equal(f.messages.size,1);});
 test('missing or retired owner is never recreated or delivered',async t=>{for(const stop of ['missing','retire']){const f=await fixture(t);await f.api.reminder('assistant','x',f.input);f[stop]();f.advance();await f.api.tick();assert.equal(f.messages.size,0);assert.equal((await f.api.snapshot()).reminders[0].state,'delivering');assert.ok(f.calls.every(([method])=>method!=='session.create'));}});
 test('pending reminders block identity reset before Host mutation',async t=>{const f=await fixture(t);await f.api.reminder('assistant','x',f.input);await assert.rejects(f.api.restart({requestId:randomUUID(),confirmed:true}),/pending reminders/);assert.ok(f.calls.every(([method])=>method!=='session.assistant.restart'));});
+
+
+test('cancel returns concise user copy only on successful settlement',async t=>{
+ const f=await fixture(t);const {reminder}=await f.api.reminder('assistant','copy',f.input);
+ const cancel={action:'cancel',id:reminder.id,revision:reminder.revision};
+ assert.equal((await f.api.reminder('assistant','cancel',cancel)).userMessage,'已取消，不会再提醒。');
+ assert.equal((await f.api.reminder('assistant','again',cancel)).userMessage,'已取消，不会再提醒。');
+ assert.equal((await f.api.reminder('assistant','list',{action:'list'})).userMessage,undefined);
+ const g=await fixture(t);const created=await g.api.reminder('assistant','late',g.input);g.advance();await g.api.tick();
+ await assert.rejects(g.api.reminder('assistant','cancel',{action:'cancel',id:created.reminder.id,revision:2}));
+});

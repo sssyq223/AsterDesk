@@ -1,6 +1,19 @@
 import type { UiMessage } from "@asterdesk/shared";
 
 export type ReminderDelivery = { sessionId: string; message: UiMessage };
+/** UI copy only: never alter the durable message or parse persona text as identity. */
+export function reminderNotificationText(firstLine: string, assistantName?: string): string {
+  const name = (assistantName ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40) || "私人助理";
+  const report = /^进展汇报[：:]\s*(.*)$/.exec(firstLine);
+  if (report) {
+    const title = report[1].replace(/^(?:进展汇报[：:]\s*)+/, "").replace(/(?:\s*进展汇报)+$/, "").trim();
+    const short = title.length > 80 ? title.slice(0, 79) + "…" : title;
+    return short ? `${name}正在汇报「${short}」的进展` : `${name}发来一份进展汇报`;
+  }
+  const reminder = /^提醒[：:]\s*(.*)$/.exec(firstLine);
+  return reminder ? `${name}提醒你：${reminder[1]}`.slice(0, 160) : firstLine.slice(0, 160);
+}
+
 type Transcript = { activeSessionId?: string; messages: UiMessage[] };
 
 /** A persisted reminder is not an agent turn event: never change run state or the current draft. */

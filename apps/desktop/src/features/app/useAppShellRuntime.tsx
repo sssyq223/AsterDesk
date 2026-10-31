@@ -12,7 +12,7 @@ import {
   type ShortcutPlatform,
 } from "@asterdesk/shared";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createReminderDeliveryHandler } from "../../lib/assistant-reminder-delivery";
+import { createReminderDeliveryHandler, reminderNotificationText } from "../../lib/assistant-reminder-delivery";
 import { useTranslation } from "react-i18next";
 import { installRendererApi } from "../../capture/renderer-api";
 import { StartupSplash } from "../../components/StartupSplash";
@@ -682,7 +682,12 @@ export function useAppShellRuntime() {
     });
     const offReminder = api.onAssistantReminderDelivered(createReminderDeliveryHandler({
       update: updater => useAppStore.setState(state => updater(state)),
-      notify: text => useAppStore.getState().showToast(text),
+      notify: text => {
+        // Read current display settings on delivery, including edits from another window.
+        void api.getSettings().then(settings => {
+          useAppStore.getState().showToast(reminderNotificationText(text, settings.assistantName));
+        }, () => useAppStore.getState().showToast(reminderNotificationText(text)));
+      },
     }));
     const offSessionsChanged = api.onSessionsChanged((event) => {
       const store = useAppStore.getState();

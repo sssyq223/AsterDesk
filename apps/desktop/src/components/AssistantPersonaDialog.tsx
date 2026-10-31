@@ -13,6 +13,7 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<"role" | "model">("role");
   const [configurationReady, setConfigurationReady] = useState(false);
   const [value, setValue] = useState("");
+  const [name, setName] = useState("");
   const [timeAwareness, setTimeAwareness] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -23,7 +24,7 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
     const previous = document.activeElement as HTMLElement | null;
     dialog.current?.focus();
     void api.getSettings().then(settings => {
-      if (!cancelled) { setValue(settings.assistantPersona ?? ""); setTimeAwareness(settings.assistantTimeAwareness === true); setLoaded(true); }
+      if (!cancelled) { setValue(settings.assistantPersona ?? ""); setName(settings.assistantName ?? ""); setTimeAwareness(settings.assistantTimeAwareness === true); setLoaded(true); }
     }).catch(cause => { if (!cancelled) setError(String(cause)); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; if (previous?.isConnected) previous.focus(); };
@@ -33,7 +34,7 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
     if (saving.current || !loaded || value.length > 8000) return;
     saving.current = true; setBusy(true); setError("");
     try {
-      await api.setAssistantPersona(value.trim(), timeAwareness);
+      await api.setAssistantPersona(value.trim(), timeAwareness, name.trim());
       onClose();
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { saving.current = false; setBusy(false); }
@@ -65,6 +66,10 @@ export function AssistantPersonaDialog({ onClose }: { onClose: () => void }) {
       <div className="assistant-settings-body">
       <section role="tabpanel" id="assistant-panel-role" aria-labelledby="assistant-tab-role" hidden={tab !== 'role'}>
       <p>设定助理的称呼、语气和办事习惯。角色随本机保存，不随模型切换改变。</p>
+      <label htmlFor="assistant-name">助理名称</label>
+      <input id="assistant-name" className="assistant-name-input" maxLength={40} value={name} placeholder="私人助理" disabled={loading || busy || !loaded}
+        aria-describedby="assistant-name-help" onChange={event => setName(event.target.value)} />
+      <p id="assistant-name-help">用于提醒与进展汇报通知；留空显示“私人助理”。不会自动改写角色描述。</p>
       <label htmlFor="assistant-persona-text">角色描述</label>
       <Textarea id="assistant-persona-text" rows={10} maxLength={8000} value={value} disabled={loading || busy || !loaded}
         aria-describedby="assistant-persona-help" onChange={event => setValue(event.target.value)}

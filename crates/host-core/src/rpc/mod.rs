@@ -686,6 +686,11 @@ fn validate_settings_value(value: &Value) -> Result<(), JsonRpcError> {
     if value.get("assistantTimeAwareness").is_some_and(|enabled| !enabled.is_boolean()) {
         return Err(rpc_err(1002, "assistantTimeAwareness must be a boolean", "INVALID_PARAMS"));
     }
+    if let Some(name) = value.get("assistantName") {
+        if !name.as_str().is_some_and(|text| text.encode_utf16().count() <= 40 && !text.chars().any(char::is_control)) {
+            return Err(rpc_err(1002, "assistantName must be a single line of at most 40 UTF-16 units", "INVALID_PARAMS"));
+        }
+    }
     if let Some(persona) = value.get("assistantPersona") {
         if !persona.as_str().is_some_and(|text| text.encode_utf16().count() <= 8000) {
             return Err(rpc_err(1002, "assistantPersona must be a string of at most 8000 UTF-16 units", "INVALID_PARAMS"));
@@ -5629,6 +5634,30 @@ mod tests {
         drop(state);
         let reopened = AppState::open(dir.path()).unwrap();
         assert_eq!(reopened.db.get_setting("app").unwrap().unwrap()["assistantTimeAwareness"], false);
+    }
+
+    #[tokio::test]
+    async fn assistant_name_settings_roundtrip_and_validation() {
+        let root = std::env::var_os("PI_SCRATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        handle_request(state.clone(), "settings.set", json!({"assistantPersona":"Keep this role", "assistantName":"Star"}), tx.clone()).await.unwrap();
+        for invalid in [json!(null), json!(12), json!(true), json!("x".repeat(41)), json!("🌟".repeat(21)), json!("bad\nname")] {
+            assert!(handle_request(state.clone(), "settings.set", json!({"assistantName":invalid}), tx.clone()).await.is_err());
+        }
+        assert_eq!(handle_request(state.clone(), "settings.get", json!({}), tx.clone()).await.unwrap()["assistantName"], "Star");
+        drop(state);
+        let mut app = AppState::open(dir.path()).unwrap();
+        assert_eq!(app.db.get_setting("app").unwrap().unwrap()["assistantName"], "Star");
+        app.handshook = true;
+        let state = Arc::new(Mutex::new(app));
+        handle_request(state.clone(), "settings.set", json!({"assistantName":""}), tx.clone()).await.unwrap();
+        let read = handle_request(state.clone(), "settings.get", json!({}), tx.clone()).await.unwrap();
+        assert_eq!(read["assistantName"], "");
+        assert_eq!(read["assistantPersona"], "Keep this role");
     }
 
     #[tokio::test]

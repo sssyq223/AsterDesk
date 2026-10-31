@@ -125,6 +125,7 @@ pub fn restart(st: &mut AppState, input: Value) -> Result<Value> {
             .as_object_mut()
             .ok_or_else(|| anyhow!("invalid stored app settings"))?;
         object.remove("assistantPersona");
+        object.remove("assistantName");
         object.remove("assistantTimeAwareness");
         st.db.kv_set("app", "app", &settings)?;
     }

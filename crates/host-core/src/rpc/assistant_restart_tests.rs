@@ -68,7 +68,7 @@ async fn assistant_restart_success_preserves_workers_memory_settings_and_files()
     let worker_bytes = std::fs::read(&worker_path).unwrap();
     let scratch_file = dir.path().join("user-file.txt");
     std::fs::write(&scratch_file, "do not delete").unwrap();
-    let settings = json!({"assistantPersona":"old persona","assistantTimeAwareness":false,
+    let settings = json!({"assistantName":"Old name","assistantPersona":"old persona","assistantTimeAwareness":false,
         "theme":"dark","defaultPermissionMode":"auto","defaultModelId":"custom",
         "unknownFutureSetting":{"preserve":true}});
     let project_id;
@@ -141,6 +141,7 @@ async fn assistant_restart_success_preserves_workers_memory_settings_and_files()
             .exists());
     }
     let mut expected_settings = settings;
+    expected_settings.as_object_mut().unwrap().remove("assistantName");
     expected_settings
         .as_object_mut()
         .unwrap()

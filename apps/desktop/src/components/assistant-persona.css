@@ -43,3 +43,6 @@
 .assistant-persona-actions > button, .assistant-settings-retry { flex:0 0 auto; width:auto; }
 .assistant-settings-retry { align-self:flex-start; }
 @media (max-width:600px) { .assistant-model-fields { grid-template-columns:minmax(0, 1fr); } }
+
+.assistant-name-input { width:100%; min-height:36px; box-sizing:border-box; color:var(--ds-text-primary); background:var(--ds-bg-secondary); border:1px solid var(--ds-border-subtle); border-radius:8px; padding:6px 10px; font:inherit; }
+.assistant-name-input:focus-visible { outline:2px solid var(--ds-text-primary); outline-offset:2px; }

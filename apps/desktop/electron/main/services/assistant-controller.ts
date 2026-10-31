@@ -184,7 +184,9 @@ export function createAssistantController(deps: AssistantControllerDependencies)
       const { reportContent: _content, ...metadata } = row;
       return metadata;
     };
-    return { now: new Date(now()).toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    return { ...(input.action === "cancel" && reminder?.state === "cancelled"
+        ? { userMessage: reminder.reportTarget ? "已取消，不会再汇报。工作任务不受影响。" : "已取消，不会再提醒。" } : {}),
+      now: new Date(now()).toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       ...(reminder ? { reminder: registration(reminder), scheduledFor: new Date(reminder.dueAt).toISOString() } : {}), reminders: (await reminders.list(sessionId)).map(registration) };
   };
   const core = new AssistantTasks(new FileTaskStore(join(deps.dataDir, "assistant", "tasks.json")), {

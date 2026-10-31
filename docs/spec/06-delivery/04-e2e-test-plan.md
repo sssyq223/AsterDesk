@@ -14414,3 +14414,22 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Pending reports are not supported by older builds; cancel before downgrade.
   Recurrence, cross-receipt project aggregation, conditional review and the legacy
   project-task reportAt delivery path are outside this increment.
+
+
+### Assistant notification wording (2026-10-31)
+
+- In assistant Role settings, save a notification name, reopen and verify it
+  persists. Clear it and verify the default personal-assistant label. Switching
+  settings tabs must preserve the draft; Cancel must not save it. Persona/time
+  awareness and the single footer Save action remain intact.
+- A due report toast reads `<name> is reporting on <task>` without duplicate
+  progress-report suffixes. Read the name from current settings at delivery;
+  failed settings reads fall back without dropping the notice. Ordinary reminders
+  identify the same assistant. Durable report body and notification dedup remain
+  unchanged; no model call is used to determine a name.
+- Cancel a reminder: natural confirmation is “已取消，不会再提醒。” Cancel a report:
+  “已取消，不会再汇报。工作任务不受影响。” Do not echo internal enum names or claim
+  cancellation after a rejected/late operation. Real-model phrasing acceptance
+  remains separate from deterministic response/prompt regression tests.
+- Host rejects invalid name types, control characters and overlong UTF-16 input;
+  persisted names survive process reopen and are removed by identity reset.

@@ -105,3 +105,11 @@ test('production live projection supplies exact receipt-bound retry activity',as
  const sidecar={async call(method,input){assert.equal(method,'agent.getStatus');assert.equal(input.sessionId,'worker');return {status:{sessionId:'worker',isRunning:true,currentTurnId:'turn',pendingToolConfirmations:0,activity:{phase:'retrying'}}}}};
  const text=await prepareProgressReport(f.host,'assistant',target,'项目',Date.now(),id=>readSessionCollaboration(f.host,sidecar,id));assert.match(text,/连接异常，正在重试/);
 });
+
+
+test('cancelling a report returns user copy without claiming the worker is cancelled',async t=>{
+ const f=await fixture(t);const {reminder}=await f.api.reminder('assistant','copy',f.input);
+ const result=await f.api.reminder('assistant','cancel',{action:'cancel',id:reminder.id,revision:1});
+ assert.equal(result.userMessage,'已取消，不会再汇报。工作任务不受影响。');
+ assert.equal(f.state.message.status,'running');assert.ok(f.state.calls.every(([method])=>!method.includes('cancel')));
+});

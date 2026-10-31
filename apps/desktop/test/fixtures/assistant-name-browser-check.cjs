@@ -1,0 +1,23 @@
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const root=process.env.ASTERDESK_TEST_ROOT?.replaceAll('\\','/'),scratch=process.env.PI_SCRATCH_DIR;
+if(!root||!scratch)throw Error('ASTERDESK_TEST_ROOT and PI_SCRATCH_DIR required');
+const {build}=require(require.resolve('esbuild',{paths:[root+'/packages/remote-web']}));
+const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwright'));
+(async()=>{
+ const dir=path.join(scratch,'assistant-name-browser');fs.mkdirSync(dir,{recursive:true});
+ const entry=`import React,{useState} from 'react';import{createRoot}from'react-dom/client';import{AssistantPersonaDialog}from'${root}/apps/desktop/src/components/AssistantPersonaDialog';import{reminderNotificationText}from'${root}/apps/desktop/src/lib/assistant-reminder-delivery';window.settings={assistantPersona:'Keep this role',assistantTimeAwareness:true};window.saves=[];function App(){const[open,setOpen]=useState(true);const[toast,setToast]=useState('');return <><button onClick={()=>setOpen(true)}>打开设置</button><button onClick={()=>setToast(reminderNotificationText('进展汇报：10.28文档检查进展汇报',window.settings.assistantName))}>测试通知</button><output>{toast}</output>{open&&<AssistantPersonaDialog onClose={()=>setOpen(false)}/>}</>}createRoot(document.getElementById('root')).render(<App/>);`;
+ const mock=`export const api={getSettings:async()=>({...window.settings}),setAssistantPersona:async(persona,time,name)=>{window.saves.push({persona,time,name});Object.assign(window.settings,{assistantPersona:persona,assistantTimeAwareness:time,assistantName:name})}};`;
+ await build({stdin:{contents:entry,resolveDir:root+'/apps/desktop',loader:'tsx'},bundle:true,platform:'browser',format:'iife',outfile:dir+'/app.js',jsx:'automatic',plugins:[{name:'isolated',setup(b){b.onResolve({filter:/\/lib\/api$/},()=>({path:'api',namespace:'mock'}));b.onResolve({filter:/\/lib\/blocking-overlay$/},()=>({path:'overlay',namespace:'mock'}));b.onResolve({filter:/AssistantModelSettings$/},()=>({path:'model',namespace:'mock'}));b.onLoad({filter:/.*/,namespace:'mock'},a=>({contents:a.path==='api'?mock:a.path==='overlay'?'export const useBlockingOverlay=()=>{};':'export const AssistantModelSettings=()=>null;',loader:'js'}));}}]});
+ fs.writeFileSync(dir+'/index.html','<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="app.css"><style>:root{--ds-text-primary:#222;--ds-text-secondary:#666;--ds-bg-secondary:#f5f6f8;--ds-border-subtle:#ddd}body{font:14px system-ui;margin:24px;background:#eef1f5}section.dialog{background:white;border-radius:18px;margin:16px auto}button{padding:8px 16px}output{display:block;margin:12px}</style><div id="root"></div><script src="app.js"></script>');
+ const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'});
+ try{
+ const page=await browser.newPage({viewport:{width:1000,height:950}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('file:///'+dir.replaceAll('\\','/')+'/index.html');
+ const name=page.getByLabel('助理名称',{exact:true});await name.waitFor();await name.fill('小星');await page.getByRole('tab',{name:'模型与权限',exact:true}).click();await page.getByRole('tab',{name:'角色',exact:true}).click();assert.equal(await name.inputValue(),'小星');
+ await page.screenshot({path:dir+'/name-setting.png'});
+ await page.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('button',{name:'测试通知',exact:true}).click();await page.getByText('小星正在汇报「10.28文档检查」的进展',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'打开设置',exact:true}).click();await name.waitFor();assert.equal(await name.inputValue(),'小星');await name.fill('不保存');await page.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>window.settings.assistantName),'小星');
+ await page.getByRole('button',{name:'打开设置',exact:true}).click();await name.waitFor();await name.fill('');await page.getByRole('button',{name:'保存',exact:true}).click();await page.getByRole('button',{name:'测试通知',exact:true}).click();await page.getByText('私人助理正在汇报「10.28文档检查」的进展',{exact:true}).waitFor();
+ assert.deepEqual(await page.evaluate(()=>window.saves),[{persona:'Keep this role',time:true,name:'小星'},{persona:'Keep this role',time:true,name:''}]);assert.deepEqual(errors,[]);
+ console.log(JSON.stringify({save:true,reopen:true,draftAcrossTabs:true,cancel:true,blankFallback:true,roleAndTimePreserved:true,errors,screenshot:dir+'/name-setting.png'}));
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exit(1)});

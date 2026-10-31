@@ -680,9 +680,10 @@ export const api = {
   getSettings: () => invoke<AppSettings>(IPC.invoke.settingsGet).then(normalizeSettings),
   setSettings: (settings: AppSettings) =>
     invoke(IPC.invoke.settingsSet, validateSettingsWrite(settings)),
-  setAssistantPersona: (assistantPersona: string, assistantTimeAwareness?: boolean) => {
+  setAssistantPersona: (assistantPersona: string, assistantTimeAwareness?: boolean, assistantName?: string) => {
     if (assistantPersona.length > 8000) throw new Error("Assistant role must be at most 8000 characters");
-    return invoke(IPC.invoke.settingsSet, { assistantPersona, ...(assistantTimeAwareness === undefined ? {} : { assistantTimeAwareness }) });
+    if (assistantName !== undefined && (assistantName.length > 40 || /[\u0000-\u001f\u007f]/.test(assistantName))) throw new Error("Assistant name must be a single line of at most 40 characters");
+    return invoke(IPC.invoke.settingsSet, { assistantPersona, ...(assistantTimeAwareness === undefined ? {} : { assistantTimeAwareness }), ...(assistantName === undefined ? {} : { assistantName: assistantName.trim() }) });
   },
   getDataDir: () =>
     invoke<{ path: string; restartRequired: boolean; configurable: boolean }>(

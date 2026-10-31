@@ -2320,3 +2320,19 @@ schedule ID and revision; target changes are rejected. Snapshot rows optionally
 contain reportTarget, reportContent and reportObservedAt. The report snapshot is
 persisted before append and reused for retries. No new IPC event is introduced.
 See [scheduled progress report ADR](../../../docs/adr/assistant-scheduled-progress-reports.md).
+
+
+### Assistant notification display name and cancellation copy
+
+Settings accept optional assistantName, a single-line string of at most 40 UTF-16
+units. The role settings form saves it atomically with persona/time awareness;
+blank or absent renders as the localized personal-assistant label. It is display
+metadata for reminder/report notifications, not a permission source or inferred
+persona identity. Identity reset removes it together with persona settings.
+No existing persona text, worker title or report body is rewritten.
+
+Successful AssistantReminder cancellation returns optional userMessage with concise
+user-facing confirmation. A report cancellation explicitly leaves worker execution
+untouched. Internal state enums remain stable machine contracts; assistant replies
+must use natural language, not echo these enums. Failed/late cancellation must not
+return successful confirmation.
