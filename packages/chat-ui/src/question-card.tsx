@@ -1,8 +1,16 @@
 import { useMemo, useState } from "react";
-import { questionAnswerValues, type AskToolQuestion } from "@asterdesk/shared";
+import { questionAnswerValues, normalizeChoiceDetails, type AskToolQuestion } from "@asterdesk/shared";
 import { Button } from "./button.js";
 import { SharedChatView } from "./shared-chat-view.js";
 import type { Translate } from "./transcript.js";
+function ChoiceImage({ url, label, t }: { url: string; label: string; t: Translate }) {
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return <div className="asktool-choice-image">{failed ? <span>{t("askTool.imageUnavailable", { defaultValue: "图片暂不可用" })}</span>
+    : loaded ? <img src={url} alt={label} referrerPolicy="no-referrer" loading="lazy" onError={() => setFailed(true)} />
+    : <button type="button" onClick={() => setLoaded(true)}>{t("askTool.loadImage", { defaultValue: "加载图片" })}</button>}</div>;
+}
+
 type DraftAnswer = {
   values: string[];
   customSelected: boolean;
@@ -153,10 +161,10 @@ export function QuestionCard({ request, queued = 0, t, onSubmit, onError, disabl
       <h3 className="asktool-question">{current.question}</h3>
       <div className="asktool-options" role={current.multiSelect ? "group" : "radiogroup"}>
         {current.options.map((option) => {
+          const detail = normalizeChoiceDetails(current.optionDetails, current.options)?.find(item => item.option === option);
           const selected = currentDraft.values.includes(option);
           return (
-            <button
-              key={option}
+            <div key={option} className={`asktool-choice ${detail ? "asktool-choice-rich" : ""}`}><button
               type="button"
               className={`asktool-option chat-choice-button ${selected ? "selected" : ""}`}
               aria-pressed={current.multiSelect ? selected : undefined}
@@ -166,6 +174,13 @@ export function QuestionCard({ request, queued = 0, t, onSubmit, onError, disabl
             >
               <SharedChatView kind="choice" label={option} selected={selected} multiple={current.multiSelect} />
             </button>
+            {detail && <div className="asktool-choice-content">
+              {detail.imageUrl && <ChoiceImage key={detail.imageUrl} url={detail.imageUrl} label={option} t={t} />}
+              {detail.description && <p>{detail.description}</p>}
+              {detail.facts?.length ? <dl>{detail.facts.map((fact, i) => <div key={i}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl> : null}
+              {detail.sourceUrl && <a href={detail.sourceUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{t("askTool.viewSource", { defaultValue: "查看来源" })}</a>}
+            </div>}
+            </div>
           );
         })}
         <button

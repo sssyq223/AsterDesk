@@ -1622,6 +1622,10 @@ sklm: {
     queued_other: "{{count}} istek daha bekliyor",
   },
   askTool: {
+    loadImage: "Görseli yükle",
+    imageUnavailable: "Görsel kullanılamıyor",
+    viewSource: "Kaynağı görüntüle",
+
     title: "Birkaç soru",
     progress: "Soru {{current}} / {{total}}",
     questionNumber: "Soru {{number}}",

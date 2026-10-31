@@ -1,3 +1,4 @@
+import { normalizeChoiceDetails } from "@asterdesk/shared";
 import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
 import { clearPreCompactionUsage, checkpointUsageEntries } from "./compaction-usage.js";
@@ -3844,12 +3845,17 @@ Delegation rules:
     const askTool: AgentTool = {
       name: ASK_TOOL_NAME,
       label: "Ask questions",
-      description: describe(ASK_TOOL_NAME),
+      description: describe(ASK_TOOL_NAME) + " Optional optionDetails adds generic comparison cards keyed by exact option text: description, facts, HTTPS imageUrl and HTTP(S) sourceUrl. Use real retrieved sources, never invent prices, availability, links or images. Selection only returns user preferences, not permission to purchase, pay, book or execute. Images load only on user request. Do not provide custom executable actions.",
       parameters: Type.Object({
         questions: Type.Array(
           Type.Object({
             question: Type.String(),
             options: Type.Array(Type.String()),
+            optionDetails: Type.Optional(Type.Array(Type.Object({
+              option: Type.String(), description: Type.Optional(Type.String({ maxLength: 600 })),
+              imageUrl: Type.Optional(Type.String({ maxLength: 2048 })), sourceUrl: Type.Optional(Type.String({ maxLength: 2048 })),
+              facts: Type.Optional(Type.Array(Type.Object({ label: Type.String({ maxLength: 40 }), value: Type.String({ maxLength: 160 }) }, { additionalProperties: false }), { maxItems: 6 })),
+            }, { additionalProperties: false }), { minItems: 1, maxItems: 12 })),
             multiSelect: Type.Optional(Type.Boolean()),
           }),
         ),
@@ -6141,9 +6147,12 @@ Delegation rules:
         : [];
       if (!question || options.length === 0) return undefined;
       const uniqueOptions = [...new Set(options)];
+      const optionDetails = raw.optionDetails === undefined ? undefined : normalizeChoiceDetails(raw.optionDetails, uniqueOptions);
+      if (raw.optionDetails !== undefined && !optionDetails) return undefined;
       questions.push({
         question,
         options: uniqueOptions,
+        ...(optionDetails ? { optionDetails } : {}),
         ...(raw.multiSelect === true ? { multiSelect: true } : {}),
       });
     }

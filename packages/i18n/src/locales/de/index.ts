@@ -1606,6 +1606,10 @@ sklm: {
     "queued_other": "{{count}} weitere Anfragen warten"
   },
   "askTool": {
+    loadImage: "Bild laden",
+    imageUnavailable: "Bild nicht verfügbar",
+    viewSource: "Quelle anzeigen",
+
     "title": "Ein paar Fragen",
     "progress": "Frage {{current}} von {{total}}",
     "questionNumber": "Frage {{number}}",

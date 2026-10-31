@@ -14553,3 +14553,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - In Chinese conversations, both assistant and ordinary agent memories use Chinese titles, prose and section labels, rather than mixed English handoff headings or internal field names in titles. Describe technical concepts in readable Chinese.
 - Preserve exact identifiers, model keys, paths and evidence references in necessary technical details. No automatic bulk rewriting of historical memory records is performed.
 - Prompt regression covers the shared authorized memory lifecycle; real-model writing quality remains a separate acceptance check.
+
+
+### Generic choice cards (2026-10-31)
+- Use asktool with optional optionDetails keyed by exact options; compare goods, destinations or plans without domain-specific actions. Legacy text-only prompts must remain unchanged.
+- Desktop and remote use the shared QuestionCard. Verify images request no network before an explicit load click, image failures retain selection, sources open without changing answers, and long facts fit a 390px viewport.
+- Verify single/multiple/custom answers, skip/decline and submission use the existing scoped asktool resolution. Invalid schemes, unknown labels, duplicate details, oversized metadata and executable actions are rejected.
+- Choosing a card must not purchase, add to cart, reserve, pay or grant permissions. These operations remain separate user-authorized workflows. Real-model/source accuracy and installed behavior require manual acceptance.

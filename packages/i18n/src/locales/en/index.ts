@@ -1688,6 +1688,10 @@ sklm: {
     queued_other: "{{count}} more requests are waiting",
   },
   askTool: {
+    loadImage: "Load image",
+    imageUnavailable: "Image unavailable",
+    viewSource: "View source",
+
     title: "A few questions",
     progress: "Question {{current}} of {{total}}",
     questionNumber: "Question {{number}}",

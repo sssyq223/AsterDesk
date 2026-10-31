@@ -1670,6 +1670,10 @@ sklm: {
     queued_other: "还有 {{count}} 个请求在排队",
   },
   askTool: {
+    loadImage: "加载图片",
+    imageUnavailable: "图片暂不可用",
+    viewSource: "查看来源",
+
     title: "需要回答几个问题",
     progress: "第 {{current}} / {{total}} 题",
     questionNumber: "问题 {{number}}",

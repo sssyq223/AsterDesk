@@ -2067,6 +2067,22 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     await runtime.dispose();
   });
 
+  it("preserves generic option cards and returns selection without execution", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ onEvent });
+    const tool = (runtime as any).agent.state.tools.find((tool: any) => tool.name === "asktool");
+    const optionDetails = [{ option: "Plan A", description: "Compare this plan", sourceUrl: "https://example.com/a", facts: [{ label: "Cost", value: "Unknown" }] }];
+    const pending = tool.execute("choice-call", { questions: [{ question: "Choose a plan", options: ["Plan A", "Plan B"], optionDetails }] });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const request = onEvent.mock.calls.map(([envelope]) => (envelope as any).event).find(event => event.type === "asktool_request")?.request;
+    expect(request.questions[0].optionDetails).toEqual(optionDetails);
+    expect(runtime.resolveAskTool({ requestId: request.requestId, sessionId: "session-1", answers: [["Plan A"]] })).toEqual({ ok: true });
+    await expect(pending).resolves.toMatchObject({ content: [{ text: "Choose a plan：Plan A" }], details: { questions: [{ optionDetails }], answers: [["Plan A"]] } });
+    const bad = await tool.execute("bad-choice", { questions: [{ question: "Choose", options: ["A"], optionDetails: [{ option: "A", sourceUrl: "javascript:alert(1)" }] }] });
+    expect(bad).toMatchObject({ isError: true, details: { errorCode: "ASKTOOL_INVALID_ARGUMENT" } });
+    await runtime.dispose();
+  });
+
   it("pauses asktool until the renderer resolves every question", async () => {
     const onEvent = vi.fn();
     const runtime = createRuntime({ onEvent });

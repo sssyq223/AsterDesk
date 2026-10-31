@@ -1622,6 +1622,10 @@ sklm: {
     queued_other: "요청 {{count}}개가 더 대기 중",
   },
   askTool: {
+    loadImage: "이미지 불러오기",
+    imageUnavailable: "이미지를 사용할 수 없습니다",
+    viewSource: "출처 보기",
+
     title: "몇 가지 질문",
     progress: "질문 {{current}} / {{total}}",
     questionNumber: "질문 {{number}}",
