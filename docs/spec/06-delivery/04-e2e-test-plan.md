@@ -14348,3 +14348,11 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Switch to another session and back twice. The same active turn must retain its file paths, counts, review identity, and rollback/binary state; preview truncation must not reset its accounting.
 - Repeat for a multi-path operation and a scratch-only or failed edit. Multi-path statistics remain unchanged; scratch and failed operations do not become project changes.
 - Expand the tool detail and verify the full output/diff is still available. History preview reads must not rewrite transcripts or model context, and tool text remains bounded.
+
+
+### Input admission while the first connection is pending
+
+- Hold the first prompt acknowledgment/provider connection open in session A. Submit ordinary queue input and immediate/steering input without waiting for the first model token. Each must be admitted once; duplicate clicks within the same pending lane must not duplicate a receipt.
+- While A is waiting, select a cold session B and submit there. Neither A's pending acknowledgment nor its queue acknowledgment may own B's composer lock. Resolve A last and verify B remains selected and its draft is unchanged.
+- Guide a running session before its turn ID arrives. Use durable immediate queue admission rather than dropping the draft or inventing a turn ID. Keep permission, native read-only, Plan approval and stale-turn checks intact.
+- Verify the reported sidebar stall on the packaged desktop with a real delayed connection. Store/component tests cover immediate navigation but do not establish the cause of a native UI stall; this live acceptance remains required.

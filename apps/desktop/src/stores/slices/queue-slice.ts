@@ -167,6 +167,7 @@ export function createQueueSlice({
   }>();
   const pendingSubmissions = new Set<string>();
   const pendingQueueSubmissions = new Set<string>();
+  const pendingImmediateSubmissions = new Set<string>();
   const startingQueueMessages = new Map<string, ReturnType<typeof optimisticUserMessage>>();
   const canceledPendingQueueIds = new Set<string>();
   const immediateRequests = new Set<string>();
@@ -907,12 +908,16 @@ export function createQueueSlice({
       const sessionId = state.activeSessionId;
       const expectedTurnId = sessionId ? state.agentStatuses[sessionId]?.currentTurnId : undefined;
       if (
-        !sessionId || !expectedTurnId || !state.runningSessions[sessionId] ||
+        !sessionId || !state.runningSessions[sessionId] ||
         state.pendingPlans[sessionId]?.status === "pending"
       ) {
         get().showToast(i18n.t("chat.steeringUnavailable"), { variant: "info" });
         return false;
       }
+      // The user can guide a turn before runtime status publishes its ID.
+      // Let the durable immediate queue resolve that boundary; never invent a
+      // turn identity or silently discard the draft while connecting.
+      if (!expectedTurnId) return get().enqueuePrompt(content, draft, sessionId, true);
       const message = optimisticUserMessage(
         crypto.randomUUID(), content, draft?.fileReferences ?? [],
       );
@@ -940,12 +945,15 @@ export function createQueueSlice({
     sendPrompt: async (content, draft, requestedSessionId, immediate = false) => {
       let sessionId = requestedSessionId ?? get().activeSessionId;
       const submissionKey = sessionId ? `session:${sessionId}` : "draft";
-      // Queue admission must not wait for the first prompt RPC/model response.
-      // Keep independent ownership so either completion cannot release the other lock.
-      const ordinaryQueue = !immediate && Boolean(sessionId && get().runningSessions[sessionId]);
-      if (pendingQueueSubmissions.has(submissionKey) ||
-          (!ordinaryQueue && pendingSubmissions.has(submissionKey))) return false;
-      const submissions = ordinaryQueue ? pendingQueueSubmissions : pendingSubmissions;
+      // Initial admission, ordinary queueing and steering are independent.
+      // A slow first connection must not block follow-ups or other sessions.
+      const followUp = Boolean(sessionId && get().runningSessions[sessionId]);
+      const submissions = followUp
+        ? immediate ? pendingImmediateSubmissions : pendingQueueSubmissions
+        : pendingSubmissions;
+      if (submissions.has(submissionKey) || (!followUp && (
+        pendingQueueSubmissions.has(submissionKey) || pendingImmediateSubmissions.has(submissionKey)
+      ))) return false;
       submissions.add(submissionKey);
       let materializedKey: string | undefined;
       try {

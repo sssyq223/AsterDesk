@@ -538,7 +538,6 @@ test("waiting first prompt allows guarded ordinary queue admission without a tur
   try {
     assert.equal(get().runningSessions.s1, true);
     assert.equal(get().agentStatuses.s1?.currentTurnId, undefined);
-    assert.equal(await slice.sendPrompt('immediate', undefined, undefined, true), false);
     queued = slice.sendPrompt('follow-up');
     assert.equal(queueCalls, 1, 'queue is admitted while prompt RPC is unresolved');
     assert.equal(get().queuedPrompts.s1[0].content, 'follow-up');
@@ -788,4 +787,33 @@ test("late IPC rejection cannot terminate a newer queued turn",async()=>{
  rejectOld(Error('late failure'));await old;
  assert.equal(get().runningSessions.s1,true);assert.equal(get().agentStatuses.s1.currentTurnId,'new');
  assert.strictEqual(get().latestTurnResults.s1,terminal);
+});
+
+test("unacknowledged first prompt allows immediate queue admission independently", async () => {
+  const originalPrompt = api.prompt, originalQueue = api.queuePrompt;
+  const originalPrioritize = api.prioritizeQueuedPrompt;
+  const { get, slice } = fixture();
+  get().runningSessions = {}; get().agentStatuses = {}; get().queuedPrompts = {};
+  let finish, request, priority;
+  api.prompt = () => new Promise(resolve => { finish = () => resolve({ accepted: true }); });
+  api.queuePrompt = async value => {
+    request = value;
+    return { id: "immediate", sessionId: "s1", content: value.content, mode: "agent",
+      status: "queued", createdAt: Date.now(), userMessageId: value.userMessageId };
+  };
+  api.prioritizeQueuedPrompt = async (id, expectedTurnId) => {
+    priority = { id, expectedTurnId };
+    return { delivery: "queued" };
+  };
+  const initial = slice.sendPrompt("first");
+  try {
+    assert.equal(await slice.sendPrompt("guide", undefined, "s1", true), true);
+    assert.equal(request.sessionId, "s1");
+    assert.deepEqual(priority, { id: "immediate", expectedTurnId: undefined });
+    assert.equal(get().runningSessions.s1, true);
+  } finally {
+    finish(); await initial;
+    api.prompt = originalPrompt; api.queuePrompt = originalQueue;
+    api.prioritizeQueuedPrompt = originalPrioritize;
+  }
 });

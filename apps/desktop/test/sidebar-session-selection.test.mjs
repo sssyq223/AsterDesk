@@ -409,3 +409,20 @@ test('cold selection publishes the checkpoint before exposing history as ready',
  const ready=f.snapshots.filter(s=>s.activeSessionId==='a'&&s.selectingSessionId===undefined);
  assert.ok(ready.length);assert.ok(ready.every(s=>s.sessionCompactions.a?.[0]?.generation===30));
 });
+
+ test("connecting source never owns cold sidebar selection while target reads are pending", async () => {
+  const f = fixture();
+  const pending = f.request("a");
+  f.set({ runningSessions: { old: true }, agentStatuses: {
+    old: { sessionId: "old", isRunning: true, phase: "starting" },
+  } });
+  f.main("a").props.onClick(clickEvent());
+  assert.equal(f.get().activeSessionId, "a");
+  assert.equal(f.get().runningSessions.old, true);
+  assert.equal(f.get().selectingSessionId, "a");
+  assert.deepEqual(f.get().messages, []);
+  pending.resolve({ session: { session: f.get().sessions.find(s => s.id === "a"), messages: [message("target")] } });
+  await flush();
+  assert.equal(f.get().activeSessionId, "a");
+  assert.equal(f.get().messages[0].id, "target");
+});
