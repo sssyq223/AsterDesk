@@ -151,6 +151,7 @@ import { wirePluginThemeRuntimeServices } from "./plugin-theme-services";
 import { WallpaperEngineService } from "./wallpaper-engine";
 import { createSessionCollaborationService } from "./services/session-collaboration";
 import { createAssistantController } from "./services/assistant-controller";
+import { readSessionCollaboration } from "./services/session-collaboration";
 import {
   createApplicationLifecycle,
   type ApplicationAppearanceState,
@@ -1103,6 +1104,10 @@ const sessionCollaboration = createSessionCollaborationService({
 });
 
 const assistantController = createAssistantController({
+  readReportStatus: sessionId => {
+    if (!host) throw new Error("Local Host unavailable");
+    return readSessionCollaboration(host, sidecar, sessionId);
+  },
   reminderDelivered: (sessionId, message) => sendToRenderer(IPC.event.assistantReminderDelivered, { sessionId, message }),
   dataDir, host: () => host, available: () => !!host && !!agentHostBridge && !quitting,
   collaboration: sessionCollaboration,

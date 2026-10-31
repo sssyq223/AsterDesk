@@ -14384,3 +14384,33 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   those acceptances separately after the user manually restarts the new package.
   Do not modify the real profile or create live reminders during isolated tests.
 - Contract: [Local one-shot reminders ADR](../../adr/assistant-one-shot-reminders.md).
+
+
+### One-shot scheduled progress reports (2026-10-31)
+
+- Ask the assistant to report on an existing delegated task in two minutes. It
+  must use its original dispatch receipt, obtain Host time, persist a schedule,
+  and confirm the exact deadline. It must not create another worker for reporting.
+- Tasks and Reports distinguishes the report from a text reminder. Editing title
+  and time preserves the target; cancelling removes only the scheduled report,
+  never cancels the worker. Ordinary text reminders continue to work.
+- With the task unfinished at deadline, receive running/queued/retrying status
+  and explicitly unknown blockers when no evidence exists. A terminal receipt
+  must not imply tests/review passed. The report is for that receipt, not all
+  subsequent dispatches in the same session. Worker summaries are unverified.
+- Retry status requires exact receipt/turn matching. Session-wide pending approval
+  is qualified rather than attributed to a different task. Never expose raw API
+  errors. No transcript-history read or model call should occur at due time.
+- With the model bridge unavailable, local Host scheduling still delivers.
+  Exit/reopen after deadline catches up. Lost append replies reuse persisted
+  report text and message ID even if the worker state changes in the meantime.
+  Failed receipt reads retry finitely; no fabricated summary is delivered.
+- Reject mismatched source, target, receipt ID, non-task receipts and attempts to
+  edit the report target. Recheck ownership before creating the due snapshot.
+- Automated evidence: assistant-progress-report.test.mjs plus all reminder,
+  controller, reset and renderer-delivery regressions; the isolated production
+  component fixture assistant-progress-report-browser-check.cjs. Real-model and
+  packaged user tests remain pending and must be recorded separately.
+- Pending reports are not supported by older builds; cancel before downgrade.
+  Recurrence, cross-receipt project aggregation, conditional review and the legacy
+  project-task reportAt delivery path are outside this increment.

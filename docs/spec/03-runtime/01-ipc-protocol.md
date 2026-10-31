@@ -2308,3 +2308,15 @@ message ID, preserves active streaming/approval/draft state, and never navigates
 automatically. Missing an event does not remove the durable chat message.
 See [the reminder ADR](../../adr/assistant-one-shot-reminders.md) for ownership,
 recovery, cancellation boundaries and local-availability limitations.
+
+
+### Scheduled progress report extension
+
+AssistantReminder create optionally accepts reportTarget {sessionId,messageId}
+for an exact task receipt dispatched by the current assistant. It uses the same
+main-window IPC and assistant-only local tool permissions; it does not grant
+transcript access, task execution or a new scheduler. Update/cancel address the
+schedule ID and revision; target changes are rejected. Snapshot rows optionally
+contain reportTarget, reportContent and reportObservedAt. The report snapshot is
+persisted before append and reused for retries. No new IPC event is introduced.
+See [scheduled progress report ADR](../../../docs/adr/assistant-scheduled-progress-reports.md).

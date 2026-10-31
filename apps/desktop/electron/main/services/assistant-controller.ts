@@ -1,5 +1,6 @@
+import { prepareProgressReport, readOwnedReportReceipt } from "./assistant-progress-report";
 import { AssistantReminders, parseReminderCommand } from "./assistant-reminders";
-import type { UiMessage } from "@asterdesk/shared";
+import type { UiMessage, SessionCollaborationSummary } from "@asterdesk/shared";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
@@ -20,6 +21,7 @@ type Proposal = { input: Input; createdAt: number; candidates?: Candidate[]; can
 type State = { version: 1; restartRequestId?: string; primarySessionId?: string; sessions: { projectPath?: string; sessionId: string }[]; registrations: Registration[]; proposals?: Proposal[]; reports: (TaskReport & { key: string })[] };
 export type AssistantControllerDependencies = {
   reminderDelivered?: (sessionId: string, message: UiMessage) => void;
+  readReportStatus?: (sessionId: string) => Promise<SessionCollaborationSummary>;
   dataDir: string; host: () => Host | null; available: () => boolean; now?: () => number;
   collaboration: {
     createDesktopTaskGrant(source: string, data: { taskId: string; expiresAt: number; projectPath?: string }): Promise<AssistantTaskGrant>;
@@ -154,11 +156,16 @@ export function createAssistantController(deps: AssistantControllerDependencies)
   }
   const reminders = new AssistantReminders({
     path: join(deps.dataDir, "assistant", "reminders.json"), now, changed: deps.changed, log: deps.log,
+    prepareReport: async row => {
+      await assertReminderOwner(row.sourceSessionId);
+      if (!row.reportTarget) throw Error("Report target required");
+      return prepareProgressReport(reminderHost(), row.sourceSessionId, row.reportTarget, row.text, now(), deps.readReportStatus);
+    },
     deliver: async row => {
       await assertReminderOwner(row.sourceSessionId);
       const message: UiMessage = { id: row.messageId, role: "assistant", status: "complete",
         createdAt: new Date(row.deliveryStartedAt ?? row.dueAt).toISOString(),
-        content: `提醒：${row.text}\n\n原定时间：${new Date(row.dueAt).toLocaleString()}${(row.deliveryStartedAt ?? row.dueAt) - row.dueAt >= 60_000 ? "（应用恢复后补发）" : ""}` };
+        content: `${row.reportTarget ? row.reportContent : `提醒：${row.text}`}\n\n原定时间：${new Date(row.dueAt).toLocaleString()}${(row.deliveryStartedAt ?? row.dueAt) - row.dueAt >= 60_000 ? "（应用恢复后补发）" : ""}` };
       // The Host deduplicates this stable message ID across crashes/lost replies.
       await reminderHost().call("session.appendMessage", { sessionId: row.sourceSessionId, message });
       try { deps.reminderDelivered?.(row.sourceSessionId, message); } catch (error) { deps.log(error); }
@@ -168,11 +175,17 @@ export function createAssistantController(deps: AssistantControllerDependencies)
     await load();
     await assertReminderOwner(sessionId);
     const input = parseReminderCommand(raw);
+    if (input.action === "create" && input.reportTarget) await readOwnedReportReceipt(reminderHost(), sessionId, input.reportTarget);
     let reminder;
-    if (input.action === "create") reminder = await reminders.create(sessionId, key, { text: input.text!, dueAt: input.dueAt! });
+    if (input.action === "create") reminder = await reminders.create(sessionId, key, { text: input.text!, dueAt: input.dueAt!, ...(input.reportTarget ? { reportTarget: input.reportTarget } : {}) });
     if (input.action === "update" || input.action === "cancel") reminder = await reminders.change(sessionId, input.id!, input.revision!, { ...input, action: input.action });
+    // Listing schedules must not feed every saved worker report back into model context.
+    const registration = (row: Awaited<ReturnType<typeof reminders.list>>[number]) => {
+      const { reportContent: _content, ...metadata } = row;
+      return metadata;
+    };
     return { now: new Date(now()).toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      ...(reminder ? { reminder, scheduledFor: new Date(reminder.dueAt).toISOString() } : {}), reminders: await reminders.list(sessionId) };
+      ...(reminder ? { reminder: registration(reminder), scheduledFor: new Date(reminder.dueAt).toISOString() } : {}), reminders: (await reminders.list(sessionId)).map(registration) };
   };
   const core = new AssistantTasks(new FileTaskStore(join(deps.dataDir, "assistant", "tasks.json")), {
     now,

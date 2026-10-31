@@ -3,14 +3,21 @@ import { dirname } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import type { AssistantReminder, AssistantReminderInput, AssistantReminderCommand } from "@asterdesk/shared";
 
+function validReportTarget(value: unknown): value is NonNullable<AssistantReminderInput["reportTarget"]> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const target = value as Record<string, unknown>;
+  return Object.keys(target).length === 2 && ["sessionId", "messageId"].every(key => typeof target[key] === "string" && (target[key] as string).trim().length > 0 && (target[key] as string).length <= 200);
+}
+
 export function parseReminderCommand(raw: unknown): AssistantReminderCommand {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw Error("Invalid reminder command");
   const value = raw as Record<string, unknown>;
-  if (Object.keys(value).some(key => !["action", "text", "dueAt", "id", "revision"].includes(key))) throw Error("Reminder commands accept only text, time and reminder identity");
+  if (Object.keys(value).some(key => !["action", "text", "dueAt", "id", "revision", "reportTarget"].includes(key))) throw Error("Reminder commands accept only text, time and reminder identity");
   if (typeof value.action !== "string" || !["list", "create", "update", "cancel"].includes(value.action)) throw Error("Invalid reminder action");
   for (const key of ["text", "dueAt", "id"]) if (value[key] !== undefined && typeof value[key] !== "string") throw Error("Invalid reminder field: " + key);
   if (value.action === "create" && (typeof value.text !== "string" || typeof value.dueAt !== "string")) throw Error("Reminder text and time required");
   if (["update", "cancel"].includes(value.action) && (typeof value.id !== "string" || !value.id || !Number.isInteger(value.revision) || (value.revision as number) < 1)) throw Error("Reminder ID and current revision required");
+  if (value.reportTarget !== undefined && (value.action !== "create" || !validReportTarget(value.reportTarget))) throw Error("Report target requires a session and task receipt, and can only be set on create");
   return value as AssistantReminderCommand;
 }
 
@@ -21,6 +28,7 @@ export class AssistantReminders {
   private readonly ports: {
     path: string; now: () => number;
     deliver: (reminder: AssistantReminder) => Promise<void>;
+    prepareReport?: (reminder: AssistantReminder) => Promise<string>;
     changed: () => void;
     log?: (error: unknown) => void;
   };
@@ -34,7 +42,7 @@ export class AssistantReminders {
       const data = JSON.parse(await readFile(this.ports.path, "utf8"));
       if (data?.version !== 1 || !Array.isArray(data.reminders) || data.reminders.some((r: AssistantReminder) =>
         !r || typeof r.id !== "string" || !r.id || typeof r.sourceSessionId !== "string" ||
-        typeof r.text !== "string" || !r.text.trim() || r.text.length > 2000 || !r.sourceSessionId || !Number.isFinite(r.createdAt) || !Number.isFinite(r.updatedAt) || !Number.isFinite(r.dueAt) || !Number.isInteger(r.revision) || r.revision < 1 ||
+        typeof r.text !== "string" || !r.text.trim() || r.text.length > 2000 || !r.sourceSessionId || !Number.isFinite(r.createdAt) || !Number.isFinite(r.updatedAt) || !Number.isFinite(r.dueAt) || (r.reportTarget !== undefined && !validReportTarget(r.reportTarget)) || (r.reportContent !== undefined && (!r.reportTarget || typeof r.reportContent !== "string" || !r.reportContent || r.reportContent.length > 6000 || !Number.isFinite(r.reportObservedAt))) || !Number.isInteger(r.revision) || r.revision < 1 ||
         !["scheduled", "delivering", "delivered", "cancelled", "failed"].includes(r.state) ||
         !Number.isInteger(r.failures) || r.failures < 0 || r.failures > 5 || typeof r.registrationKey !== "string" || !r.registrationKey ||
         typeof r.requestFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(r.requestFingerprint) || r.messageId !== `assistant-reminder:${r.id}` ||
@@ -75,13 +83,14 @@ export class AssistantReminders {
       await this.load();
       if (typeof source !== "string" || !source || typeof registrationKey !== "string" || !registrationKey || registrationKey.length > 256) throw Error("Reminder registration identity required");
       // Check retries before validating future time: a lost registration reply may be retried after its deadline.
-      const fingerprint = createHash("sha256").update(JSON.stringify({ text: input.text, dueAt: input.dueAt })).digest("hex");
+      const fingerprint = createHash("sha256").update(JSON.stringify({ text: input.text, dueAt: input.dueAt, ...(input.reportTarget ? { reportTarget: { sessionId: input.reportTarget.sessionId, messageId: input.reportTarget.messageId } } : {}) })).digest("hex");
       const prior = this.rows!.find(r => r.sourceSessionId === source && r.registrationKey === registrationKey);
       if (prior) { if (prior.requestFingerprint !== fingerprint) throw Error("Registration ID already used for different reminder"); return structuredClone(prior); }
+      if (input.reportTarget !== undefined && !validReportTarget(input.reportTarget)) throw Error("Invalid report target");
       const value = this.normalize(input);
       if (this.rows!.filter(r => r.sourceSessionId === source && ["scheduled", "delivering"].includes(r.state)).length >= 100) throw Error("Too many active reminders");
       const id = randomUUID(), now = this.ports.now();
-      const row: AssistantReminder = { id, sourceSessionId: source, registrationKey, requestFingerprint: fingerprint,
+      const row: AssistantReminder = { ...(input.reportTarget ? { reportTarget: structuredClone(input.reportTarget) } : {}), id, sourceSessionId: source, registrationKey, requestFingerprint: fingerprint,
         messageId: `assistant-reminder:${id}`, ...value, revision: 1, state: "scheduled", failures: 0, createdAt: now, updatedAt: now };
       await this.save([...this.rows!, row]); return structuredClone(row);
     });
@@ -109,7 +118,17 @@ export class AssistantReminders {
           row.state = "delivering"; row.revision++; row.deliveryStartedAt = this.ports.now(); row.updatedAt = this.ports.now();
           await this.save(rows);
         }
-        try { await this.ports.deliver(structuredClone(row)); }
+        try {
+          if (row.reportTarget && row.reportContent === undefined) {
+            if (!this.ports.prepareReport) throw Error("Progress reporting unavailable");
+            const content = await this.ports.prepareReport(structuredClone(row));
+            if (typeof content !== "string" || !content.trim() || content.length > 6000) throw Error("Invalid report snapshot");
+            rows = structuredClone(this.rows!); row = rows.find(r => r.id === id)!;
+            row.reportContent = content; row.reportObservedAt = this.ports.now(); row.updatedAt = this.ports.now();
+            await this.save(rows);
+          }
+          await this.ports.deliver(structuredClone(row));
+        }
         catch (error) {
           try { this.ports.log?.(error); } catch { /* Diagnostics cannot prevent durable retry settlement. */ }
           rows = structuredClone(this.rows!); row = rows.find(r => r.id === id)!;

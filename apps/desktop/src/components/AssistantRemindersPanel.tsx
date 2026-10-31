@@ -42,8 +42,8 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
   }
   const sorted = [...reminders].sort((a, b) => Number(b.state === "scheduled") - Number(a.state === "scheduled") || b.createdAt - a.createdAt);
   return <section aria-labelledby="assistant-reminders-title">
-    <div className="assistant-section-heading"><h3 id="assistant-reminders-title">提醒</h3><span className="assistant-count">{reminders.filter(r => r.state === "scheduled" || r.state === "delivering").length}</span></div>
-    <p className="assistant-hint">一次性文字提醒 · 本机时区 {Intl.DateTimeFormat().resolvedOptions().timeZone}。应用须运行、电脑须唤醒；错过的提醒会在恢复后补发，不会执行任务。</p>
+    <div className="assistant-section-heading"><h3 id="assistant-reminders-title">提醒与进展汇报</h3><span className="assistant-count">{reminders.filter(r => r.state === "scheduled" || r.state === "delivering").length}</span></div>
+    <p className="assistant-hint">一次性文字提醒 / 任务进展汇报 · 本机时区 {Intl.DateTimeFormat().resolvedOptions().timeZone}。应用须运行、电脑须唤醒；错过时间会在恢复后补发，不会执行任务。进展汇报可让助理为已派发任务登记。</p>
     {!enabled ? <p>请先打开私人助理，再创建提醒。</p> : <fieldset disabled={busy} className="assistant-reminder-form">
       <label className="assistant-form-field">提醒内容<input aria-label="提醒内容" maxLength={2000} value={text} onChange={e => { setText(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
       <label className="assistant-form-field">提醒时间<input aria-label="提醒时间" type="datetime-local" step="1" value={dueAt} onChange={e => { setDueAt(e.target.value); requestId.current = crypto.randomUUID(); }} /></label>
@@ -52,8 +52,9 @@ export function AssistantRemindersPanel({ enabled, reminders, onChanged }: Props
     {error && <p role="alert" className="assistant-error">{error}</p>}
     {!reminders.length && <p className="assistant-hint">暂无提醒，也可以直接告诉助理“十分钟后提醒我喝水”。</p>}
     {sorted.map(row => <article key={row.id} className="assistant-task">
-      <strong className="assistant-reminder-text">{row.text}</strong>
-      <p className="assistant-hint">{new Date(row.dueAt).toLocaleString()} · {labels[row.state]}{row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 ? " · 延迟送达" : ""}</p>
+      <strong className="assistant-reminder-text">{row.reportTarget ? "进展汇报：" : ""}{row.text}</strong>
+      {row.reportTarget && <p className="assistant-hint">绑定一次派工回执；仅查询状态与摘要，不包含后续新派工。修改标题或时间不会更换目标。</p>}
+      <p className="assistant-hint">{new Date(row.dueAt).toLocaleString()} · {row.reportTarget && row.state === "delivered" ? "已汇报" : labels[row.state]}{row.deliveredAt && row.deliveredAt - row.dueAt >= 60_000 ? " · 延迟送达" : ""}</p>
       {row.state === "failed" && <p className="assistant-hint">自动投递已停止，请先核对聊天记录；需要时重新创建提醒。</p>}
       {row.state === "delivering" && <p className="assistant-hint">已开始投递，暂不可编辑或撤回。重试不会创建新的提醒消息。</p>}
       {row.state === "scheduled" && <div className="assistant-task-actions">
