@@ -94,3 +94,19 @@ test('assistant facade passes physical progress to shared scrolling before proje
  assert.match(hook,/if \(historyPageHead === prependFirstIdRef\.current\) return/);
  assert.match(hook,/onLoadOlder, historyPageHead\]/);
 });
+
+
+test('history loading sentinel keeps the same box before, during and after a page read', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../src/styles/chat-shell.css', import.meta.url), 'utf8');
+  const rule = css.match(/\.transcript-history-loading\s*\{([^}]+)\}/)?.[1];
+  assert.ok(rule, 'production loading sentinel rule');
+  assert.match(rule, /(?:^|[;\s])height:\s*26px;/);
+  assert.match(rule, /min-height:\s*26px;/);
+  assert.match(rule, /box-sizing:\s*border-box;/);
+  assert.match(rule, /line-height:\s*22px;/);
+  assert.match(rule, /padding:\s*2px 0;/);
+  assert.match(rule, /white-space:\s*nowrap;/);
+  assert.match(rule, /overflow:\s*hidden;/);
+  assert.match(rule, /text-overflow:\s*ellipsis;/);
+});

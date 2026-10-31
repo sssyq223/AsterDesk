@@ -94,11 +94,17 @@ export function transcriptWasRewritten(previous: UiMessage[], next: UiMessage[])
   const current = new Map(next.map((message) => [message.id, message]));
   return previous.some((message) => {
     const replacement = current.get(message.id);
-    return (
-      !replacement ||
-      replacement.content !== message.content ||
-      replacement.activeRevision !== message.activeRevision
-    );
+    if (!replacement || replacement.role !== message.role ||
+        replacement.activeRevision !== message.activeRevision) return true;
+    if (replacement.content === message.content) return false;
+    // A final chunk or a full preview can arrive after the running flag clears.
+    // Keep the reading range (and its pending page owner) for proven append-only
+    // completion; an arbitrary idle edit must still retire the old snapshot.
+    const completingAssistant = message.role === "assistant" &&
+      (message.status === "streaming" || message.displayTruncated === true) &&
+      (replacement.status === "streaming" || replacement.status === "complete") &&
+      replacement.content.startsWith(message.content);
+    return !completingAssistant;
   });
 }
 

@@ -475,3 +475,45 @@ test('successive shrinking pages keep a shared boundary without dropping interve
   assert.equal(isPreservedPageAdvance(second, live, latest), true);
   assert.equal(isPreservedPageAdvance(second, live, [{...latest[0],content:'edited'},latest[1]]), false);
 });
+
+
+test("idle completion keeps the loaded history and pending page for proven append-only assistant output", async () => {
+  const finalizing = message("answer", "partial", { role: "assistant", status: "streaming" });
+  const prompt = message("prompt");
+  const old = message("old");
+  const view = { messages: [old, prompt, finalizing], messageStart: 10, messageEnd: 13,
+    hasMoreBefore: true, hasMoreAfter: false, focus: null, loading: null };
+  const request = deferred();
+  const h = reader(() => request.promise, { messages: [prompt, finalizing], transcriptViews: { s: view } });
+  const pending = h.loadTranscriptPage("s", "before");
+  const owner = h.view();
+  const completed = { ...finalizing, content: "partial and final chunk", status: "complete" };
+  h.set({ messages: [prompt, completed] });
+  assert.equal(h.view(), owner, "idle completion must not discard the history read owner");
+  assert.deepEqual(transcriptViewMessages(h.get().messages, h.view()).map(m => m.id), ["old", "prompt", "answer"]);
+  assert.equal(transcriptViewMessages(h.get().messages, h.view()).at(-1).content, completed.content);
+  request.resolve(page([message("earlier"), old], { messageStart: 9, messageEnd: 11, hasMoreBefore: false }));
+  await pending;
+  assert.equal(h.view().loading, null);
+  assert.deepEqual(transcriptViewMessages(h.get().messages, h.view()).map(m => m.id), ["earlier", "old", "prompt", "answer"]);
+});
+
+test("only explicit assistant streaming or preview expansion avoids rewrite invalidation", async () => {
+  const { transcriptWasRewritten } = await import("../src/lib/transcript-reading.ts");
+  const base = message("answer", "prefix", { role: "assistant", status: "streaming", activeRevision: 0 });
+  for (const status of ["streaming", "complete"]) {
+    assert.equal(transcriptWasRewritten([base], [{ ...base, status, content: "prefix extended" }]), false);
+  }
+  const preview = { ...base, status: "complete", displayTruncated: true };
+  assert.equal(transcriptWasRewritten([preview], [{ ...preview, displayTruncated: false, content: "prefix full" }]), false);
+  for (const [before, after] of [
+    [base, { ...base, content: "different body" }],
+    [base, { ...base, content: "prefix extended", activeRevision: 1 }],
+    [{ ...base, status: "complete" }, { ...base, status: "complete", content: "prefix edited" }],
+    [{ ...base, role: "user" }, { ...base, role: "user", content: "prefix edited" }],
+    [base, { ...base, role: "user", content: "prefix extended" }],
+    [base, { ...base, status: "aborted", content: "prefix extended" }],
+    [base, { ...base, content: "pre" }],
+  ]) assert.equal(transcriptWasRewritten([before], [after]), true);
+  assert.equal(transcriptWasRewritten([base], []), true);
+});

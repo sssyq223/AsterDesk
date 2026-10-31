@@ -297,13 +297,20 @@
 /* The minimap stays on the pane's left edge when a side panel narrows the
  * conversation below its readable width. Reserve its rail inside the content
  * band so the first characters never sit underneath the markers. */
+/* A loading label must not grow the sentinel before ResizeObserver follows.
+ * Keep the empty and populated states identical, including narrow locales. */
 .transcript-history-loading {
+  height: 26px;
   min-height: 26px;
   box-sizing: border-box;
   color: var(--ds-text-muted);
   font-size: var(--text-sm);
+  line-height: 22px;
   text-align: center;
-  padding: 2px 0 12px;
+  padding: 2px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Change marker: stable timing/reconnect lane geometry. */

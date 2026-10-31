@@ -25,6 +25,24 @@
 
 ### E2E-TRANSCRIPT-latest-page-continuity
 
+- With older history already loaded, let the running flag clear before the final
+  assistant chunk arrives. Same-revision, append-only completion of an explicitly
+  streaming or truncated assistant message must not clear the reading view or
+  cancel its pending page. Older visible messages remain mounted while the live
+  answer becomes canonical. Repeat with a pending before-page response.
+- Different revisions, body replacement, deletions, completed-message edits and
+  user-message edits must still invalidate stale reading snapshots. Do not infer
+  hydration from a shared prefix alone. State-level reproduction is not proof of
+  the reported native blank/restore event; that remains a separate acceptance.
+
+- With an underfilled displayed tail pinned to the bottom, start a delayed older
+  page read after entry reveal. Sample the same tail row every animation frame
+  through loading-label appearance, prepend commit and loading-label removal.
+  Its bottom edge must remain stable (within fractional-pixel rounding), including
+  CPU throttling and narrow localized labels. The loading sentinel reserves the
+  same 26-px box whether empty or populated; it must not rely on a later observer
+  callback to undo a one-frame layout shift.
+
 - Load an older ordinary reading page, then stream a new complete conversation
   including a steering prompt. Refresh a budgeted latest page whose head moves
   beyond that conversation. Previously displayed intervening messages must stay
