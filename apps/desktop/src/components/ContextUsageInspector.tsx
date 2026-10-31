@@ -50,8 +50,8 @@ function SessionContextUsageInspector({
   responseOutputEstimated = false,
   contextDiagnostics,
 }: {
-  usage: MessageUsage;
-  turnUsage: MessageUsage;
+  usage?: MessageUsage;
+  turnUsage?: MessageUsage;
   contextWindow: number;
   /** Active runtime estimate supersedes stale last-request occupancy. */
   contextTokens?: number;
@@ -77,7 +77,9 @@ function SessionContextUsageInspector({
     useState<ContextInspectorPlacement | null>(null);
   const contextKnown = typeof contextTokens === "number" && Number.isFinite(contextTokens) && contextTokens >= 0;
   // Do not let calculateContextUsage fall back to provider request usage.
-  const context = calculateContextUsage(usage, contextWindow, contextKnown ? contextTokens : 0);
+  // The empty usage below is only an input to ring geometry; missing request
+  // accounting remains unavailable in every visible provider/turn field.
+  const context = calculateContextUsage(usage ?? { inputTokens: 0, outputTokens: 0, totalTokens: 0 }, contextWindow, contextKnown ? contextTokens : 0);
   const unavailable = t("chat.usageThroughputUnavailable");
   // The display preference flips the leading figure only; capacity colors
   // still follow remaining space so the warning state keeps one meaning.
@@ -88,15 +90,12 @@ function SessionContextUsageInspector({
   // Occupancy, turn total, and provider cache/input/output are the last
   // model request. Summing every tool-loop call inflates cache read past
   // the window (OpenCode last-message accounting).
-  const turnTotal = contextOccupancyTokens(usage);
-  const throughput = calculateTokenRate(
-    responseOutputTokens ?? turnUsage.outputTokens,
-    responseDurationMs,
-  );
-  const cacheRate = calculateCacheRate(
-    usage.inputTokens,
-    usage.cacheReadTokens,
-  );
+  const turnTotal = usage ? contextOccupancyTokens(usage) : undefined;
+  const outputTokens = responseOutputTokens ?? turnUsage?.outputTokens;
+  const throughput = outputTokens === undefined
+    ? undefined : calculateTokenRate(outputTokens, responseDurationMs);
+  const cacheRate = usage
+    ? calculateCacheRate(usage.inputTokens, usage.cacheReadTokens) : undefined;
   const toolRows = aggregateToolTokenUsage(tools);
   const toolTotal = toolRows.reduce(
     (total, row) => total + row.totalTokens,
@@ -301,7 +300,7 @@ function SessionContextUsageInspector({
       <div className="context-inspector-kpis">
         <div>
           <span>{t("chat.usageTurnTotal")}</span>
-          <strong>{formatCompactTokenCount(turnTotal)}</strong>
+          <strong>{turnTotal === undefined ? unavailable : formatCompactTokenCount(turnTotal)}</strong>
         </div>
         <div>
           <span>{t("chat.usageThroughputLabel")}</span>
@@ -324,12 +323,12 @@ function SessionContextUsageInspector({
           <strong>{t("chat.usageProviderUsage")}</strong>
           <span className="context-inspector-summary-values">
             <span>
-              {t("chat.usageInput")} {formatCompactTokenCount(usage.inputTokens)}
+              {t("chat.usageInput")} {usage ? formatCompactTokenCount(usage.inputTokens) : unavailable}
             </span>
             <span>
-              {t("chat.usageOutput")} {formatCompactTokenCount(usage.outputTokens)}
+              {t("chat.usageOutput")} {usage ? formatCompactTokenCount(usage.outputTokens) : unavailable}
             </span>
-            {usage.cacheReadTokens !== undefined ? (
+            {usage?.cacheReadTokens !== undefined ? (
               <span>
                 {t("chat.usageCacheRead")} {formatCompactTokenCount(usage.cacheReadTokens)}
               </span>
@@ -339,12 +338,12 @@ function SessionContextUsageInspector({
                 {t("chat.usageCacheRate")} {cacheRate}%
               </span>
             ) : null}
-            {usage.cacheWriteTokens !== undefined ? (
+            {usage?.cacheWriteTokens !== undefined ? (
               <span>
                 {t("chat.usageCacheWrite")} {formatCompactTokenCount(usage.cacheWriteTokens)}
               </span>
             ) : null}
-            {usage.reasoningTokens !== undefined ? (
+            {usage?.reasoningTokens !== undefined ? (
               <span>
                 {t("chat.usageReasoning")} {formatCompactTokenCount(usage.reasoningTokens)}
               </span>

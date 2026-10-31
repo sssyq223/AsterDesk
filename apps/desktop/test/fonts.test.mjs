@@ -68,3 +68,16 @@ test("buildFontOptions treats an empty stored stack as the system default", () =
   assert.equal(options[0].group, "default");
   assert.ok(options.every((option) => option.group !== "custom"));
 });
+
+
+test('composer uses Latin-first default metrics without overriding explicit font choices', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = file => readFile(new URL(file, import.meta.url), 'utf8');
+  const css = await read('../src/styles/composer.css');
+  const tokens = await read('../src/styles/tokens.css');
+  const shell = await read('../src/features/app/useAppShellRuntime.tsx');
+  assert.match(css, /\.composer-input \{[^}]*font-family: var\(--font-composer\)/);
+  assert.match(tokens, /--font-composer: -apple-system, BlinkMacSystemFont, "Segoe UI", var\(--font-sans\)/);
+  assert.match(shell, /setProperty\("--font-composer", settings.fontFamily\)/);
+  assert.match(shell, /removeProperty\("--font-composer"\)/);
+});

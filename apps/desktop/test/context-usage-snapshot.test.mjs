@@ -60,19 +60,20 @@ test('snapshot cache has a bounded size and preserves zero as a known estimate',
 const require=createRequire(import.meta.url);
 const component=readFileSync(new URL('../src/components/ContextUsageInspector.tsx',import.meta.url),'utf8');
 const usage=await import('../src/lib/context-usage.ts');
-function render(tokens,display='used'){
+function render(tokens,display='used',requestUsage=tail.usage,opened=false){
  const exports={};const js=ts.transpileModule(component,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
- new Function('require','exports',js)((name)=>{
+ new Function('require','exports','document',js)((name)=>{
+  if(name==='react-dom')return {createPortal:node=>node};
   if(name==='react/jsx-runtime')return require(name);
-  if(name==='react')return {useId:()=>'',useRef:()=>({current:null}),useState:(v)=>[v,()=>{}],useCallback:f=>f,useEffect:()=>{},useLayoutEffect:()=>{}};
+  if(name==='react')return {useId:()=>'',useRef:()=>({current:null}),useState:(v)=>[v===false?opened:v,()=>{}],useCallback:f=>f,useEffect:()=>{},useLayoutEffect:()=>{}};
   if(name==='react-i18next')return {useTranslation:()=>({t:(key)=>key==='chat.usageThroughputUnavailable'?'—':key})};
   if(name==='../stores/app-store')return {useAppStore:f=>f({activeSessionId:'a',sessionCompactions:{},settings:{contextUsageDisplay:display}})};
   if(name==='../lib/context-usage')return usage;
   if(name==='@asterdesk/shared')return {formatCompactTokenCount:n=>String(n)};
   if(name==='./ui')return {TooltipButton:'button'};
   return {};
- },exports);
- const shell=exports.ContextUsageInspector({usage:tail.usage,turnUsage:tail.usage,contextTokens:tokens,contextWindow:312000,tools:[]});
+ },exports,{body:{}});
+ const shell=exports.ContextUsageInspector({usage:requestUsage??undefined,turnUsage:requestUsage??undefined,contextTokens:tokens,contextWindow:312000,tools:[]});
  return shell.type(shell.props);
 }
 function nodes(root){return root&&typeof root==='object'?[root,...[].concat(root.props?.children??[]).flatMap(nodes)]:[];}
@@ -173,13 +174,13 @@ test('compaction invalidates an in-flight old estimate and publishes only the ne
  assert.equal(h.render().contextGeneration,31);assert.equal(h.timers.size,0);h.dispose();
 });
 
-test('settled runtime estimates survive terminal frames; new turns never reuse idle cache',()=>{
+test('settled estimates remain visible across a new turn while a fresh read starts',()=>{
  const h=hookHarness();
  h.render([session,[tail],mark,312000,status]);assert.equal(read(key(),h.storage).contextTokens,259431);
  assert.equal(h.render([session,[tail],mark,312000,{...status,isRunning:false,currentTurnId:undefined}]).contextTokens,259431);
  assert.equal(h.render([session,[tail],mark,312000,{sessionId:'a',isRunning:false}]).contextTokens,259431);
  assert.equal(h.requests.length,0);
- assert.equal(h.render([session,[tail],mark,312000,{sessionId:'a',isRunning:true,currentTurnId:'new'}])?.contextTokens,undefined);
+ assert.equal(h.render([session,[tail],mark,312000,{sessionId:'a',isRunning:true,currentTurnId:'new'}])?.contextTokens,259431);
  assert.equal(h.requests.length,1);h.dispose();
 });
 
@@ -241,4 +242,104 @@ test('foreground unknown estimate recovers after fast retries without any readin
  assert.equal(await quiet.tick(),30000);
  quiet.requests.at(-1).resolve({status});assert.equal((await quiet.flush()).contextTokens,259431);
  assert.equal(quiet.timers.size,0);quiet.dispose();
+});
+
+
+test('send keeps the last status while refreshing, then adopts new runtime usage', async () => {
+ const h=hookHarness();h.render();h.requests[0].resolve({status});await h.flush();
+ const sent={id:'new-user',role:'user',createdAt:'2026-10-30T08:08:25.000Z',blocks:[]};
+ const messages=[tail,sent];
+ assert.equal(h.render([session,messages,mark,312000,undefined]).contextTokens,status.contextTokens);
+ assert.equal(h.requests.length,2,'display fallback must not suppress the new read');
+ const busy={sessionId:session.id,isRunning:true,currentTurnId:'new-turn'};
+ assert.equal(h.render([session,messages,mark,312000,busy]).contextTokens,status.contextTokens);
+ const fresh={...status,...busy,contextTokens:status.contextTokens+100};
+ assert.equal(h.render([session,messages,mark,312000,fresh]).contextTokens,fresh.contextTokens);
+});
+for (const change of ['session','model','checkpoint','history']) test('send continuity rejects changed '+change,async()=>{
+ const h=hookHarness();h.render();h.requests[0].resolve({status});await h.flush();
+ const nextSession=change==='session'?{...session,id:'other'}:change==='model'?{...session,modelId:'other'}:session;
+ const nextMark=change==='checkpoint'?{...mark,id:'new-checkpoint',generation:mark.generation+1}:mark;
+ const messages=change==='history'?[{...tail,id:'replacement'}]:[tail];
+ const busy={sessionId:nextSession.id,isRunning:true,currentTurnId:'turn'};
+ assert.equal(h.render([nextSession,messages,nextMark,312000,busy])?.contextTokens,undefined);
+});
+
+
+test('entry estimate paints without request usage and never fabricates provider totals',()=>{
+ const view=inspect([],{},[],[],status);
+ assert.equal(view?.contextTokens,status.contextTokens);
+ assert.equal(view?.contextWindow,status.contextWindow);
+ assert.equal(view?.usage,undefined);assert.equal(view?.turnUsage,undefined);
+ assert.equal(inspect([],{},[],[],{...status,contextTokens:NaN}),undefined);
+ assert.equal(inspect([],{},[],[],{...status,contextWindow:0}),undefined);
+});
+test('entry query accepts an authoritative generation before history and survives hydration',async()=>{
+ const h=hookHarness();
+ assert.equal(h.render([session,[],undefined,312000,undefined,false]),undefined);
+ h.requests[0].resolve({status});
+ assert.equal((await h.flush())?.contextTokens,status.contextTokens);
+ assert.equal(h.render([session,[tail],mark,312000,undefined,true])?.contextTokens,status.contextTokens);
+ await h.flush();assert.equal(h.requests.length,1,'hydration must not discard the entry result');
+ assert.equal(h.render([{...session,updatedAt:'edited'},[tail],mark,312000,undefined,true]),undefined);
+ assert.equal(h.requests.length,2);h.dispose();
+});
+test('entry does not bind an early status to an incomplete transcript identity',()=>{
+ const h=hookHarness();h.render([session,[],undefined,312000,status,false]);
+ assert.equal(h.render([session,[tail],mark,312000,status,true])?.contextTokens,status.contextTokens);
+ // A genuine subsequent edit still invalidates this exact status object.
+ assert.equal(h.render([{...session,updatedAt:'edited'},[tail],mark,312000,status,true]),undefined);
+ h.dispose();
+});
+for(const changed of ['checkpoint','session','model','provider','window','thinking']) test('entry result cannot cross '+changed,async()=>{
+ const h=hookHarness();h.render([session,[],undefined,312000,undefined,false]);
+ h.requests[0].resolve({status});assert.equal((await h.flush())?.contextTokens,status.contextTokens);
+ const next={...session,...(changed==='session'?{id:'b'}:changed==='model'?{modelId:'m2'}:changed==='provider'?{providerId:'p2'}:changed==='thinking'?{thinkingLevel:'low'}:{})};
+ const cp=changed==='checkpoint'?{...mark,id:'cp31',generation:31}:mark;
+ assert.equal(h.render([next,[tail],cp,changed==='window'?128000:312000,undefined,true]),undefined);
+ h.dispose();
+});
+test('entry pending response is cancelled by navigation and checkpoint publication',async()=>{
+ const h=hookHarness();h.render([session,[],undefined,312000,undefined,false]);
+ h.render([session,[tail],{...mark,generation:31},312000,undefined,true]);
+ h.requests[0].resolve({status});assert.equal(await h.flush(),undefined);
+ h.requests.at(-1).resolve({status:{...status,contextGeneration:31}});
+ assert.equal((await h.flush())?.contextGeneration,31);h.dispose();
+});
+test('entry never reads the persisted cache against incomplete history or a wrong model response',async()=>{
+ const h=hookHarness();write(key(),status,h.storage);
+ assert.equal(h.render([session,[],undefined,312000,undefined,false]),undefined);
+ h.requests[0].resolve({status:{...status,modelId:'wrong'}});assert.equal(await h.flush(),undefined);
+ assert.equal(h.timers.size,1);h.dispose();
+});
+
+
+test('entry component shows occupancy without provider usage in both display modes',()=>{
+ for(const [mode,expected] of [['used','83%'],['remaining','17%']]){
+  const all=nodes(render(259431,mode,null,true));
+  assert.equal(all.find(n=>n.props?.className==='context-inspector-ring-value').props.children,expected);
+  const kpis=all.find(n=>n.props?.className==='context-inspector-kpis');
+  assert.deepEqual(nodes(kpis).filter(n=>n.type==='strong').map(n=>n.props.children),['—','—']);
+  const provider=all.find(n=>n.props?.className==='context-inspector-summary-values');
+  assert.deepEqual(nodes(provider).filter(n=>n.type==='span'&&Array.isArray(n.props.children)).slice(1).map(n=>n.props.children.at(-1)),['—','—']);
+ }
+});
+test('entry warm revalidation keeps the exact cache immediately available',()=>{
+ const h=hookHarness();write(key(),status,h.storage);
+ assert.equal(h.render([session,[tail],mark,312000,undefined,true])?.contextTokens,status.contextTokens);
+ assert.equal(h.requests.length,0);h.dispose();
+});
+test('entry estimate is retired when navigating away before hydration',async()=>{
+ const h=hookHarness();h.render([session,[],undefined,312000,undefined,false]);
+ h.requests[0].resolve({status});await h.flush();
+ h.render([{...session,id:'b'},[],undefined,312000,undefined,false]);
+ assert.equal(h.render([session,[],undefined,312000,undefined,false]),undefined);
+ assert.equal(await h.flush(),undefined);h.dispose();
+});
+test('entry result is adopted once and does not survive a same-metadata tail replacement',async()=>{
+ const h=hookHarness();h.render([session,[],undefined,312000,undefined,false]);
+ h.requests[0].resolve({status});await h.flush();
+ h.render([session,[tail],mark,312000,undefined,true]);await h.flush();
+ assert.equal(h.render([session,[{...tail,id:'replacement'}],mark,312000,undefined,true]),undefined);
+ h.dispose();
 });

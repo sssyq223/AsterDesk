@@ -2169,6 +2169,7 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       errorTooBig: "문서가 크기 제한을 초과했습니다.",
     },
     subagents: {
+      builtinCustomizeHint: "같은 이름의 전역 설정으로 저장되어 다음 새 작업에서 기본 제공 설정을 덮어씁니다. 전역 목록에서 편집하거나 삭제할 수 있습니다. 사용자 설정을 끄거나 삭제하면 활성화된 기본 제공 버전이 다시 적용됩니다.",
       fallbackModels: "대체 모델",
       fallbackModelsHint: "모델 재시도 실패 후 순서대로 시도합니다. 완료된 도구 결과는 유지되며 중지하면 전체 작업이 취소됩니다.",
       fallbackAdd: "대체 모델 추가",

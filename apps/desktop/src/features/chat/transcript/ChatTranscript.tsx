@@ -206,7 +206,8 @@ function TranscriptBody({
   const timingRef = useRef<{ sessionId?: string; timings: ReadonlyMap<string, RuntimeTurnTiming> }>({ sessionId, timings: new Map() });
   if (timingRef.current.sessionId !== sessionId) timingRef.current = { sessionId, timings: new Map() };
   timingRef.current.timings = projectRuntimeTurnTimings(
-    timingRef.current.timings, readingWindow ? undefined : request,
+    // Idle history must not seed a pending clock for a later background turn.
+    timingRef.current.timings, readingWindow || !transcriptRunning ? undefined : request,
     transcriptRunning ? runtimeTurnId : undefined, latestTurnResult,
     transcriptRunning ? runtimeTurnStartedAt : undefined,
   );

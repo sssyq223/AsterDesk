@@ -89,8 +89,7 @@ export function useComposerSubmit({
   } | null>(null);
   const enhancementVersionRef = useRef(0);
   const enhancementRequestRef = useRef<symbol | null>(null);
-  const submittingRef = useRef(false);
-  const queueSubmittingRef = useRef(false);
+  const submittingRef = useRef(new Set<string>());
 
   const invalidatePromptEnhancement = () => {
     enhancementVersionRef.current += 1;
@@ -200,14 +199,15 @@ export function useComposerSubmit({
     const state = useAppStore.getState();
     const currentSessionId = state.activeSessionId;
     const currentText = draft.ref.current ? readEditorValue(draft.ref.current) : value;
-    // A provider's first response can keep the initial send unresolved. Ordinary
-    // follow-ups use their own admission lock; commands/steering keep the old gate.
-    const ordinaryQueue = mode === false && Boolean(
-      currentSessionId && state.runningSessions[currentSessionId],
-    ) && !currentText.trimStart().startsWith("/");
-    if (queueSubmittingRef.current || (submittingRef.current && !ordinaryQueue)) return;
-    const submissionLock = ordinaryQueue ? queueSubmittingRef : submittingRef;
-    submissionLock.current = true;
+    // Connection/admission latency belongs to one session and one input lane.
+    // A pending initial send must not lock another session or its follow-ups;
+    // each lane still coalesces duplicate clicks until that admission settles.
+    const followUp = Boolean(currentSessionId && state.runningSessions[currentSessionId]) &&
+      !currentText.trimStart().startsWith("/");
+    const lane = followUp ? (mode === false ? "queue" : "steer") : "send";
+    const submissionKey = JSON.stringify([currentSessionId ?? null, lane]);
+    if (submittingRef.current.has(submissionKey)) return;
+    submittingRef.current.add(submissionKey);
     try {
     const steering = mode === true;
     const immediate = mode === "immediate";
@@ -360,7 +360,7 @@ export function useComposerSubmit({
     }
     if (!accepted) draft.restoreDraftForKey(submittedDraftKey, submittedDraft);
     } finally {
-      submissionLock.current = false;
+      submittingRef.current.delete(submissionKey);
     }
   };
 

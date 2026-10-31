@@ -5,6 +5,20 @@
 
 /* ---------- Work panel (review / browser / files / plugin views) ---------- */
 
+/* Session navigation restores an already chosen layout. Only explicit panel
+   toggles animate: never rewrap a long transcript through intermediate widths. */
+.app-shell.session-width-instant .main-pane {
+  --chat-width-transition: 0s;
+}
+.app-shell.session-layout-instant .work-panel {
+  animation: none !important;
+}
+.app-shell.session-width-instant .main-pane,
+.app-shell.session-width-instant .chat-pane {
+  transition: none !important;
+}
+
+
 .work-panel {
   position: relative;
   display: flex;

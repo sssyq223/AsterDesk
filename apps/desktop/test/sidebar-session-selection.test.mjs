@@ -67,7 +67,7 @@ function fixture(assistantIds = []) {
     acknowledgeSessionOutcome: async () => {}, resetWorkPanelContext: noop,
     canNavBack: () => false, version: null,
   };
-  const reads = [], projects = [], toasts = [], selections = [];
+  const reads = [], projects = [], toasts = [], selections = [], snapshots = [];
   const requests = new Map(), projectRequests = new Map();
   let refreshRequest;
   const api = {
@@ -108,7 +108,7 @@ function fixture(assistantIds = []) {
     }
   });
   const get = () => state;
-  const set = (next) => { state = { ...state, ...(typeof next === "function" ? next(state) : next) }; };
+  const set = (next) => { state = { ...state, ...(typeof next === "function" ? next(state) : next) }; snapshots.push(state); };
   useAppStore.setState = set;
   const { createSessionRuntime } = load(resolve(src, "stores/runtime/session-runtime.ts"));
   const { createSessionSlice } = load(resolve(src, "stores/slices/session-slice.ts"));
@@ -118,7 +118,7 @@ function fixture(assistantIds = []) {
     get, set, runtime, decorateSessions: (sessions) => sessions,
     withoutRecordKey: (record, key) => Object.fromEntries(Object.entries(record).filter(([id]) => id !== key)),
     sessionModeForPlanningState: () => "code", openPlanArtifact: noop,
-    rememberSessionCompactions: noop,
+    rememberSessionCompactions: (id, session) => set(s => ({ sessionCompactions: { ...s.sessionCompactions, [id]: session?.compactions ?? [] } })),
   }), createProjectSlice({
     get, set, runtime, manualSessionTitles: new Set(),
     withProjectDisplayName: (workspace) => workspace,
@@ -148,7 +148,7 @@ function fixture(assistantIds = []) {
   };
   const row = (id) => nodes().find((node) => node.props["data-sidebar-session-row"] === id);
   const main = (id) => row(id).props.children.find((node) => node?.props?.className === "thread-item-main");
-  return { get, set, runtime, reads, projects, toasts, selections, row, main, nodes, api, load,
+  return { get, set, runtime, reads, projects, toasts, selections, snapshots, row, main, nodes, api, load,
     request: (id) => { const d = deferredPromise(); requests.set(id, d); return d; },
     project: (path) => { const d = deferredPromise(); projectRequests.set(path, d); return d; },
     refresh: () => refreshRequest = deferredPromise(),
@@ -398,4 +398,31 @@ test("ordinary selection still durably pins the shared default for an unbound se
   assert.equal(f.get().sessions[0].providerId, "default");
   assert.equal(f.get().sessions[0].modelId, "chosen");
   assert.equal(f.get().sessions[0].permissionMode, "ask");
+});
+
+
+test('cold selection publishes the checkpoint before exposing history as ready',async()=>{
+ const f=fixture();const request=f.request('a');const pending=f.get().selectSession('a');
+ assert.equal(f.get().selectingSessionId,'a');assert.equal(f.get().messages.length,0);
+ const checkpoint={id:'cp',generation:30};
+ request.resolve({session:{...detail('a').session,compactions:[checkpoint]}});await pending;
+ const ready=f.snapshots.filter(s=>s.activeSessionId==='a'&&s.selectingSessionId===undefined);
+ assert.ok(ready.length);assert.ok(ready.every(s=>s.sessionCompactions.a?.[0]?.generation===30));
+});
+
+ test("connecting source never owns cold sidebar selection while target reads are pending", async () => {
+  const f = fixture();
+  const pending = f.request("a");
+  f.set({ runningSessions: { old: true }, agentStatuses: {
+    old: { sessionId: "old", isRunning: true, phase: "starting" },
+  } });
+  f.main("a").props.onClick(clickEvent());
+  assert.equal(f.get().activeSessionId, "a");
+  assert.equal(f.get().runningSessions.old, true);
+  assert.equal(f.get().selectingSessionId, "a");
+  assert.deepEqual(f.get().messages, []);
+  pending.resolve({ session: { session: f.get().sessions.find(s => s.id === "a"), messages: [message("target")] } });
+  await flush();
+  assert.equal(f.get().activeSessionId, "a");
+  assert.equal(f.get().messages[0].id, "target");
 });

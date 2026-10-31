@@ -2236,6 +2236,7 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       errorTooBig: "The document is over the size limit.",
     },
     subagents: {
+      builtinCustomizeHint: "Saved as a global configuration with the same handle, overriding the built-in default on the next new task. Edit or delete it in the global list; disabling or deleting it can restore the built-in version if that version is enabled.",
       fallbackModels: "Fallback models",
       fallbackModelsHint: "Try in order after model retries fail. Completed tool results are kept; Stop cancels the whole task.",
       fallbackAdd: "Add fallback model",

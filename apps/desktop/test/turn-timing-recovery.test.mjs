@@ -91,3 +91,52 @@ test("a different real runtime identity does not inherit unfinished attempt time
   const next = projectRuntimeTurnTimings(previous, request, "new", undefined, 61000);
   assert.deepEqual(next.get(request.id), { turnId: "new", startedAt: 61000 });
 });
+
+
+test("a new background request cannot adopt an idle history pending clock", () => {
+  const oldStart = 1793325313479;
+  const newStart = 1793326615344;
+  const previous = new Map([["old-request", { turnId: "pending:old-request", startedAt: oldStart }]]);
+  const next = projectRuntimeTurnTimings(previous,
+    { id: "background-request", createdAt: new Date(newStart).toISOString() }, "background", undefined, newStart);
+  assert.equal(next.get("background-request").startedAt, newStart);
+  assert.equal(turnElapsedSeconds(next.get("background-request"), true, newStart + 18000), 18);
+  assert.equal(previous.get("old-request").startedAt, oldStart);
+});
+
+test("a new pending request ignores the previous runtime timestamp without an identity", () => {
+  const nextRequest = { id: "next", createdAt: new Date(61000).toISOString() };
+  for (const activeTurnId of [undefined, "old"]) {
+    const next = projectRuntimeTurnTimings(new Map(), nextRequest, activeTurnId,
+      { turnId: "old", finishedAt: 50000, status: "completed" }, 1000);
+    assert.deepEqual(next.get("next"), { turnId: "pending:next", startedAt: 61000 });
+    assert.equal(projectRuntimeTurnTimings(next, nextRequest, "new", undefined, 65000).get("next").startedAt, 61000);
+  }
+});
+
+test("status before the next prompt cannot carry pending history across a terminal boundary", () => {
+  const previous = new Map([[request.id, { turnId: "pending:request", startedAt: 1000 }]]);
+  const result = { turnId: "old", finishedAt: 50000, status: "completed" };
+  const statusFirst = projectRuntimeTurnTimings(previous, request, "new", result, 61000);
+  assert.equal(statusFirst.get(request.id).startedAt, 61000);
+  const promptLater = projectRuntimeTurnTimings(statusFirst,
+    { id: "new-request", createdAt: new Date(61001).toISOString() }, "new", result, 61000);
+  assert.equal(promptLater.get("new-request").startedAt, 61000);
+});
+
+test("unrelated pending messages cannot replace a matching hydration candidate", () => {
+  const previous = new Map([
+    ["optimistic", { turnId: "pending:optimistic", startedAt: 1000 }],
+    ["other", { turnId: "pending:other", startedAt: 500 }],
+  ]);
+  const next = projectRuntimeTurnTimings(previous, { ...request, id: "durable" }, "first", undefined, 61000);
+  assert.equal(next.get("durable").startedAt, 1000);
+});
+
+
+test("same request id retains pending send time after durable timestamp hydration", () => {
+  const pending = projectRuntimeTurnTimings(new Map(), request, undefined, undefined);
+  const hydrated = { ...request, createdAt: new Date(60000).toISOString() };
+  const next = projectRuntimeTurnTimings(pending, hydrated, "first", undefined, 61000);
+  assert.equal(next.get(request.id).startedAt, 1000);
+});

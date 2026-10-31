@@ -386,18 +386,26 @@ export function projectRuntimeTurnTimings(
         )
       : undefined;
     const pendingTiming = [...previous.values()].findLast(
-      (timing) => timing.turnId.startsWith("pending:") && timing.endedAt === undefined,
+      // A pending entry from another request is not evidence of continuity.
+      // Message-ID hydration may reuse the same send timestamp; unrelated
+      // requests (including background deliveries) must get their own clock.
+      (timing) => timing.turnId.startsWith("pending:") && timing.endedAt === undefined &&
+        requestStartedAt !== undefined && timing.startedAt === requestStartedAt,
     );
     // A live pending clock already includes send/preparation time. Runtime
     // adoption and reconnect status must never move that same clock forward.
     // A completed attempt or a different real turn still starts a fresh clock.
     const continuousStartedAt = (source: RuntimeTurnTiming): number | undefined => {
       const previousStart = turnProcessTiming([], source).startedAt;
+      const pendingBelongsToRequest = source.turnId.startsWith("pending:") &&
+        previousStart !== undefined && (source === requestTiming || requestStartedAt === previousStart) &&
+        (!result || result.turnId === requestTurnId || previousStart > result.finishedAt);
       const continuous = source.endedAt === undefined && source.status === undefined &&
-        (source.turnId === requestTurnId || source.turnId.startsWith("pending:"));
-      return continuous && previousStart !== undefined && validActiveStartedAt !== undefined
+        (source.turnId === requestTurnId || pendingBelongsToRequest);
+      if (!continuous) return validActiveStartedAt ?? requestStartedAt;
+      return previousStart !== undefined && validActiveStartedAt !== undefined
         ? Math.min(previousStart, validActiveStartedAt)
-        : validActiveStartedAt ?? previousStart ?? requestStartedAt;
+        : previousStart ?? validActiveStartedAt ?? requestStartedAt;
     };
     if (requestTurnId && requestTiming?.turnId !== requestTurnId) {
       const source = activeTiming ?? requestTiming ?? pendingTiming;
@@ -417,7 +425,9 @@ export function projectRuntimeTurnTimings(
     } else if (!requestTurnId && !requestTiming) {
       next = new Map(next).set(request.id, {
         turnId: `pending:${request.id}`,
-        startedAt: validActiveStartedAt ?? requestStartedAt,
+        // Without an adopted runtime identity its timestamp may still belong
+        // to the previous turn. The new request owns the pending clock.
+        startedAt: requestStartedAt,
       });
     }
   }

@@ -1014,6 +1014,14 @@ identify the platform validation still needed.
   toggle the panel, and reverse the switch before exit completes. The destination
   must win without a stale callback closing it. Repeat with reduced motion.
   `scripts/e2e-work-panel-guests.mjs` records intermediate geometry in scratch.
+- Session navigation restores the destination dock allocation before paint,
+  without retaining the outgoing exit or replaying an enter animation. Repeat
+  both directions with existing long histories (not empty-session substitutes),
+  delayed reservation replies, and rapid A/B/A selection. New transcript text
+  must not first appear at the outgoing width. Manual same-session open/close
+  still animates; subsequent sidebar changes retain their width transition.
+  Source tests and isolated CSS geometry do not replace built-app acceptance.
+
 
 - Input isolation regression: focus a sentinel host draft, focus only the guest
   DOM field, then use public CDP `Input.insertText` / `Input.dispatchKeyEvent` /
@@ -1751,6 +1759,17 @@ identify the platform validation still needed.
 - **Status**: Draft
 
 #### E2E-144: Sending a prompt keeps the transcript at the latest turn
+
+- **Long-turn collapse regression**: Stream a multi-screen process until the
+  submitted answer runway has been consumed, then let completion automatically
+  collapse the process. With and without older history available, the followed
+  viewport settles at the new bottom immediately; it must not wait for history
+  pages or another token to fill the viewport. Repeat with a result shorter than
+  one viewport, a visible changed-files strip, and history arriving afterward.
+  A short answer that never consumed its runway retains the initial reading
+  whitespace. Manual history reading and disclosure anchors must not be stolen.
+  Automated geometry/callback coverage and an isolated browser check are not
+  packaged desktop acceptance; verify the real long-session flow separately.
 
 - **Preconditions**: Chat route active; the selected session contains enough
   history to overflow the transcript viewport; the transcript is at the latest
@@ -9767,6 +9786,21 @@ This test plan spec is accepted when:
 
 #### E2E-199: Subagent editor offers preset templates and a provider-bounded model picker
 
+- **Built-in configuration regression**: Every builtin and global row offers a
+  persistent Edit button without hover. Clicking a builtin opens its existing
+  prompt, tool grants and advanced settings, not the creation template picker.
+  The builtin handle stays fixed. Save a unique prompt and model choice, reopen
+  the matching global row, and confirm both persisted. Editing the builtin row
+  again must open that document instead of creating a duplicate. Disabled
+  definitions and the master switch keep their original state. Repeated Save
+  clicks issue one write; a failed read cannot open a blank replacement and a
+  failed save keeps the draft for retry. Cancel writes nothing. Explain that
+  this is a global same-handle override for newly loaded tasks; disabling or
+  deleting it restores an enabled builtin under existing precedence rules.
+  Running delegates are not mutated. Check the dialog at 800x700 and with both
+  pointer and keyboard. Isolated mocked-API browser coverage does not replace
+  packaged persistence and real delegate acceptance.
+
 - **Preconditions**: A project-bound Agent session. At least one configured,
   runnable provider with model bindings exists in Settings. The
   `~/.agents/subagents` directory is empty. Builtins are present but no project
@@ -14268,6 +14302,13 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Reconnect within that turn and complete it: the elapsed label must not restart;
   terminal elapsed time includes the initial wait. The model-response phase timer
   remains independent. A distinct runtime retry must still get its fresh start.
+- Open an idle historical session, then deliver a new cross-session task while
+  that pane is mounted. Its elapsed time must start with the new request, never
+  the previous user message. Repeat with runtime status arriving before the
+  new prompt, a stale runtime timestamp, and unrelated pending entries.
+- Pending continuity requires the same request ID or send timestamp; a different
+  request or a pending entry predating a known terminal boundary is not owned
+  by the new turn. Idle transcript rendering must not create pending clocks.
 - Automated: `apps/desktop/test/turn-timing-recovery.test.mjs` and
   `apps/desktop/test/turn-process.test.mjs`. These use synthetic timestamps;
   packaged first-request reconnect acceptance remains a separate live check.
@@ -14433,3 +14474,67 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   remains separate from deterministic response/prompt regression tests.
 - Host rejects invalid name types, control characters and overlong UTF-16 input;
   persisted names survive process reopen and are removed by identity reset.
+
+### Context estimate continuity during send
+
+- With an existing numeric composer context estimate, send another message in
+  the same session. Keep the last observed estimate visible during the handoff;
+  continue refreshing and adopt the next runtime estimate without a dash gap.
+- Never carry the value across sessions, provider/model/thinking/window changes,
+  checkpoint generations, or a replaced/truncated transcript. The carry is
+  component-local display state, not provider usage or a persisted cache update.
+- Test cold entry separately from send continuity using the cases below. A
+  session without any validated estimate still displays unknown until one is
+  available; do not substitute historical provider usage or fabricate zero.
+
+### Context estimate restoration before transcript hydration
+
+- Delay the initial transcript page, then resolve a fresh status read containing
+  an authoritative estimate and a nonzero compaction generation. The composer
+  must show the estimate before parent messages or request usage are available.
+  Request totals, throughput, and cache rate remain unavailable, not zero.
+- Deliver the matching transcript and checkpoint. Keep the same numeric display
+  across that handoff without a redundant status query. Publish the checkpoint
+  before marking the initial history page ready. Retained warm history may use
+  its exact cache immediately during background revalidation.
+- An idle status observed before transcript identity is complete must not become
+  permanently bound to an undefined fingerprint. After hydration it may be
+  accepted only with matching session/model/generation; subsequent metadata or
+  transcript edits must invalidate the binding as before.
+- During an entry read, change session, provider, model, thinking, context window,
+  or checkpoint generation. Reject stale completions and keep refresh/retry
+  active. A one-time entry handoff must not survive later transcript replacement.
+- Verify with the actual hook and inspector in React StrictMode, then separately
+  with the packaged desktop on a real long session after user-authorized restart.
+  Isolated success is not proof of zero-latency cold backend reads: without an
+  authoritative result or a fully validated cache, the first frame stays unknown.
+
+
+### Composer ASCII operator font alignment
+
+- With the default font, type `-> ABC ->` and mixed CJK text in the composer.
+  Use system Latin glyphs for ASCII operators and retain the existing CJK
+  fallback; do not substitute arrow characters or change the stored draft.
+- The placeholder and editable text use the same composer font token. Other
+  transcript/UI typography retains the existing font stack.
+- An explicit Settings font overrides both global and composer fonts. Returning
+  to Default restores the separate defaults. Verify middle-of-text insertion,
+  caret position, multiline wrapping, and Windows IME/paste independently.
+- Compare `-` and `>` glyph centers at the same size and weight in Chromium;
+  different platforms/fonts need not produce perfectly identical pixel bounds.
+
+
+### File-change accounting survives history previews
+
+- While a turn is running, perform a project edit with a tool result larger than the 4 KiB history preview budget. Record the composer file count and line additions/deletions.
+- Switch to another session and back twice. The same active turn must retain its file paths, counts, review identity, and rollback/binary state; preview truncation must not reset its accounting.
+- Repeat for a multi-path operation and a scratch-only or failed edit. Multi-path statistics remain unchanged; scratch and failed operations do not become project changes.
+- Expand the tool detail and verify the full output/diff is still available. History preview reads must not rewrite transcripts or model context, and tool text remains bounded.
+
+
+### Input admission while the first connection is pending
+
+- Hold the first prompt acknowledgment/provider connection open in session A. Submit ordinary queue input and immediate/steering input without waiting for the first model token. Each must be admitted once; duplicate clicks within the same pending lane must not duplicate a receipt.
+- While A is waiting, select a cold session B and submit there. Neither A's pending acknowledgment nor its queue acknowledgment may own B's composer lock. Resolve A last and verify B remains selected and its draft is unchanged.
+- Guide a running session before its turn ID arrives. Use durable immediate queue admission rather than dropping the draft or inventing a turn ID. Keep permission, native read-only, Plan approval and stale-turn checks intact.
+- Verify the reported sidebar stall on the packaged desktop with a real delayed connection. Store/component tests cover immediate navigation but do not establish the cause of a native UI stall; this live acceptance remains required.

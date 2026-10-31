@@ -586,6 +586,7 @@ export function SubagentEditorSheet({
   editing,
   saving,
   initialPresetId,
+  builtinHandle,
   onClose,
   onSave,
   onReveal,
@@ -596,6 +597,8 @@ export function SubagentEditorSheet({
   saving: boolean;
   /** Template chip to select on create, e.g. after Copy as mine. */
   initialPresetId?: string;
+  /** Customize the shipped handle using the existing global document API. */
+  builtinHandle?: string;
   onClose: () => void;
   onSave: () => void;
   onReveal?: () => void;
@@ -607,7 +610,7 @@ export function SubagentEditorSheet({
   const [presetId, setPresetId] = useState<string | null>(
     copiedPreset && initialPresetId ? initialPresetId : BLANK_SUBAGENT_PRESET_ID,
   );
-  const [advancedOpen, setAdvancedOpen] = useState(!!editing);
+  const [advancedOpen, setAdvancedOpen] = useState(!!editing || !!builtinHandle);
   const errorKey = subagentDraftError(draft);
   const pristine = !editing && !draft.name.trim() && !draft.description.trim();
   const bytes = new TextEncoder().encode(draft.body).length;
@@ -682,7 +685,7 @@ export function SubagentEditorSheet({
         <div className="ext-sheet-head">
           <div>
             <h3 id="subagent-sheet-title" className="ext-sheet-title">
-              {editing
+              {editing || builtinHandle
                 ? t("extensions.subagents.editTitle")
                 : t("extensions.subagents.addTitle")}
             </h3>
@@ -693,13 +696,17 @@ export function SubagentEditorSheet({
             ariaLabel={t("common.close")}
             tooltip={t("common.close")}
             onClick={onClose}
+            disabled={saving}
           >
             <IconX size={14} />
           </TooltipButton>
         </div>
 
         <div className="ext-sheet-body">
-          {!editing ? (
+          {builtinHandle ? (
+            <p className="ext-field-hint">{t("extensions.subagents.builtinCustomizeHint")}</p>
+          ) : null}
+          {!editing && !builtinHandle ? (
             <PresetPicker selectedId={presetId} onSelect={applyPreset} />
           ) : null}
 
@@ -709,7 +716,8 @@ export function SubagentEditorSheet({
           >
             <Input
               value={draft.name}
-              autoFocus={!editing}
+              autoFocus={!editing && !builtinHandle}
+              readOnly={!!builtinHandle}
               placeholder={t("extensions.subagents.namePlaceholder")}
               onChange={(event) => {
                 setNameTouched(true);
@@ -792,6 +800,7 @@ export function SubagentEditorSheet({
             <Textarea
               className="ext-skill-body"
               value={draft.body}
+              autoFocus={!!builtinHandle}
               rows={8}
               spellCheck={false}
               placeholder={subagentTemplate("")}

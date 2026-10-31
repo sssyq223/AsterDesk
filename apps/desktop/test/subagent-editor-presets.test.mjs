@@ -68,7 +68,7 @@ test("the preset catalog has unit-test coverage", () => {
 
 test("the editor renders the preset grid for new subagents only", () => {
   assert.match(editorSource, /function PresetPicker/);
-  assert.match(editorSource, /\{!editing \? \(\s*<PresetPicker/);
+  assert.match(editorSource, /\{!editing && !builtinHandle \? \(\s*<PresetPicker/);
 });
 
 test("the editor applies a preset by overwriting the draft body and tools", () => {
@@ -178,7 +178,7 @@ test("the English catalog ships every mapped preset copy key", async () => {
 test("the create sheet is a compact chip row with an Advanced disclosure", () => {
   assert.match(editorSource, /id="subagent-preset-desc"/);
   assert.match(editorSource, /function AdvancedFields/);
-  assert.match(editorSource, /useState\(!!editing\)/);
+  assert.match(editorSource, /useState\(!!editing \|\| !!builtinHandle\)/);
   assert.doesNotMatch(editorSource, /extensions\.subagents\.presetApply/);
   assert.doesNotMatch(editorSource, /extensions\.subagents\.sheetSubtitle/);
   assert.match(editorSource, /id="subagent-sheet-error" className="ext-sheet-error" role="alert"/);

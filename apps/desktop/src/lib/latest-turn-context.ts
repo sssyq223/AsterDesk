@@ -22,8 +22,8 @@ import {
 } from "./context-usage";
 
 export type LatestTurnContextInspector = {
-  usage: MessageUsage;
-  turnUsage: MessageUsage;
+  usage?: MessageUsage;
+  turnUsage?: MessageUsage;
   contextWindow: number;
   /** Runtime's history estimate while a turn is actively compacting or settling. */
   contextTokens?: number;
@@ -68,7 +68,7 @@ export function latestTurnContextInspector(
       : parentMessages;
   const latestUsage =
     latestMessageUsage(currentMessages) ?? latestMessageUsage(parentMessages);
-  if (!latestUsage) return undefined;
+  // Request accounting may arrive after an authoritative occupancy estimate.
 
   const turns = buildTranscriptEntries(
     currentMessages,
@@ -103,6 +103,7 @@ export function latestTurnContextInspector(
     activeRuntimeStatus.contextTokens >= 0
       ? Math.round(activeRuntimeStatus.contextTokens)
       : undefined;
+  if (!latestUsage && (runtimeContextWindow === undefined || runtimeContextTokens === undefined)) return undefined;
   // Request usage (including the historical maximum) is not a reconstruction
   // estimate. Missing runtime/cache data stays unknown instead of inventing
   // capacity from whichever history page happens to be loaded.

@@ -2134,6 +2134,7 @@ sklm: {
       "errorTooBig": "Le document dépasse la taille limite."
     },
     "subagents": {
+      builtinCustomizeHint: "Enregistrée comme configuration globale de même nom, elle remplace les valeurs intégrées lors de la prochaine nouvelle tâche. Modifiez-la ou supprimez-la dans la liste globale ; sa désactivation ou suppression rétablit la version intégrée si elle est activée.",
       fallbackModels: "Modèles de secours",
       fallbackModelsHint: "Essayés dans cet ordre après échec des tentatives. Les résultats des outils sont conservés ; Arrêter annule toute la tâche.",
       fallbackAdd: "Ajouter un modèle de secours",

@@ -2134,6 +2134,7 @@ sklm: {
       "errorTooBig": "El documento supera el límite de tamaño."
     },
     "subagents": {
+      builtinCustomizeHint: "Se guarda como configuración global con el mismo nombre y sustituye los valores integrados en la siguiente tarea nueva. Edítala o elimínala en la lista global; al desactivarla o eliminarla, vuelve la versión integrada si está habilitada.",
       fallbackModels: "Modelos de respaldo",
       fallbackModelsHint: "Se prueban en orden cuando fallan los reintentos. Se conservan los resultados de herramientas; Detener cancela toda la tarea.",
       fallbackAdd: "Añadir modelo de respaldo",

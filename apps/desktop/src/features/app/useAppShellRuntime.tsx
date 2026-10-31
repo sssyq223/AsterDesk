@@ -195,6 +195,9 @@ export function useAppShellRuntime() {
   workPanelMaximizedRef.current = renderedWorkPanelMaximized;
   const workPanelReservationRequest = useRef(0);
   const workPanelPresentationOwnerRef = useRef(activeSessionId);
+  const [instantSessionLayout, setInstantSessionLayout] = useState(false);
+  const [instantSessionWidths, setInstantSessionWidths] = useState(false);
+  const instantPanelIntentRef = useRef<{ owner: string | null | undefined; open: boolean } | undefined>(undefined);
   const workPanelExitGeneration = useRef(0);
   const workPanelExitClosing = useRef(false);
   const presentedWorkPanelRef = useRef(false);
@@ -274,22 +277,38 @@ export function useAppShellRuntime() {
     setWorkPanelMaximized((current) => !current);
   }, []);
 
-  // Invalidate old async completions on selection, but retain the dock allocation
-  // while it exits. The destination owns the transition, not the outgoing session.
+  // A session selection is a layout replacement, not a manual panel toggle.
+  // Commit its target allocation before paint, without awaiting a zero-width
+  // reservation or carrying the outgoing session's exit animation into chat.
   useLayoutEffect(() => {
     if (workPanelPresentationOwnerRef.current === activeSessionId) return;
     workPanelPresentationOwnerRef.current = activeSessionId;
     workPanelReservationRequest.current += 1;
     workPanelExitGeneration.current += 1;
     workPanelExitClosing.current = false;
-    workPanelExitingRef.current = false;
-    const visible = ready && page !== "settings" && (workPanelOpen || subagentPanelOpen);
-    const retainForExit = !visible && presentedWorkPanelRef.current;
-    presentedWorkPanelRef.current = visible || retainForExit;
-    setPresentedWorkPanelOpen(visible || retainForExit);
-    setWorkPanelExiting(retainForExit);
+    const open = ready && page !== "settings" && (workPanelOpen || subagentPanelOpen);
+    instantPanelIntentRef.current = { owner: activeSessionId, open };
+    setInstantSessionLayout(true);
+    setInstantSessionWidths(true);
+    setWorkPanelExiting(false);
+    setPresentedWorkPanelOpen(open);
     setWorkPanelMaximized(false);
-  }, [activeSessionId, page, ready, workPanelOpen, subagentPanelOpen]);
+  }, [activeSessionId, ready, page, workPanelOpen, subagentPanelOpen,
+    setPresentedWorkPanelOpen, setWorkPanelExiting]);
+
+  // Width transitions resume after the destination has painted. Keep the panel
+  // mount suppression separate so releasing it cannot replay work-panel-in.
+  useEffect(() => {
+    if (!instantSessionWidths) return;
+    let second = 0;
+    const first = window.requestAnimationFrame(() => {
+      second = window.requestAnimationFrame(() => setInstantSessionWidths(false));
+    });
+    return () => {
+      window.cancelAnimationFrame(first);
+      window.cancelAnimationFrame(second);
+    };
+  }, [activeSessionId, instantSessionWidths]);
 
   const togglePresentedWorkPanel = useCallback(() => {
     const store = useAppStore.getState();
@@ -355,6 +374,14 @@ export function useAppShellRuntime() {
     const shouldPresent =
       ready && page !== "settings" && (workPanelOpen || subagentPanelOpen);
     const request = ++workPanelReservationRequest.current;
+    const instant = instantPanelIntentRef.current;
+    if (instant && instant.owner === activeSessionId && instant.open === shouldPresent) {
+      // This compatibility notification must not delay the destination layout.
+      void api.setWorkPanelReservation(0).catch(() => undefined);
+      return;
+    }
+    instantPanelIntentRef.current = undefined;
+    setInstantSessionLayout(false);
 
     if (shouldPresent) {
       // The panel is an internal flex column. Keep the reservation seam
@@ -592,8 +619,10 @@ export function useAppShellRuntime() {
     const root = document.documentElement;
     if (settings?.fontFamily) {
       root.style.setProperty("--font-sans", settings.fontFamily);
+      root.style.setProperty("--font-composer", settings.fontFamily);
     } else {
       root.style.removeProperty("--font-sans");
+      root.style.removeProperty("--font-composer");
     }
   }, [settings?.fontFamily]);
 
@@ -967,6 +996,8 @@ export function useAppShellRuntime() {
     runMenuCommand,
     handleSidebarAnimationEnd,
     presentedWorkPanelOpen,
+    instantSessionLayout,
+    instantSessionWidths,
     workPanelExiting,
     workPanelExitGeneration,
     finishWorkPanelExit,
