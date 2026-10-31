@@ -143,6 +143,7 @@ export const zhCN = {
     renameTask: "重命名任务",
     sessionMemory: "记忆管理",
     sessionRunning: "进行中",
+    sessionAwaitingConfirmation: "待确认",
     sessionSelected: "已选中",
     sessionCompleted: "已完成",
     sessionFailed: "未完成",

@@ -126,6 +126,8 @@
 .sidebar-assistant-entry:hover .assistant-entry-status,
 .sidebar-assistant-entry:focus-within .assistant-entry-status,
 .sidebar-assistant-entry:has(.assistant-menu-trigger[aria-expanded="true"]) .assistant-entry-status { opacity: 0; }
+.sidebar-assistant-entry .assistant-entry-status:has(.thread-item-confirmation) { position: static; width: auto; height: auto; transform: none; margin-left: auto; opacity: 1; }
+.assistant-entry-status > .thread-item-confirmation { max-width: none; }
 .sidebar-assistant-tasks { display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--ds-text-muted); cursor: pointer; }
 .sidebar-assistant-tasks:hover, .sidebar-assistant-tasks[aria-expanded=true] { background: var(--ds-bg-secondary); color: var(--ds-text-primary); }
 .sidebar-assistant-error { padding: 4px 10px; font-size: 12px; color: var(--ds-error); overflow-wrap: anywhere; }

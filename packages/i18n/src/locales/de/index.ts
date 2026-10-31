@@ -141,6 +141,7 @@ export const de = {
     "renameTask": "Aufgabe umbenennen",
     sessionMemory: "Speicherverwaltung",
     "sessionRunning": "In Arbeit",
+    sessionAwaitingConfirmation: "Bestätigung nötig",
     "sessionSelected": "Ausgewählt",
     "sessionCompleted": "Fertig",
     "sessionFailed": "Benötigt Aufmerksamkeit",

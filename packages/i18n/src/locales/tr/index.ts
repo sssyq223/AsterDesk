@@ -150,6 +150,7 @@ export const tr = {
     renameTask: "Görevi yeniden adlandır",
     sessionMemory: "Bellek yönetimi",
     sessionRunning: "Çalışıyor",
+    sessionAwaitingConfirmation: "Onay bekliyor",
     sessionSelected: "Seçili",
     sessionCompleted: "Bitti",
     sessionFailed: "İlgi gerekiyor",

@@ -30,8 +30,14 @@ export class TranscriptEntryPreparation {
       this.settle = createTranscriptSettleState(now);
       return "wait";
     }
-    this.startedAt ??= now;
-    if (now - this.startedAt >= TRANSCRIPT_ENTRY_MAX_MS) return "reveal";
+    if (this.startedAt === null) {
+      this.startedAt = now;
+      this.settle = createTranscriptSettleState(now);
+    }
+    // The budget bounds new prefill reads, not an already-started page commit.
+    // Revealing while that read is pending exposes the latest tail first and
+    // paints the upper history in a second visible pass when the page arrives.
+    const budgetExpired = now - this.startedAt >= TRANSCRIPT_ENTRY_MAX_MS;
     if (sample.loadingOlder || sample.clientHeight <= 0) {
       this.settle = createTranscriptSettleState(now);
       return "wait";
@@ -39,12 +45,13 @@ export class TranscriptEntryPreparation {
     const signature = JSON.stringify([sample.firstId, sample.bodyHeight, sample.width, sample.inset]);
     if (signature !== this.signature) {
       this.signature = signature;
-      this.settle = createTranscriptSettleState(now);
+      // Changing geometry resets stable frames, not the settle time cap.
+      this.settle = createTranscriptSettleState(this.settle.startedAt);
     }
     const step = reduceTranscriptSettle(this.settle, sample, now);
     this.settle = step.state;
     if (!step.settled) return "wait";
-    if (sample.canLoad && sample.scrollHeight <= sample.clientHeight + 1 &&
+    if (!budgetExpired && sample.canLoad && sample.scrollHeight <= sample.clientHeight + 1 &&
         this.requestedHeads.size < TRANSCRIPT_ENTRY_MAX_PAGES &&
         !this.requestedHeads.has(sample.firstId)) {
       this.requestedHeads.add(sample.firstId);

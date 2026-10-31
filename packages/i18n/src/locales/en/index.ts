@@ -148,6 +148,7 @@ export const en = {
     renameTask: "Rename task",
     sessionMemory: "Memory management",
     sessionRunning: "Working",
+    sessionAwaitingConfirmation: "Pending confirmation",
     sessionSelected: "Selected",
     sessionCompleted: "Done",
     sessionFailed: "Needs attention",

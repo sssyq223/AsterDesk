@@ -141,6 +141,7 @@ export const es = {
     "renameTask": "Cambiar nombre de tarea",
     sessionMemory: "Gestión de memoria",
     "sessionRunning": "Trabajando",
+    sessionAwaitingConfirmation: "Por confirmar",
     "sessionSelected": "Seleccionado",
     "sessionCompleted": "Listo",
     "sessionFailed": "Necesita atención",

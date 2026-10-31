@@ -280,6 +280,7 @@ export function Sidebar({
   const runningSessions = useAppStore((s) => s.runningSessions);
   const sessionOutcomes = useAppStore((s) => s.sessionOutcomes);
   const pendingPermissions = useAppStore((s) => s.pendingPermissions);
+  const pendingAsks = useAppStore((s) => s.pendingAsks);
   const setPage = useAppStore((s) => s.setPage);
   const page = useAppStore((s) => s.page);
   const settings = useAppStore((s) => s.settings);
@@ -1089,9 +1090,14 @@ export function Sidebar({
     selected: page === "chat" && activeSessionId === assistantSessionId,
     outcome: sessionOutcomes[assistantSessionId],
     hasPendingPermission: (pendingPermissions[assistantSessionId]?.length ?? 0) > 0,
+    hasPendingAsk: (pendingAsks[assistantSessionId]?.length ?? 0) > 0,
   }) : null;
 
   const renderSessionStatus = (status: SidebarSessionStatus) => {
+    if (status === "confirmation" || status === "permission") {
+      const label = t("nav.sessionAwaitingConfirmation", { defaultValue: "Pending confirmation" });
+      return <span className="thread-item-confirmation" aria-label={label} title={label}>{label}</span>;
+    }
     const labelKey =
       status === "running"
         ? "nav.sessionRunning"
@@ -1685,6 +1691,7 @@ export function Sidebar({
       selected: active,
       outcome: sessionOutcomes[session.id],
       hasPendingPermission,
+      hasPendingAsk: (pendingAsks[session.id]?.length ?? 0) > 0,
     });
     return (
       <div
@@ -1725,7 +1732,6 @@ export function Sidebar({
           );
         }}
       >
-        {status ? renderSessionStatus(status) : null}
         <button
           type="button"
           className="thread-item-main"
@@ -1776,6 +1782,7 @@ export function Sidebar({
             ) : null}
           />
         </button>
+        {status ? renderSessionStatus(status) : null}
         <div className="sidebar-row-actions">
           <TooltipButton
             type="button"

@@ -143,6 +143,7 @@ export const zhTW = {
     renameTask: "重新命名任務",
     sessionMemory: "記憶管理",
     sessionRunning: "進行中",
+    sessionAwaitingConfirmation: "待確認",
     sessionSelected: "已選中",
     sessionCompleted: "已完成",
     sessionFailed: "未完成",

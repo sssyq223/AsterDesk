@@ -25,6 +25,17 @@
 
 ### E2E-TRANSCRIPT-latest-page-continuity
 
+- On first entry after restart, return the latest underfilled page, then delay an
+  already-requested older page beyond 2.5 seconds. The entry cover must remain
+  until that page finishes and geometry settles, rather than reveal the lower
+  tail first and the upper history later. The 2.5-second budget stops additional
+  prefill reads; it does not interrupt an in-flight read. Keep the three-head cap.
+- Repeat with a failed page request: clear its loading owner and settle/reveal
+  the available page. Explicit user takeover must still release the entry cover.
+  Compare a normal 500-ms page with a slow 3-second page using real transcript
+  components; both should have only one covered-to-visible transition, after
+  the final visible row count is committed. Native restart acceptance is separate.
+
 - With older history already loaded, let the running flag clear before the final
   assistant chunk arrives. Same-revision, append-only completion of an explicitly
   streaming or truncated assistant message must not clear the reading view or

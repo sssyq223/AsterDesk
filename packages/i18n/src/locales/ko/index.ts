@@ -150,6 +150,7 @@ export const ko = {
     renameTask: "작업 이름 바꾸기",
     sessionMemory: "기억 관리",
     sessionRunning: "작업 중",
+    sessionAwaitingConfirmation: "확인 대기",
     sessionSelected: "선택됨",
     sessionCompleted: "완료",
     sessionFailed: "확인 필요",

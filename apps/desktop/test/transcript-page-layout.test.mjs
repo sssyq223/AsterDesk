@@ -23,12 +23,13 @@ test('head deduplication and three-page cap prevent empty-page/retry loops',()=>
  for(let i=0;i<3;i++)assert.equal(stable(q,sample({firstId:String(i)}),i*400),'load');
  assert.equal(stable(q,sample({firstId:'3'}),1200),'reveal');
 });
-test('height/dock changes reset stable reveal and slow requests have a bounded veil',()=>{
+test('height/dock changes reset stable reveal and the prefill budget waits for the active read',()=>{
  const p=new TranscriptEntryPreparation();p.step(sample(),0);
  assert.equal(p.step(sample({inset:180}),100),'wait');
  assert.equal(p.step(sample({inset:180}),140),'wait');
  assert.equal(p.step(sample({loadingOlder:true}),2400),'wait');
- assert.equal(p.step(sample({loadingOlder:true}),2500),'reveal');
+ assert.equal(p.step(sample({loadingOlder:true}),2500),'wait');
+ assert.equal(stable(p,sample({loadingOlder:false}),2600),'reveal');
  assert.equal(new TranscriptEntryPreparation().step(sample({eligible:false}),0),'reveal');
 });
 test('short followed tail gets bounded top alignment that shrinks and never accumulates',()=>{
@@ -109,4 +110,29 @@ test('history loading sentinel keeps the same box before, during and after a pag
   assert.match(rule, /white-space:\s*nowrap;/);
   assert.match(rule, /overflow:\s*hidden;/);
   assert.match(rule, /text-overflow:\s*ellipsis;/);
+});
+
+
+test('entry budget cannot reveal between a slow page request and its settled commit',()=>{
+ const p=new TranscriptEntryPreparation();assert.equal(stable(p,sample()),'load');
+ assert.equal(p.step(sample({loadingOlder:true}),2600),'wait');
+ assert.equal(p.step(sample({firstId:'b',loadingOlder:true,bodyHeight:1800,scrollHeight:1800}),3100),'wait');
+ assert.equal(p.step(sample({firstId:'b',bodyHeight:1800,scrollHeight:1800}),3116),'wait');
+ assert.equal(stable(p,sample({firstId:'b',bodyHeight:1800,scrollHeight:1800}),3132),'reveal');
+});
+test('expired entry budget does not issue another page and releases after failure settles',()=>{
+ const p=new TranscriptEntryPreparation();assert.equal(stable(p,sample()),'load');
+ assert.equal(p.step(sample({loadingOlder:true}),2800),'wait');
+ assert.equal(p.step(sample({loadingOlder:false}),2900),'wait');
+ assert.equal(stable(p,sample({loadingOlder:false}),2916),'reveal');
+ const q=new TranscriptEntryPreparation();assert.equal(stable(q,sample()),'load');
+ assert.equal(q.step(sample({loadingOlder:true,eligible:false}),2800),'reveal');
+});
+
+test('changing geometry still has a bounded settle after a slow page completes',()=>{
+ const p=new TranscriptEntryPreparation();assert.equal(stable(p,sample(),5000),'load');
+ assert.equal(p.step(sample({loadingOlder:true}),8000),'wait');
+ let result;
+ for(let t=8016;t<=8624;t+=16){result=p.step(sample({firstId:'b',scrollHeight:1800+t,bodyHeight:1800+t}),t);if(result!=='wait')break;}
+ assert.equal(result,'reveal');
 });

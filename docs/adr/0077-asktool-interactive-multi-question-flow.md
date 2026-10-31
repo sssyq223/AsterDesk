@@ -38,3 +38,17 @@ stable tool output so the model can distinguish it from a missing tool result.
   require a protocol version bump.
 - Aborting a turn completes the outstanding tool call with skipped values so a
   pending card cannot strand the runtime.
+
+
+## Sidebar attention indicator (2026-10-31)
+
+- Pending asktool requests are visible in the desktop sidebar even when another
+  session is selected. A right-aligned, localized confirmation capsule replaces
+  the running dot while either the ask queue or permission queue is nonempty.
+- Opening the session does not clear pending interaction. Answer, skip, decline,
+  cancellation and turn cleanup use the existing queue lifecycle; only an empty
+  pending queue restores the ordinary status. Multiple asks retain the capsule.
+- The capsule occupies layout space, stays visible on hover/focus, and shares the
+  existing row renderer across pinned, project and temporary sessions. The
+  assistant entry uses the same status resolver. No new durable state or
+  permission grant is introduced.
