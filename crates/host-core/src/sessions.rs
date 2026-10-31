@@ -764,6 +764,73 @@ fn cap_record_block_value(value: &mut Value, budget: &mut usize) -> bool {
     truncated
 }
 
+/// Reserve space for file-change accounting before clipping display-only text.
+/// Compact metadata has a fixed whitelist; hunks, content and arbitrary tool
+/// payloads still use the ordinary structural preview budget.
+fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
+    fn fields(value: &Value, keys: &[&str]) -> serde_json::Map<String, Value> {
+        keys.iter().filter_map(|key| {
+            let value = value.get(*key)?;
+            match value {
+                Value::String(text) if text.len() <= 1024 => Some(((*key).into(), value.clone())),
+                Value::Bool(_) | Value::Number(_) | Value::Null => Some(((*key).into(), value.clone())),
+                _ => None,
+            }
+        }).collect()
+    }
+    fn change(value: &Value) -> Value {
+        let mut out = fields(value, &["path", "root"]);
+        if let Some(stats) = value.get("changeStats").filter(|v| v.is_object()) {
+            out.insert("changeStats".into(), Value::Object(fields(stats,
+                &["version", "additions", "deletions", "complete", "binary"])));
+        }
+        Value::Object(out)
+    }
+    let Some(details) = value.get("details").filter(|v| v.is_object()) else {
+        return preview_value(value, limit);
+    };
+    if details.get("changeStats").is_none() && details.get("review").is_none()
+        && details.get("fileChanges").is_none() {
+        return preview_value(value, limit);
+    }
+    let mut retained = change(details).as_object().unwrap().clone();
+    if let Some(review) = details.get("review").filter(|v| v.is_object()) {
+        // Preserve review identity, rollback and binary state for exactly the
+        // same accounting as the live result. displayTruncated on the message
+        // triggers a full detail read; do not reinterpret review.truncated.
+        retained.insert("review".into(), Value::Object(fields(review, &[
+            "version", "snapshotId", "messageId", "path", "operation", "status",
+            "state", "additions", "deletions", "binary", "truncated", "reversible",
+        ])));
+    }
+    if let Some(files) = details.get("fileChanges").and_then(Value::as_array) {
+        if files.len() > 128 { return preview_value(value, limit); }
+        retained.insert("fileChanges".into(), Value::Array(files.iter().map(change).collect()));
+    }
+    let mut protected = serde_json::Map::new();
+    protected.insert("details".into(), Value::Object(retained));
+    if let Some(is_error) = value.get("isError").and_then(Value::as_bool) {
+        protected.insert("isError".into(), Value::Bool(is_error));
+    }
+    // Only the bounded projection is serialized, never the full tool result.
+    let reserved = serde_json::to_vec(&protected).map_or(usize::MAX, |bytes| bytes.len());
+    if reserved >= limit { return preview_value(value, limit); }
+    let (mut preview, truncated) = preview_value(value, limit - reserved);
+    if !truncated { return (preview, false); }
+    if let Some(object) = preview.as_object_mut() {
+        for (key, value) in protected {
+            if key == "details" {
+                if let Some(existing) = object.get_mut(&key).and_then(Value::as_object_mut) {
+                    existing.extend(value.as_object().unwrap().clone());
+                    continue;
+                }
+            }
+            object.insert(key, value);
+        }
+    }
+    (preview, true)
+}
+
 fn cap_record_blocks_for_display(record: &mut MessageRecord, limit: usize) -> bool {
     let Some(blocks) = record.blocks.as_array_mut() else {
         return false;
@@ -789,7 +856,11 @@ fn cap_record_blocks_for_display(record: &mut MessageRecord, limit: usize) -> bo
             Some("tool_call") => {
                 for key in ["args", "result"] {
                     if let Some(value) = object.get_mut(key) {
-                        let (preview, changed) = preview_value(std::mem::take(value), limit);
+                        let (preview, changed) = if key == "result" {
+                            preview_tool_result(std::mem::take(value), limit)
+                        } else {
+                            preview_value(std::mem::take(value), limit)
+                        };
                         *value = preview;
                         truncated |= changed;
                     }
@@ -6984,6 +7055,92 @@ mod tests {
         assert_eq!(older.messages.iter().find(|m| m.id == "request").unwrap().content, "last write");
         assert!(older.messages.iter().any(|m| m.steering == Some(true)));
         assert!(older.messages.iter().any(|m| m.parent_tool_call_id.is_some()));
+    }
+
+    #[test]
+    fn tool_content_file_changes_survive_page_reload_without_mutating_history() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let mut messages = budget_messages(&[100_000]);
+        messages[1].tool_name = Some("PatchEdit".into());
+        let stats = json!({"version":1,"additions":47,"deletions":2,"complete":true});
+        let review = json!({"version":1,"snapshotId":"snapshot","messageId":"call",
+            "path":"src/main.py","operation":"edit","status":"modified","state":"active",
+            "additions":47,"deletions":2,"reversible":true});
+        let mut result = json!({"content":[{"type":"text","text":"body".repeat(30000)}],
+            "details":{"changeStats":stats,"path":"src/main.py","root":"workspace","review":review},"isError":false});
+        result["details"]["review"]["hunks"] = json!([{"header":"@@","lines":"diff".repeat(30000)}]);
+        messages[1].tool_result = Some(result.clone());
+        replace_messages(&db, &session.id, &messages).unwrap();
+        let path = transcripts::transcript_path(db.data_dir(), &session.id).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        for _ in 0..2 {
+            let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+                tool_content_limit: Some(4096), ..ui_history_options()
+            }).unwrap().unwrap();
+            let tool = &page.messages[1];
+            let preview = tool.tool_result.as_ref().unwrap();
+            assert!(tool.display_truncated);
+            assert_eq!(preview["details"]["changeStats"], stats);
+            assert_eq!(preview["details"]["review"], review);
+            assert_eq!(preview["details"]["path"], "src/main.py");
+            assert_eq!(preview["details"]["root"], "workspace");
+            assert!(serde_json::to_vec(preview).unwrap().len() < 4600);
+        }
+        let detail = get_session_message(&db, &session.id, &messages[1].id).unwrap().unwrap();
+        assert_eq!(detail.tool_result, Some(result));
+        assert_eq!(std::fs::read(path).unwrap(), original);
+    }
+
+    #[test]
+    fn tool_content_file_change_preview_preserves_small_multi_path_and_rollback_results() {
+        let details = json!({"root":"workspace","path":"old.txt",
+            "changeStats":{"version":1,"complete":false,"binary":true},
+            "review":{"version":1,"snapshotId":"s","messageId":"c","path":"old.txt",
+                "operation":"delete","status":"deleted","state":"rolledBack","additions":0,
+                "deletions":4,"binary":true,"truncated":true,"reversible":false},
+            "fileChanges":[
+                {"path":"old.txt","root":"workspace","changeStats":{"version":1,"complete":true,"additions":0,"deletions":4}},
+                {"path":"new.txt","root":"external","changeStats":{"version":1,"complete":true,"additions":4,"deletions":0}}
+            ]});
+        let small = json!({"details":details,"isError":false});
+        let (preview, clipped) = preview_tool_result(small.clone(), 4096);
+        assert!(!clipped);
+        assert_eq!(preview, small);
+        let mut large = small;
+        large["content"] = json!("x".repeat(100000));
+        let (preview, clipped) = preview_tool_result(large, 4096);
+        assert!(clipped);
+        assert_eq!(preview["details"], details);
+        // Unrelated tool data keeps the original structural budget behavior.
+        let unrelated = json!({"content":"x".repeat(10000),"details":{"path":"file","other":true}});
+        assert_eq!(preview_tool_result(unrelated.clone(), 4096), preview_value(unrelated, 4096));
+    }
+
+    #[test]
+    fn tool_content_preview_preserves_file_change_metadata() {
+        for root in ["workspace", "scratch", "external"] {
+            for is_error in [false, true] {
+                let result = json!({"content":[{"type":"text","text":"body".repeat(30000)}],
+                    "details":{"changeStats":{"additions":47,"deletions":2,"complete":true,"version":1},
+                        "ops":"large operation".repeat(10000),"path":"backend/domain_api.py","root":root,
+                        "review":{"path":"backend/domain_api.py","root":root,
+                            "before":{"exists":true,"hash":"old"},"after":{"exists":true,"hash":"new"},
+                            "additions":47,"deletions":2,"reversible":true,
+                            "hunks":[{"header":"@@","lines":"diff".repeat(10000)}]}},"isError":is_error});
+                let (preview, truncated) = preview_tool_result(result.clone(), 4096);
+                assert!(truncated);
+                assert_eq!(preview["details"]["changeStats"], result["details"]["changeStats"]);
+                assert_eq!(preview["details"]["path"], "backend/domain_api.py");
+                assert_eq!(preview["details"]["root"], root);
+                assert_eq!(preview["isError"], is_error);
+                assert_eq!(preview["details"]["review"]["reversible"], true);
+                assert!(preview["details"]["review"].get("hunks").is_none());
+                assert!(serde_json::to_vec(&preview).unwrap().len() < 4600);
+                let (again, _) = preview_tool_result(preview.clone(), 4096);
+                assert_eq!(again["details"]["changeStats"], preview["details"]["changeStats"]);
+            }
+        }
     }
 
     #[test]

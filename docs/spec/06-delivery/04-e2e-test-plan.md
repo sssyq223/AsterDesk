@@ -14326,3 +14326,11 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   with the packaged desktop on a real long session after user-authorized restart.
   Isolated success is not proof of zero-latency cold backend reads: without an
   authoritative result or a fully validated cache, the first frame stays unknown.
+
+
+### File-change accounting survives history previews
+
+- While a turn is running, perform a project edit with a tool result larger than the 4 KiB history preview budget. Record the composer file count and line additions/deletions.
+- Switch to another session and back twice. The same active turn must retain its file paths, counts, review identity, and rollback/binary state; preview truncation must not reset its accounting.
+- Repeat for a multi-path operation and a scratch-only or failed edit. Multi-path statistics remain unchanged; scratch and failed operations do not become project changes.
+- Expand the tool detail and verify the full output/diff is still available. History preview reads must not rewrite transcripts or model context, and tool text remains bounded.
