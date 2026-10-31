@@ -14538,3 +14538,18 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - While A is waiting, select a cold session B and submit there. Neither A's pending acknowledgment nor its queue acknowledgment may own B's composer lock. Resolve A last and verify B remains selected and its draft is unchanged.
 - Guide a running session before its turn ID arrives. Use durable immediate queue admission rather than dropping the draft or inventing a turn ID. Keep permission, native read-only, Plan approval and stale-turn checks intact.
 - Verify the reported sidebar stall on the packaged desktop with a real delayed connection. Store/component tests cover immediate navigation but do not establish the cause of a native UI stall; this live acceptance remains required.
+
+
+### Memory management fixed pagination and long source titles
+
+- With multiple pages of long memory cards, scroll only the left list; pagination stays visible below it and outside its scroll container. Verify both first and last pages, empty results and short pages.
+- Switching pages must not move the pagination bar. The right-hand editor retains independent scrolling.
+- Long source-conversation labels truncate before the dropdown chevron, with reserved right padding; hover exposes the full source title. Other selectors outside this dialog remain unchanged.
+- Automated isolated production-component check: apps/desktop/test/fixtures/memory-layout-browser-check.cjs, at 1100x850 and 900x650. Uses mocked records, never real memory writes. Installed application acceptance remains separate.
+
+
+### Memory description language consistency
+
+- In Chinese conversations, both assistant and ordinary agent memories use Chinese titles, prose and section labels, rather than mixed English handoff headings or internal field names in titles. Describe technical concepts in readable Chinese.
+- Preserve exact identifiers, model keys, paths and evidence references in necessary technical details. No automatic bulk rewriting of historical memory records is performed.
+- Prompt regression covers the shared authorized memory lifecycle; real-model writing quality remains a separate acceptance check.

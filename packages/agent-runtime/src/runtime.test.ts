@@ -10369,6 +10369,9 @@ describe("authorized memory lifecycle", () => {
       expect(prompt).toContain("Opening: before substantial work");
       expect(prompt).toContain("Working: persist a meaningful accepted decision");
       expect(prompt).toContain("Handoff: before delivering a substantial result");
+      expect(prompt).toContain("write user-visible memory titles and explanatory prose in the user's language");
+      expect(prompt).toContain("use Chinese titles, descriptions and section labels consistently");
+      expect(prompt).toContain("never translate or corrupt those literal values");
       expect(prompt).toContain("A response ending is not task completion");
       expect(prompt).toContain("expectedRevision");
       expect(prompt).toContain("Status; Done; Verified; Remaining; Blockers; Pending user decisions; Next step; Observed time");

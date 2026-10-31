@@ -62,3 +62,12 @@
 /* Keep controls visible while the two content panes consume remaining height. */
 
 .memory-manager-body > .memory-manager-editor { min-height: 0; min-width: 0; overflow: auto; }
+
+/* Keep navigation outside the independently scrolling memory cards. */
+.memory-manager-list-pane { display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; }
+.memory-manager-list-pane .memory-manager-list { flex:1 1 0; overscroll-behavior:contain; scrollbar-gutter:stable; }
+.memory-manager-pages { display:flex; align-items:center; justify-content:center; flex:0 0 auto; gap:6px; padding-top:8px; border-top:1px solid var(--ds-border-subtle); }
+.memory-manager-pages > span { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.memory-manager-row { overflow-wrap:anywhere; }
+/* Reserve space for the shared select chevron even when a session title is long. */
+.memory-manager-toolbar select { padding-right:36px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-sizing:border-box; }
