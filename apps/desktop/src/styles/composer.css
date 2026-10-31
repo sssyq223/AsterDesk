@@ -368,7 +368,8 @@
   overflow: hidden;
   padding-top: 0;
   color: var(--ds-text-muted);
-  font-family: var(--font-sans);
+  /* Latin-first metrics keep ASCII operators aligned; retain CJK fallback. */
+  font-family: var(--font-composer);
   font-size: var(--text-base);
   font-weight: var(--font-weight-normal);
   line-height: var(--leading-body);
@@ -434,6 +435,7 @@
 }
 
 .composer-input {
+  font-family: var(--font-composer);
   box-sizing: border-box;
   width: 100%;
   min-height: 3lh;

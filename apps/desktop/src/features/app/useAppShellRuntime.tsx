@@ -618,8 +618,10 @@ export function useAppShellRuntime() {
     const root = document.documentElement;
     if (settings?.fontFamily) {
       root.style.setProperty("--font-sans", settings.fontFamily);
+      root.style.setProperty("--font-composer", settings.fontFamily);
     } else {
       root.style.removeProperty("--font-sans");
+      root.style.removeProperty("--font-composer");
     }
   }, [settings?.fontFamily]);
 

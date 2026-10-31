@@ -14328,6 +14328,20 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   authoritative result or a fully validated cache, the first frame stays unknown.
 
 
+### Composer ASCII operator font alignment
+
+- With the default font, type `-> ABC ->` and mixed CJK text in the composer.
+  Use system Latin glyphs for ASCII operators and retain the existing CJK
+  fallback; do not substitute arrow characters or change the stored draft.
+- The placeholder and editable text use the same composer font token. Other
+  transcript/UI typography retains the existing font stack.
+- An explicit Settings font overrides both global and composer fonts. Returning
+  to Default restores the separate defaults. Verify middle-of-text insertion,
+  caret position, multiline wrapping, and Windows IME/paste independently.
+- Compare `-` and `>` glyph centers at the same size and weight in Chromium;
+  different platforms/fonts need not produce perfectly identical pixel bounds.
+
+
 ### File-change accounting survives history previews
 
 - While a turn is running, perform a project edit with a tool result larger than the 4 KiB history preview budget. Record the composer file count and line additions/deletions.
