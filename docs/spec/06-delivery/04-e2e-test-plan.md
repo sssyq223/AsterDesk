@@ -23,6 +23,25 @@
 
 ## 1. Goals
 
+### E2E-TRANSCRIPT-latest-page-continuity
+
+- Load an older ordinary reading page, then stream a new complete conversation
+  including a steering prompt. Refresh a budgeted latest page whose head moves
+  beyond that conversation. Previously displayed intervening messages must stay
+  visible in order; neither prompt may disappear and return only after paging.
+- Repeat the head advance while an older-page request is pending, succeeds or
+  fails. Keep the before cursor and retained bridge. Cancel via search/return to
+  latest and verify obsolete responses remain discarded, including search failure.
+- Verify canonical edits and interior deletions still invalidate reading views;
+  disjoint windows and search snapshots must not acquire guessed bridges.
+- Assert latest caches remain restricted to the returned page plus live tail;
+  10-conversation, 512-KiB/256-record request budgets and complete-round semantics
+  remain unchanged. Reading views must never feed runtime/model input.
+- Automated evidence: `transcript-reading.test.mjs` and
+  `session-runtime-retirement.test.mjs`; native restart/session-switch acceptance
+  is separate and is not implied by these store-level checks.
+
+
 ### E2E-TRANSCRIPT-budgeted-tool-details
 
 - Use synthetic history with more than ten turns, a turn above 512 KiB / 256
@@ -14555,3 +14574,39 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - While A is waiting, select a cold session B and submit there. Neither A's pending acknowledgment nor its queue acknowledgment may own B's composer lock. Resolve A last and verify B remains selected and its draft is unchanged.
 - Guide a running session before its turn ID arrives. Use durable immediate queue admission rather than dropping the draft or inventing a turn ID. Keep permission, native read-only, Plan approval and stale-turn checks intact.
 - Verify the reported sidebar stall on the packaged desktop with a real delayed connection. Store/component tests cover immediate navigation but do not establish the cause of a native UI stall; this live acceptance remains required.
+
+
+#### Assistant projection pagination regression (E2E-144 extension)
+
+- Repeat history entry and manual prepend with assistant presentation enabled.
+  Include consecutive physical pages containing only hidden `sessionMessage`
+  records, followed by an ordinary visible user/assistant round.
+- Physical page progress must advance request deduplication and entry preparation
+  even when the first visible message does not change. Reading anchors still
+  reference visible rows; internal messages must never become visible.
+- Preserve the existing three-page/2.5-second entry budget and same-head retry
+  guard. Background notifications must not release submission runway, and the
+  shared stream/arrow/manual-return follow paths must retain their contracts.
+
+
+#### Explicit bottom-arrow animation regression (E2E-144 extension)
+
+- Scroll away from the tail, click the bottom arrow, then grow the streamed
+  content and change the composer/changed-files inset during the animation.
+  The jump must have intermediate positions and finish at the updated bottom;
+  automatic layout reconciliation must not replace it with an instant jump.
+- Wheel/touch/keyboard reading, a disclosure, a new submission, pane hiding,
+  and historical navigation cancel the arrow animation. Ordinary streaming
+  after completion remains immediate bottom-follow, not per-token animation.
+- With reduced motion enabled, jump immediately. Already-at-bottom clicks must
+  not leave a stale animation owner that blocks later streaming.
+
+
+#### Work-panel titlebar hover targets
+
+- Hover the work-panel new-tab, collapse, and maximize/restore buttons in docked
+  and maximized modes, at normal and narrow window widths. Each target uses the
+  44px titlebar width and full 46px band height, with contiguous backgrounds and
+  no right inset before the native window-control lane.
+- Keep icon sizes, tooltips, keyboard focus and no-drag hit targets unchanged;
+  internal toolbar controls retain their compact sizing.

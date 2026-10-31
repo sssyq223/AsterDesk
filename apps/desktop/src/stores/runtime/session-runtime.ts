@@ -1,3 +1,4 @@
+import { preserveTranscriptPageBridge } from "../../lib/transcript-reading";
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import type {
   AgentEventEnvelope,
@@ -161,6 +162,20 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   ): void {
     if (retiredAssistantIds.has(id)) return;
     const normalized = dedupeSessionMessages(messages);
+    const previousWindow = sessionHistoryCache.get(id);
+    const previousMessages = sessionTranscriptCache.get(id);
+    // Only an advancing physical page can retire the displayed bridge. Deletes,
+    // ordinary stream updates and unwindowed cache writes cannot revive rows.
+    if (window?.hasMoreBefore && previousWindow && previousMessages &&
+        window.messageStart > previousWindow.messageStart) {
+      set(state => {
+        const view = state.transcriptViews[id];
+        const preserved = preserveTranscriptPageBridge(view, previousMessages, normalized, window.messageStart);
+        return preserved && preserved !== view
+          ? { transcriptViews: { ...state.transcriptViews, [id]: preserved } }
+          : {};
+      });
+    }
     sessionTranscriptCache.delete(id);
     sessionTranscriptCache.set(id, normalized);
     if (window) sessionHistoryCache.set(id, window);

@@ -413,3 +413,65 @@ test("paging during an existing stream never freezes its snapshot over newer tok
   );
   assert.equal(r.visible().at(-1), complete);
 });
+
+
+const { preserveTranscriptPageBridge, isPreservedPageAdvance } = await import('../src/lib/transcript-reading.ts');
+const { mergePagedSessionMessages } = await import('../src/lib/session-transcript.ts');
+function gapFixture() {
+  const rows = ['old','old-answer','request','answer','steering','final','new-request','new-answer'].map((id,i)=>message(id,id,{role:i%2?'assistant':'user',steering:id==='steering'}));
+  const view={messages:rows.slice(0,2),messageStart:10,messageEnd:12,hasMoreBefore:true,hasMoreAfter:false,focus:null,loading:null};
+  return {rows,view,next:rows.slice(6)};
+}
+
+test('bounded latest page preserves the displayed bridge including steering, without expanding latest cache',()=>{
+ const {rows,view,next}=gapFixture();
+ const latest=mergePagedSessionMessages(next,rows);
+ assert.deepEqual(transcriptViewMessages(latest,view).map(m=>m.id),['old','old-answer','new-request','new-answer'],'reproduce old gap');
+ const retained=preserveTranscriptPageBridge(view,rows,latest,16);
+ assert.deepEqual(transcriptViewMessages(latest,retained).map(m=>m.id),rows.map(m=>m.id));
+ assert.equal(latest.length,2);assert.equal(retained.messageStart,10);assert.equal(retained.messageEnd,17);
+ assert.equal(isPreservedPageAdvance(retained,rows,latest),true);
+ assert.equal(preserveTranscriptPageBridge(retained,rows,latest,16),retained,'same boundary is idempotent');
+});
+
+test('bridge does not guess across disjoint history or search, and missing interior live rows are not a page advance',()=>{
+ const {rows,view,next}=gapFixture();
+ for(const v of [{...view,focus:target('old')},{...view,hasMoreAfter:true},{...view,messages:[message('unknown')]}])assert.equal(preserveTranscriptPageBridge(v,rows,next,16),v);
+ assert.equal(preserveTranscriptPageBridge(view,rows,[message('unknown')],16),view);
+ const retained=preserveTranscriptPageBridge(view,rows,next,16);
+ assert.equal(isPreservedPageAdvance(retained,rows,next.slice(0,1)),false);
+});
+
+test('in-flight history page retains bridge and completes after a bounded-page replacement',async()=>{
+ const {rows,view,next}=gapFixture();const pending=deferred();
+ const h=reader(()=>pending.promise,{messages:rows,transcriptViews:{s:view}});
+ const work=h.loadTranscriptPage('s','before');
+ const retained=preserveTranscriptPageBridge(h.view(),rows,next,16);
+ h.set({transcriptViews:{s:retained}});h.set({messages:next});
+ assert.ok(h.view(),'bounded advance must not clear reading view');
+ pending.resolve(page([message('earlier'),...view.messages],{messageStart:9,messageEnd:12,hasMoreBefore:false,hasMoreAfter:true}));await work;
+ assert.equal(h.view().loading,null);assert.equal(h.view().messageStart,9);
+ assert.deepEqual(transcriptViewMessages(next,h.view()).map(m=>m.id),['earlier',...rows.map(m=>m.id)]);
+ assert.deepEqual(h.errors,[]);
+ h.set({messages:next.slice(0,1)});assert.equal(h.view(),undefined,'real deletion still invalidates reading view');
+});
+
+test('failed history request keeps the bridge added while waiting',async()=>{
+ const {rows,view,next}=gapFixture();const pending=deferred();const h=reader(()=>pending.promise,{messages:rows,transcriptViews:{s:view}});
+ const work=h.loadTranscriptPage('s','before');h.set({transcriptViews:{s:preserveTranscriptPageBridge(h.view(),rows,next,16)}});h.set({messages:next});
+ pending.reject(new Error('offline'));await work;
+ assert.equal(h.view().loading,null);assert.deepEqual(transcriptViewMessages(next,h.view()).map(m=>m.id),rows.map(m=>m.id));
+});
+
+
+test('successive shrinking pages keep a shared boundary without dropping intervening rounds', () => {
+  const { rows, view, next } = gapFixture();
+  const first = preserveTranscriptPageBridge(view, rows, next, 16);
+  const live = [...next, message('third-request'), message('third-answer', '', {role:'assistant'})];
+  const latest = live.slice(2);
+  const second = preserveTranscriptPageBridge(first, live, latest, 18);
+  assert.deepEqual(transcriptViewMessages(latest, second).map(m=>m.id), [...rows.map(m=>m.id), 'third-request', 'third-answer']);
+  assert.equal(second.messages.at(-1).id, 'third-request');
+  assert.equal(isPreservedPageAdvance(second, live, latest), true);
+  assert.equal(isPreservedPageAdvance(second, live, [{...latest[0],content:'edited'},latest[1]]), false);
+});

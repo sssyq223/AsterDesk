@@ -55,6 +55,8 @@ import {
 type ChatTranscriptProps = {
   sessionId: string | undefined;
   messages: UiMessage[];
+  /** Physical page progress before assistant-only presentation filtering. */
+  historyPageHead?: string;
   hasMoreBefore?: boolean;
   onLoadOlder?: () => Promise<void>;
   isRunning: boolean;
@@ -96,7 +98,7 @@ export const ChatTranscript = memo(function ChatTranscript(
     <AssistantPresentationContext.Provider value={assistant}>
     <ToolDetailSessionContext.Provider value={props.paneVisible === false ? undefined : props.sessionId}>
     <TranscriptMenuProvider>
-      {assistant ? <AssistantTimeProvider messages={visibleMessages}><TranscriptBody {...props} messages={visibleMessages} /></AssistantTimeProvider> : <TranscriptBody {...props} />}
+      {assistant ? <AssistantTimeProvider messages={visibleMessages}><TranscriptBody {...props} messages={visibleMessages} historyPageHead={props.messages[0]?.id} /></AssistantTimeProvider> : <TranscriptBody {...props} />}
     </TranscriptMenuProvider>
     </ToolDetailSessionContext.Provider>
     </AssistantPresentationContext.Provider>
@@ -106,6 +108,7 @@ export const ChatTranscript = memo(function ChatTranscript(
 function TranscriptBody({
   sessionId,
   messages,
+  historyPageHead,
   hasMoreBefore = false,
   onLoadOlder,
   isRunning,
@@ -235,6 +238,7 @@ function TranscriptBody({
   } = useTranscriptScroll({
     sessionId,
     messages,
+    historyPageHead,
     compactions,
     hasMoreBefore,
     onLoadOlder,

@@ -169,7 +169,7 @@
   align-items: center;
   gap: var(--ds-work-panel-control-gap);
   background: var(--ds-bg-dock-raised);
-  padding: 0 12px;
+  padding: 0 0 0 12px;
   -webkit-app-region: drag;
 }
 
@@ -369,18 +369,26 @@
   color: var(--ds-text-primary);
 }
 
-/* One button group with the viewport-fixed collapse toggle: the same control
-   gap the header reserves for it, and no divider, inset, or margin of its own.
-   The rule owns spacing only — `+` and maximize take the shared chrome-control
-   geometry and transparent seat from chrome.css, beside the subagent back
-   control's own matching rule, so the group reads as quiet icon controls. */
+/* Titlebar actions share the native window controls' full-height hit targets.
+   Keep ordinary toolbar buttons and subagent back controls compact. */
 .work-panel-actions {
   position: relative;
   z-index: 2;
   display: flex;
   flex: 0 0 auto;
+  align-self: stretch;
   align-items: center;
-  gap: var(--ds-work-panel-control-gap);
+  gap: 0;
+}
+
+.work-panel-actions > :is(.work-panel-new-tab, .work-panel-close, .work-panel-maximize) {
+  width: var(--ds-titlebar-button-width);
+  min-width: var(--ds-titlebar-button-width);
+  height: var(--ds-toolbar-height);
+  flex: 0 0 var(--ds-titlebar-button-width);
+  border-radius: 0;
+  padding: 0;
+  -webkit-app-region: no-drag;
 }
 
 .work-panel-subagent-back {

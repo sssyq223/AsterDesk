@@ -47,9 +47,50 @@ test('production paging gate isolates entry preparation, answer runway and manua
  function visit(node){if(ts.isVariableDeclaration(node)&&node.name.getText(source)==='loadOlder')callback=node.initializer.arguments[0];ts.forEachChild(node,visit)}visit(source);
  const js=ts.transpileModule(`const fn=${callback.getText(source)};`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  const ref=current=>({current});let calls=0;
- const env={sessionId:'fixture',scrollRef:ref({scrollHeight:800}),paneVisibleRef:ref(true),entryCoveringRef:ref(true),sessionLoading:false,hasMoreBefore:true,historyLoadRef:ref(null),onLoadOlder:()=>{calls++;return Promise.resolve()},messages:[{id:'tail'}],historyLastAttemptRef:ref(null),prependFirstIdRef:ref(undefined),prependHeightRef:ref(null),historyAnchorRef:ref(null),captureHistoryAnchor:()=>({messageId:'tail',offset:200}),setLoadingOlder:()=>{},submittedTurnActiveRef:ref(false),userReleasedFollowRef:ref(false)};
+ const env={sessionId:'fixture',historyPageHead:'tail',scrollRef:ref({scrollHeight:800}),paneVisibleRef:ref(true),entryCoveringRef:ref(true),sessionLoading:false,hasMoreBefore:true,historyLoadRef:ref(null),onLoadOlder:()=>{calls++;return Promise.resolve()},messages:[{id:'tail'}],historyLastAttemptRef:ref(null),prependFirstIdRef:ref(undefined),prependHeightRef:ref(null),historyAnchorRef:ref(null),captureHistoryAnchor:()=>({messageId:'tail',offset:200}),setLoadingOlder:()=>{},submittedTurnActiveRef:ref(false),userReleasedFollowRef:ref(false)};
  const load=new Function(...Object.keys(env),js+'return fn;')(...Object.values(env));
  load();assert.equal(calls,0);load(true);load(true);await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);
  env.entryCoveringRef.current=false;env.submittedTurnActiveRef.current=true;env.historyLastAttemptRef.current=null;load();assert.equal(calls,1);
  env.userReleasedFollowRef.current=true;load();await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,2);
+});
+
+
+test('assistant hidden pages advance entry preparation without exposing internal messages', async () => {
+ const { assistantVisibleMessages } = await import('../src/lib/assistant-visible-messages.ts');
+ const tail = {id:'visible-tail',role:'user',content:'hello'};
+ const p = new TranscriptEntryPreparation();
+ for (let i=0; i<3; i++) {
+  const raw = [{id:`internal-${i}`,role:'user',content:'internal',sessionMessage:{}},tail];
+  const visible = assistantVisibleMessages(raw,true);
+  assert.deepEqual(visible,[tail]);
+  assert.equal(stable(p,sample({firstId:raw[0].id}),i*400),'load');
+ }
+ assert.equal(stable(p,sample({firstId:'internal-3'}),1200),'reveal','entry remains bounded');
+});
+
+test('assistant physical page changes bypass same-visible-head request deduplication', async () => {
+ const {readFileSync}=await import('node:fs');const ts=(await import('typescript')).default;
+ const text=readFileSync(new URL('../src/features/chat/transcript/hooks/useTranscriptScroll.ts',import.meta.url),'utf8');
+ const source=ts.createSourceFile('hook.ts',text,ts.ScriptTarget.Latest,true);let callback;
+ function visit(node){if(ts.isVariableDeclaration(node)&&node.name.getText(source)==='loadOlder')callback=node.initializer.arguments[0];ts.forEachChild(node,visit)}visit(source);
+ const js=ts.transpileModule(`const fn=${callback.getText(source)};`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const ref=current=>({current});let calls=0;
+ const env={sessionId:'fixture',historyPageHead:'internal-a',scrollRef:ref({scrollHeight:800}),paneVisibleRef:ref(true),entryCoveringRef:ref(true),sessionLoading:false,hasMoreBefore:true,historyLoadRef:ref(null),onLoadOlder:()=>{calls++;return Promise.resolve()},messages:[{id:'visible-tail'}],historyLastAttemptRef:ref(null),prependFirstIdRef:ref(undefined),prependHeightRef:ref(null),historyAnchorRef:ref(null),captureHistoryAnchor:()=>({messageId:'visible-tail',offset:200}),setLoadingOlder:()=>{},submittedTurnActiveRef:ref(false),userReleasedFollowRef:ref(false)};
+ const make=()=>new Function(...Object.keys(env),js+'return fn;')(...Object.values(env));
+ make()(true);await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);
+ make()(true);await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1,'unchanged physical page is deduplicated');
+ env.historyPageHead='internal-b';make()(true);await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(calls,2,'hidden-only page must not stall next request');
+ assert.equal(env.historyAnchorRef.current.messageId,'visible-tail','reading anchor remains visible');
+ assert.equal(env.historyLastAttemptRef.current.firstId,'internal-b');
+});
+
+test('assistant facade passes physical progress to shared scrolling before projection', async () => {
+ const {readFileSync}=await import('node:fs');
+ const component=readFileSync(new URL('../src/features/chat/transcript/ChatTranscript.tsx',import.meta.url),'utf8');
+ const hook=readFileSync(new URL('../src/features/chat/transcript/hooks/useTranscriptScroll.ts',import.meta.url),'utf8');
+ assert.match(component,/messages=\{visibleMessages\} historyPageHead=\{props\.messages\[0\]\?\.id\}/);
+ assert.match(hook,/firstId: historyPageHead, loadOlder/);
+ assert.match(hook,/if \(historyPageHead === prependFirstIdRef\.current\) return/);
+ assert.match(hook,/onLoadOlder, historyPageHead\]/);
 });

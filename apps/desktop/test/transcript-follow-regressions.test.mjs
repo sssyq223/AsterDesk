@@ -28,7 +28,7 @@ function extract(name, deps) {
   return new Function(...Object.keys(deps), `${code}; return run;`)(...Object.values(deps));
 }
 
-function harness({ reserve = false, runway = 0 } = {}) {
+function harness({ reserve = false, runway = 0, reducedMotion = true } = {}) {
   const layout = { body: 1200, inset: 216, runway, rowTop: 1000 };
   const writes = [];
   const jumps = [];
@@ -55,19 +55,19 @@ function harness({ reserve = false, runway = 0 } = {}) {
   };
   let automatic;
   const deps = {
-    ...geometry, alignTranscriptTail: () => {},
-    animateSubmittedScroll: (opts) => animateSubmittedScroll({ ...opts, requestFrame: () => 0, cancelFrame: () => {} }),
+    ...geometry, historyPageHead: 'u', alignTranscriptTail: () => {},
+    animateSubmittedScroll: (opts) => animateSubmittedScroll({ ...opts, requestFrame: fn => { frames.set(++frameId, fn); return frameId; }, cancelFrame: id => frames.delete(id) }),
     paneVisible: true, paneVisibleRef: ref(true), readingWindow: false,
     scrollRef: ref(el), contentRef: ref(content),
     userReleasedFollowRef: ref(false), pinnedRef: ref(!reserve),
     submittedTurnActiveRef: ref(reserve), submittedTurnRunwayRef: ref(runway),
-    submittedTurnAnchorOffsetRef: ref(undefined), submittedMotionRef: ref(null), submittedMotionStartedRef: ref(false),
+    submittedTurnAnchorOffsetRef: ref(undefined), submittedMotionRef: ref(null), bottomMotionRef: ref(null), submittedMotionStartedRef: ref(false),
     followLayoutRef: ref(null), layoutHeldRef: ref(false), followFrameRef: ref(0),
     lastScrollTopRef: ref(el.scrollTop), lastLaidOutScrollTopRef: ref(el.scrollTop), lastScrollGestureAtRef: ref(-Infinity),
     historyLoadRef: ref(null), historyAnchorRef: ref(null), settledHistoryAnchorRef: ref(null),
     messages: [{ role: 'user', id: 'u' }],
     getComputedStyle: () => ({ paddingBottom: String(layout.inset + layout.runway) }),
-    CSS: { escape: (s) => s }, window: { matchMedia: () => ({ matches: true }) },
+    CSS: { escape: (s) => s }, window: { matchMedia: () => ({ matches: reducedMotion }) },
     requestAnimationFrame: (fn) => { frames.set(++frameId, fn); return frameId; },
     cancelAnimationFrame: (id) => frames.delete(id),
     setShowJump: (v) => jumps.push(v),
@@ -79,17 +79,18 @@ function harness({ reserve = false, runway = 0 } = {}) {
     scrollToBottom: (...args) => automatic(...args),
     meaningfulDistanceFromBottom: () => geometry.transcriptMeaningfulDistanceFromBottom({ ...el, paddingBottom: layout.inset + layout.runway }),
   };
-  for (const name of ['recordScrollPosition', 'cancelSubmittedMotion', 'clearSubmittedTurnRunway', 'cancelFollowScroll', 'refreshJumpVisibility', 'writeBottom', 'positionSubmittedTurn', 'followScrollNow', 'scheduleFollowScroll']) {
+  for (const name of ['recordScrollPosition', 'cancelBottomMotion', 'cancelSubmittedMotion', 'clearSubmittedTurnRunway', 'cancelFollowScroll', 'refreshJumpVisibility', 'writeBottom', 'positionSubmittedTurn', 'followScrollNow', 'scheduleFollowScroll']) {
     deps[name] = extract(name, deps);
   }
   automatic = extract('automaticScrollRef.current', deps);
   const scroll = extract('handleScroll', deps);
   const input = extract('markScrollGesture', deps);
+  const jump = extract('jumpToLatest', deps);
   const observe = extract('observer', { ...deps, content, scroller: el });
   return {
-    deps, layout, el, writes, jumps, run: automatic, scroll, input, observe,
+    deps, layout, el, writes, jumps, run: automatic, scroll, input, observe, jump,
     setDisclosure: (value) => { disclosure = value; },
-    frame() { const pending = [...frames.values()]; frames.clear(); pending.forEach((fn) => fn()); },
+    frame(now = 0) { const pending = [...frames.values()]; frames.clear(); pending.forEach((fn) => fn(now)); },
   };
 }
 
@@ -380,4 +381,37 @@ test('upward reading near the real tail keeps residual runway and does not repin
   assert.equal(h.layout.runway, runway);
   assert.equal(h.deps.userReleasedFollowRef.current, true);
   assert.equal(h.deps.pinnedRef.current, false);
+});
+
+
+test('arrow motion survives auto follow and retargets streamed body and dock growth', () => {
+  const h = harness({ reducedMotion: false }); h.run();
+  h.input({type:'wheel',deltaY:-100});h.el.scrollTop=100;h.scroll();
+  h.jump();assert.equal(h.el.scrollTop,100);assert.ok(h.deps.bottomMotionRef.current);
+  h.frame(0);h.frame(60);const middle=h.el.scrollTop;
+  assert.ok(middle>100 && middle<h.el.scrollHeight-h.el.clientHeight);
+  h.layout.body+=100;h.layout.inset+=38;h.observe();h.run();
+  assert.equal(h.el.scrollTop,middle,'auto reconciliation must not overwrite motion');
+  h.frame(120);h.frame(220);
+  assert.equal(h.el.scrollTop,h.el.scrollHeight-h.el.clientHeight);
+  assert.equal(h.deps.bottomMotionRef.current,null);
+  h.layout.body+=50;h.observe();assert.equal(h.el.scrollTop,h.el.scrollHeight-h.el.clientHeight);
+});
+
+test('reader input cancels arrow motion and retains manual reading during growth', () => {
+  const h=harness({reducedMotion:false});h.run();h.input({type:'wheel',deltaY:-100});h.el.scrollTop=100;h.scroll();
+  h.jump();h.frame(0);h.frame(60);h.input({type:'wheel',deltaY:-20});h.el.scrollTop-=20;h.scroll();
+  const top=h.el.scrollTop;h.frame(220);h.layout.body+=80;h.observe();
+  assert.equal(h.el.scrollTop,top);assert.equal(h.deps.bottomMotionRef.current,null);
+  assert.equal(h.deps.userReleasedFollowRef.current,true);
+});
+
+test('reduced-motion and already-at-bottom jumps never leave a stale motion owner', () => {
+  for (const reducedMotion of [false,true]) {
+    const h=harness({reducedMotion});h.run();h.jump();
+    assert.equal(h.deps.bottomMotionRef.current,null);
+    h.layout.body+=40;h.observe();assert.equal(h.el.scrollTop,h.el.scrollHeight-h.el.clientHeight);
+  }
+  const h=harness();h.run();h.input({type:'wheel',deltaY:-100});h.el.scrollTop=100;h.scroll();h.jump();
+  assert.equal(h.el.scrollTop,h.el.scrollHeight-h.el.clientHeight);assert.equal(h.deps.bottomMotionRef.current,null);
 });

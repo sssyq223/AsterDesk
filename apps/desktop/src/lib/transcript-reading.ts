@@ -11,6 +11,10 @@ export type TranscriptSearchTarget = {
 /** One renderer reading range, shared by ordinary history and search navigation. */
 export type TranscriptView = {
   messages: UiMessage[];
+  /** Stable identity while a page is loading and its reading range grows. */
+  pageRequest?: object;
+  /** One-shot evidence for a bounded-page replacement, never an edit. */
+  preservedPageHead?: string;
   messageStart: number;
   messageEnd?: number;
   hasMoreBefore: boolean;
@@ -81,6 +85,7 @@ export function extendTranscriptView(
     hasMoreBefore: direction === "before" ? session.hasMoreBefore === true : view.hasMoreBefore,
     hasMoreAfter: direction === "after" ? session.hasMoreAfter === true : view.hasMoreAfter,
     loading: null,
+    pageRequest: undefined,
   };
 }
 
@@ -118,4 +123,42 @@ export function boundTranscriptToConversationPage(
     if (seen === groups) return messages.slice(index);
   }
   return messages;
+}
+
+/** Preserve only an already-displayed bridge when a bounded latest page advances.
+ * This is a reading-range update, not an expansion of the latest-page cache.
+ * Unknown/disjoint ranges and explicit search views must never be guessed across.
+ */
+export function preserveTranscriptPageBridge(
+  view: TranscriptView | undefined,
+  previous: UiMessage[],
+  next: UiMessage[],
+  nextStart: number,
+): TranscriptView | undefined {
+  if (!view || view.focus || view.hasMoreAfter || view.loading === "target" ||
+      view.messages.length === 0 || next.length === 0) return view;
+  const boundary = previous.findIndex(message => message.id === next[0].id);
+  const join = previous.findIndex(message => message.id === view.messages.at(-1)?.id);
+  if (join < 0 || boundary <= join || nextStart <= view.messageStart) return view;
+  const bridge = [...previous.slice(join + 1, boundary), next[0]];
+  const canonical = new Map(previous.map(message => [message.id, message]));
+  // Copy only the gap and one shared boundary, not the newest page. An older read
+  // still uses the original start cursor; live rows remain authoritative.
+  return {
+    ...view,
+    messages: dedupeSessionMessages([
+      ...view.messages.map(message => canonical.get(message.id) ?? message), ...bridge,
+    ]),
+    messageEnd: nextStart + 1,
+    preservedPageHead: next[0].id,
+  };
+}
+
+export function isPreservedPageAdvance(view: TranscriptView, previous: UiMessage[], next: UiMessage[]): boolean {
+  if (!view.preservedPageHead || next[0]?.id !== view.preservedPageHead) return false;
+  const first = previous.findIndex(row => row.id === view.preservedPageHead);
+  if (first <= 0) return false;
+  const retained = new Set(view.messages.map(row => row.id));
+  return !transcriptWasRewritten(previous.slice(first), next) &&
+    previous.slice(0, first).every(row => retained.has(row.id));
 }

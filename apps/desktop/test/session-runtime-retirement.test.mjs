@@ -10,7 +10,7 @@ const deferred = () => { let resolve, reject; const promise = new Promise((yes, 
 const message = id => ({ id, role: 'user', content: id });
 const detail = (id, text = id) => ({ session: { id, messages: [message(text)], messageStart: 4, hasMoreBefore: true } });
 function fixture() {
-  let state = { retainedTranscripts: {}, runningSessions: {}, agentStatuses: {}, sessionHistory: {}, messages: [] };
+  let state = { transcriptViews: {}, retainedTranscripts: {}, runningSessions: {}, agentStatuses: {}, sessionHistory: {}, messages: [] };
   const reads = [], cache = new Map();
   const api = { getSession(id, options) { const request = deferred(); reads.push({ id, options, ...request }); return request.promise; } };
   function load(path) {
@@ -106,4 +106,21 @@ test('ordinary full-history reads preserve caching and cache=false behavior', as
   assert.deepEqual(runtime.sessionHistoryCache.get('worker'), { messageStart: 0, hasMoreBefore: false });
   const uncached = runtime.loadFullSessionMessages('worker', false); reads[1].resolve(detail('worker', 'export'));
   assert.deepEqual(await uncached, [message('export')]); assert.deepEqual(runtime.sessionTranscriptCache.get('worker'), [message('full')]);
+});
+
+
+test('bounded latest detail saves an existing displayed bridge before trimming the cache', async () => {
+  const f = fixture();
+  const rows = ['old','answer','prompt','steering','result','latest'].map((id,i)=>({...message(id),createdAt:new Date(i*1000).toISOString(),role:i===1||i===4?'assistant':'user',steering:id==='steering'}));
+  const view = {messages:rows.slice(0,2),messageStart:10,hasMoreBefore:true,hasMoreAfter:false,focus:null,loading:null};
+  f.set({transcriptViews:{s:view},runningSessions:{s:true}});
+  f.runtime.cacheSessionTranscript('s', rows, {messageStart:10,hasMoreBefore:true});
+  const request=f.runtime.loadSessionDetail('s',{conversationLimit:10,historyByteBudget:512*1024,historyRecordBudget:256});
+  f.reads[0].resolve({session:{id:'s',messages:rows.slice(5),messageStart:15,hasMoreBefore:true}});await request;
+  assert.deepEqual(f.runtime.sessionTranscriptCache.get('s').map(m=>m.id),['latest']);
+  assert.deepEqual(f.get().transcriptViews.s.messages.map(m=>m.id),rows.map(m=>m.id));
+  assert.equal(f.get().transcriptViews.s.messageStart,10);
+  const saved=f.get().transcriptViews.s;
+  f.runtime.cacheSessionTranscript('s',[],{messageStart:15,hasMoreBefore:true});
+  assert.equal(f.get().transcriptViews.s,saved,'same-position deletion is not a page bridge');
 });

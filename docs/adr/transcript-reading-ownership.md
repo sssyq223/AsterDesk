@@ -16,12 +16,20 @@ the source characters that matched a query.
 
 The renderer store owns one transient `TranscriptView` per retained session.
 Ordinary paging and search use the same read actions and physical cursors;
-MainChat and the subagent dock use the same projection. The pending view's
-identity owns an asynchronous read. Replacement, eviction, return to latest,
+MainChat and the subagent dock use the same projection. Target reads use the
+pending view identity; page reads use an explicit request token so a verified
+continuity update can preserve the in-flight page owner. Replacement, eviction, return to latest,
 canonical edits, and a new turn invalidate stale target or page completions.
 Ordinary history always uses the current canonical value for overlapping rows,
 including streaming-to-complete transitions. Explicit search retains its
 selected historical snapshot until the user leaves it or starts a turn.
+
+Before an advancing bounded latest page replaces its cache, an ordinary reading
+view retains the already-displayed bridge plus one shared boundary, only when
+IDs prove both joins. It does not fetch extra history or enlarge the latest
+cache. The original before cursor is preserved. A one-shot page marker permits
+only a prefix retirement, not content rewrites or interior deletions; normal
+eviction, cancellation and authoritative-edit invalidation still apply.
 
 Reading views never populate runtime/model caches. A message action hydrates
 canonical input when history is partial or display-limited, then rechecks the
