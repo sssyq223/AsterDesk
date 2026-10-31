@@ -240,7 +240,9 @@ export function useTranscriptScroll({
     const { runway, targetTop } = submittedTurnPlacement({
       rowTop,
       topInset: Number.parseFloat(getComputedStyle(content).paddingTop) || 0,
-      scrollHeight: scroller.scrollHeight,
+      // scrollHeight is floored at clientHeight even when the body is shorter.
+      // Measure the content box so that short turns retain their answer runway.
+      scrollHeight: content.getBoundingClientRect().height,
       clientHeight: scroller.clientHeight,
       currentRunway: submittedTurnRunwayRef.current,
       anchorTop: submittedTurnAnchorOffsetRef.current?.userId === latestUser.id

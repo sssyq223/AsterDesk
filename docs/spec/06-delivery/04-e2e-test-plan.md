@@ -23,6 +23,24 @@
 
 ## 1. Goals
 
+### E2E-TRANSCRIPT-streaming-prose-stability
+
+- Stream a direct answer without tool activity, including Chinese paragraphs,
+  incremental emphasis delimiters and an ordered list. Once text has painted,
+  reparsing it into emphasis must not replay opacity from zero. Newly appended
+  text retains its fade; code and math stay outside the prose fade transform.
+- While prose is streaming, use ordinary wrapping rather than pretty line
+  redistribution. Verify both reduced-motion and normal-motion rendering.
+- Send into an empty or underfilled conversation. Measure the actual content box,
+  not the viewport-floored scrollHeight, when reserving the answer runway. Keep
+  the submitted prompt stationary as short text grows and consume the runway
+  before handing off to natural bottom follow. Completion preserves leftover
+  runway; manual return, jump-to-bottom and revisit retain their existing rules.
+- Repeat with existing history, a tall prompt and composer dock changes. Track
+  first-token waiting-row replacement separately from sustained output jitter.
+  Browser fixtures are not native acceptance: confirm the user's original
+  continuous shaking after an explicitly authorized package/restart.
+
 ### E2E-TRANSCRIPT-latest-page-continuity
 
 - On first entry after restart, return the latest underfilled page, then delay an

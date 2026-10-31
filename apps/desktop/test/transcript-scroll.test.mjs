@@ -254,3 +254,11 @@ test("a pinned overflowing transcript is suppressed anywhere in the band", () =>
     false,
   );
 });
+
+
+test("an underfilled submitted turn reserves empty viewport space instead of releasing its anchor", () => {
+  assert.deepEqual(submittedTurnPlacement({rowTop:72,topInset:46,scrollHeight:382,clientHeight:800,bottomInset:140}), {runway:418,targetTop:0});
+  assert.deepEqual(submittedTurnPlacement({rowTop:72,topInset:46,scrollHeight:800,clientHeight:800,bottomInset:140,currentRunway:418}), {runway:418,targetTop:0});
+  assert.deepEqual(submittedTurnPlacement({rowTop:72,topInset:46,scrollHeight:600,clientHeight:800,bottomInset:140}), {runway:200,targetTop:0});
+  assert.deepEqual(submittedTurnPlacement({rowTop:72,topInset:46,scrollHeight:900,clientHeight:800,bottomInset:140}), {runway:0,targetTop:0});
+});

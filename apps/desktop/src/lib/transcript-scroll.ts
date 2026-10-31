@@ -108,7 +108,9 @@ export function submittedTurnPlacement({
   const promptTopInset = safeTop + readableHeight * topInsetRatio;
   const targetTop = Math.min(Math.max(0, rowTop), Math.max(0, anchorTop ?? rowTop - promptTopInset));
   const intrinsicHeight = Math.max(0, scrollHeight - currentRunway);
-  const intrinsicMaxTop = Math.max(0, intrinsicHeight - clientHeight);
+  // Underfilled content still needs the missing viewport space. Clamping this
+  // difference first incorrectly treats empty viewport pixels as answer body.
+  const intrinsicMaxTop = intrinsicHeight - clientHeight;
   return {
     runway: Math.ceil(Math.max(0, targetTop - intrinsicMaxTop - 1e-7)),
     targetTop,

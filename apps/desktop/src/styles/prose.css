@@ -22,6 +22,11 @@
   letter-spacing: var(--tracking-normal);
 }
 
+/* Do not redistribute already-painted lines while the live tail grows. */
+.prose-chat-streaming {
+  text-wrap: wrap;
+}
+
 /* Codex-style live reveal: the adaptive text buffer controls cadence while
    each newly mounted word run softly reaches full opacity. Settled spans keep
    their DOM identity, so an incoming chunk never fades the existing answer. */

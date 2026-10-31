@@ -7,6 +7,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -785,7 +786,32 @@ function VideoBlock({
   );
 }
 
+// A parser may replace plain text with emphasis/list nodes after delimiters
+// arrive. A remount of previously painted source must not restart its fade.
+const StreamingCommittedPrefixContext = createContext(0);
+
+type MarkdownSpanProps = ComponentProps<"span"> & {
+  node?: unknown;
+  "data-streaming-start"?: number;
+};
+
+function StreamingSpan({ node: _node, "data-streaming-start": start, style, ...rest }: MarkdownSpanProps) {
+  const committedPrefix = useContext(StreamingCommittedPrefixContext);
+  // Decide only on mount. Retained words keep their original animation; parser
+  // replacements of old source remain opaque instead of fading a second time.
+  const [alreadyVisible] = useState(() => start === undefined || start < committedPrefix);
+  return <span {...rest} style={alreadyVisible ? { ...style, animation: "none", opacity: 1 } : style} />;
+}
+
+function MarkdownSpan({ node: _node, ...props }: MarkdownSpanProps) {
+  if (props.className?.split(/\s+/).includes("streaming-fade-segment")) {
+    return <StreamingSpan {...props} />;
+  }
+  return <span {...props} />;
+}
+
 const markdownComponents: Components = {
+  span: MarkdownSpan,
   pre: PreBlock,
   code: InlineCode,
   a: Anchor,
@@ -831,6 +857,7 @@ type StreamingHastNode = {
   tagName?: string;
   value?: string;
   properties?: Record<string, unknown>;
+  position?: { start?: { offset?: number } };
   children?: StreamingHastNode[];
 };
 
@@ -864,13 +891,15 @@ function rehypeStreamingTextSegments() {
           typeof child.value === "string" &&
           !/^\s*$/u.test(child.value)
         ) {
+          let start = child.position?.start?.offset;
           for (const segment of segmentStreamingText(child.value)) {
             nextChildren.push({
               type: "element",
               tagName: "span",
-              properties: { className: ["streaming-fade-segment"] },
+              properties: { className: ["streaming-fade-segment"], "data-streaming-start": start },
               children: [{ type: "text", value: segment }],
             });
+            if (start !== undefined) start += segment.length;
           }
           continue;
         }
@@ -965,6 +994,9 @@ const Block = memo(function MarkdownBlock({
   baseDir?: string;
   animateStreaming: boolean;
 }) {
+  const committedRaw = useRef("");
+  const committedPrefix = raw.startsWith(committedRaw.current) ? committedRaw.current.length : 0;
+  useLayoutEffect(() => { committedRaw.current = raw; }, [raw]);
   const context = useMemo(
     () => ({
       closedFence: isClosedFencedCodeBlock(raw),
@@ -992,6 +1024,7 @@ const Block = memo(function MarkdownBlock({
   );
   return (
     <MarkdownBlockContext.Provider value={context}>
+      <StreamingCommittedPrefixContext.Provider value={committedPrefix}>
       <ReactMarkdown
         remarkPlugins={remarkPlugins}
         rehypePlugins={positionedRehypePlugins}
@@ -1000,6 +1033,7 @@ const Block = memo(function MarkdownBlock({
       >
         {raw}
       </ReactMarkdown>
+      </StreamingCommittedPrefixContext.Provider>
     </MarkdownBlockContext.Provider>
   );
 });
