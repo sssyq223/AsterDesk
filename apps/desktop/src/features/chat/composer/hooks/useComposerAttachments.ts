@@ -6,6 +6,7 @@ import { readComposerPasteFile } from "../../../../lib/composer-paste-file";
 import {
   HOME_DRAFT_KEY,
   deleteComposerDraft,
+  readComposerDraft,
   writeComposerDraft,
 } from "../../../../lib/composer-draft-cache";
 import {
@@ -50,7 +51,7 @@ type UseComposerAttachmentsOptions = {
 export type ComposerAttachmentsController = {
   pasting: boolean;
   pasteBlocksInput: boolean;
-  waitForPasting: () => Promise<void>;
+  waitForPasting: () => Promise<void> | null;
   dropTargetActive: boolean;
   setDropTargetActive: (active: boolean) => void;
   droppedDirectories: ComposerDropItem[];
@@ -111,7 +112,7 @@ export function useComposerAttachments({
     }, 0);
   };
   const waitForPasting = useCallback(
-    () => pasteWaitRef.current ?? Promise.resolve(),
+    () => pasteWaitRef.current,
     [],
   );
 
@@ -200,6 +201,8 @@ export function useComposerAttachments({
     const combinedImageUrl = clipboardImageDataUrl(html);
     if (combinedImageUrl && !pastedFiles.some((file) => isClipboardImage(file))) {
       event.preventDefault();
+      beginPasteWait();
+      setPasting(true);
       try {
         const response = await fetch(combinedImageUrl);
         if (response.ok) {
@@ -213,6 +216,8 @@ export function useComposerAttachments({
         }
       } catch {
         // Continue with the native clipboard files, if any.
+      } finally {
+        finishPasteAsync();
       }
     }
     if (useAppStore.getState().activeSessionId !== pasteSessionId || draft.ref.current !== editor) return;
@@ -324,13 +329,25 @@ export function useComposerAttachments({
           ...chips.map((chip) => chip.reference),
         ];
         const currentSessionId = useAppStore.getState().activeSessionId;
-        const liveEditor = draft.ref.current;
-        const liveText = liveEditor ? readEditorValue(liveEditor) : draft.valueRef.current;
+        // Navigation replaces the live editor. Complete only the paste owner's
+        // cached draft in that case, never the newly selected session's input.
+        const ownsEditor = currentSessionId === sessionId;
+        const cached = ownsEditor ? undefined : readComposerDraft(sessionId);
+        const liveEditor = ownsEditor ? draft.ref.current : null;
+        const liveText = ownsEditor
+          ? (liveEditor ? readEditorValue(liveEditor) : draft.valueRef.current)
+          : cached?.text ?? immediateText;
+        const ownerReferences = ownsEditor
+          ? draft.fileReferencesRef.current.filter((reference) =>
+              reference.sessionId === sessionId || (!sourceSessionId && reference.sessionId === ""))
+          : cached?.fileReferences.map((reference) =>
+              createFileReference(reference.path, reference.name, sessionId!, reference))
+            ?? [...previousDraftReferences, ...immediateChips.map((chip) => chip.reference)];
         const byToken = new Map(chips.map((chip) => [chip.token, chip.reference]));
         const byPendingPath = new Map(
           immediateChips.map((chip, index) => [chip.reference.path, chips[index]?.reference]),
         );
-        const liveReferences = draft.fileReferencesRef.current.map((reference) =>
+        const liveReferences = ownerReferences.map((reference) =>
           byToken.get(reference.token ?? "") ??
           byPendingPath.get(reference.path) ??
           reference,
@@ -370,13 +387,8 @@ export function useComposerAttachments({
           }, 0);
         }
       } catch (error) {
-        if (files.length) {
-          const failedPaths = new Set(immediateChips.map((chip) => chip.reference.path));
-          const keptReferences = draft.fileReferencesRef.current.filter(
-            (reference) => !failedPaths.has(reference.path),
-          );
-          draft.replaceFileReferences(keptReferences);
-        }
+        // Keep failed optimistic attachments visible and removable. Dropping
+        // them would let a waiting submit silently send text without its image.
         showErrorToast(t, error);
       } finally {
         finishPasteAsync();

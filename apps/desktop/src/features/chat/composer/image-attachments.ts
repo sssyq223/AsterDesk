@@ -1,6 +1,6 @@
 import type { ComposerFileReference } from "./model";
 
-export function isImageReference(reference: ComposerFileReference): boolean {
+export function isImageReference(reference: Partial<Pick<ComposerFileReference, "kind" | "mimeType">>): boolean {
   return reference.kind === "image" || Boolean(reference.mimeType?.toLowerCase().startsWith("image/"));
 }
 

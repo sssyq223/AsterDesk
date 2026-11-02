@@ -638,10 +638,13 @@ export function useComposerDraft({
 
   const draftSnapshot = (text: string): ComposerDraftSnapshot => ({
     text: text.trim(),
-    fileReferences: activeFileReferences
+    // Persistence can finish before React commits. Keep the caller's text,
+    // but resolve attachment metadata from the same owner's live references.
+    fileReferences: fileReferencesRef.current
       .filter(
         (fileReference) =>
-          !fileReference.token || text.includes(fileReference.token),
+          fileReference.sessionId === referenceSessionId &&
+          (!fileReference.token || text.includes(fileReference.token)),
       )
       .map(({ path, name, kind, mimeType, token }) => ({
         path,

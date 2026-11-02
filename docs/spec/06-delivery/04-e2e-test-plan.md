@@ -6753,6 +6753,28 @@ identify the platform validation still needed.
      it remains an image attachment.
   2. Paste one local file, then paste multiple files including a spaced name.
   3. Paste an image from the OS screenshot/clipboard provider.
+     While its optimistic preview is visible but persistence is delayed, type
+     a caption and immediately send using Enter and the send button, both idle
+     and during an active turn. Await persistence before admission; the exact
+     outgoing snapshot must contain the resolved path, never `pending://`.
+     Repeat with a same-task submit before the paste-state rerender, overlapping
+     pastes, persistence failure and navigation during the wait. Do not send
+     another session's draft, silently drop an image, reset the caret, or remount
+     existing thumbnails. A stale pending reference must be rejected locally.
+     Bypass the renderer guard with a direct queue IPC request containing a
+     pending attachment, including mixed valid/pending inputs and uppercase
+     schemes: reject the whole request before queue persistence, preserving its
+     text and attachments. Literal pending URLs in text must not reject otherwise
+     valid input. Keep receipt-aware edit/remove recovery for existing bad rows.
+     For a queued item that fails attachment validation before runtime dispatch,
+     keep it editable/removable and do not mark the uninvoked send as an uncertain
+     receipt. Contrast with a genuinely lost acknowledgement: reconcile that
+     receipt before retry/removal and preserve exactly-once steering semantics.
+     Keep a valid second message queued behind the rejected attachment. Complete
+     the current turn and verify that the failed first start reports its error,
+     then the second input starts exactly once without a new user prompt. Repeat
+     with a real lost-ACK first item: sending the second item must not bypass the
+     unresolved receipt; only same-ID reconciliation may release the queue.
   4. Inspect the draft before sending: confirm each materialized item is a
      removable leaf-name chip and no scratch absolute path occupies the
      textarea. Hover/focus chips to inspect their full paths, remove one, then
