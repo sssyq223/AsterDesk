@@ -10589,3 +10589,490 @@ describe("read-only cold context estimate", () => {
     } finally { await runtime.dispose(); }
   });
 });
+
+
+describe("DesktopAgentRuntime cached suffix compaction", () => {
+  async function fixture() {
+    const runtime = createRuntime({ provider: { ...provider, headers: { "X-Team": "cache-test" } } });
+    const r = runtime as any;
+    r.appendLiveEntry("old", { role: "user", content: "old facts ".repeat(15_000), timestamp: 1 });
+    r.appendLiveEntry("recent", { role: "user", content: "recent task", timestamp: 2 });
+    const { convertToLlm } = await import("@earendil-works/pi-agent-core");
+    const context = { systemPrompt: r.agent.state.systemPrompt,
+      messages: convertToLlm(r.liveSessionContext().messages), tools: r.agent.state.tools };
+    const completeSimple = vi.fn().mockResolvedValue(assistantMessage({ content: [{ type: "text", text: "  complete summary  " }] }));
+    const streamSimple = vi.fn(() => {
+      const stream = createAssistantMessageEventStream();
+      const message = assistantMessage({ content: [{ type: "text", text: "normal reply" }] }) as AssistantMessage;
+      stream.push({ type: "done", reason: "stop", message });
+      stream.end();
+      return stream;
+    });
+    r.models = { streamSimple, completeSimple };
+    // Use the real runtime stream boundary, including executable AgentTools.
+    const stream = await r.agent.streamFunction(r.model, context, { cacheRetention: "long", reasoning: "medium" });
+    await stream.result();
+    return { runtime, r, context, completeSimple };
+  }
+
+  it("captures the real normal request, preserves headers/hooks and keeps future turns out of a frozen job", async () => {
+    const { runtime, r, context, completeSimple } = await fixture();
+    try {
+      const snapshot = { entries: structuredClone(r.entriesWithCompaction()), throughMessageId: "recent",
+        request: structuredClone(r.lastCompactionRequest) };
+      const frozen = structuredClone(r.lastCompactionRequest.context);
+      const hooks = vi.spyOn(r, "withExtensionProviderHooks");
+      const pending = r.buildCheckpoint(new AbortController().signal, "completed_turn", snapshot);
+      r.appendLiveEntry("future", { role: "user", content: "DO NOT SUMMARIZE FUTURE", timestamp: 3 });
+      r.lastCompactionRequest.context.systemPrompt = "future system";
+      const build = await pending;
+      expect(build.ok).toBe(true);
+      expect(build.checkpoint.summary).toBe("  complete summary  ");
+      expect(build.checkpoint.throughMessageId).toBe("recent");
+      expect(build.checkpoint.details.summaryRequestMode).toBe("cached_suffix");
+      expect(completeSimple).toHaveBeenCalledOnce();
+      const [model, sent, options] = completeSimple.mock.calls[0];
+      expect(model).toEqual(r.model);
+      expect(sent.systemPrompt).toBe(context.systemPrompt);
+      expect(sent.tools).toEqual(frozen.tools);
+      expect(sent.messages.slice(0, -1)).toEqual(frozen.messages);
+      expect(JSON.stringify(sent)).not.toContain("DO NOT SUMMARIZE FUTURE");
+      expect(options).toMatchObject({ sessionId: "session-1", cacheRetention: "long", reasoning: "medium", headers: { "X-Team": "cache-test" } });
+      expect(hooks).toHaveBeenCalledOnce();
+      expect(r.activeCompaction).toBeUndefined();
+      expect(r.liveSessionContext().messages.some((m: any) => m.content === "DO NOT SUMMARIZE FUTURE")).toBe(true);
+      expect(JSON.stringify(build.checkpoint.details)).not.toContain("cache-test");
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each(["missing", "capacity", "model"])("records text fallback for %s without losing the checkpoint", async (reason) => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      if (reason === "missing") r.lastCompactionRequest = undefined;
+      if (reason === "capacity") {
+        r.lastCompactionRequest.context.systemPrompt = "x".repeat(1_000_000);
+        // Mutating the captured prefix invalidates its original measurement.
+        r.lastCompactionRequest.inputTokens = undefined;
+      }
+      if (reason === "model") r.lastCompactionRequest.identity = "different model";
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(true);
+      expect(build.checkpoint.details).toMatchObject({ summaryRequestMode: "text_fallback",
+        summaryRequestFallbackReason: { missing: "no_request_snapshot", capacity: "insufficient_capacity", model: "model_mismatch" }[reason] });
+      expect(completeSimple).toHaveBeenCalledOnce();
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each(["length", "aborted", "toolUse"])("never installs a %s summary", async (stopReason) => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      completeSimple.mockResolvedValue(assistantMessage({ stopReason, content: [{ type: "text", text: "unsafe summary" }] }));
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(false);
+      expect(r.activeCompaction).toBeUndefined();
+      expect(completeSimple).toHaveBeenCalledTimes(stopReason === "aborted" ? 1 : 2);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("keeps the reduced ordinary request prefix after real prepareNextTurn trimming", async () => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      const toolCall = assistantMessage({ content: [
+        { type: "thinking", thinking: "old reasoning ".repeat(1_000) },
+        { type: "toolCall", id: "big-read", name: "Read", arguments: { path: "large.txt" } },
+      ] });
+      r.appendLiveEntry("call", toolCall);
+      r.appendLiveEntry("tool", { role: "toolResult", toolCallId: "big-read", toolName: "Read",
+        content: [{ type: "text", text: "evidence ".repeat(75_000) }], isError: false, timestamp: 4 });
+      const update = await r.prepareNextTurn({ context: r.agent.state, newMessages: [], toolResults: [] });
+      expect(r.requestContextDiagnostics.toolResultsShortened).toBeGreaterThan(0);
+      expect(r.requestContextDiagnostics.thinkingBlocksRemoved).toBeGreaterThan(0);
+      r.agent.state.systemPrompt = update.context.systemPrompt;
+      // Run the real Agent loop and conversion/send boundary, not streamFn directly.
+      await r.agent.continue();
+      const exact = structuredClone(r.lastCompactionRequest.context);
+      expect(JSON.stringify(exact)).not.toContain("old reasoning");
+      expect(JSON.stringify(exact)).toContain("older tool output shortened");
+      r.appendLiveEntry("delta", { role: "user", content: "new result at boundary", timestamp: 5 });
+      const snapshot = { entries: structuredClone(r.entriesWithCompaction()), throughMessageId: "delta",
+        request: structuredClone(r.lastCompactionRequest) };
+      const pending = r.buildCheckpoint(new AbortController().signal, "completed_turn", snapshot);
+      r.appendLiveEntry("future", { role: "user", content: "future excluded", timestamp: 6 });
+      const build = await pending;
+      expect(build.ok).toBe(true);
+      expect(build.checkpoint.details.summaryRequestMode).toBe("cached_suffix");
+      const request = completeSimple.mock.calls.at(-1)![1];
+      expect(request.messages.slice(0, exact.messages.length)).toEqual(exact.messages);
+      expect(JSON.stringify(request)).toContain("new result at boundary");
+      expect(JSON.stringify(request)).not.toContain("future excluded");
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each([
+    ["413 request body too large", "cached_body_or_image_rejected"],
+    ["unsupported image format", "cached_body_or_image_rejected"],
+    ["maximum context length exceeded", "cached_context_limit"],
+    ["empty", "cached_empty_summary"],
+    ["tool", "cached_tool_call"],
+  ])("downgrades %s to text exactly once with consumed usage", async (failure, reason) => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      const invalid: any = assistantMessage({ content: failure === "empty" ? [] : [{ type: "text", text: "invalid" }],
+        stopReason: failure === "tool" ? "toolUse" : failure === "empty" ? "stop" : "error" });
+      invalid.errorMessage = failure;
+      if (!["empty", "tool"].includes(failure)) invalid.usage = undefined;
+      completeSimple.mockResolvedValueOnce(invalid);
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(true);
+      expect(completeSimple).toHaveBeenCalledTimes(2);
+      expect(build.checkpoint.details).toMatchObject({ summaryRequestMode: "text_fallback", summaryRequestFallbackReason: reason });
+      expect(completeSimple.mock.calls[0][2].cacheRetention).toBe("long");
+      expect(completeSimple.mock.calls[1][2].cacheRetention).toBe("none");
+      const consumed = ["empty", "tool"].includes(failure) ? 2 : 1;
+      expect(build.checkpoint.usage).toMatchObject({ input: consumed, output: consumed, totalTokens: consumed * 2 });
+    } finally { await runtime.dispose(); }
+  });
+
+  it("does not downgrade a cancelled representation error", async () => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      const abort = new AbortController();
+      completeSimple.mockImplementationOnce(async () => { abort.abort(); throw new Error("413 request body too large"); });
+      const build = await r.buildCheckpoint(abort.signal, "completed_turn");
+      expect(build.ok).toBe(false);
+      expect(build.recoverable).toBe(false);
+      expect(completeSimple).toHaveBeenCalledOnce();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("downgrades a high-reasoning length reply once and sums consumed output usage", async () => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      r.lastCompactionRequest.options.reasoning = "high";
+      const limited: any = assistantMessage({ stopReason: "length", content: [{ type: "thinking", thinking: "budget exhausted" }] });
+      limited.errorMessage = "provider-specific output budget exhausted";
+      limited.usage.output = 100;
+      limited.usage.totalTokens = 101;
+      completeSimple.mockResolvedValueOnce(limited);
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(true);
+      expect(build.checkpoint.summary).toBe("  complete summary  ");
+      expect(build.checkpoint.details).toMatchObject({ summaryRequestMode: "text_fallback", summaryRequestFallbackReason: "cached_summary_length" });
+      expect(build.checkpoint.usage).toMatchObject({ input: 2, output: 101, totalTokens: 103 });
+      expect(completeSimple).toHaveBeenCalledTimes(2);
+      expect(completeSimple.mock.calls[0][2]).toMatchObject({ reasoning: "high", cacheRetention: "long" });
+      // The existing SDK text path represents thinkingLevel off by omission.
+      expect(completeSimple.mock.calls[1][2].reasoning).toBeUndefined();
+      expect(completeSimple.mock.calls[1][2].cacheRetention).toBe("none");
+    } finally { await runtime.dispose(); }
+  });
+
+  it("does not downgrade a length reply returned after cancellation", async () => {
+    const { runtime, r, completeSimple } = await fixture();
+    try {
+      const abort = new AbortController();
+      completeSimple.mockImplementationOnce(async () => {
+        abort.abort();
+        return assistantMessage({ stopReason: "length", content: [] });
+      });
+      const build = await r.buildCheckpoint(abort.signal, "completed_turn");
+      expect(build.ok).toBe(false);
+      expect(build.recoverable).toBe(false);
+      expect(r.activeCompaction).toBeUndefined();
+      expect(completeSimple).toHaveBeenCalledOnce();
+    } finally { await runtime.dispose(); }
+  });
+});
+
+
+describe("checkpoint image installation and recovery", () => {
+  const image = { type: "image", mimeType: "image/png", data: "YWJj" };
+  const imageCount = (value: unknown) => (JSON.stringify(value).match(/"type":"image"/g) ?? []).length;
+  function fixture(failAppend = false) {
+    const host = { call: vi.fn(async (method: string) => {
+      if (method === "session.appendCompaction" && failAppend) throw new Error("append unavailable");
+    }), onNotification: vi.fn(() => () => {}) };
+    const runtime = createRuntime({ host });
+    const r = runtime as any;
+    for (let i = 1; i <= 4; i++) r.appendLiveEntry(`u${i}`, { role: "user", timestamp: 1,
+      content: [{ type: "text", text: `request ${i}` }, image] });
+    const tail = r.fullEntries.map((entry: any) => entry.message);
+    const cp = r.createCheckpoint({ retainedTail: tail, tokensBefore: 20_000, firstKeptEntryId: "u1" }, "u4", "Summary", undefined,
+      { retainedTailShape: "recent_window", summaryRequestMode: "cached_suffix", retainedUserMessages: tail });
+    return { runtime, r, host, cp };
+  }
+
+  it("persists cleaned copies before installation, preserves suffix, and restores without revival", async () => {
+    const { runtime, r, host, cp } = fixture();
+    try {
+      const original = structuredClone(r.fullEntries);
+      const candidate = structuredClone(cp);
+      r.appendLiveEntry("late", { role: "user", timestamp: 0, content: [image] });
+      expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("persisted");
+      const persisted = (host.call.mock.calls.find(([method]) => method === "session.appendCompaction") as any)[1].compaction;
+      expect(persisted.details.imageRetention).toMatchObject({ version: 1, evictedCount: 4, retainedCount: 4, throughMessageId: "u4" });
+      expect(imageCount(r.agent.state.messages)).toBe(3);
+      expect(r.fullEntries.slice(0, 4)).toEqual(original);
+      expect(cp).toEqual(candidate);
+      r.activeCompaction = JSON.parse(JSON.stringify(persisted));
+      expect(imageCount(r.liveSessionContext().messages)).toBe(3);
+      const tool = r.agent.state.tools.find((t: any) => t.name === "ViewImage");
+      const { contextImageRef } = await import("./compaction-images.js");
+      const loaded = await tool.execute("reload", { path: contextImageRef(image as any) });
+      expect(loaded.content[1]).toEqual(image);
+      expect(loaded.isError).not.toBe(true);
+      expect(host.call.mock.calls.filter(([method]) => method !== "session.appendCompaction")).toHaveLength(0);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("host append failure never installs, mutates state, or rewrites durable originals", async () => {
+    const { runtime, r, host, cp } = fixture(true);
+    try {
+      const originals = structuredClone(r.fullEntries);
+      const before = structuredClone(r.agent.state.messages);
+      const candidate = structuredClone(cp);
+      expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("failed");
+      expect(r.activeCompaction).toBeUndefined();
+      expect(r.agent.state.messages).toEqual(before);
+      expect(r.fullEntries).toEqual(originals);
+      expect(cp).toEqual(candidate);
+      expect(host.call).toHaveBeenCalledTimes(1);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("checks the cleaned candidate budget and refuses protected over-budget images without append", async () => {
+    const { runtime, r, host, cp } = fixture();
+    try {
+      const before = structuredClone(r.agent.state.messages);
+      const budget = vi.spyOn(r, "contextBudget").mockImplementation((messages: any) => {
+        expect(imageCount(messages)).toBe(3);
+        return { tokens: 100, hardLimit: 100 };
+      });
+      expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("oversized");
+      expect(host.call).not.toHaveBeenCalled();
+      expect(r.activeCompaction).toBeUndefined();
+      expect(r.agent.state.messages).toEqual(before);
+      budget.mockRestore();
+    } finally { await runtime.dispose(); }
+  });
+
+  it.each(["context-image:../bad.png", `context-image:${"a".repeat(64)}`, `CONTEXT-IMAGE:${"a".repeat(64)}`])("ViewImage fails locally for %s", async path => {
+    const { runtime, r, host } = fixture();
+    try {
+      const tool = r.agent.state.tools.find((t: any) => t.name === "ViewImage");
+      const result = await tool.execute("view", { path });
+      expect(result).toMatchObject({ isError: true, details: { errorCode: "VIEW_IMAGE_FAILED" } });
+      expect(result.content[0].text).toMatch(/Invalid context-image|not found in this session/);
+      expect(host.call).not.toHaveBeenCalled();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("ViewImage applies the existing 16MiB limit to internal recovery", async () => {
+    const { runtime, r, host } = fixture();
+    try {
+      const large = { ...image, data: Buffer.alloc(16 * 1024 * 1024 + 1).toString("base64") };
+      r.appendLiveEntry("big", { role: "user", timestamp: 2, content: [large] });
+      const { contextImageRef } = await import("./compaction-images.js");
+      const tool = r.agent.state.tools.find((t: any) => t.name === "ViewImage");
+      const result = await tool.execute("view", { path: contextImageRef(large as any) });
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("viewing limit");
+      expect(host.call).not.toHaveBeenCalled();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("summary requests retain the complete image prefix; failed summary writes nothing", async () => {
+    const { runtime, r, host } = fixture();
+    try {
+      const { captureCompactionRequest } = await import("./compaction-cache.js");
+      const { convertToLlm } = await import("@earendil-works/pi-agent-core");
+      const context = { systemPrompt: r.agent.state.systemPrompt, messages: convertToLlm(r.liveSessionContext().messages) };
+      r.lastCompactionRequest = captureCompactionRequest(r.model, context, { cacheRetention: "long" });
+      const originals = structuredClone(r.fullEntries);
+      const completeSimple = vi.fn().mockResolvedValue(assistantMessage({ stopReason: "aborted", content: [] }));
+      r.models = { completeSimple };
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(false);
+      expect(completeSimple).toHaveBeenCalledOnce();
+      expect(completeSimple.mock.calls[0][1].messages.slice(0, context.messages.length)).toEqual(context.messages);
+      expect(imageCount(completeSimple.mock.calls[0][1].messages)).toBe(4);
+      expect(r.activeCompaction).toBeUndefined();
+      expect(r.fullEntries).toEqual(originals);
+      expect(host.call).not.toHaveBeenCalled();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("successful summary keeps image prefix intact until the checkpoint is appended", async () => {
+    const { runtime, r, host } = fixture();
+    try {
+      const { captureCompactionRequest } = await import("./compaction-cache.js");
+      const { convertToLlm } = await import("@earendil-works/pi-agent-core");
+      const context = { messages: convertToLlm(r.liveSessionContext().messages) };
+      r.lastCompactionRequest = captureCompactionRequest(r.model, context, { cacheRetention: "long" });
+      const completeSimple = vi.fn().mockResolvedValue(assistantMessage({ content: [{ type: "text", text: "Image work summary" }] }));
+      r.models = { completeSimple };
+      const build = await r.buildCheckpoint(new AbortController().signal, "completed_turn");
+      expect(build.ok).toBe(true);
+      expect(completeSimple.mock.calls[0][1].messages.slice(0, context.messages.length)).toEqual(context.messages);
+      expect(imageCount(r.liveSessionContext().messages)).toBe(4);
+      expect(host.call).not.toHaveBeenCalled();
+      expect(await r.persistCheckpoint(build.checkpoint, "threshold", false, true)).toBe("persisted");
+      expect(r.activeCompaction.details.imageRetention.version).toBe(1);
+      expect(imageCount(r.liveSessionContext().messages)).toBeLessThanOrEqual(3);
+      expect(imageCount(r.fullEntries)).toBe(4);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("restarts from durable attachment history and JSON checkpoint with working recovery", async () => {
+    const { runtime, r, cp } = fixture();
+    let restored: DesktopAgentRuntime | undefined;
+    try {
+      expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("persisted");
+      const history: any[] = Array.from({ length: 4 }, (_, index) => ({ id: `u${index + 1}`, role: "user",
+        content: `request ${index + 1}`, status: "complete", createdAt: new Date(1).toISOString(),
+        attachments: [{ id: `attachment${index}`, kind: "image", name: "original.png", ref: `real-ref-${index}`,
+          mimeType: image.mimeType, data: image.data, size: 3 }] }));
+      restored = createRuntime({ history: JSON.parse(JSON.stringify(history)), compaction: JSON.parse(JSON.stringify(r.activeCompaction)) });
+      const rr = restored as any;
+      expect(imageCount(rr.liveSessionContext().messages)).toBe(3);
+      expect(imageCount(rr.fullEntries)).toBe(4);
+      const { contextImageRef } = await import("./compaction-images.js");
+      const tool = rr.agent.state.tools.find((t: any) => t.name === "ViewImage");
+      const result = await tool.execute("restored-view", { path: contextImageRef(image as any) });
+      expect(result.content[1]).toEqual(image);
+      // A later successful generation ages u2; the persisted u1 placeholder stays.
+      rr.appendLiveEntry("u5", { role: "user", timestamp: 2, content: [{ type: "text", text: "next" }, image] });
+      const next = rr.createCheckpoint({ retainedTail: [...rr.activeCompaction.retainedTail, rr.fullEntries.at(-1).message],
+        tokensBefore: 20_000, firstKeptEntryId: "u1" }, "u5", "Next summary", undefined,
+        { retainedTailShape: "recent_window", summaryRequestMode: "text_fallback" });
+      expect(await rr.persistCheckpoint(next, "threshold", false, true)).toBe("persisted");
+      expect(imageCount(rr.liveSessionContext().messages)).toBe(3);
+      expect(rr.activeCompaction.details.imageRetention.evictedSources.map((s: any) => s.entryId)).toEqual(["u1", "u2"]);
+    } finally { await restored?.dispose(); await runtime.dispose(); }
+  });
+
+  it("protects the generated initial user ID across four real steering users, then releases it for a new run", async () => {
+    const runtime = createRuntime();
+    const r = runtime as any;
+    const finish: Array<() => void> = [];
+    r.agent.streamFunction = () => {
+      const stream = createAssistantMessageEventStream();
+      finish.push(() => {
+        const message = assistantMessage({ content: [{ type: "text", text: "Complete reply." }] }) as AssistantMessage;
+        stream.push({ type: "done", reason: "stop", message });
+      });
+      return stream;
+    };
+    const persist = async () => {
+      const cp = r.createCheckpoint({ retainedTail: r.fullEntries.map((e: any) => e.message), tokensBefore: 20_000,
+        firstKeptEntryId: r.fullEntries[0].id }, r.fullEntries.at(-1).id, "Summary", undefined,
+        { retainedTailShape: "recent_window", summaryRequestMode: "cached_suffix" });
+      expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("persisted");
+    };
+    try {
+      // Deliberately omit userMessageId: the event path generates the durable ID.
+      const run = runtime.prompt({ text: "initial", attachments: [{ kind: "image", name: "original.png", mimeType: image.mimeType, data: image.data } as any] }, undefined, "image-run");
+      await vi.waitFor(() => expect(finish).toHaveLength(1));
+      const initialId = r.fullEntries[0].id;
+      for (let i = 0; i < 4; i++) {
+        const id = `steer-${i}`;
+        runtime.steer({ text: id }, "image-run", { id, role: "user", content: id, steering: true,
+          status: "complete", createdAt: new Date().toISOString() });
+      }
+      finish[0]();
+      await vi.waitFor(() => expect(finish).toHaveLength(2));
+      expect(r.fullEntries.filter((e: any) => e.message.role === "user")).toHaveLength(5);
+      expect(r.imageRetentionRun.userId).toBe(initialId);
+      await persist();
+      expect(imageCount(r.activeCompaction.retainedTail)).toBe(1);
+      expect(r.activeCompaction.details.imageRetention.evictedCount).toBe(0);
+      // Automatic recovery uses the same run marker, not the latest steering ID.
+      await r.runPendingRecoveries();
+      expect(r.imageRetentionRun.userId).toBe(initialId);
+      finish[1]();
+      await run;
+      expect(r.imageRetentionRun).toBeUndefined();
+      const next = runtime.prompt("new independent run", undefined, "new-run");
+      await vi.waitFor(() => expect(finish).toHaveLength(3));
+      expect(r.imageRetentionRun.userId).not.toBe(initialId);
+      await persist();
+      expect(imageCount(r.activeCompaction.retainedTail)).toBe(0);
+      finish[2]();
+      await next;
+      expect(r.imageRetentionRun).toBeUndefined();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("manual continuation with unknown original run protects all images until settlement", async () => {
+    const { runtime, r } = fixture();
+    try {
+      vi.spyOn(r.agent, "continue").mockImplementation(async () => {
+        expect(r.imageRetentionRun).toEqual({ captureFirstUser: false });
+        r.appendLiveEntry("steering-in-continuation", { role: "user", content: "guidance", timestamp: 5 });
+        const cp = r.createCheckpoint({ retainedTail: r.fullEntries.map((e: any) => e.message), tokensBefore: 20_000,
+          firstKeptEntryId: "u1" }, "steering-in-continuation", "Summary", undefined,
+          { retainedTailShape: "recent_window", summaryRequestMode: "cached_suffix" });
+        expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("persisted");
+        expect(imageCount(r.activeCompaction.retainedTail)).toBe(4);
+      });
+      await runtime.continueFailedTurn("continued-run");
+      expect(r.imageRetentionRun).toBeUndefined();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("clears run image protection when a run rejects", async () => {
+    const { runtime, r } = fixture();
+    try {
+      vi.spyOn(r.agent, "continue").mockRejectedValue(new Error("cancelled continuation"));
+      await expect(runtime.continueFailedTurn("cancelled-run")).rejects.toThrow("cancelled continuation");
+      expect(r.imageRetentionRun).toBeUndefined();
+    } finally { await runtime.dispose(); }
+  });
+
+  it("keeps durable tool originals recoverable across text-only reload without adding images to its context", async () => {
+    const at = new Date(1).toISOString();
+    const history: any[] = [
+      { id: "u1", role: "user", content: "inspect", status: "complete", createdAt: at },
+      { id: "a1", role: "assistant", content: "inspection", status: "complete", createdAt: at },
+      { id: "tool", role: "tool", content: "", toolCallId: "tool", toolName: "ViewImage", toolStatus: "success",
+        status: "complete", createdAt: at, toolResult: { content: [image] } },
+      ...[2, 3, 4].map(i => ({ id: `u${i}`, role: "user", content: `next ${i}`, status: "complete", createdAt: at })),
+    ];
+    const original = structuredClone(history);
+    const first = createRuntime({ history });
+    let textOnly: DesktopAgentRuntime | undefined;
+    let visual: DesktopAgentRuntime | undefined;
+    try {
+      const r = first as any;
+      const cp = r.createCheckpoint({ retainedTail: r.fullEntries.map((e: any) => e.message), tokensBefore: 20_000,
+        firstKeptEntryId: "u1" }, "u4", "Summary", undefined,
+        { retainedTailShape: "recent_window", summaryRequestMode: "cached_suffix" });
+      expect(await r.persistCheckpoint(cp, "threshold", false, true)).toBe("persisted");
+      expect(imageCount(r.activeCompaction.retainedTail)).toBe(0);
+      const saved = JSON.parse(JSON.stringify(r.activeCompaction));
+      textOnly = createRuntime({ history: structuredClone(history), compaction: saved,
+        provider: { ...provider, modelConfig: { ...provider.modelConfig!, input: ["text"], modalities: { input: ["text"], output: ["text"] } } } });
+      const tr = textOnly as any;
+      const { contextImageRef } = await import("./compaction-images.js");
+      const path = contextImageRef(image as any);
+      expect(imageCount(tr.fullEntries)).toBe(0);
+      expect(imageCount(tr.liveSessionContext().messages)).toBe(0);
+      const blocked = await tr.agent.state.tools.find((t: any) => t.name === "ViewImage").execute("view", { path });
+      expect(blocked.isError).toBe(true);
+      expect(blocked.content[0].text).toContain("current model does not support images");
+      expect(blocked.content[0].text).toContain("original has not been deleted");
+      expect(imageCount(blocked)).toBe(0);
+      // Also prove recovery is independent of the filtered fullEntries source.
+      tr.provider = provider;
+      const recovered = await tr.agent.state.tools.find((t: any) => t.name === "ViewImage").execute("view", { path });
+      expect(recovered.content[1]).toEqual(image);
+      expect(imageCount(tr.liveSessionContext().messages)).toBe(0);
+      visual = createRuntime({ history: JSON.parse(JSON.stringify(history)), compaction: saved });
+      const vr = visual as any;
+      const result = await vr.agent.state.tools.find((t: any) => t.name === "ViewImage").execute("view", { path });
+      expect(result.content[1]).toEqual(image);
+      expect(imageCount(vr.liveSessionContext().messages)).toBe(0);
+      expect(history).toEqual(original);
+    } finally { await visual?.dispose(); await textOnly?.dispose(); await first.dispose(); }
+  });
+});

@@ -191,7 +191,9 @@ import {
   openCodeEndpointFromProvider,
   withOpenCodeSessionHeaders,
 } from "./opencode-session-headers.js";
-import { withCompactionRequestHeaders } from "./compaction-request.js";
+import { compactionRequestOptions, withCompactionRequestHeaders } from "./compaction-request.js";
+import { CachedSummaryFallback, captureCompactionRequest, generateCachedCompaction, planCachedSummary, validateCompactionResponse, type CompactionRequestSnapshot } from "./compaction-cache.js";
+import { resolveContextImage, retainCompactionImages } from "./compaction-images.js";
 import {
   addSummaryUsage,
   compactionSummaryInputLimit,
@@ -1492,6 +1494,7 @@ type CheckpointBuild = CheckpointBuildSuccess | CheckpointBuildFailure;
 type CompactionSnapshot = {
   entries: Entry[];
   throughMessageId: string;
+  request?: CompactionRequestSnapshot;
 };
 
 type BackgroundCompactionJob = {
@@ -2226,6 +2229,8 @@ export class DesktopAgentRuntime {
   private terminatingToolCalls = new Set<string>();
   private fullEntries: MessageEntry[];
   private activeCompaction?: ContextCompactionRecord;
+  private lastCompactionRequest?: CompactionRequestSnapshot;
+  private compactionRequestLineage?: { source: ReturnType<typeof convertToLlm>; sent: ReturnType<typeof convertToLlm> };
   private compactionEnabled: boolean;
   private readonly compactionStrategy: CompactionStrategy;
   private pendingUserMessageId?: string;
@@ -2469,7 +2474,20 @@ Delegation rules:
           ),
         );
         const hookedOptions = this.withExtensionProviderHooks(requestOptions, m);
-        return createProviderRetryStream(
+        try {
+          this.lastCompactionRequest = captureCompactionRequest(
+            this.thinkingLevel === "omit" ? omitThinkingModel(m) : m,
+            context,
+            hookedOptions,
+            this.compactionRequestLineage,
+          );
+        } catch {
+          // An uncloneable extension schema must not break an ordinary turn
+          // or leave a stale request eligible for a later summary.
+          this.lastCompactionRequest = undefined;
+        }
+        const capturedRequest = this.lastCompactionRequest;
+        const stream = createProviderRetryStream(
           m,
           context,
           hookedOptions,
@@ -2506,6 +2524,14 @@ Delegation rules:
             },
             },
         );
+        void stream.result().then((reply) => {
+          if (capturedRequest && reply.stopReason !== "error" && reply.stopReason !== "aborted") {
+            const usage = reply.usage;
+            const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
+            if (inputTokens > 0) capturedRequest.inputTokens = inputTokens;
+          }
+        }).catch(() => {});
+        return stream;
       },
       // A vendor account has no long-lived key. Leaving it unset keeps pi-ai
       // from overriding the auth the provider just resolved for this request.
@@ -3188,6 +3214,10 @@ Delegation rules:
 
   private appendLiveEntry(id: string, message: AgentMessage): void {
     if (!id || this.fullEntries.some((entry) => entry.id === id)) return;
+    if (message.role === "user" && this.imageRetentionRun?.captureFirstUser &&
+        this.imageRetentionRun.userId === undefined) {
+      this.imageRetentionRun.userId = id;
+    }
     this.fullEntries.push({
       type: "message",
       id,
@@ -3897,6 +3927,27 @@ Delegation rules:
       executionMode: "parallel",
       execute: async (_toolCallId, params) => {
         try {
+          const requestedPath = String((params as { path?: unknown }).path ?? "");
+          const internalRef = /^\s*context-image(?:\s*:|$)/i.test(requestedPath);
+          if (internalRef && !visionFromModelConfig(this.provider.modelConfig)) {
+            throw new Error("The current model does not support images. Switch to an image-capable model and retry; the original has not been deleted.");
+          }
+          // Durable tool sources are independent of the current model's vision
+          // projection. Never add this recovery-only history to provider context.
+          const recoveryEntries: MessageEntry[] = internalRef ? this.transcriptHistory
+            .filter(row => row.role === "tool" && !row.parentToolCallId)
+            .map((row, seq) => ({ type: "message", id: row.id, seq, parentId: null,
+              timestamp: timestampMs(row.createdAt), message: toolResultFromUi(row, timestampMs(row.createdAt), true) })) : [];
+          const original = resolveContextImage(requestedPath, [...this.fullEntries, ...recoveryEntries], MAX_VIEW_IMAGE_BYTES);
+          if (original) {
+            return {
+              content: [
+                { type: "text" as const, text: `Loaded original session image for visual inspection: ${requestedPath}.` },
+                original,
+              ],
+              details: { path: requestedPath, mimeType: original.mimeType, size: Buffer.byteLength(original.data, "base64") },
+            };
+          }
           const imagePath = await resolveViewImagePath(
             String((params as { path?: unknown }).path ?? ""),
             {
@@ -7009,8 +7060,9 @@ Delegation rules:
 
     const job: BackgroundCompactionJob = {
       snapshot: {
-        entries: this.entriesWithCompaction(),
+        entries: structuredClone(this.entriesWithCompaction()),
         throughMessageId,
+        request: this.lastCompactionRequest && structuredClone(this.lastCompactionRequest),
       },
       retentionMode,
       abort: new AbortController(),
@@ -7324,10 +7376,18 @@ Delegation rules:
    */
   private reduceRequestContext(messages: AgentMessage[]) {
     const budget = this.contextBudget(messages);
-    return reduceRequestContext(messages, {
+    const reduced = reduceRequestContext(messages, {
       pressureTokens: budget.tokens,
       hardLimit: budget.hardLimit,
     });
+    const converted = (values: AgentMessage[]) => alignRetainedReasoningIdentity(
+      convertToLlm(normalizeToolCallPairs(values)), this.reasoningReplayIdentity(),
+    );
+    // Record the paired source before any extension or later turn can mutate it.
+    this.compactionRequestLineage = structuredClone({
+      source: converted(messages), sent: converted(reduced.messages),
+    });
+    return reduced;
   }
 
   /**
@@ -7945,6 +8005,10 @@ Delegation rules:
         usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? checkpoint.throughMessageId,
       },
     };
+    checkpoint = retainCompactionImages(checkpoint, this.fullEntries, checkpoint.throughMessageId, this.activeCompaction,
+      // Before the initial append, or on a restored/manual continuation, the
+      // run origin is unknown: explicit unresolved identity protects all images.
+      this.imageRetentionRun ? this.imageRetentionRun.userId ?? "" : undefined);
     const compactedBudget = this.contextBudget(
       this.liveSessionContext(checkpoint).messages,
     );
@@ -8062,12 +8126,25 @@ Delegation rules:
     preparation: ShapedPreparation,
     signal: AbortSignal,
   ): Promise<Awaited<ReturnType<typeof compact>>> {
+    const models = withCompactionRequestHeaders(this.models, this.provider, this.sessionId);
+    const completeSimple: Models["completeSimple"] = async (model, context, options) => {
+      const response = await models.completeSimple(model, context, options);
+      // Leave transient errors/abort to pi's existing retry/result handling.
+      if (response.stopReason !== "error" && response.stopReason !== "aborted") {
+        validateCompactionResponse(response, signal);
+      }
+      return response;
+    };
+    const validatedModels = new Proxy(models, {
+      get: (target, property, receiver) => property === "completeSimple"
+        ? completeSimple : Reflect.get(target, property, receiver),
+    });
     return compact(
       preparation,
       // The summary is a provider request like any other turn, but
       // pi-agent-core builds its options itself and never reaches `streamFn`,
       // so the headers have to ride on the collection.
-      withCompactionRequestHeaders(this.models, this.provider, this.sessionId),
+      validatedModels,
       this.model,
       COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
       // Compaction is a short bookkeeping summary, not a user-facing answer.
@@ -8137,7 +8214,9 @@ Delegation rules:
     retentionMode: CompactionRetentionMode,
     snapshot?: CompactionSnapshot,
   ): Promise<CheckpointBuild> {
-    const entries = snapshot?.entries ?? this.entriesWithCompaction();
+    const entries = snapshot?.entries ?? structuredClone(this.entriesWithCompaction());
+    const requestSnapshot = snapshot ? snapshot.request : this.lastCompactionRequest;
+    const summaryModel = this.thinkingLevel === "omit" ? omitThinkingModel(this.model) : this.model;
     const throughMessageId =
       snapshot?.throughMessageId ?? this.fullEntries.at(-1)?.id;
     const context = buildSessionContext(entries, this.reasoningReplayIdentity());
@@ -8170,11 +8249,22 @@ Delegation rules:
       );
     }
 
+    const cached = await planCachedSummary({
+      snapshot: requestSnapshot,
+      model: summaryModel,
+      messages: alignRetainedReasoningIdentity(
+        convertToLlm(normalizeToolCallPairs(context.messages)),
+        this.reasoningReplayIdentity(),
+      ),
+      preparation: preparation.value,
+      instructions: COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
+      contextWindow: budget.hardLimit + budget.requestHeadroom,
+    });
     const summaryInput = this.fitSummaryInputToBudget(preparation.value, budget);
     const chunks = summaryInput
       ? undefined
       : this.planSummaryRequests(preparation.value, budget);
-    if (!summaryInput && !chunks) {
+    if (!cached.plan && !summaryInput && !chunks) {
       return {
         ok: false,
         entries,
@@ -8187,14 +8277,43 @@ Delegation rules:
     }
 
     let result: Awaited<ReturnType<typeof compact>>;
+    let summaryRequestFallbackReason = cached.fallbackReason;
+    let summaryRequestMode = cached.plan ? "cached_suffix" : "text_fallback";
+    const textSummary = async () => {
+      signal.throwIfAborted();
+      if (summaryInput) return this.generateCompaction(summaryInput, signal);
+      if (chunks) return this.generateChunkedCompaction(preparation.value!, chunks, signal);
+      throw new Error("Compaction summary input exceeds the safe model budget");
+    };
     try {
-      result = summaryInput
-        ? await this.generateCompaction(summaryInput, signal)
-        : await this.generateChunkedCompaction(
-            preparation.value,
-            chunks!,
+      if (!cached.plan) result = await textSummary();
+      else try {
+        result = await generateCachedCompaction({
+            plan: cached.plan,
+            preparation: preparation.value,
+            model: summaryModel,
+            models: this.models,
             signal,
-          );
+            requestOptions: (requestContext, options) => this.withExtensionProviderHooks(
+              compactionRequestOptions({
+                provider: this.provider,
+                sessionId: this.sessionId,
+                model: summaryModel,
+                context: requestContext,
+                options,
+              }),
+              summaryModel,
+            ),
+          });
+      } catch (error) {
+        if (signal.aborted || !(error instanceof CachedSummaryFallback)) throw error;
+        // One representation downgrade only. Auth/rate-limit/transient failures
+        // retain their existing bounded retry semantics; abort never falls back.
+        summaryRequestMode = "text_fallback";
+        summaryRequestFallbackReason = error.reason;
+        result = await textSummary();
+        if (result.ok) result.value.usage = addSummaryUsage(error.usage, result.value.usage);
+      }
     } catch (error) {
       return {
         ok: false,
@@ -8203,7 +8322,7 @@ Delegation rules:
         preparation: preparation.value,
         tokensBefore: preparation.value.tokensBefore,
         message: error instanceof Error ? error.message : String(error),
-        recoverable: !signal.aborted,
+        recoverable: !signal.aborted && !(error instanceof Error && error.name === "AbortError"),
       };
     }
     if (!result.ok) {
@@ -8247,6 +8366,8 @@ Delegation rules:
           ...(isRecord(result.value.details) ? result.value.details : {}),
           strategy: "summary" satisfies CompactionStrategy,
           summaryPolicy: "full_summary",
+          summaryRequestMode,
+          ...(summaryRequestFallbackReason ? { summaryRequestFallbackReason } : {}),
           summaryOriginalChars: result.value.summary.length,
           summaryStoredChars: summary.length,
           retainedTailMode: retentionMode,
@@ -9256,18 +9377,24 @@ Delegation rules:
   }
 
   private activeRun?: Promise<{ turnId: string }>;
+  /** Run-scoped identity, not the latest steering user or an assistant stop. */
+  private imageRetentionRun?: { captureFirstUser: boolean; userId?: string };
 
   /** Track the entire run, including retry sleeps, tools and delegate waits. */
   private async trackRun(start: () => Promise<{ turnId: string }>): Promise<{ turnId: string }> {
     if (this.activeRun) {
       throw Object.assign(new Error("session already has an active turn"), { errorCode: "AGENT_BUSY" });
     }
+    this.imageRetentionRun = { captureFirstUser: false };
     const run = start();
     this.activeRun = run;
     try {
       return await run;
     } finally {
-      if (this.activeRun === run) this.activeRun = undefined;
+      if (this.activeRun === run) {
+        this.activeRun = undefined;
+        this.imageRetentionRun = undefined;
+      }
     }
   }
 
@@ -9414,6 +9541,7 @@ Delegation rules:
       content: instruction,
       timestamp: Date.now(),
     };
+    if (this.imageRetentionRun) this.imageRetentionRun.captureFirstUser = true;
     this.appendLiveEntry(internalId, internalMessage);
     this.agent.state.messages = this.liveSessionContext().messages;
     this.setAgentActivity({ phase: "starting", since: Date.now() });
@@ -9480,6 +9608,7 @@ Delegation rules:
     this.resetDeferredToolsForPrompt();
     this.pathInstructionClaims.clear();
     this.pendingUserMessageId = userMessageId;
+    if (this.imageRetentionRun) this.imageRetentionRun.captureFirstUser = true;
     this.resetRunRecoveryState();
     this.approvedGoalExecutionId = undefined;
     this.autonomousExecution = false;

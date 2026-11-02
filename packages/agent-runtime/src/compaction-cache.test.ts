@@ -1,0 +1,210 @@
+import { describe, expect, it, vi } from "vitest";
+import type { CompactionPreparation } from "@earendil-works/pi-agent-core";
+import type { Api, AssistantMessage, Context, Model, Models } from "@earendil-works/pi-ai";
+import { captureCompactionRequest, generateCachedCompaction, planCachedSummary, validateCompactionResponse } from "./compaction-cache.js";
+
+const model = { id: "model", provider: "provider", api: "openai-completions", baseUrl: "https://invalid.test",
+  reasoning: true, contextWindow: 256_000, maxTokens: 8_000 } as Model<Api>;
+const response = (overrides: Partial<AssistantMessage> = {}): AssistantMessage => ({
+  role: "assistant", api: model.api, provider: model.provider, model: model.id,
+  content: [{ type: "text", text: "  full summary\n" + "facts ".repeat(4_000) + " END  " }],
+  stopReason: "stop", timestamp: 2,
+  usage: { input: 123, output: 45, cacheRead: 67, cacheWrite: 8, totalTokens: 243,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, ...overrides,
+});
+function fixture() {
+  const context: Context = {
+    systemPrompt: "unchanged ordinary system",
+    tools: [{ name: "Read", description: "Read file", parameters: { type: "object", properties: {} } as any }],
+    messages: [
+      { role: "user", content: [{ type: "text", text: "unique original history" },
+        { type: "image", mimeType: "image/png", data: "aGVsbG8=" }], timestamp: 1 },
+      response({ content: [{ type: "thinking", thinking: "signed reasoning", thinkingSignature: "signature" },
+        { type: "text", text: "evidence" }] }),
+    ],
+  };
+  const preparation: CompactionPreparation = {
+    messagesToSummarize: context.messages, turnPrefixMessages: [], retainedTail: [], isSplitTurn: false,
+    tokensBefore: 100, fileOps: { read: new Set(), edited: new Set(), written: new Set() },
+    previousSummary: "previous facts", settings: { enabled: true, reserveTokens: 10_000, keepRecentTokens: 100 },
+  };
+  return { context, preparation, snapshot: captureCompactionRequest(model, context, {
+    cacheRetention: "long", sessionId: "session", reasoning: "high", apiKey: "DO NOT RETAIN",
+    headers: { Authorization: "DO NOT RETAIN" },
+  }) };
+}
+async function plan(overrides: Partial<Parameters<typeof planCachedSummary>[0]> = {}) {
+  const f = fixture();
+  return planCachedSummary({ ...f, model, messages: f.context.messages,
+    instructions: "DECAY INSTRUCTIONS", contextWindow: model.contextWindow, ...overrides });
+}
+
+describe("cache-friendly compaction request", () => {
+  it("preserves exact system/tools/history/images/reasoning and only appends the production suffix", async () => {
+    const f = fixture();
+    const pending = plan({ snapshot: f.snapshot, messages: f.context.messages });
+    const original = structuredClone(f.context);
+    f.context.systemPrompt = "future system";
+    f.context.messages.push({ role: "user", content: "future message", timestamp: 3 });
+    f.snapshot.context.messages[0].content = "mutated snapshot";
+    const decision = await pending;
+    expect(decision.plan).toBeDefined();
+    const request = decision.plan!;
+    expect(request.context.systemPrompt).toBe(original.systemPrompt);
+    expect(request.context.tools).toEqual(original.tools);
+    expect(request.context.messages.slice(0, -1)).toEqual(original.messages);
+    const suffix = JSON.stringify(request.context.messages.at(-1));
+    expect(suffix).toContain("# Goal");
+    expect(suffix).toContain("context summarization assistant");
+    expect(suffix).toContain("DECAY INSTRUCTIONS");
+    expect(suffix).toContain("previous facts");
+    expect(suffix).toContain("do not call or execute any tools");
+    expect(suffix).not.toContain("unique original history");
+    expect(JSON.stringify(request)).not.toContain("future");
+    expect(JSON.stringify(request.options)).not.toContain("DO NOT RETAIN");
+    expect(request.options).toMatchObject({ cacheRetention: "long", sessionId: "session", reasoning: "high" });
+  });
+
+  it("appends only frozen boundary messages after an older cached prefix", async () => {
+    const f = fixture();
+    const tail = { role: "user" as const, content: "frozen tail", timestamp: 3 };
+    const decision = await plan({ snapshot: f.snapshot, messages: [...f.context.messages, tail] });
+    expect(decision.plan!.context.messages.slice(0, -1)).toEqual([...f.context.messages, tail]);
+  });
+
+  it.each([
+    ["no snapshot", { snapshot: undefined }, "no_request_snapshot"],
+    ["model changed", { model: { ...model, id: "other" } }, "model_mismatch"],
+    ["provider changed", { model: { ...model, provider: "other" } }, "model_mismatch"],
+    ["endpoint changed", { model: { ...model, baseUrl: "https://other.invalid" } }, "model_mismatch"],
+    ["small capacity", { contextWindow: 10_000 }, "insufficient_capacity"],
+    ["future snapshot", { messages: [] }, "snapshot_prefix_mismatch"],
+  ] as const)("falls back for %s", async (_label, overrides, reason) => {
+    expect(await plan(overrides as any)).toEqual({ fallbackReason: reason });
+  });
+
+  it("bounds large images, tool schemas and provider-reported occupancy", async () => {
+    for (const kind of ["images", "tools", "usage"]) {
+      const f = fixture();
+      if (kind === "images") f.context.messages[0].content = [{ type: "image", mimeType: "image/png", data: "x".repeat(1_000_000) }];
+      if (kind === "tools") f.context.tools![0].description = "x".repeat(1_000_000);
+      const snapshot = captureCompactionRequest(model, f.context, {});
+      if (kind === "usage") snapshot.inputTokens = 250_000;
+      expect(await plan({ snapshot, messages: f.context.messages }))
+        .toEqual({ fallbackReason: "insufficient_capacity" });
+    }
+  });
+
+  it("uses normal completeSimple with original cache/session/reasoning and preserves full text/usage", async () => {
+    const decision = await plan();
+    const resultMessage = response();
+    const completeSimple = vi.fn().mockResolvedValue(resultMessage);
+    const hook = vi.fn((_context, options) => ({ ...options, headers: { "X-Team": "team" } }));
+    const result = await generateCachedCompaction({ plan: decision.plan!, preparation: fixture().preparation,
+      model, models: { completeSimple } as unknown as Models, signal: new AbortController().signal, requestOptions: hook });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.summary).toBe((resultMessage.content[0] as any).text);
+      expect(result.value.usage).toEqual(resultMessage.usage);
+    }
+    expect(completeSimple).toHaveBeenCalledExactlyOnceWith(model, decision.plan!.context,
+      expect.objectContaining({ sessionId: "session", cacheRetention: "long", reasoning: "high", headers: { "X-Team": "team" } }));
+    expect(hook).toHaveBeenCalledOnce();
+  });
+
+  it.each(["length", "aborted", "error", "toolUse"] as const)("rejects %s", (stopReason) => {
+    expect(() => validateCompactionResponse(response({ stopReason }))).toThrow();
+  });
+  it("rejects tool output even when marked stop, empty text, and a cancelled successful reply", () => {
+    expect(() => validateCompactionResponse(response({ content: [
+      { type: "text", text: "summary" }, { type: "toolCall", id: "call", name: "Read", arguments: {} },
+    ] }))).toThrow("tool call");
+    expect(() => validateCompactionResponse(response({ content: [{ type: "text", text: "  " }] }))).toThrow("empty");
+    expect(() => validateCompactionResponse(response(), AbortSignal.abort())).toThrow("aborted");
+  });
+
+  it("never calls a provider after cancellation", async () => {
+    const decision = await plan();
+    const completeSimple = vi.fn();
+    await expect(generateCachedCompaction({ plan: decision.plan!, preparation: fixture().preparation,
+      model, models: { completeSimple } as unknown as Models, signal: AbortSignal.abort(), requestOptions: (_c, o) => o })).rejects.toThrow();
+    expect(completeSimple).not.toHaveBeenCalled();
+  });
+
+  it("admits ordinary text at the production background threshold with output reserved", async () => {
+    const context: Context = { systemPrompt: "system", messages: [{ role: "user",
+      content: "a".repeat(Math.floor(256_000 * 0.855) * 4), timestamp: 1 }] };
+    const decision = await plan({ messages: context.messages, snapshot: captureCompactionRequest(model, context, {}) });
+    expect(decision.plan).toBeDefined();
+  });
+
+  it("retries transient failures without disabling cache or mixing failed usage", async () => {
+    vi.useFakeTimers();
+    try {
+      const decision = await plan();
+      const good = response();
+      const completeSimple = vi.fn()
+        .mockResolvedValueOnce(response({ stopReason: "error", errorMessage: "503 Service Unavailable" }))
+        .mockResolvedValueOnce(good);
+      const pending = generateCachedCompaction({ plan: decision.plan!, preparation: fixture().preparation,
+        model, models: { completeSimple } as unknown as Models, signal: new AbortController().signal, requestOptions: (_c, o) => o });
+      await vi.runAllTimersAsync();
+      const result = await pending;
+      expect(completeSimple).toHaveBeenCalledTimes(2);
+      expect(completeSimple.mock.calls[0][2]).toBe(completeSimple.mock.calls[1][2]);
+      expect(completeSimple.mock.calls[1][2].cacheRetention).toBe("long");
+      expect(result.ok && result.value.usage).toEqual(good.usage);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("counts 258K input, system/tools and reserved output only once in a 312K window", async () => {
+    const largeModel = { ...model, contextWindow: 312_000, maxTokens: 32_000 };
+    const context: Context = { systemPrompt: "s".repeat(8_000),
+      tools: fixture().context.tools,
+      messages: [{ role: "user", content: "h".repeat(250_000 * 4), timestamp: 1 }] };
+    const snapshot = captureCompactionRequest(largeModel, context, {});
+    snapshot.inputTokens = 258_000;
+    const decision = await plan({ model: largeModel, contextWindow: 312_000, snapshot,
+      messages: context.messages, preparation: { ...fixture().preparation,
+        settings: { enabled: true, reserveTokens: 31_200, keepRecentTokens: 28_080 } } });
+    expect(decision.plan).toBeDefined();
+    expect(decision.plan!.options.maxTokens).toBe(24_960);
+  });
+
+  function measuredImageFixture(inputTokens: number | undefined = 112_781) {
+    const imageModel = { ...model, contextWindow: 258_000 };
+    const images = Array.from({ length: 12 }, () => ({ type: "image" as const,
+      mimeType: "image/png", data: "x".repeat(24_000) }));
+    const context: Context = { systemPrompt: "ordinary system", tools: fixture().context.tools,
+      messages: [{ role: "user", content: images, timestamp: 1 }] };
+    const snapshot = captureCompactionRequest(imageModel, context, { cacheRetention: "long" });
+    snapshot.inputTokens = inputTokens;
+    return { model: imageModel, contextWindow: 258_000, snapshot, messages: context.messages };
+  }
+
+  it("uses measured 112781 input for 12 old images in the unchanged 258000 window", async () => {
+    const input = measuredImageFixture();
+    const decision = await plan(input);
+    expect(decision.plan).toBeDefined();
+    expect(decision.plan!.context.messages.slice(0, -1)).toEqual(input.messages);
+    expect(decision.plan!.context.messages).toHaveLength(2);
+    expect(input.model.contextWindow).toBe(258_000);
+  });
+
+  it("still rejects excessive newly appended images with measured old-image usage", async () => {
+    const input = measuredImageFixture();
+    const newImages: Context["messages"][number] = { role: "user", timestamp: 2,
+      content: Array.from({ length: 12 }, () => ({ type: "image" as const,
+        mimeType: "image/png", data: "tiny-but-unknown-vision-cost" })) };
+    expect(await plan({ ...input, messages: [...input.messages, newImages] }))
+      .toEqual({ fallbackReason: "insufficient_capacity" });
+  });
+
+  it.each([undefined, NaN, Infinity, -Infinity, -1, 0])(
+    "uses conservative whole-request image sizing for unusable measured input %s", async (inputTokens) => {
+      const input = measuredImageFixture();
+      input.snapshot.inputTokens = inputTokens;
+      expect(await plan(input)).toEqual({ fallbackReason: "insufficient_capacity" });
+    },
+  );
+});
