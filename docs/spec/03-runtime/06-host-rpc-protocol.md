@@ -38,8 +38,26 @@ host and is handled by the normal Electron supervision path.
 ### 2.1 Runtime admission and backpressure
 
 Host-core does not create an unbounded task or subprocess for every request.
-The RPC dispatcher caps active requests at 32. `tools.execute` then enters a
-bounded execution budget:
+The RPC dispatcher caps active requests at **32 total**, including requests
+waiting for permission, a lock, or a tool execution slot. Of these, 28 are
+general slots and 4 are reserved for an exact allowlist: `permissions.resolve`,
+`tools.abort`, `plugins.resolveExecution`, `session.configure`, `settings.get`,
+and `providers.list`. Allowlisted calls try a general slot first, then a reserved
+slot. The first three methods unblock pending work; the latter three protect
+model selection and its local metadata follow-ups. Bulk requests (including
+`tools.execute`, `session.getContext`, and `session.get`) never borrow reserved
+slots. Exhausting the applicable slots still returns JSON-RPC `-32029` /
+`HOST_OVERLOADED`; request task completion, error, or cancellation returns its
+slot through an owned RAII permit. There is no new request timeout or automatic
+cancellation of admitted writes.
+
+This is admission protection, not lock priority: all admitted handlers still
+follow the existing global `AppState` lock discipline, and configuration may
+wait behind a lock holder. Four simultaneous reserved requests can exhaust the
+reserve as well; this does not guarantee latency or eliminate every source of
+blocking.
+
+`tools.execute` then enters a separate bounded execution budget:
 
 - 16 total tool executions
 - 4 concurrent `Bash` processes globally, 2 per session
