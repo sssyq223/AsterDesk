@@ -352,6 +352,8 @@ export const es = {
     "sideAskSearch": "Search side questions",
     "sideAskNoResults": "No matching side questions",
     "forkResponse": "Rama de esta respuesta",
+    "forkPending": "Creando rama…",
+    "forkTargetMissing": "La conversación o respuesta ya no está disponible. Vuelve a abrir la conversación e inténtalo de nuevo.",
     "editMessage": "Editar y reenviar",
     "cancelEdit": "Cancelar",
     "retryEdit": "Reintentar",

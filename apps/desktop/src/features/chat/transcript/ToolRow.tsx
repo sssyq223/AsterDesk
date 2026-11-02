@@ -9,6 +9,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -70,7 +71,6 @@ import { TooltipButton } from "../../../components/ui";
 import { DisclosureAnchorContext } from "../../../lib/disclosure-anchor-context";
 import {
   AssistantErrorMessage,
-  collectImageGallery,
   DisclosureCollapseRail,
   ImageLightbox,
   type ImageLightboxItem,
@@ -259,7 +259,7 @@ export const ToolRow = memo(function ToolRow({
           ...(nestedReport ? { hideDelegateReport: true } : {}),
         })
       : null;
-  const generatedImages = generatedToolImages(detailMessage);
+  const generatedImages = useMemo(() => generatedToolImages(detailMessage), [detailMessage.toolResult]);
   const outcome =
     variant === "topology" ? subagentOutcome(message, delegationStatuses) : null;
   // A bare `running` Task row (no delegation result yet) is still being
@@ -618,7 +618,8 @@ export const ToolRow = memo(function ToolRow({
             <GeneratedToolImage
               key={`${message.id}-${index}`}
               image={image}
-              galleryId={`tool-${message.id}`}
+              images={generatedImages}
+              index={index}
             />
           ))}
         </div>
@@ -633,73 +634,55 @@ export const ToolRow = memo(function ToolRow({
   </ToolRowView>;
 }, toolRowPropsEqual);
 
-type GeneratedToolImage = { data: string; mimeType: string };
-
-function generatedToolImages(message: UiMessage): GeneratedToolImage[] {
+function generatedToolImages(message: UiMessage): ImageLightboxItem[] {
   const raw = message.toolResult;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
   const content = (raw as { content?: unknown }).content;
   if (!Array.isArray(content)) return [];
   return content.flatMap((item) => {
     if (
-      item &&
-      typeof item === "object" &&
-      !Array.isArray(item) &&
+      item && typeof item === "object" && !Array.isArray(item) &&
       (item as { type?: unknown }).type === "image" &&
       typeof (item as { data?: unknown }).data === "string" &&
       typeof (item as { mimeType?: unknown }).mimeType === "string"
     ) {
-      return [
-        {
-          data: (item as { data: string }).data,
-          mimeType: (item as { mimeType: string }).mimeType,
-        },
-      ];
+      return [{
+        name: "generated-image.png",
+        dataUrl: `data:${(item as { mimeType: string }).mimeType};base64,${(item as { data: string }).data}`,
+      }];
     }
     return [];
   });
 }
 
-function GeneratedToolImage({ image, galleryId }: { image: GeneratedToolImage; galleryId: string }) {
-  const [preview, setPreview] = useState<{ images: ImageLightboxItem[]; index: number } | null>(null);
-  const attachment = {
-    kind: "image" as const,
-    name: "generated-image.png",
-    ref: `data:${image.mimeType};base64,${image.data}`,
-    mimeType: image.mimeType,
-  };
-  const openPreview = () => {
-    const fallback = { name: attachment.name, dataUrl: attachment.ref };
-    const collected = collectImageGallery(galleryId, fallback);
-    setPreview({
-      images: collected,
-      index: Math.max(0, collected.findIndex((entry) => entry.dataUrl === attachment.ref)),
-    });
-  };
+function GeneratedToolImage({ image, images, index }: {
+  image: ImageLightboxItem;
+  images: ImageLightboxItem[];
+  index: number;
+}) {
+  const [preview, setPreview] = useState(false);
+  // The gallery already belongs to this tool result. Do not duplicate large
+  // image strings in DOM attributes and read them back on every click.
   return (
     <>
       <button
         type="button"
         className="message-attachment-image"
         role="listitem"
-        data-image-gallery={galleryId}
-        data-image-preview-src={attachment.ref}
-        data-image-preview-name={attachment.name}
-        onClick={openPreview}
+        onClick={() => setPreview(true)}
       >
-        <img src={attachment.ref} alt={attachment.name} />
+        <img src={image.dataUrl} alt={image.name} />
       </button>
       {preview ? (
         <ImageLightbox
-          images={preview.images}
-          initialIndex={preview.index}
-          onClose={() => setPreview(null)}
+          images={images}
+          initialIndex={index}
+          onClose={() => setPreview(false)}
         />
       ) : null}
     </>
   );
 }
-
 
 /**
  * What a delegate did, nested under the `Task` call that spawned it.

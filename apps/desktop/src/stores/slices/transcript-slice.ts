@@ -466,6 +466,10 @@ export function createTranscriptSlice({
       const stoppedTurnId = stateBeforeAbort.agentStatuses[sessionId]?.currentTurnId;
       const submittedDraft = runtime.submittedComposerDrafts.get(sessionId);
       const native = stateBeforeAbort.sessions.find((session) => session.id === sessionId)?.source === "pi-native";
+      // Capture identity before awaiting abort; never undo a newer user's prompt.
+      const stoppedUserId = stateBeforeAbort.messages
+        .slice(submittedDraft?.messageCountBeforeSend ?? 0)
+        .findLast((message) => message.role === "user")?.id;
       const preserveSteering = stateBeforeAbort.messages
         .slice(submittedDraft?.messageCountBeforeSend ?? 0)
         .findLast((message) => message.role === "user")?.steering;
@@ -576,8 +580,10 @@ export function createTranscriptSlice({
         if (!fullMessages && get().activeSessionId === sessionId && isOriginalTurn()) {
           // Offline undo is local only: never rewrite an unseen durable history.
           const local = resolveComposerSmartStop(get().messages, submittedDraft);
-          if (local.kind === "restore") {
-            const removed = new Set(get().messages.filter(row => !local.kept.some(kept => kept.id === row.id)).map(row => row.id));
+          const localTail = local.kind === "restore" ? get().messages.slice(local.kept.length) : [];
+          if (local.kind === "restore" && (!localTail.length || localTail[0].id === stoppedUserId)
+              && !localTail.some(message => message.steering || message.sessionMessage)) {
+            const removed = new Set(localTail.map(row => row.id));
             runtime.cacheSessionTranscript(sessionId, local.kept, get().sessionHistory[sessionId]);
             set(current => ({
               messages: local.kept,
@@ -610,7 +616,16 @@ export function createTranscriptSlice({
           : submittedDraft);
         if (fullStop.kind === "restore") {
           try {
-            if (fullStop.kept.length < merged.length) await api.replaceSessionMessages(sessionId, fullStop.kept);
+            if (fullStop.kept.length < merged.length) {
+              const tail = merged.slice(fullStop.kept.length);
+              if (!stoppedUserId || tail[0]?.id !== stoppedUserId) {
+                throw new Error("Smart-stop target changed; transcript was not changed");
+              }
+              await api.replaceSessionMessages(sessionId, [], undefined, {
+                targetUserId: stoppedUserId,
+                expectedTailIds: tail.map((message) => message.id),
+              });
+            }
           } catch (error) {
             submittedDraft?.resolveAbort?.(false);
             runtime.submittedComposerDrafts.delete(sessionId);
@@ -621,8 +636,8 @@ export function createTranscriptSlice({
             submittedDraft?.resolveAbort?.(false);
             return;
           }
-          const keptIds = new Set(fullStop.kept.map((message) => message.id));
-          const kept = get().messages.filter((message) => keptIds.has(message.id));
+          const removedIds = new Set(merged.slice(fullStop.kept.length).map((message) => message.id));
+          const kept = get().messages.filter((message) => !removedIds.has(message.id));
           const window = get().sessionHistory[sessionId];
           runtime.cacheSessionTranscript(sessionId, kept, window);
           runtime.submittedComposerDrafts.delete(sessionId);
@@ -632,7 +647,7 @@ export function createTranscriptSlice({
             return {
               messages: kept,
               retainedTranscripts: current.retainedTranscripts[sessionId] ? { ...current.retainedTranscripts, [sessionId]: kept } : current.retainedTranscripts,
-              transcriptViews: view ? { ...current.transcriptViews, [sessionId]: { ...view, messages: view.messages.filter((message) => keptIds.has(message.id)) } } : current.transcriptViews,
+              transcriptViews: view ? { ...current.transcriptViews, [sessionId]: { ...view, messages: view.messages.filter((message) => !removedIds.has(message.id)) } } : current.transcriptViews,
               composerPrefill: { ...fullStop.draft, sessionId },
             };
           });

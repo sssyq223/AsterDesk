@@ -64,6 +64,15 @@ pub struct ToolPermit {
     _session_mutation: Option<OwnedSemaphorePermit>,
 }
 
+// Own the queue count across every exit, including a dropped acquire future.
+struct QueuedTool<'a>(&'a AtomicUsize);
+
+impl Drop for QueuedTool<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct ToolBudgetSnapshot {
     pub active: usize,
@@ -124,8 +133,8 @@ impl ToolBudget {
         }
 
         let queue_depth = self.queued.fetch_add(1, Ordering::SeqCst) + 1;
+        let _queued = QueuedTool(&self.queued);
         if queue_depth > MAX_QUEUED_TOOLS {
-            self.queued.fetch_sub(1, Ordering::SeqCst);
             return Err(AdmissionError::QueueFull { queue_depth });
         }
 
@@ -139,7 +148,6 @@ impl ToolBudget {
             ),
         )
         .await;
-        self.queued.fetch_sub(1, Ordering::SeqCst);
 
         match result {
             Ok(permit) => Ok(permit),
@@ -191,16 +199,14 @@ impl ToolBudget {
         session: Arc<Semaphore>,
         session_mutation: Option<Arc<Semaphore>>,
     ) -> Option<ToolPermit> {
-        // Reserve the narrow per-session mutation slot first. This keeps a
-        // queued second Write/Edit from consuming a global mutation permit
-        // while it waits for the first mutation in the same session.
+        // Match acquire_all's narrow-to-wide order, including the fast path.
         let session_mutation_permit = match session_mutation {
             Some(semaphore) => Some(semaphore.try_acquire_owned().ok()?),
             None => None,
         };
-        let total_permit = total.try_acquire_owned().ok()?;
-        let class_permit = class.try_acquire_owned().ok()?;
         let session_permit = session.try_acquire_owned().ok()?;
+        let class_permit = class.try_acquire_owned().ok()?;
+        let total_permit = total.try_acquire_owned().ok()?;
         Some(ToolPermit {
             _total: total_permit,
             _class: class_permit,
@@ -215,9 +221,10 @@ impl ToolBudget {
         session: Arc<Semaphore>,
         session_mutation: Option<Arc<Semaphore>>,
     ) -> ToolPermit {
-        // Keep the per-session mutation permit outside the global capacity
-        // wait so one session cannot reserve global slots while its earlier
-        // mutation is still running.
+        // One order for every caller: session mutation -> session -> class ->
+        // total. Session queues cannot reserve global class slots, and a busy
+        // class cannot reserve total slots needed by other classes. No holder
+        // waits for a narrower permit, so there is no acquisition cycle.
         let session_mutation_permit = match session_mutation {
             Some(semaphore) => Some(
                 semaphore
@@ -227,18 +234,19 @@ impl ToolBudget {
             ),
             None => None,
         };
-        let total_permit = total
-            .acquire_owned()
-            .await
-            .expect("tool total semaphore cannot be closed");
-        let class_permit = class
-            .acquire_owned()
-            .await
-            .expect("tool class semaphore cannot be closed");
         let session_permit = session
             .acquire_owned()
             .await
             .expect("tool session semaphore cannot be closed");
+        let class_permit = class
+            .acquire_owned()
+            .await
+            .expect("tool class semaphore cannot be closed");
+        // Acquire last so snapshot.active counts only fully admitted work.
+        let total_permit = total
+            .acquire_owned()
+            .await
+            .expect("tool total semaphore cannot be closed");
         ToolPermit {
             _total: total_permit,
             _class: class_permit,
@@ -321,5 +329,219 @@ mod tests {
             .unwrap()
             .unwrap()
             .is_ok());
+    }
+
+    // Poll once to establish the exact waiting point, without scheduler sleeps.
+    async fn assert_pending<F: std::future::Future>(future: std::pin::Pin<&mut F>) {
+        let mut future = future;
+        std::future::poll_fn(|cx| {
+            assert!(future.as_mut().poll(cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+    }
+
+    async fn assert_admitted<
+        F: std::future::Future<Output = Result<super::ToolPermit, super::AdmissionError>>,
+    >(
+        future: std::pin::Pin<&mut F>,
+    ) -> super::ToolPermit {
+        let mut future = future;
+        std::future::poll_fn(|cx| match future.as_mut().poll(cx) {
+            std::task::Poll::Ready(result) => std::task::Poll::Ready(result.unwrap()),
+            std::task::Poll::Pending => panic!("unrelated capacity must remain available"),
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn shell_queue_does_not_block_reads() {
+        let budget = ToolBudget::new();
+        let mut running = Vec::new();
+        for index in 0..4 {
+            running.push(
+                budget
+                    .acquire(&format!("running-{index}"), "Bash")
+                    .await
+                    .unwrap(),
+            );
+        }
+        let mut waiting = Vec::new();
+        for index in 0..12 {
+            let budget = budget.clone();
+            let mut future =
+                Box::pin(async move { budget.acquire(&format!("waiting-{index}"), "Bash").await });
+            assert_pending(future.as_mut()).await;
+            waiting.push(future);
+        }
+        let mut read = Box::pin(budget.acquire("reader", "Read"));
+        let permit = assert_admitted(read.as_mut()).await;
+        assert_eq!(budget.snapshot().active, 5);
+        assert_eq!(budget.snapshot().queued, 12);
+        drop((waiting, running, permit));
+        assert_eq!(budget.snapshot().queued, 0);
+        assert_eq!(budget.snapshot().active, 0);
+    }
+
+    #[tokio::test]
+    async fn session_queue_does_not_block_other_sessions() {
+        let budget = ToolBudget::new();
+        let mut running = Vec::new();
+        for _ in 0..4 {
+            running.push(budget.acquire("busy", "Read").await.unwrap());
+        }
+        let mut waiting = Vec::new();
+        for _ in 0..4 {
+            let mut future = Box::pin(budget.acquire("busy", "Read"));
+            assert_pending(future.as_mut()).await;
+            waiting.push(future);
+        }
+        let mut other = Box::pin(budget.acquire("other", "Read"));
+        let permit = assert_admitted(other.as_mut()).await;
+        assert_eq!(budget.snapshot().active, 5);
+        drop((waiting, running, permit));
+        assert_eq!(budget.snapshot().queued, 0);
+    }
+
+    #[tokio::test]
+    async fn cancelled_wait_returns_partial_permits_and_queue_slot() {
+        let budget = ToolBudget::new();
+        // Force the last admission stage to wait after the narrow permits.
+        let total = budget.total.clone().acquire_many_owned(16).await.unwrap();
+        let mut waiting = Box::pin(budget.acquire("cancelled", "Edit"));
+        assert_pending(waiting.as_mut()).await;
+        assert_eq!(budget.snapshot().queued, 1);
+        assert_eq!(budget.mutations.available_permits(), 1);
+        assert_eq!(
+            budget
+                .session_semaphore("cancelled")
+                .await
+                .available_permits(),
+            3
+        );
+        assert_eq!(
+            budget
+                .session_mutation_semaphore("cancelled")
+                .await
+                .available_permits(),
+            0
+        );
+        drop(waiting);
+        assert_eq!(budget.snapshot().queued, 0);
+        assert_eq!(budget.mutations.available_permits(), 2);
+        assert_eq!(
+            budget
+                .session_semaphore("cancelled")
+                .await
+                .available_permits(),
+            4
+        );
+        assert_eq!(
+            budget
+                .session_mutation_semaphore("cancelled")
+                .await
+                .available_permits(),
+            1
+        );
+        drop(total);
+        let mut next = Box::pin(budget.acquire("cancelled", "Edit"));
+        drop(assert_admitted(next.as_mut()).await);
+        assert_eq!(budget.snapshot().active, 0);
+    }
+
+    #[tokio::test]
+    async fn queue_full_and_drop_recover_exactly_once() {
+        let budget = ToolBudget::new();
+        let held = budget.shell.clone().acquire_many_owned(4).await.unwrap();
+        let mut waiting = Vec::new();
+        for _ in 0..super::MAX_QUEUED_TOOLS {
+            let mut future = Box::pin(budget.acquire("busy", "Bash"));
+            assert_pending(future.as_mut()).await;
+            waiting.push(future);
+        }
+        assert!(matches!(
+            budget.acquire("busy", "Bash").await,
+            Err(super::AdmissionError::QueueFull { .. })
+        ));
+        assert_eq!(budget.snapshot().queued, super::MAX_QUEUED_TOOLS);
+        drop(waiting);
+        assert_eq!(budget.snapshot().queued, 0);
+        drop(held);
+        let mut next = Box::pin(budget.acquire("busy", "Bash"));
+        drop(assert_admitted(next.as_mut()).await);
+        assert_eq!(budget.snapshot().queued, 0);
+    }
+
+    #[tokio::test]
+    async fn aborted_task_returns_queue_slot_and_partial_session_permit() {
+        let budget = ToolBudget::new();
+        let held = budget.shell.clone().acquire_many_owned(4).await.unwrap();
+        let waiting_budget = budget.clone();
+        let mut waiting = Box::pin(async move { waiting_budget.acquire("aborted", "Bash").await });
+        assert_pending(waiting.as_mut()).await;
+        assert_eq!(budget.snapshot().queued, 1);
+        assert_eq!(budget.snapshot().active, 0);
+        assert_eq!(
+            budget
+                .session_semaphore("aborted")
+                .await
+                .available_permits(),
+            3
+        );
+        let task = tokio::spawn(waiting);
+        task.abort();
+        assert!(task.await.err().unwrap().is_cancelled());
+        assert_eq!(budget.snapshot().queued, 0);
+        assert_eq!(
+            budget
+                .session_semaphore("aborted")
+                .await
+                .available_permits(),
+            4
+        );
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn queue_timeout_returns_partial_permits_and_count() {
+        let budget = ToolBudget::new();
+        let held = budget.total.clone().acquire_many_owned(16).await.unwrap();
+        assert!(matches!(
+            budget.acquire("timeout", "Edit").await,
+            Err(super::AdmissionError::QueueWaitTimeout)
+        ));
+        assert_eq!(budget.snapshot().queued, 0);
+        assert_eq!(budget.mutations.available_permits(), 2);
+        assert_eq!(
+            budget
+                .session_semaphore("timeout")
+                .await
+                .available_permits(),
+            4
+        );
+        assert_eq!(
+            budget
+                .session_mutation_semaphore("timeout")
+                .await
+                .available_permits(),
+            1
+        );
+        drop(held);
+    }
+
+    #[tokio::test]
+    async fn admitted_waiter_decrements_queue_exactly_once() {
+        let budget = ToolBudget::new();
+        let held = budget.shell.clone().acquire_many_owned(4).await.unwrap();
+        let mut waiting = Box::pin(budget.acquire("waiter", "Bash"));
+        assert_pending(waiting.as_mut()).await;
+        assert_eq!(budget.snapshot().queued, 1);
+        drop(held);
+        let permit = assert_admitted(waiting.as_mut()).await;
+        assert_eq!(budget.snapshot().queued, 0);
+        assert_eq!(budget.snapshot().active, 1);
+        drop((waiting, permit));
+        assert_eq!(budget.snapshot().queued, 0);
+        assert_eq!(budget.snapshot().active, 0);
     }
 }

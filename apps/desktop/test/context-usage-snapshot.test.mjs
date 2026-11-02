@@ -343,3 +343,95 @@ test('entry result is adopted once and does not survive a same-metadata tail rep
  assert.equal(h.render([session,[{...tail,id:'replacement'}],mark,312000,undefined,true]),undefined);
  h.dispose();
 });
+
+const { optimisticUserMessage, upsertLiveSessionMessage } = await import('../src/lib/session-transcript.ts');
+for (const source of ['cold', 'cache']) for (const admitted of [false, true]) test(`send placeholder retains ${source} estimate before status (admitted=${admitted})`,async()=>{
+ const h=hookHarness();
+ if(source==='cache')write(key(),status,h.storage);
+ h.render();if(source==='cold'){h.requests[0].resolve({status});await h.flush();}
+ const user=optimisticUserMessage('sent','prompt',[],'2026-10-30T08:08:25.000Z');
+ const assistant={id:'stream',role:'assistant',status:'streaming',createdAt:'2026-10-30T08:08:26.000Z'};
+ const sent=upsertLiveSessionMessage([tail],user),streaming=upsertLiveSessionMessage(sent,assistant);
+ assert.equal(h.render([session,sent,mark,312000,undefined,true,false])?.contextTokens,status.contextTokens);
+ const before=h.requests.length;
+ assert.equal(h.render([session,streaming,mark,312000,undefined,true,admitted])?.contextTokens,status.contextTokens);
+ assert.ok(h.requests.length>before,'carry does not suppress refresh');
+ h.requests.at(-1).resolve({status:{...status,isRunning:true,contextTokens:270000}});
+ assert.equal((await h.flush())?.contextTokens,270000);
+ assert.equal(read(key(),h.storage)?.contextTokens,status.contextTokens,'running response is not persisted');h.dispose();
+});
+test('same-session admission protects metadata-first send without persisting idle-looking responses',async()=>{
+ const h=hookHarness();h.render();h.requests[0].resolve({status});await h.flush();
+ const changed={...session,updatedAt:'send',messageCount:301};
+ assert.equal(h.render([changed,[tail],mark,312000,undefined,true,true])?.contextTokens,status.contextTokens);
+ assert.equal(h.requests.length,2);
+ h.requests.at(-1).resolve({status:{...status,contextTokens:270000}});
+ assert.equal((await h.flush())?.contextTokens,270000);
+ assert.equal(read(identity(changed,[tail],mark,312000),h.storage),undefined);h.dispose();
+});
+test('busy parent overlap permits history prepend/retirement and delegate reorder',async()=>{
+ const h=hookHarness(),older={id:'older',role:'user'},delegate={id:'child',role:'assistant',parentToolCallId:'tool'};
+ h.render([session,[older,delegate,tail],mark,312000,undefined,true,false,10]);h.requests[0].resolve({status});await h.flush();
+ const changed={...session,updatedAt:'send'},user={id:'sent',role:'user'},assistant={id:'stream',role:'assistant',status:'streaming'};
+ for(const [start,rows] of [[9,[{id:'page',role:'user'},older,tail,user,delegate,assistant]],[11,[tail,delegate,user,assistant]]]){
+  assert.equal(h.render([changed,rows,mark,312000,undefined,true,true,start])?.contextTokens,status.contextTokens);
+ }
+ assert.ok(h.requests.length>1);h.dispose();
+});
+for(const mutation of ['no-overlap','tail-deletion','interior-insert','interior-delete','reorder']) test('admission rejects parent rewrite: '+mutation,async()=>{
+ const h=hookHarness(),a={id:'a1',role:'user'},b={id:'a2',role:'assistant'};
+ h.render([session,[a,b,tail],mark,312000,undefined]);h.requests[0].resolve({status});await h.flush();
+ const rows=mutation==='no-overlap'?[{...tail,id:'replacement'}]:mutation==='tail-deletion'?[a,b]:mutation==='interior-insert'?[a,{id:'insert',role:'user'},b,tail]:mutation==='interior-delete'?[a,tail]:[b,a,tail];
+ assert.equal(h.render([{...session,updatedAt:'send'},rows,mark,312000,undefined,true,true]),undefined);h.dispose();
+});
+
+for(const changed of ['session','provider','model','thinking','window','checkpoint','generation']) test('admission cannot carry across '+changed,async()=>{
+ const h=hookHarness();h.render();h.requests[0].resolve({status});await h.flush();
+ const next={...session,updatedAt:'send',...(changed==='session'?{id:'b'}:changed==='provider'?{providerId:'p2'}:changed==='model'?{modelId:'m2'}:changed==='thinking'?{thinkingLevel:'low'}:{})};
+ const cp=changed==='checkpoint'?{...mark,id:'cp-other'}:changed==='generation'?{...mark,generation:31}:mark;
+ assert.equal(h.render([next,[tail],cp,changed==='window'?128000:312000,undefined,true,true]),undefined);h.dispose();
+});
+test('idle metadata edit and another session running are not send admission',async()=>{
+ const h=hookHarness();h.render();h.requests[0].resolve({status});await h.flush();
+ assert.equal(h.render([{...session,updatedAt:'edit'},[tail],mark,312000,{sessionId:'other',isRunning:true},true,false]),undefined);h.dispose();
+});
+test('removing an appended parent tail invalidates even an admitted carry',async()=>{
+ const h=hookHarness();h.render();h.requests[0].resolve({status});await h.flush();
+ const user={id:'sent',role:'user'},assistant={id:'stream',role:'assistant',status:'streaming'};
+ assert.equal(h.render([session,[tail,user,assistant],mark,312000,undefined,true,true])?.contextTokens,status.contextTokens);
+ assert.equal(h.render([session,[tail,user],mark,312000,undefined,true,true]),undefined);h.dispose();
+});
+
+for (const tokens of [0, 4096]) test(`first send keeps an authoritative empty-history estimate of ${tokens}`, async () => {
+ const h=hookHarness();const empty={...session,messageCount:0};
+ h.render([empty,[],undefined,312000,undefined,true]);
+ h.requests[0].resolve({status:{...status,contextTokens:tokens,contextGeneration:0}});
+ assert.equal((await h.flush())?.contextTokens,tokens);
+ const user={id:'first-user',role:'user',content:'hello',createdAt:'first'};
+ assert.equal(h.render([empty,[user],undefined,312000,undefined,true,false])?.contextTokens,tokens);
+ const assistant={id:'first-answer',role:'assistant',content:'',status:'streaming',createdAt:'second'};
+ assert.equal(h.render([empty,[user,assistant],undefined,312000,undefined,true,true])?.contextTokens,tokens);
+ assert.ok(h.requests.length>1,'carry must keep requesting authoritative status');h.dispose();
+});
+
+for(const admitted of [false,true]) for(const [label,oldStart,nextStart,decreased] of [
+ ['missing',undefined,undefined,false],['unchanged',10,10,false],
+ ['deleted-missing',undefined,undefined,true],['deleted-unchanged',10,10,true],
+ ['deleted-advanced',10,11,true],['unknown-old',undefined,11,false],
+ ['unknown-new',10,undefined,false],['invalid',10,Infinity,false],
+ ['fractional',10,11.5,false],['negative',-1,1,false],
+]) test(`prefix removal needs pagination evidence (${label}, admission=${admitted})`,async()=>{
+ const h=hookHarness(),a={id:'a1',role:'user'},b={id:'a2',role:'assistant'};
+ h.render([session,[a,b,tail],mark,312000,undefined,true,false,oldStart]);
+ h.requests[0].resolve({status});await h.flush();
+ const next={...session,updatedAt:'changed',messageCount:session.messageCount-(decreased?1:0)};
+ const busy=admitted?undefined:{sessionId:session.id,isRunning:true};
+ assert.equal(h.render([next,[b,tail],mark,312000,busy,true,admitted,nextStart]),undefined);
+ assert.ok(h.requests.length>1);h.dispose();
+});
+test('pagination evidence must cover every retired parent in both observed projections',async()=>{
+ const h=hookHarness(),a={id:'a1',role:'user'},b={id:'a2',role:'assistant'};
+ h.render([session,[a,b,tail],mark,312000,undefined,true,false,10]);
+ h.requests[0].resolve({status});await h.flush();
+ assert.equal(h.render([{...session,updatedAt:'changed'},[tail],mark,312000,undefined,true,true,11]),undefined);h.dispose();
+});

@@ -16,6 +16,7 @@ function extract(name, deps) {
   let expression;
   function visit(n) {
     if (name !== 'observer' && ts.isVariableDeclaration(n) && n.name.getText(ast) === name) expression = n.initializer.arguments[0];
+    if (ts.isFunctionDeclaration(n) && n.name?.text === name) expression = n;
     if (ts.isBinaryExpression(n) && n.left.getText(ast) === name) expression = n.right;
     if (name === 'observer' && ts.isNewExpression(n) && n.expression.getText(ast) === 'ResizeObserver') expression = n.arguments[0];
     if (name.startsWith('effect:') && ts.isCallExpression(n) && n.expression.getText(ast) === 'useLayoutEffect' && n.arguments[0]?.getText(ast).includes(name.slice(7))) expression = n.arguments[0];
@@ -29,8 +30,8 @@ function extract(name, deps) {
   return new Function(...Object.keys(deps), `${code}; return run;`)(...Object.values(deps));
 }
 
-function harness({ reserve = false, runway = 0, reducedMotion = true } = {}) {
-  const layout = { body: 1200, inset: 216, runway, rowTop: 1000 };
+function harness({ reserve = false, runway = 0, reducedMotion = true, readingWindow = false } = {}) {
+  const layout = { body: 1200, inset: 216, runway, rowTop: 1000, viewportTop: 46, contentTop: 0 };
   const writes = [];
   const jumps = [];
   const frames = new Map();
@@ -40,15 +41,18 @@ function harness({ reserve = false, runway = 0, reducedMotion = true } = {}) {
   const el = {
     scrollTop: 616, clientHeight: 800, clientWidth: 900,
     get scrollHeight() { return Math.max(this.clientHeight, Math.ceil(layout.body + layout.inset + layout.runway)); },
-    getBoundingClientRect: () => ({ top: 0 }),
+    getBoundingClientRect: () => ({ top: layout.viewportTop }),
     scrollTo({ top }) {
       this.scrollTop = Math.min(Math.max(0, top), this.scrollHeight - this.clientHeight);
       writes.push(this.scrollTop);
     },
   };
   const content = {
-    getBoundingClientRect: () => ({ height: layout.body + layout.inset + layout.runway }),
-    querySelector: () => ({ getBoundingClientRect: () => ({ top: layout.rowTop - el.scrollTop }) }),
+    getBoundingClientRect: () => ({
+      height: layout.body + layout.inset + layout.runway,
+      bottom: layout.viewportTop + layout.contentTop + layout.body + layout.inset + layout.runway - el.scrollTop,
+    }),
+    querySelector: () => ({ getBoundingClientRect: () => ({ top: layout.viewportTop + layout.rowTop - el.scrollTop }) }),
     style: {
       setProperty: (_, value) => { layout.runway = Number.parseFloat(value); },
       removeProperty: key => { if (key === "--submitted-turn-runway") layout.runway = 0; },
@@ -58,7 +62,7 @@ function harness({ reserve = false, runway = 0, reducedMotion = true } = {}) {
   const deps = {
     ...geometry, historyPageHead: 'u', alignTranscriptTail: () => {},
     animateSubmittedScroll: (opts) => animateSubmittedScroll({ ...opts, requestFrame: fn => { frames.set(++frameId, fn); return frameId; }, cancelFrame: id => frames.delete(id) }),
-    paneVisible: true, paneVisibleRef: ref(true), readingWindow: false,
+    paneVisible: true, paneVisibleRef: ref(true), readingWindow,
     scrollRef: ref(el), contentRef: ref(content),
     userReleasedFollowRef: ref(false), pinnedRef: ref(!reserve),
     submittedTurnActiveRef: ref(reserve), submittedTurnRunwayRef: ref(runway),
@@ -67,7 +71,10 @@ function harness({ reserve = false, runway = 0, reducedMotion = true } = {}) {
     lastScrollTopRef: ref(el.scrollTop), lastLaidOutScrollTopRef: ref(el.scrollTop), lastScrollGestureAtRef: ref(-Infinity),
     historyLoadRef: ref(null), historyAnchorRef: ref(null), settledHistoryAnchorRef: ref(null),
     messages: [{ role: 'user', id: 'u' }],
-    getComputedStyle: () => ({ paddingBottom: String(layout.inset + layout.runway) }),
+    getComputedStyle: () => ({
+      paddingBottom: String(layout.inset + layout.runway),
+      getPropertyValue: key => key === '--submitted-turn-runway' ? String(layout.runway) : '',
+    }),
     CSS: { escape: (s) => s }, window: { matchMedia: () => ({ matches: reducedMotion }) },
     requestAnimationFrame: (fn) => { frames.set(++frameId, fn); return frameId; },
     cancelAnimationFrame: (id) => frames.delete(id),
@@ -78,8 +85,8 @@ function harness({ reserve = false, runway = 0, reducedMotion = true } = {}) {
     captureHistoryAnchor: () => null, restoreHistoryAnchor: () => {}, reachTop: () => {},
     readScrollInputContext: (event) => ({ key: event.key, pointerOnScrollSurface: true }),
     scrollToBottom: (...args) => automatic(...args),
-    meaningfulDistanceFromBottom: () => geometry.transcriptMeaningfulDistanceFromBottom({ ...el, paddingBottom: layout.inset + layout.runway }),
   };
+  deps.meaningfulDistanceFromBottom = extract('meaningfulDistanceFromBottom', deps);
   for (const name of ['recordScrollPosition', 'cancelBottomMotion', 'cancelSubmittedMotion', 'clearSubmittedTurnRunway', 'cancelFollowScroll', 'refreshJumpVisibility', 'writeBottom', 'positionSubmittedTurn', 'followScrollNow', 'scheduleFollowScroll']) {
     deps[name] = extract(name, deps);
   }
@@ -108,7 +115,7 @@ function retainedHarness(options) {
   const content = deps.contentRef.current;
   const contentRect = content.getBoundingClientRect;
   const scrollHeight = Object.getOwnPropertyDescriptor(el, 'scrollHeight').get;
-  content.getBoundingClientRect = () => deps.paneVisible ? contentRect() : { height: 0 };
+  content.getBoundingClientRect = () => deps.paneVisible ? contentRect() : { height: 0, bottom: 0 };
   Object.defineProperty(el, 'scrollHeight', { get: () => deps.paneVisible ? scrollHeight.call(el) : 0 });
   let automatic;
   deps.scrollToBottom = (...args) => automatic(...args);
@@ -175,18 +182,44 @@ test('hidden body growth exhausting runway hands running revisit to natural foll
   assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
 });
 
-test('manual takeover keeps the last laid-out reading position on running revisit', () => {
-  const h = retainedHarness({ reserve: true }); h.run();
+test('manual takeover keeps the latest native reading position on running revisit', () => {
+  for (const reserve of [false, true]) {
+    const h = retainedHarness({ reserve }); h.run();
+    h.input({ type: 'wheel', deltaY: -100 }); h.el.scrollTop -= 120; h.scroll();
+    h.el.scrollTop -= 30; h.scroll();
+    const top = h.el.scrollTop;
+    h.setVisible(false); h.scroll(); h.layout.body += 600; h.frame();
+    assert.equal(h.deps.lastLaidOutScrollTopRef.current, top, 'hidden scroll must not overwrite the native sample');
+    h.setVisible(true); h.frame(); h.run();
+    assert.equal(h.el.scrollTop, top);
+    assert.equal(h.deps.userReleasedFollowRef.current, true);
+    assert.equal(h.deps.pinnedRef.current, false);
+    assert.equal(h.deps.submittedTurnActiveRef.current, false);
+  }
+});
+
+test('reading-window native scroll survives hidden zero geometry and running reveal', () => {
+  const h = retainedHarness({ readingWindow: true });
   h.input({ type: 'wheel', deltaY: -100 }); h.el.scrollTop -= 120; h.scroll();
-  // Seed the retained reading sample; this regression exercises visibility
-  // ownership, not the separate native-scroll position-sampling path.
   const top = h.el.scrollTop;
-  h.deps.recordScrollPosition(top);
-  h.setVisible(false); h.layout.body += 600; h.frame();
+  h.setVisible(false); h.scroll(); h.layout.body += 600;
+  assert.equal(h.deps.lastLaidOutScrollTopRef.current, top);
   h.setVisible(true); h.frame(); h.run();
   assert.equal(h.el.scrollTop, top);
   assert.equal(h.deps.userReleasedFollowRef.current, true);
-  assert.equal(h.deps.submittedTurnActiveRef.current, false);
+  assert.equal(h.deps.pinnedRef.current, false);
+});
+
+test('ordinary native scroll samples laid-out position without changing direction detection', () => {
+  const h = harness();
+  h.el.scrollTop -= 100;
+  h.deps.lastScrollGestureAtRef.current = performance.now();
+  h.scroll();
+  assert.equal(h.deps.lastLaidOutScrollTopRef.current, h.el.scrollTop);
+  assert.equal(h.deps.pinnedRef.current, false, 'the previous scrollTop must still detect the upward step');
+  const top = h.el.scrollTop;
+  h.el.clientHeight = 0; h.el.scrollTop = 0; h.scroll();
+  assert.equal(h.deps.lastLaidOutScrollTopRef.current, top, 'visible but unlaid-out events are ignored too');
 });
 
 test('already-following and arrow-owned revisits never recreate submitted runway', () => {
@@ -425,17 +458,73 @@ test('reserve handoff and ordinary following share the exact same tail clearance
 });
 
 
-test('arrow appears above 24px of meaningful overflow without changing repin distance', () => {
+test('arrow appears only above 24px behind the readable composer edge', () => {
   assert.equal(geometry.TRANSCRIPT_JUMP_THRESHOLD_PX, 24);
   assert.equal(geometry.TRANSCRIPT_REPIN_DISTANCE_PX, 34);
+  for (const runway of [0, 900]) {
+    const h = harness({ runway }); h.run();
+    h.input({ type: 'wheel', deltaY: -24 });
+    h.el.scrollTop = 592; // Body bottom at 608, readable edge at 584.
+    h.scroll();
+    assert.equal(h.jumps.at(-1), false);
+    h.el.scrollTop -= 1; h.scroll();
+    assert.equal(h.jumps.at(-1), true);
+    assert.equal(h.deps.pinnedRef.current, false);
+    assert.equal(h.el.scrollTop, 591, 'arrow visibility must not move the reader');
+    assert.equal(h.layout.runway, runway);
+  }
+});
+
+test('wrapper uses content bottom in scroller coordinates, not just content height', () => {
   const h = harness();
-  h.deps.userReleasedFollowRef.current = true;
-  h.el.scrollTop = h.layout.body - h.el.clientHeight - 24;
-  h.deps.refreshJumpVisibility();
+  h.layout.contentTop = 50;
+  h.el.scrollTop = 600;
+  assert.equal(h.deps.meaningfulDistanceFromBottom(h.el, h.deps.contentRef.current), 66);
+});
+
+test('short content and artificial answer runway alone never show an arrow', () => {
+  for (const runway of [0, 2000]) {
+    const h = harness({ runway });
+    h.layout.body = 300; h.el.scrollTop = 0;
+    h.deps.pinnedRef.current = false;
+    h.deps.userReleasedFollowRef.current = true;
+    h.deps.refreshJumpVisibility();
+    assert.equal(h.jumps.at(-1), false);
+    assert.equal(h.deps.meaningfulDistanceFromBottom(h.el, h.deps.contentRef.current), 0);
+  }
+});
+
+test('wrapper falls back to raw geometry when content is absent', () => {
+  const h = harness(); h.el.scrollTop = 500;
+  assert.equal(h.deps.meaningfulDistanceFromBottom(h.el, null), 116);
+});
+
+test('waiting-row height-only resize keeps pinned follow without new messages', () => {
+  const h = harness(); h.run();
+  const messages = h.deps.messages;
+  for (const delta of [25, 40, -34]) {
+    h.layout.body += delta; h.observe();
+    assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
+    assert.equal(h.deps.pinnedRef.current, true);
+    assert.equal(h.deps.messages, messages);
+  }
+});
+
+test('waiting-row height-only resize updates the arrow without stealing manual reading', () => {
+  const h = harness(); h.run();
+  const messages = h.deps.messages;
+  h.input({ type: 'wheel', deltaY: -1 }); h.el.scrollTop -= 1; h.scroll();
   assert.equal(h.jumps.at(-1), false);
-  h.el.scrollTop -= 1;
-  h.deps.refreshJumpVisibility();
+  const top = h.el.scrollTop, writes = h.writes.length;
+  h.layout.body += 24; h.observe();
   assert.equal(h.jumps.at(-1), true);
+  h.layout.body -= 1; h.observe();
+  assert.equal(h.jumps.at(-1), false);
+  assert.equal(h.el.scrollTop, top);
+  assert.equal(h.writes.length, writes);
+  assert.equal(h.deps.userReleasedFollowRef.current, true);
+  assert.equal(h.deps.pinnedRef.current, false);
+  assert.equal(h.deps.messages, messages);
 });
 
 

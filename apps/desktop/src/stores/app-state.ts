@@ -208,6 +208,8 @@ export type AppState = {
     opts?: { record?: boolean; /** Keep a freshly reset assistant unbound during initialization. */ skipModelPin?: boolean } & NavigationOptions,
   ) => Promise<void>;
   newSession: (options?: { projectPath?: string | null }) => Promise<void>;
+  /** In-memory source-session claims shared by sidebar, message Fork and SideAsk. */
+  pendingForkSessionIds: Record<string, boolean>;
   forkSession: (id: string) => Promise<void>;
   forkAssistantMessage: (messageId: string) => Promise<void>;
   sideAskAssistantMessage: (

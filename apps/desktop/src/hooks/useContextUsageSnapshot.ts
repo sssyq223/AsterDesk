@@ -1,7 +1,7 @@
 import { api } from "../lib/api";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentStatus, ContextCompactionMark, SessionSummary, UiMessage } from "@asterdesk/shared";
-import { hasContextEstimate, contextSnapshotIdentity, readContextEstimate, writeContextEstimate } from "../lib/context-usage-snapshot";
+import { contextParentTailAnchor, hasContextEstimate, contextSnapshotIdentity, readContextEstimate, writeContextEstimate } from "../lib/context-usage-snapshot";
 
 export function useContextUsageSnapshot(
   session: SessionSummary | undefined,
@@ -10,6 +10,8 @@ export function useContextUsageSnapshot(
   configuredWindow: number,
   status: AgentStatus | undefined,
   historyReady = true,
+  sameSessionRunning = false,
+  historyStart?: number,
 ) {
   const identity = historyReady ? contextSnapshotIdentity(session, messages, checkpoint, configuredWindow) : undefined;
   const [cold, setCold] = useState<{ key: string; scope: string; pendingHistory: boolean; status: AgentStatus }>();
@@ -22,12 +24,13 @@ export function useContextUsageSnapshot(
   // Missing history is not proof of generation zero. Only fresh reads may
   // supply a generation before the selected transcript has been hydrated.
   const expectedGeneration = checkpoint?.generation ?? (historyReady ? 0 : undefined);
-  const busy = status?.sessionId === coldSessionId && !!(status?.isRunning || status?.currentTurnId);
+  const runtimeBusy = status?.sessionId === coldSessionId && !!(status?.isRunning || status?.currentTurnId);
+  const busy = runtimeBusy || (!!coldSessionId && sameSessionRunning);
   const binding = status ? bindings.current.get(status) : undefined;
   const live = historyReady && !!coldSessionId && status?.sessionId === coldSessionId &&
     (!session?.modelId || status.modelId === session.modelId) &&
     hasContextEstimate(status) && (status.contextGeneration ?? 0) === expectedGeneration &&
-    (busy || !binding || binding.fingerprint === fingerprint);
+    (runtimeBusy || !binding || binding.fingerprint === fingerprint);
   // A write made while live must be visible when that frame becomes unknown.
   // Memoizing only the transcript identity kept the initial cache miss forever.
   const restored = useMemo(() => readContextEstimate(
@@ -42,8 +45,8 @@ export function useContextUsageSnapshot(
     const binding = bindings.current.get(status);
     if (!sessionId || !fingerprint || generation === undefined ||
       binding?.sessionId !== sessionId || binding.fingerprint !== fingerprint) return;
-    writeContextEstimate({ sessionId, fingerprint, generation, modelId }, status);
-  }, [sessionId, fingerprint, generation, modelId, status]);
+    if (!busy) writeContextEstimate({ sessionId, fingerprint, generation, modelId }, status);
+  }, [sessionId, fingerprint, generation, modelId, status, busy]);
   const tail = messages.findLast((message) => !message.parentToolCallId);
   // Query eligibility is broader than cache eligibility. Turn transitions retire
   // in-flight reads too, even before the transcript/summary catches up.
@@ -67,29 +70,49 @@ export function useContextUsageSnapshot(
     // tail replacements must again invalidate it, even if metadata is unchanged.
     if (historyReady && currentCold && cold?.pendingHistory && coldKey && entryScope) {
       setCold({ key: coldKey, scope: entryScope, pendingHistory: false, status: currentCold });
-      if (identity) writeContextEstimate(identity, currentCold);
+      if (identity && !busy) writeContextEstimate(identity, currentCold);
     }
-  }, [historyReady, currentCold, cold, coldKey, entryScope]);
+  }, [historyReady, currentCold, cold, coldKey, entryScope, busy]);
   const available = live || !!currentCold || (!busy && hasContextEstimate(restored));
-  // A send invalidates the exact cold/cache identity before runtime publishes
-  // its next estimate. Keep the last observed estimate only for append-only
-  // handoff in the same model/checkpoint domain; it must not suppress refresh.
+  // Carry is display-only and never makes a fresh status request unnecessary.
   const continuityKey = session ? JSON.stringify([session.id, session.providerId,
     session.modelId, session.thinkingLevel, configuredWindow, checkpoint?.id,
     expectedGeneration]) : undefined;
-  const lastObserved = useRef<{ key: string; ids: string[]; status: AgentStatus | NonNullable<typeof restored> } | undefined>(undefined);
+  const lastObserved = useRef<{
+    key: string; ids: string[]; latestIds: string[];
+    knownStart: number | undefined; latestStart: number | undefined; messageCount: number | undefined;
+    status: AgentStatus | NonNullable<typeof restored>;
+  } | undefined>(undefined);
   const known = live ? status : hasContextEstimate(currentCold) ? currentCold :
     !busy && hasContextEstimate(restored) ? restored : undefined;
   const prior = lastObserved.current;
-  const appendOnly = prior !== undefined && prior.ids.length <= messages.length &&
-    prior.ids.every((id, index) => messages[index]?.id === id);
-  const sending = busy || (messages.length > (prior?.ids.length ?? messages.length) && tail?.role === "user");
-  const carried = prior && prior.key === continuityKey && appendOnly && sending
+  const parents = messages.filter(message => !message.parentToolCallId);
+  const ids = parents.map(message => message.id);
+  // A raw history offset delta bounds retired parents (delegate rows may also
+  // occupy that delta). Missing/invalid offsets never prove pagination.
+  const retirementBudget = (previousStart: number | undefined) =>
+    historyStart !== undefined && previousStart !== undefined &&
+    Number.isInteger(historyStart) && historyStart >= 0 &&
+    Number.isInteger(previousStart) && previousStart >= 0 && historyStart > previousStart
+      ? historyStart - previousStart : 0;
+  const anchor = prior ? contextParentTailAnchor(prior.ids, ids, retirementBudget(prior.knownStart)) : undefined;
+  const countDecreased = prior?.messageCount !== undefined && session?.messageCount !== undefined &&
+    session.messageCount < prior.messageCount;
+  const continuous = !countDecreased && anchor !== undefined && prior !== undefined &&
+    contextParentTailAnchor(prior.latestIds, ids, retirementBudget(prior.latestStart)) !== undefined;
+  // Keep the known boundary so an assistant placeholder cannot hide the user
+  // append, including the store commit before runningSessions is published.
+  const appendedUser = anchor !== undefined && parents.slice(anchor + 1).some(message => message.role === "user");
+  const sending = busy || (appendedUser && (tail?.role === "user" || tail?.status === "streaming"));
+  const carried = prior && prior.key === continuityKey && continuous && sending
     ? prior.status : undefined;
   useEffect(() => {
     if (known && continuityKey) {
-      lastObserved.current = { key: continuityKey, ids: messages.map(message => message.id), status: known };
-    } else if (prior && (prior.key !== continuityKey || !appendOnly || !sending)) {
+      lastObserved.current = { key: continuityKey, ids, latestIds: ids,
+        knownStart: historyStart, latestStart: historyStart, messageCount: session?.messageCount, status: known };
+    } else if (carried && prior) {
+      lastObserved.current = { ...prior, latestIds: ids, latestStart: historyStart };
+    } else {
       lastObserved.current = undefined;
     }
   });
@@ -121,7 +144,7 @@ export function useContextUsageSnapshot(
           (expectedGeneration === undefined || (result.status.contextGeneration ?? 0) === expectedGeneration)) {
           complete = true;
           setCold({ key: coldKey, scope: entryScope, pendingHistory: !historyReady, status: result.status });
-          if (identity) writeContextEstimate(identity, result.status);
+          if (identity && !busy) writeContextEstimate(identity, result.status);
         }
       } catch {
         // Unknown stays unknown; neither errors nor historical usage become zero.

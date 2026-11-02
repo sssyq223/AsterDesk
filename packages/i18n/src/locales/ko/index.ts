@@ -361,6 +361,8 @@ export const ko = {
     sideAskSearch: "Search side questions",
     sideAskNoResults: "No matching side questions",
     forkResponse: "이 답변에서 브랜치 만들기",
+    forkPending: "브랜치 생성 중…",
+    forkTargetMissing: "대화 또는 답변을 더 이상 사용할 수 없습니다. 대화를 다시 열고 시도하세요.",
     editMessage: "편집 후 다시 보내기",
     cancelEdit: "취소",
     retryEdit: "다시 시도",

@@ -406,24 +406,24 @@ export type PluginHostServices = {
       sessionId?: string,
       announce?: boolean,
     ) => Promise<unknown>;
-    action: (action: "back" | "forward" | "reload" | "stop") => void;
+    action: (action: "back" | "forward" | "reload" | "stop", sessionId?: string) => void;
     setBounds: (pluginId: string, hole: unknown) => unknown;
     setVisible: (pluginId: string, visible: boolean) => void;
-    getState: () => unknown;
+    getState: (sessionId?: string) => unknown;
     getHistory?: () => Promise<unknown>;
     removeHistory?: (url: unknown) => Promise<unknown>;
     clearHistory?: () => Promise<unknown>;
-    openExternal: () => void;
-    snapshot: () => Promise<unknown>;
+    openExternal: (sessionId?: string) => void;
+    snapshot: (sessionId?: string) => Promise<unknown>;
     screenshot: (
       input?: { fullPage?: boolean },
       sessionId?: string,
     ) => Promise<unknown>;
-    click: (uid: string) => Promise<{ x: number; y: number; label: string }>;
-    fill: (uid: string, text: string) => Promise<{ label: string }>;
-    evaluate: (expression: string) => Promise<unknown>;
-    console: (limit?: number) => unknown;
-    cdp: (method: string, params?: unknown) => Promise<unknown>;
+    click: (uid: string, sessionId?: string) => Promise<{ x: number; y: number; label: string }>;
+    fill: (uid: string, text: string, sessionId?: string) => Promise<{ label: string }>;
+    evaluate: (expression: string, sessionId?: string) => Promise<unknown>;
+    console: (limit?: number, sessionId?: string) => unknown;
+    cdp: (method: string, params?: unknown, sessionId?: string) => Promise<unknown>;
   };
   onPluginUnload?: (pluginId: string) => void;
   listModels?: () => Promise<PluginModelInfo[]>;
@@ -4089,7 +4089,11 @@ export class PluginRuntime {
   }
 
   private browserSessionId(pluginId?: string): string | undefined {
-    return pluginId ? this.inFlightTool(pluginId)?.sessionId.trim() || undefined : undefined;
+    const invocation = pluginId ? this.inFlightTool(pluginId) : undefined;
+    if (!invocation) return undefined; // UI bridge: deliberately outside tool context.
+    const sessionId = invocation.sessionId.trim();
+    if (!sessionId) throw apiError("UNAVAILABLE", "Browser automation requires a calling session");
+    return sessionId;
   }
 
   private async invokeBrowser(
@@ -5606,7 +5610,7 @@ export class PluginRuntime {
             action === "reload" ||
             action === "stop"
           ) {
-            this.services.browser.action(action);
+            this.services.browser.action(action, this.browserSessionId(pluginId));
           }
         },
         setBounds: (hole: unknown) => {
@@ -5629,14 +5633,14 @@ export class PluginRuntime {
           if (!this.services.browser) {
             throw apiError("UNAVAILABLE", "browser host missing");
           }
-          return this.services.browser.getState();
+          return this.services.browser.getState(this.browserSessionId(pluginId));
         },
         openExternal: () => {
           this.assertPermission(loaded, "browser.cdp");
           if (!this.services.browser) {
             throw apiError("UNAVAILABLE", "browser host missing");
           }
-          this.services.browser.openExternal();
+          this.services.browser.openExternal(this.browserSessionId(pluginId));
           this.services.audit?.({
             pluginId,
             api: "browser.openExternal",
@@ -5649,7 +5653,7 @@ export class PluginRuntime {
           if (!this.services.browser) {
             throw apiError("UNAVAILABLE", "browser host missing");
           }
-          return this.services.browser.snapshot();
+          return this.services.browser.snapshot(this.browserSessionId(pluginId));
         },
         screenshot: async (input?: { fullPage?: boolean }) => {
           this.assertPermission(loaded, "browser.cdp");
@@ -5667,7 +5671,7 @@ export class PluginRuntime {
             throw apiError("UNAVAILABLE", "browser host missing");
           }
           const uid = typeof input === "string" ? input : String(input?.uid ?? "");
-          return this.services.browser.click(uid);
+          return this.services.browser.click(uid, this.browserSessionId(pluginId));
         },
         fill: async (
           input: string | { uid?: string; text?: string },
@@ -5679,7 +5683,7 @@ export class PluginRuntime {
           }
           const uid = typeof input === "string" ? input : String(input?.uid ?? "");
           const text = typeof input === "string" ? String(textArg ?? "") : String(input?.text ?? "");
-          await this.services.browser.fill(uid, text);
+          await this.services.browser.fill(uid, text, this.browserSessionId(pluginId));
         },
         evaluate: async (input: string | { expression?: string }) => {
           this.assertPermission(loaded, "browser.cdp");
@@ -5693,7 +5697,7 @@ export class PluginRuntime {
             ok: true,
             ts: Date.now(),
           });
-          return this.services.browser.evaluate(expression);
+          return this.services.browser.evaluate(expression, this.browserSessionId(pluginId));
         },
         console: (input?: number | { limit?: number }) => {
           this.assertPermission(loaded, "browser.cdp");
@@ -5701,7 +5705,7 @@ export class PluginRuntime {
             throw apiError("UNAVAILABLE", "browser host missing");
           }
           const limit = typeof input === "number" ? input : input?.limit;
-          return this.services.browser.console(limit);
+          return this.services.browser.console(limit, this.browserSessionId(pluginId));
         },
         cdp: async (
           input: string | { method?: string; params?: unknown },
@@ -5720,7 +5724,7 @@ export class PluginRuntime {
             ts: Date.now(),
             method,
           });
-          return this.services.browser.cdp(method, params);
+          return this.services.browser.cdp(method, params, this.browserSessionId(pluginId));
         },
       },
     };

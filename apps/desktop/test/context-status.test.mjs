@@ -68,3 +68,151 @@ test('backend handles are resolved per call, so a late-bound sidecar still recon
   assert.equal(result.status.contextTokens, 42000);
   assert.equal(result.status.contextWindow, 312000);
 });
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+function controlledRuntime({ statusGate, historyGate } = {}) {
+  const calls = [], statusCalls = [], historyEntered = deferred();
+  const session = { updatedAt: 't', messageCount: 0, modelId: 'm', providerId: 'p', messages: [] };
+  return {
+    calls, statusCalls, historyEntered,
+    sidecar: { call: async (method, { sessionId }) => {
+      assert.equal(method, 'agent.getStatus');
+      statusCalls.push(sessionId);
+      if (statusGate) return await statusGate.promise;
+      return { status: { ...idle.status, sessionId } };
+    } },
+    host: { call: async (method, params) => {
+      calls.push([method, params?.id]);
+      if (method === 'session.getContext') {
+        historyEntered.resolve();
+        if (historyGate) await historyGate.promise;
+      }
+      return method === 'settings.get' ? {} : { session: { ...session, id: params.id } };
+    } },
+  };
+}
+function controlledReader(getRuntime) {
+  return createContextStatusReader({
+    host: () => getRuntime().host,
+    sidecar: () => getRuntime().sidecar,
+    resolveContextProvider: async () => ({ modelId: 'm' }),
+    logger: { app() {} },
+  });
+}
+
+test('same-session reads share the initial sidecar RPC and the entire cold chain, not completed results', async () => {
+  const statusGate = deferred(), historyGate = deferred();
+  const runtime = controlledRuntime({ statusGate, historyGate });
+  const read = controlledReader(() => runtime);
+  const first = read('s'), second = read('s');
+  assert.deepEqual(runtime.statusCalls, ['s']);
+  statusGate.resolve(idle);
+  await runtime.historyEntered.promise;
+  const third = read('s');
+  assert.deepEqual(runtime.statusCalls, ['s']);
+  historyGate.resolve();
+  const results = await Promise.all([first, second, third]);
+  assert.equal(results[0], results[1]);
+  assert.equal(results[0], results[2]);
+  assert.equal(results[0].status.contextTokens, 42000);
+  assert.deepEqual(runtime.statusCalls, ['s', 's']); // Initial read plus live-priority recheck.
+  assert.deepEqual(runtime.calls, [['session.getContext', 's'], ['settings.get', undefined], ['session.get', 's']]);
+  await read('s');
+  assert.equal(runtime.statusCalls.length, 4);
+  assert.equal(runtime.calls.length, 6);
+});
+
+test('different sessions proceed independently while another initial status RPC is pending', async () => {
+  const gate = deferred();
+  const runtime = controlledRuntime();
+  const call = runtime.sidecar.call;
+  runtime.sidecar.call = (method, params) => params.sessionId === 'blocked' ? gate.promise : call(method, params);
+  const read = controlledReader(() => runtime);
+  const blocked = read('blocked');
+  const other = await read('other');
+  assert.equal(other.status.sessionId, 'other');
+  assert.equal(other.status.contextTokens, 42000);
+  assert.deepEqual(runtime.calls.map(([, id]) => id), ['other', undefined, 'other']);
+  const busy = { status: { sessionId: 'blocked', isRunning: true } };
+  gate.resolve(busy);
+  assert.equal(await blocked, busy);
+});
+
+for (const outcome of ['busy', 'runtime', 'timeout', 'error', 'sync error']) {
+  test(`initial ${outcome} is shared and releases the read for retry`, async () => {
+    const gate = deferred();
+    const runtime = controlledRuntime({ statusGate: gate });
+    const read = controlledReader(() => runtime);
+    const failure = Object.assign(new Error('status failed'), { errorCode: outcome === 'timeout' ? 'RPC_TIMEOUT' : 'HOST_UNAVAILABLE' });
+    if (outcome === 'sync error') runtime.sidecar.call = () => { runtime.statusCalls.push('s'); throw failure; };
+    const first = read('s'), second = read('s');
+    const settled = Promise.allSettled([first, second]);
+    const live = { status: { ...idle.status, ...(outcome === 'busy' ? { isRunning: true } : { contextTokens: 0 }) } };
+    if (outcome === 'busy' || outcome === 'runtime') gate.resolve(live);
+    else gate.reject(failure);
+    // The synchronous-throw path never consumes this gate.
+    if (outcome === 'sync error') await gate.promise.catch(() => {});
+    const results = await settled;
+    assert.equal(runtime.statusCalls.length, 1);
+    for (const result of results) {
+      if (outcome === 'busy' || outcome === 'runtime') assert.equal(result.value, live);
+      else { assert.equal(result.status, 'rejected'); assert.equal(result.reason, failure); }
+    }
+    assert.deepEqual(runtime.calls, []);
+    runtime.sidecar.call = async () => { runtime.statusCalls.push('s'); return live; };
+    assert.equal(await read('s'), live);
+    assert.equal(runtime.statusCalls.length, 2);
+  });
+}
+
+for (const changed of ['host', 'sidecar']) {
+  for (const phase of ['initial', 'cold']) {
+    test(`${changed} replacement during ${phase} read isolates old work and its cleanup`, async () => {
+      const oldGate = deferred(), newGate = deferred();
+      const oldRuntime = controlledRuntime(phase === 'initial' ? { statusGate: oldGate } : { historyGate: oldGate });
+      const replacement = controlledRuntime({ historyGate: newGate });
+      // For a sidecar-only restart the same host serves both generations.
+      if (changed === 'sidecar') {
+        let historyReads = 0;
+        oldRuntime.host.call = async (method, params) => {
+          if (method === 'session.getContext') {
+            historyReads++;
+            if (phase === 'cold' && historyReads === 1) {
+              oldRuntime.historyEntered.resolve();
+              await oldGate.promise;
+            } else {
+              replacement.historyEntered.resolve();
+              await newGate.promise;
+            }
+          }
+          return method === 'settings.get' ? {} : { session: { id: params.id, updatedAt: 't', messageCount: 0, messages: [] } };
+        };
+      }
+      let current = oldRuntime;
+      const read = controlledReader(() => current);
+      const oldRead = read('s');
+      if (phase === 'cold') await oldRuntime.historyEntered.promise;
+      current = { ...oldRuntime, [changed]: replacement[changed] };
+      // A host-only restart keeps the sidecar, but must still start a new RPC.
+      if (phase === 'initial' && changed === 'host') {
+        oldRuntime.sidecar.call = replacement.sidecar.call;
+      }
+      const newRead = read('s');
+      await replacement.historyEntered.promise;
+      // Old completion must neither return its result to the new read nor clear it.
+      oldGate.resolve(phase === 'initial' ? { status: { ...idle.status, contextTokens: 7 } } : undefined);
+      await oldRead;
+      const before = oldRuntime.statusCalls.length + replacement.statusCalls.length;
+      const duplicate = read('s');
+      assert.equal(oldRuntime.statusCalls.length + replacement.statusCalls.length, before);
+      newGate.resolve();
+      const [fresh, shared] = await Promise.all([newRead, duplicate]);
+      assert.equal(fresh, shared);
+      assert.equal(fresh.status.contextTokens, 42000);
+    });
+  }
+}

@@ -73,12 +73,16 @@ function meaningfulDistanceFromBottom(
   scroller: HTMLElement,
   content: HTMLElement | null,
 ): number {
-  const paddingBottom = content
-    ? Number.parseFloat(getComputedStyle(content).paddingBottom)
-    : 0;
+  const style = content ? getComputedStyle(content) : null;
+  const paddingBottom = style ? Number.parseFloat(style.paddingBottom) : 0;
+  const runway = style ? Number.parseFloat(style.getPropertyValue("--submitted-turn-runway")) : 0;
   return transcriptMeaningfulDistanceFromBottom({
-    scrollHeight: scroller.scrollHeight,
+    // scrollHeight is floored at clientHeight; use the actual content edge.
+    scrollHeight: content
+      ? content.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top + scroller.scrollTop
+      : scroller.scrollHeight,
     paddingBottom,
+    bottomInset: paddingBottom - (Number.isFinite(runway) ? Math.max(0, runway) : 0),
     scrollTop: scroller.scrollTop,
     clientHeight: scroller.clientHeight,
   });
@@ -644,6 +648,8 @@ export function useTranscriptScroll({
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el || !paneVisibleRef.current || !transcriptHasLayout(el)) return;
+    // Retain every laid-out reading position without changing the direction baseline.
+    lastLaidOutScrollTopRef.current = el.scrollTop;
     const meaningfulDistance = meaningfulDistanceFromBottom(el, contentRef.current);
     const shouldShowJump = meaningfulDistance > TRANSCRIPT_JUMP_THRESHOLD_PX;
     // A real gesture is never stale noise: the reader's own input took the
@@ -667,7 +673,6 @@ export function useTranscriptScroll({
     // repin to it, enqueue bottom-follow or trigger historical pagination.
     if (submittedTurnActiveRef.current && !userReleasedFollowRef.current) {
       lastScrollTopRef.current = el.scrollTop;
-      lastLaidOutScrollTopRef.current = el.scrollTop;
       return;
     }
     if (

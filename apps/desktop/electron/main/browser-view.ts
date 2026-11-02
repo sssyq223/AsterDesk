@@ -172,12 +172,13 @@ export class BrowserPane {
   }
 
   /** Load the next page into a guest of its own, leaving every open tab alone. */
-  beginPendingTab(location?: string, sessionId?: string): void {
-    this.detach();
-    this.activeKey = PENDING_PREFIX + ++this.pendingSeq;
-    const entry = this.ensureEntry();
+  beginPendingTab(location?: string, sessionId?: string, background = false): string {
+    const key = PENDING_PREFIX + ++this.pendingSeq;
+    const entry = this.ensureEntry(key);
     entry.pendingSessionId = sessionId?.trim();
     entry.pendingLocation = location?.trim();
+    if (!background) this.setTabId(key);
+    return key;
   }
 
   /**
@@ -251,8 +252,8 @@ export class BrowserPane {
     }
   }
 
-  getState(): BrowserState | null {
-    return this.stateFor(this.activeEntry());
+  getState(tabKey = this.activeKey): BrowserState | null {
+    return this.stateFor(this.entries.get(tabKey));
   }
 
   private stateFor(entry: PaneEntry | undefined): BrowserState | null {
@@ -274,15 +275,50 @@ export class BrowserPane {
     };
   }
 
-  assertNavigationReady(): void {
-    const failure = this.activeEntry()?.failedNavigation;
+  assertNavigationReady(tabKey = this.activeKey): void {
+    const failure = this.entries.get(tabKey)?.failedNavigation;
     if (failure) throw failure.error;
   }
 
-  getWebContents() {
-    const wc = this.activeEntry()?.view.webContents;
+  getWebContents(tabKey = this.activeKey) {
+    const wc = this.entries.get(tabKey)?.view.webContents;
     if (!wc || wc.isDestroyed() || wc.getURL().startsWith(GUEST_BOOTSTRAP_PREFIX)) return null;
     return wc;
+  }
+
+  /** Native input must never focus a detached/background page. */
+  isInputTarget(guestId: number): boolean {
+    const entry = this.activeEntry();
+    const wc = this.getWebContents();
+    return this.visible && wc?.id === guestId && Boolean(entry?.view.native || wc.hostWebContents);
+  }
+
+  /** Only an explicitly native owned surface may use background protocol input. */
+  isBackgroundInputTarget(guestId: number): boolean {
+    for (const [key, entry] of this.entries) {
+      const wc = entry.view.webContents;
+      if (wc?.id !== guestId) continue;
+      this.assertNavigationReady(key);
+      // WorkPanelSurface represents its backend by native, not hostWebContents.
+      return !entry.view.destroyed && this.getWebContents(key) === wc &&
+        entry.view.native?.webContents === wc &&
+        (!this.visible || this.activeEntry() !== entry);
+    }
+    return false;
+  }
+
+  /** Synthetic activation only; this never grants raw Input to DOM guests. */
+  isBackgroundDomClickTarget(guestId: number): boolean {
+    const owner = this.window;
+    if (!owner || owner.isDestroyed() || owner.webContents.isDestroyed()) return false;
+    for (const [key, entry] of this.entries) {
+      const wc = entry.view.webContents;
+      if (wc?.id !== guestId) continue;
+      this.assertNavigationReady(key);
+      return !entry.view.native && !entry.view.destroyed && this.getWebContents(key) === wc &&
+        wc.hostWebContents === owner.webContents && (!this.visible || this.activeEntry() !== entry);
+    }
+    return false;
   }
 
   /**
@@ -323,8 +359,9 @@ export class BrowserPane {
     fileRoot: string | null = null,
     timeoutMs = 15_000,
     tabKey?: string,
+    background = false,
   ): Promise<BrowserState | null> {
-    const entry = this.bindTo(tabKey);
+    const entry = background && tabKey ? this.ensureEntry(tabKey) : this.bindTo(tabKey);
     const retryFailedNavigation = Boolean(entry.failedNavigation);
     entry.navigationSequence = (entry.navigationSequence ?? 0) + 1;
     entry.failedNavigation = undefined;
@@ -365,7 +402,7 @@ export class BrowserPane {
       wc?.stop();
       if (this.activeEntry() === entry) this.publish();
       // Fall back only to the original web URL, never an old page or a file/protocol handler.
-      if (/^https?:\/\//i.test(target)) {
+      if (!background && this.visible && this.activeEntry() === entry && /^https?:\/\//i.test(target)) {
         try {
           await shell.openExternal(target);
           error.message += " Opened the requested URL in the system default browser. This tool cannot control that external window.";
@@ -380,8 +417,8 @@ export class BrowserPane {
     return this.stateFor(entry);
   }
 
-  action(action: "back" | "forward" | "reload" | "stop"): void {
-    const wc = this.activeEntry()?.view.webContents;
+  action(action: "back" | "forward" | "reload" | "stop", tabKey = this.activeKey): void {
+    const wc = this.entries.get(tabKey)?.view.webContents;
     if (!wc || wc.isDestroyed()) return;
     if (action === "back" && wc.navigationHistory.canGoBack()) {
       wc.navigationHistory.goBack();
@@ -418,8 +455,8 @@ export class BrowserPane {
     else this.detach();
   }
 
-  openExternal(): void {
-    const entry = this.activeEntry();
+  openExternal(tabKey = this.activeKey): void {
+    const entry = this.entries.get(tabKey);
     const url = entry?.failedNavigation?.url ?? entry?.view.webContents?.getURL();
     if (!entry || !url) return;
     const allowed = parseAllowedExternalUrl(url);
@@ -441,6 +478,13 @@ export class BrowserPane {
     for (const key of [...this.entries.keys()]) this.disposeTab(key);
     this.activeKey = DEFAULT_TAB_KEY;
     this.visible = false;
+  }
+
+  disposeSession(sessionId: string): void {
+    const prefix = `session:${encodeURIComponent(sessionId)}:`;
+    for (const [key, entry] of this.entries) {
+      if (entry.pendingSessionId === sessionId || key.startsWith(prefix)) this.disposeTab(key);
+    }
   }
 
   /** Close one tab's guest, releasing its renderer process. */
@@ -485,14 +529,18 @@ export class BrowserPane {
     return this.ensureEntry();
   }
 
-  private ensureEntry(): PaneEntry {
-    const existing = this.entries.get(this.activeKey);
+  private ensureEntry(key = this.activeKey): PaneEntry {
+    const existing = this.entries.get(key);
     if (existing && !existing.view.destroyed) {
-      this.touch(this.activeKey);
+      this.touch(key);
       return existing;
     }
     const entry = this.createEntry();
-    this.entries.set(this.activeKey, entry);
+    // A hidden page still needs a usable viewport for layout and screenshots.
+    // This sizes only its own surface and never changes visibility or selection.
+    entry.view.setBounds(this.bounds.width > 0 && this.bounds.height > 0
+      ? this.bounds : { x: 0, y: 0, width: 1024, height: 768 });
+    this.entries.set(key, entry);
     this.evictIfNeeded();
     return entry;
   }

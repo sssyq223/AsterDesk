@@ -340,6 +340,8 @@ export const en = {
     openFile: "Open with default application",
     retry: "Regenerate",
     forkResponse: "Branch from this reply",
+    forkPending: "Creating branch…",
+    forkTargetMissing: "The conversation or reply is no longer available. Reopen the conversation and try again.",
     sideAsk: "Ask about the selected content",
     sideAskTitle: "SideAsk · {{title}}",
     sideAskPlaceholder: "Ask about the selected word, sentence, or message without changing the original conversation…",

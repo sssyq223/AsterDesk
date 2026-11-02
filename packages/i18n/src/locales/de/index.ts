@@ -352,6 +352,8 @@ export const de = {
     "sideAskSearch": "Search side questions",
     "sideAskNoResults": "No matching side questions",
     "forkResponse": "Zweig aus dieser Antwort",
+    "forkPending": "Zweig wird erstellt…",
+    "forkTargetMissing": "Die Unterhaltung oder Antwort ist nicht mehr verfügbar. Öffne die Unterhaltung erneut und versuche es noch einmal.",
     "editMessage": "Bearbeiten und erneut senden",
     "cancelEdit": "Abbrechen",
     "retryEdit": "Wiederholen",

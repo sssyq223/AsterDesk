@@ -22,23 +22,28 @@ export const TRANSCRIPT_JUMP_THRESHOLD_PX = 24;
 export const TRANSCRIPT_REPIN_DISTANCE_PX = 34;
 
 /**
- * Distance to the meaningful end of the transcript. The scroller's raw
- * `scrollHeight` also contains the composer dock padding, which is
- * intentionally blank and must not make the latest-message affordance appear.
+ * Distance to the meaningful end of the transcript. Exclude artificial tail
+ * padding from the content extent, but exclude actual composer occlusion from
+ * the readable viewport too. Answer runway is padding, not occlusion.
  */
 export function transcriptMeaningfulDistanceFromBottom({
   scrollHeight,
   paddingBottom = 0,
+  bottomInset = 0,
   scrollTop,
   clientHeight,
 }: {
   scrollHeight: number;
   paddingBottom?: number;
+  bottomInset?: number;
   scrollTop: number;
   clientHeight: number;
 }): number {
   const reservedBottom = Number.isFinite(paddingBottom) ? Math.max(0, paddingBottom) : 0;
-  return Math.max(0, scrollHeight - reservedBottom - scrollTop - clientHeight);
+  const occludedBottom = Number.isFinite(bottomInset)
+    ? Math.min(Math.max(0, clientHeight), Math.max(0, bottomInset))
+    : 0;
+  return Math.max(0, scrollHeight - reservedBottom - scrollTop - (clientHeight - occludedBottom));
 }
 
 /**

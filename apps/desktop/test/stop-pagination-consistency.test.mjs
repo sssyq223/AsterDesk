@@ -60,10 +60,10 @@ test('undo of an unanswered paged request preserves unseen history and the readi
  f.runtime.submittedComposerDrafts.set('s',{messageCountBeforeSend:1,draft:{text:'new',fileReferences:[]}});
  let rewritten,readCache;
  f.runtime.loadFullSessionMessages=async(id,cache)=>{readCache=cache;return [old,oldReply,prior,request];};
- api.abort=async()=>({});api.replaceSessionMessages=async(id,messages)=>{rewritten=messages;};
+ api.abort=async()=>({});api.replaceSessionMessages=async(...args)=>{rewritten=args;};
  await f.slice.abort();
  assert.equal(readCache,false,'full safety reads must not pollute the paged cache');
- assert.deepEqual(rewritten.map(x=>x.id),['old','oldReply','prior']);
+ assert.deepEqual(rewritten,['s',[],undefined,{targetUserId:'new',expectedTailIds:['new']}]);
  assert.deepEqual(f.get().messages.map(x=>x.id),['prior']);
  assert.deepEqual(f.get().sessionHistory.s,{messageStart:500,hasMoreBefore:true});
  assert.equal(f.get().composerPrefill.text,'new');

@@ -43,6 +43,15 @@ pass startup handshake and fail only when the new command is invoked.
   visible child. Process crashes continue to follow the transcript store's
   existing orphan-file recovery policy.
 
+- Large forks keep complete durable history without returning it all to the
+  renderer. The desktop requests the existing bounded history-tail projection;
+  omitted paging options retain the legacy full-response RPC contract. Source
+  metadata is read separately, and messages plus compactions are read together
+  once for the canonical copy. Renderer budgets never delete durable history.
+- Fork creation provides immediate pending feedback and is single-flight per
+  source session across desktop entry points. Busy or stale message actions
+  report a reason rather than returning silently. Completion after another
+  navigation still records the child without stealing the active conversation.
 ## Consequences
 
 - Renderer and host binaries from protocol v4 are rejected during startup

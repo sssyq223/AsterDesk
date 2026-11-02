@@ -312,6 +312,7 @@ export function Sidebar({
   const navigateTranscript = useAppStore((s) => s.navigateTranscript);
   const newSession = useAppStore((s) => s.newSession);
   const forkSessionAction = useAppStore((s) => s.forkSession);
+  const pendingForkSessionIds = useAppStore((s) => s.pendingForkSessionIds);
   const openProject = useAppStore((s) => s.openProject);
   const refreshProject = useAppStore((s) => s.refreshProject);
   const clearProject = useAppStore((s) => s.clearProject);
@@ -1419,12 +1420,8 @@ export function Sidebar({
 
   const forkSession = async (session: SessionSummary) => {
     closeMenus(false);
-    try {
-      await forkSessionAction(session.id);
-      focusComposer();
-    } catch (error) {
-      reportError(error);
-    }
+    // The store owns feedback and navigation; do not steal focus after a slow fork.
+    await forkSessionAction(session.id);
   };
 
   const copyConversationId = async (session: SessionSummary) => {
@@ -2123,11 +2120,13 @@ export function Sidebar({
                 type="button"
                 role="menuitem"
                 data-action="fork-session"
-                disabled={Boolean(runningSessions[session.id])}
+                disabled={Boolean(runningSessions[session.id] || pendingForkSessionIds[session.id])}
+                title={t(pendingForkSessionIds[session.id] ? "chat.forkPending" : runningSessions[session.id] ? "errors.AGENT_BUSY" : "nav.createBranch")}
+                aria-busy={Boolean(pendingForkSessionIds[session.id])}
                 onClick={() => void forkSession(session)}
               >
                 <IconBranch size={14} />
-                {t("nav.createBranch")}
+                {t(pendingForkSessionIds[session.id] ? "chat.forkPending" : "nav.createBranch")}
               </button>
             ) : null}
             {settings?.developerMode === true ? (

@@ -23,6 +23,23 @@
 
 ## 1. Goals
 
+### E2E-TRANSCRIPT-smart-stop-identities
+
+- Stop an unanswered prompt with synthetic retained history exceeding 64 MiB.
+  Exercise the production transcript slice, API and Main handler; assert the
+  Host-bound request contains only `sessionId` and `smartStop` identities, and
+  restores the structured draft without expanding the current reading window.
+- Under the real Rust RPC lock, reject missing/non-user targets, late assistant
+  text/thinking, new user/empty assistant appends, tool/steering/collaboration
+  rows, running turns, and oversized identity boundaries without changing any
+  durable messages. Successful undo retains the prefix and creates no revision.
+- Reject undrained persistence and native sessions before mutation; a rejected
+  undo must not dispose runtime context or restore a draft. No fallback uploads
+  history. Maximum control payload remains below 2 MiB (1,024 IDs, 256 bytes each).
+- Automated coverage: `smart-stop-ids.test.mjs`, the unanswered undo case in
+  `stop-pagination-consistency.test.mjs`, and Rust `smart_stop_rpc`.
+  These are isolated tests, not validation against a live user session.
+
 ### E2E-TRANSCRIPT-pending-page-submission-owner
 
 - Start an older-page request, send a new prompt before it resolves, and stream
@@ -83,6 +100,25 @@
   executes the production visibility effects, cleanup callbacks, placement and
   follow callbacks extracted through TypeScript AST, with deterministic geometry
   and animation frames. These checks are not native-app/browser E2E acceptance.
+
+### E2E-TRANSCRIPT-readable-tail-and-waiting-revisit
+
+- Render a running answer with a waiting-subagents status row inside the real
+  transcript and a composer dock overlapping the bottom of the scrollport.
+  Measure unread tail distance against the readable edge above the dock, not
+  the physical viewport bottom. A tail more than 24px below that edge exposes
+  jump-to-latest; an unconsumed submitted runway alone must not expose it.
+- When already following, change the waiting row/content height without adding
+  a message. The tail must remain above the dock. Once the user scrolls upward,
+  the same change must only update the arrow and must not steal their position.
+  Returning to the real readable bottom resumes normal following.
+- Scroll upward manually, hide the pane with content-visibility, and reveal it.
+  Restore the most recent laid-out reading offset, not an earlier submitted
+  anchor. Hidden zero geometry and hidden scroll events must not overwrite it.
+  Exercise the bounded historical reading window as well as the latest view.
+- Keep short-answer runway ownership and completed-turn revisit rules unchanged.
+  Isolated geometry and browser fixtures do not establish native acceptance of
+  the reported waiting-subagent incident; verify after an authorized new build.
 
 ### E2E-TRANSCRIPT-latest-page-continuity
 
@@ -355,6 +391,10 @@ identify the platform validation still needed.
   supervision probe can terminate the host process.
 - **Steps**: 1) Dispatch a burst larger than the host tool budget containing
   read tools and shell commands. 2) Observe `app.health` while the burst runs.
+  Hold four shell permits and queue twelve more Bash calls; verify Read in
+  another session can still enter. Fill one session's execution slots and queue
+  more reads there; verify another session can still read. Abort a Bash call
+  known to be waiting for budget capacity, before releasing the held permits.
   3) Terminate host-core during active calls. 4) Wait for one supervised
   restart. 5) Allow the persistence outbox to flush.
 - **Expected**: Active shell processes never exceed the configured global and
@@ -365,12 +405,23 @@ identify the platform validation still needed.
   terminate host-core through its stdio control path; the host remains on one
   generation and capacity errors stay structured. Completed assistant/tool
   messages are persisted once after recovery.
+  Queued shell work does not inflate `active` or block unrelated class/session
+  capacity. The queued abort returns `TOOL_ABORTED` promptly (the handler fixture
+  uses a one-second bound, not the 30-second queue timeout), produces no command
+  side effects/output, and clears its cancellation registration. Queue count and
+  partial permits recover on success, queue-full rejection, timeout, future
+  drop, and task abort; a subsequent call can enter. These fixtures establish
+  specific admission defects, not the unique cause of any live RPC overload.
 - **Specs linked**: `03-runtime/06-host-rpc-protocol.md`,
   `03-runtime/07-process-model.md`, `03-runtime/08-error-codes.md`,
   `03-runtime/09-logging-and-observability.md`, ADR 0051
 - **Acceptance**: A (runtime health), C (tool execution and recovery)
 - **Milestone**: M5
-- **Status**: Documented; automation pending
+- **Status**: Admission isolation/accounting automated in host-core
+  `tool_budget::tests`; queued Bash abort automated through the real
+  `tools.execute`/`tools.abort` handlers in
+  `tools_abort_during_budget_wait_returns_without_running_bash`. Desktop burst,
+  process restart, and outbox recovery automation pending.
 
 ### Release & Packaging
 
@@ -4620,6 +4671,23 @@ identify the platform validation still needed.
 - **Milestone**: M5
 - **Status**: Unit-covered (`transcript-style.test.mjs`); full UI scenario Draft
 
+#### E2E-068a: Long compacted conversations fork with bounded entry
+
+- Use a temporary fixture with more than 100 compaction checkpoints and history
+  exceeding the normal renderer budget; never use real user data.
+- Fork through an assistant reply and from the session menu. Pending feedback
+  appears immediately; repeated clicks on the same source create only one child.
+  Running/stale actions explain refusal, and failure releases pending state.
+- Navigate away while creation is pending. The child remains in the sidebar
+  without stealing navigation when creation finishes.
+- Verify the initial child uses the existing complete-turn, byte, and record
+  budgets with accurate history metadata; older messages remain pageable.
+- Verify complete durable history, ID/checkpoint remapping, source immutability,
+  and through-message boundaries. Legacy RPC calls without paging retain full
+  responses. Renderer budgets must never delete durable messages.
+- The necessary large-file copy has no fixed latency guarantee. Avoid repeated
+  source snapshots and a full child snapshot solely to render the first page.
+
 #### E2E-069: Platform-specific sidebar header behavior
 
 - **Preconditions**: AsterDesk is open with the expanded sidebar and a chat
@@ -4971,6 +5039,30 @@ identify the platform validation still needed.
   inline rendering contract, absolute countdown, and latest-selection guard;
   `work-panel.test.mjs` and `browser-preview-tool.test.mjs` for session-scoped
   artifact retention and routing); full UI scenario Draft
+
+#### Concurrent session Browser automation owns independent targets
+
+- With A visible and its composer focused, let B navigate its owned browser
+  target. Wait for B's actual page load rather than merely publishing a retained
+  URL. B must not change A's active session, browser tab, view or keyboard focus.
+- Interleave A snapshot, B snapshot, A click/fill and B click/fill,
+  then evaluate and read console output in both. Every operation must use the
+  trusted calling session; B's snapshot or debugger attachment must not replace
+  A's element map, console buffer or connection. Cross-session tab selection is
+  rejected rather than falling back to the current visible target.
+- While A's composer contains a sentinel draft, inject background input into B.
+  Assert only B's document changes; A's draft, selection and native focus remain
+  unchanged. Verify each backend separately from mocked protocol tests. Native
+  background Input uses target-local focus emulation without OS focus transfer.
+  Hidden webview click uses synthetic element activation, not trusted pointer
+  input; its raw Input and bringToFront requests must fail without affecting the
+  foreground composer. Verify normal form/button/link activation separately.
+- Close or dispose B's target and continue operating A. Only B's connection and
+  retained resources may be released. Keep the existing browser storage partition, navigation
+  and file-root validation, permission admission and preload restrictions.
+- Repeat with same-project and different-project sessions. Test the packaged
+  application after explicit build authorization; isolated Electron capability
+  checks do not establish end-to-end tool admission or renderer acceptance.
 
 #### E2E-075: Sidebar section context menus create sessions and projects
 - **Status**: Manual
@@ -6260,6 +6352,10 @@ identify the platform validation still needed.
   remains Draft.
 
 #### E2E-247: Windows host-core exits after stdin EOF and oversize RPCs fail immediately
+
+- Oversize diagnostics retain LIMIT_EXCEEDED/1002 and identify only the RPC
+  method plus UTF-8 size and limit; never include request bodies or file paths.
+  Verify the rejected request is not written and a subsequent small request succeeds.
 
 - **Preconditions**: Windows host-core with the Alt+Space keyboard hook
   installed; a JSON-RPC request whose NDJSON line exceeds 64 MiB.
@@ -11295,6 +11391,28 @@ are withdrawn with ADR 0165.
 - **Status**: Unit-covered (`fs-panel-guard.test.mjs`,
   `message-image-display.test.mjs`); full UI journey Draft (run only in a capable environment when this surface changes)
 
+#### E2E-187a: Tool-result images expand without duplicate payload work
+
+- **Preconditions**: Use only a temporary fixture session with an image-only
+  tool result, a mixed text/image result, and multiple generated images. Include
+  several large image records after an older target message.
+- **Steps**:
+  1. Open the image-only result's thumbnail preview. A result without text or
+     arguments has no empty text-details disclosure; its image remains visible.
+     Never stringify base64 transport bytes into a text/code block.
+     Mixed text, errors, metadata, and unknown non-image blocks retain their
+     existing presentation; canonical tool results are unchanged.
+  2. Open the second image, switch left/right, close, and reopen. Verify the
+     selected image, copy/download actions, and absence of cross-tool galleries.
+     Image clicks reuse the tool's in-memory gallery without a document-wide
+     gallery scan or duplicated base64 preview attributes.
+  3. Read old, middle, latest, and missing message IDs repeatedly. Warm lookups
+     must not reread all following image records. Append a duplicate ID and
+     verify last-write-wins; repeat after rewrite/deletion and in another session.
+- **Expected**: Derived lookup data never changes durable/model history, bypasses
+  session isolation, or introduces an unbounded cache of decoded image payloads.
+- **Status**: Isolated component/temporary-history regression coverage; installed
+  desktop acceptance remains pending. Synthetic timing is not a desktop SLA.
 #### E2E-188: Plugin host APIs list models, read in-flight context, and complete
 
 - **Preconditions**: At least one authenticated provider; a development plugin
@@ -14644,9 +14762,17 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - With an existing numeric composer context estimate, send another message in
   the same session. Keep the last observed estimate visible during the handoff;
   continue refreshing and adopt the next runtime estimate without a dash gap.
+- Exercise every send frame: optimistic user insertion, same-session admission,
+  metadata refresh, assistant placeholder, and delayed runtime status. Each
+  frame must retain the validated estimate while still requesting fresh data.
+- Older-page prepend, explicitly verified window-prefix retirement with stable parent
+  overlap and an advancing history-window start, and delegate-row changes are not history edits;
+  they must not break an active send handoff.
 - Never carry the value across sessions, provider/model/thinking/window changes,
-  checkpoint generations, or a replaced/truncated transcript. The carry is
-  component-local display state, not provider usage or a persisted cache update.
+  checkpoint generations, or a genuinely replaced/deleted parent history with
+  no valid continuity. Idle metadata edits must still invalidate exact estimates.
+  The carry is component-local display state, not provider usage or a persisted
+  cache update. A session without send admission cannot borrow another's state.
 - Test cold entry separately from send continuity using the cases below. A
   session without any validated estimate still displays unknown until one is
   available; do not substitute historical provider usage or fabricate zero.

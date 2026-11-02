@@ -54,11 +54,17 @@ separate ordinary-history load lock. Live/model cache ownership, transcript
 storage, IPC allowlisting, and protocol version remain unchanged. The optional
 parent projection is backward compatible for existing session readers.
 
-Navigation does not load an entire transcript into the renderer. Stable-ID and
-parent lookup still scan canonical physical identities; this decision does not
-introduce a new search or message-offset index. Complete selected message text
-can still be large, by design. Source-only matches identify the visible owner
-rather than reproducing hidden Markdown as extra UI copy.
+Navigation does not load an entire transcript into the renderer. The derived
+transcript layout now shares an ID-to-last-valid-physical-position index, so
+warm stable-ID reads do not rescan following image payloads. Append updates the
+index incrementally; canonical rewrites invalidate it, including equal-length
+rewrites. Only identities and positions are retained, never message bodies.
+Cold layout construction still scans and validates records; legacy offset-only
+layouts retain the scan fallback. This is not a guarantee of bounded cold-load
+CPU or latency. Parent projection and durable transcript ownership are unchanged.
+Complete selected message text can still be large, by design. Source-only
+matches identify the visible owner rather than reproducing hidden Markdown as
+extra UI copy.
 
 ## Validation
 

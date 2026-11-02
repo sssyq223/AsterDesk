@@ -32,3 +32,25 @@ export function resolveTranscriptTruncation(
   }
   return { kind: "none" };
 }
+
+/** Conditional undo of one unanswered prompt, never a whole-history replacement. */
+export type SmartStopRequest = {
+  targetUserId: string;
+  /** Exact suffix, including the target. Any concurrent append must fail closed. */
+  expectedTailIds: string[];
+};
+
+/** Bound control payloads independently of the host's NDJSON line limit. */
+export function validateSmartStopRequest(sessionId: string, request: SmartStopRequest): SmartStopRequest {
+  const validId = (id: unknown): id is string =>
+    typeof id === "string" && id.length <= 256 && id.trim().length > 0 && new TextEncoder().encode(id).length <= 256;
+  if (!validId(sessionId) || !request || !validId(request.targetUserId) ||
+      !Array.isArray(request.expectedTailIds) || request.expectedTailIds.length === 0 ||
+      request.expectedTailIds.length > 1024 || !request.expectedTailIds.every(validId) ||
+      request.expectedTailIds[0] !== request.targetUserId ||
+      new Set(request.expectedTailIds).size !== request.expectedTailIds.length) {
+    throw new Error("Invalid or oversized smart-stop boundary; transcript was not changed");
+  }
+  // Copy only allowlisted fields: never forward incidental message bodies.
+  return { targetUserId: request.targetUserId, expectedTailIds: [...request.expectedTailIds] };
+}

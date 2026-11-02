@@ -28,6 +28,24 @@ export function contextSnapshotIdentity(
   };
 }
 
+// Parent projection continuity: only an unchanged suffix through the old tail
+// may survive prefix pagination/retirement with explicit pagination evidence.
+export function contextParentTailAnchor(previous: readonly string[], next: readonly string[], maxRetiredParents = 0): number | undefined {
+  // An authoritative empty-history estimate has no old tail to invalidate.
+  if (!previous.length) return -1;
+  if (!next.length) return undefined;
+  const previousSet = new Set(previous);
+  const nextStart = next.findIndex(id => previousSet.has(id));
+  if (nextStart < 0) return undefined;
+  const previousStart = previous.indexOf(next[nextStart]!);
+  if (previousStart > 0 && nextStart > 0) return undefined;
+  if (previousStart > maxRetiredParents) return undefined;
+  const overlap = previous.slice(previousStart);
+  if (!overlap.every((id, index) => next[nextStart + index] === id)) return undefined;
+  const anchor = nextStart + overlap.length - 1;
+  if (next.slice(anchor + 1).some(id => previousSet.has(id))) return undefined;
+  return anchor;
+}
 export function hasContextEstimate(value: Pick<AgentStatus, "contextTokens" | "contextWindow"> | undefined): boolean {
   return typeof value?.contextTokens === "number" && Number.isFinite(value.contextTokens) && value.contextTokens >= 0 &&
     typeof value.contextWindow === "number" && Number.isFinite(value.contextWindow) && value.contextWindow > 0;

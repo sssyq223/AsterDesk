@@ -67,13 +67,26 @@ blocking.
 - 4 tool executions per session
 - 64 queued tool executions globally
 
-Permission prompts do not consume an execution slot. A full queue returns
-`HOST_OVERLOADED` with retryable semantics in the tool result instead of
-waiting indefinitely or spawning more work. The limits are host-owned so
-Electron and the sidecar cannot independently over-admit the same resources.
-The per-session mutation permit is acquired before the global mutation slot;
-queued `Write`/`Edit` calls therefore do not hold global capacity while waiting
-for an earlier mutation in the same session.
+Permission prompts do not consume an execution slot. A full queue or the
+unchanged 30-second admission timeout returns `HOST_OVERLOADED` in the tool
+result instead of waiting indefinitely or spawning more work. The limits are
+host-owned so Electron and the sidecar cannot independently over-admit the
+same resources. Both admission paths acquire permits in one order: per-session
+mutation (when applicable), per-session execution, global tool class, then
+global total. A session queue cannot reserve class capacity while waiting for
+its session; a saturated shell class cannot reserve total capacity needed by
+reads in another session. `active` counts only fully admitted calls; class
+counts can include partial reservations waiting for total capacity.
+
+Queue accounting is decremented exactly once on admission, rejection, timeout,
+or future/task cancellation. Partial permits are released on unsuccessful
+admission, or transferred to the admitted call until its completion.
+`tools.abort` also interrupts a Bash admission wait through its existing
+cancellation receiver and returns `TOOL_ABORTED` without starting the runner
+or waiting for the admission timeout.
+Cancellation is checked again before runner handoff; already-started work keeps
+its existing runner-owned cancellation and cleanup. This does not introduce
+global RPC cancellation, change limits, or bypass permission checks.
 
 Electron's `HostProcess` treats an explicit `HOST_OVERLOADED` response as
 retryable backpressure for renderer-facing calls. It waits 50, 100, 200, and

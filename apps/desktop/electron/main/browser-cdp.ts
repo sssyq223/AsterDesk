@@ -71,7 +71,7 @@ export function isAllowedCdpMethod(method: string): boolean {
  * Flatten an accessibility tree into indented text with stable `eN` uids.
  * Ignored nodes are skipped; uids map to backend DOM node ids for click/fill.
  */
-export function flattenAxTree(nodes: AxNode[]): {
+export function flattenAxTree(nodes: AxNode[], uidPrefix = "e"): {
   tree: string;
   uids: Map<string, number>;
   labels: Map<string, string>;
@@ -96,7 +96,7 @@ export function flattenAxTree(nodes: AxNode[]): {
     if (!node.ignored) {
       const role = node.role?.value?.trim() || "Generic";
       const name = node.name?.value?.trim() ?? "";
-      const uid = `e${next}`;
+      const uid = `${uidPrefix}${next}`;
       next += 1;
       if (typeof node.backendDOMNodeId === "number") {
         uids.set(uid, node.backendDOMNodeId);
@@ -149,7 +149,14 @@ export class BrowserCdp {
   /** Re-installs the presence cursor after the guest commits a navigation. */
   private onGuestNavigate?: () => void;
 
-  constructor(private readonly connectionChanged?: (wc: WebContents, connected: boolean) => void) {}
+  private static snapshotSequence = 0;
+  constructor(
+    private readonly connectionChanged?: (wc: WebContents, connected: boolean) => void,
+    private readonly canFocusInput?: () => boolean,
+    private readonly canBackgroundInput?: () => boolean,
+    private readonly canBackgroundDomClick?: () => boolean,
+  ) {}
+  private focusEmulated = false;
   private uids = new Map<string, number>();
   /** `role "name"` per uid from the last snapshot, used to narrate actions. */
   private labels = new Map<string, string>();
@@ -183,6 +190,8 @@ export class BrowserCdp {
     // of its own and the tab otherwise looks identical to an idle one.
     void this.installPointer(wc);
     this.onGuestNavigate = () => {
+      this.uids.clear();
+      this.labels.clear();
       if (this.attachedGuest === wc) void this.installPointer(wc);
     };
     wc.on("did-navigate", this.onGuestNavigate);
@@ -222,6 +231,11 @@ export class BrowserCdp {
   detach(_wc?: WebContents): void {
     const wc = this.attachedGuest;
     this.attachedGuest = null;
+    if (wc && this.onDetach) {
+      wc.debugger.off("detach", this.onDetach);
+      wc.removeListener("destroyed", this.onDetach);
+    }
+    if (wc && this.onDebuggerMessage) wc.debugger.off("message", this.onDebuggerMessage);
     this.onDetach = undefined;
     if (wc && this.onGuestNavigate) {
       wc.removeListener("did-navigate", this.onGuestNavigate);
@@ -248,9 +262,43 @@ export class BrowserCdp {
     this.onDebuggerMessage = undefined;
     this.attachedId = null;
     this.uids.clear();
+    this.labels.clear();
+    this.messages = [];
+    this.focusEmulated = false;
   }
 
+  private inputMode(wc: WebContents): "foreground" | "native-background" {
+    if (!wc.isDestroyed() && this.isAttached(wc)) {
+      if (!this.canFocusInput || this.canFocusInput()) return "foreground";
+      if (this.canBackgroundInput?.()) return "native-background";
+    }
+    throw Object.assign(new Error("Browser input target is unavailable or unsupported"), { code: "BROWSER_INPUT_FOCUS_FAILED" });
+  }
+
+  private async prepareInput(wc: WebContents): Promise<"foreground" | "native-background"> {
+    const mode = this.inputMode(wc);
+    if (mode === "native-background") {
+      // Target-local protocol focus: never transfer OS/native focus from the user.
+      await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+      this.focusEmulated = true;
+    } else {
+      if (this.focusEmulated) {
+        await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false });
+        this.focusEmulated = false;
+      }
+      await this.focusInputTarget(wc);
+    }
+    if (this.inputMode(wc) !== mode) {
+      throw Object.assign(new Error("Browser input target changed during preparation"), { code: "BROWSER_INPUT_FOCUS_FAILED" });
+    }
+    return mode;
+  }
   private async focusInputTarget(wc: WebContents): Promise<void> {
+    if (this.canFocusInput && !this.canFocusInput()) {
+      throw Object.assign(new Error("Background browser input is not safely supported; no foreground focus was changed"), {
+        code: "BROWSER_INPUT_FOCUS_FAILED",
+      });
+    }
     // DOM focus alone does not transfer native focus from the embedder.
     // Chromium may otherwise deliver insertText/key events to its composer.
     if (wc.isDestroyed()) throw Object.assign(new Error("Browser input target was destroyed"), {
@@ -272,6 +320,9 @@ export class BrowserCdp {
         code: "BROWSER_INPUT_FOCUS_FAILED",
       });
     }
+    if (this.canFocusInput && !this.canFocusInput()) {
+      throw Object.assign(new Error("Browser input target is no longer active"), { code: "BROWSER_INPUT_FOCUS_FAILED" });
+    }
     wc.focus();
     if (wc.isDestroyed() || !wc.isFocused()) {
       throw Object.assign(new Error("Browser input target could not acquire focus"), {
@@ -287,7 +338,12 @@ export class BrowserCdp {
       });
     }
     await this.attach(wc);
-    if (method.startsWith("Input.")) await this.focusInputTarget(wc);
+    if (method.startsWith("Input.")) {
+      const mode = await this.prepareInput(wc);
+      if (this.inputMode(wc) !== mode) throw new Error("Browser input target changed before dispatch");
+    }
+    // Bringing a background page forward is not an input capability.
+    if (method === "Page.bringToFront") await this.focusInputTarget(wc);
     return wc.debugger.sendCommand(
       method,
       (params && typeof params === "object" ? params : {}) as Record<string, unknown>,
@@ -299,7 +355,7 @@ export class BrowserCdp {
     const raw = (await wc.debugger.sendCommand("Accessibility.getFullAXTree")) as {
       nodes?: AxNode[];
     };
-    const flattened = flattenAxTree(Array.isArray(raw?.nodes) ? raw.nodes : []);
+    const flattened = flattenAxTree(Array.isArray(raw?.nodes) ? raw.nodes : [], `e${++BrowserCdp.snapshotSequence}_`);
     this.uids = flattened.uids;
     this.labels = flattened.labels;
     return {
@@ -338,17 +394,54 @@ export class BrowserCdp {
     return { mimeType: "image/jpeg", data: result.data };
   }
 
+  private async backgroundDomClick(wc: WebContents, uid: string, backendNodeId: number) {
+    const label = this.labels.get(uid) ?? "";
+    const check = () => {
+      if (!this.isAttached(wc) || !this.canBackgroundDomClick?.()) {
+        throw Object.assign(new Error("Background DOM click target is no longer available"), { code: "BROWSER_INPUT_FOCUS_FAILED" });
+      }
+    };
+    check();
+    const resolved = await wc.debugger.sendCommand("DOM.resolveNode", { backendNodeId }) as { object?: { objectId?: string } };
+    const objectId = resolved.object?.objectId;
+    try {
+      check();
+      if (!objectId) throw new Error("Background DOM click could not resolve the snapshot element");
+      const result = await wc.debugger.sendCommand("Runtime.callFunctionOn", {
+        objectId, returnByValue: true,
+        functionDeclaration: `function () {
+          if (!this.isConnected || typeof this.click !== "function") throw new Error("Unsupported background DOM click element");
+          const rect = this.getBoundingClientRect();
+          const point = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+          this.click();
+          return point;
+        }`,
+      }) as { result?: { value?: { x?: number; y?: number } }; exceptionDetails?: { text?: string; exception?: { description?: string } } };
+      check();
+      if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text ?? "Background DOM activation failed");
+      const point = result.result?.value;
+      if (typeof point?.x !== "number" || typeof point.y !== "number" || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+        throw new Error("Background DOM activation returned no target point");
+      }
+      return { x: Math.round(point.x), y: Math.round(point.y), label };
+    } finally {
+      // Release only this target's temporary reference, even after ownership loss.
+      if (objectId && this.isAttached(wc)) {
+        try { await wc.debugger.sendCommand("Runtime.releaseObject", { objectId }); }
+        catch { /* Navigation may already have released this remote object. */ }
+      }
+    }
+  }
   async click(
     wc: WebContents,
     uid: string,
   ): Promise<{ x: number; y: number; label: string }> {
-    const backendNodeId = this.requireUid(uid);
     await this.attach(wc);
-    // The guest can lose native focus when the work-panel tab or plugin view
-    // changes. Bring the target to the front before dispatching trusted CDP
-    // input so the page receives click events as well as wheel events.
-    await this.focusInputTarget(wc);
-    await wc.debugger.sendCommand("Page.bringToFront");
+    const backendNodeId = this.requireUid(uid);
+    if (this.canBackgroundDomClick?.()) return this.backgroundDomClick(wc, uid, backendNodeId);
+    // Background native input uses target-local emulation, never foregrounding.
+    const mode = await this.prepareInput(wc);
+    if (mode === "foreground") await this.send(wc, "Page.bringToFront");
     await wc.debugger.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId });
     const model = (await wc.debugger.sendCommand("DOM.getBoxModel", { backendNodeId })) as {
       model?: { content?: number[] };

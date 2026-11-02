@@ -353,6 +353,8 @@ export const zhTW = {
     sideAskSearch: "Search side questions",
     sideAskNoResults: "No matching side questions",
     forkResponse: "從此回覆建立分支",
+    forkPending: "正在建立分支……",
+    forkTargetMissing: "對話或回覆已無法使用，請重新開啟對話後再試。",
     editMessage: "編輯並重新發送",
     cancelEdit: "取消",
     retryEdit: "重試",

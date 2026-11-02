@@ -67,6 +67,29 @@ test("composer padding does not count as unread transcript below the viewport", 
   );
 });
 
+test("composer occlusion reduces readable height while runway remains blank", () => {
+  for (const runway of [0, 900]) {
+    for (const distance of [24, 25]) {
+      assert.equal(transcriptMeaningfulDistanceFromBottom({
+        scrollHeight: 1200 + 216 + runway,
+        paddingBottom: 216 + runway,
+        bottomInset: 216,
+        scrollTop: 616 - distance,
+        clientHeight: 800,
+      }), distance);
+    }
+  }
+});
+
+test("meaningful geometry clamps inset and preserves invalid-padding defense", () => {
+  const base = { scrollHeight: 900, paddingBottom: 100, scrollTop: 200, clientHeight: 500 };
+  for (const bottomInset of [NaN, Infinity, -100, 0]) {
+    assert.equal(transcriptMeaningfulDistanceFromBottom({ ...base, bottomInset }), 100);
+  }
+  assert.equal(transcriptMeaningfulDistanceFromBottom({ ...base, bottomInset: 1000 }), 600);
+  assert.equal(transcriptMeaningfulDistanceFromBottom({ ...base, paddingBottom: NaN, bottomInset: 100 }), 300);
+});
+
 test("the first small upward scroll releases transcript follow", () => {
   const result = update({ scrollTop: 499 });
 

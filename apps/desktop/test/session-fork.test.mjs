@@ -34,7 +34,7 @@ test("session fork is wired through protocol, main, API, store, and sidebar", ()
   assert.match(store, /forkSession:\s*async \(id\)/);
   assert.match(store, /commitForkedSession\(result\.session/);
   assert.match(sidebar, /data-action="fork-session"/);
-  assert.match(sidebar, /disabled=\{Boolean\(runningSessions\[session\.id\]\)\}/);
+  assert.match(sidebar, /disabled=\{Boolean\(runningSessions\[session\.id\] \|\| pendingForkSessionIds\[session\.id\]\)\}/);
   assert.match(sidebar, /<IconBranch size=\{14\} \/>/);
   assert.match(sidebar, /\[role\^="menuitem"\]:not\(:disabled\)/);
 });
@@ -101,7 +101,7 @@ test("a fork is recorded even when a newer navigation took over (D-fork-msg-loss
   assert.equal(again.sessions.filter((session) => session.id === "child").length, 1);
   assert.equal(again.sessions[0].title, "renamed");
 
-  // A fork response carries the child's whole transcript: the window is closed.
+  // Legacy/native responses without window metadata retain the full fallback.
   assert.deepEqual(FORKED_SESSION_WINDOW, { messageStart: 0, hasMoreBefore: false });
   assert.deepEqual(forkedSessionMessages({ id: "child" }), []);
   assert.deepEqual(

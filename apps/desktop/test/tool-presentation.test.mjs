@@ -736,3 +736,31 @@ test("browser snapshots render the accessibility tree and page metadata", () => 
     { label: "地址", value: "https://example.test/search" },
   ]);
 });
+
+test("image-only results use image preview without an empty text-details disclosure", () => {
+  const image = { type: "image", data: "PRIVATE_IMAGE_BYTES".repeat(400000), mimeType: "image/png" };
+  const raw = { content: [image] };
+  const message = { toolName: "ViewImage", toolResult: raw };
+  assert.equal(hasToolDetails(message), false);
+  assert.equal(toolResultPayload(message), undefined);
+  const blocks = buildToolPresentation(message);
+  assert.ok(JSON.stringify(blocks).length < 1024);
+  assert.ok(!JSON.stringify(blocks).includes("PRIVATE_IMAGE_BYTES"));
+  assert.equal(raw.content[0], image, "canonical image data must not be mutated");
+});
+
+test("image fallback preserves metadata and unknown blocks without duplicating images", () => {
+  const image = { type: "image", data: "PRIVATE_IMAGE_BYTES", mimeType: "image/png" };
+  const unknown = { type: "resource", uri: "fixture://resource" };
+  assert.deepEqual(toolResultPayload({ toolResult: { content: [image, unknown], isError: true, error: "failed" } }),
+    { content: [unknown], isError: true, error: "failed" });
+  assert.deepEqual(toolResultPayload({ toolResult: { content: [image], error: "failed" } }), { error: "failed" });
+  assert.equal(toolResultPayload({ toolResult: { content: [image, { type: "text", text: "caption" }] } }), "caption");
+});
+
+test("non-renderable image blocks and structured details retain existing fallback", () => {
+  const raw = { content: [{ type: "image", data: 1 }] };
+  assert.equal(toolResultPayload({ toolResult: raw }), raw);
+  const details = { path: "fixture.png", message: "saved" };
+  assert.equal(toolResultPayload({ toolResult: { content: [{ type: "image", data: "abc", mimeType: "image/png" }], details } }), details);
+});

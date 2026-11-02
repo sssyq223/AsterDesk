@@ -21,13 +21,15 @@ export function createContextStatusReader({ host, sidecar, resolveContextProvide
   resolveContextProvider: ReturnType<typeof createSessionLaunchRuntime>["resolveContextProvider"];
   logger: { app: (...args: any[]) => void };
 }) {
+  let runtime: {
+    hostRpc: Rpc | null; sidecarRpc: Rpc | null;
+    reads: Map<string, Promise<unknown>>;
+    coldContextReads: Map<string, Promise<unknown>>;
+  } | undefined;
   // Cold sessions have no Agent instance. Reconstruct only the requested session,
   // deduplicate concurrent UI reads, and never publish a cold estimate over live status.
-  const coldContextReads = new Map<string, Promise<unknown>>();
-  return async (sessionId: string) => {
-    const hostRpc = resolveRpc(host);
-    const sidecarRpc = resolveRpc(sidecar);
-    if (!sidecarRpc) throw new Error("sidecar unavailable");
+  const readStatus = async (sessionId: string, hostRpc: Rpc | null, sidecarRpc: Rpc,
+    coldContextReads: Map<string, Promise<unknown>>) => {
     const live: any = await sidecarRpc.call("agent.getStatus", { sessionId });
     if (!hostRpc || !live?.status || live.status.isRunning || live.status.currentTurnId ||
         typeof live?.status?.contextTokens === "number") return live;
@@ -66,6 +68,27 @@ export function createContextStatusReader({ host, sidecar, resolveContextProvide
       }
     })();
     coldContextReads.set(sessionId, task);
-    try { return await task; } finally { coldContextReads.delete(sessionId); }
+    try { return await task; } finally {
+      if (coldContextReads.get(sessionId) === task) coldContextReads.delete(sessionId);
+    }
+  };
+  return async (sessionId: string) => {
+    const hostRpc = resolveRpc(host);
+    const sidecarRpc = resolveRpc(sidecar);
+    // A new backend identity owns fresh in-flight maps. Old reads retain their
+    // own maps and cannot publish into or clean up the replacement runtime.
+    if (!runtime || runtime.hostRpc !== hostRpc || runtime.sidecarRpc !== sidecarRpc) {
+      runtime = { hostRpc, sidecarRpc, reads: new Map(), coldContextReads: new Map() };
+    }
+    if (!sidecarRpc) throw new Error("sidecar unavailable");
+    const { reads, coldContextReads } = runtime;
+    const pending = reads.get(sessionId);
+    if (pending) return await pending;
+    // Include the first status RPC, not just the subsequent cold reconstruction.
+    const task = readStatus(sessionId, hostRpc, sidecarRpc, coldContextReads);
+    reads.set(sessionId, task);
+    try { return await task; } finally {
+      if (reads.get(sessionId) === task) reads.delete(sessionId);
+    }
   };
 }

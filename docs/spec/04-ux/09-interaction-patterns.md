@@ -716,6 +716,13 @@ may be retained while exactly one workspace supplies the visible shell context.
 2. Cancel any pending permission request (per [03-permission-ux.md](03-permission-ux.md) §7)
 3. If no assistant text, thinking, or tool row has begun, remove the just-sent
    user row and restore its pre-serialization composer draft
+   - Durable undo sends only the captured user identity and expected suffix IDs
+     through `session.replaceMessages.smartStop`, never the kept transcript.
+     Host validates the exact unanswered suffix under its RPC lock after Main
+     serializes session operations and drains pending persistence. Changed tails,
+     running turns, steering/collaboration rows, or oversized boundaries reject
+     undo without changing history or restoring a draft. The stop remains valid.
+     The control request permits at most 1,024 IDs, each at most 256 UTF-8 bytes.
 4. The restored draft keeps ordinary text and file-reference chips as separate
    state; serialized canonical paths never occupy the textarea
 5. If a reply has begun, preserve the user turn and partial assistant/tool rows

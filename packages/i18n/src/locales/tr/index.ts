@@ -361,6 +361,8 @@ export const tr = {
     sideAskSearch: "Search side questions",
     sideAskNoResults: "No matching side questions",
     forkResponse: "Bu yanıttan dal oluştur",
+    forkPending: "Dal oluşturuluyor…",
+    forkTargetMissing: "Sohbet veya yanıt artık kullanılamıyor. Sohbeti yeniden açıp tekrar deneyin.",
     editMessage: "Düzenle ve yeniden gönder",
     cancelEdit: "İptal",
     retryEdit: "Yeniden dene",
