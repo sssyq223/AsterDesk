@@ -58,12 +58,15 @@ export type ToastItem = {
   variant: ToastVariant;
   /** Auto-dismiss delay in ms; 0 keeps the toast until dismissed. */
   duration: number;
+  /** Opens the existing notification; dismissal does not acknowledge it. */
+  notificationId?: string;
 };
 
 export type ToastOptions = {
   variant?: ToastVariant;
   /** Override the variant default (4s, error 8s); 0 disables auto-dismiss. */
   duration?: number;
+  notificationId?: string;
 };
 
 export type AgentTurnResult = {
@@ -205,7 +208,7 @@ export type AppState = {
   returnToLatestTranscript: (sessionId: string) => void;
   selectSession: (
     id: string,
-    opts?: { record?: boolean; /** Keep a freshly reset assistant unbound during initialization. */ skipModelPin?: boolean } & NavigationOptions,
+    opts?: { record?: boolean; /** Exact IDs captured by an explicit report open, never all session reports. */ assistantReportIds?: string[]; /** Keep a freshly reset assistant unbound during initialization. */ skipModelPin?: boolean } & NavigationOptions,
   ) => Promise<void>;
   newSession: (options?: { projectPath?: string | null }) => Promise<void>;
   /** In-memory source-session claims shared by sidebar, message Fork and SideAsk. */
@@ -345,11 +348,13 @@ export type AppState = {
   /** Reload contributed work panel views. */
   refreshPluginViews: () => Promise<void>;
   refreshNotifications: () => Promise<void>;
-  receiveNotification: (notification: AppNotification) => void;
+  /** Returns true only for a newly announced assistant report (shared in-app/native dedupe). */
+  receiveNotification: (notification: AppNotification) => boolean;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
   clearNotifications: () => Promise<void>;
   openNotification: (id: string) => Promise<void>;
+  openAssistantSession: () => Promise<string | undefined>;
   /** Drop a session's sidebar outcome badge and read its task notifications. */
   acknowledgeSessionOutcome: (sessionId: string) => Promise<void>;
   restorePendingPlan: (sessionId: string) => Promise<PendingPlanRefreshResult>;

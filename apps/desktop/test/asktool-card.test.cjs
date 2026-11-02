@@ -6,7 +6,7 @@ const src=fs.readFileSync(require('node:path').join(__dirname,'../../../packages
 function harness(questions,queued=0){
  let state=[],cursor=0,sent=[];
  const element=(type,props)=>typeof type==='function'?type(props):({type,props});
- const mocks={'@asterdesk/shared':require('../../../packages/shared/dist/chat-presentation.js'),'react':{useMemo:f=>f(),useState:init=>{const i=cursor++;if(!(i in state))state[i]=typeof init==='function'?init():init;return[state[i],v=>state[i]=typeof v==='function'?v(state[i]):v]}},'react/jsx-runtime':{jsx:element,jsxs:element},'react-i18next':{useTranslation:()=>({t:k=>k})},'../stores/app-store':{useAppStore:fn=>fn({resolveAsk:async(...a)=>sent.push(a),showToast:()=>{}})},'./ui':{Button:'button'}};
+ const mocks={'@asterdesk/shared':require('../../../packages/shared/dist/index.js'),'react':{useMemo:f=>f(),useState:init=>{const i=cursor++;if(!(i in state))state[i]=typeof init==='function'?init():init;return[state[i],v=>state[i]=typeof v==='function'?v(state[i]):v]}},'react/jsx-runtime':{jsx:element,jsxs:element},'react-i18next':{useTranslation:()=>({t:k=>k})},'../stores/app-store':{useAppStore:fn=>fn({resolveAsk:async(...a)=>sent.push(a),showToast:()=>{}})},'./ui':{Button:'button'}};
  const viewExports={};
  mocks.react.createElement=(type,props,...children)=>element(type,{...props,children});
  const sharedUi=require('../../../packages/shared/dist/chat-ui.js');

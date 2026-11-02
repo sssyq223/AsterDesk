@@ -59,6 +59,7 @@ function fixture(assistantIds = []) {
     agentStatuses: {}, sessionCompactions: {}, sessionTurnTimings: {},
     pendingPermissions: { old: [{ id: "permission" }] }, pendingAsks: {},
     sessionOutcomes: {}, sessionMeta: {}, projectMeta: {}, projectCollapsed: {},
+    notifications: [], unreadNotificationCount: 0,
     sessionView: { sort: "updated", showArchived: false }, projectSort: "manual",
     openProjects: [], openProjectPaths: [], activeProjectPath: null, workspace: null,
     navStack: [{ page: "chat", sessionId: "old" }], navIndex: 0,
@@ -72,6 +73,11 @@ function fixture(assistantIds = []) {
   let refreshRequest;
   const api = {
     assistantSnapshot: async () => ({sessions: assistantIds.map(sessionId => ({sessionId}))}),
+    assistantOpen: async () => ({ sessionId: assistantIds[0] ?? "a" }),
+    markNotificationRead: async () => {},
+    markAllNotificationsRead: async () => {},
+    clearNotifications: async () => {},
+    listNotifications: async () => ({ notifications: state.notifications, unreadCount: state.unreadNotificationCount }),
     getSession: (id) => { reads.push(id); return requests.get(id).promise; },
     setProject: (path) => { projects.push(path); return projectRequests.get(path).promise; },
     getProject: () => refreshRequest.promise,
@@ -113,6 +119,7 @@ function fixture(assistantIds = []) {
   const { createSessionRuntime } = load(resolve(src, "stores/runtime/session-runtime.ts"));
   const { createSessionSlice } = load(resolve(src, "stores/slices/session-slice.ts"));
   const { createProjectSlice } = load(resolve(src, "stores/slices/project-slice.ts"));
+  const { createCatalogSlice } = load(resolve(src, "stores/slices/catalog-slice.ts"));
   const runtime = createSessionRuntime({ get, set });
   Object.assign(state, createSessionSlice({
     get, set, runtime, decorateSessions: (sessions) => sessions,
@@ -125,6 +132,10 @@ function fixture(assistantIds = []) {
     promoteProjectPath: (paths, path) => [path, ...paths.filter((item) => item !== path)],
     upsertWorkspace: (all, workspace) => [workspace, ...all.filter((item) => item.path !== workspace.path)],
     persistCurrentSidebar: noop,
+  }));
+  Object.assign(state, createCatalogSlice({
+    get, set, sessionRuntime: runtime, catalogRuntime: {}, decorateSessions: (sessions) => sessions,
+    withoutRecordKey: (record, key) => Object.fromEntries(Object.entries(record).filter(([id]) => id !== key)),
   }));
   const select = state.selectSession;
   state.selectSession = (id, opts) => {
@@ -426,3 +437,171 @@ test('cold selection publishes the checkpoint before exposing history as ready',
   assert.equal(f.get().activeSessionId, "a");
   assert.equal(f.get().messages[0].id, "target");
 });
+
+const report = (id, sessionId = "a", extra = {}) => ({
+  id, sessionId, kind: "task.completed", sessionTitle: "Not an identity", turnId: `turn-${id}`,
+  createdAt: "2026-11-01T12:00:00Z", readAt: null,
+  assistantReport: { taskMessageId: `task-${id}`, callbackMessageId: `callback-${id}` }, ...extra,
+});
+
+test("report delivery dedupes IDs, read updates, replays and inbox refresh without navigation", async () => {
+  const f = fixture(["a"]), row = report("one");
+  assert.equal(f.get().receiveNotification(row), true, "native shares the initial announcement");
+  assert.equal(f.get().receiveNotification(row), false, "native also suppresses replays");
+  assert.equal(f.toasts.length, 1);
+  assert.equal(f.toasts[0].notificationId, "one");
+  assert.equal(f.toasts[0].duration, 0);
+  assert.equal(f.get().activeSessionId, "old");
+  await f.get().markNotificationRead("one");
+  assert.equal(f.get().receiveNotification(row), false);
+  assert.ok(f.get().notifications[0].readAt);
+  assert.equal(f.get().receiveNotification(report("two", "a", { readAt: "read" })), false);
+  f.api.listNotifications = async () => ({ notifications: [report("hydrated")], unreadCount: 1 });
+  await f.get().refreshNotifications();
+  assert.equal(f.get().receiveNotification(report("hydrated")), false);
+  assert.equal(f.toasts.length, 1);
+  await f.get().clearNotifications();
+  f.get().receiveNotification(row);
+  assert.equal(f.toasts.length, 1, "clearing the inbox does not replay popups");
+});
+
+test("ordinary session selection never consumes assistant reports, even already selected and running", async () => {
+  const f = fixture(["a"]), pending = f.request("a");
+  f.set({ activeSessionId: "a", runningSessions: { a: true }, notifications: [report("report"), report("ordinary", "a", { assistantReport: undefined })], unreadNotificationCount: 2 });
+  const selecting = f.get().selectSession("a");
+  pending.resolve(detail("a")); await selecting; await flush();
+  assert.equal(f.get().notifications.find(n => n.id === "report").readAt, null);
+  assert.ok(f.get().notifications.find(n => n.id === "ordinary").readAt);
+});
+
+test("explicit report open acknowledges only its ID after durable detail, leaving in-flight arrivals unread", async () => {
+  const f = fixture(["a"]), pending = f.request("a"), reads = [];
+  f.api.markNotificationRead = async id => reads.push(id);
+  f.get().receiveNotification(report("first"));
+  const opening = f.get().openNotification("first");
+  assert.deepEqual(reads, []);
+  f.get().receiveNotification(report("during-load"));
+  pending.resolve(detail("a")); await opening;
+  assert.deepEqual(reads, ["first"]);
+  assert.equal(f.get().notifications.find(n => n.id === "during-load").readAt, null);
+});
+
+for (const failure of ["load", "missing", "ack", "ack-false", "superseded"]) {
+  test(`report remains unread on ${failure} opening`, async () => {
+    const f = fixture(["a"]), pending = f.request("a");
+    f.get().receiveNotification(report("first"));
+    if (failure === "ack") f.api.markNotificationRead = async () => { throw Error("ack failed"); };
+    if (failure === "ack-false") f.api.markNotificationRead = async () => ({ ok: false });
+    const opening = f.get().openNotification("first");
+    if (failure === "superseded") f.runtime.beginNavigationIntent();
+    if (failure === "load") pending.reject(Error("load failed"));
+    else pending.resolve(failure === "missing" ? {} : detail("a"));
+    if (failure === "superseded") await opening;
+    else await assert.rejects(opening);
+    assert.equal(f.get().notifications[0].readAt, null);
+    assert.equal(f.get().unreadNotificationCount, 1);
+    assert.equal(f.toasts[0].notificationId, "first", "failed opening keeps the report action");
+  });
+}
+
+test("assistant entry snapshots before identity loading and opens the report's registered session", async () => {
+  const f = fixture(["b", "a"]), identity = deferredPromise(), pending = f.request("a");
+  f.api.assistantOpen = () => identity.promise;
+  f.get().receiveNotification(report("first"));
+  f.get().receiveNotification(report("same-session"));
+  f.get().receiveNotification(report("other-session", "b"));
+  // Newest-first chooses a, and only a's preexisting reports may be acknowledged.
+  f.set({ notifications: [report("first"), report("same-session"), report("other-session", "b")] });
+  const opening = f.get().openAssistantSession();
+  f.get().receiveNotification(report("during-identity"));
+  identity.resolve({ sessionId: "b" }); await flush();
+  f.get().receiveNotification(report("during-detail"));
+  pending.resolve(detail("a")); await opening;
+  assert.equal(f.get().activeSessionId, "a");
+  assert.deepEqual(f.get().notifications.filter(n => n.readAt).map(n => n.id).sort(), ["first", "same-session"]);
+  assert.equal(f.get().notifications.find(n => n.id === "other-session").readAt, null);
+});
+
+test("assistant entry cancelled during identity lookup cannot navigate or acknowledge", async () => {
+  const f = fixture(["a"]), identity = deferredPromise();
+  f.api.assistantOpen = () => identity.promise;
+  f.get().receiveNotification(report("first"));
+  const opening = f.get().openAssistantSession();
+  f.runtime.beginNavigationIntent();
+  identity.resolve({ sessionId: "a" }); await opening;
+  assert.deepEqual(f.reads, []);
+  assert.equal(f.get().activeSessionId, "old");
+  assert.equal(f.get().notifications[0].readAt, null);
+});
+
+test("explicit mark-all remains available for reports", async () => {
+  const f = fixture(["a"]);
+  f.get().receiveNotification(report("first"));
+  await f.get().markAllNotificationsRead();
+  assert.ok(f.get().notifications[0].readAt);
+  assert.equal(f.get().unreadNotificationCount, 0);
+});
+
+test("late inbox snapshot cannot erase a pushed report or poison announcement dedupe", async () => {
+  const f = fixture(["a"]), pending = deferredPromise();
+  f.api.listNotifications = () => pending.promise;
+  const refresh = f.get().refreshNotifications();
+  assert.equal(f.get().receiveNotification(report("pushed")), true);
+  pending.resolve({ notifications: [report("stale-only")], unreadCount: 1 });
+  await refresh;
+  assert.deepEqual(f.get().notifications.map(n => n.id), ["pushed"]);
+  assert.equal(f.get().unreadNotificationCount, 1);
+  assert.equal(f.get().receiveNotification(report("pushed")), false);
+  assert.equal(f.get().receiveNotification(report("stale-only")), true, "discarded snapshots cannot seed native/toast dedupe");
+});
+
+for (const startDuringAck of [false, true]) {
+  test(`late inbox snapshot cannot resurrect a read report (refresh during ack=${startDuringAck})`, async () => {
+    const f = fixture(["a"]), pending = deferredPromise(), ack = deferredPromise();
+    f.get().receiveNotification(report("read"));
+    f.api.listNotifications = () => pending.promise;
+    f.api.markNotificationRead = () => ack.promise;
+    let refresh;
+    if (!startDuringAck) refresh = f.get().refreshNotifications();
+    const reading = f.get().markNotificationRead("read");
+    if (startDuringAck) refresh = f.get().refreshNotifications();
+    ack.resolve({ ok: true }); await reading;
+    pending.resolve({ notifications: [report("read")], unreadCount: 1 }); await refresh;
+    assert.ok(f.get().notifications[0].readAt);
+    assert.equal(f.get().unreadNotificationCount, 0);
+    assert.equal(f.get().receiveNotification(report("read")), false);
+    assert.equal(f.toasts.length, 1);
+  });
+}
+
+for (const newestFirst of [false, true]) {
+  test(`only newest inbox refresh commits (newest resolves first=${newestFirst})`, async () => {
+    const f = fixture(["a"]), older = deferredPromise(), newer = deferredPromise();
+    f.api.listNotifications = () => older.promise;
+    const oldRefresh = f.get().refreshNotifications();
+    f.api.listNotifications = () => newer.promise;
+    const newRefresh = f.get().refreshNotifications();
+    const finishOld = async () => { older.resolve({ notifications: [report("stale")], unreadCount: 1 }); await oldRefresh; };
+    const finishNew = async () => { newer.resolve({ notifications: [report("current", "a", { readAt: "read" })], unreadCount: 0 }); await newRefresh; };
+    if (newestFirst) { await finishNew(); await finishOld(); }
+    else { await finishOld(); assert.deepEqual(f.get().notifications, []); await finishNew(); }
+    assert.deepEqual(f.get().notifications.map(n => n.id), ["current"]);
+    assert.equal(f.get().unreadNotificationCount, 0);
+    assert.equal(f.get().receiveNotification(report("current")), false);
+    assert.equal(f.get().receiveNotification(report("stale")), true);
+  });
+}
+
+for (const action of ["markAllNotificationsRead", "clearNotifications"]) {
+  test(`late inbox snapshot cannot undo explicit ${action}`, async () => {
+    const f = fixture(["a"]), pending = deferredPromise();
+    f.get().receiveNotification(report("one"));
+    f.api.listNotifications = () => pending.promise;
+    const refresh = f.get().refreshNotifications();
+    await f.get()[action]();
+    pending.resolve({ notifications: [report("one")], unreadCount: 1 }); await refresh;
+    assert.equal(f.get().unreadNotificationCount, 0);
+    if (action === "clearNotifications") assert.deepEqual(f.get().notifications, []);
+    else assert.ok(f.get().notifications[0].readAt);
+  });
+}

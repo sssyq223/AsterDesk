@@ -1,3 +1,4 @@
+import { normalizeChoiceDetails } from "@asterdesk/shared";
 import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
 import { clearPreCompactionUsage, checkpointUsageEntries } from "./compaction-usage.js";
@@ -190,7 +191,9 @@ import {
   openCodeEndpointFromProvider,
   withOpenCodeSessionHeaders,
 } from "./opencode-session-headers.js";
-import { withCompactionRequestHeaders } from "./compaction-request.js";
+import { compactionRequestOptions, withCompactionRequestHeaders } from "./compaction-request.js";
+import { CachedSummaryFallback, captureCompactionRequest, generateCachedCompaction, planCachedSummary, validateCompactionResponse, type CompactionRequestSnapshot } from "./compaction-cache.js";
+import { resolveContextImage, retainCompactionImages } from "./compaction-images.js";
 import {
   addSummaryUsage,
   compactionSummaryInputLimit,
@@ -1027,14 +1030,6 @@ const PROGRESS_TURN_NUDGE = [
   "</progress_only_recovery>",
 ].join("\n");
 
-const VISIBLE_PROGRESS_CHECKPOINT = [
-  "<visible_progress_checkpoint>",
-  "A tool batch just finished. Before issuing another batch, write one or two short visible sentences saying what the result means and what you will do next.",
-  "If the work is complete, write the self-contained final answer instead of more tools.",
-  "Tool rows, status indicators, and hidden reasoning are not user communication; do not emit another bare tool batch.",
-  "</visible_progress_checkpoint>",
-].join("\n");
-
 /**
  * An approved Goal is not complete merely because the model wrote a final
  * looking paragraph. The model must submit an explicit evidence audit first;
@@ -1491,6 +1486,7 @@ type CheckpointBuild = CheckpointBuildSuccess | CheckpointBuildFailure;
 type CompactionSnapshot = {
   entries: Entry[];
   throughMessageId: string;
+  request?: CompactionRequestSnapshot;
 };
 
 type BackgroundCompactionJob = {
@@ -2225,6 +2221,8 @@ export class DesktopAgentRuntime {
   private terminatingToolCalls = new Set<string>();
   private fullEntries: MessageEntry[];
   private activeCompaction?: ContextCompactionRecord;
+  private lastCompactionRequest?: CompactionRequestSnapshot;
+  private compactionRequestLineage?: { source: ReturnType<typeof convertToLlm>; sent: ReturnType<typeof convertToLlm> };
   private compactionEnabled: boolean;
   private readonly compactionStrategy: CompactionStrategy;
   private pendingUserMessageId?: string;
@@ -2319,21 +2317,14 @@ export class DesktopAgentRuntime {
     const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
     const defaultSystemPrompt = [
       DEFAULT_RUNTIME_SYSTEM_PROMPT,
-      // Collaboration rules. Measured sessions ran hours with 380 assistant
-      // messages and exactly one non-empty text body: a reasoning model reads
-      // "prefer concise" as "say nothing", writes its conclusion into thinking
-      // (which the user never sees), and the user is left sending "继续" to
-      // find out whether anything happened. Every clause below is one of those
-      // observed failures stated as a hard rule.
+      // Tool-call communication cadence stays in the stable prompt, not per-tool nudges.
       this.assistantCoordinator
         ? "Collaboration: answer in the user's language. Carry requested work through end to end: acknowledge a new user request briefly before acting, delegate execution, follow the actual result, and report the final conclusion. During normal execution, rely on task cards instead of intermediate chat messages. Interrupt only for required approval, clarification, decisions, or actual blockers needing user attention. Answer explicit status questions from evidence. Silence is not a reason to stop work or omit the final result."
-        : this.behaviorMode === "fast"
-        ? "Collaboration: answer in the same language the user writes in. Fast mode keeps tool choreography efficient, but it never makes the work silent. Before each coherent batch of tool calls, write one short visible sentence naming the goal and the immediate next action in the same assistant message as the calls; never emit a tool call first and explain afterward. Limit a batch to at most six tool calls, then report what the results showed and the next step before starting another batch. During long work, send a brief visible milestone at least every 30 seconds or four tool calls, whichever comes first, and whenever the plan or outcome changes. If one tool runs for a long time, say what you are waiting for before calling it and summarize the result when it returns. These sentences must say what you are checking, changing, or waiting for in user-facing terms; hidden reasoning, tool rows, and activity indicators do not count as communication. Never put progress or the conclusion only in reasoning. For browser work, name the page and the action you are about to take. If the user asks what you are doing or changes direction, answer that message visibly before continuing. Whatever the user asked must be answered in your visible text. Make the final message self-contained: the outcome, what you changed, verification, and anything still open. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change."
-        : "Collaboration: answer in the same language the user writes in. Before each batch of tool calls, write one short sentence saying what you are about to do in the same assistant message as those calls; never leave the user with no new text for more than one tool batch or 30 seconds of work. Limit a batch to at most six tool calls, then report what the results showed and the next step before starting another batch. During long work, send a brief visible milestone at least every 30 seconds or four tool calls, whichever comes first, and whenever the plan or outcome changes. If one tool runs for a long time, say what you are waiting for before calling it and summarize the result when it returns. Hidden reasoning, tool rows, and activity indicators do not count as communication, and progress or the conclusion must never live only there. If the user asks what you are doing or changes direction, answer that message visibly before continuing. Whatever the user asked must be answered in your visible text. Make the final message self-contained: the outcome, what you changed, verification, and anything still open, without asking the user to re-read intermediate updates. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change.",
+        : "Collaboration: answer in the user's language. Always give one brief opening: goal and next action. During routine work, emit tool calls without accompanying visible text. Count actual tool calls since the last visible update; the opening resets this count. Do not emit routine updates before 4 calls. Normally update once after 4–8 actual tool calls at a meaningful boundary, aggregating discoveries rather than each read result. Accumulate ordinary root-cause confirmations, test setup, and edits; do not label every result a new phase. Before 4 calls, interrupt only for a user question, cancellation clarification, approval, actionable blocker, material safety risk, major unexpected failure requiring a change, or the silence timeout below. Never withhold meaningful failures. At 8 calls, give a concise factual update at the next speaking opportunity even if work is ongoing; never fabricate progress. After 60 seconds without visible text, give a brief real update at the next speaking opportunity even with fewer than 4 calls. Do not manufacture calls or repeat status. Carry work through end to end. On completion, answer immediately regardless of count. Make the final message self-contained: outcome, changes, verification, and unresolved issues. Hidden reasoning, tool cards, and activity rows never replace the visible result. This cadence is prompt guidance, not a timer.",
       "Tool batching: when several reads, searches, or independent inspections are needed, emit them as multiple native tool calls in the same assistant response. Do not wait for one unrelated read/search to finish before issuing the next. Keep dependent edits and commands ordered.",
       "Image output: when the user asks for a finished picture, illustration, mockup, icon, or other raster image, call GenerateImage and return its image result. If the current model is text-only, pass a configured image model id in the tool's optional `model` field. Do not replace the requested image with an SVG, HTML mockup, or prompt-only answer unless the user asks for that format.",
       this.behaviorMode === "fast"
-        ? "Fast behavior profile: move directly from locating the relevant code to one coherent implementation. Use ReadContext for a bounded, padded range around the complete symbol or block you will change. In Agent mode use PatchEdit for structured replace/insert/delete changes; do not emit textual PUT/CUT operations inside PatchEdit content. Keep each file's changes in one coherent call when possible, then reread the affected range and run the narrowest relevant check. Keep the required intent and milestone sentences brief and user-facing; do not narrate hidden reasoning or repeat the tool log. Fast changes tool choreography and context strategy only; it never means full auto, unrestricted paths, skipped approvals, concurrent writes, or ignoring failures. Plan and Goal remain read-only contract stages."
+        ? "Fast behavior profile: move directly from locating the relevant code to one coherent implementation. Use ReadContext for a bounded, padded range around the complete symbol or block you will change. In Agent mode use PatchEdit for structured replace/insert/delete changes; do not emit textual PUT/CUT operations inside PatchEdit content. Keep each file's changes in one coherent call when possible, then reread the affected range and run the narrowest relevant check. Follow the Collaboration tool-call cadence for visible updates; do not narrate hidden reasoning or repeat the tool log. Fast mode keeps tool choreography efficient, but it never makes the work silent. Fast changes tool choreography and context strategy only; it never means full auto, unrestricted paths, skipped approvals, concurrent writes, or ignoring failures. Plan and Goal remain read-only contract stages."
         : "Safe behavior profile: inspect the complete symbol or block before editing, use the smallest unique Edit range, reread after every successful structural change, and stop after the configured mutation recovery limit. Keep operations serial per path. Plan and Goal remain read-only contract stages.",
       // Delegation steering (ADR 0089). The trigger patterns below are the
       // proactive half of the Task tool's own description: models delegate
@@ -2468,7 +2459,20 @@ Delegation rules:
           ),
         );
         const hookedOptions = this.withExtensionProviderHooks(requestOptions, m);
-        return createProviderRetryStream(
+        try {
+          this.lastCompactionRequest = captureCompactionRequest(
+            this.thinkingLevel === "omit" ? omitThinkingModel(m) : m,
+            context,
+            hookedOptions,
+            this.compactionRequestLineage,
+          );
+        } catch {
+          // An uncloneable extension schema must not break an ordinary turn
+          // or leave a stale request eligible for a later summary.
+          this.lastCompactionRequest = undefined;
+        }
+        const capturedRequest = this.lastCompactionRequest;
+        const stream = createProviderRetryStream(
           m,
           context,
           hookedOptions,
@@ -2505,6 +2509,14 @@ Delegation rules:
             },
             },
         );
+        void stream.result().then((reply) => {
+          if (capturedRequest && reply.stopReason !== "error" && reply.stopReason !== "aborted") {
+            const usage = reply.usage;
+            const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
+            if (inputTokens > 0) capturedRequest.inputTokens = inputTokens;
+          }
+        }).catch(() => {});
+        return stream;
       },
       // A vendor account has no long-lived key. Leaving it unset keeps pi-ai
       // from overriding the auth the provider just resolved for this request.
@@ -3187,6 +3199,10 @@ Delegation rules:
 
   private appendLiveEntry(id: string, message: AgentMessage): void {
     if (!id || this.fullEntries.some((entry) => entry.id === id)) return;
+    if (message.role === "user" && this.imageRetentionRun?.captureFirstUser &&
+        this.imageRetentionRun.userId === undefined) {
+      this.imageRetentionRun.userId = id;
+    }
     this.fullEntries.push({
       type: "message",
       id,
@@ -3844,12 +3860,17 @@ Delegation rules:
     const askTool: AgentTool = {
       name: ASK_TOOL_NAME,
       label: "Ask questions",
-      description: describe(ASK_TOOL_NAME),
+      description: describe(ASK_TOOL_NAME) + " Optional optionDetails adds generic comparison cards keyed by exact option text: description, facts, HTTPS imageUrl and HTTP(S) sourceUrl. Use real retrieved sources, never invent prices, availability, links or images. Selection only returns user preferences, not permission to purchase, pay, book or execute. Images load only on user request. Do not provide custom executable actions.",
       parameters: Type.Object({
         questions: Type.Array(
           Type.Object({
             question: Type.String(),
             options: Type.Array(Type.String()),
+            optionDetails: Type.Optional(Type.Array(Type.Object({
+              option: Type.String(), description: Type.Optional(Type.String({ maxLength: 600 })),
+              imageUrl: Type.Optional(Type.String({ maxLength: 2048 })), sourceUrl: Type.Optional(Type.String({ maxLength: 2048 })),
+              facts: Type.Optional(Type.Array(Type.Object({ label: Type.String({ maxLength: 40 }), value: Type.String({ maxLength: 160 }) }, { additionalProperties: false }), { maxItems: 6 })),
+            }, { additionalProperties: false }), { minItems: 1, maxItems: 12 })),
             multiSelect: Type.Optional(Type.Boolean()),
           }),
         ),
@@ -3891,6 +3912,27 @@ Delegation rules:
       executionMode: "parallel",
       execute: async (_toolCallId, params) => {
         try {
+          const requestedPath = String((params as { path?: unknown }).path ?? "");
+          const internalRef = /^\s*context-image(?:\s*:|$)/i.test(requestedPath);
+          if (internalRef && !visionFromModelConfig(this.provider.modelConfig)) {
+            throw new Error("The current model does not support images. Switch to an image-capable model and retry; the original has not been deleted.");
+          }
+          // Durable tool sources are independent of the current model's vision
+          // projection. Never add this recovery-only history to provider context.
+          const recoveryEntries: MessageEntry[] = internalRef ? this.transcriptHistory
+            .filter(row => row.role === "tool" && !row.parentToolCallId)
+            .map((row, seq) => ({ type: "message", id: row.id, seq, parentId: null,
+              timestamp: timestampMs(row.createdAt), message: toolResultFromUi(row, timestampMs(row.createdAt), true) })) : [];
+          const original = resolveContextImage(requestedPath, [...this.fullEntries, ...recoveryEntries], MAX_VIEW_IMAGE_BYTES);
+          if (original) {
+            return {
+              content: [
+                { type: "text" as const, text: `Loaded original session image for visual inspection: ${requestedPath}.` },
+                original,
+              ],
+              details: { path: requestedPath, mimeType: original.mimeType, size: Buffer.byteLength(original.data, "base64") },
+            };
+          }
           const imagePath = await resolveViewImagePath(
             String((params as { path?: unknown }).path ?? ""),
             {
@@ -6141,9 +6183,12 @@ Delegation rules:
         : [];
       if (!question || options.length === 0) return undefined;
       const uniqueOptions = [...new Set(options)];
+      const optionDetails = raw.optionDetails === undefined ? undefined : normalizeChoiceDetails(raw.optionDetails, uniqueOptions);
+      if (raw.optionDetails !== undefined && !optionDetails) return undefined;
       questions.push({
         question,
         options: uniqueOptions,
+        ...(optionDetails ? { optionDetails } : {}),
         ...(raw.multiSelect === true ? { multiSelect: true } : {}),
       });
     }
@@ -7000,8 +7045,9 @@ Delegation rules:
 
     const job: BackgroundCompactionJob = {
       snapshot: {
-        entries: this.entriesWithCompaction(),
+        entries: structuredClone(this.entriesWithCompaction()),
         throughMessageId,
+        request: this.lastCompactionRequest && structuredClone(this.lastCompactionRequest),
       },
       retentionMode,
       abort: new AbortController(),
@@ -7315,10 +7361,18 @@ Delegation rules:
    */
   private reduceRequestContext(messages: AgentMessage[]) {
     const budget = this.contextBudget(messages);
-    return reduceRequestContext(messages, {
+    const reduced = reduceRequestContext(messages, {
       pressureTokens: budget.tokens,
       hardLimit: budget.hardLimit,
     });
+    const converted = (values: AgentMessage[]) => alignRetainedReasoningIdentity(
+      convertToLlm(normalizeToolCallPairs(values)), this.reasoningReplayIdentity(),
+    );
+    // Record the paired source before any extension or later turn can mutate it.
+    this.compactionRequestLineage = structuredClone({
+      source: converted(messages), sent: converted(reduced.messages),
+    });
+    return reduced;
   }
 
   /**
@@ -7333,20 +7387,9 @@ Delegation rules:
     turn: PrepareNextTurnContext,
     signal?: AbortSignal,
   ): Promise<AgentLoopTurnUpdate> {
-    const update = await this.extensionContext(
+    return this.extensionContext(
       await this.prepareNextTurnWithoutExtensions(turn, signal),
     );
-    const hadToolActivity =
-      (turn.toolResults?.length ?? 0) > 0 ||
-      turn.message?.stopReason === "toolUse";
-    if (this.assistantCoordinator || !hadToolActivity || !update.context) return update;
-    return {
-      ...update,
-      context: {
-        ...update.context,
-        systemPrompt: `${update.context.systemPrompt}\n\n${VISIBLE_PROGRESS_CHECKPOINT}`,
-      },
-    };
   }
 
   private async prepareNextTurnWithoutExtensions(
@@ -7936,6 +7979,10 @@ Delegation rules:
         usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? checkpoint.throughMessageId,
       },
     };
+    checkpoint = retainCompactionImages(checkpoint, this.fullEntries, checkpoint.throughMessageId, this.activeCompaction,
+      // Before the initial append, or on a restored/manual continuation, the
+      // run origin is unknown: explicit unresolved identity protects all images.
+      this.imageRetentionRun ? this.imageRetentionRun.userId ?? "" : undefined);
     const compactedBudget = this.contextBudget(
       this.liveSessionContext(checkpoint).messages,
     );
@@ -8053,12 +8100,25 @@ Delegation rules:
     preparation: ShapedPreparation,
     signal: AbortSignal,
   ): Promise<Awaited<ReturnType<typeof compact>>> {
+    const models = withCompactionRequestHeaders(this.models, this.provider, this.sessionId);
+    const completeSimple: Models["completeSimple"] = async (model, context, options) => {
+      const response = await models.completeSimple(model, context, options);
+      // Leave transient errors/abort to pi's existing retry/result handling.
+      if (response.stopReason !== "error" && response.stopReason !== "aborted") {
+        validateCompactionResponse(response, signal);
+      }
+      return response;
+    };
+    const validatedModels = new Proxy(models, {
+      get: (target, property, receiver) => property === "completeSimple"
+        ? completeSimple : Reflect.get(target, property, receiver),
+    });
     return compact(
       preparation,
       // The summary is a provider request like any other turn, but
       // pi-agent-core builds its options itself and never reaches `streamFn`,
       // so the headers have to ride on the collection.
-      withCompactionRequestHeaders(this.models, this.provider, this.sessionId),
+      validatedModels,
       this.model,
       COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
       // Compaction is a short bookkeeping summary, not a user-facing answer.
@@ -8128,7 +8188,9 @@ Delegation rules:
     retentionMode: CompactionRetentionMode,
     snapshot?: CompactionSnapshot,
   ): Promise<CheckpointBuild> {
-    const entries = snapshot?.entries ?? this.entriesWithCompaction();
+    const entries = snapshot?.entries ?? structuredClone(this.entriesWithCompaction());
+    const requestSnapshot = snapshot ? snapshot.request : this.lastCompactionRequest;
+    const summaryModel = this.thinkingLevel === "omit" ? omitThinkingModel(this.model) : this.model;
     const throughMessageId =
       snapshot?.throughMessageId ?? this.fullEntries.at(-1)?.id;
     const context = buildSessionContext(entries, this.reasoningReplayIdentity());
@@ -8161,11 +8223,22 @@ Delegation rules:
       );
     }
 
+    const cached = await planCachedSummary({
+      snapshot: requestSnapshot,
+      model: summaryModel,
+      messages: alignRetainedReasoningIdentity(
+        convertToLlm(normalizeToolCallPairs(context.messages)),
+        this.reasoningReplayIdentity(),
+      ),
+      preparation: preparation.value,
+      instructions: COMPACTION_MEMORY_DECAY_INSTRUCTIONS,
+      contextWindow: budget.hardLimit + budget.requestHeadroom,
+    });
     const summaryInput = this.fitSummaryInputToBudget(preparation.value, budget);
     const chunks = summaryInput
       ? undefined
       : this.planSummaryRequests(preparation.value, budget);
-    if (!summaryInput && !chunks) {
+    if (!cached.plan && !summaryInput && !chunks) {
       return {
         ok: false,
         entries,
@@ -8178,14 +8251,43 @@ Delegation rules:
     }
 
     let result: Awaited<ReturnType<typeof compact>>;
+    let summaryRequestFallbackReason = cached.fallbackReason;
+    let summaryRequestMode = cached.plan ? "cached_suffix" : "text_fallback";
+    const textSummary = async () => {
+      signal.throwIfAborted();
+      if (summaryInput) return this.generateCompaction(summaryInput, signal);
+      if (chunks) return this.generateChunkedCompaction(preparation.value!, chunks, signal);
+      throw new Error("Compaction summary input exceeds the safe model budget");
+    };
     try {
-      result = summaryInput
-        ? await this.generateCompaction(summaryInput, signal)
-        : await this.generateChunkedCompaction(
-            preparation.value,
-            chunks!,
+      if (!cached.plan) result = await textSummary();
+      else try {
+        result = await generateCachedCompaction({
+            plan: cached.plan,
+            preparation: preparation.value,
+            model: summaryModel,
+            models: this.models,
             signal,
-          );
+            requestOptions: (requestContext, options) => this.withExtensionProviderHooks(
+              compactionRequestOptions({
+                provider: this.provider,
+                sessionId: this.sessionId,
+                model: summaryModel,
+                context: requestContext,
+                options,
+              }),
+              summaryModel,
+            ),
+          });
+      } catch (error) {
+        if (signal.aborted || !(error instanceof CachedSummaryFallback)) throw error;
+        // One representation downgrade only. Auth/rate-limit/transient failures
+        // retain their existing bounded retry semantics; abort never falls back.
+        summaryRequestMode = "text_fallback";
+        summaryRequestFallbackReason = error.reason;
+        result = await textSummary();
+        if (result.ok) result.value.usage = addSummaryUsage(error.usage, result.value.usage);
+      }
     } catch (error) {
       return {
         ok: false,
@@ -8194,7 +8296,7 @@ Delegation rules:
         preparation: preparation.value,
         tokensBefore: preparation.value.tokensBefore,
         message: error instanceof Error ? error.message : String(error),
-        recoverable: !signal.aborted,
+        recoverable: !signal.aborted && !(error instanceof Error && error.name === "AbortError"),
       };
     }
     if (!result.ok) {
@@ -8238,6 +8340,8 @@ Delegation rules:
           ...(isRecord(result.value.details) ? result.value.details : {}),
           strategy: "summary" satisfies CompactionStrategy,
           summaryPolicy: "full_summary",
+          summaryRequestMode,
+          ...(summaryRequestFallbackReason ? { summaryRequestFallbackReason } : {}),
           summaryOriginalChars: result.value.summary.length,
           summaryStoredChars: summary.length,
           retainedTailMode: retentionMode,
@@ -9247,18 +9351,24 @@ Delegation rules:
   }
 
   private activeRun?: Promise<{ turnId: string }>;
+  /** Run-scoped identity, not the latest steering user or an assistant stop. */
+  private imageRetentionRun?: { captureFirstUser: boolean; userId?: string };
 
   /** Track the entire run, including retry sleeps, tools and delegate waits. */
   private async trackRun(start: () => Promise<{ turnId: string }>): Promise<{ turnId: string }> {
     if (this.activeRun) {
       throw Object.assign(new Error("session already has an active turn"), { errorCode: "AGENT_BUSY" });
     }
+    this.imageRetentionRun = { captureFirstUser: false };
     const run = start();
     this.activeRun = run;
     try {
       return await run;
     } finally {
-      if (this.activeRun === run) this.activeRun = undefined;
+      if (this.activeRun === run) {
+        this.activeRun = undefined;
+        this.imageRetentionRun = undefined;
+      }
     }
   }
 
@@ -9405,6 +9515,7 @@ Delegation rules:
       content: instruction,
       timestamp: Date.now(),
     };
+    if (this.imageRetentionRun) this.imageRetentionRun.captureFirstUser = true;
     this.appendLiveEntry(internalId, internalMessage);
     this.agent.state.messages = this.liveSessionContext().messages;
     this.setAgentActivity({ phase: "starting", since: Date.now() });
@@ -9471,6 +9582,7 @@ Delegation rules:
     this.resetDeferredToolsForPrompt();
     this.pathInstructionClaims.clear();
     this.pendingUserMessageId = userMessageId;
+    if (this.imageRetentionRun) this.imageRetentionRun.captureFirstUser = true;
     this.resetRunRecoveryState();
     this.approvedGoalExecutionId = undefined;
     this.autonomousExecution = false;

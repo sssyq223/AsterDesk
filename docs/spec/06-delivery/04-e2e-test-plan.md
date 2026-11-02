@@ -14886,3 +14886,35 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   no right inset before the native window-control lane.
 - Keep icon sizes, tooltips, keyboard focus and no-drag hit targets unchanged;
   internal toolbar controls retain their compact sizing.
+
+### Memory management fixed pagination and long source titles
+
+- With multiple pages of long memory cards, scroll only the left list; pagination stays visible below it and outside its scroll container. Verify both first and last pages, empty results and short pages.
+- Switching pages must not move the pagination bar. The right-hand editor retains independent scrolling.
+- Long source-conversation labels truncate before the dropdown chevron, with reserved right padding; hover exposes the full source title. Other selectors outside this dialog remain unchanged.
+- Automated isolated production-component check: apps/desktop/test/fixtures/memory-layout-browser-check.cjs, at 1100x850 and 900x650. Uses mocked records, never real memory writes. Installed application acceptance remains separate.
+
+
+### Memory description language consistency
+
+- In Chinese conversations, both assistant and ordinary agent memories use Chinese titles, prose and section labels, rather than mixed English handoff headings or internal field names in titles. Describe technical concepts in readable Chinese.
+- Preserve exact identifiers, model keys, paths and evidence references in necessary technical details. No automatic bulk rewriting of historical memory records is performed.
+- Prompt regression covers the shared authorized memory lifecycle; real-model writing quality remains a separate acceptance check.
+
+
+### Generic choice cards (2026-10-31)
+- Use asktool with optional optionDetails keyed by exact options; compare goods, destinations or plans without domain-specific actions. Legacy text-only prompts must remain unchanged.
+- Desktop and remote use the shared QuestionCard. Verify images request no network before an explicit load click, image failures retain selection, sources open without changing answers, and long facts fit a 390px viewport.
+- Verify single/multiple/custom answers, skip/decline and submission use the existing scoped asktool resolution. Invalid schemes, unknown labels, duplicate details, oversized metadata and executable actions are rejected.
+- Choosing a card must not purchase, add to cart, reserve, pay or grant permissions. These operations remain separate user-authorized workflows. Real-model/source accuracy and installed behavior require manual acceptance.
+
+
+### Assistant interaction and work-report delivery regression
+
+- In actual assistantCoordinator mode, inspect the exposed tools and invoke asktool with optionDetails; verify a pending request reaches the shared question card and a selected answer resolves it. Ordinary-agent tests alone do not prove assistant access. Continue to deny execution tools, filesystem tools and arbitrary plugins; selection is not purchase/payment authorization.
+- Deliver a worker result through the existing Session Orchestrator receipt callback. Only a Host-validated report turn with matching original task, reverse session relationship and plugin identity is identified as an assistant work report. Ordinary assistant dispatch acknowledgements must not be announced as completed work. A report describes a new result, not certified task acceptance.
+- Persist one notification through the existing turn notification transaction. Duplicate terminal events/replays must not create duplicates; list/read after reopening must retain report metadata and unread state. Ordinary-session and failure notifications keep their behavior.
+- A new unread report has an application-visible clickable prompt even when the operating system suppresses native banners. The existing native-notification route remains available. Replayed IDs and read-state updates do not repeatedly alert; clicking navigates to the owning assistant session, never an inferred title or another assistant identity.
+- Show an independent unread report indicator on the assistant sidebar entry, including when its session is selected or running. Include successful reports in the existing notification center without exposing all ordinary successful completions. Do not reuse the previous reply's completion check as a new-report signal.
+- Opening a notification or assistant entry acknowledges only preexisting report IDs after successful navigation. Failed navigation, passive refresh and reports arriving during a load must remain unread. Preserve explicit mark-read/mark-all actions. Do not auto-navigate on arrival.
+- Validate with isolated Host/runtime and component fixtures, including multiple concurrent receipts, a report arriving during selection, repeat events, and native notification unavailability. Installed Windows banner behavior and real-model choice of card content remain manual acceptance; no real profile mutation or external shopping is part of automated tests.

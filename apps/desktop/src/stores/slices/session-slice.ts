@@ -533,6 +533,9 @@ export function createSessionSlice({
 
         detail ??= await detailPromise;
         if (!runtime.navigationIntentIsCurrent(intent)) return;
+        if (opts?.assistantReportIds?.length && !detail.session) {
+          throw new Error(i18n.t("notifications.actionFailed"));
+        }
         const historyWindow = detail.session
           ? {
               messageStart: detail.session.messageStart ?? 0,
@@ -611,6 +614,14 @@ export function createSessionSlice({
                 modelId: pin.modelId,
               });
             }
+          }
+        }
+        // Only explicit report opens may acknowledge these exact, pre-load IDs.
+        for (const notificationId of opts?.assistantReportIds ?? []) {
+          if (!runtime.navigationIntentIsCurrent(intent) || get().activeSessionId !== id || get().page !== "chat") break;
+          const report = get().notifications.find((item) => item.id === notificationId);
+          if (report?.assistantReport && report.sessionId === id && !report.readAt) {
+            await get().markNotificationRead(notificationId);
           }
         }
       } finally {

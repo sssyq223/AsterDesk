@@ -13,6 +13,14 @@ describe("assistant management tool policy", () => {
       expect(assistantToolAllowed(name)).toBe(false);
     }
   });
+  it("allows only the exact local question tool, not interaction-like execution tools", () => {
+    expect(assistantToolAllowed("asktool")).toBe(true);
+    for (const name of ["AskTool", "asktool ", "asktool.execute", "plugin_asktool", "extensions.ui.request"]) {
+      expect(assistantToolAllowed(name)).toBe(false);
+    }
+    const tools = [{ name: "asktool" }, { name: "Bash" }, { name: "Write" }, { name: "plugin_asktool" }];
+    expect(restrictAssistantTools(tools, true)).toEqual([tools[0]]);
+  });
   it("filters tools without mutating the original collection", () => {
     const tools = [{ name: "Bash" }, { name: "AssistantStatus" }, { name: "ToolSearch" }];
     expect(restrictAssistantTools(tools, true)).toEqual([tools[1]]);

@@ -516,6 +516,43 @@ fn callback_deduplicates_only_consumed_identical_turn_bound_replies() {
 }
 
 #[test]
+fn assistant_report_waits_for_completion_receipt_even_after_identical_early_message() {
+    let root = std::env::var_os("PI_SCRATCH_DIR")
+        .map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let dir = tempfile::tempdir_in(root).unwrap();
+    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
+    let assistant = session(&db, "Assistant");
+    crate::assistant_identity::register(&db, &assistant).unwrap();
+    let worker = session(&db, "Worker");
+    let dispatch = sessions::begin_turn(&db, &assistant, None, None).unwrap();
+    let original = send(&db, &assistant, &worker, "task");
+    assert!(sessions::end_turn(&db, &dispatch, "completed", None, None, true).unwrap().notification.is_none());
+    let worker_turn = begin_turn(&db, &worker, &original.id, None, None).unwrap();
+    let early = send_record(&db, &json!({"sourceSessionId":worker,"sourceTurnId":worker_turn,
+        "pluginId":"pi.session-orchestrator","content":"Done","idempotencyKey":"early-report"}),
+        &assistant, "message").unwrap();
+    let early_turn = begin_turn(&db, &assistant, &early.id, None, None).unwrap();
+    assert!(sessions::end_turn(&db, &early_turn, "completed", None, None, true).unwrap().notification.is_none());
+    settle_turn(&db, &early_turn).unwrap();
+    sessions::append_message(&db, &worker, &ui("assistant", "Done"), Some(&worker_turn)).unwrap();
+    sessions::end_turn(&db, &worker_turn, "completed", None, None, false).unwrap();
+    let receipt = settle_turn(&db, &worker_turn).unwrap().unwrap();
+    assert_eq!(receipt.kind, "completion");
+    assert_eq!(receipt.reply_to_message_id.as_deref(), Some(original.id.as_str()));
+    assert_eq!(settle_turn(&db, &worker_turn).unwrap().unwrap().id, receipt.id);
+    let report_turn = begin_turn(&db, &assistant, &receipt.id, None, None).unwrap();
+    let notification = sessions::end_turn(&db, &report_turn, "completed", None, None, true)
+        .unwrap().notification.unwrap();
+    let metadata = notification.assistant_report.unwrap();
+    assert_eq!(metadata.task_message_id, original.id);
+    assert_eq!(metadata.callback_message_id, receipt.id);
+    assert!(sessions::end_turn(&db, &report_turn, "completed", None, None, true).unwrap().notification.is_none());
+    assert_eq!(crate::notifications::list(&db, false, 50).unwrap().0.len(), 1);
+    crate::notifications::clear(&db).unwrap();
+    assert_eq!(settle_turn(&db, &worker_turn).unwrap().unwrap().id, receipt.id);
+    assert!(crate::notifications::list(&db, false, 50).unwrap().0.is_empty());
+}
+#[test]
 fn collaboration_steering_preserves_origin_and_settles_all_receipts() {
     let dir = tempfile::tempdir().unwrap();
     let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();

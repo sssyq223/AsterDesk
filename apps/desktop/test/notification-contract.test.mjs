@@ -135,3 +135,13 @@ test("plugins can request and send native notifications behind notify permission
   assert.match(mainSource, /PLUGIN_NOTIFICATION_TIMEOUT_MS/);
   assert.match(mainSource, /pluginNotificationPermission/);
 });
+
+test("assistant native report announcements share store ID dedupe and never claim completion", () => {
+  const handler = appSource.match(/api\.onNotificationChanged[\s\S]*?\n\s*\}\);/)?.[0] ?? "";
+  assert.match(handler, /const announceReport = useAppStore\.getState\(\)\.receiveNotification\(notification\)/);
+  assert.match(handler, /if \(notification\.assistantReport && !announceReport\) return/);
+  assert.match(handler, /const title = notification\.assistantReport\s*\? t\("notifications\.assistantReport"\)/);
+  assert.match(handler, /const body = notification\.assistantReport\s*\? t\("notifications\.viewReport"\)/);
+  assert.match(handler, /id: notification\.id/);
+  assert.match(handler, /sessionId: notification\.sessionId/);
+});

@@ -22,12 +22,19 @@ function ToastCard({ item }: { item: ToastItem }) {
   const { t } = useTranslation();
   const dismissToast = useAppStore((s) => s.dismissToast);
   const [closing, setClosing] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const openNotification = useAppStore((s) => s.openNotification);
+  const showToast = useAppStore((s) => s.showToast);
+  const reportRead = useAppStore((s) => item.notificationId
+    ? Boolean(s.notifications.find((row) => row.id === item.notificationId)?.readAt)
+    : false);
   // Hover pauses the auto-dismiss timer; remaining time survives re-hovers.
   const remainingRef = useRef(item.duration);
   const startedAtRef = useRef(0);
   const timerRef = useRef<number | null>(null);
 
   const beginClose = useCallback(() => setClosing(true), []);
+  useEffect(() => { if (reportRead) beginClose(); }, [reportRead, beginClose]);
 
   const pauseTimer = useCallback(() => {
     if (timerRef.current === null) return;
@@ -64,6 +71,20 @@ function ToastCard({ item }: { item: ToastItem }) {
         <Icon size={16} />
       </span>
       <span className="toast-message selectable">{item.message}</span>
+      {item.notificationId ? (
+        <button type="button" className="toast-action" disabled={opening} onClick={async () => {
+          if (opening) return;
+          setOpening(true);
+          try {
+            await openNotification(item.notificationId!);
+            // Superseded navigation leaves the report unread and the action available.
+            const report = useAppStore.getState().notifications.find((row) => row.id === item.notificationId);
+            if (!report || report.readAt) beginClose();
+          } catch {
+            showToast(t("notifications.actionFailed"), { variant: "error" });
+          } finally { setOpening(false); }
+        }}>{t("notifications.viewReport")}</button>
+      ) : null}
       <TooltipButton
         type="button"
         className="toast-dismiss"

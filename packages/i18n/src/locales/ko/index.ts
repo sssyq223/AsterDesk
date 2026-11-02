@@ -1625,6 +1625,10 @@ sklm: {
     queued_other: "요청 {{count}}개가 더 대기 중",
   },
   askTool: {
+    loadImage: "이미지 불러오기",
+    imageUnavailable: "이미지를 사용할 수 없습니다",
+    viewSource: "출처 보기",
+
     title: "몇 가지 질문",
     progress: "질문 {{current}} / {{total}}",
     questionNumber: "질문 {{number}}",
@@ -2295,6 +2299,10 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       "컨텍스트가 압축되었습니다. 긴 대화는 압축할 때마다 이전 세부 정보가 줄어드니 관련 없는 작업은 새 세션을 시작하세요.",
   },
   notifications: {
+    assistantReport: "도우미의 새 작업 보고가 있습니다",
+    assistantReportUnread: "읽지 않은 도우미 보고 {{count}}개",
+    viewReport: "보기",
+
     title: "알림",
     open: "알림 열기",
     openUnread: "알림 열기, 읽지 않은 알림 {{count}}개",

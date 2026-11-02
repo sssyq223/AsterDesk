@@ -1608,6 +1608,10 @@ sklm: {
     queued_other: "還有 {{count}} 個請求在排隊",
   },
   askTool: {
+    loadImage: "載入圖片",
+    imageUnavailable: "圖片暫時無法顯示",
+    viewSource: "查看來源",
+
     title: "需要回答幾個問題",
     progress: "第 {{current}} / {{total}} 題",
     questionNumber: "問題 {{number}}",
@@ -2258,6 +2262,10 @@ sklm: {
     longThreadWarning: "上下文已壓縮。每壓縮一次都會丟掉更早的細節，無關的新任務建議開新會話。",
   },
   notifications: {
+    assistantReport: "助理有新的任務彙報",
+    assistantReportUnread: "{{count}} 則助理彙報未讀",
+    viewReport: "查看",
+
     title: "通知",
     open: "開啟通知中心",
     openUnread: "開啟通知中心，{{count}} 條未讀",

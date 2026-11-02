@@ -1691,6 +1691,10 @@ sklm: {
     queued_other: "{{count}} more requests are waiting",
   },
   askTool: {
+    loadImage: "Load image",
+    imageUnavailable: "Image unavailable",
+    viewSource: "View source",
+
     title: "A few questions",
     progress: "Question {{current}} of {{total}}",
     questionNumber: "Question {{number}}",
@@ -2364,6 +2368,9 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "Context compacted. Long threads lose earlier detail with each compaction — start a new session for unrelated work.",
   },
   notifications: {
+    assistantReport: "Your assistant has a new task report",
+    assistantReportUnread: "Unread assistant reports: {{count}}",
+    viewReport: "View",
     title: "Notifications",
     open: "Open notifications",
     openUnread: "Open notifications, {{count}} unread",

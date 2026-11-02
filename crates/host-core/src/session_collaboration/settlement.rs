@@ -57,9 +57,14 @@ pub(super) fn callback(db: &Database, message: &Message) -> Result<Option<Messag
     {
         return Ok(Some(existing));
     }
-    // Only a successfully consumed, turn-bound identical reply substitutes for
-    // a successful callback. Never swallow errors or an undelivered report.
-    if message.status == "completed" && message.error.is_none() {
+    // Assistant task reports require the Host completion receipt. An earlier
+    // consumed message cannot prove final worker success at its own turn end;
+    // substituting it here could silently lose the report notification. Keep
+    // ordinary-session substitution unchanged, without consulting inbox state.
+    let assistant_task = message.kind == "task"
+        && crate::assistant_identity::is_assistant(db, &message.source_session_id)?;
+    // Never swallow errors or an undelivered report.
+    if !assistant_task && message.status == "completed" && message.error.is_none() {
         if let Some(result) = message.result.as_deref().filter(|text| !text.is_empty()) {
             let delivered: bool = db.conn().query_row(
                 "SELECT EXISTS(SELECT 1 FROM session_collaboration_messages WHERE reply_to_message_id=?1 AND plugin_id=?2 AND source_session_id=?3 AND target_session_id=?4 AND kind='message' AND status='completed' AND content=?5)",

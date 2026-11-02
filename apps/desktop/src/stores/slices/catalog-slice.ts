@@ -1,4 +1,7 @@
 import { openMemoryConfirmation } from "../../lib/memory-notification";
+import i18n from "i18next";
+import { assistantIdentityIds } from "../../lib/sidebar-assistant-identity";
+import { unreadAssistantReports } from "../../lib/notification-inbox";
 import type {
   AppNotification,
   ModelInfo,
@@ -42,8 +45,13 @@ export function createCatalogSlice({
   | "markAllNotificationsRead"
   | "clearNotifications"
   | "openNotification"
+  | "openAssistantSession"
   | "acknowledgeSessionOutcome"
 > {
+  // Presentation dedupe only; the existing notification inbox owns durable state.
+  const seenReportIds = new Set<string>();
+  // One bounded revision fences list snapshots against newer requests and mutations.
+  let notificationRevision = 0;
   return {
     refreshProviders: async () => {
       const generation = catalogRuntime.beginProviderRefresh();
@@ -176,7 +184,12 @@ export function createCatalogSlice({
     },
 
     refreshNotifications: async () => {
+      const revision = ++notificationRevision;
       const result = await api.listNotifications({ limit: 200 });
+      if (revision !== notificationRevision) return;
+      for (const item of result.notifications) {
+        if (item.assistantReport) seenReportIds.add(item.id);
+      }
       set((state) => ({
         notifications: result.notifications,
         unreadNotificationCount: result.unreadCount,
@@ -188,6 +201,15 @@ export function createCatalogSlice({
     },
 
     receiveNotification: (notification: AppNotification) => {
+      ++notificationRevision;
+      const previous = get().notifications.find((item) => item.id === notification.id);
+      const announceReport = notification.assistantReport && !notification.readAt &&
+        !previous && !seenReportIds.has(notification.id);
+      if (notification.assistantReport) {
+        seenReportIds.add(notification.id);
+        // A replay cannot undo an explicit acknowledgement.
+        if (previous?.readAt && !notification.readAt) notification = { ...notification, readAt: previous.readAt };
+      }
       set((state) => {
         const withoutCurrent = state.notifications.filter(
           (item) => item.id !== notification.id,
@@ -205,24 +227,39 @@ export function createCatalogSlice({
           ),
         };
       });
+      if (announceReport) {
+        get().showToast(i18n.t("notifications.assistantReport"), {
+          notificationId: notification.id,
+          duration: 0,
+        });
+      }
+      return Boolean(announceReport);
     },
 
     markNotificationRead: async (id) => {
       const item = get().notifications.find((notification) => notification.id === id);
       if (!item || item.readAt) return;
-      await api.markNotificationRead(id);
+      ++notificationRevision;
+      const result = await api.markNotificationRead(id);
+      if (result?.ok === false) throw new Error(i18n.t("notifications.actionFailed"));
+      // Also fence refreshes started while the acknowledgement was in flight.
+      ++notificationRevision;
       const readAt = new Date().toISOString();
       set((state) => ({
         notifications: state.notifications.map((notification) =>
           notification.id === id ? { ...notification, readAt } : notification,
         ),
-        unreadNotificationCount: Math.max(0, state.unreadNotificationCount - 1),
+        unreadNotificationCount: Math.max(0, state.unreadNotificationCount - (
+          state.notifications.some((row) => row.id === id && !row.readAt) ? 1 : 0
+        )),
       }));
     },
 
     markAllNotificationsRead: async () => {
       if (get().unreadNotificationCount === 0) return;
+      ++notificationRevision;
       await api.markAllNotificationsRead();
+      ++notificationRevision;
       const readAt = new Date().toISOString();
       set((state) => ({
         notifications: state.notifications.map((notification) =>
@@ -233,7 +270,9 @@ export function createCatalogSlice({
     },
 
     clearNotifications: async () => {
+      ++notificationRevision;
       await api.clearNotifications();
+      ++notificationRevision;
       set({ notifications: [], unreadNotificationCount: 0 });
     },
 
@@ -241,7 +280,7 @@ export function createCatalogSlice({
       const intent = sessionRuntime.beginNavigationIntent();
       const notification = get().notifications.find((item) => item.id === id);
       if (!notification) return;
-      await get().markNotificationRead(id);
+      if (!notification.assistantReport) await get().markNotificationRead(id);
       if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
       if (notification.kind === "memory.pending" && notification.memoryCandidateId) {
         openMemoryConfirmation(notification.sessionId, notification.memoryCandidateId);
@@ -249,7 +288,26 @@ export function createCatalogSlice({
       }
       await get().selectSession(notification.sessionId, {
         navigationIntent: intent,
+        assistantReportIds: notification.assistantReport ? [id] : undefined,
       });
+    },
+
+    openAssistantSession: async () => {
+      const intent = sessionRuntime.beginNavigationIntent();
+      // Snapshot before either identity or transcript loading. New arrivals stay unread.
+      const reportsAtOpen = get().notifications.filter((item) => item.assistantReport && !item.readAt);
+      const source = await api.assistantOpen();
+      if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
+      const identity = await api.assistantSnapshot();
+      if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
+      const reports = unreadAssistantReports(reportsAtOpen, assistantIdentityIds(identity));
+      const sessionId = reports[0]?.sessionId ?? source.sessionId;
+      await get().selectSession(sessionId, {
+        navigationIntent: intent,
+        assistantReportIds: reports.filter((item) => item.sessionId === sessionId).map((item) => item.id),
+      });
+      if (!sessionRuntime.navigationIntentIsCurrent(intent)) return;
+      return source.sessionId;
     },
 
     acknowledgeSessionOutcome: async (sessionId) => {
@@ -259,7 +317,7 @@ export function createCatalogSlice({
           : {},
       );
       const unread = get().notifications.filter(
-        (item) => item.sessionId === sessionId && !item.readAt && item.kind !== "memory.pending",
+        (item) => item.sessionId === sessionId && !item.readAt && item.kind !== "memory.pending" && !item.assistantReport,
       );
       for (const item of unread) {
         await get().markNotificationRead(item.id);

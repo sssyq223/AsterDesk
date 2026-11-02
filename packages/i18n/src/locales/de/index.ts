@@ -1609,6 +1609,10 @@ sklm: {
     "queued_other": "{{count}} weitere Anfragen warten"
   },
   "askTool": {
+    loadImage: "Bild laden",
+    imageUnavailable: "Bild nicht verfügbar",
+    viewSource: "Quelle anzeigen",
+
     "title": "Ein paar Fragen",
     "progress": "Frage {{current}} von {{total}}",
     "questionNumber": "Frage {{number}}",
@@ -2258,6 +2262,10 @@ sklm: {
     "longThreadWarning": "Kontext komprimiert. Lange Threads verlieren mit jeder Komprimierung frühere Details. Starten Sie eine neue Sitzung für nicht zusammenhängende Arbeiten."
   },
   "notifications": {
+    assistantReport: "Dein Assistent hat einen neuen Aufgabenbericht",
+    assistantReportUnread: "{{count}} ungelesene Assistentenberichte",
+    viewReport: "Ansehen",
+
     "title": "Benachrichtigungen",
     "open": "Offene Benachrichtigungen",
     "openUnread": "Offene Benachrichtigungen, {{count}} ungelesen",

@@ -1673,6 +1673,10 @@ sklm: {
     queued_other: "还有 {{count}} 个请求在排队",
   },
   askTool: {
+    loadImage: "加载图片",
+    imageUnavailable: "图片暂不可用",
+    viewSource: "查看来源",
+
     title: "需要回答几个问题",
     progress: "第 {{current}} / {{total}} 题",
     questionNumber: "问题 {{number}}",
@@ -2325,6 +2329,9 @@ sklm: {
     longThreadWarning: "上下文已压缩。每压缩一次都会丢掉更早的细节，无关的新任务建议开新会话。",
   },
   notifications: {
+    assistantReport: "助理有新的任务汇报",
+    assistantReportUnread: "{{count}} 条助理汇报未读",
+    viewReport: "查看",
     title: "通知",
     open: "打开通知中心",
     openUnread: "打开通知中心，{{count}} 条未读",

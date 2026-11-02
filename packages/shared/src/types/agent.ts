@@ -197,6 +197,8 @@ export type ToolPermissionResolution = {
 
 /** A model-created question shown in the inline asktool card. */
 export type AskToolQuestion = {
+  /** Optional display-only metadata keyed by exact option label; never execution authority. */
+  optionDetails?: import("../choice-options.js").ChoiceOptionDetail[];
   question: string;
   options: string[];
   multiSelect?: boolean;

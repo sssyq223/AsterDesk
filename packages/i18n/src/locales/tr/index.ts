@@ -1625,6 +1625,10 @@ sklm: {
     queued_other: "{{count}} istek daha bekliyor",
   },
   askTool: {
+    loadImage: "Görseli yükle",
+    imageUnavailable: "Görsel kullanılamıyor",
+    viewSource: "Kaynağı görüntüle",
+
     title: "Birkaç soru",
     progress: "Soru {{current}} / {{total}}",
     questionNumber: "Soru {{number}}",
@@ -2296,6 +2300,10 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       "Bağlam sıkıştırıldı. Uzun diziler her sıkıştırmada erken ayrıntıyı kaybeder — ilgisiz iş için yeni oturum açın.",
   },
   notifications: {
+    assistantReport: "Asistanınızın yeni bir görev raporu var",
+    assistantReportUnread: "{{count}} okunmamış asistan raporu",
+    viewReport: "Görüntüle",
+
     title: "Bildirimler",
     open: "Bildirimleri aç",
     openUnread: "Bildirimleri aç, {{count}} okunmamış",
