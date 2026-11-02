@@ -19,7 +19,7 @@ function setup({ statuses = [idle], change = false, fail = false } = {}) {
     sidecar: { call: async (method) => { assert.equal(method, 'agent.getStatus'); return statuses[Math.min(n++, statuses.length - 1)]; } },
     host: { call: async (method) => { calls.push(method); if (fail) throw new Error('private message must not leak');
       if (method === 'settings.get') return {}; return { session: change && method === 'session.get' ? { ...session, updatedAt: 'new' } : session }; } },
-    resolveAgentRuntimeLaunch: async () => ({ modelId: 'm', sidecarParams: { provider: { modelId: 'm' } } }),
+    resolveContextProvider: async () => ({ modelId: 'm' }),
     logger: { app: (...args) => logs.push(args) },
   }) };
 }
@@ -57,7 +57,7 @@ test('backend handles are resolved per call, so a late-bound sidecar still recon
   const read = createContextStatusReader({
     sidecar: () => sidecar,
     host: () => host,
-    resolveAgentRuntimeLaunch: async () => ({ modelId: 'm', sidecarParams: { provider: { modelId: 'm' } } }),
+    resolveContextProvider: async () => ({ modelId: 'm' }),
     logger: { app: () => {} },
   });
   await assert.rejects(() => read('s'), /sidecar unavailable/);

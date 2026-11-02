@@ -14613,6 +14613,28 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   session without any validated estimate still displays unknown until one is
   available; do not substitute historical provider usage or fabricate zero.
 
+### Cold context estimates do not prepare an Agent launch
+
+- Cold-open an existing native-model session without sending a prompt. Restore
+  its durable context and checkpoint through the read-only status path, using
+  the same provider/model metadata and configured window as the launch path.
+- A missing command shell or provider secret, unavailable MCP connection, or
+  unrelated delegation configuration must not prevent this display-only read.
+  The estimate must not create an Agent, read API keys, connect tools, load
+  project instructions, or mutate vendor authorization bindings. OAuth accounts
+  retain their existing authenticated model-catalog lookup (which may refresh
+  metadata); never substitute a guessed generic API or window for that binding.
+- Keep live status authoritative. A turn starting during reconstruction and
+  session/provider/model/thinking changes must reject stale cold results.
+  Preserve compaction generation checks and concurrent-read deduplication.
+- Unsupported extension/model metadata remains unknown, not fabricated zero
+  or historical provider request usage. Failure diagnostics identify only a
+  fixed stage and sanitized code, without message bodies, paths or credentials.
+- Exercise the real cold reader and metadata resolver together with controlled
+  external boundaries. Separately verify the packaged desktop after an
+  authorized restart; isolated tests do not establish the exact cause of a
+  previously observed native failure.
+
 ### Context estimate restoration before transcript hydration
 
 - Delay the initial transcript page, then resolve a fresh status read containing

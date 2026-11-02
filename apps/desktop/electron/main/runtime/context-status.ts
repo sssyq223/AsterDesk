@@ -1,4 +1,12 @@
-import { estimateRestoredContext, type RuntimeProviderConfig } from "@asterdesk/agent-runtime";
+import { estimateRestoredContext } from "@asterdesk/agent-runtime";
+import type { createSessionLaunchRuntime } from "./session-launch";
+
+type EstimateStage = "history" | "settings" | "model_metadata" | "estimate" | "live_status" | "fingerprint";
+const diagnosticCodes = new Set(["HOST_UNAVAILABLE", "MODEL_NOT_CONFIGURED", "RPC_TIMEOUT"]);
+function diagnosticCode(error: unknown): string {
+  const code = error && typeof error === "object" && "errorCode" in error ? error.errorCode : undefined;
+  return typeof code === "string" && diagnosticCodes.has(code) ? code : "CONTEXT_ESTIMATE_FAILED";
+}
 
 type Rpc = { call(method: string, params?: any): Promise<any> };
 // IPC handlers re-read the live host/sidecar on every call, so this reader must
@@ -8,9 +16,9 @@ type Rpc = { call(method: string, params?: any): Promise<any> };
 type RpcSource = Rpc | null | (() => Rpc | null);
 const resolveRpc = (source: RpcSource): Rpc | null =>
   typeof source === "function" ? source() : source;
-export function createContextStatusReader({ host, sidecar, resolveAgentRuntimeLaunch, logger }: {
+export function createContextStatusReader({ host, sidecar, resolveContextProvider, logger }: {
   host: RpcSource; sidecar: RpcSource;
-  resolveAgentRuntimeLaunch: (...args: any[]) => Promise<{ modelId: string; sidecarParams: { provider: RuntimeProviderConfig } }>;
+  resolveContextProvider: ReturnType<typeof createSessionLaunchRuntime>["resolveContextProvider"];
   logger: { app: (...args: any[]) => void };
 }) {
   // Cold sessions have no Agent instance. Reconstruct only the requested session,
@@ -26,28 +34,33 @@ export function createContextStatusReader({ host, sidecar, resolveAgentRuntimeLa
     const pending = coldContextReads.get(sessionId);
     if (pending) return await pending;
     const task = (async () => {
+      let stage: EstimateStage = "history";
       try {
         const result: any = await hostRpc.call("session.getContext", { id: sessionId });
         const session = result?.session;
         if (!session) return live;
+        stage = "settings";
         const settings = await hostRpc.call("settings.get");
-        const launch = await resolveAgentRuntimeLaunch(sessionId, session, settings, { mode: session.mode ?? "agent" });
-        if (launch.sidecarParams.provider.extensionAgentKey) return live;
-        const estimate = estimateRestoredContext(session.messages ?? [], session.compaction ?? undefined,
-          launch.sidecarParams.provider);
+        stage = "model_metadata";
+        const provider = await resolveContextProvider(session, settings);
+        if (!provider || provider.extensionAgentKey) return live;
+        stage = "estimate";
+        const estimate = estimateRestoredContext(session.messages ?? [], session.compaction ?? undefined, provider);
+        stage = "live_status";
         const current: any = await sidecarRpc.call("agent.getStatus", { sessionId });
         if (!current?.status || current.status.isRunning || current.status.currentTurnId || typeof current?.status?.contextTokens === "number") return current;
         // If messages/settings changed during the read, don't associate stale numbers
         // with a new session fingerprint. The next status read can retry safely.
+        stage = "fingerprint";
         const fresh: any = await hostRpc.call("session.get", { id: sessionId, summaryOnly: true });
         if (!fresh?.session || fresh.session.updatedAt !== session.updatedAt ||
             fresh.session.messageCount !== session.messageCount ||
             fresh.session.modelId !== session.modelId || fresh.session.providerId !== session.providerId ||
             fresh.session.thinkingLevel !== session.thinkingLevel) return current;
-        return { ...current, status: { ...current.status, modelId: launch.modelId, ...estimate } };
+        return { ...current, status: { ...current.status, modelId: provider.modelId, ...estimate } };
       } catch (error) {
         logger.app("session", "warn", "cold context estimate unavailable", {
-          sessionId, code: "CONTEXT_ESTIMATE_FAILED",
+          event: `context.estimate.${stage}`, code: diagnosticCode(error),
         });
         return live;
       }

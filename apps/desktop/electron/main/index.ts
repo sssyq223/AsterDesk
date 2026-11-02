@@ -749,6 +749,7 @@ const {
   loadUserSkillBody,
   resolveEffectiveCommandShell,
   resolveAgentRuntimeLaunch,
+  resolveContextProvider,
 } = createdSessionLaunchRuntime;
 
 /**
@@ -1328,6 +1329,7 @@ function registerIpc() {
     approvedExecutionIdsBySession,
     claimedExecutionSessions,
     resolveAgentRuntimeLaunch,
+    resolveContextProvider,
     finishTurn,
     lockAbortReason,
     finishApprovedExecution,

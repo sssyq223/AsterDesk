@@ -34,6 +34,7 @@ export type AgentIpcDependencies = {
   approvedExecutionIdsBySession: Map<string, string>;
   claimedExecutionSessions: Map<string, string>;
   resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
+  resolveContextProvider: Parameters<typeof createContextStatusReader>[0]["resolveContextProvider"];
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   finishTurn: FinishTurn;
   /**
@@ -96,6 +97,7 @@ export function registerAgentIpc({
   approvedExecutionIdsBySession,
   claimedExecutionSessions,
   resolveAgentRuntimeLaunch,
+  resolveContextProvider,
   acquireSessionOperation,
   finishTurn,
   lockAbortReason,
@@ -860,7 +862,7 @@ export function registerAgentIpc({
   const readContextStatus = createContextStatusReader({
     host: () => host,
     sidecar: () => sidecar,
-    resolveAgentRuntimeLaunch,
+    resolveContextProvider,
     logger,
   });
   handle(IPC.invoke.agentGetStatus, readContextStatus);
