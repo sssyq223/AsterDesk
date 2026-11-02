@@ -250,6 +250,39 @@ function runtimeMatches(
   });
 }
 
+function expectPhaseCollaboration(prompt: string) {
+  for (const rule of [
+    "answer in the user's language",
+    "Always give one brief opening: goal and next action",
+    "emit tool calls without accompanying visible text",
+    "Count actual tool calls since the last visible update",
+    "the opening resets this count",
+    "Do not emit routine updates before 4 calls",
+    "Normally update once after 4–8 actual tool calls at a meaningful boundary",
+    "aggregating discoveries rather than each read result",
+    "Accumulate ordinary root-cause confirmations, test setup, and edits",
+    "do not label every result a new phase",
+    "Before 4 calls, interrupt only for a user question, cancellation clarification, approval, actionable blocker, material safety risk, major unexpected failure requiring a change, or the silence timeout below",
+    "Never withhold meaningful failures",
+    "At 8 calls, give a concise factual update at the next speaking opportunity even if work is ongoing",
+    "never fabricate progress",
+    "After 60 seconds without visible text, give a brief real update at the next speaking opportunity even with fewer than 4 calls",
+    "Do not manufacture calls or repeat status",
+    "Carry work through end to end",
+    "On completion, answer immediately regardless of count",
+    "Make the final message self-contained: outcome, changes, verification, and unresolved issues",
+    "Hidden reasoning, tool cards, and activity rows never replace the visible result",
+    "This cadence is prompt guidance, not a timer",
+  ]) expect(prompt).toContain(rule);
+  for (const obsolete of [
+    "Before each", "Before issuing another batch", "Limit a batch",
+    "at most six tool calls", "four tool calls", "every 30 seconds",
+    "required intent and milestone sentences", "<visible_progress_checkpoint>",
+    "important root cause, blocker, or change of direction immediately",
+    "A single routine read is not a phase",
+  ]) expect(prompt).not.toContain(obsolete);
+}
+
 describe("DesktopAgentRuntime configuration matching", () => {
   it("injects fresh device time only for opted-in assistants", () => {
     const enabled = createRuntime({assistantCoordinator:true, assistantTimeAwareness:true});
@@ -290,8 +323,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
       expect(prompt).not.toContain("read the evidence quietly");
       expect(prompt).toContain("rely on task cards instead of intermediate chat messages");
       expect(prompt).not.toContain("briefly acknowledge it");
-      expect(prompt).not.toContain("Before each coherent batch of tool calls");
-      expect((worker as any).baseSystemPrompt).toContain("Before each batch of tool calls");
+      expect(prompt).not.toContain("4–8 actual tool calls");
+      expectPhaseCollaboration((worker as any).baseSystemPrompt);
       for (const runtime of [assistant, worker]) {
         const messages = [{ role: "assistant", stopReason: "toolUse", content: [] }];
         const result = await (runtime as any).prepareNextTurn({
@@ -299,8 +332,8 @@ describe("DesktopAgentRuntime configuration matching", () => {
           messages, message: messages[0], toolResults: [{ role: "toolResult", toolName: "memory_get", content: [] }],
           signal: new AbortController().signal,
         });
-        if (runtime === assistant) expect(result.context.systemPrompt).not.toContain("<visible_progress_checkpoint>");
-        else expect(result.context.systemPrompt).toContain("<visible_progress_checkpoint>");
+        expect(result.context.systemPrompt).not.toContain("<visible_progress_checkpoint>");
+        expect(result.context.systemPrompt).toBe((runtime as any).agent.state.systemPrompt);
       }
     } finally { await assistant.dispose(); await worker.dispose(); }
   });
@@ -544,63 +577,42 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
-  it("requires visible progress updates and the user's language", async () => {
-    const runtime = createRuntime();
-    const prompt = (runtime as any).agent.state.systemPrompt as string;
-
-    expect(prompt).toContain("answer in the same language the user writes in");
-    expect(prompt).toContain(
-      "never leave the user with no new text for more than one tool batch or 30 seconds",
-    );
-    expect(prompt).toContain("at least every 30 seconds or four tool calls");
-    expect(prompt).toContain("tool rows, and activity indicators do not count as communication");
-    expect(prompt).toContain("answer that message visibly before continuing");
-    // The observed failure: a 2830-character conclusion written into thinking
-    // while the visible text stayed empty, twice in a row.
-    expect(prompt).toContain("must be answered in your visible text");
-    expect(prompt).toContain("Make the final message self-contained");
-    expect(prompt).toContain("Carry the work through end to end");
-
-    await runtime.dispose();
+  it.each(["fast", "safe"] as const)("keeps %s collaboration phase-based and the prompt stable after tools", async (behaviorMode) => {
+    const runtime = createRuntime({ behaviorMode });
+    try {
+      const agent = (runtime as any).agent;
+      const prompt = agent.state.systemPrompt as string;
+      expectPhaseCollaboration(prompt);
+      if (behaviorMode === "fast") {
+        expect(prompt).toContain("Fast mode keeps tool choreography efficient, but it never makes the work silent");
+        expect(prompt).toContain("Follow the Collaboration tool-call cadence");
+        expect(prompt).toContain("Use ReadContext");
+        expect(prompt).toContain("use PatchEdit");
+        expect(prompt).toContain("run the narrowest relevant check");
+      }
+      for (let i = 0; i < 3; i++) {
+        const message = { role: "assistant", stopReason: "toolUse", content: [] };
+        const next = await (runtime as any).prepareNextTurn({
+          context: { systemPrompt: prompt, tools: agent.state.tools, messages: [] },
+          messages: [], message,
+          toolResults: [{ role: "toolResult", toolName: "Read", content: [] }],
+        });
+        expect(next.context.systemPrompt).toBe(prompt);
+        expectPhaseCollaboration(next.context.systemPrompt);
+      }
+    } finally { await runtime.dispose(); }
   });
 
-  it("keeps Fast collaboration narration visible and concise", async () => {
-    const fast = createRuntime({ behaviorMode: "fast" });
-    const fastPrompt = (fast as any).agent.state.systemPrompt as string;
-
-    expect(fastPrompt).toContain(
-      "Fast mode keeps tool choreography efficient, but it never makes the work silent",
-    );
-    expect(fastPrompt).toContain("Before each coherent batch of tool calls, write one short visible sentence");
-    expect(fastPrompt).toContain("Limit a batch to at most six tool calls");
-    expect(fastPrompt).toContain("at least every 30 seconds or four tool calls");
-    expect(fastPrompt).toContain("tool rows, and activity indicators do not count as communication");
-    expect(fastPrompt).toContain("For browser work, name the page and the action you are about to take");
-    expect(fastPrompt).not.toContain(
-      "Before each batch of tool calls, write one short sentence",
-    );
-    await fast.dispose();
-
-    const safe = createRuntime({ behaviorMode: "safe" });
-    const safePrompt = (safe as any).agent.state.systemPrompt as string;
-    expect(safePrompt).toContain(
-      "Before each batch of tool calls, write one short sentence",
-    );
-    expect(safePrompt).not.toContain("Keep visible narration minimal while tools are running");
-    await safe.dispose();
-  });
-
-  it("keeps operational collaboration rules with a custom persona", async () => {
+  it.each(["fast", "safe"] as const)("keeps %s operational collaboration rules with a custom persona", async (behaviorMode) => {
     const runtime = createRuntime({
+      behaviorMode,
       systemPrompt: "You are a focused repository specialist.",
     });
     const prompt = (runtime as any).agent.state.systemPrompt as string;
 
     expect(prompt).toContain("You are a focused repository specialist.");
     expect(prompt).not.toContain(DEFAULT_RUNTIME_SYSTEM_PROMPT);
-    expect(prompt).toContain("Before each batch of tool calls");
-    expect(prompt).toContain("at least every 30 seconds or four tool calls");
-    expect(prompt).toContain("Make the final message self-contained");
+    expectPhaseCollaboration(prompt);
     expect(prompt).toContain("Tool batching:");
 
     await runtime.dispose();
@@ -2233,8 +2245,8 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     await runtime.dispose();
   });
 
-  it("activates matching tools for the next model turn", async () => {
-    const runtime = createRuntime();
+  it.each(["fast", "safe"] as const)("activates matching tools for the next %s model turn", async (behaviorMode) => {
+    const runtime = createRuntime({ behaviorMode });
     const agent = (runtime as any).agent;
     const search = agent.state.tools.find(
       (tool: any) => tool.name === "ToolSearch",
@@ -2266,10 +2278,8 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     expect(next.context.tools.some((tool: any) => tool.name === "BrowserPreview")).toBe(
       true,
     );
-    expect(next.context.systemPrompt).toContain("<visible_progress_checkpoint>");
-    expect(next.context.systemPrompt).toContain(
-      "Before issuing another batch, write one or two short visible sentences",
-    );
+    expectPhaseCollaboration(next.context.systemPrompt);
+    expect(next.context.systemPrompt).toBe(agent.state.systemPrompt);
 
     await runtime.dispose();
   });

@@ -1030,14 +1030,6 @@ const PROGRESS_TURN_NUDGE = [
   "</progress_only_recovery>",
 ].join("\n");
 
-const VISIBLE_PROGRESS_CHECKPOINT = [
-  "<visible_progress_checkpoint>",
-  "A tool batch just finished. Before issuing another batch, write one or two short visible sentences saying what the result means and what you will do next.",
-  "If the work is complete, write the self-contained final answer instead of more tools.",
-  "Tool rows, status indicators, and hidden reasoning are not user communication; do not emit another bare tool batch.",
-  "</visible_progress_checkpoint>",
-].join("\n");
-
 /**
  * An approved Goal is not complete merely because the model wrote a final
  * looking paragraph. The model must submit an explicit evidence audit first;
@@ -2325,21 +2317,14 @@ export class DesktopAgentRuntime {
     const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
     const defaultSystemPrompt = [
       DEFAULT_RUNTIME_SYSTEM_PROMPT,
-      // Collaboration rules. Measured sessions ran hours with 380 assistant
-      // messages and exactly one non-empty text body: a reasoning model reads
-      // "prefer concise" as "say nothing", writes its conclusion into thinking
-      // (which the user never sees), and the user is left sending "继续" to
-      // find out whether anything happened. Every clause below is one of those
-      // observed failures stated as a hard rule.
+      // Tool-call communication cadence stays in the stable prompt, not per-tool nudges.
       this.assistantCoordinator
         ? "Collaboration: answer in the user's language. Carry requested work through end to end: acknowledge a new user request briefly before acting, delegate execution, follow the actual result, and report the final conclusion. During normal execution, rely on task cards instead of intermediate chat messages. Interrupt only for required approval, clarification, decisions, or actual blockers needing user attention. Answer explicit status questions from evidence. Silence is not a reason to stop work or omit the final result."
-        : this.behaviorMode === "fast"
-        ? "Collaboration: answer in the same language the user writes in. Fast mode keeps tool choreography efficient, but it never makes the work silent. Before each coherent batch of tool calls, write one short visible sentence naming the goal and the immediate next action in the same assistant message as the calls; never emit a tool call first and explain afterward. Limit a batch to at most six tool calls, then report what the results showed and the next step before starting another batch. During long work, send a brief visible milestone at least every 30 seconds or four tool calls, whichever comes first, and whenever the plan or outcome changes. If one tool runs for a long time, say what you are waiting for before calling it and summarize the result when it returns. These sentences must say what you are checking, changing, or waiting for in user-facing terms; hidden reasoning, tool rows, and activity indicators do not count as communication. Never put progress or the conclusion only in reasoning. For browser work, name the page and the action you are about to take. If the user asks what you are doing or changes direction, answer that message visibly before continuing. Whatever the user asked must be answered in your visible text. Make the final message self-contained: the outcome, what you changed, verification, and anything still open. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change."
-        : "Collaboration: answer in the same language the user writes in. Before each batch of tool calls, write one short sentence saying what you are about to do in the same assistant message as those calls; never leave the user with no new text for more than one tool batch or 30 seconds of work. Limit a batch to at most six tool calls, then report what the results showed and the next step before starting another batch. During long work, send a brief visible milestone at least every 30 seconds or four tool calls, whichever comes first, and whenever the plan or outcome changes. If one tool runs for a long time, say what you are waiting for before calling it and summarize the result when it returns. Hidden reasoning, tool rows, and activity indicators do not count as communication, and progress or the conclusion must never live only there. If the user asks what you are doing or changes direction, answer that message visibly before continuing. Whatever the user asked must be answered in your visible text. Make the final message self-contained: the outcome, what you changed, verification, and anything still open, without asking the user to re-read intermediate updates. Carry the work through end to end; when you hit a blocker, try to clear it yourself and report what you tried, instead of stopping at analysis or a half-finished change.",
+        : "Collaboration: answer in the user's language. Always give one brief opening: goal and next action. During routine work, emit tool calls without accompanying visible text. Count actual tool calls since the last visible update; the opening resets this count. Do not emit routine updates before 4 calls. Normally update once after 4–8 actual tool calls at a meaningful boundary, aggregating discoveries rather than each read result. Accumulate ordinary root-cause confirmations, test setup, and edits; do not label every result a new phase. Before 4 calls, interrupt only for a user question, cancellation clarification, approval, actionable blocker, material safety risk, major unexpected failure requiring a change, or the silence timeout below. Never withhold meaningful failures. At 8 calls, give a concise factual update at the next speaking opportunity even if work is ongoing; never fabricate progress. After 60 seconds without visible text, give a brief real update at the next speaking opportunity even with fewer than 4 calls. Do not manufacture calls or repeat status. Carry work through end to end. On completion, answer immediately regardless of count. Make the final message self-contained: outcome, changes, verification, and unresolved issues. Hidden reasoning, tool cards, and activity rows never replace the visible result. This cadence is prompt guidance, not a timer.",
       "Tool batching: when several reads, searches, or independent inspections are needed, emit them as multiple native tool calls in the same assistant response. Do not wait for one unrelated read/search to finish before issuing the next. Keep dependent edits and commands ordered.",
       "Image output: when the user asks for a finished picture, illustration, mockup, icon, or other raster image, call GenerateImage and return its image result. If the current model is text-only, pass a configured image model id in the tool's optional `model` field. Do not replace the requested image with an SVG, HTML mockup, or prompt-only answer unless the user asks for that format.",
       this.behaviorMode === "fast"
-        ? "Fast behavior profile: move directly from locating the relevant code to one coherent implementation. Use ReadContext for a bounded, padded range around the complete symbol or block you will change. In Agent mode use PatchEdit for structured replace/insert/delete changes; do not emit textual PUT/CUT operations inside PatchEdit content. Keep each file's changes in one coherent call when possible, then reread the affected range and run the narrowest relevant check. Keep the required intent and milestone sentences brief and user-facing; do not narrate hidden reasoning or repeat the tool log. Fast changes tool choreography and context strategy only; it never means full auto, unrestricted paths, skipped approvals, concurrent writes, or ignoring failures. Plan and Goal remain read-only contract stages."
+        ? "Fast behavior profile: move directly from locating the relevant code to one coherent implementation. Use ReadContext for a bounded, padded range around the complete symbol or block you will change. In Agent mode use PatchEdit for structured replace/insert/delete changes; do not emit textual PUT/CUT operations inside PatchEdit content. Keep each file's changes in one coherent call when possible, then reread the affected range and run the narrowest relevant check. Follow the Collaboration tool-call cadence for visible updates; do not narrate hidden reasoning or repeat the tool log. Fast mode keeps tool choreography efficient, but it never makes the work silent. Fast changes tool choreography and context strategy only; it never means full auto, unrestricted paths, skipped approvals, concurrent writes, or ignoring failures. Plan and Goal remain read-only contract stages."
         : "Safe behavior profile: inspect the complete symbol or block before editing, use the smallest unique Edit range, reread after every successful structural change, and stop after the configured mutation recovery limit. Keep operations serial per path. Plan and Goal remain read-only contract stages.",
       // Delegation steering (ADR 0089). The trigger patterns below are the
       // proactive half of the Task tool's own description: models delegate
@@ -7402,20 +7387,9 @@ Delegation rules:
     turn: PrepareNextTurnContext,
     signal?: AbortSignal,
   ): Promise<AgentLoopTurnUpdate> {
-    const update = await this.extensionContext(
+    return this.extensionContext(
       await this.prepareNextTurnWithoutExtensions(turn, signal),
     );
-    const hadToolActivity =
-      (turn.toolResults?.length ?? 0) > 0 ||
-      turn.message?.stopReason === "toolUse";
-    if (this.assistantCoordinator || !hadToolActivity || !update.context) return update;
-    return {
-      ...update,
-      context: {
-        ...update.context,
-        systemPrompt: `${update.context.systemPrompt}\n\n${VISIBLE_PROGRESS_CHECKPOINT}`,
-      },
-    };
   }
 
   private async prepareNextTurnWithoutExtensions(
