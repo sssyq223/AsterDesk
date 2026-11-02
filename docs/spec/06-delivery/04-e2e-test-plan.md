@@ -23,6 +23,23 @@
 
 ## 1. Goals
 
+### E2E-TRANSCRIPT-pending-page-submission-owner
+
+- Start an older-page request, send a new prompt before it resolves, and stream
+  a short answer while the submitted runway remains active. Resolve the page
+  after the sending animation settles. Preserve the current prompt position in
+  every animation frame, not just the final frame; never restore the request's
+  pre-submission reading anchor before repositioning the prompt.
+- Repeat after short-answer completion, with normal bottom follow, and after
+  manual takeover. Submitted, bottom-follow and manual-reading ownership must
+  remain mutually exclusive. A page arriving during sending motion cancels
+  that motion and resolves to the current submitted target without replaying it.
+- With no physical head and no previous request-attempt record, requesting an
+  older page must not throw. Once attempted, the same-head throttle still applies.
+- Known separate acceptance gaps: manual takeover near a residual runway can
+  repin after a prepend-generated scroll event; completion-time upper whitespace
+  and automatic history refill are not established as fixed by this change.
+
 ### E2E-TRANSCRIPT-streaming-prose-stability
 
 - Stream a direct answer without tool activity, including Chinese paragraphs,
@@ -35,11 +52,37 @@
   not the viewport-floored scrollHeight, when reserving the answer runway. Keep
   the submitted prompt stationary as short text grows and consume the runway
   before handing off to natural bottom follow. Completion preserves leftover
-  runway; manual return, jump-to-bottom and revisit retain their existing rules.
+  runway; manual return and jump-to-bottom retain their existing rules. Running
+  revisits retain runway ownership as specified below; completed revisits may
+  follow the tail.
 - Repeat with existing history, a tall prompt and composer dock changes. Track
   first-token waiting-row replacement separately from sustained output jitter.
   Browser fixtures are not native acceptance: confirm the user's original
   continuous shaking after an explicitly authorized package/restart.
+
+### E2E-TRANSCRIPT-running-runway-revisit
+
+- In an existing conversation, send a new prompt and establish the approximately
+  80% answer runway. While the answer is still short and running, switch to a
+  second session and back. Preserve the submitted prompt's reading offset and
+  recompute remaining runway from the revealed content layout; do not clear it
+  just because the pane became visible, and do not replay the sending animation.
+- Grow the answer while hidden: growth smaller than the reserve consumes only
+  that amount; growth reaching the real viewport/composer edge consumes all of
+  it and hands off to natural bottom follow. Subsequent text continues following;
+  revisiting must never permanently pin the prompt or recreate exhausted runway.
+- Repeat with manual reading, an explicit jump-to-bottom, and an already-followed
+  tail. Preserve the current owner. A completed short answer (including one that
+  finishes while hidden) keeps the legacy revisit-to-bottom behavior unless the
+  reader took over. Keep dock clearance 8px, arrow threshold 24px, repin 34px.
+- Hide during the sending animation, including when body growth has consumed the
+  reserve before motion completes. Visibility cleanup must cancel motion without
+  running its completion callback; zero-sized hidden measurements must not clear
+  active ownership. Reveal resolves the current layout without another animation.
+- Automated evidence: `apps/desktop/test/transcript-follow-regressions.test.mjs`
+  executes the production visibility effects, cleanup callbacks, placement and
+  follow callbacks extracted through TypeScript AST, with deterministic geometry
+  and animation frames. These checks are not native-app/browser E2E acceptance.
 
 ### E2E-TRANSCRIPT-latest-page-continuity
 

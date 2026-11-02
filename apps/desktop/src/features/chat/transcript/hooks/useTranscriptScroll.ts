@@ -504,7 +504,7 @@ export function useTranscriptScroll({
     wasPaneVisibleRef.current = paneVisible;
     if (becameHidden) {
       releaseDisclosureAnchor();
-    settledHistoryAnchorRef.current = null;
+      settledHistoryAnchorRef.current = null;
       cancelFollowScroll();
       // Do not read `el.scrollTop` here: the hide CSS has already skipped
       // rendering, so the box reports 0. Restore the last laid-out offset.
@@ -514,8 +514,17 @@ export function useTranscriptScroll({
     if (!becameVisible) return;
     followLayoutRef.current = null;
     layoutHeldRef.current = false;
+    if (presentingTurn && submittedTurnActiveRef.current && !userReleasedFollowRef.current) {
+      // A running turn keeps its reading owner across pane switches. Measure
+      // the revealed layout: only real content exhausting the remaining runway
+      // may hand off to bottom follow. Hide cleanup already cancelled motion;
+      // revisiting is reconciliation, never another sending animation.
+      submittedMotionStartedRef.current = true;
+      positionSubmittedTurn();
+      return;
+    }
     if (!userReleasedFollowRef.current && (pinnedRef.current || submittedTurnActiveRef.current)) {
-      // Revisit follows the live tail; only first submission owns a reading runway.
+      // Completed turns retain the legacy revisit-to-tail behavior.
       clearSubmittedTurnRunway();
       pinnedRef.current = true;
       scrollToBottom();
@@ -526,7 +535,7 @@ export function useTranscriptScroll({
     el.scrollTop = retained;
     lastScrollTopRef.current = retained;
     lastLaidOutScrollTopRef.current = retained;
-  }, [cancelFollowScroll, clearSubmittedTurnRunway, paneVisible, releaseDisclosureAnchor, scrollToBottom]);
+  }, [cancelFollowScroll, clearSubmittedTurnRunway, paneVisible, presentingTurn, positionSubmittedTurn, releaseDisclosureAnchor, scrollToBottom]);
 
   // A revealed pane can first see the previous composer's height. Publish
   // and layout settle over the next two frames; this is a reveal-only repair,
@@ -577,7 +586,7 @@ export function useTranscriptScroll({
     if (sessionLoading || !el || !hasMoreBefore || historyLoadRef.current || !onLoadOlder) return;
     const firstId = historyPageHead;
     const lastAttempt = historyLastAttemptRef.current;
-    if (lastAttempt?.firstId === firstId && Date.now() - lastAttempt.at < 1000) return;
+    if (lastAttempt && lastAttempt.firstId === firstId && Date.now() - lastAttempt.at < 1000) return;
     historyLastAttemptRef.current = { firstId, at: Date.now() };
     const request = { sessionId, firstId };
     historyLoadRef.current = request; // synchronous: wheel and observer share one request
@@ -606,9 +615,14 @@ export function useTranscriptScroll({
     const el = scrollRef.current;
     prependHeightRef.current = null;
     if (!el) return;
-    // A prepend has exactly one position owner. Tail following retains the
-    // bottom edge; manual readers retain a semantic message, never both.
-    if (pinnedRef.current && !userReleasedFollowRef.current && !submittedTurnActiveRef.current) {
+    // A page requested before submission may commit after the new turn owns
+    // the viewport. Never restore that request's stale reading position first.
+    // Reconcile the current prompt before paint, without replaying its motion.
+    if (submittedTurnActiveRef.current && !userReleasedFollowRef.current) {
+      settledHistoryAnchorRef.current = null;
+      cancelSubmittedMotion();
+      positionSubmittedTurn();
+    } else if (pinnedRef.current && !userReleasedFollowRef.current) {
       settledHistoryAnchorRef.current = null;
       scrollToBottom();
     } else {
@@ -620,7 +634,7 @@ export function useTranscriptScroll({
     historyAnchorRef.current = null;
     lastScrollTopRef.current = el.scrollTop;
     if (transcriptHasLayout(el)) lastLaidOutScrollTopRef.current = el.scrollTop;
-  }, [messages, historyPageHead, scrollToBottom]);
+  }, [messages, historyPageHead, scrollToBottom, cancelSubmittedMotion, positionSubmittedTurn]);
 
 
 
