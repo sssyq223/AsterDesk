@@ -214,7 +214,9 @@ export function createInteractionSlice({
         (variant === "error" ? TOAST_ERROR_DURATION_MS : TOAST_DURATION_MS);
       set((state) => {
         const kept = state.toasts.filter(
-          (item) => item.message !== message || item.variant !== variant,
+          (item) => options?.notificationId
+            ? item.notificationId !== options.notificationId
+            : item.notificationId !== undefined || item.message !== message || item.variant !== variant,
         );
         const next = [
           ...kept,
@@ -223,6 +225,7 @@ export function createInteractionSlice({
             message,
             variant,
             duration,
+            notificationId: options?.notificationId,
           },
         ];
         return { toasts: next.slice(-TOAST_STACK_LIMIT) };

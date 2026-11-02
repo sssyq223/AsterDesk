@@ -2259,6 +2259,10 @@ sklm: {
     "longThreadWarning": "Contexte compacté. Les threads longs perdent les détails antérieurs à chaque compactage : démarrez une nouvelle session pour un travail sans rapport."
   },
   "notifications": {
+    assistantReport: "Votre assistant a un nouveau compte rendu de tâche",
+    assistantReportUnread: "{{count}} comptes rendus de l’assistant non lus",
+    viewReport: "Voir",
+
     "title": "Notifications",
     "open": "Notifications ouvertes",
     "openUnread": "Notifications ouvertes, {{count}} non lues",

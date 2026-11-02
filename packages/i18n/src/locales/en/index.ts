@@ -2365,6 +2365,9 @@ importConfirm: "Imported extensions run inside the agent process with the same a
       "Context compacted. Long threads lose earlier detail with each compaction — start a new session for unrelated work.",
   },
   notifications: {
+    assistantReport: "Your assistant has a new task report",
+    assistantReportUnread: "Unread assistant reports: {{count}}",
+    viewReport: "View",
     title: "Notifications",
     open: "Open notifications",
     openUnread: "Open notifications, {{count}} unread",

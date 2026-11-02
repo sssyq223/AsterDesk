@@ -59,7 +59,10 @@ test('dismissal ignores late memory lookup and failures stay visible without ope
 test('assistant entry shares live session status and aligns its trailing status slot', async () => {
   const sidebar=readFileSync(new URL('../src/components/Sidebar.tsx',import.meta.url),'utf8');
   assert.match(sidebar,/snapshot\.primarySessionId/);
-  assert.match(sidebar,/setAssistantSessionId\(source\.sessionId\)/);
+  assert.match(sidebar,/const sessionId = await openAssistantSession\(\)/);
+  assert.match(sidebar,/setAssistantSessionId\(sessionId\)/);
+  assert.match(sidebar,/unreadAssistantReports\(notifications, assistantSessionIds\)/);
+  assert.match(sidebar,/className="assistant-report-unread"/);
   assert.match(sidebar,/api\.onAssistantTasksChanged/);
   assert.match(sidebar,/const assistantStatus = assistantSessionId \? sidebarSessionStatus/);
   assert.match(sidebar,/runningSessions\[assistantSessionId\]/);

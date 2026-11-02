@@ -310,7 +310,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
     try { expect((runtime as any).baseSystemPrompt).not.toContain("PRIVATE ROLE TEXT"); }
     finally { runtime.dispose(); }
   });
-  it("assistant coordinator exposes only management tools and rejects direct execution", async () => {
+  it("assistant coordinator exposes management and local interaction tools but rejects execution", async () => {
     const host={call:vi.fn(),onNotification:vi.fn(()=>()=>{})};
     const runtime = createRuntime({host,assistantCoordinator:true, pluginTools:[
       {name:"AssistantStatus",description:"status",parameters:{type:"object",properties:{}}},
@@ -318,11 +318,19 @@ describe("DesktopAgentRuntime configuration matching", () => {
       {name:"evil_execution",description:"execute",parameters:{type:"object",properties:{}}}
     ]});
     try {
-      expect([...(runtime as any).toolCatalog.keys()]).toEqual(["AssistantStatus", "plugin_pi_session_orchestrator_SessionTask"]);
-      expect((runtime as any).activeTools().map((t:any)=>t.name)).toEqual(["AssistantStatus", "plugin_pi_session_orchestrator_SessionTask"]);
-      expect((runtime as any).isToolAllowedInMode("ToolSearch")).toBe(false);
-      const bash=(runtime as any).buildToolDefinitions().find((t:any)=>t.name==="Bash");
-      await expect(bash.execute("forged",{command:"echo forbidden"})).rejects.toThrow("management tools only");
+      const expected = ["asktool", "AssistantStatus", "plugin_pi_session_orchestrator_SessionTask"];
+      expect([...(runtime as any).toolCatalog.keys()]).toEqual(expected);
+      expect((runtime as any).activeTools().map((t:any)=>t.name)).toEqual(expected);
+      expect((runtime as any).agent.state.tools.map((t:any)=>t.name)).toEqual(expected);
+      expect((runtime as any).deferredToolNames.has("asktool")).toBe(false);
+      for (const name of ["Bash", "Read", "Write", "Edit", "ToolSearch", "Task", "evil_execution"]) {
+        expect((runtime as any).isToolAllowedInMode(name)).toBe(false);
+      }
+      for (const name of ["Bash", "Read", "Write", "Edit", "evil_execution"]) {
+        const tool = (runtime as any).buildToolDefinitions().find((t:any) => t.name === name);
+        expect(tool).toBeDefined();
+        await expect(tool.execute("forged", { path: "forbidden.txt", command: "echo forbidden", content: "forbidden" })).rejects.toThrow("management tools only");
+      }
       expect(host.call).not.toHaveBeenCalled();
       host.call.mockResolvedValue({ok:true,content:{sessionId:"worker",messageId:"receipt"}});
       const collaboration=(runtime as any).activeTools().find((t:any)=>t.name==="plugin_pi_session_orchestrator_SessionTask");
@@ -2067,20 +2075,34 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     await runtime.dispose();
   });
 
-  it("preserves generic option cards and returns selection without execution", async () => {
+  it.each([false, true])("preserves generic option cards without execution (assistant=%s)", async assistantCoordinator => {
     const onEvent = vi.fn();
-    const runtime = createRuntime({ onEvent });
-    const tool = (runtime as any).agent.state.tools.find((tool: any) => tool.name === "asktool");
-    const optionDetails = [{ option: "Plan A", description: "Compare this plan", sourceUrl: "https://example.com/a", facts: [{ label: "Cost", value: "Unknown" }] }];
-    const pending = tool.execute("choice-call", { questions: [{ question: "Choose a plan", options: ["Plan A", "Plan B"], optionDetails }] });
-    await new Promise<void>(resolve => setImmediate(resolve));
-    const request = onEvent.mock.calls.map(([envelope]) => (envelope as any).event).find(event => event.type === "asktool_request")?.request;
-    expect(request.questions[0].optionDetails).toEqual(optionDetails);
-    expect(runtime.resolveAskTool({ requestId: request.requestId, sessionId: "session-1", answers: [["Plan A"]] })).toEqual({ ok: true });
-    await expect(pending).resolves.toMatchObject({ content: [{ text: "Choose a plan：Plan A" }], details: { questions: [{ optionDetails }], answers: [["Plan A"]] } });
-    const bad = await tool.execute("bad-choice", { questions: [{ question: "Choose", options: ["A"], optionDetails: [{ option: "A", sourceUrl: "javascript:alert(1)" }] }] });
-    expect(bad).toMatchObject({ isError: true, details: { errorCode: "ASKTOOL_INVALID_ARGUMENT" } });
-    await runtime.dispose();
+    const host = { call: vi.fn(), onNotification: vi.fn(() => () => {}) };
+    const runtime = createRuntime({ onEvent, host, assistantCoordinator });
+    try {
+      const tool = (runtime as any).agent.state.tools.find((tool: any) => tool.name === "asktool");
+      expect(tool).toBeDefined();
+      expect(tool.executionMode).toBe("sequential");
+      const optionDetails = [{ option: "Plan A", description: "Compare this plan", sourceUrl: "https://example.com/a", imageUrl: "https://example.com/a.png", facts: [{ label: "Cost", value: "Unknown" }] }];
+      const pending = tool.execute("choice-call", { questions: [{ question: "Choose a plan", options: ["Plan A", "Plan B"], optionDetails }] });
+      const settled = vi.fn();
+      void pending.then(settled);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(settled).not.toHaveBeenCalled();
+      const envelope = onEvent.mock.calls.map(([event]) => event as any).find(envelope => envelope.event.type === "asktool_request");
+      expect(envelope.sessionId).toBe("session-1");
+      const request = envelope.event.request;
+      expect(request).toMatchObject({ sessionId: "session-1", toolCallId: "choice-call", questions: [{ optionDetails }] });
+      expect(() => runtime.resolveAskTool({ requestId: request.requestId, sessionId: "other-session", answers: [["Plan A"]] })).toThrow("session mismatch");
+      expect(runtime.resolveAskTool({ requestId: request.requestId, sessionId: "session-1", answers: [["Plan A"]] })).toEqual({ ok: true });
+      await expect(pending).resolves.toMatchObject({ content: [{ text: "Choose a plan：Plan A" }], details: { questions: [{ optionDetails }], answers: [["Plan A"]] } });
+      expect(() => runtime.resolveAskTool({ requestId: request.requestId, sessionId: "session-1", answers: [["Plan A"]] })).toThrow("no longer pending");
+      const bad = await tool.execute("bad-choice", { questions: [{ question: "Choose", options: ["A"], optionDetails: [{ option: "A", sourceUrl: "javascript:alert(1)" }] }] });
+      expect(bad).toMatchObject({ isError: true, details: { errorCode: "ASKTOOL_INVALID_ARGUMENT" } });
+      // Neither presenting nor selecting a card goes through Host tools.execute.
+      expect(host.call).not.toHaveBeenCalled();
+      expect((runtime as any).pendingAssistantDispatch).toBeUndefined();
+    } finally { await runtime.dispose(); }
   });
 
   it("pauses asktool until the renderer resolves every question", async () => {
@@ -4880,6 +4902,7 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
     { name: "already completed", status: "completed" },
     { name: "missing receipt id", messageId: "" },
     { name: "wrong tool", tool: "Read" },
+    { name: "asktool cannot masquerade as a dispatch receipt", tool: "asktool" },
     { name: "send target mismatch", action: "send", target: "other" },
     { name: "non-task send", action: "send", kind: "message" },
     { name: "cancelled", cancelled: true },

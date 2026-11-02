@@ -5,6 +5,23 @@
   sidebar-threads.css.
 */
 
+/* Report unread state is separate from the replaceable run/outcome icon. */
+.sidebar-assistant-entry .assistant-report-unread {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: auto;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background: var(--ds-accent);
+  color: var(--ds-accent-foreground);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
 /* -------------------------------------------------------------------------
  * Settings > Import. One workbench per kind — sessions, model configuration,
  * skills, MCP servers: a segmented kind switcher, one toolbar (select-all with

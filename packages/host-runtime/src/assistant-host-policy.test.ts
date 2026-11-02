@@ -36,6 +36,13 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
       expect(f.call).not.toHaveBeenCalled(); expect(f.local).not.toHaveBeenCalled();
     },
   );
+  it("keeps runtime-local asktool outside the Host execution allowlist", async () => {
+    const f = fixture();
+    const result = await f.request("tools.execute", { sessionId: "assistant", toolName: "asktool", args: { questions: [] } });
+    expect(result.error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(f.call).not.toHaveBeenCalled();
+    expect(f.local).not.toHaveBeenCalled();
+  });
   it.each(["plans.enter","plans.submit","plans.abort","session.create","session.fork","session.rename","session.queuePush","session.queuePrioritize","extensions.ui.request","extensions.commands.publish","extensions.model.configure","provider.resolveSubagentModel","project.instructions.resolve","tools.list","tools.abort"])(
     "rejects the %s bypass",async method=>{
       const f=fixture();const result=await f.request(method,{sessionId:"assistant",id:"assistant"});

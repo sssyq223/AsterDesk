@@ -688,17 +688,23 @@ export function useAppShellRuntime() {
       }
     });
     const offNotificationChanged = api.onNotificationChanged((notification) => {
-      useAppStore.getState().receiveNotification(notification);
+      const announceReport = useAppStore.getState().receiveNotification(notification);
+      // Share the in-app ID dedupe, including read updates and inbox replays.
+      if (notification.assistantReport && !announceReport) return;
       const failed = notification.kind === "task.failed";
-      const title = t(
-        failed ? "notifications.failedTitle" : "notifications.completedTitle",
-        { sessionTitle: notification.sessionTitle },
-      );
-      const body = failed
-        ? notification.errorCode
-          ? t("notifications.failedBodyWithCode", { code: notification.errorCode })
-          : t("notifications.failedBody")
-        : t("notifications.completedBody");
+      const title = notification.assistantReport
+        ? t("notifications.assistantReport")
+        : t(
+          failed ? "notifications.failedTitle" : "notifications.completedTitle",
+          { sessionTitle: notification.sessionTitle },
+        );
+      const body = notification.assistantReport
+        ? t("notifications.viewReport")
+        : failed
+          ? notification.errorCode
+            ? t("notifications.failedBodyWithCode", { code: notification.errorCode })
+            : t("notifications.failedBody")
+          : t("notifications.completedBody");
       void api
         .showNativeNotification({
           id: notification.id,

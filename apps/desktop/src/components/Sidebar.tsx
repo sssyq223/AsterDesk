@@ -18,6 +18,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api } from "../lib/api";
 import { assistantIdentityIds, ordinarySidebarSessions } from "../lib/sidebar-assistant-identity";
+import { unreadAssistantReports } from "../lib/notification-inbox";
 import { SessionHoverCard } from "../features/sessions/SessionHoverCard";
 import { useSessionHoverCard } from "../features/sessions/useSessionHoverCard";
 import { isDefaultSessionTitle, useAppStore } from "../stores/app-store";
@@ -279,6 +280,8 @@ export function Sidebar({
   const projectSort = useAppStore((s) => s.projectSort);
   const runningSessions = useAppStore((s) => s.runningSessions);
   const sessionOutcomes = useAppStore((s) => s.sessionOutcomes);
+  const notifications = useAppStore((s) => s.notifications);
+  const openAssistantSession = useAppStore((s) => s.openAssistantSession);
   const pendingPermissions = useAppStore((s) => s.pendingPermissions);
   const setPage = useAppStore((s) => s.setPage);
   const page = useAppStore((s) => s.page);
@@ -288,6 +291,10 @@ export function Sidebar({
   const [assistantOpening, setAssistantOpening] = useState(false);
   const [assistantSessionId, setAssistantSessionId] = useState<string>();
   const [assistantSessionIds, setAssistantSessionIds] = useState<ReadonlySet<string>>(() => new Set());
+  const assistantReportCount = useMemo(
+    () => unreadAssistantReports(notifications, assistantSessionIds).length,
+    [notifications, assistantSessionIds],
+  );
   useEffect(() => {
     let disposed = false;
     let revision = 0;
@@ -540,15 +547,12 @@ export function Sidebar({
 
   const openAssistantChat = async () => {
     if (assistantOpeningRef.current) return;
-
-
     assistantOpeningRef.current = true; setAssistantOpening(true); setAssistantEntryError("");
     try {
-      const source = await api.assistantOpen();
-      setAssistantSessionId(source.sessionId);
-      setAssistantSessionIds(ids => new Set([...ids, source.sessionId]));
-      await selectSession(source.sessionId);
-      setPage("chat");
+      const sessionId = await openAssistantSession();
+      if (!sessionId) return;
+      setAssistantSessionId(sessionId);
+      setAssistantSessionIds(ids => new Set([...ids, sessionId]));
     } catch (error) { setAssistantEntryError(error instanceof Error ? error.message : String(error)); }
     finally { assistantOpeningRef.current = false; setAssistantOpening(false); }
   };
@@ -2299,6 +2303,7 @@ export function Sidebar({
         </button>
         <div className="sidebar-assistant-entry">
           <button type="button" className="sidebar-primary-action" data-nav="assistant" aria-disabled={assistantOpening} aria-busy={assistantOpening} onClick={() => void openAssistantChat()}><IconStar size={14} aria-hidden /><span>私人助理</span>
+            {assistantReportCount > 0 ? <span className="assistant-report-unread" aria-label={t("notifications.assistantReportUnread", { count: assistantReportCount })}>{assistantReportCount > 99 ? "99+" : assistantReportCount}</span> : null}
             {assistantStatus ? <span className="assistant-entry-status">{renderSessionStatus(assistantStatus)}</span> : null}</button>
           <AssistantMenu operationBusy={assistantOpening}
             beginOperation={() => { if (assistantOpeningRef.current) return false; assistantOpeningRef.current = true; setAssistantOpening(true); return true; }}
