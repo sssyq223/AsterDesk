@@ -81,14 +81,14 @@ test("only the latest navigation may commit a loaded transcript", () => {
   const selection = sessionSlice.match(
     /selectSession: async[\s\S]*?\n    newSession: async/,
   )?.[0] ?? "";
-  assert.match(selection, /set\(\{ selectingSessionId: id, page: "chat" \}\)/);
+  assert.match(selection, /set\(\{ selectingSessionId: id, page: "chat", error: null, errorCode: null, errorRetriable: null \}\)/);
   assert.match(selection, /navigationIntentIsCurrent\(intent\)/);
   assert.match(
     selection,
     /commitSelection\(selectedMessages, false, historyWindow\)/,
   );
   assert.ok(
-    selection.indexOf("const detailPromise = runtime.loadSessionDetail(id)") <
+    selection.indexOf("const detailPromise = runtime.loadSessionDetail(id, {") <
       selection.indexOf("runtime.queueWorkspaceAlignment"),
     "the detail read must start before workspace alignment",
   );
@@ -101,7 +101,7 @@ test("only the latest navigation may commit a loaded transcript", () => {
     selection,
     /const paintAhead = boundTranscriptToConversationPage\(retainedMessages\)/,
   );
-  assert.match(selection, /commitSelection\(paintAhead, true\)/);
+  assert.match(selection, /commitSelection\(paintAhead, true, undefined, retainedMessages\)/);
   assert.ok(
     selection.indexOf("const retainedMessages") <
       selection.indexOf("runtime.queueWorkspaceAlignment"),
@@ -193,7 +193,7 @@ test("a hidden pane does no reading work off screen", () => {
   assert.match(transcript, /if \(!paneVisible\) return;\n\s*let frame = 0;/);
   assert.match(
     transcript,
-    /const loadOlder = useCallback\(\(\) => \{[\s\S]*?if \(!paneVisibleRef\.current\) return;/,
+    /const loadOlder = useCallback\(\(preparingEntry = false\) => \{[\s\S]*?if \(!paneVisibleRef\.current\) return;/,
   );
   assert.match(transcript, /\{paneVisible && !veilCovering \? \(\s*<ConversationMinimap/);
 });

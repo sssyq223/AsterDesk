@@ -171,8 +171,8 @@ test("ordinary history uses the same page ownership and keeps receiving live out
     "continue the reading cursor, not the live cache cursor",
   );
   assert.equal(calls[1].conversationLimit, 10);
-  assert.equal(calls[1].historyByteBudget, 512 * 1024);
-  assert.equal(calls[1].historyRecordBudget, 256);
+  assert.equal(calls[1].historyByteBudget, undefined);
+  assert.equal(calls[1].historyRecordBudget, undefined);
   assert.equal(calls[1].toolContentLimit, 4096);
   assert.equal(calls[1].messageLimit, undefined);
   assert.deepEqual(
