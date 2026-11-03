@@ -30,6 +30,24 @@ IDs prove both joins. It does not fetch extra history or enlarge the latest
 cache. The original before cursor is preserved. A one-shot page marker permits
 only a prefix retirement, not content rewrites or interior deletions; normal
 eviction, cancellation and authoritative-edit invalidation still apply.
+The first such advance may create the ordinary view from an active or retained
+pane even if the reader has never loaded older history. It retains only the
+retired displayed prefix and shared boundary, with that pane's known physical
+before cursor; missing cursors are never inferred from message counts. The
+shared suffix must not contain deletions or revisions. This view is published
+synchronously before cache replacement, so both switch paint-ahead and final
+selection already have continuity rather than repairing it in a render effect.
+Unseen prefetches and evicted panes cannot create this view.
+A switch's local ten-conversation clamp can retire a displayed prefix before
+that physical response arrives. It preserves the prefix in the same state
+commit as pane activation, using the exact canonical suffix as evidence and
+only the existing before cursor; it leaves the unknown end cursor unset.
+The displayed identities are refreshed from the pre-retirement canonical cache,
+so background completion cannot freeze an obsolete streaming payload in history.
+Missing canonical identities reject preservation rather than resurrecting deletes.
+For verified page replacements only, a complete row's same-ID/role/revision
+`displayTruncated` prefix preview is not an edit. This exception is local to page
+continuity and its one-shot marker; ordinary rewrite/delete semantics stay strict.
 
 Reading views never populate runtime/model caches. A message action hydrates
 canonical input when history is partial or display-limited, then rechecks the

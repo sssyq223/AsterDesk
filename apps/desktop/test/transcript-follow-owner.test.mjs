@@ -43,5 +43,5 @@ test('reader input cancels automatic work even after the placement animation has
 });
 test('turn completion uses the common owner without resetting runway or manual reading',()=>{
  let effect;function visit(n){if(ts.isCallExpression(n)&&n.expression.getText(ast)==='useLayoutEffect'&&n.arguments[0]?.getText(ast).includes('const turnStarted ='))effect=n.arguments[0];ts.forEachChild(n,visit);}visit(ast);assert.ok(effect);
- const h=owner();compile(effect.getText(ast),{messages:[],presentingTurn:false,wasRunningRef:{current:true},queuedStartupRef:{current:{sessionId:'s1'}},sessionId:'s1',startingQueuedUserId:undefined,readingWindow:false,paneVisible:true,followScrollNow:h.run})();assert.deepEqual(h.calls,['reserve']);
+ const h=owner();compile(effect.getText(ast),{messages:[],presentingTurn:false,wasRunningRef:{current:true},queuedStartupRef:{current:{sessionId:'s1',messages:[],acceptingSubmission:true}},sessionId:'s1',sessionLoading:false,startingQueuedUserId:undefined,readingWindow:false,paneVisible:true,followScrollNow:h.run})();assert.deepEqual(h.calls,['reserve']);
 });

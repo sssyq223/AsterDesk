@@ -1,6 +1,7 @@
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import {
   boundTranscriptToConversationPage,
+  preserveTranscriptPaintAhead,
   TRANSCRIPT_CONVERSATION_PAGE_SIZE,
 } from "../../lib/transcript-reading";
 import i18n from "i18next";
@@ -403,21 +404,34 @@ export function createSessionSlice({
             messageStart: 0,
             hasMoreBefore: false,
           },
+        paintAheadSource?: UiMessage[],
       ) => {
         const record = opts?.record !== false;
-        const commit = (state: AppState) => ({
-          ...(state.activeSessionId === id ? {} : switchWorkPanelSession(state, id)),
-          ...retainSessionPane(state, id, messages),
-          activeSessionId: id,
-          error: null,
-          errorCode: null,
-          errorRetriable: false,
-          selectingSessionId: revalidating ? id : undefined,
-          messages,
-          sessionHistory: { ...state.sessionHistory, [id]: historyWindow },
-          page: "chat" as const,
-          isRunning: state.runningSessions[id] ?? false,
-        });
+        const commit = (state: AppState) => {
+          const view = state.transcriptViews[id];
+          // Local clamping happens before the durable page reports its physical
+          // boundary. Retain only previously displayed rows, in the same commit
+          // that reveals the pane, without guessing a cursor from row counts.
+          const preserved = paintAheadSource && state.retainedSessionIds.includes(id)
+            ? preserveTranscriptPaintAhead(view, state.retainedTranscripts[id] ?? [],
+                paintAheadSource, messages, state.sessionHistory[id])
+            : view;
+          return {
+            ...(state.activeSessionId === id ? {} : switchWorkPanelSession(state, id)),
+            ...retainSessionPane(state, id, messages),
+            ...(preserved && preserved !== view
+              ? { transcriptViews: { ...state.transcriptViews, [id]: preserved } } : {}),
+            activeSessionId: id,
+            error: null,
+            errorCode: null,
+            errorRetriable: false,
+            selectingSessionId: revalidating ? id : undefined,
+            messages,
+            sessionHistory: { ...state.sessionHistory, [id]: historyWindow },
+            page: "chat" as const,
+            isRunning: state.runningSessions[id] ?? false,
+          };
+        };
         if (!record) {
           set(commit);
           return;
@@ -483,7 +497,7 @@ export function createSessionSlice({
           // otherwise the reselect renders everything and the pager has nothing
           // left to fetch.
           const paintAhead = boundTranscriptToConversationPage(retainedMessages);
-          commitSelection(paintAhead, true);
+          commitSelection(paintAhead, true, undefined, retainedMessages);
         } else if (summary && get().activeSessionId !== id) {
           // Reveal the destination pane immediately. The bounded detail request
           // continues in the background and replaces this empty snapshot in

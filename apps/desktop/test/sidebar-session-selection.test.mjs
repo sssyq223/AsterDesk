@@ -57,6 +57,7 @@ function fixture(assistantIds = []) {
     retainedSessionIds: ["old"], retainedTranscripts: { old: [message("old")] },
     sessionHistory: {}, runningSessions: { old: true }, isRunning: true,
     agentStatuses: {}, sessionCompactions: {}, sessionTurnTimings: {},
+    transcriptViews: {},
     pendingPermissions: { old: [{ id: "permission" }] }, pendingAsks: {},
     sessionOutcomes: {}, sessionMeta: {}, projectMeta: {}, projectCollapsed: {},
     notifications: [], unreadNotificationCount: 0,
@@ -114,7 +115,13 @@ function fixture(assistantIds = []) {
     }
   });
   const get = () => state;
-  const set = (next) => { state = { ...state, ...(typeof next === "function" ? next(state) : next) }; snapshots.push(state); };
+  let onChange = noop;
+  const set = (next) => {
+    const previous = state;
+    state = { ...state, ...(typeof next === "function" ? next(state) : next) };
+    snapshots.push(state);
+    onChange(state, previous);
+  };
   useAppStore.setState = set;
   const { createSessionRuntime } = load(resolve(src, "stores/runtime/session-runtime.ts"));
   const { createSessionSlice } = load(resolve(src, "stores/slices/session-slice.ts"));
@@ -160,6 +167,15 @@ function fixture(assistantIds = []) {
   const row = (id) => nodes().find((node) => node.props["data-sidebar-session-row"] === id);
   const main = (id) => row(id).props.children.find((node) => node?.props?.className === "thread-item-main");
   return { get, set, runtime, reads, projects, toasts, selections, snapshots, row, main, nodes, api, load,
+    connectTranscriptLifecycle: () => {
+      const { createTranscriptReadingRuntime } = load(resolve(src, "stores/runtime/transcript-reading-runtime.ts"));
+      const reading = createTranscriptReadingRuntime({ get, set }, (...args) => api.getSession(...args));
+      onChange = (current, previous) => {
+        reading.reconcile(current, previous);
+        runtime.syncTranscriptProjection(current, previous);
+      };
+      return reading.actions;
+    },
     request: (id) => { const d = deferredPromise(); requests.set(id, d); return d; },
     project: (path) => { const d = deferredPromise(); projectRequests.set(path, d); return d; },
     refresh: () => refreshRequest = deferredPromise(),
@@ -603,5 +619,99 @@ for (const action of ["markAllNotificationsRead", "clearNotifications"]) {
     assert.equal(f.get().unreadNotificationCount, 0);
     if (action === "clearNotifications") assert.deepEqual(f.get().notifications, []);
     else assert.ok(f.get().notifications[0].readAt);
+  });
+}
+
+
+for (const refreshWhileAway of [false, true]) {
+  test(`first bounded page advance retains the preceding reply across a running session switch (away=${refreshWhileAway})`, async () => {
+    const f = fixture();
+    const reading = f.connectTranscriptLifecycle();
+    const { transcriptViewMessages } = f.load(resolve(src, "lib/transcript-reading.ts"));
+    const oldAI = { ...message("oldAI"), role: "assistant", status: "complete" };
+    const currentUser = { ...message("currentUser"), status: "complete" };
+    const stream = { ...message("stream"), role: "assistant", status: "streaming", content: "current partial" };
+    const live = [oldAI, currentUser, stream];
+    f.set({ messages: live, sessionHistory: { old: { messageStart: 40, hasMoreBefore: true } } });
+    const other = f.request("a");
+    const away = f.get().selectSession("a");
+    other.resolve(detail("a")); await away;
+    const pending = f.request("old");
+    const latest = { session: { ...summary("old"), messages: [currentUser], messageStart: 41, hasMoreBefore: true } };
+    if (refreshWhileAway) {
+      const refresh = f.runtime.loadSessionDetail("old", { conversationLimit: 10 });
+      pending.resolve(latest); await refresh;
+    }
+    const start = f.snapshots.length;
+    const back = f.get().selectSession("old");
+    pending.resolve(latest); await back;
+    const visible = (s) => transcriptViewMessages(s.messages, s.transcriptViews.old);
+    for (const state of f.snapshots.slice(start).filter(s => s.activeSessionId === "old")) {
+      assert.deepEqual(visible(state).map(m => m.id), ["oldAI", "currentUser", "stream"], "every publication, including paint-ahead, keeps the prior reply");
+      assert.equal(visible(state).at(-1).content, "current partial");
+    }
+    assert.deepEqual(f.get().messages.map(m => m.id), ["currentUser", "stream"], "canonical/model input remains bounded");
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get("old").map(m => m.id), ["currentUser", "stream"]);
+    assert.deepEqual(f.get().transcriptViews.old.messages.map(m => m.id), ["oldAI", "currentUser"], "only retired prefix and shared boundary are retained");
+    assert.equal(f.get().transcriptViews.old.messageStart, 40);
+    const calls = [];
+    f.api.getSession = async (id, options) => {
+      calls.push(options);
+      return { session: { ...summary(id), messages: [message("earlier"), oldAI], messageStart: 30, messageEnd: 41, hasMoreBefore: true } };
+    };
+    await reading.loadTranscriptPage("old", "before");
+    assert.equal(calls[0].messageBefore, 40, "older paging uses the original physical cursor");
+    assert.equal(calls[0].conversationLimit, 10);
+    assert.equal(calls[0].historyByteBudget, 512 * 1024);
+    assert.equal(calls[0].historyRecordBudget, 256);
+    assert.deepEqual(visible(f.get()).map(m => m.id), ["earlier", "oldAI", "currentUser", "stream"]);
+    f.set({ messages: [currentUser, { ...stream, status: "complete", content: "current partial completed" }], runningSessions: {} });
+    assert.equal(visible(f.get()).at(-1).status, "complete");
+    f.set({ messages: [currentUser] });
+    assert.equal(f.get().transcriptViews.old, undefined, "real deletion still invalidates the reading view");
+  });
+}
+
+
+for (const running of [true, false]) {
+  test(`review: eleven displayed groups survive ten-group paint-ahead before detail (running=${running})`, async () => {
+    const f = fixture();
+    const reading = f.connectTranscriptLifecycle();
+    const { transcriptViewMessages } = f.load(resolve(src, 'lib/transcript-reading.ts'));
+    const rows = Array.from({ length: 10 }, (_, i) => [
+      { ...message(`u${i}`), status: 'complete' },
+      { ...message(`a${i}`), role: 'assistant', status: 'complete' },
+    ]).flat();
+    f.set({ messages: rows, sessionHistory: { old: { messageStart: 40, hasMoreBefore: true } } });
+    const live = [...rows, { ...message('u10'), status: 'complete' },
+      { ...message('a10'), role: 'assistant', status: running ? 'streaming' : 'complete' }];
+    f.set({ messages: live, runningSessions: running ? { old: true } : {} });
+    const other = f.request('a');
+    const away = f.get().selectSession('a'); other.resolve(detail('a')); await away;
+    const pending = f.request('old');
+    const start = f.snapshots.length;
+    const back = f.get().selectSession('old');
+    const visible = (s) => transcriptViewMessages(s.messages, s.transcriptViews.old);
+    assert.deepEqual(visible(f.get()).map(m => m.id), live.map(m => m.id), 'first synchronous frame keeps the retired oldest group');
+    assert.equal(f.get().transcriptViews.old.messageStart, 40);
+    assert.equal(f.get().transcriptViews.old.messageEnd, undefined, 'local clamp cannot invent a physical end');
+    assert.equal(f.get().sessionHistory.old.messageStart, 40, 'local clamp cannot infer a physical start from row counts');
+    assert.equal(f.runtime.sessionTranscriptCache.get('old').filter(m => m.role === 'user').length, 10);
+    const latest = live.slice(2).map(m => m.id === 'a1'
+      ? { ...m, content: 'fixture', displayTruncated: true } : m);
+    pending.resolve({ session: { ...summary('old'), messages: latest, messageStart: 97, hasMoreBefore: true } });
+    await back;
+    for (const s of f.snapshots.slice(start).filter(s => s.activeSessionId === 'old')) {
+      assert.deepEqual(visible(s).map(m => m.id), live.map(m => m.id));
+    }
+    assert.equal(f.get().sessionHistory.old.messageStart, 97);
+    assert.equal(f.get().transcriptViews.old.messageStart, 40);
+    const calls = [];
+    f.api.getSession = async (id, options) => {
+      calls.push(options);
+      return { session: { ...summary(id), messages: [message('earlier')], messageStart: 20, hasMoreBefore: true } };
+    };
+    await reading.loadTranscriptPage('old', 'before');
+    assert.equal(calls[0].messageBefore, 40);
   });
 }

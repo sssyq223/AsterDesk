@@ -517,3 +517,79 @@ test("only explicit assistant streaming or preview expansion avoids rewrite inva
   ]) assert.equal(transcriptWasRewritten([before], [after]), true);
   assert.equal(transcriptWasRewritten([base], []), true);
 });
+
+
+test("first page bridge requires an explicit previous physical window and retains only the retired prefix", () => {
+  const oldAI = message("oldAI", "completed answer", { role: "assistant", status: "complete" });
+  const prompt = message("currentUser");
+  const stream = message("stream", "partial", { role: "assistant", status: "streaming" });
+  const rows = [oldAI, prompt, stream];
+  const next = rows.slice(1);
+  const window = { messageStart: 40, hasMoreBefore: true };
+  const view = preserveTranscriptPageBridge(undefined, rows, next, 85, window);
+  assert.deepEqual(view.messages, [oldAI, prompt]);
+  assert.equal(view.messageStart, 40, "physical offsets need not equal logical row counts");
+  assert.equal(view.messageEnd, 86);
+  assert.equal(isPreservedPageAdvance(view, rows, next), true);
+  assert.deepEqual(transcriptViewMessages(next, view), rows);
+  assert.equal(preserveTranscriptPageBridge(undefined, rows, next, 85), undefined);
+  for (const start of [0, 39, 40]) {
+    assert.equal(preserveTranscriptPageBridge(undefined, rows, next, start, window), undefined);
+  }
+  for (const invalid of [
+    [], [message("unrelated")], [prompt],
+    [{ ...prompt, content: "edited" }, stream],
+    [prompt, { ...stream, activeRevision: 1 }],
+  ]) assert.equal(preserveTranscriptPageBridge(undefined, rows, invalid, 85, window), undefined);
+});
+
+
+test('review: bounded preview shortening is page evidence, not a global rewrite exemption', async () => {
+  const { transcriptWasRewritten } = await import('../src/lib/transcript-reading.ts');
+  const old = message('old');
+  const full = message('answer', 'complete full answer', { role: 'assistant', status: 'complete', activeRevision: 0 });
+  const preview = { ...full, content: 'complete', displayTruncated: true };
+  const previous = [old, full];
+  const view = preserveTranscriptPageBridge(undefined, previous, [preview], 50, { messageStart: 40, hasMoreBefore: true });
+  assert.ok(view, 'bounded same-revision prefix preview must not discard the bridge');
+  assert.equal(isPreservedPageAdvance(view, previous, [preview]), true);
+  const h = reader(async () => page([]), { messages: previous });
+  h.set({ transcriptViews: { s: view }, messages: [preview] });
+  assert.ok(h.view(), 'idle reconciliation accepts the one-shot page marker');
+  assert.equal(transcriptWasRewritten([full], [preview]), true, 'ordinary edits retain strict semantics');
+  for (const invalid of [[], [{ ...preview, content: 'different' }], [{ ...preview, displayTruncated: false }],
+    [{ ...preview, activeRevision: 1 }], [{ ...preview, role: 'user' }]]) {
+    assert.equal(preserveTranscriptPageBridge(undefined, previous, invalid, 50, { messageStart: 40, hasMoreBefore: true }), undefined);
+  }
+  h.set({ messages: [] });
+  assert.equal(h.view(), undefined, 'deletion still retires the view');
+});
+
+test('displayed transcript payload refresh rejects role and revision identity changes', async () => {
+  const { currentDisplayedTranscript } = await import('../src/lib/transcript-reading.ts');
+  const old = message('old', 'partial', { role: 'assistant', status: 'streaming', activeRevision: 0 });
+  const finished = { ...old, content: 'complete answer', status: 'complete' };
+  assert.deepEqual(currentDisplayedTranscript([old], [finished]), [finished]);
+  assert.deepEqual(currentDisplayedTranscript([old], [{ ...finished, role: 'user' }]), []);
+  assert.deepEqual(currentDisplayedTranscript([old], [{ ...finished, activeRevision: 1 }]), []);
+  assert.deepEqual(currentDisplayedTranscript([old], []), []);
+});
+
+
+test('review: local clamp requires displayed membership, an exact suffix, and a known cursor', async () => {
+  const { preserveTranscriptPaintAhead, currentDisplayedTranscript } = await import('../src/lib/transcript-reading.ts');
+  const rows = [message('old'), message('boundary'), message('tail')];
+  const window = { messageStart: 40, hasMoreBefore: true };
+  const next = rows.slice(1);
+  assert.equal(preserveTranscriptPaintAhead(undefined, rows, rows, next), undefined);
+  assert.equal(preserveTranscriptPaintAhead(undefined, [], rows, next, window), undefined);
+  assert.equal(preserveTranscriptPaintAhead(undefined, rows, rows, [rows[1]], window), undefined);
+  assert.equal(preserveTranscriptPaintAhead(undefined, rows, rows.slice(1), rows.slice(2), window), undefined, 'missing canonical IDs cannot be revived');
+  assert.deepEqual(currentDisplayedTranscript(rows, rows.slice(1)), []);
+  const search = { messages: rows, messageStart: 40, hasMoreBefore: true, hasMoreAfter: false, focus: target('old'), loading: null };
+  assert.equal(preserveTranscriptPaintAhead(search, rows, rows, next, window), search);
+  const view = preserveTranscriptPaintAhead(undefined, rows, rows, next, window);
+  assert.deepEqual(view.messages, rows.slice(0, 2));
+  assert.equal(view.messageStart, 40);
+  assert.equal(view.messageEnd, undefined);
+});

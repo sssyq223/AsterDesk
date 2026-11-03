@@ -124,7 +124,8 @@ export function useTranscriptScroll({
   const lastScrollGestureAtRef = useRef(-Infinity);
   const startingQueuedUserId = startingQueuedUserMessageId(messages);
   const presentingTurn = isRunning || startingQueuedUserId !== undefined;
-  const queuedStartupRef = useRef({ sessionId, userId: startingQueuedUserId });
+  const queuedStartupRef = useRef({ sessionId, userId: startingQueuedUserId, messages,
+    acceptingSubmission: !sessionLoading && !readingWindow });
   const wasRunningRef = useRef(presentingTurn);
   const submittedTurnRunwayRef = useRef(0);
   const submittedTurnAnchorOffsetRef = useRef<{ userId: string; top: number } | undefined>(undefined);
@@ -786,13 +787,29 @@ export function useTranscriptScroll({
       latestUserId === previousStartup.userId;
     const queuedTurnStarted = sameSession && startingQueuedUserId !== undefined &&
       startingQueuedUserId !== previousStartup.userId;
-    const turnStarted = (presentingTurn && !wasRunningRef.current && !continuingQueuedTurn) || queuedTurnStarted;
+    // Direct sends publish their optimistic user before the running flag. That
+    // first commit already renders the row and can flush an older follow RAF or
+    // dock resize. Acquire reserve there, not one running-state commit later.
+    // Require a new trailing user and continuity with the committed tail: mounts,
+    // page prepends, loading/search replacements and canonical echoes aren't sends.
+    const previousMessages = previousStartup.messages;
+    const insertedUser = sameSession && previousStartup.acceptingSubmission &&
+      !sessionLoading && !readingWindow && latestUserId !== undefined &&
+      messages.at(-1)?.id === latestUserId &&
+      !previousMessages.some(message => message.id === latestUserId) &&
+      (previousMessages.length === 0 || messages.some(message => message.id === previousMessages.at(-1)?.id));
+    const turnStarted = insertedUser || (presentingTurn && !wasRunningRef.current && !continuingQueuedTurn) || queuedTurnStarted;
     const turnEnded = !presentingTurn && wasRunningRef.current;
     wasRunningRef.current = presentingTurn;
-    queuedStartupRef.current = { sessionId, userId: startingQueuedUserId ??
-      (continuingQueuedTurn ? previousStartup.userId : undefined) };
+    queuedStartupRef.current = { sessionId, messages,
+      acceptingSubmission: !sessionLoading && !readingWindow,
+      // Keep the identity through a pre-running canonical echo, then consume
+      // the startup marker. A later retry of this same user is a new run.
+      userId: startingQueuedUserId ?? (!presentingTurn
+        ? (insertedUser ? latestUserId : (continuingQueuedTurn ? previousStartup.userId : undefined))
+        : undefined) };
     if (!sameSession || !paneVisible || readingWindow) return;
-    if (previousStartup.userId && !presentingTurn &&
+    if (!turnStarted && previousStartup.userId && !presentingTurn &&
         !messages.some(message => message.id === previousStartup.userId)) {
       // Startup failed: do not transfer the removed prompt's runway to an old turn.
       clearSubmittedTurnRunway();
@@ -800,7 +817,7 @@ export function useTranscriptScroll({
       followScrollNow();
       return;
     }
-    if (turnEnded) {
+    if (turnEnded && !turnStarted) {
       // A short answer keeps its remaining runway. Never let completion race
       // the placement animation or turn a manual read back into bottom follow.
       followScrollNow();
@@ -829,6 +846,7 @@ export function useTranscriptScroll({
     presentingTurn,
     startingQueuedUserId,
     sessionId,
+    sessionLoading,
     messages,
     readingWindow,
     clearSubmittedTurnRunway,
@@ -836,12 +854,12 @@ export function useTranscriptScroll({
     releaseDisclosureAnchor,
   ]);
 
-  // Direct sends flip `isRunning`; durable queue dispatch announces a user row
-  // before runtime/history preparation. Both own the same reading runway.
+  // Both optimistic direct insertion and durable queue dispatch own the runway
+  // before runtime acknowledgement; neither needs to wait for isRunning.
   // Retry after that row commits, but only once for the submitted row. Resize
   // observation takes over after the initial anchor and detects the hand-off.
   useLayoutEffect(() => {
-    if (!paneVisible || !presentingTurn || !submittedTurnActiveRef.current) return;
+    if (!paneVisible || !submittedTurnActiveRef.current) return;
     // Steering prompts are excluded here too: they render inline in the turn
     // and must not re-anchor the reserve while the answer is still streaming.
     const latestUser = [...messages]

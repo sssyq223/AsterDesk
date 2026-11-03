@@ -40,6 +40,29 @@
   `stop-pagination-consistency.test.mjs`, and Rust `smart_stop_rpc`.
   These are isolated tests, not validation against a live user session.
 
+### E2E-TRANSCRIPT-submission-first-commit
+
+- Publish a direct send's optimistic user row before its running flag, in both
+  an empty conversation and an overflowing retained conversation. The insertion
+  commit must already own its answer runway; pending follow frames and composer
+  layout publication must not write an unreserved tail-bottom position first.
+  Keep the existing 20% readable-band target and sending motion, without a delay,
+  new veil, or CSS concealment.
+- The later running flag and same-ID canonical echo must not restart placement
+  or steal a reader gesture made after insertion. Completion keeps short-answer
+  reserve; real output consuming it still hands off to natural bottom follow.
+  History mount/prepend/loading/search replacement and inline steering are not
+  submissions. Hidden panes must not measure or acquire a new visible anchor.
+- Automated evidence: `apps/desktop/test/transcript-submission-commit.test.mjs`
+  mounts the real hook with React in isolated Chromium, records the first commit,
+  then checks native RAF/dock reconciliation and normal/reduced-motion frames.
+  Run with `node --test test/transcript-submission-commit.test.mjs` from desktop;
+  `ASTERDESK_TEST_BROWSER` selects Chromium. For pre-fix A/B evidence before
+  committing the fix, `ASTERDESK_TEST_SCROLL_BASELINE=1` loads the hook from HEAD
+  without changing the worktree. Temporary fixture/profile files use scratch.
+  This is synthetic browser geometry, not real-session or native-app acceptance;
+  the reported transient flash is not inferred from a final-layout screenshot.
+
 ### E2E-TRANSCRIPT-pending-page-submission-owner
 
 - Start an older-page request, send a new prompt before it resolves, and stream
@@ -13662,6 +13685,12 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   Repeat after multiple line breaks and at narrow window widths in light and
   dark themes. Long-sentence truncation must keep the whole matching query
   visible; short previews must omit unrelated adjacent sentences.
+  Without first loading older history, finish an assistant reply, submit another
+  prompt, and switch away/back while its answer streams. Use a synthetic bounded
+  latest response containing only the current user (the prior reply is before
+  its advancing physical cursor). Repeat with refresh completing while away and
+  after switch paint-ahead. Inspect every store publication, then load older
+  history; repeat with an unknown cursor, disjoint IDs, deletion, and revision.
 - **Expected**: Every matching visible session is reachable; counts cover all
   125 messages, with no duplicate session rows. Archived visibility follows
   the existing explicit-search rule and deleted sessions never appear. Each
@@ -13681,8 +13710,36 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   Later query ownership wins over stale results/errors. IME Enter does not
   execute an action. Search transport failures are explicit.
   Existing commands, pages, settings, and keyboard navigation still work.
+  On the first proven page advance, the preceding completed reply remains above
+  the current user from the first switch paint through detail completion: no
+  disappearance, blank replacement, or recovery flash after loading older
+  history. Only its displayed retired prefix plus a shared boundary enters the
+  renderer reading view; the live/model cache still contains the bounded latest
+  page and current stream. Older paging uses the original physical before cursor.
+  Unseen/evicted panes, unknown cursors, and edits do not manufacture continuity.
+  Current streaming text/status never rolls back. Existing search/new-turn,
+  regeneration, deletion, revision, and pending-page cancellation rules remain.
+  Requests retain the 10-conversation, 512 KiB, 256-record budgets.
+  Additional first-boundary checks: start with ten displayed groups, append an
+  eleventh, switch away/back with the detail response delayed, and inspect the
+  first synchronous state. The oldest displayed group must already be in the
+  reading view, while the canonical paint-ahead/cache has only ten groups. Keep
+  the original before cursor (for example 40) until the host supplies the actual
+  latest start (for example 97); never manufacture 42 from two retired rows.
+  The reading view still pages before 40 and leaves its unknown local end unset.
+  Repeat idle and running, including complete full text replaced by a marked
+  same-revision prefix preview. The one-shot page marker permits that preview,
+  but unmarked shortening, changed text, role/revision changes and deletes do not.
+  While away, deliver a real synthetic `message_end` to the runtime cache before
+  retiring that row. Its retained prefix must show the final content and complete
+  status, not the pane's stale streaming snapshot. Missing canonical IDs cannot
+  be restored from retained payloads.
 - **Status**: Draft; Rust and renderer unit regressions cover the data/query
-  boundaries. Full rendered E2E requires an explicitly authorized run.
+  boundaries. The synthetic first-boundary switch regression is executable in
+  `sidebar-session-selection.test.mjs` with the real selection, cache, and reading
+  lifecycle; guard coverage is in `transcript-reading.test.mjs` and
+  `session-runtime-retirement.test.mjs`. This is not a native-app visual E2E claim.
+  Full rendered E2E requires an explicitly authorized run.
 
 ### MCP market scenarios (`pnpm test:e2e:mcp-market`, headless protocol-level)
 
