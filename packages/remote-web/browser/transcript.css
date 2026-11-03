@@ -2,6 +2,7 @@
 #chat,#interactionStack {
  --ds-text-primary:var(--text);--ds-text-secondary:var(--text);--ds-text-muted:var(--muted);--ds-text-faint:var(--muted);
  --ds-tile:var(--surface);--ds-bg-main:var(--page);--ds-bg-sidebar:#e2e8ef;--ds-bg-hover:var(--surface-raised);--ds-bg-active:var(--surface-raised);
+ --ds-bg-elevated-opaque:var(--surface);--ds-shadow-dialog:var(--shadow);--radius-lg:16px;--text-lg:16px;--leading-normal:1.5;
  --ds-border:var(--line);--ds-border-subtle:var(--line);--ds-border-strong:var(--line-strong);--ds-accent:var(--text);--ds-warning:var(--warning);--ds-error:var(--danger);--ds-success:var(--success);
  --ds-activity-ink:var(--muted);--ds-activity-heading:var(--text);--chat-tool-ink:var(--muted);
  --radius-md:12px;--radius-sm:8px;--radius-round:999px;--leading-chat:1.55;--leading-compact:1.4;--leading-row:18px;
@@ -12,7 +13,7 @@
 }
 :root[data-theme=dark] #chat,:root[data-theme=dark] #interactionStack {--ds-bg-sidebar:#25343f;--appearance-user-bg:#000;--appearance-user-fg:#fff;--appearance-session-bg:#25343f;--appearance-session-fg:#e5eef5}
 /* Reset legacy global mobile button defaults at the platform boundary. */
-#chat button:not(.history-load),#interactionStack button {font:inherit;min-height:0;border:0;background:transparent;color:inherit;font-weight:400}
+#chat button:not(.history-load),#interactionStack button:not(:where(.asktool-card-compact *)) {font:inherit;min-height:0;border:0;background:transparent;color:inherit;font-weight:400}
 #chat .message-row {display:flex;flex-direction:row;padding:12px 0;content-visibility:visible;contain-intrinsic-size:none}
 #chat .message-row.user .message-text,#chat .message-row.session-message .message-text {max-width:none;padding:0;border-radius:0;background:transparent;color:inherit;line-height:inherit}
 #chat .message-row.user .message-bubble {background:var(--appearance-user-bg);color:var(--appearance-user-fg)}
@@ -39,10 +40,10 @@
 #chat .transcript-runtime-phase {font-size:13px;color:var(--muted)}
 #chat .turn-process-label .transcript-meta-separator {margin-inline:.2em}
 #interactionStack .permission-card,#interactionStack .asktool-card {margin:0;width:100%;max-height:min(60dvh,580px);overflow:auto;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 24px #0000000a}
-#interactionStack .chat-action.chat-action-primary {background:var(--button);color:var(--button-text);padding:7px 13px;min-height:34px;border-radius:10px;font-size:13px}
-#interactionStack .asktool-option {display:flex;width:100%;padding:8px 12px;min-height:36px;border-radius:12px;background:var(--ds-bg-sidebar);text-align:left}
+#interactionStack .chat-action.chat-action-primary:not(:where(.asktool-card-compact *)) {background:var(--button);color:var(--button-text);padding:7px 13px;min-height:34px;border-radius:10px;font-size:13px}
+#interactionStack .asktool-option:not(:where(.asktool-card-compact *)) {display:flex;width:100%;padding:8px 12px;min-height:36px;border-radius:12px;background:var(--ds-bg-sidebar);text-align:left}
 #interactionStack .asktool-card-actions {justify-content:flex-end;gap:8px}
-#interactionStack .asktool-card-actions .btn-ghost {padding:7px 13px;color:var(--muted)}
+#interactionStack .asktool-card-actions .btn-ghost:not(:where(.asktool-card-compact *)) {padding:7px 13px;color:var(--muted)}
 #interactionStack .asktool-indicator {width:12px;height:12px;padding:0;border-radius:50%;background:var(--line)}
 #interactionStack .asktool-indicator.current {outline:1px solid var(--muted);outline-offset:2px}
 #interactionStack .asktool-indicator.answered {background:var(--success)}

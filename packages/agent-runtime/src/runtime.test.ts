@@ -2095,6 +2095,11 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
       const tool = (runtime as any).agent.state.tools.find((tool: any) => tool.name === "asktool");
       expect(tool).toBeDefined();
       expect(tool.executionMode).toBe("sequential");
+      expect(tool.description).toContain("Explicitly opening the comparison dialog authorizes automatic inline loading");
+      expect(tool.description).toContain("validated HTTPS image with no referrer");
+      expect(tool.description).toContain("Collapsed cards and hidden candidates do not fetch images");
+      expect(tool.description).toContain("no separate Load image click is required");
+      expect(tool.description).not.toContain("Images load only on user request");
       const optionDetails = [{ option: "Plan A", description: "Compare this plan", sourceUrl: "https://example.com/a", imageUrl: "https://example.com/a.png", facts: [{ label: "Cost", value: "Unknown" }] }];
       const pending = tool.execute("choice-call", { questions: [{ question: "Choose a plan", options: ["Plan A", "Plan B"], optionDetails }] });
       const settled = vi.fn();

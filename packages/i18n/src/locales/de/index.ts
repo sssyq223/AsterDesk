@@ -1609,6 +1609,17 @@ sklm: {
     "queued_other": "{{count}} weitere Anfragen warten"
   },
   "askTool": {
+    browseChoices: "Optionen ansehen",
+    closeChoices: "Optionen schließen",
+    candidateCount: "Optionen: {{count}}",
+    chosenCount: "Ausgewählt: {{count}}",
+    candidatePosition: "Option {{current}} von {{total}}",
+    previousCandidate: "Vorherige Option",
+    nextCandidate: "Nächste Option",
+    backQuestion: "Zurück",
+    selectionHint: "Die Auswahl ist eine Präferenz, keine Handlungserlaubnis.",
+    submitting: "Wird gesendet…",
+    imageLoading: "Bild wird geladen…",
     loadImage: "Bild laden",
     imageUnavailable: "Bild nicht verfügbar",
     viewSource: "Quelle anzeigen",

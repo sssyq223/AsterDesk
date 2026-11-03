@@ -3860,7 +3860,7 @@ Delegation rules:
     const askTool: AgentTool = {
       name: ASK_TOOL_NAME,
       label: "Ask questions",
-      description: describe(ASK_TOOL_NAME) + " Optional optionDetails adds generic comparison cards keyed by exact option text: description, facts, HTTPS imageUrl and HTTP(S) sourceUrl. Use real retrieved sources, never invent prices, availability, links or images. Selection only returns user preferences, not permission to purchase, pay, book or execute. Images load only on user request. Do not provide custom executable actions.",
+      description: describe(ASK_TOOL_NAME) + " Optional optionDetails adds generic comparison cards keyed by exact option text: description, facts, HTTPS imageUrl and HTTP(S) sourceUrl. Use real retrieved sources, never invent prices, availability, links or images. Selection only returns user preferences, not permission to purchase, pay, book or execute. Explicitly opening the comparison dialog authorizes automatic inline loading of the visible candidate's validated HTTPS image with no referrer; switching candidates loads only the current image. Collapsed cards and hidden candidates do not fetch images; no separate Load image click is required. Do not provide custom executable actions.",
       parameters: Type.Object({
         questions: Type.Array(
           Type.Object({

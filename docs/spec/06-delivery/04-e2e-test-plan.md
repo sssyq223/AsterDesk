@@ -14557,7 +14557,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Generic choice cards (2026-10-31)
 - Use asktool with optional optionDetails keyed by exact options; compare goods, destinations or plans without domain-specific actions. Legacy text-only prompts must remain unchanged.
-- Desktop and remote use the shared QuestionCard. Verify images request no network before an explicit load click, image failures retain selection, sources open without changing answers, and long facts fit a 390px viewport.
+- Desktop and remote use the shared QuestionCard. Verify collapsed stacks request no images; explicitly opening the dialog automatically loads only the visible candidate's validated HTTPS image with no referrer and no Load image button. Switching candidates automatically loads the current image without prefetching hidden candidates. Image failures retain text/facts/links and selection, sources open without changing answers, and long facts fit a 390px viewport.
 - Verify single/multiple/custom answers, skip/decline and submission use the existing scoped asktool resolution. Invalid schemes, unknown labels, duplicate details, oversized metadata and executable actions are rejected.
 - Choosing a card must not purchase, add to cart, reserve, pay or grant permissions. These operations remain separate user-authorized workflows. Real-model/source accuracy and installed behavior require manual acceptance.
 
@@ -14571,3 +14571,12 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Show an independent unread report indicator on the assistant sidebar entry, including when its session is selected or running. Include successful reports in the existing notification center without exposing all ordinary successful completions. Do not reuse the previous reply's completion check as a new-report signal.
 - Opening a notification or assistant entry acknowledges only preexisting report IDs after successful navigation. Failed navigation, passive refresh and reports arriving during a load must remain unread. Preserve explicit mark-read/mark-all actions. Do not auto-navigate on arrival.
 - Validate with isolated Host/runtime and component fixtures, including multiple concurrent receipts, a report arriving during selection, repeat events, and native notification unavailability. Installed Windows banner behavior and real-model choice of card content remain manual acceptance; no real profile mutation or external shopping is part of automated tests.
+
+
+### Generic choice stack and modal comparison
+
+- Rich option questions default to a compact stack preview with right-offset decorative layers and count; text-only questions retain their existing controls. No external image requests occur while collapsed. Explicit opening authorizes automatic inline loading of the visible image, not hidden-candidate prefetch.
+- Open the centered dialog and navigate left/right between candidates. Navigation must not select or submit. Verify position/count and boundaries, long descriptions with internal scrolling, narrow screens and light/dark themes with real production CSS.
+- Select one or multiple candidates, close with Escape/close button, and reopen: selections survive; close is not skip or decline. Submit still requires an explicit action. Preserve custom answers, multi-question next/previous/skip and all-decline behavior.
+- Verify dialog focus trapping, focus restoration, background scroll lock and cleanup on unmount/request replacement, disabled/submitting controls, and arrow keys not hijacking typing. Images remain viewable when answer controls become disabled; successful/failed image state survives candidate changes and close/reopen. Automatic image loading and navigation must not select or submit; isolated source links remain intact.
+- Shared QuestionCard is used by desktop assistant, normal desktop chat and remote web; regression checks must cover the actual assistant Composer path. Installed application acceptance remains separate from isolated browser fixtures.
