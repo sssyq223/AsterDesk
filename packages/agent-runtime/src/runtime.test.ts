@@ -10946,6 +10946,9 @@ describe("checkpoint image installation and recovery", () => {
       const rr = restored as any;
       expect(imageCount(rr.liveSessionContext().messages)).toBe(3);
       expect(imageCount(rr.fullEntries)).toBe(4);
+      expect(restored.getStatus().contextImageCount).toBe(3);
+      const { estimateRestoredContext } = await import("./runtime.js");
+      expect(estimateRestoredContext(history, r.activeCompaction, provider).contextImageCount).toBe(3);
       const { contextImageRef } = await import("./compaction-images.js");
       const tool = rr.agent.state.tools.find((t: any) => t.name === "ViewImage");
       const result = await tool.execute("restored-view", { path: contextImageRef(image as any) });
@@ -11084,5 +11087,70 @@ describe("checkpoint image installation and recovery", () => {
       expect(imageCount(vr.liveSessionContext().messages)).toBe(0);
       expect(history).toEqual(original);
     } finally { await visual?.dispose(); await textOnly?.dispose(); await first.dispose(); }
+  });
+});
+
+describe("live context image status", () => {
+  const image = { type: "image", mimeType: "image/png", data: "YWJj" };
+
+  it("counts every user, tool and custom content block, not nested history or references", async () => {
+    const runtime = createRuntime();
+    const r = runtime as any;
+    try {
+      expect(runtime.getStatus().contextImageCount).toBe(0);
+      r.appendLiveEntry("user", { role: "user", timestamp: 1, content: [image, image] });
+      r.appendLiveEntry("assistant", assistantMessage({ content: [
+        { type: "toolCall", id: "screenshot", name: "Screenshot", arguments: {} },
+        { type: "toolCall", id: "view", name: "ViewImage", arguments: {} },
+        { type: "thinking", thinking: JSON.stringify(image) },
+      ] }));
+      r.appendLiveEntry("screenshot", { role: "toolResult", toolCallId: "screenshot", toolName: "Screenshot",
+        timestamp: 2, content: [image], details: { history: [image] }, isError: false });
+      r.appendLiveEntry("view", { role: "toolResult", toolCallId: "view", toolName: "ViewImage",
+        timestamp: 3, content: [image, image], isError: false });
+      r.appendLiveEntry("archive", { role: "custom", customType: "retained-user-history", timestamp: 4,
+        display: false, content: [image, { type: "text", text: JSON.stringify(image) }],
+        details: { history: [image], metadata: { content: [image] } } });
+      r.appendLiveEntry("latest", { role: "user", timestamp: 5, content: "context-image://reference" });
+      const live = vi.spyOn(r, "liveSessionContext");
+      expect(runtime.getStatus().contextImageCount).toBe(6);
+      expect(live).toHaveBeenCalledTimes(1);
+      expect(runtime.getStatus().isRunning).toBe(false);
+    } finally { await runtime.dispose(); }
+  });
+
+  it("publishes zero immediately when compaction unloads tool images and restores that count", async () => {
+    const at = new Date(1).toISOString();
+    const history: any[] = [
+      { id: "u1", role: "user", content: "inspect", status: "complete", createdAt: at },
+      { id: "a1", role: "assistant", content: "inspection", status: "complete", createdAt: at },
+      { id: "tool", role: "tool", content: "", toolCallId: "tool", toolName: "ViewImage", toolStatus: "success",
+        status: "complete", createdAt: at, toolResult: { content: [image, image] } },
+      ...[2, 3, 4].map(i => ({ id: `u${i}`, role: "user", content: `next ${i}`, status: "complete", createdAt: at })),
+    ];
+    const events: any[] = [];
+    const runtime = createRuntime({ history, onEvent: event => events.push(event) });
+    let restored: DesktopAgentRuntime | undefined;
+    try {
+      const r = runtime as any;
+      const { estimateRestoredContext } = await import("./runtime.js");
+      expect(runtime.getStatus().contextImageCount).toBe(2);
+      expect(estimateRestoredContext(history, undefined, provider).contextImageCount).toBe(2);
+      const checkpoint = r.createCheckpoint({ retainedTail: r.fullEntries.map((e: any) => e.message),
+        tokensBefore: 20_000, firstKeptEntryId: "u1" }, "u4", "Summary", undefined,
+        { retainedTailShape: "recent_window", summaryRequestMode: "cached_suffix" });
+      expect(runtime.getStatus().contextImageCount).toBe(2); // Candidate is not installed yet.
+      expect(await r.persistCheckpoint(checkpoint, "threshold", false, true)).toBe("persisted");
+      expect(runtime.getStatus().contextImageCount).toBe(0);
+      const statusIndex = events.findIndex(e => e.event.type === "status" && e.event.status.contextImageCount === 0);
+      expect(statusIndex).toBeGreaterThanOrEqual(0);
+      expect(statusIndex).toBeLessThan(events.findIndex(e => e.event.type === "compaction_end"));
+      expect(r.fullEntries.find((e: any) => e.id === "tool").message.content.filter((b: any) => b.type === "image")).toHaveLength(2);
+      const saved = JSON.parse(JSON.stringify(r.activeCompaction));
+      restored = createRuntime({ history: structuredClone(history), compaction: saved });
+      expect(restored.getStatus().contextImageCount).toBe(0);
+      expect(estimateRestoredContext(history, saved, provider).contextImageCount).toBe(0);
+      expect(estimateRestoredContext([], undefined, provider).contextImageCount).toBe(0);
+    } finally { await restored?.dispose(); await runtime.dispose(); }
   });
 });

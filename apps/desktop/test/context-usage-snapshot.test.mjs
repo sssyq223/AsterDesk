@@ -60,20 +60,20 @@ test('snapshot cache has a bounded size and preserves zero as a known estimate',
 const require=createRequire(import.meta.url);
 const component=readFileSync(new URL('../src/components/ContextUsageInspector.tsx',import.meta.url),'utf8');
 const usage=await import('../src/lib/context-usage.ts');
-function render(tokens,display='used',requestUsage=tail.usage,opened=false){
+function render(tokens,display='used',requestUsage=tail.usage,opened=false,options={}){
  const exports={};const js=ts.transpileModule(component,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
  new Function('require','exports','document',js)((name)=>{
   if(name==='react-dom')return {createPortal:node=>node};
   if(name==='react/jsx-runtime')return require(name);
   if(name==='react')return {useId:()=>'',useRef:()=>({current:null}),useState:(v)=>[v===false?opened:v,()=>{}],useCallback:f=>f,useEffect:()=>{},useLayoutEffect:()=>{}};
-  if(name==='react-i18next')return {useTranslation:()=>({t:(key)=>key==='chat.usageThroughputUnavailable'?'—':key})};
-  if(name==='../stores/app-store')return {useAppStore:f=>f({activeSessionId:'a',sessionCompactions:{},settings:{contextUsageDisplay:display}})};
+  if(name==='react-i18next')return {useTranslation:()=>({t:options.t??((key)=>key==='chat.usageThroughputUnavailable'?'—':key)})};
+  if(name==='../stores/app-store')return {useAppStore:f=>f({activeSessionId:options.sessionId??'a',sessionCompactions:{},settings:{contextUsageDisplay:display}})};
   if(name==='../lib/context-usage')return usage;
   if(name==='@asterdesk/shared')return {formatCompactTokenCount:n=>String(n)};
   if(name==='./ui')return {TooltipButton:'button'};
   return {};
  },exports,{body:{}});
- const shell=exports.ContextUsageInspector({usage:requestUsage??undefined,turnUsage:requestUsage??undefined,contextTokens:tokens,contextWindow:312000,tools:[]});
+ const shell=exports.ContextUsageInspector({usage:requestUsage??undefined,turnUsage:requestUsage??undefined,contextTokens:tokens,contextImageCount:options.contextImageCount,contextWindow:312000,tools:[]});
  return shell.type(shell.props);
 }
 function nodes(root){return root&&typeof root==='object'?[root,...[].concat(root.props?.children??[]).flatMap(nodes)]:[];}
@@ -179,9 +179,9 @@ test('settled estimates remain visible across a new turn while a fresh read star
  h.render([session,[tail],mark,312000,status]);assert.equal(read(key(),h.storage).contextTokens,259431);
  assert.equal(h.render([session,[tail],mark,312000,{...status,isRunning:false,currentTurnId:undefined}]).contextTokens,259431);
  assert.equal(h.render([session,[tail],mark,312000,{sessionId:'a',isRunning:false}]).contextTokens,259431);
- assert.equal(h.requests.length,0);
+ assert.equal(h.requests.length,1,'token-only fallback refreshes live image context');
  assert.equal(h.render([session,[tail],mark,312000,{sessionId:'a',isRunning:true,currentTurnId:'new'}])?.contextTokens,259431);
- assert.equal(h.requests.length,1);h.dispose();
+ assert.equal(h.requests.length,2);h.dispose();
 });
 
 test('idle cache cannot rebind an old live frame after edits or a session switch',()=>{
@@ -220,7 +220,37 @@ test('new live estimate supersedes an outstanding cold response and terminal sta
  const latest={...status,contextTokens:270000};h.render([session,[tail],mark,312000,latest]);
  h.requests[0].resolve({status});assert.equal((await h.flush()).contextTokens,270000);
  assert.equal(h.render([session,[tail],mark,312000,{sessionId:'a',isRunning:false}]).contextTokens,270000);
- assert.equal(h.requests.length,1);h.dispose();
+ assert.equal(h.requests.length,2,'token-only fallback refreshes live image context');h.dispose();
+});
+
+for(const admitted of [false,true]) test(`live estimate retires an already completed cold snapshot (admitted=${admitted})`,async()=>{
+ const h=hookHarness();
+ const args=value=>[session,[tail],mark,312000,value,true,admitted];
+ h.render(args(undefined));
+ h.requests[0].resolve({status:{...status,contextImageCount:6}});
+ const cold=await h.flush();
+ assert.equal(cold.contextTokens,259431);assert.equal(cold.contextImageCount,6);
+ const latest={...status,contextTokens:270000,contextImageCount:0};
+ assert.equal(h.render(args(latest)).contextImageCount,0);
+ const fallback=h.render(args({sessionId:'a',isRunning:false}));
+ assert.equal(fallback?.contextTokens,270000,'completed cold data must not rewind live tokens');
+ assert.equal(fallback?.contextImageCount,undefined,'display continuity must not revive old images');
+ assert.equal(h.requests.length,2,'unknown live frame must refresh even after a completed cold read');
+ h.requests[1].resolve({status:{...latest,contextTokens:271000,contextImageCount:1}});
+ const refreshed=await h.flush();
+ assert.equal(refreshed.contextTokens,271000);assert.equal(refreshed.contextImageCount,1);
+ h.dispose();
+});
+test('live hydration retires pending-history cold data before it can overwrite the cache',async()=>{
+ const h=hookHarness();h.render([session,[],undefined,312000,undefined,false]);
+ h.requests[0].resolve({status:{...status,contextImageCount:6}});await h.flush();
+ const latest={...status,contextTokens:270000,contextImageCount:0};
+ h.render([session,[tail],mark,312000,latest,true]);
+ assert.equal(read(key(),h.storage)?.contextTokens,270000,'entry adoption must not overwrite live cache');
+ const fallback=h.render([session,[tail],mark,312000,{sessionId:'a',isRunning:false},true]);
+ assert.equal(fallback?.contextTokens,270000);
+ assert.equal(fallback?.contextImageCount,undefined);
+ assert.equal(h.requests.length,2);h.dispose();
 });
 
 test('foreground unknown estimate recovers after fast retries without any readiness event or prompt',async()=>{
@@ -327,7 +357,7 @@ test('entry component shows occupancy without provider usage in both display mod
 test('entry warm revalidation keeps the exact cache immediately available',()=>{
  const h=hookHarness();write(key(),status,h.storage);
  assert.equal(h.render([session,[tail],mark,312000,undefined,true])?.contextTokens,status.contextTokens);
- assert.equal(h.requests.length,0);h.dispose();
+ assert.equal(h.requests.length,1,'cached tokens paint immediately while image context is refreshed');h.dispose();
 });
 test('entry estimate is retired when navigating away before hydration',async()=>{
  const h=hookHarness();h.render([session,[],undefined,312000,undefined,false]);
@@ -434,4 +464,73 @@ test('pagination evidence must cover every retired parent in both observed proje
  h.render([session,[a,b,tail],mark,312000,undefined,true,false,10]);
  h.requests[0].resolve({status});await h.flush();
  assert.equal(h.render([{...session,updatedAt:'changed'},[tail],mark,312000,undefined,true,true,11]),undefined);h.dispose();
+});
+
+test('image context renders localized unknown, zero and N, including decreases without token changes',async()=>{
+ const {createInstance}=await import('i18next');
+ const {en}=await import('../../../packages/i18n/src/locales/en/index.ts');
+ const {zhCN}=await import('../../../packages/i18n/src/locales/zh-CN/index.ts');
+ for(const [lng,resources,label,values] of [
+  ['en',en,'Image context',['—','0 images','6 images','1 image','—']],
+  ['zh-CN',zhCN,'图片上下文',['—','0 张','6 张','1 张','—']],
+ ]){
+  const i18n=createInstance();await i18n.init({lng,resources:{[lng]:{translation:resources}}});
+  for(const [index,count] of [undefined,0,6,1,undefined].entries()){
+   const props=inspect([tail],{},[],[mark],{...status,contextImageCount:count});
+   const all=nodes(render(props.contextTokens,'used',tail.usage,true,{contextImageCount:props.contextImageCount,t:i18n.t.bind(i18n)}));
+   const row=all.find(n=>n.props?.className==='context-inspector-summary-row'&&nodes(n).some(c=>c.type==='strong'&&c.props.children===label));
+   assert.ok(row);assert.equal(nodes(row).find(n=>n.type==='span').props.children,values[index]);
+   assert.ok(!all.find(n=>n.type==='button').props.ariaLabel.includes('6 images'),'token ring aria is not an image count');
+  }
+ }
+});
+
+test('live image count decreases, clears on missing fields, and cannot cross sessions or carried turns',async()=>{
+ const h=hookHarness();
+ const live={...status,contextImageCount:6};
+ assert.equal(h.render([session,[tail],mark,312000,live]).contextImageCount,6);
+ assert.equal(h.render([session,[tail],mark,312000,{...live,contextImageCount:1}]).contextImageCount,1);
+ assert.equal(h.render([session,[tail],mark,312000,status]).contextImageCount,undefined);
+ h.render([session,[tail],mark,312000,live]);
+ const sent={id:'new-user',role:'user',createdAt:'later'};
+ assert.equal(h.render([session,[tail,sent],mark,312000,{sessionId:'a',isRunning:true,currentTurnId:'new'}])?.contextImageCount,undefined);
+ assert.equal(h.render([{...session,id:'b'},[tail],mark,312000,undefined])?.contextImageCount,undefined);
+ h.requests.at(-1).resolve({status:{...status,sessionId:'b',contextImageCount:0}});
+ assert.equal((await h.flush()).contextImageCount,0);h.dispose();
+});
+
+test('token-only reload cache cannot suppress authoritative image reconstruction',async()=>{
+ const h=hookHarness();write(key(),status,h.storage);
+ assert.equal(h.render()?.contextImageCount,undefined);
+ assert.equal(h.requests.length,1);
+ h.requests[0].resolve({status:{...status,contextImageCount:6}});
+ assert.equal((await h.flush()).contextImageCount,6);
+ assert.equal(h.requests.length,1);h.dispose();
+});
+
+
+test('cached send continuity refreshes images without allowing old reads or statuses across checkpoints',async()=>{
+ const h=hookHarness();write(key(),status,h.storage);
+ assert.equal(h.render()?.contextTokens,status.contextTokens);
+ const sent=[tail,optimisticUserMessage('sent','prompt',[],'later')];
+ const sending=[session,sent,mark,312000,undefined,true,true];
+ const carried=h.render(sending);
+ assert.equal(carried?.contextTokens,status.contextTokens);
+ assert.equal(carried?.contextImageCount,undefined);
+ assert.equal(nodes(render(carried.contextTokens)).find(n=>n.props?.className==='context-inspector-ring-value').props.children,'83%');
+ assert.equal(h.requests.length,2,'cached display cannot suppress the send refresh');
+ h.requests[0].resolve({status:{...status,contextImageCount:6}});
+ assert.equal((await h.flush())?.contextImageCount,undefined,'pre-send read is retired');
+ h.requests[1].resolve({status:{...status,contextImageCount:2}});
+ assert.equal((await h.flush())?.contextImageCount,2);
+ const checkpoint={...mark,id:'cp31',generation:31};
+ const old={...status,contextImageCount:6};
+ assert.equal(h.render([session,sent,checkpoint,312000,old,true,true]),undefined);
+ h.requests.at(-1).resolve({status:{...status,contextGeneration:31,contextTokens:8000,contextImageCount:0}});
+ const fresh=await h.flush();
+ assert.equal(fresh?.contextTokens,8000);
+ assert.equal(fresh?.contextImageCount,0);
+ assert.equal(h.render([session,sent,checkpoint,312000,{...old},true,true])?.contextImageCount,0,'old live generation cannot replace the checkpoint');
+ assert.equal(read(key(),h.storage)?.contextTokens,status.contextTokens,'admitted idle-looking status is not persisted');
+ h.dispose();
 });

@@ -59,12 +59,15 @@ export function useContextUsageSnapshot(
     busy, status?.currentTurnId]) : undefined;
   const previousScope = useRef(entryScope);
   const entryHandoff = cold?.pendingHistory && cold.scope === entryScope && previousScope.current === entryScope;
-  const currentCold = cold && cold.scope === entryScope && previousScope.current === entryScope &&
+  const currentCold = !live && cold && cold.scope === entryScope && previousScope.current === entryScope &&
     (cold.key === coldKey || entryHandoff) &&
     (expectedGeneration === undefined || (cold.status.contextGeneration ?? 0) === expectedGeneration)
     ? cold.status : undefined;
   useEffect(() => {
-    if (previousScope.current !== entryScope) setCold(undefined);
+    // A live estimate supersedes even a completed cold read at the same key.
+    // Retire it rather than letting a later unknown frame revive stale images
+    // or letting pending-history adoption overwrite the newer live cache.
+    if (live || previousScope.current !== entryScope) setCold(undefined);
     previousScope.current = entryScope;
     // Adopt a fresh entry result once against the fully loaded identity. Later
     // tail replacements must again invalidate it, even if metadata is unchanged.
@@ -72,8 +75,10 @@ export function useContextUsageSnapshot(
       setCold({ key: coldKey, scope: entryScope, pendingHistory: false, status: currentCold });
       if (identity && !busy) writeContextEstimate(identity, currentCold);
     }
-  }, [historyReady, currentCold, cold, coldKey, entryScope, busy]);
-  const available = live || !!currentCold || (!busy && hasContextEstimate(restored));
+  }, [historyReady, currentCold, cold, coldKey, entryScope, busy, live]);
+  // The token-only display cache cannot supply live image blocks. Refresh once
+  // from the authoritative context reader even when cached tokens are visible.
+  const available = live || !!currentCold;
   // Carry is display-only and never makes a fresh status request unnecessary.
   const continuityKey = session ? JSON.stringify([session.id, session.providerId,
     session.modelId, session.thinkingLevel, configuredWindow, checkpoint?.id,
@@ -183,5 +188,6 @@ export function useContextUsageSnapshot(
   }, [coldSessionId, coldKey, entryScope, expectedGeneration, available]);
   // A running/preparing flag is not an estimate. It blocks idle cache reuse,
   // but must not block an authoritative read (which may repair a stale flag).
-  return known ?? carried;
+  // Append-only token continuity is not evidence that old images remain loaded.
+  return known ?? (carried ? { ...carried, contextImageCount: undefined } : undefined);
 }

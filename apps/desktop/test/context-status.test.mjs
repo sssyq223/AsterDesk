@@ -8,7 +8,7 @@ const module = { exports: {} };
 let estimates = 0;
 new Function('require', 'module', 'exports', code)((name) => {
   assert.equal(name, '@asterdesk/agent-runtime');
-  return { estimateRestoredContext: () => { estimates++; return { contextTokens: 42000, contextWindow: 312000, contextGeneration: 3 }; } };
+  return { estimateRestoredContext: () => { estimates++; return { contextTokens: 42000, contextImageCount: 6, contextWindow: 312000, contextGeneration: 3 }; } };
 }, module, module.exports);
 const { createContextStatusReader } = module.exports;
 const idle = { status: { sessionId: 's', isRunning: false, pendingMessages: 0 } };
@@ -26,6 +26,7 @@ function setup({ statuses = [idle], change = false, fail = false } = {}) {
 test('cold session restores numeric estimate without a prompt or Agent creation', async () => {
   const { read, calls } = setup(); const result = await read('s');
   assert.equal(result.status.contextTokens, 42000); assert.equal(result.status.isRunning, false);
+  assert.equal(result.status.contextImageCount, 6);
   assert.deepEqual(calls, ['session.getContext', 'settings.get', 'session.get']);
 });
 test('live runtime values and running turns never trigger cold history reads', async () => {
@@ -43,6 +44,7 @@ test('changed session fingerprint prevents stale publication', async () => {
 test('failures remain unknown, permit retry and log no history/error payload', async () => {
   const { read, calls, logs } = setup({ fail: true }); await read('s'); await read('s');
   assert.equal(calls.length, 2); assert.equal(logs.length, 2); assert.ok(!JSON.stringify(logs).includes('private message'));
+  assert.equal((await read('s')).status.contextImageCount, undefined);
 });
 test('concurrent reads share a single reconstruction', async () => {
   const { read, calls } = setup(); const results = await Promise.all([read('s'), read('s')]);

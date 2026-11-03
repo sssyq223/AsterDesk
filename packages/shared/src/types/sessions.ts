@@ -162,6 +162,8 @@ export type AgentStatus = {
   contextWindow?: number;
   /** Estimated tokens currently held by the active runtime context. */
   contextTokens?: number;
+  /** Image blocks in the effective live context; absent when not reconstructed. */
+  contextImageCount?: number;
   /**
    * Monotonic durable context generation. Generation 0 is the original
    * window; every installed compaction checkpoint advances it once. The

@@ -338,6 +338,7 @@ export function createEventsSlice({
                 ...event.status,
                 contextWindow: previous.contextWindow,
                 contextTokens: previous.contextTokens,
+                contextImageCount: previous.contextImageCount,
                 contextGeneration: previous.contextGeneration,
                 contextDiagnostics: previous.contextDiagnostics,
               }
@@ -399,6 +400,7 @@ export function createEventsSlice({
                       ? {
                           contextWindow: pendingStatus.contextWindow,
                           contextTokens: pendingStatus.contextTokens,
+                          contextImageCount: pendingStatus.contextImageCount,
                           contextGeneration: pendingStatus.contextGeneration,
                           contextDiagnostics: pendingStatus.contextDiagnostics,
                         }
