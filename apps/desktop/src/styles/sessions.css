@@ -407,6 +407,25 @@
   opacity: 0.68;
 }
 
+/* Pending interaction is an in-flow capsule, not a hover-hidden status dot. */
+.thread-item-confirmation {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  max-width: 50%;
+  overflow: hidden;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in oklab, var(--ds-purple) 24%, transparent);
+  border-radius: var(--radius-full);
+  background: color-mix(in oklab, var(--ds-purple) 10%, transparent);
+  color: var(--ds-purple);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-medium);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
 .thread-item-status {
   display: inline-flex;
   width: 12px;

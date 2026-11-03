@@ -1,3 +1,4 @@
+import { currentDisplayedTranscript, preserveTranscriptPageBridge } from "../../lib/transcript-reading";
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import type {
   AgentEventEnvelope,
@@ -161,6 +162,31 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
   ): void {
     if (retiredAssistantIds.has(id)) return;
     const normalized = dedupeSessionMessages(messages);
+    const previousWindow = sessionHistoryCache.get(id);
+    const previousMessages = sessionTranscriptCache.get(id);
+    // Only an advancing physical page can retire the displayed bridge. Deletes,
+    // ordinary stream updates and unwindowed cache writes cannot revive rows.
+    if (window?.hasMoreBefore && previousWindow && previousMessages &&
+        window.messageStart > previousWindow.messageStart) {
+      set(state => {
+        const view = state.transcriptViews[id];
+        // The first advance has no reading view yet. Only seed it from an
+        // active/retained pane, never from an unseen prefetch or an evicted cache.
+        // Publish before replacing the cache: reselect can paint that cache as
+        // soon as activeSessionId changes, before the detail request commits.
+        const displayed = state.activeSessionId === id
+          ? state.messages
+          : state.retainedSessionIds?.includes(id) ? state.retainedTranscripts[id] : undefined;
+        const preserved = preserveTranscriptPageBridge(
+          view, view ? previousMessages : currentDisplayedTranscript(displayed ?? [], previousMessages),
+          normalized, window.messageStart,
+          view ? previousWindow : state.sessionHistory[id],
+        );
+        return preserved && preserved !== view
+          ? { transcriptViews: { ...state.transcriptViews, [id]: preserved } }
+          : {};
+      });
+    }
     sessionTranscriptCache.delete(id);
     sessionTranscriptCache.set(id, normalized);
     if (window) sessionHistoryCache.set(id, window);

@@ -175,7 +175,7 @@ function ruleBody(rule) {
 
 test("the work-panel header controls take the shared seat, not one of their own", () => {
   // `+` and maximize sit in the panel header beside the viewport-fixed collapse
-  // toggle, so they are members of the same family: 28px square, transparent at
+  // toggle, so they retain the same state family: transparent at
   // rest, semantic hover wash, dimmed only when disabled. A `--ds-tile` seat of
   // their own turned the header into three filled squares.
   const members = sharedChromeControlMembers();
@@ -291,4 +291,19 @@ test("window glyphs match the sidebar and panel toggle at 15px with shared strok
     assert.ok(controls.includes(`api.windowControl("${action}")`));
   }
   assert.match(controls, /if \(platform === "darwin"\) return null/);
+});
+
+
+test("work-panel action targets fill the titlebar without gaps or a right inset", () => {
+  const selector = '.work-panel-actions > :is(.work-panel-new-tab, .work-panel-close, .work-panel-maximize)';
+  const start = styles.indexOf(selector);assert.ok(start >= 0);
+  const rule = styles.slice(start, styles.indexOf('}',start)+1);
+  assert.match(rule,/width:\s*var\(--ds-titlebar-button-width\);/);
+  assert.match(rule,/height:\s*var\(--ds-toolbar-height\);/);
+  assert.match(rule,/flex:\s*0 0 var\(--ds-titlebar-button-width\);/);
+  assert.match(rule,/-webkit-app-region:\s*no-drag;/);
+  const group=styles.match(/\.work-panel-actions\s*\{[^}]*\}/)?.[0]??'';
+  assert.match(group,/align-self:\s*stretch;/);assert.match(group,/gap:\s*0;/);
+  const header=styles.match(/\.work-panel-header\s*\{[^}]*\}/)?.[0]??'';
+  assert.match(header,/padding:\s*0 0 0 12px;/);
 });

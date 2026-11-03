@@ -41,8 +41,9 @@ function harness(text = '/goal build task', options = {}) {
     setValue: () => {}, setCursor: () => {},
   };
   const store = { getState: () => state };
+  const hookRefs = []; let hookIndex = 0;
   const { useComposerSubmit } = load('../src/features/chat/composer/hooks/useComposerSubmit.ts', {
-    react, '@asterdesk/shared': {
+    react: { ...react, useRef: (current) => hookRefs[hookIndex++] ??= { current } }, '@asterdesk/shared': {
       canonicalThinkingLevel: (v) => v,
       serializeComposerFileReferences: (v) => v.trim(),
       serializeInlineComposerFileReferences: (v) => v.trim(),
@@ -64,15 +65,16 @@ function harness(text = '/goal build task', options = {}) {
     },
     '../editor': { readEditorValue: (e) => e.text },
   });
-  const controller = useComposerSubmit({
+  const render = () => { hookIndex = 0; return useComposerSubmit({
     value: text, draftKey: state.activeSessionId ?? 'home', activeSessionId: state.activeSessionId,
     modelReady: options.modelReady ?? true, sendBlocked: false, pasting: false,
+    waitForPasting: () => null,
     activeFileReferences: references, t: (k) => k, draft,
     sendPrompt: async (...args) => { calls.push(['send']); sent.push(args); return options.send ? await options.send(...args) : true; },
     steerPrompt: async (...args) => { if (options.steer) return options.steer(...args); throw Error('mode prompt must not directly steer'); },
     showToast: (...args) => toasts.push(args),
-  });
-  return { state, editor, calls, restored, sent, toasts, submit: controller.submit };
+  }); };
+  return { state, editor, calls, restored, sent, toasts, submit: (...args) => render().submit(...args) };
 }
 
 test('only short plan/goal slash commands exist; Agent remains available in the palette', () => {

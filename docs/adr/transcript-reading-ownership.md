@@ -16,12 +16,38 @@ the source characters that matched a query.
 
 The renderer store owns one transient `TranscriptView` per retained session.
 Ordinary paging and search use the same read actions and physical cursors;
-MainChat and the subagent dock use the same projection. The pending view's
-identity owns an asynchronous read. Replacement, eviction, return to latest,
+MainChat and the subagent dock use the same projection. Target reads use the
+pending view identity; page reads use an explicit request token so a verified
+continuity update can preserve the in-flight page owner. Replacement, eviction, return to latest,
 canonical edits, and a new turn invalidate stale target or page completions.
 Ordinary history always uses the current canonical value for overlapping rows,
 including streaming-to-complete transitions. Explicit search retains its
 selected historical snapshot until the user leaves it or starts a turn.
+
+Before an advancing bounded latest page replaces its cache, an ordinary reading
+view retains the already-displayed bridge plus one shared boundary, only when
+IDs prove both joins. It does not fetch extra history or enlarge the latest
+cache. The original before cursor is preserved. A one-shot page marker permits
+only a prefix retirement, not content rewrites or interior deletions; normal
+eviction, cancellation and authoritative-edit invalidation still apply.
+The first such advance may create the ordinary view from an active or retained
+pane even if the reader has never loaded older history. It retains only the
+retired displayed prefix and shared boundary, with that pane's known physical
+before cursor; missing cursors are never inferred from message counts. The
+shared suffix must not contain deletions or revisions. This view is published
+synchronously before cache replacement, so both switch paint-ahead and final
+selection already have continuity rather than repairing it in a render effect.
+Unseen prefetches and evicted panes cannot create this view.
+A switch's local ten-conversation clamp can retire a displayed prefix before
+that physical response arrives. It preserves the prefix in the same state
+commit as pane activation, using the exact canonical suffix as evidence and
+only the existing before cursor; it leaves the unknown end cursor unset.
+The displayed identities are refreshed from the pre-retirement canonical cache,
+so background completion cannot freeze an obsolete streaming payload in history.
+Missing canonical identities reject preservation rather than resurrecting deletes.
+For verified page replacements only, a complete row's same-ID/role/revision
+`displayTruncated` prefix preview is not an edit. This exception is local to page
+continuity and its one-shot marker; ordinary rewrite/delete semantics stay strict.
 
 Reading views never populate runtime/model caches. A message action hydrates
 canonical input when history is partial or display-limited, then rechecks the
@@ -46,11 +72,17 @@ separate ordinary-history load lock. Live/model cache ownership, transcript
 storage, IPC allowlisting, and protocol version remain unchanged. The optional
 parent projection is backward compatible for existing session readers.
 
-Navigation does not load an entire transcript into the renderer. Stable-ID and
-parent lookup still scan canonical physical identities; this decision does not
-introduce a new search or message-offset index. Complete selected message text
-can still be large, by design. Source-only matches identify the visible owner
-rather than reproducing hidden Markdown as extra UI copy.
+Navigation does not load an entire transcript into the renderer. The derived
+transcript layout now shares an ID-to-last-valid-physical-position index, so
+warm stable-ID reads do not rescan following image payloads. Append updates the
+index incrementally; canonical rewrites invalidate it, including equal-length
+rewrites. Only identities and positions are retained, never message bodies.
+Cold layout construction still scans and validates records; legacy offset-only
+layouts retain the scan fallback. This is not a guarantee of bounded cold-load
+CPU or latency. Parent projection and durable transcript ownership are unchanged.
+Complete selected message text can still be large, by design. Source-only
+matches identify the visible owner rather than reproducing hidden Markdown as
+extra UI copy.
 
 ## Validation
 

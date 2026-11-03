@@ -223,6 +223,36 @@ test('new live estimate supersedes an outstanding cold response and terminal sta
  assert.equal(h.requests.length,2,'token-only fallback refreshes live image context');h.dispose();
 });
 
+for(const admitted of [false,true]) test(`live estimate retires an already completed cold snapshot (admitted=${admitted})`,async()=>{
+ const h=hookHarness();
+ const args=value=>[session,[tail],mark,312000,value,true,admitted];
+ h.render(args(undefined));
+ h.requests[0].resolve({status:{...status,contextImageCount:6}});
+ const cold=await h.flush();
+ assert.equal(cold.contextTokens,259431);assert.equal(cold.contextImageCount,6);
+ const latest={...status,contextTokens:270000,contextImageCount:0};
+ assert.equal(h.render(args(latest)).contextImageCount,0);
+ const fallback=h.render(args({sessionId:'a',isRunning:false}));
+ assert.equal(fallback?.contextTokens,270000,'completed cold data must not rewind live tokens');
+ assert.equal(fallback?.contextImageCount,undefined,'display continuity must not revive old images');
+ assert.equal(h.requests.length,2,'unknown live frame must refresh even after a completed cold read');
+ h.requests[1].resolve({status:{...latest,contextTokens:271000,contextImageCount:1}});
+ const refreshed=await h.flush();
+ assert.equal(refreshed.contextTokens,271000);assert.equal(refreshed.contextImageCount,1);
+ h.dispose();
+});
+test('live hydration retires pending-history cold data before it can overwrite the cache',async()=>{
+ const h=hookHarness();h.render([session,[],undefined,312000,undefined,false]);
+ h.requests[0].resolve({status:{...status,contextImageCount:6}});await h.flush();
+ const latest={...status,contextTokens:270000,contextImageCount:0};
+ h.render([session,[tail],mark,312000,latest,true]);
+ assert.equal(read(key(),h.storage)?.contextTokens,270000,'entry adoption must not overwrite live cache');
+ const fallback=h.render([session,[tail],mark,312000,{sessionId:'a',isRunning:false},true]);
+ assert.equal(fallback?.contextTokens,270000);
+ assert.equal(fallback?.contextImageCount,undefined);
+ assert.equal(h.requests.length,2);h.dispose();
+});
+
 test('foreground unknown estimate recovers after fast retries without any readiness event or prompt',async()=>{
  const h=hookHarness();h.render();
  h.requests[0].reject(Error('not ready'));await h.flush();
@@ -344,6 +374,97 @@ test('entry result is adopted once and does not survive a same-metadata tail rep
  h.dispose();
 });
 
+const { optimisticUserMessage, upsertLiveSessionMessage } = await import('../src/lib/session-transcript.ts');
+for (const source of ['cold', 'cache']) for (const admitted of [false, true]) test(`send placeholder retains ${source} estimate before status (admitted=${admitted})`,async()=>{
+ const h=hookHarness();
+ if(source==='cache')write(key(),status,h.storage);
+ h.render();if(source==='cold'){h.requests[0].resolve({status});await h.flush();}
+ const user=optimisticUserMessage('sent','prompt',[],'2026-10-30T08:08:25.000Z');
+ const assistant={id:'stream',role:'assistant',status:'streaming',createdAt:'2026-10-30T08:08:26.000Z'};
+ const sent=upsertLiveSessionMessage([tail],user),streaming=upsertLiveSessionMessage(sent,assistant);
+ assert.equal(h.render([session,sent,mark,312000,undefined,true,false])?.contextTokens,status.contextTokens);
+ const before=h.requests.length;
+ assert.equal(h.render([session,streaming,mark,312000,undefined,true,admitted])?.contextTokens,status.contextTokens);
+ assert.ok(h.requests.length>before,'carry does not suppress refresh');
+ h.requests.at(-1).resolve({status:{...status,isRunning:true,contextTokens:270000}});
+ assert.equal((await h.flush())?.contextTokens,270000);
+ assert.equal(read(key(),h.storage)?.contextTokens,status.contextTokens,'running response is not persisted');h.dispose();
+});
+test('same-session admission protects metadata-first send without persisting idle-looking responses',async()=>{
+ const h=hookHarness();h.render();h.requests[0].resolve({status});await h.flush();
+ const changed={...session,updatedAt:'send',messageCount:301};
+ assert.equal(h.render([changed,[tail],mark,312000,undefined,true,true])?.contextTokens,status.contextTokens);
+ assert.equal(h.requests.length,2);
+ h.requests.at(-1).resolve({status:{...status,contextTokens:270000}});
+ assert.equal((await h.flush())?.contextTokens,270000);
+ assert.equal(read(identity(changed,[tail],mark,312000),h.storage),undefined);h.dispose();
+});
+test('busy parent overlap permits history prepend/retirement and delegate reorder',async()=>{
+ const h=hookHarness(),older={id:'older',role:'user'},delegate={id:'child',role:'assistant',parentToolCallId:'tool'};
+ h.render([session,[older,delegate,tail],mark,312000,undefined,true,false,10]);h.requests[0].resolve({status});await h.flush();
+ const changed={...session,updatedAt:'send'},user={id:'sent',role:'user'},assistant={id:'stream',role:'assistant',status:'streaming'};
+ for(const [start,rows] of [[9,[{id:'page',role:'user'},older,tail,user,delegate,assistant]],[11,[tail,delegate,user,assistant]]]){
+  assert.equal(h.render([changed,rows,mark,312000,undefined,true,true,start])?.contextTokens,status.contextTokens);
+ }
+ assert.ok(h.requests.length>1);h.dispose();
+});
+for(const mutation of ['no-overlap','tail-deletion','interior-insert','interior-delete','reorder']) test('admission rejects parent rewrite: '+mutation,async()=>{
+ const h=hookHarness(),a={id:'a1',role:'user'},b={id:'a2',role:'assistant'};
+ h.render([session,[a,b,tail],mark,312000,undefined]);h.requests[0].resolve({status});await h.flush();
+ const rows=mutation==='no-overlap'?[{...tail,id:'replacement'}]:mutation==='tail-deletion'?[a,b]:mutation==='interior-insert'?[a,{id:'insert',role:'user'},b,tail]:mutation==='interior-delete'?[a,tail]:[b,a,tail];
+ assert.equal(h.render([{...session,updatedAt:'send'},rows,mark,312000,undefined,true,true]),undefined);h.dispose();
+});
+
+for(const changed of ['session','provider','model','thinking','window','checkpoint','generation']) test('admission cannot carry across '+changed,async()=>{
+ const h=hookHarness();h.render();h.requests[0].resolve({status});await h.flush();
+ const next={...session,updatedAt:'send',...(changed==='session'?{id:'b'}:changed==='provider'?{providerId:'p2'}:changed==='model'?{modelId:'m2'}:changed==='thinking'?{thinkingLevel:'low'}:{})};
+ const cp=changed==='checkpoint'?{...mark,id:'cp-other'}:changed==='generation'?{...mark,generation:31}:mark;
+ assert.equal(h.render([next,[tail],cp,changed==='window'?128000:312000,undefined,true,true]),undefined);h.dispose();
+});
+test('idle metadata edit and another session running are not send admission',async()=>{
+ const h=hookHarness();h.render();h.requests[0].resolve({status});await h.flush();
+ assert.equal(h.render([{...session,updatedAt:'edit'},[tail],mark,312000,{sessionId:'other',isRunning:true},true,false]),undefined);h.dispose();
+});
+test('removing an appended parent tail invalidates even an admitted carry',async()=>{
+ const h=hookHarness();h.render();h.requests[0].resolve({status});await h.flush();
+ const user={id:'sent',role:'user'},assistant={id:'stream',role:'assistant',status:'streaming'};
+ assert.equal(h.render([session,[tail,user,assistant],mark,312000,undefined,true,true])?.contextTokens,status.contextTokens);
+ assert.equal(h.render([session,[tail,user],mark,312000,undefined,true,true]),undefined);h.dispose();
+});
+
+for (const tokens of [0, 4096]) test(`first send keeps an authoritative empty-history estimate of ${tokens}`, async () => {
+ const h=hookHarness();const empty={...session,messageCount:0};
+ h.render([empty,[],undefined,312000,undefined,true]);
+ h.requests[0].resolve({status:{...status,contextTokens:tokens,contextGeneration:0}});
+ assert.equal((await h.flush())?.contextTokens,tokens);
+ const user={id:'first-user',role:'user',content:'hello',createdAt:'first'};
+ assert.equal(h.render([empty,[user],undefined,312000,undefined,true,false])?.contextTokens,tokens);
+ const assistant={id:'first-answer',role:'assistant',content:'',status:'streaming',createdAt:'second'};
+ assert.equal(h.render([empty,[user,assistant],undefined,312000,undefined,true,true])?.contextTokens,tokens);
+ assert.ok(h.requests.length>1,'carry must keep requesting authoritative status');h.dispose();
+});
+
+for(const admitted of [false,true]) for(const [label,oldStart,nextStart,decreased] of [
+ ['missing',undefined,undefined,false],['unchanged',10,10,false],
+ ['deleted-missing',undefined,undefined,true],['deleted-unchanged',10,10,true],
+ ['deleted-advanced',10,11,true],['unknown-old',undefined,11,false],
+ ['unknown-new',10,undefined,false],['invalid',10,Infinity,false],
+ ['fractional',10,11.5,false],['negative',-1,1,false],
+]) test(`prefix removal needs pagination evidence (${label}, admission=${admitted})`,async()=>{
+ const h=hookHarness(),a={id:'a1',role:'user'},b={id:'a2',role:'assistant'};
+ h.render([session,[a,b,tail],mark,312000,undefined,true,false,oldStart]);
+ h.requests[0].resolve({status});await h.flush();
+ const next={...session,updatedAt:'changed',messageCount:session.messageCount-(decreased?1:0)};
+ const busy=admitted?undefined:{sessionId:session.id,isRunning:true};
+ assert.equal(h.render([next,[b,tail],mark,312000,busy,true,admitted,nextStart]),undefined);
+ assert.ok(h.requests.length>1);h.dispose();
+});
+test('pagination evidence must cover every retired parent in both observed projections',async()=>{
+ const h=hookHarness(),a={id:'a1',role:'user'},b={id:'a2',role:'assistant'};
+ h.render([session,[a,b,tail],mark,312000,undefined,true,false,10]);
+ h.requests[0].resolve({status});await h.flush();
+ assert.equal(h.render([{...session,updatedAt:'changed'},[tail],mark,312000,undefined,true,true,11]),undefined);h.dispose();
+});
 
 test('image context renders localized unknown, zero and N, including decreases without token changes',async()=>{
  const {createInstance}=await import('i18next');
@@ -385,4 +506,31 @@ test('token-only reload cache cannot suppress authoritative image reconstruction
  h.requests[0].resolve({status:{...status,contextImageCount:6}});
  assert.equal((await h.flush()).contextImageCount,6);
  assert.equal(h.requests.length,1);h.dispose();
+});
+
+
+test('cached send continuity refreshes images without allowing old reads or statuses across checkpoints',async()=>{
+ const h=hookHarness();write(key(),status,h.storage);
+ assert.equal(h.render()?.contextTokens,status.contextTokens);
+ const sent=[tail,optimisticUserMessage('sent','prompt',[],'later')];
+ const sending=[session,sent,mark,312000,undefined,true,true];
+ const carried=h.render(sending);
+ assert.equal(carried?.contextTokens,status.contextTokens);
+ assert.equal(carried?.contextImageCount,undefined);
+ assert.equal(nodes(render(carried.contextTokens)).find(n=>n.props?.className==='context-inspector-ring-value').props.children,'83%');
+ assert.equal(h.requests.length,2,'cached display cannot suppress the send refresh');
+ h.requests[0].resolve({status:{...status,contextImageCount:6}});
+ assert.equal((await h.flush())?.contextImageCount,undefined,'pre-send read is retired');
+ h.requests[1].resolve({status:{...status,contextImageCount:2}});
+ assert.equal((await h.flush())?.contextImageCount,2);
+ const checkpoint={...mark,id:'cp31',generation:31};
+ const old={...status,contextImageCount:6};
+ assert.equal(h.render([session,sent,checkpoint,312000,old,true,true]),undefined);
+ h.requests.at(-1).resolve({status:{...status,contextGeneration:31,contextTokens:8000,contextImageCount:0}});
+ const fresh=await h.flush();
+ assert.equal(fresh?.contextTokens,8000);
+ assert.equal(fresh?.contextImageCount,0);
+ assert.equal(h.render([session,sent,checkpoint,312000,{...old},true,true])?.contextImageCount,0,'old live generation cannot replace the checkpoint');
+ assert.equal(read(key(),h.storage)?.contextTokens,status.contextTokens,'admitted idle-looking status is not persisted');
+ h.dispose();
 });

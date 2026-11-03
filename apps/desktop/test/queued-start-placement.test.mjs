@@ -26,14 +26,14 @@ function fixture(initialRunning = false) {
   const ref = current => ({ current });
   let placements = 0, clears = 0;
   const scope = {
-    sessionId: 's1', paneVisible: true, readingWindow: false,
+    sessionId: 's1', paneVisible: true, readingWindow: false, sessionLoading: false,
     messages: [], startingQueuedUserId: undefined, presentingTurn: initialRunning,
-    queuedStartupRef: ref({ sessionId: 's1', userId: undefined }), wasRunningRef: ref(initialRunning),
+    queuedStartupRef: ref({ sessionId: 's1', userId: undefined, messages: [], acceptingSubmission: true }), wasRunningRef: ref(initialRunning),
     submittedTurnActiveRef: ref(false), positionedSubmittedUserIdRef: ref(undefined),
     submittedTurnAnchorOffsetRef: ref(undefined), submittedMotionStartedRef: ref(false),
     pinnedRef: ref(true), userReleasedFollowRef: ref(false), followLayoutRef: ref(null),
     layoutHeldRef: ref(false), settledHistoryAnchorRef: ref(null),
-    releaseDisclosureAnchor() {}, cancelFollowScroll() {}, cancelSubmittedMotion() {}, setShowJump() {}, followScrollNow() {},
+    releaseDisclosureAnchor() {}, cancelFollowScroll() {}, cancelSubmittedMotion() {}, cancelBottomMotion() {}, setShowJump() {}, followScrollNow() {},
     clearSubmittedTurnRunway() { clears++; scope.submittedTurnActiveRef.current = false; },
     positionSubmittedTurn() { placements++; return true; },
     requestAnimationFrame() { assert.fail('row is already mounted'); }, cancelAnimationFrame() {},
@@ -128,4 +128,58 @@ test('ordinary send retains its start transition and inline steering never creat
   f.render([user('normal'), inline], true);
   assert.equal(f.placements, 1);
   assert.equal(startingQueuedUserMessageId([inline]), undefined);
+});
+
+test('direct insertion acquires runway once before running and canonical acknowledgement', () => {
+  const f = fixture();
+  f.render([user('direct')]);
+  assert.equal(f.placements, 1, 'the user-row commit, not agent_start, owns placement');
+  f.render([user('direct')]);
+  f.scope.userReleasedFollowRef.current = true;
+  f.scope.submittedTurnActiveRef.current = false;
+  f.render([user('direct')], true);
+  assert.equal(f.placements, 1);
+  assert.equal(f.scope.userReleasedFollowRef.current, true);
+});
+
+test('direct rollback clears reserve and a subsequent send gets its own anchor', () => {
+  const f = fixture();
+  f.render([user('failed')]);
+  f.render([]);
+  assert.equal(f.clears, 1);
+  f.render([user('next')]);
+  assert.equal(f.placements, 2);
+});
+
+test('a new direct insertion wins over the preceding turn completion edge', () => {
+  const f = fixture();
+  f.render([user('one')], true);
+  f.render([user('one'), user('two')], false);
+  assert.equal(f.placements, 2);
+  f.render([user('one'), user('two')], true);
+  assert.equal(f.placements, 2);
+});
+
+test('history loading, search replacement, prepends and hidden updates are not direct sends', () => {
+  for (const mode of ['loading', 'search', 'hidden']) {
+    const f = fixture();
+    if (mode === 'loading') f.scope.sessionLoading = true;
+    if (mode === 'search') f.scope.readingWindow = true;
+    if (mode === 'hidden') f.scope.paneVisible = false;
+    f.render([user('historical')]);
+    f.scope.sessionLoading = false; f.scope.readingWindow = false; f.scope.paneVisible = true;
+    f.render([user('historical')]);
+    f.render([user('older'), user('historical')]);
+    assert.equal(f.placements, 0, mode);
+  }
+});
+
+test('acknowledgement consumes the direct startup marker without suppressing a later retry', () => {
+  const f = fixture();
+  f.render([user('direct')]);
+  f.render([user('direct')], true);
+  assert.equal(f.placements, 1);
+  f.render([user('direct')], false);
+  f.render([user('direct')], true);
+  assert.equal(f.placements, 2, 'a separate run of the same prompt still starts normally');
 });

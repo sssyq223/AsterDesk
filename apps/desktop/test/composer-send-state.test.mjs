@@ -236,7 +236,7 @@ test("send clears the composer before the round trip and restores a rejected dra
   // still pending under load must not drop the last characters typed.
   assert.match(
     submit,
-    /const text = draft\.ref\.current \? readEditorValue\(draft\.ref\.current\) : value;/,
+    /const currentText = draft\.ref\.current \? readEditorValue\(draft\.ref\.current\) : value;/,
   );
   assert.match(submit, /serializeInlineComposerFileReferences\(\s*text,\s*submitReferences\s*\)/);
   // Blocked and not-ready states are said, not swallowed.
@@ -280,7 +280,7 @@ test("mode slash prefixes send the trailing prompt and retain failed drafts", ()
   assert.match(submit, /const isModeCommand =/);
   assert.match(
     submit,
-    /if \(isModeCommand\)[\s\S]*?const bodyDraft = draft\.draftSnapshot\(visibleCommandBody\);[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey\);[\s\S]*?await runPaletteCommand\(command\.id\);[\s\S]*?const accepted = await sendPrompt\([\s\S]*?bodyDraft,[\s\S]*?if \(!accepted\) draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);/,
+    /if \(isModeCommand\)[\s\S]*?const bodyDraft: ComposerDraftSnapshot = \{[\s\S]*?text: visibleCommandBody,[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey\);[\s\S]*?await runPaletteCommand\(command\.id\);[\s\S]*?const accepted = await sendPrompt\([\s\S]*?bodyDraft,[\s\S]*?if \(!accepted\) draft\.restoreDraftForKey\(submittedDraftKey, submittedDraft\);/,
   );
   assert.match(
     submit,
@@ -389,14 +389,14 @@ test("the user row is inserted before the host round trip and echoed under the s
 });
 
 test("immediate composer draft clears at submission; duplicate shortcuts and newer typing are safe", async () => {
-  const code = submitHook.match(/const submit = async \(mode: boolean \| "immediate" = false\) => \{[\s\S]*?\n  \};/)?.[0]
-    .replace('mode: boolean | "immediate" = false', 'mode = false');
+  const { default: ts } = await import("typescript");
+  const code = submitHook.match(/const submit = async \(mode: boolean \| "immediate" = false\) => \{[\s\S]*?\n  \};/)?.[0];
   assert.ok(code);
   let finish, sends = 0, clears = 0;
   let viewing = "s1";
   const editor = { text: "hello" };
   const env = {
-    submittingRef: { current: false }, queueSubmittingRef: { current: false }, value: "hello", draftKey: "s1", activeSessionId: "s1", activeFileReferences: [],
+    submittingRef: { current: new Set() }, value: "hello", draftKey: "s1", activeSessionId: "s1", activeFileReferences: [],
     draft: {
       ref: { current: editor },
       draftSnapshot: (text) => ({ text, fileReferences: [] }),
@@ -411,14 +411,15 @@ test("immediate composer draft clears at submission; duplicate shortcuts and new
     readEditorValue: (element) => element.text,
     serializeInlineComposerFileReferences: (text) => text,
     serializeComposerFileReferences: (text) => text,
-    sendBlocked: false, pasting: false, modelReady: true,
+    sendBlocked: false, pasting: false, waitForPasting: () => null, modelReady: true,
     invalidatePromptEnhancement() {}, showToast() {}, t: (key) => key,
     sendPrompt: async () => { sends++; return new Promise((resolve) => { finish = resolve; }); },
     draftKeyForSession: (id) => id,
     readComposerDraft: () => ({ text: "hello", fileReferences: [] }),
-    useAppStore: { getState: () => ({ activeSessionId: viewing }) },
+    useAppStore: { getState: () => ({ activeSessionId: viewing, runningSessions: {} }) },
   };
-  const submit = new Function(...Object.keys(env), `${code}; return submit;`)(...Object.values(env));
+  const js = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const submit = new Function(...Object.keys(env), `${js}; return submit;`)(...Object.values(env));
   const sending = submit("immediate");
   await submit("immediate");
   assert.equal(sends, 1); assert.equal(clears, 1);

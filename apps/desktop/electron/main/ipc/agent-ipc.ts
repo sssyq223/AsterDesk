@@ -15,6 +15,7 @@ import type { PersistenceOutbox } from "../persistence-outbox";
 import type { ComposerCommandService } from "./composer-ipc";
 import type { IpcRegistrar } from "./types";
 import { withPromptEnhancementTimeout } from "../prompt-enhancement-timeout";
+import { SteeringNotDispatchedError } from "../steering-not-dispatched-error";
 
 export type AgentIpcDependencies = {
   registrar: IpcRegistrar;
@@ -34,6 +35,7 @@ export type AgentIpcDependencies = {
   approvedExecutionIdsBySession: Map<string, string>;
   claimedExecutionSessions: Map<string, string>;
   resolveAgentRuntimeLaunch: (...args: any[]) => Promise<any>;
+  resolveContextProvider: Parameters<typeof createContextStatusReader>[0]["resolveContextProvider"];
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   finishTurn: FinishTurn;
   /**
@@ -96,6 +98,7 @@ export function registerAgentIpc({
   approvedExecutionIdsBySession,
   claimedExecutionSessions,
   resolveAgentRuntimeLaunch,
+  resolveContextProvider,
   acquireSessionOperation,
   finishTurn,
   lockAbortReason,
@@ -292,9 +295,17 @@ export function registerAgentIpc({
         errorCode: ErrorCodes.TURN_NOT_FOUND,
       });
     }
-    const prepared = await preparePromptAttachments(
-      dataDir, req.sessionId, context.projectPath, req.attachments ?? [], context.supportsVision,
-    );
+    let prepared: PreparedPromptAttachment[];
+    try {
+      prepared = await preparePromptAttachments(
+        dataDir, req.sessionId, context.projectPath, req.attachments ?? [], context.supportsVision,
+      );
+    } catch (error) {
+      // The receipt lookup above succeeded without acceptance, and agent.steer
+      // has not been called. Only this local preparation failure is a proven
+      // refusal; lookup/dispatch transport errors must remain ambiguous.
+      throw new SteeringNotDispatchedError(error);
+    }
     const session = await host.call<{ session?: { messages?: UiMessage[] } }>("session.get", {
       id: req.sessionId, messageLimit: 1,
     });
@@ -860,7 +871,7 @@ export function registerAgentIpc({
   const readContextStatus = createContextStatusReader({
     host: () => host,
     sidecar: () => sidecar,
-    resolveAgentRuntimeLaunch,
+    resolveContextProvider,
     logger,
   });
   handle(IPC.invoke.agentGetStatus, readContextStatus);
@@ -870,6 +881,15 @@ export function registerAgentIpc({
   handle(IPC.invoke.agentQueuePush, async (req: AgentQueuePushRequest) => {
     rejectNativeAgentOperation(req.sessionId);
     if (!agentHostBridge) throw new Error("agent host unavailable");
+    // Renderer placeholders are not durable attachment identities. Reject the
+    // whole request before admission rather than enqueueing or stripping them.
+    // Existing rows still use receipt-aware recovery; file/root checks remain
+    // authoritative at dispatch because files can change while input is queued.
+    if (req.attachments?.some((attachment) => /^pending:\/\//i.test(attachment.path))) {
+      throw Object.assign(new Error("Clipboard attachments must finish saving before queueing"), {
+        errorCode: ErrorCodes.INVALID_ARGUMENT,
+      });
+    }
     return agentHostBridge.queue.push(req);
   });
   handle(IPC.invoke.agentQueueList, async (req: { sessionId: string }) => {

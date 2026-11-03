@@ -287,7 +287,7 @@
   /* The docked composer has 20px side rails. Keep transcript prose on the
      same inner edge so tool rows and completion text do not sit wider than
      the input box. */
-  padding: 20px 20px calc(
+  padding: calc(20px + var(--transcript-history-fill, 0px)) 20px calc(
     var(--composer-dock-height, 228px) + 8px +
       var(--submitted-turn-runway, 0px)
   );
@@ -297,13 +297,20 @@
 /* The minimap stays on the pane's left edge when a side panel narrows the
  * conversation below its readable width. Reserve its rail inside the content
  * band so the first characters never sit underneath the markers. */
+/* A loading label must not grow the sentinel before ResizeObserver follows.
+ * Keep the empty and populated states identical, including narrow locales. */
 .transcript-history-loading {
+  height: 26px;
   min-height: 26px;
   box-sizing: border-box;
   color: var(--ds-text-muted);
   font-size: var(--text-sm);
+  line-height: 22px;
   text-align: center;
-  padding: 2px 0 12px;
+  padding: 2px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Change marker: stable timing/reconnect lane geometry. */
@@ -490,7 +497,7 @@
 :root[data-platform="win32"] .thread-content,
 :root[data-platform="linux"] .thread-content,
 :root[data-platform="darwin"] .thread-content {
-  padding-top: var(--ds-toolbar-height);
+  padding-top: calc(var(--ds-toolbar-height) + var(--transcript-history-fill, 0px));
 }
 
 

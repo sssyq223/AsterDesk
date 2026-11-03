@@ -141,6 +141,13 @@ export function createQueueSlice({
   | "sendPrompt"
   | "steerPrompt"
 > {
+  function draftAttachmentsReady(draft?: ComposerDraftSnapshot): boolean {
+    // Old/restored snapshots can bypass the composer wait. Reject the whole
+    // submission before conversion, optimistic rows or durable admission.
+    if (!draft?.fileReferences.some((reference) => /^pending:\/\//i.test(reference.path))) return true;
+    get().showToast(i18n.t("chat.pasteInProgress"), { variant: "error" });
+    return false;
+  }
   const queuedDrafts = new Map<string, ComposerDraftSnapshot>();
   // Keep an edited row in its captured slot through admission and reorder ACKs.
   const restoringQueuePlacements = new Map<string, {
@@ -524,6 +531,7 @@ export function createQueueSlice({
 
   return {
     enqueuePrompt: async (content, draft, requestedSessionId, immediate = false) => {
+      if (!draftAttachmentsReady(draft)) return false;
       const sessionId = requestedSessionId ?? get().activeSessionId;
       if (!sessionId) return false;
       const expectedTurnId = get().agentStatuses[sessionId]?.currentTurnId ?? null;
@@ -904,6 +912,7 @@ export function createQueueSlice({
     },
 
     steerPrompt: async (content, draft) => {
+      if (!draftAttachmentsReady(draft)) return false;
       const state = get();
       const sessionId = state.activeSessionId;
       const expectedTurnId = sessionId ? state.agentStatuses[sessionId]?.currentTurnId : undefined;
@@ -943,6 +952,7 @@ export function createQueueSlice({
     },
 
     sendPrompt: async (content, draft, requestedSessionId, immediate = false) => {
+      if (!draftAttachmentsReady(draft)) return false;
       let sessionId = requestedSessionId ?? get().activeSessionId;
       const submissionKey = sessionId ? `session:${sessionId}` : "draft";
       // Initial admission, ordinary queueing and steering are independent.

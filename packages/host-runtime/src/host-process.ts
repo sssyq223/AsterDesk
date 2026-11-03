@@ -283,6 +283,10 @@ export class HostProcess {
           !isHostOverloaded(error) ||
           delayMs === HOST_OVERLOAD_RETRY_DELAYS_MS.at(-1)
         ) {
+          // Diagnose the rejected operation without exposing request parameters.
+          if (isHostOverloaded(error) && error instanceof Error) {
+            error.message = `${error.message} (${method})`;
+          }
           throw error;
         }
       }
@@ -302,11 +306,17 @@ export class HostProcess {
     const id = randomUUID();
     const timeoutMs = timeoutOverrideMs ?? rpcTimeoutMs(method, params);
     const payload = JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n";
-    if (Buffer.byteLength(payload, "utf8") > MAX_HOST_STDIN_LINE_BYTES) {
-      throw Object.assign(new Error("request line exceeds 64 MiB"), {
-        errorCode: ErrorCodes.LIMIT_EXCEEDED,
-        code: 1002,
-      });
+    // Rust's stdin read_line limit includes the terminating newline and counts UTF-8 bytes.
+    const sizeBytes = Buffer.byteLength(payload, "utf8");
+    if (sizeBytes > MAX_HOST_STDIN_LINE_BYTES) {
+      throw Object.assign(
+        new Error(`host RPC request too large: ${method} (${sizeBytes} bytes; limit ${MAX_HOST_STDIN_LINE_BYTES} bytes)`),
+        {
+          errorCode: ErrorCodes.LIMIT_EXCEEDED,
+          code: 1002,
+          data: { method, sizeBytes, limitBytes: MAX_HOST_STDIN_LINE_BYTES },
+        },
+      );
     }
     return new Promise<T>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;

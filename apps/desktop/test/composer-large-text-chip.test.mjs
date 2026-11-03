@@ -54,7 +54,7 @@ visit(tree);assert.ok(snapshotDeclaration);
 const snapshotCode=ts.transpileModule('export const '+snapshotDeclaration.getText(tree)+';',{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
 test('removing the large-text chip excludes its file from the actual submitted draft',async()=>{
  const f=fixture();await f.controller.pasteClipboardFiles(f.event);const {text,refs}=f.get();
- const exports={};new Function('activeFileReferences','exports',snapshotCode)(refs,exports);
+ const exports={};new Function('fileReferencesRef','referenceSessionId','exports',snapshotCode)({current:refs},'session',exports);
  assert.equal(exports.draftSnapshot(text).fileReferences.length,1);
  assert.deepEqual(exports.draftSnapshot('prefix suffix').fileReferences,[]);
 });

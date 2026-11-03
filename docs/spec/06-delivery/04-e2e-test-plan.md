@@ -23,6 +23,174 @@
 
 ## 1. Goals
 
+### E2E-TRANSCRIPT-smart-stop-identities
+
+- Stop an unanswered prompt with synthetic retained history exceeding 64 MiB.
+  Exercise the production transcript slice, API and Main handler; assert the
+  Host-bound request contains only `sessionId` and `smartStop` identities, and
+  restores the structured draft without expanding the current reading window.
+- Under the real Rust RPC lock, reject missing/non-user targets, late assistant
+  text/thinking, new user/empty assistant appends, tool/steering/collaboration
+  rows, running turns, and oversized identity boundaries without changing any
+  durable messages. Successful undo retains the prefix and creates no revision.
+- Reject undrained persistence and native sessions before mutation; a rejected
+  undo must not dispose runtime context or restore a draft. No fallback uploads
+  history. Maximum control payload remains below 2 MiB (1,024 IDs, 256 bytes each).
+- Automated coverage: `smart-stop-ids.test.mjs`, the unanswered undo case in
+  `stop-pagination-consistency.test.mjs`, and Rust `smart_stop_rpc`.
+  These are isolated tests, not validation against a live user session.
+
+### E2E-TRANSCRIPT-submission-first-commit
+
+- Publish a direct send's optimistic user row before its running flag, in both
+  an empty conversation and an overflowing retained conversation. The insertion
+  commit must already own its answer runway; pending follow frames and composer
+  layout publication must not write an unreserved tail-bottom position first.
+  Keep the existing 20% readable-band target and sending motion, without a delay,
+  new veil, or CSS concealment.
+- The later running flag and same-ID canonical echo must not restart placement
+  or steal a reader gesture made after insertion. Completion keeps short-answer
+  reserve; real output consuming it still hands off to natural bottom follow.
+  History mount/prepend/loading/search replacement and inline steering are not
+  submissions. Hidden panes must not measure or acquire a new visible anchor.
+- Automated evidence: `apps/desktop/test/transcript-submission-commit.test.mjs`
+  mounts the real hook with React in isolated Chromium, records the first commit,
+  then checks native RAF/dock reconciliation and normal/reduced-motion frames.
+  Run with `node --test test/transcript-submission-commit.test.mjs` from desktop;
+  `ASTERDESK_TEST_BROWSER` selects Chromium. For pre-fix A/B evidence before
+  committing the fix, `ASTERDESK_TEST_SCROLL_BASELINE=1` loads the hook from HEAD
+  without changing the worktree. Temporary fixture/profile files use scratch.
+  This is synthetic browser geometry, not real-session or native-app acceptance;
+  the reported transient flash is not inferred from a final-layout screenshot.
+
+### E2E-TRANSCRIPT-pending-page-submission-owner
+
+- Start an older-page request, send a new prompt before it resolves, and stream
+  a short answer while the submitted runway remains active. Resolve the page
+  after the sending animation settles. Preserve the current prompt position in
+  every animation frame, not just the final frame; never restore the request's
+  pre-submission reading anchor before repositioning the prompt.
+- Repeat after short-answer completion, with normal bottom follow, and after
+  manual takeover. Submitted, bottom-follow and manual-reading ownership must
+  remain mutually exclusive. A page arriving during sending motion cancels
+  that motion and resolves to the current submitted target without replaying it.
+- With no physical head and no previous request-attempt record, requesting an
+  older page must not throw. Once attempted, the same-head throttle still applies.
+- Known separate acceptance gaps: manual takeover near a residual runway can
+  repin after a prepend-generated scroll event; completion-time upper whitespace
+  and automatic history refill are not established as fixed by this change.
+
+### E2E-TRANSCRIPT-streaming-prose-stability
+
+- Stream a direct answer without tool activity, including Chinese paragraphs,
+  incremental emphasis delimiters and an ordered list. Once text has painted,
+  reparsing it into emphasis must not replay opacity from zero. Newly appended
+  text retains its fade; code and math stay outside the prose fade transform.
+- While prose is streaming, use ordinary wrapping rather than pretty line
+  redistribution. Verify both reduced-motion and normal-motion rendering.
+- Send into an empty or underfilled conversation. Measure the actual content box,
+  not the viewport-floored scrollHeight, when reserving the answer runway. Keep
+  the submitted prompt stationary as short text grows and consume the runway
+  before handing off to natural bottom follow. Completion preserves leftover
+  runway; manual return and jump-to-bottom retain their existing rules. Running
+  revisits retain runway ownership as specified below; completed revisits may
+  follow the tail.
+- Repeat with existing history, a tall prompt and composer dock changes. Track
+  first-token waiting-row replacement separately from sustained output jitter.
+  Browser fixtures are not native acceptance: confirm the user's original
+  continuous shaking after an explicitly authorized package/restart.
+
+### E2E-TRANSCRIPT-running-runway-revisit
+
+- In an existing conversation, send a new prompt and establish the approximately
+  80% answer runway. While the answer is still short and running, switch to a
+  second session and back. Preserve the submitted prompt's reading offset and
+  recompute remaining runway from the revealed content layout; do not clear it
+  just because the pane became visible, and do not replay the sending animation.
+- Grow the answer while hidden: growth smaller than the reserve consumes only
+  that amount; growth reaching the real viewport/composer edge consumes all of
+  it and hands off to natural bottom follow. Subsequent text continues following;
+  revisiting must never permanently pin the prompt or recreate exhausted runway.
+- Repeat with manual reading, an explicit jump-to-bottom, and an already-followed
+  tail. Preserve the current owner. A completed short answer (including one that
+  finishes while hidden) keeps the legacy revisit-to-bottom behavior unless the
+  reader took over. Keep dock clearance 8px, arrow threshold 24px, repin 34px.
+- Hide during the sending animation, including when body growth has consumed the
+  reserve before motion completes. Visibility cleanup must cancel motion without
+  running its completion callback; zero-sized hidden measurements must not clear
+  active ownership. Reveal resolves the current layout without another animation.
+- Automated evidence: `apps/desktop/test/transcript-follow-regressions.test.mjs`
+  executes the production visibility effects, cleanup callbacks, placement and
+  follow callbacks extracted through TypeScript AST, with deterministic geometry
+  and animation frames. These checks are not native-app/browser E2E acceptance.
+
+### E2E-TRANSCRIPT-readable-tail-and-waiting-revisit
+
+- Render a running answer with a waiting-subagents status row inside the real
+  transcript and a composer dock overlapping the bottom of the scrollport.
+  Measure unread tail distance against the readable edge above the dock, not
+  the physical viewport bottom. A tail more than 24px below that edge exposes
+  jump-to-latest; an unconsumed submitted runway alone must not expose it.
+- When already following, change the waiting row/content height without adding
+  a message. The tail must remain above the dock. Once the user scrolls upward,
+  the same change must only update the arrow and must not steal their position.
+  Returning to the real readable bottom resumes normal following.
+- Scroll upward manually, hide the pane with content-visibility, and reveal it.
+  Restore the most recent laid-out reading offset, not an earlier submitted
+  anchor. Hidden zero geometry and hidden scroll events must not overwrite it.
+  Exercise the bounded historical reading window as well as the latest view.
+- Keep short-answer runway ownership and completed-turn revisit rules unchanged.
+  Isolated geometry and browser fixtures do not establish native acceptance of
+  the reported waiting-subagent incident; verify after an authorized new build.
+
+### E2E-TRANSCRIPT-latest-page-continuity
+
+- On first entry after restart, return the latest underfilled page, then delay an
+  already-requested older page beyond 2.5 seconds. The entry cover must remain
+  until that page finishes and geometry settles, rather than reveal the lower
+  tail first and the upper history later. The 2.5-second budget stops additional
+  prefill reads; it does not interrupt an in-flight read. Keep the three-head cap.
+- Repeat with a failed page request: clear its loading owner and settle/reveal
+  the available page. Explicit user takeover must still release the entry cover.
+  Compare a normal 500-ms page with a slow 3-second page using real transcript
+  components; both should have only one covered-to-visible transition, after
+  the final visible row count is committed. Native restart acceptance is separate.
+
+- With older history already loaded, let the running flag clear before the final
+  assistant chunk arrives. Same-revision, append-only completion of an explicitly
+  streaming or truncated assistant message must not clear the reading view or
+  cancel its pending page. Older visible messages remain mounted while the live
+  answer becomes canonical. Repeat with a pending before-page response.
+- Different revisions, body replacement, deletions, completed-message edits and
+  user-message edits must still invalidate stale reading snapshots. Do not infer
+  hydration from a shared prefix alone. State-level reproduction is not proof of
+  the reported native blank/restore event; that remains a separate acceptance.
+
+- With an underfilled displayed tail pinned to the bottom, start a delayed older
+  page read after entry reveal. Sample the same tail row every animation frame
+  through loading-label appearance, prepend commit and loading-label removal.
+  Its bottom edge must remain stable (within fractional-pixel rounding), including
+  CPU throttling and narrow localized labels. The loading sentinel reserves the
+  same 26-px box whether empty or populated; it must not rely on a later observer
+  callback to undo a one-frame layout shift.
+
+- Load an older ordinary reading page, then stream a new complete conversation
+  including a steering prompt. Refresh a budgeted latest page whose head moves
+  beyond that conversation. Previously displayed intervening messages must stay
+  visible in order; neither prompt may disappear and return only after paging.
+- Repeat the head advance while an older-page request is pending, succeeds or
+  fails. Keep the before cursor and retained bridge. Cancel via search/return to
+  latest and verify obsolete responses remain discarded, including search failure.
+- Verify canonical edits and interior deletions still invalidate reading views;
+  disjoint windows and search snapshots must not acquire guessed bridges.
+- Assert latest caches remain restricted to the returned page plus live tail;
+  10-conversation, 512-KiB/256-record request budgets and complete-round semantics
+  remain unchanged. Reading views must never feed runtime/model input.
+- Automated evidence: `transcript-reading.test.mjs` and
+  `session-runtime-retirement.test.mjs`; native restart/session-switch acceptance
+  is separate and is not implied by these store-level checks.
+
+
 ### E2E-TRANSCRIPT-budgeted-tool-details
 
 - Use synthetic history with more than ten turns, a turn above 512 KiB / 256
@@ -224,12 +392,32 @@ identify the platform validation still needed.
 
 ### Runtime Resource Governance
 
+#### Host RPC control capacity under saturation
+
+- Hold the ordinary RPC lane with long-lived calls awaiting permission or tool
+  completion. Without releasing those calls, resolve a permission, cancel a
+  tool, and configure a session model with its provider/settings metadata reads.
+- These allowlisted control calls may use reserved capacity. History/context
+  reads and tool execution must not borrow that reserve. Total admitted work
+  stays bounded at 32; after all ordinary and reserved permits are held, return
+  the existing `HOST_OVERLOADED` response rather than growing an unbounded queue.
+- Complete, fail and cancel controlled tasks; subsequent ordinary and control
+  calls must recover their permits. Confirm the production dispatcher uses the
+  same admission policy tested by the saturation fixture.
+- Admission protection does not bypass shared state locks or guarantee model
+  catalog network latency. A native model-switch failure still requires bounded
+  method/timing evidence before attributing it uniquely to this saturation path.
+
 #### E2E-097: Tool burst is bounded and recovers after host restart
 
 - **Preconditions**: Host-core is healthy; one session has a workspace; the
   supervision probe can terminate the host process.
 - **Steps**: 1) Dispatch a burst larger than the host tool budget containing
   read tools and shell commands. 2) Observe `app.health` while the burst runs.
+  Hold four shell permits and queue twelve more Bash calls; verify Read in
+  another session can still enter. Fill one session's execution slots and queue
+  more reads there; verify another session can still read. Abort a Bash call
+  known to be waiting for budget capacity, before releasing the held permits.
   3) Terminate host-core during active calls. 4) Wait for one supervised
   restart. 5) Allow the persistence outbox to flush.
 - **Expected**: Active shell processes never exceed the configured global and
@@ -240,12 +428,23 @@ identify the platform validation still needed.
   terminate host-core through its stdio control path; the host remains on one
   generation and capacity errors stay structured. Completed assistant/tool
   messages are persisted once after recovery.
+  Queued shell work does not inflate `active` or block unrelated class/session
+  capacity. The queued abort returns `TOOL_ABORTED` promptly (the handler fixture
+  uses a one-second bound, not the 30-second queue timeout), produces no command
+  side effects/output, and clears its cancellation registration. Queue count and
+  partial permits recover on success, queue-full rejection, timeout, future
+  drop, and task abort; a subsequent call can enter. These fixtures establish
+  specific admission defects, not the unique cause of any live RPC overload.
 - **Specs linked**: `03-runtime/06-host-rpc-protocol.md`,
   `03-runtime/07-process-model.md`, `03-runtime/08-error-codes.md`,
   `03-runtime/09-logging-and-observability.md`, ADR 0051
 - **Acceptance**: A (runtime health), C (tool execution and recovery)
 - **Milestone**: M5
-- **Status**: Documented; automation pending
+- **Status**: Admission isolation/accounting automated in host-core
+  `tool_budget::tests`; queued Bash abort automated through the real
+  `tools.execute`/`tools.abort` handlers in
+  `tools_abort_during_budget_wait_returns_without_running_bash`. Desktop burst,
+  process restart, and outbox recovery automation pending.
 
 ### Release & Packaging
 
@@ -1759,6 +1958,23 @@ identify the platform validation still needed.
 - **Status**: Draft
 
 #### E2E-144: Sending a prompt keeps the transcript at the latest turn
+
+- **Entry prefill and prepend ownership regression**: Open a cold session whose
+  folded recent page is shorter than the transcript viewport, then revisit it
+  after hiding the pane. Keep the existing entry veil until data, bounded older
+  prefill, dock geometry and bottom placement are stable. Delayed older pages
+  must not reveal an intermediate tail. Preparation requests at most three
+  distinct page heads and has a 2.5-second post-data fallback; failed/unchanged
+  heads must not loop. Repeat with no older history and a visible changed-files
+  strip. During followed collapse, keep the conclusion on the same bottom edge
+  before/after older rows prepend; short-tail top alignment must shrink to zero
+  as rows grow and must never accumulate scrollable whitespace. Manual readers
+  instead retain their visible message ID/offset, including reader movement
+  while the request is pending. A submitted 80% answer runway must not trigger
+  automatic history fill or be replaced by short-tail alignment. Exercise slow
+  history, continued streaming, and switching away during a pending request.
+  Browser fixtures verify the source contract; packaged acceptance remains a
+  separate manual check.
 
 - **Long-turn collapse regression**: Stream a multi-screen process until the
   submitted answer runway has been consumed, then let completion automatically
@@ -4478,6 +4694,23 @@ identify the platform validation still needed.
 - **Milestone**: M5
 - **Status**: Unit-covered (`transcript-style.test.mjs`); full UI scenario Draft
 
+#### E2E-068a: Long compacted conversations fork with bounded entry
+
+- Use a temporary fixture with more than 100 compaction checkpoints and history
+  exceeding the normal renderer budget; never use real user data.
+- Fork through an assistant reply and from the session menu. Pending feedback
+  appears immediately; repeated clicks on the same source create only one child.
+  Running/stale actions explain refusal, and failure releases pending state.
+- Navigate away while creation is pending. The child remains in the sidebar
+  without stealing navigation when creation finishes.
+- Verify the initial child uses the existing complete-turn, byte, and record
+  budgets with accurate history metadata; older messages remain pageable.
+- Verify complete durable history, ID/checkpoint remapping, source immutability,
+  and through-message boundaries. Legacy RPC calls without paging retain full
+  responses. Renderer budgets must never delete durable messages.
+- The necessary large-file copy has no fixed latency guarantee. Avoid repeated
+  source snapshots and a full child snapshot solely to render the first page.
+
 #### E2E-069: Platform-specific sidebar header behavior
 
 - **Preconditions**: AsterDesk is open with the expanded sidebar and a chat
@@ -4829,6 +5062,30 @@ identify the platform validation still needed.
   inline rendering contract, absolute countdown, and latest-selection guard;
   `work-panel.test.mjs` and `browser-preview-tool.test.mjs` for session-scoped
   artifact retention and routing); full UI scenario Draft
+
+#### Concurrent session Browser automation owns independent targets
+
+- With A visible and its composer focused, let B navigate its owned browser
+  target. Wait for B's actual page load rather than merely publishing a retained
+  URL. B must not change A's active session, browser tab, view or keyboard focus.
+- Interleave A snapshot, B snapshot, A click/fill and B click/fill,
+  then evaluate and read console output in both. Every operation must use the
+  trusted calling session; B's snapshot or debugger attachment must not replace
+  A's element map, console buffer or connection. Cross-session tab selection is
+  rejected rather than falling back to the current visible target.
+- While A's composer contains a sentinel draft, inject background input into B.
+  Assert only B's document changes; A's draft, selection and native focus remain
+  unchanged. Verify each backend separately from mocked protocol tests. Native
+  background Input uses target-local focus emulation without OS focus transfer.
+  Hidden webview click uses synthetic element activation, not trusted pointer
+  input; its raw Input and bringToFront requests must fail without affecting the
+  foreground composer. Verify normal form/button/link activation separately.
+- Close or dispose B's target and continue operating A. Only B's connection and
+  retained resources may be released. Keep the existing browser storage partition, navigation
+  and file-root validation, permission admission and preload restrictions.
+- Repeat with same-project and different-project sessions. Test the packaged
+  application after explicit build authorization; isolated Electron capability
+  checks do not establish end-to-end tool admission or renderer acceptance.
 
 #### E2E-075: Sidebar section context menus create sessions and projects
 - **Status**: Manual
@@ -6119,6 +6376,10 @@ identify the platform validation still needed.
 
 #### E2E-247: Windows host-core exits after stdin EOF and oversize RPCs fail immediately
 
+- Oversize diagnostics retain LIMIT_EXCEEDED/1002 and identify only the RPC
+  method plus UTF-8 size and limit; never include request bodies or file paths.
+  Verify the rejected request is not written and a subsequent small request succeeds.
+
 - **Preconditions**: Windows host-core with the Alt+Space keyboard hook
   installed; a JSON-RPC request whose NDJSON line exceeds 64 MiB.
 - **Steps**: 1) Send stdin EOF to a running host-core. 2) From Electron, call
@@ -6611,6 +6872,28 @@ identify the platform validation still needed.
      it remains an image attachment.
   2. Paste one local file, then paste multiple files including a spaced name.
   3. Paste an image from the OS screenshot/clipboard provider.
+     While its optimistic preview is visible but persistence is delayed, type
+     a caption and immediately send using Enter and the send button, both idle
+     and during an active turn. Await persistence before admission; the exact
+     outgoing snapshot must contain the resolved path, never `pending://`.
+     Repeat with a same-task submit before the paste-state rerender, overlapping
+     pastes, persistence failure and navigation during the wait. Do not send
+     another session's draft, silently drop an image, reset the caret, or remount
+     existing thumbnails. A stale pending reference must be rejected locally.
+     Bypass the renderer guard with a direct queue IPC request containing a
+     pending attachment, including mixed valid/pending inputs and uppercase
+     schemes: reject the whole request before queue persistence, preserving its
+     text and attachments. Literal pending URLs in text must not reject otherwise
+     valid input. Keep receipt-aware edit/remove recovery for existing bad rows.
+     For a queued item that fails attachment validation before runtime dispatch,
+     keep it editable/removable and do not mark the uninvoked send as an uncertain
+     receipt. Contrast with a genuinely lost acknowledgement: reconcile that
+     receipt before retry/removal and preserve exactly-once steering semantics.
+     Keep a valid second message queued behind the rejected attachment. Complete
+     the current turn and verify that the failed first start reports its error,
+     then the second input starts exactly once without a new user prompt. Repeat
+     with a real lost-ACK first item: sending the second item must not bypass the
+     unresolved receipt; only same-ID reconciliation may release the queue.
   4. Inspect the draft before sending: confirm each materialized item is a
      removable leaf-name chip and no scratch absolute path occupies the
      textarea. Hover/focus chips to inspect their full paths, remove one, then
@@ -11131,6 +11414,28 @@ are withdrawn with ADR 0165.
 - **Status**: Unit-covered (`fs-panel-guard.test.mjs`,
   `message-image-display.test.mjs`); full UI journey Draft (run only in a capable environment when this surface changes)
 
+#### E2E-187a: Tool-result images expand without duplicate payload work
+
+- **Preconditions**: Use only a temporary fixture session with an image-only
+  tool result, a mixed text/image result, and multiple generated images. Include
+  several large image records after an older target message.
+- **Steps**:
+  1. Open the image-only result's thumbnail preview. A result without text or
+     arguments has no empty text-details disclosure; its image remains visible.
+     Never stringify base64 transport bytes into a text/code block.
+     Mixed text, errors, metadata, and unknown non-image blocks retain their
+     existing presentation; canonical tool results are unchanged.
+  2. Open the second image, switch left/right, close, and reopen. Verify the
+     selected image, copy/download actions, and absence of cross-tool galleries.
+     Image clicks reuse the tool's in-memory gallery without a document-wide
+     gallery scan or duplicated base64 preview attributes.
+  3. Read old, middle, latest, and missing message IDs repeatedly. Warm lookups
+     must not reread all following image records. Append a duplicate ID and
+     verify last-write-wins; repeat after rewrite/deletion and in another session.
+- **Expected**: Derived lookup data never changes durable/model history, bypasses
+  session isolation, or introduces an unbounded cache of decoded image payloads.
+- **Status**: Isolated component/temporary-history regression coverage; installed
+  desktop acceptance remains pending. Synthetic timing is not a desktop SLA.
 #### E2E-188: Plugin host APIs list models, read in-flight context, and complete
 
 - **Preconditions**: At least one authenticated provider; a development plugin
@@ -13380,6 +13685,12 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   Repeat after multiple line breaks and at narrow window widths in light and
   dark themes. Long-sentence truncation must keep the whole matching query
   visible; short previews must omit unrelated adjacent sentences.
+  Without first loading older history, finish an assistant reply, submit another
+  prompt, and switch away/back while its answer streams. Use a synthetic bounded
+  latest response containing only the current user (the prior reply is before
+  its advancing physical cursor). Repeat with refresh completing while away and
+  after switch paint-ahead. Inspect every store publication, then load older
+  history; repeat with an unknown cursor, disjoint IDs, deletion, and revision.
 - **Expected**: Every matching visible session is reachable; counts cover all
   125 messages, with no duplicate session rows. Archived visibility follows
   the existing explicit-search rule and deleted sessions never appear. Each
@@ -13399,8 +13710,36 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   Later query ownership wins over stale results/errors. IME Enter does not
   execute an action. Search transport failures are explicit.
   Existing commands, pages, settings, and keyboard navigation still work.
+  On the first proven page advance, the preceding completed reply remains above
+  the current user from the first switch paint through detail completion: no
+  disappearance, blank replacement, or recovery flash after loading older
+  history. Only its displayed retired prefix plus a shared boundary enters the
+  renderer reading view; the live/model cache still contains the bounded latest
+  page and current stream. Older paging uses the original physical before cursor.
+  Unseen/evicted panes, unknown cursors, and edits do not manufacture continuity.
+  Current streaming text/status never rolls back. Existing search/new-turn,
+  regeneration, deletion, revision, and pending-page cancellation rules remain.
+  Requests retain the 10-conversation, 512 KiB, 256-record budgets.
+  Additional first-boundary checks: start with ten displayed groups, append an
+  eleventh, switch away/back with the detail response delayed, and inspect the
+  first synchronous state. The oldest displayed group must already be in the
+  reading view, while the canonical paint-ahead/cache has only ten groups. Keep
+  the original before cursor (for example 40) until the host supplies the actual
+  latest start (for example 97); never manufacture 42 from two retired rows.
+  The reading view still pages before 40 and leaves its unknown local end unset.
+  Repeat idle and running, including complete full text replaced by a marked
+  same-revision prefix preview. The one-shot page marker permits that preview,
+  but unmarked shortening, changed text, role/revision changes and deletes do not.
+  While away, deliver a real synthetic `message_end` to the runtime cache before
+  retiring that row. Its retained prefix must show the final content and complete
+  status, not the pane's stale streaming snapshot. Missing canonical IDs cannot
+  be restored from retained payloads.
 - **Status**: Draft; Rust and renderer unit regressions cover the data/query
-  boundaries. Full rendered E2E requires an explicitly authorized run.
+  boundaries. The synthetic first-boundary switch regression is executable in
+  `sidebar-session-selection.test.mjs` with the real selection, cache, and reading
+  lifecycle; guard coverage is in `transcript-reading.test.mjs` and
+  `session-runtime-retirement.test.mjs`. This is not a native-app visual E2E claim.
+  Full rendered E2E requires an explicitly authorized run.
 
 ### MCP market scenarios (`pnpm test:e2e:mcp-market`, headless protocol-level)
 
@@ -14480,12 +14819,42 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - With an existing numeric composer context estimate, send another message in
   the same session. Keep the last observed estimate visible during the handoff;
   continue refreshing and adopt the next runtime estimate without a dash gap.
+- Exercise every send frame: optimistic user insertion, same-session admission,
+  metadata refresh, assistant placeholder, and delayed runtime status. Each
+  frame must retain the validated estimate while still requesting fresh data.
+- Older-page prepend, explicitly verified window-prefix retirement with stable parent
+  overlap and an advancing history-window start, and delegate-row changes are not history edits;
+  they must not break an active send handoff.
 - Never carry the value across sessions, provider/model/thinking/window changes,
-  checkpoint generations, or a replaced/truncated transcript. The carry is
-  component-local display state, not provider usage or a persisted cache update.
+  checkpoint generations, or a genuinely replaced/deleted parent history with
+  no valid continuity. Idle metadata edits must still invalidate exact estimates.
+  The carry is component-local display state, not provider usage or a persisted
+  cache update. A session without send admission cannot borrow another's state.
 - Test cold entry separately from send continuity using the cases below. A
   session without any validated estimate still displays unknown until one is
   available; do not substitute historical provider usage or fabricate zero.
+
+### Cold context estimates do not prepare an Agent launch
+
+- Cold-open an existing native-model session without sending a prompt. Restore
+  its durable context and checkpoint through the read-only status path, using
+  the same provider/model metadata and configured window as the launch path.
+- A missing command shell or provider secret, unavailable MCP connection, or
+  unrelated delegation configuration must not prevent this display-only read.
+  The estimate must not create an Agent, read API keys, connect tools, load
+  project instructions, or mutate vendor authorization bindings. OAuth accounts
+  retain their existing authenticated model-catalog lookup (which may refresh
+  metadata); never substitute a guessed generic API or window for that binding.
+- Keep live status authoritative. A turn starting during reconstruction and
+  session/provider/model/thinking changes must reject stale cold results.
+  Preserve compaction generation checks and concurrent-read deduplication.
+- Unsupported extension/model metadata remains unknown, not fabricated zero
+  or historical provider request usage. Failure diagnostics identify only a
+  fixed stage and sanitized code, without message bodies, paths or credentials.
+- Exercise the real cold reader and metadata resolver together with controlled
+  external boundaries. Separately verify the packaged desktop after an
+  authorized restart; isolated tests do not establish the exact cause of a
+  previously observed native failure.
 
 ### Context estimate restoration before transcript hydration
 
@@ -14539,6 +14908,41 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Guide a running session before its turn ID arrives. Use durable immediate queue admission rather than dropping the draft or inventing a turn ID. Keep permission, native read-only, Plan approval and stale-turn checks intact.
 - Verify the reported sidebar stall on the packaged desktop with a real delayed connection. Store/component tests cover immediate navigation but do not establish the cause of a native UI stall; this live acceptance remains required.
 
+
+#### Assistant projection pagination regression (E2E-144 extension)
+
+- Repeat history entry and manual prepend with assistant presentation enabled.
+  Include consecutive physical pages containing only hidden `sessionMessage`
+  records, followed by an ordinary visible user/assistant round.
+- Physical page progress must advance request deduplication and entry preparation
+  even when the first visible message does not change. Reading anchors still
+  reference visible rows; internal messages must never become visible.
+- Preserve the existing three-page/2.5-second entry budget and same-head retry
+  guard. Background notifications must not release submission runway, and the
+  shared stream/arrow/manual-return follow paths must retain their contracts.
+
+
+#### Explicit bottom-arrow animation regression (E2E-144 extension)
+
+- Scroll away from the tail, click the bottom arrow, then grow the streamed
+  content and change the composer/changed-files inset during the animation.
+  The jump must have intermediate positions and finish at the updated bottom;
+  automatic layout reconciliation must not replace it with an instant jump.
+- Wheel/touch/keyboard reading, a disclosure, a new submission, pane hiding,
+  and historical navigation cancel the arrow animation. Ordinary streaming
+  after completion remains immediate bottom-follow, not per-token animation.
+- With reduced motion enabled, jump immediately. Already-at-bottom clicks must
+  not leave a stale animation owner that blocks later streaming.
+
+
+#### Work-panel titlebar hover targets
+
+- Hover the work-panel new-tab, collapse, and maximize/restore buttons in docked
+  and maximized modes, at normal and narrow window widths. Each target uses the
+  44px titlebar width and full 46px band height, with contiguous backgrounds and
+  no right inset before the native window-control lane.
+- Keep icon sizes, tooltips, keyboard focus and no-drag hit targets unchanged;
+  internal toolbar controls retain their compact sizing.
 
 ### Memory management fixed pagination and long source titles
 

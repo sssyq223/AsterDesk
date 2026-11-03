@@ -310,6 +310,7 @@ export const IPC = {
     commandPaletteSearch: "asterdesk/commandPalette/search",
     commandPaletteExecute: "asterdesk/commandPalette/execute",
     logOpenFolder: "asterdesk/log/openFolder",
+    scrollDiagnostics: "asterdesk/log/scrollDiagnostics",
     devtoolsToggle: "asterdesk/devtools/toggle",
     composerPickFiles: "asterdesk/composer/pickFiles",
     composerPickPhotos: "asterdesk/composer/pickPhotos",

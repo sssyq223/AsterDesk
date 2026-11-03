@@ -344,6 +344,8 @@
 }
 
 .composer-input-wrap {
+  min-width: 0;
+  max-width: 100%;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -353,6 +355,8 @@
 }
 
 .composer-input-stage {
+  min-width: 0;
+  max-width: 100%;
   position: relative;
   width: 100%;
 }
@@ -435,6 +439,9 @@
 }
 
 .composer-input {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
   font-family: var(--font-composer);
   box-sizing: border-box;
   width: 100%;
@@ -452,7 +459,7 @@
   /* Keep the live caret on the same line as the overlaid placeholder. */
   padding-top: 8px;
   white-space: pre-wrap;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
   cursor: text;
 }
 

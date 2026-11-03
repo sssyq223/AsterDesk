@@ -363,6 +363,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const { copyText, selectText } = useChatTextActions();
   const retryAssistantMessage = useAppStore((s) => s.retryAssistantMessage);
   const forkAssistantMessage = useAppStore((s) => s.forkAssistantMessage);
+  const forkPending = useAppStore((s) => Boolean(s.activeSessionId && s.pendingForkSessionIds[s.activeSessionId]));
   const openSideAskPanel = useAppStore((s) => s.openSideAskPanel);
   const sideAskSelectionRef = useRef<string | undefined>(undefined);
   const assistantRowRef = useRef<HTMLDivElement | null>(null);
@@ -413,8 +414,10 @@ export const AssistantTurn = memo(function AssistantTurn({
           <CopyButton text={content} label={t("chat.copy")} />
           <TooltipButton
             className="copy-btn icon"
-            tooltip={t("chat.forkResponse")}
-            ariaLabel={t("chat.forkResponse")}
+            tooltip={t(forkPending ? "chat.forkPending" : "chat.forkResponse")}
+            ariaLabel={t(forkPending ? "chat.forkPending" : "chat.forkResponse")}
+            disabled={forkPending}
+            aria-busy={forkPending}
             onClick={() => void forkAssistantMessage(actionMessage!.id)}
           >
             <IconBranch size={13} />

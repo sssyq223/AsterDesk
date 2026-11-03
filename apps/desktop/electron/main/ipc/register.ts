@@ -140,6 +140,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     approvedExecutionIdsBySession,
     claimedExecutionSessions,
     resolveAgentRuntimeLaunch,
+    resolveContextProvider,
     finishTurn,
     lockAbortReason,
     finishApprovedExecution,
@@ -272,6 +273,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     enrichSession,
     acquireSessionOperation,
     stripWinLongPrefix,
+    releaseBrowserSession: (sessionId) => browserHost.disposeSession(sessionId),
   });
   registerSettingsIpc({
     registrar,
@@ -383,6 +385,7 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     approvedExecutionIdsBySession,
     claimedExecutionSessions,
     resolveAgentRuntimeLaunch,
+    resolveContextProvider,
     acquireSessionOperation,
     finishTurn,
     lockAbortReason,

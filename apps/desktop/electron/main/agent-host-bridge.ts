@@ -24,6 +24,7 @@ import type {
   RacpPermissionMode,
 } from "@asterdesk/shared";
 import { IPC, isGlobalPermissionMode } from "@asterdesk/shared";
+import { SteeringNotDispatchedError } from "./steering-not-dispatched-error";
 
 type IpcInvoke = (channel: string, args: readonly unknown[]) => Promise<unknown>;
 
@@ -174,6 +175,9 @@ export function createAgentHostBridge(options: AgentHostBridgeOptions) {
           turnId: request.turnId,
           error: String(error),
         });
+        // Only the IPC preparation boundary can prove a pre-dispatch refusal.
+        // A matching domain code from receipt lookup or dispatch is not proof.
+        if (error instanceof SteeringNotDispatchedError) return { accepted: false };
         // Sidecar RPC errors carry the domain code under data, while their
         // top-level code is numeric JSON-RPC. A definite refusal must release
         // the queue's uncertain receipt; transport failures must retain it.

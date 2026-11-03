@@ -120,3 +120,51 @@ test("renders semantic, shape-distinct sidebar status indicators", () => {
     /ASTERDESK_CAPTURE_STATUS_ONLY[\s\S]*prefers-reduced-motion[\s\S]*SIDEBAR_STATUS_PROBE[\s\S]*pi-sidebar-status-/,
   );
 });
+
+
+test("pending questions replace running/selected/outcome marks in every session", () => {
+  for (const running of [false, true]) for (const selected of [false, true]) {
+    assert.equal(sidebarSessionStatus({running, selected, outcome:"failed", hasPendingAsk:true}), "confirmation");
+    assert.equal(sidebarSessionStatus({running, selected, hasPendingPermission:true}), "permission");
+  }
+  assert.equal(sidebarSessionStatus({running:true,selected:false,hasPendingAsk:false}),"running");
+});
+
+test("queued questions keep attention until the last request is resolved or cancelled", async () => {
+  const {enqueueAsk,removeAsk,clearSessionAsks}=await import("../src/lib/pending-asks.ts");
+  let queues=enqueueAsk({}, {sessionId:"waiting",requestId:"first",questions:[]});
+  queues=enqueueAsk(queues, {sessionId:"waiting",requestId:"second",questions:[]});
+  const status=(sessionId,selected=false)=>sidebarSessionStatus({running:true,selected,hasPendingAsk:(queues[sessionId]?.length??0)>0});
+  assert.equal(status("waiting",false),"confirmation");
+  assert.equal(status("waiting",true),"confirmation","opening the session must not acknowledge an unanswered request");
+  assert.equal(status("other",true),"running");
+  queues=removeAsk(queues,"waiting","first");assert.equal(status("waiting"),"confirmation");
+  queues=removeAsk(queues,"waiting","second");assert.equal(status("waiting"),"running");
+  queues=enqueueAsk(queues,{sessionId:"waiting",requestId:"cancelled",questions:[]});
+  queues=clearSessionAsks(queues,"waiting");assert.equal(status("waiting"),"running");
+});
+
+test("production badge renders localized text instead of a running dot", async () => {
+  const ts=(await import("typescript")).default;
+  const React=(await import("react")).default;
+  const {renderToStaticMarkup}=await import("react-dom/server");
+  const text=fs.readFileSync(new URL("../src/components/Sidebar.tsx",import.meta.url),"utf8");
+  const source=ts.createSourceFile("Sidebar.tsx",text,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+  let node;const visit=n=>{if(ts.isVariableDeclaration(n)&&n.name.getText(source)==="renderSessionStatus")node=n.initializer;ts.forEachChild(n,visit)};visit(source);
+  assert.ok(node);
+  const js=ts.transpileModule(`const render=${node.getText(source)};`,{compilerOptions:{target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.React}}).outputText;
+  const render=new Function("React","t","IconCheck","IconCircleAlert",js+"return render;")(React,(key,{defaultValue})=>key==="nav.sessionAwaitingConfirmation"?"待确认":defaultValue,()=>null,()=>null);
+  for(const state of ["confirmation","permission"]){
+    const html=renderToStaticMarkup(render(state));
+    assert.match(html,/class="thread-item-confirmation"/);assert.match(html,/>待确认<\/span>/);
+    assert.match(html,/aria-label="待确认"/);assert.doesNotMatch(html,/thread-item-status|running/);
+  }
+  assert.match(renderToStaticMarkup(render("running")),/thread-item-status running/);
+  assert.match(text,/const pendingAsks = useAppStore\(\(s\) => s\.pendingAsks\)/);
+  assert.match(text,/hasPendingAsk: \(pendingAsks\[session\.id\]\?\.length/);
+  assert.match(text,/hasPendingAsk: \(pendingAsks\[assistantSessionId\]\?\.length/);
+  assert.match(text,/<\/button>\s*\{status \? renderSessionStatus\(status\) : null\}\s*<div className="sidebar-row-actions">/);
+  const styles=loadStylesSync();const rule=styles.match(/\.thread-item-confirmation\s*\{([^}]+)\}/)?.[1];
+  assert.ok(rule);assert.match(rule,/flex:\s*0 0 auto/);assert.match(rule,/white-space:\s*nowrap/);
+  assert.doesNotMatch(rule,/position:\s*absolute|animation:/);
+});

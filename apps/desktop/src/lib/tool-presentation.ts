@@ -150,6 +150,11 @@ function envelopeText(envelope: Record<string, unknown>): string | null {
  * `details` holds the structured host result; the content blocks repeat it as
  * text for the model, so showing both would duplicate every byte.
  */
+function isRenderedImageBlock(value: unknown): boolean {
+  const block = asRecord(value);
+  return block?.type === "image" && typeof block.data === "string" &&
+    typeof block.mimeType === "string";
+}
 export function toolResultPayload(message: ToolPresentationMessage): unknown {
   const raw = message.toolResult;
   if (raw === undefined || raw === null || raw === "") {
@@ -161,7 +166,20 @@ export function toolResultPayload(message: ToolPresentationMessage): unknown {
   if (envelope.details !== undefined && envelope.details !== null) {
     return envelope.details;
   }
-  return envelopeText(envelope) ?? envelope;
+  const text = envelopeText(envelope);
+  if (text !== null) return text;
+  // Inline images have their own renderer. Never stringify their transport
+  // bytes into text blocks as well; keep all unrelated metadata/blocks intact.
+  if (Array.isArray(envelope.content)) {
+    const content = envelope.content.filter((block) => !isRenderedImageBlock(block));
+    if (content.length !== envelope.content.length) {
+      const payload = { ...envelope };
+      if (content.length) payload.content = content;
+      else delete payload.content;
+      return Object.keys(payload).length ? payload : undefined;
+    }
+  }
+  return envelope;
 }
 
 /**

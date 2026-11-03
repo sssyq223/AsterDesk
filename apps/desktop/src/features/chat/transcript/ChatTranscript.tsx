@@ -27,6 +27,7 @@ import {
 import { TranscriptHistory, TranscriptTail } from "./AssistantTurn";
 import { latestRevealMessageId, StreamingRevealContext } from "../../../lib/streaming-text";
 import { useTranscriptScroll } from "./hooks/useTranscriptScroll";
+import { useTranscriptScrollDiagnostics } from "../../../hooks/use-transcript-scroll-diagnostics";
 import {
   resolveTranscriptRunning,
   transcriptHasLiveTurn,
@@ -54,6 +55,8 @@ import {
 type ChatTranscriptProps = {
   sessionId: string | undefined;
   messages: UiMessage[];
+  /** Physical page progress before assistant-only presentation filtering. */
+  historyPageHead?: string;
   hasMoreBefore?: boolean;
   onLoadOlder?: () => Promise<void>;
   isRunning: boolean;
@@ -95,7 +98,7 @@ export const ChatTranscript = memo(function ChatTranscript(
     <AssistantPresentationContext.Provider value={assistant}>
     <ToolDetailSessionContext.Provider value={props.paneVisible === false ? undefined : props.sessionId}>
     <TranscriptMenuProvider>
-      {assistant ? <AssistantTimeProvider messages={visibleMessages}><TranscriptBody {...props} messages={visibleMessages} /></AssistantTimeProvider> : <TranscriptBody {...props} />}
+      {assistant ? <AssistantTimeProvider messages={visibleMessages}><TranscriptBody {...props} messages={visibleMessages} historyPageHead={props.messages[0]?.id} /></AssistantTimeProvider> : <TranscriptBody {...props} />}
     </TranscriptMenuProvider>
     </ToolDetailSessionContext.Provider>
     </AssistantPresentationContext.Provider>
@@ -105,6 +108,7 @@ export const ChatTranscript = memo(function ChatTranscript(
 function TranscriptBody({
   sessionId,
   messages,
+  historyPageHead,
   hasMoreBefore = false,
   onLoadOlder,
   isRunning,
@@ -234,6 +238,7 @@ function TranscriptBody({
   } = useTranscriptScroll({
     sessionId,
     messages,
+    historyPageHead,
     compactions,
     hasMoreBefore,
     onLoadOlder,
@@ -250,6 +255,9 @@ function TranscriptBody({
     searchTarget,
     readingWindow,
   });
+  useTranscriptScrollDiagnostics({ sessionId, paneVisible, scrollRef, contentRef,
+    state: { loading: sessionLoading, more: hasMoreBefore, count: messages.length,
+      running: isRunning, older: loadingOlder } });
   // Keep the renderer's existing veil contract while extending it to cover
   // the initial durable read as well as the post-mount settle pass.
   const veilCovering = transcriptOverlayCovering;

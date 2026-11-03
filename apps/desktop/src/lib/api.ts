@@ -136,6 +136,8 @@ import {
   normalizeChatContentMaxWidth,
   validateNetworkProxy,
   validateSpeechSettings,
+  validateSmartStopRequest,
+  type SmartStopRequest,
 } from "@asterdesk/shared";
 
 export type ImportSource = "claude-code" | "opencode" | "codex" | "pi";
@@ -914,8 +916,10 @@ export const api = {
     ),
   deleteSessionMessage: (sessionId: string, messageId: string) =>
     invoke<{ ok: boolean; deletedCount: number }>(IPC.invoke.sessionDeleteMessage, { sessionId, messageId }),
-  replaceSessionMessages: (sessionId: string, messages: UiMessage[], withdrawLastUserId?: string) =>
-    invoke(IPC.invoke.sessionReplaceMessages, { sessionId, messages, withdrawLastUserId }),
+  replaceSessionMessages: (sessionId: string, messages: UiMessage[], withdrawLastUserId?: string, smartStop?: SmartStopRequest) =>
+    invoke(IPC.invoke.sessionReplaceMessages, smartStop
+      ? { sessionId, smartStop: validateSmartStopRequest(sessionId, smartStop) }
+      : { sessionId, messages, withdrawLastUserId }),
   saveSessionRevision: (input: {
     sessionId: string;
     rootUserId: string;
@@ -1353,6 +1357,7 @@ export const api = {
   executeCommand: (commandId: string) =>
     invoke(IPC.invoke.commandPaletteExecute, commandId),
   openLogs: () => invoke(IPC.invoke.logOpenFolder),
+  recordScrollDiagnostics: (batch: unknown) => invoke(IPC.invoke.scrollDiagnostics, batch),
   /** Toggles the devtools console; rejects unless developer mode is on. */
   toggleDevTools: (open?: boolean) =>
     invoke<{ open: boolean }>(IPC.invoke.devtoolsToggle, { open }),

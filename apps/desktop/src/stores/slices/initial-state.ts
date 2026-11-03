@@ -20,6 +20,7 @@ export function createInitialState(): AppStateData {
     ready: false,
     healthOk: false,
     sessions: [],
+    pendingForkSessionIds: {},
     sessionMeta: initialSidebarPreferences.sessionMeta,
     sessionView: {
       ...initialSidebarPreferences.sessionView,

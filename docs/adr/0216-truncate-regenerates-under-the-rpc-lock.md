@@ -41,8 +41,8 @@ used the whole-transcript primitive.
    without the method fails the call, which regenerate already treats as fatal
    before the live transcript is cut.
 
-`session.replaceMessages` remains for callers that truly replace the whole
-array (unanswered smart Stop). It is still unsafe as a read-modify-write from a
+`session.replaceMessages` remains for whole-array callers, but unanswered smart
+Stop now uses its conditional `smartStop` mode below rather than uploading a
 snapshot taken outside the lock.
 
 ### Message deletion follow-up (2026-10-29)
@@ -56,6 +56,23 @@ with session operations, drains pending appends before deletion, rejects a
 remaining session outbox, and disposes the runtime only after durable success.
 Only counts cross the pipe; renderer refresh remains bounded to ten rounds.
 The additive method ships with the desktop and does not raise the NDJSON cap.
+
+### Unanswered smart-stop follow-up
+
+`session.replaceMessages { sessionId, smartStop: { targetUserId,
+expectedTailIds } }` carries no message bodies. Stop captures the target before
+awaiting abort; its existing durable safety read supplies the exact suffix IDs,
+not the retained history. Main takes the session operation lock, rejects native
+or running sessions, drains the persistence outbox, and disposes runtime context
+only after durable success. Host checks the target is a user and the entire
+suffix still matches under the RPC state lock. Steering, collaboration, any
+later user/tool row, substantive assistant content/thinking, or a running turn
+rejects the cut without mutation. There is no regenerate revision or implicit
+abort. Limits of 1,024 suffix IDs and 256 UTF-8 bytes per identity fail closed
+before IPC and again in Host; even maximally JSON-escaped IDs stay below 2 MiB.
+The existing stop/queue lifecycle and bounded draft restoration remain unchanged.
+Older hosts reject this mode because the required `messages` field is absent;
+there is no whole-array fallback.
 
 ## Alternatives considered
 

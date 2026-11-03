@@ -250,7 +250,11 @@ export function createSessionCoordination({
   ): void {
     const { messages: _forkedMessages, ...summary } = session;
     const messages = forkedSessionMessages(session);
-    const historyWindow = { ...FORKED_SESSION_WINDOW };
+    const historyWindow = {
+      messageStart: session.messageStart ?? FORKED_SESSION_WINDOW.messageStart,
+      hasMoreBefore: session.hasMoreBefore ?? FORKED_SESSION_WINDOW.hasMoreBefore,
+      ...(session.messageStart !== undefined ? { contentLimited: true } : {}),
+    };
     runtime.cacheSessionTranscript(summary.id, messages, historyWindow);
     set((current) => {
       const commit = commitForkedSessionState(current, summary, {
@@ -276,7 +280,7 @@ export function createSessionCoordination({
           ...current.planningStates,
           [summary.id]: summary.mode === "plan" ? "planning" : "inactive",
         },
-        ...(options.clearError ? { error: null, errorCode: null } : {}),
+        ...(options.clearError && options.activate ? { error: null, errorCode: null } : {}),
       };
       if (!commit.activated) return shared;
       return {

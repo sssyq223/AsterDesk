@@ -1,10 +1,10 @@
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import {
   boundTranscriptToConversationPage,
+  preserveTranscriptPaintAhead,
   TRANSCRIPT_CONVERSATION_PAGE_SIZE,
 } from "../../lib/transcript-reading";
 import i18n from "i18next";
-import { prepareTranscriptAction } from "../runtime/transcript-action";
 import type {
   Mode,
   PlanProposal,
@@ -133,6 +133,44 @@ export function createSessionSlice({
   | "abortSession"
   | "retryNow"
 > {
+  // Claim synchronously, before navigation or IPC, across every fork entry point.
+  const pendingForks = new Map<string, symbol>();
+  function beginFork(id: string | undefined): (() => void) | undefined {
+    const state = get();
+    if (!id || !state.sessions.some((session) => session.id === id)) {
+      state.showToast(i18n.t("errors.sessionNotFound"), { variant: "error" });
+      return;
+    }
+    if (pendingForks.has(id)) {
+      state.showToast(i18n.t("chat.forkPending"), { variant: "info" });
+      return;
+    }
+    if (state.runningSessions[id] || state.agentStatuses[id]?.isRunning ||
+        (state.activeSessionId === id && state.isRunning)) {
+      state.showToast(i18n.t("errors.AGENT_BUSY"), { variant: "info" });
+      return;
+    }
+    const token = Symbol(id);
+    pendingForks.set(id, token);
+    set((current) => ({ pendingForkSessionIds: { ...current.pendingForkSessionIds, [id]: true } }));
+    state.showToast(i18n.t("chat.forkPending"), { variant: "info" });
+    return () => {
+      if (pendingForks.get(id) !== token) return;
+      pendingForks.delete(id);
+      set((current) => ({ pendingForkSessionIds: withoutRecordKey(current.pendingForkSessionIds, id) }));
+    };
+  }
+
+  function reportForkError(error: unknown): void {
+    const code = (error as { code?: string; errorCode?: string })?.code ??
+      (error as { errorCode?: string })?.errorCode;
+    const message = code === "AGENT_BUSY" || code === "CONFLICT"
+      ? i18n.t("errors.AGENT_BUSY")
+      : code === "NOT_FOUND"
+        ? i18n.t("chat.forkTargetMissing")
+        : error instanceof Error ? error.message : String(error);
+    get().showToast(message, { variant: "error" });
+  }
   async function forkAssistantMessageIntoBranch(
     messageId: string,
     sideAsk: boolean,
@@ -140,18 +178,19 @@ export function createSessionSlice({
     selectedText?: string,
     displayQuestion?: string,
   ): Promise<boolean> {
-    const intent = runtime.beginNavigationIntent();
-    const state = await prepareTranscriptAction({ get, set }, runtime, messageId);
-    if (!state || !runtime.navigationIntentIsCurrent(intent)) return false;
+    const state = get();
     const sessionId = state.activeSessionId;
-    if (!sessionId || state.runningSessions[sessionId]) return false;
-    const message = state.messages.find((candidate) => candidate.id === messageId);
-    const source = state.sessions.find((session) => session.id === sessionId);
-    if (!message || message.role !== "assistant" || !source) return false;
-    const sideAskQuestion = question?.trim();
-    if (sideAsk && !sideAskQuestion) return false;
-
+    const release = beginFork(sessionId);
+    if (!release || !sessionId) return false;
     try {
+      const message = state.messages.find((candidate) => candidate.id === messageId);
+      const source = state.sessions.find((session) => session.id === sessionId);
+      if (!message || message.role !== "assistant" || !source) {
+        throw new Error(i18n.t("chat.forkTargetMissing"));
+      }
+      const sideAskQuestion = question?.trim();
+      if (sideAsk && !sideAskQuestion) throw new Error(i18n.t("chat.forkTargetMissing"));
+      const intent = runtime.beginNavigationIntent();
       const sourceTitle = source.title.trim() || i18n.t("chat.untitledTask");
       const sideAskParent = sideAsk
         ? {
@@ -183,7 +222,7 @@ export function createSessionSlice({
       // conversation.
       persistCurrentSidebar();
       const accepted = await get().sendPrompt(sideAskQuestion!, undefined, result.session.id);
-      if (accepted) {
+      if (accepted && runtime.navigationIntentIsCurrent(intent)) {
         set({
           sideAskPanelTarget: {
             sessionId,
@@ -197,11 +236,10 @@ export function createSessionSlice({
       }
       return accepted;
     } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : String(error),
-        errorCode: (error as { code?: string })?.code ?? null,
-      });
+      reportForkError(error);
       return false;
+    } finally {
+      release();
     }
   }
 
@@ -366,21 +404,34 @@ export function createSessionSlice({
             messageStart: 0,
             hasMoreBefore: false,
           },
+        paintAheadSource?: UiMessage[],
       ) => {
         const record = opts?.record !== false;
-        const commit = (state: AppState) => ({
-          ...(state.activeSessionId === id ? {} : switchWorkPanelSession(state, id)),
-          ...retainSessionPane(state, id, messages),
-          activeSessionId: id,
-          error: null,
-          errorCode: null,
-          errorRetriable: false,
-          selectingSessionId: revalidating ? id : undefined,
-          messages,
-          sessionHistory: { ...state.sessionHistory, [id]: historyWindow },
-          page: "chat" as const,
-          isRunning: state.runningSessions[id] ?? false,
-        });
+        const commit = (state: AppState) => {
+          const view = state.transcriptViews[id];
+          // Local clamping happens before the durable page reports its physical
+          // boundary. Retain only previously displayed rows, in the same commit
+          // that reveals the pane, without guessing a cursor from row counts.
+          const preserved = paintAheadSource && state.retainedSessionIds.includes(id)
+            ? preserveTranscriptPaintAhead(view, state.retainedTranscripts[id] ?? [],
+                paintAheadSource, messages, state.sessionHistory[id])
+            : view;
+          return {
+            ...(state.activeSessionId === id ? {} : switchWorkPanelSession(state, id)),
+            ...retainSessionPane(state, id, messages),
+            ...(preserved && preserved !== view
+              ? { transcriptViews: { ...state.transcriptViews, [id]: preserved } } : {}),
+            activeSessionId: id,
+            error: null,
+            errorCode: null,
+            errorRetriable: false,
+            selectingSessionId: revalidating ? id : undefined,
+            messages,
+            sessionHistory: { ...state.sessionHistory, [id]: historyWindow },
+            page: "chat" as const,
+            isRunning: state.runningSessions[id] ?? false,
+          };
+        };
         if (!record) {
           set(commit);
           return;
@@ -446,7 +497,7 @@ export function createSessionSlice({
           // otherwise the reselect renders everything and the pager has nothing
           // left to fetch.
           const paintAhead = boundTranscriptToConversationPage(retainedMessages);
-          commitSelection(paintAhead, true);
+          commitSelection(paintAhead, true, undefined, retainedMessages);
         } else if (summary && get().activeSessionId !== id) {
           // Reveal the destination pane immediately. The bounded detail request
           // continues in the background and replaces this empty snapshot in
@@ -666,38 +717,35 @@ export function createSessionSlice({
     },
 
     forkSession: async (id) => {
-      const intent = runtime.beginNavigationIntent();
-      const state = get();
-      if (!id || state.runningSessions[id]) return;
-      const source = state.sessions.find((session) => session.id === id);
-      if (!source) throw new Error(i18n.t("errors.sessionNotFound"));
-
-      if (source.projectPath) {
-        if (
-          !sessionMatchesProject(
-            { projectPath: state.activeProjectPath },
-            source.projectPath,
-          )
-        ) {
-          const workspace = await get().activateProject(source.projectPath, {
-            navigationIntent: intent,
-          });
+      const release = beginFork(id);
+      if (!release) return;
+      try {
+        const intent = runtime.beginNavigationIntent();
+        const state = get();
+        const source = state.sessions.find((session) => session.id === id)!;
+        if (source.projectPath) {
+          if (!sessionMatchesProject({ projectPath: state.activeProjectPath }, source.projectPath)) {
+            const workspace = await get().activateProject(source.projectPath, { navigationIntent: intent });
+            if (!runtime.navigationIntentIsCurrent(intent)) return;
+            if (!workspace) throw new Error(i18n.t("errors.workspaceActivationFailed"));
+          }
+        } else if (state.workspace) {
+          await get().clearProject({ navigationIntent: intent });
           if (!runtime.navigationIntentIsCurrent(intent)) return;
-          if (!workspace) throw new Error(i18n.t("errors.workspaceActivationFailed"));
         }
-      } else if (state.workspace) {
-        await get().clearProject({ navigationIntent: intent });
-        if (!runtime.navigationIntentIsCurrent(intent)) return;
+        const sourceTitle = source.title.trim() || i18n.t("chat.untitledTask");
+        const result = await api.forkSession(
+          id,
+          i18n.t("nav.branchTitle", { title: sourceTitle }),
+        );
+        commitForkedSession(result.session, {
+          activate: runtime.navigationIntentIsCurrent(intent),
+        });
+      } catch (error) {
+        reportForkError(error);
+      } finally {
+        release();
       }
-
-      const sourceTitle = source.title.trim() || i18n.t("chat.untitledTask");
-      const result = await api.forkSession(
-        id,
-        i18n.t("nav.branchTitle", { title: sourceTitle }),
-      );
-      commitForkedSession(result.session, {
-        activate: runtime.navigationIntentIsCurrent(intent),
-      });
     },
 
     forkAssistantMessage: async (messageId) => {

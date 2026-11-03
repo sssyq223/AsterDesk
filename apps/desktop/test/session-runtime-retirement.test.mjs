@@ -10,7 +10,7 @@ const deferred = () => { let resolve, reject; const promise = new Promise((yes, 
 const message = id => ({ id, role: 'user', content: id });
 const detail = (id, text = id) => ({ session: { id, messages: [message(text)], messageStart: 4, hasMoreBefore: true } });
 function fixture() {
-  let state = { retainedTranscripts: {}, runningSessions: {}, agentStatuses: {}, sessionHistory: {}, messages: [] };
+  let state = { transcriptViews: {}, retainedTranscripts: {}, runningSessions: {}, agentStatuses: {}, sessionHistory: {}, messages: [] };
   const reads = [], cache = new Map();
   const api = { getSession(id, options) { const request = deferred(); reads.push({ id, options, ...request }); return request.promise; } };
   function load(path) {
@@ -106,4 +106,70 @@ test('ordinary full-history reads preserve caching and cache=false behavior', as
   assert.deepEqual(runtime.sessionHistoryCache.get('worker'), { messageStart: 0, hasMoreBefore: false });
   const uncached = runtime.loadFullSessionMessages('worker', false); reads[1].resolve(detail('worker', 'export'));
   assert.deepEqual(await uncached, [message('export')]); assert.deepEqual(runtime.sessionTranscriptCache.get('worker'), [message('full')]);
+});
+
+
+test('bounded latest detail saves an existing displayed bridge before trimming the cache', async () => {
+  const f = fixture();
+  const rows = ['old','answer','prompt','steering','result','latest'].map((id,i)=>({...message(id),createdAt:new Date(i*1000).toISOString(),role:i===1||i===4?'assistant':'user',steering:id==='steering'}));
+  const view = {messages:rows.slice(0,2),messageStart:10,hasMoreBefore:true,hasMoreAfter:false,focus:null,loading:null};
+  f.set({transcriptViews:{s:view},runningSessions:{s:true}});
+  f.runtime.cacheSessionTranscript('s', rows, {messageStart:10,hasMoreBefore:true});
+  const request=f.runtime.loadSessionDetail('s',{conversationLimit:10,historyByteBudget:512*1024,historyRecordBudget:256});
+  f.reads[0].resolve({session:{id:'s',messages:rows.slice(5),messageStart:15,hasMoreBefore:true}});await request;
+  assert.deepEqual(f.runtime.sessionTranscriptCache.get('s').map(m=>m.id),['latest']);
+  assert.deepEqual(f.get().transcriptViews.s.messages.map(m=>m.id),rows.map(m=>m.id));
+  assert.equal(f.get().transcriptViews.s.messageStart,10);
+  const saved=f.get().transcriptViews.s;
+  f.runtime.cacheSessionTranscript('s',[],{messageStart:15,hasMoreBefore:true});
+  assert.equal(f.get().transcriptViews.s,saved,'same-position deletion is not a page bridge');
+});
+
+
+test('first bridge is restricted to displayed panes with a known advancing physical window', () => {
+  const rows = [
+    { ...message('oldAI'), role: 'assistant', status: 'complete' },
+    message('currentUser'),
+    { ...message('stream'), role: 'assistant', status: 'streaming' },
+  ];
+  for (const mode of ['active', 'retained', 'unseen', 'evicted', 'unknown-window', 'unwindowed', 'same-start', 'closed', 'rewritten']) {
+    const f = fixture();
+    f.set({
+      activeSessionId: mode === 'active' ? 's' : 'other',
+      messages: mode === 'active' ? rows : [],
+      retainedSessionIds: ['retained', 'unknown-window', 'unwindowed', 'same-start', 'closed', 'rewritten'].includes(mode) ? ['s'] : [],
+      retainedTranscripts: mode === 'unseen' ? {} : { s: rows },
+      sessionHistory: mode === 'unknown-window' ? {} : { s: { messageStart: 40, hasMoreBefore: true } },
+    });
+    f.runtime.cacheSessionTranscript('s', rows, { messageStart: 40, hasMoreBefore: true });
+    const next = mode === 'rewritten' ? [{ ...rows[1], activeRevision: 1 }, rows[2]] : rows.slice(1);
+    f.runtime.cacheSessionTranscript('s', next, mode === 'unwindowed' ? undefined : {
+      messageStart: mode === 'same-start' ? 40 : 41, hasMoreBefore: mode !== 'closed',
+    });
+    if (mode === 'active' || mode === 'retained') {
+      assert.deepEqual(f.get().transcriptViews.s.messages, rows.slice(0, 2), mode);
+      assert.equal(f.get().transcriptViews.s.messageStart, 40);
+    } else assert.equal(f.get().transcriptViews.s, undefined, mode);
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get('s'), next, 'view retention must not enlarge the canonical cache');
+  }
+});
+
+
+test('review: background completion supplies the payload of a retiring displayed prefix', () => {
+  const f = fixture();
+  const partial = { ...message('answer'), role: 'assistant', status: 'streaming', content: 'partial' };
+  const prompt = message('next-user');
+  const rows = [partial, prompt];
+  const window = { messageStart: 40, hasMoreBefore: true };
+  f.set({ activeSessionId: 'other', retainedSessionIds: ['s'], retainedTranscripts: { s: rows }, sessionHistory: { s: window } });
+  f.runtime.cacheSessionTranscript('s', rows, window);
+  const complete = { ...partial, status: 'complete', content: 'partial plus final output' };
+  f.runtime.cacheBackgroundTranscriptEvent({ sessionId: 's', ts: 1, event: { type: 'message_end', message: complete } });
+  assert.equal(f.get().retainedTranscripts.s[0], partial, 'retained pane has not received the background payload');
+  assert.equal(f.runtime.sessionTranscriptCache.get('s')[0].content, complete.content);
+  f.runtime.cacheSessionTranscript('s', [prompt], { messageStart: 60, hasMoreBefore: true });
+  assert.equal(f.get().transcriptViews.s.messages[0].content, complete.content);
+  assert.equal(f.get().transcriptViews.s.messages[0].status, 'complete');
+  assert.equal(f.get().transcriptViews.s.messageStart, 40);
+  assert.deepEqual(f.runtime.sessionTranscriptCache.get('s'), [prompt]);
 });

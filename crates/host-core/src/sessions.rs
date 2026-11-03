@@ -1745,9 +1745,9 @@ pub fn get_session_context(db: &Database, id: &str) -> Result<Option<SessionDeta
     get_session_read(db, id, SessionReadOptions::default(), true)
 }
 
-/// Lossless read-only display detail, scoped to a live session. The physical
-/// reverse identity lookup preserves last-write-wins without model restoration.
-/// Only the selected message is decoded in full; no checkpoints are loaded.
+/// Lossless read-only display detail, scoped to a live session. The derived
+/// physical identity index preserves last-valid-write-wins without model restoration.
+/// With a warm layout only the selected message is decoded; no checkpoint payloads are loaded.
 pub fn get_session_message(db: &Database, id: &str, message_id: &str) -> Result<Option<UiMessage>> {
     if !session_exists(db, id)? {
         return Ok(None);
@@ -1945,14 +1945,30 @@ pub fn fork_session_through_with_side_ask(
     through_message_id: Option<&str>,
     side_ask_parent: Option<&Value>,
 ) -> Result<ForkSessionResult> {
-    let Some(source) = get_session(db, source_id)? else {
+    fork_session_through_with_side_ask_options(
+        db, source_id, title, through_message_id, side_ask_parent, None,
+    )
+}
+
+/// Response options affect only the child UI snapshot, never the durable copy.
+/// `message_around`, when supplied, names a source message and is remapped before
+/// reading the child. Legacy callers retain the full in-memory response.
+pub fn fork_session_through_with_side_ask_options(
+    db: &Database,
+    source_id: &str,
+    title: Option<&str>,
+    through_message_id: Option<&str>,
+    side_ask_parent: Option<&Value>,
+    mut response_options: Option<SessionReadOptions>,
+) -> Result<ForkSessionResult> {
+    let Some(source) = get_session_summary(db, source_id)? else {
         return Ok(ForkSessionResult::NotFound);
     };
     if session_has_running_turn(db, source_id)? {
         return Ok(ForkSessionResult::Busy);
     }
-    let mut source_records =
-        dedupe_records(transcripts::read_transcript(db.data_dir(), source_id)?);
+    let read = transcripts::read_transcript_with_compactions(db.data_dir(), source_id)?;
+    let mut source_records = dedupe_records(read.messages);
     if let Some(message_id) = through_message_id
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -1965,11 +1981,18 @@ pub fn fork_session_through_with_side_ask(
         };
         source_records.truncate(position + 1);
     }
-    let source_compactions = transcripts::read_compactions(db.data_dir(), source_id)?;
     let (records, message_ids, tool_call_ids) = clone_records_for_fork(source_records);
+    if let Some(options) = response_options.as_mut() {
+        if let Some(source_message_id) = options.message_around.as_ref() {
+            let Some(child_message_id) = message_ids.get(source_message_id) else {
+                return Ok(ForkSessionResult::NotFound);
+            };
+            options.message_around = Some(child_message_id.clone());
+        }
+    }
     // Each checkpoint is remapped on its own: a message-scoped fork can cut the
     // anchor of a later checkpoint while the earlier ones stay intact.
-    let compactions: Vec<CompactionRecord> = source_compactions
+    let compactions: Vec<CompactionRecord> = read.compactions
         .into_iter()
         .filter_map(|record| clone_compaction_for_fork(record, &message_ids, &tool_call_ids))
         .collect();
@@ -1980,21 +2003,22 @@ pub fn fork_session_through_with_side_ask(
     let requested_title = title.map(str::trim).filter(|value| !value.is_empty());
     let title = requested_title
         .map(|value| value.chars().take(100).collect::<String>())
-        .unwrap_or_else(|| format!("{} (branch)", source.summary.title));
+        .unwrap_or_else(|| format!("{} (branch)", source.title));
     let side_ask_parent_json = side_ask_parent
         .filter(|value| value.is_object())
         .map(serde_json::to_string)
         .transpose()?;
 
     invalidate_transcript_layout(&id);
-    transcripts::write_transcript_with_compactions(
-        db.data_dir(),
-        &id,
-        &created_at,
-        &records,
-        &compactions,
-    )?;
+    let mut response = None;
     let indexed = (|| -> Result<()> {
+        transcripts::write_transcript_with_compactions(
+            db.data_dir(),
+            &id,
+            &created_at,
+            &records,
+            &compactions,
+        )?;
         let tx = db.conn().unchecked_transaction()?;
         let inserted = tx
             .prepare_cached(
@@ -2021,6 +2045,12 @@ pub fn fork_session_through_with_side_ask(
         for (seq, record) in records.iter().enumerate() {
             insert_index_row(&tx, &id, seq as i64, None, record, texts[seq].as_deref())?;
         }
+        if let Some(options) = response_options {
+            // Read only the requested child page under the same transaction and
+            // RPC lock. A read failure rolls back the index and cleans up below.
+            response = Some(get_session_with_options(db, &id, options)?
+                .ok_or_else(|| anyhow!("fork response not found: {id}"))?);
+        }
         tx.commit()?;
         Ok(())
     })();
@@ -2029,17 +2059,20 @@ pub fn fork_session_through_with_side_ask(
         transcripts::remove_session_files(db.data_dir(), &id);
         return Err(error);
     }
+    if let Some(response) = response {
+        return Ok(ForkSessionResult::Created(Box::new(response)));
+    }
 
     let summary = SessionSummary {
         id,
         title,
         message_count: records.len() as i64,
-        project_path: source.summary.project_path,
-        model_id: source.summary.model_id,
-        provider_id: source.summary.provider_id,
-        mode: source.summary.mode,
-        thinking_level: source.summary.thinking_level,
-        permission_mode: source.summary.permission_mode,
+        project_path: source.project_path,
+        model_id: source.model_id,
+        provider_id: source.provider_id,
+        mode: source.mode,
+        thinking_level: source.thinking_level,
+        permission_mode: source.permission_mode,
         side_ask_parent: side_ask_parent.cloned(),
         updated_at: created_at.clone(),
         created_at,
@@ -2613,6 +2646,49 @@ pub fn delete_message(db: &Database, session_id: &str, message_id: &str) -> Resu
     Ok(deleted_count)
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SmartStopRequest {
+    pub target_user_id: String,
+    pub expected_tail_ids: Vec<String>,
+}
+
+/// Undo only the exact, still-unanswered suffix observed by Stop. Unlike
+/// regenerate, this never aborts a turn or archives a revision. Called under
+/// the RPC state lock so validation and replacement cannot race an append.
+pub fn smart_stop(db: &Database, session_id: &str, request: &SmartStopRequest) -> Result<()> {
+    let valid_id = |id: &str| !id.trim().is_empty() && id.len() <= 256;
+    let ids = &request.expected_tail_ids;
+    if !valid_id(session_id) || !valid_id(&request.target_user_id)
+        || ids.is_empty() || ids.len() > 1024
+        || ids.iter().any(|id| !valid_id(id))
+        || ids.first() != Some(&request.target_user_id)
+        || ids.iter().collect::<std::collections::HashSet<_>>().len() != ids.len()
+    {
+        return Err(anyhow!("CONFLICT: invalid or oversized smart-stop boundary"));
+    }
+    if session_has_running_turn(db, session_id)? {
+        return Err(anyhow!("CONFLICT: cannot undo a prompt in a running session"));
+    }
+    let detail = get_session(db, session_id)?
+        .ok_or_else(|| anyhow!("CONFLICT: session not found"))?;
+    let messages = detail.messages;
+    let index = messages.iter().position(|message| message.id == request.target_user_id)
+        .ok_or_else(|| anyhow!("CONFLICT: smart-stop target not found"))?;
+    let tail = &messages[index..];
+    if tail.len() != ids.len() || tail.iter().zip(ids).any(|(message, id)| &message.id != id)
+        || tail[0].role != "user"
+        || tail.iter().any(|message| message.steering == Some(true) || message.session_message.is_some())
+        || tail[1..].iter().any(|message| message.role != "assistant"
+            || !message.content.trim().is_empty()
+            || message.thinking.as_deref().is_some_and(|text| !text.trim().is_empty()))
+    {
+        return Err(anyhow!("CONFLICT: smart-stop tail changed or response already started"));
+    }
+    replace_messages(db, session_id, &messages[..index])?;
+    let _ = transcripts::remove_inflight(db.data_dir(), session_id);
+    Ok(())
+}
 pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage]) -> Result<()> {
     let session_created = session_created_at(db, session_id)?;
     crate::session_collaboration::validate_replacement(db, session_id, messages)?;
@@ -5636,6 +5712,154 @@ mod tests {
     }
 
     #[test]
+    fn fork_long_history_keeps_durable_checkpoints_but_reads_one_source_and_one_page() {
+        let root = std::env::var_os("PI_SCRATCH_DIR").map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let db = Database::open(&dir.path().join("test.sqlite")).unwrap();
+        let source = create_session_with_options(&db, SessionCreateOptions {
+            title: Some("Long source".into()), provider_id: Some("provider-1".into()),
+            model_id: Some("model-1".into()), thinking_level: Some("high".into()),
+            permission_mode: Some("auto".into()), ..Default::default()
+        }).unwrap();
+        let mut messages = Vec::new();
+        let mut checkpoints = Vec::new();
+        for index in 0..128 {
+            let user = user_msg(&format!("u-{index}"), "prompt", "2026-07-28T00:00:00Z");
+            let mut tool = user_msg(&format!("t-{index}"), &"x".repeat(8192), "2026-07-28T00:00:01Z");
+            tool.role = "tool".into();
+            tool.tool_name = Some("Read".into());
+            tool.tool_call_id = Some(format!("call-{index}"));
+            tool.tool_result = Some(json!({"text":"y".repeat(8192)}));
+            let mut assistant = user_msg(&format!("a-{index}"), "answer", "2026-07-28T00:00:02Z");
+            assistant.role = "assistant".into();
+            let mut cp = checkpoint(&user.id, &assistant.id);
+            cp.retained_tail = Some(json!([{"toolCallId":format!("call-{index}"), "content":"z".repeat(16384)}]));
+            checkpoints.push(cp);
+            messages.extend([user, tool, assistant]);
+        }
+        replace_messages(&db, &source.id, &messages).unwrap();
+        save_message_revision(&db, &source.id, "u-0", &messages[..3], true).unwrap();
+        let mut records: Vec<_> = messages.iter().map(|message| ui_to_record(message).0).collect();
+        records[0].meta = Some(json!({"revisionRootId":"u-0", "revisionCount":2, "activeRevision":2}));
+        records[0].blocks.as_array_mut().unwrap().push(json!({
+            "type":"attachment", "kind":"image", "name":"image.png", "ref":"synthetic/image.png", "mimeType":"image/png"
+        }));
+        transcripts::write_transcript_with_compactions(db.data_dir(), &source.id, &source.created_at,
+            &records, &checkpoints).unwrap();
+        invalidate_transcript_layout(&source.id);
+        let source_path = transcripts::transcript_path(db.data_dir(), &source.id).unwrap();
+        let source_bytes = std::fs::read(&source_path).unwrap();
+        let revision_path = transcripts::revisions_path(db.data_dir(), &source.id).unwrap();
+        let revision_bytes = std::fs::read(&revision_path).unwrap();
+        let source_summary = serde_json::to_value(get_session_summary(&db, &source.id).unwrap()).unwrap();
+
+        // Reproduce only the old source-read sequence, on synthetic data. Count
+        // canonical passes/bytes deterministically rather than asserting timing.
+        transcripts::FULL_TRANSCRIPT_READ_IO.with(|io| io.set((0, 0)));
+        drop(get_session(&db, &source.id).unwrap());
+        drop(transcripts::read_transcript(db.data_dir(), &source.id).unwrap());
+        drop(transcripts::read_compactions(db.data_dir(), &source.id).unwrap());
+        let old_io = transcripts::FULL_TRANSCRIPT_READ_IO.with(|io| io.get());
+        assert_eq!(old_io, (3, source_bytes.len() * 3));
+        let options = SessionReadOptions {
+            conversation_limit: Some(10), history_byte_budget: Some(512 * 1024),
+            history_record_budget: Some(256), content_limit: Some(65536), tool_content_limit: Some(4096),
+            ..Default::default()
+        };
+        let parent = json!({"sessionId":source.id,"messageId":"a-127","question":"why?"});
+        transcripts::FULL_TRANSCRIPT_READ_IO.with(|io| io.set((0, 0)));
+        transcripts::INDEXED_MESSAGE_READS.with(|count| count.set(0));
+        transcripts::INDEXED_CHECKPOINT_READS.with(|count| count.set(0));
+        let started = std::time::Instant::now();
+        let ForkSessionResult::Created(page) = fork_session_through_with_side_ask_options(
+            &db, &source.id, None, None, Some(&parent), Some(options.clone()),
+        ).unwrap() else { panic!("expected paged fork") };
+        let elapsed = started.elapsed();
+        let new_io = transcripts::FULL_TRANSCRIPT_READ_IO.with(|io| io.get());
+        assert_eq!(new_io, (1, source_bytes.len()));
+        // Existing byte accounting includes trailing checkpoint lines, so this
+        // checkpoint-heavy tail keeps one complete conversation, not ten.
+        assert_eq!(transcripts::INDEXED_MESSAGE_READS.with(|count| count.get()), 3);
+        assert_eq!(transcripts::INDEXED_CHECKPOINT_READS.with(|count| count.get()), 1);
+        assert_eq!(page.messages.len(), 3);
+        assert_eq!(page.summary.message_count, 384);
+        assert_eq!(page.message_start, Some(381));
+        assert_eq!(page.message_end, Some(384));
+        assert_eq!(page.has_more_before, Some(true));
+        assert_eq!(page.has_more_after, Some(false));
+        assert_eq!(page.summary.side_ask_parent, Some(parent));
+        assert_eq!(page.summary.provider_id, source.provider_id);
+        assert_eq!(page.summary.model_id, source.model_id);
+        assert_eq!(page.summary.thinking_level, source.thinking_level);
+        assert_eq!(page.summary.permission_mode, source.permission_mode);
+        assert!(page.messages.iter().any(|message| message.display_truncated));
+        assert_eq!(page.compactions.len(), 128);
+        assert!(page.compactions[..127].iter().all(|cp| cp.retained_tail.is_none()));
+        assert!(page.compactions[127].retained_tail.is_some());
+        let response_bytes = serde_json::to_vec(&page).unwrap().len();
+        eprintln!("synthetic fork: 384 messages/128 checkpoints, canonical source I/O {old_io:?} -> {new_io:?}, response {response_bytes} bytes, elapsed {elapsed:?}");
+        assert!(response_bytes < 512 * 1024);
+
+        let child = transcripts::read_transcript_with_compactions(db.data_dir(), &page.summary.id).unwrap();
+        assert_eq!(child.messages.len(), records.len());
+        assert_eq!(child.compactions.len(), 128);
+        for (index, (original, copied)) in records.iter().zip(&child.messages).enumerate() {
+            assert_ne!(copied.id, original.id);
+            let mut expected = original.clone();
+            expected.id = copied.id.clone();
+            if index == 0 { expected.meta = None; }
+            if index % 3 == 1 {
+                let call = &copied.blocks[0]["callId"];
+                assert_ne!(call, &original.blocks[0]["callId"]);
+                expected.blocks[0]["callId"] = call.clone();
+            }
+            assert_eq!(serde_json::to_value(copied).unwrap(), serde_json::to_value(expected).unwrap());
+        }
+        for (index, cp) in child.compactions.iter().enumerate() {
+            let mut expected = checkpoints[index].clone();
+            assert_ne!(cp.id, expected.id);
+            expected.id = cp.id.clone();
+            expected.first_kept_message_id = Some(child.messages[index * 3].id.clone());
+            expected.through_message_id = child.messages[index * 3 + 2].id.clone();
+            expected.retained_tail.as_mut().unwrap()[0]["toolCallId"] = child.messages[index * 3 + 1].blocks[0]["callId"].clone();
+            assert_eq!(serde_json::to_value(cp).unwrap(), serde_json::to_value(expected).unwrap());
+        }
+        assert!(!transcripts::revisions_path(db.data_dir(), &page.summary.id).unwrap().exists());
+        let context = get_session_context(&db, &page.summary.id).unwrap().unwrap();
+        assert_eq!(context.compaction.unwrap().retained_tail, child.compactions.last().unwrap().retained_tail);
+        let ForkSessionResult::Created(early) = fork_session_through_with_side_ask_options(
+            &db, &source.id, None, Some("a-2"), None, Some(options.clone()),
+        ).unwrap() else { panic!("expected early fork") };
+        let prefix = transcripts::read_transcript_with_compactions(db.data_dir(), &early.summary.id).unwrap();
+        assert_eq!((prefix.messages.len(), prefix.compactions.len()), (9, 3));
+        for (index, cp) in prefix.compactions.iter().enumerate() {
+            assert_eq!(cp.through_message_id, prefix.messages[index * 3 + 2].id);
+        }
+        let count = list_sessions(&db).unwrap().len();
+        let files = || {
+            let mut names: Vec<_> = std::fs::read_dir(source_path.parent().unwrap()).unwrap()
+                .map(|entry| entry.unwrap().file_name()).collect();
+            names.sort(); names
+        };
+        let before_files = files();
+        assert!(matches!(fork_session_through_with_side_ask_options(
+            &db, &source.id, None, Some("missing"), None, Some(options.clone()),
+        ).unwrap(), ForkSessionResult::NotFound));
+        // Fail after partial child indexing, not before the copy starts.
+        db.conn().execute_batch("CREATE TEMP TRIGGER fail_fork_index BEFORE INSERT ON messages
+            WHEN NEW.seq = 2 BEGIN SELECT RAISE(ABORT, 'injected fork index failure'); END;").unwrap();
+        assert!(fork_session_through_with_side_ask_options(
+            &db, &source.id, None, None, None, Some(options),
+        ).is_err());
+        assert_eq!(list_sessions(&db).unwrap().len(), count);
+        assert_eq!(files(), before_files);
+        assert_eq!(std::fs::read(&source_path).unwrap(), source_bytes);
+        assert_eq!(std::fs::read(&revision_path).unwrap(), revision_bytes);
+        assert_eq!(serde_json::to_value(get_session_summary(&db, &source.id).unwrap()).unwrap(), source_summary);
+    }
+
+    #[test]
     fn turns_lifecycle() {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
@@ -7210,6 +7434,54 @@ mod tests {
         assert_eq!(detail.content, "last write");
         assert!(!detail.display_truncated);
         assert_eq!(session_layout(&db, &first.id).unwrap().message_count(), 2);
+    }
+
+    #[test]
+    fn message_position_cache_tracks_rewrite_delete_truncate_and_session_scope() {
+        let db = test_db();
+        let first = create_session(&db, None, None, None, None, None).unwrap();
+        let other = create_session(&db, None, None, None, None, None).unwrap();
+        let message = user_msg("shared", "original", "2025-05-01T00:00:00Z");
+        replace_messages(&db, &first.id, &[message.clone()]).unwrap();
+        // Imported/legacy transcripts can carry the same physical ID in two sessions.
+        let mut other_record = ui_to_record(&message).0;
+        other_record.blocks = json!([{"type":"text", "text":"other session"}]);
+        transcripts::append_message(db.data_dir(), &other.id, &message.created_at, &other_record).unwrap();
+        assert_eq!(get_session_message(&db, &first.id, "shared").unwrap().unwrap().content, "original");
+        assert_eq!(get_session_message(&db, &other.id, "shared").unwrap().unwrap().content, "other session");
+        let path = transcripts::transcript_path(db.data_dir(), &first.id).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        for id in ["shared", "missing"] {
+            transcripts::LAYOUT_READ_IO.with(|io| io.set((0, 0)));
+            let selected = get_session_message(&db, &first.id, id).unwrap();
+            transcripts::LAYOUT_READ_IO.with(|io| assert_eq!(io.get().0, usize::from(selected.is_some())));
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        // Equal-length replacement defeats file-length-only freshness checks.
+        let replacement = user_msg("change", "replaced", &message.created_at);
+        replace_messages(&db, &first.id, &[replacement.clone()]).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), before.len() as u64);
+        assert!(get_session_message(&db, &first.id, "shared").unwrap().is_none());
+        assert_eq!(get_session_message(&db, &first.id, "change").unwrap().unwrap().content, "replaced");
+        let mut edited = replacement.clone();
+        edited.content = "same id new body".into();
+        replace_messages(&db, &first.id, &[edited.clone()]).unwrap();
+        assert_eq!(get_session_message(&db, &first.id, "change").unwrap().unwrap().content, edited.content);
+        append_message(&db, &first.id, &user_msg("tail", "tail", &message.created_at), None).unwrap();
+        assert!(get_session_message(&db, &first.id, "tail").unwrap().is_some());
+        let unchanged = std::fs::read(&path).unwrap();
+        assert!(delete_message(&db, &first.id, "shared").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), unchanged);
+        assert_eq!(delete_message(&db, &first.id, "change").unwrap(), 1);
+        assert!(get_session_message(&db, &first.id, "change").unwrap().is_none());
+        assert!(get_session_message(&db, &first.id, "tail").unwrap().is_some());
+        assert_eq!(truncate_from(&db, &first.id, Some("tail"), None).unwrap().kept_count, 0);
+        assert!(get_session_message(&db, &first.id, "tail").unwrap().is_none());
+        assert_eq!(get_session_message(&db, &other.id, "shared").unwrap().unwrap().content, "other session");
+        assert!(delete_session(&db, &first.id).unwrap());
+        assert!(get_session_message(&db, &first.id, "shared").unwrap().is_none());
+        assert_eq!(get_session_message(&db, &other.id, "shared").unwrap().unwrap().content, "other session");
     }
 
     #[test]

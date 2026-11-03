@@ -7,7 +7,11 @@ use std::time::Duration;
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::sync::{mpsc, oneshot, Mutex, Semaphore};
+use tokio::sync::{mpsc, oneshot, Mutex};
+
+mod admission;
+#[cfg(test)]
+mod admission_tests;
 
 use crate::agent_capabilities::CapabilityLevel;
 use crate::artifacts;
@@ -283,11 +287,7 @@ fn spawn_stdout_writer(
 
 pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
     let (tx, rx) = mpsc::unbounded_channel::<String>();
-    // Keep request tasks bounded as well as tool executions. Tool calls have
-    // their own class/session budgets below; this cap protects the host from
-    // non-tool RPC bursts and prevents an unbounded tokio task fan-out.
-    const MAX_IN_FLIGHT_RPC: usize = 32;
-    let request_slots = Arc::new(Semaphore::new(MAX_IN_FLIGHT_RPC));
+    let request_slots = admission::RpcAdmission::new();
     let mut request_tasks = tokio::task::JoinSet::new();
 
     // Keep stdio off Tokio's blocking pool. Under process/thread pressure,
@@ -375,7 +375,7 @@ pub async fn serve(state: Arc<Mutex<AppState>>) -> Result<()> {
                 let params = req.params.unwrap_or(json!({}));
                 let state = state.clone();
                 let tx = tx.clone();
-                let permit = match request_slots.clone().try_acquire_owned() {
+                let permit = match request_slots.try_acquire(&method) {
                     Ok(permit) => permit,
                     Err(_) => {
                         let response = JsonRpcResponse {
@@ -535,6 +535,81 @@ fn thinking_level_param(params: &Value) -> Result<Option<String>, JsonRpcError> 
         ));
     }
     Ok(Some(level.to_string()))
+}
+
+/// Shared UI response-window contract for session.get and session.fork.
+const SESSION_READ_OPTION_KEYS: &[&str] = &[
+    "messageBefore", "messageAround", "messageLimit", "conversationLimit",
+    "contentLimit", "toolContentLimit", "historyByteBudget", "historyRecordBudget",
+];
+
+fn session_read_options(params: &Value) -> Result<sessions::SessionReadOptions, JsonRpcError> {
+    // Preserve legacy null-as-omitted semantics only for these four fields.
+    // All other present history options already reject null below.
+    for key in ["messageBefore", "messageLimit", "messageAround", "contentLimit"] {
+        let Some(value) = params.get(key).filter(|value| !value.is_null()) else {
+            continue;
+        };
+        let valid_type = match key {
+            "messageAround" => value.is_string(),
+            "contentLimit" => value.as_u64().is_some(),
+            _ => value.as_i64().is_some(),
+        };
+        if !valid_type {
+            return Err(rpc_err(
+                1002,
+                format!("{key} has an invalid type or integer range"),
+                "INVALID_PARAMS",
+            ));
+        }
+    }
+    let message_before = params.get("messageBefore").and_then(|v| v.as_i64());
+    let message_around = params.get("messageAround").and_then(|v| v.as_str()).map(str::to_owned);
+    let message_limit = params.get("messageLimit").and_then(|v| v.as_i64());
+    let conversation_limit = params.get("conversationLimit").and_then(|v| v.as_i64());
+    if params.get("conversationLimit").is_some() &&
+        (conversation_limit.is_none_or(|value| value <= 0 || value > 50) ||
+         message_limit.is_some() || message_around.is_some()) {
+        return Err(rpc_err(1002, "conversationLimit must be 1..50 and cannot combine with messageLimit/messageAround", "INVALID_PARAMS"));
+    }
+    let read_history_budget = |key: &str| -> Result<Option<u64>, JsonRpcError> {
+        let Some(value) = params.get(key) else {
+            return Ok(None);
+        };
+        if conversation_limit.is_none()
+            || params.get("messageLimit").is_some()
+            || params.get("messageAround").is_some()
+        {
+            return Err(rpc_err(1002, "history budgets require conversationLimit and exclude messageLimit/messageAround", "INVALID_PARAMS"));
+        }
+        value.as_u64().filter(|budget| *budget > 0).map(Some).ok_or_else(|| {
+            rpc_err(1002, format!("{key} must be a positive unsigned 64-bit integer"), "INVALID_PARAMS")
+        })
+    };
+    let history_byte_budget = read_history_budget("historyByteBudget")?;
+    let history_record_budget = read_history_budget("historyRecordBudget")?;
+    if message_before.is_some_and(|value| value < 0)
+        || message_limit.is_some_and(|value| value <= 0)
+        || (message_around.is_some() && (message_before.is_some() || message_limit.is_none()))
+    {
+        return Err(rpc_err(1002,
+            "session read window must use non-negative messageBefore and positive messageLimit",
+            "INVALID_PARAMS"));
+    }
+    let content_limit = params.get("contentLimit").and_then(|v| v.as_u64())
+        .map(|limit| limit.min(256 * 1024) as usize);
+    if params.get("contentLimit").and_then(|value| value.as_u64()).is_some_and(|value| value == 0) {
+        return Err(rpc_err(1002, "session contentLimit must be positive", "INVALID_PARAMS"));
+    }
+    let tool_content_limit = params.get("toolContentLimit").map(|value| {
+        value.as_u64().filter(|limit| *limit > 0)
+            .map(|limit| limit.min(256 * 1024) as usize)
+            .ok_or_else(|| rpc_err(1002, "toolContentLimit must be a positive integer", "INVALID_PARAMS"))
+    }).transpose()?;
+    Ok(sessions::SessionReadOptions {
+        message_around, message_before, message_limit, conversation_limit,
+        history_byte_budget, history_record_budget, content_limit, tool_content_limit,
+    })
 }
 
 /// Parse the optional parent session used for permission inheritance. The
@@ -2117,13 +2192,19 @@ async fn handle_request(
             let side_ask_parent = params
                 .get("sideAskParent")
                 .filter(|value| value.is_object());
+            // Validate before writing a child. Omitted options retain the legacy
+            // full response; UI callers opt into the same window as session.get.
+            let response_options = SESSION_READ_OPTION_KEYS.iter()
+                .any(|key| params.get(*key).is_some())
+                .then(|| session_read_options(&params)).transpose()?;
             let st = state.lock().await;
-            let session = match sessions::fork_session_through_with_side_ask(
+            let session = match sessions::fork_session_through_with_side_ask_options(
                 &st.db,
                 session_id,
                 title,
                 through_message_id,
                 side_ask_parent,
+                response_options,
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
             {
@@ -2196,8 +2277,7 @@ async fn handle_request(
                 let summary_only = value.as_bool().ok_or_else(||
                     rpc_err(1002, "summaryOnly must be boolean", "INVALID_PARAMS"))?;
                 if summary_only {
-                    if ["messageBefore", "messageAround", "messageLimit", "conversationLimit", "contentLimit", "toolContentLimit", "historyByteBudget", "historyRecordBudget"]
-                        .iter().any(|key| params.get(*key).is_some()) {
+                    if SESSION_READ_OPTION_KEYS.iter().any(|key| params.get(*key).is_some()) {
                         return Err(rpc_err(1002, "summaryOnly cannot combine with transcript options", "INVALID_PARAMS"));
                     }
                     let st = state.lock().await;
@@ -2206,87 +2286,12 @@ async fn handle_request(
                     return Ok(json!({ "session": session }));
                 }
             }
-            let message_before = params.get("messageBefore").and_then(|v| v.as_i64());
-            let message_around = params
-                .get("messageAround")
-                .and_then(|v| v.as_str())
-                .map(str::to_owned);
-            let message_limit = params.get("messageLimit").and_then(|v| v.as_i64());
-            let conversation_limit = params.get("conversationLimit").and_then(|v| v.as_i64());
-            if params.get("conversationLimit").is_some() &&
-                (conversation_limit.is_none_or(|value| value <= 0 || value > 50) ||
-                 message_limit.is_some() || message_around.is_some()) {
-                return Err(rpc_err(1002, "conversationLimit must be 1..50 and cannot combine with messageLimit/messageAround", "INVALID_PARAMS"));
-            }
-            let read_history_budget = |key: &str| -> Result<Option<u64>, JsonRpcError> {
-                let Some(value) = params.get(key) else {
-                    return Ok(None);
-                };
-                if conversation_limit.is_none()
-                    || params.get("messageLimit").is_some()
-                    || params.get("messageAround").is_some()
-                {
-                    return Err(rpc_err(1002, "history budgets require conversationLimit and exclude messageLimit/messageAround", "INVALID_PARAMS"));
-                }
-                value
-                    .as_u64()
-                    .filter(|budget| *budget > 0)
-                    .map(Some)
-                    .ok_or_else(|| {
-                        rpc_err(
-                            1002,
-                            format!("{key} must be a positive unsigned 64-bit integer"),
-                            "INVALID_PARAMS",
-                        )
-                    })
-            };
-            let history_byte_budget = read_history_budget("historyByteBudget")?;
-            let history_record_budget = read_history_budget("historyRecordBudget")?;
-            if message_before.is_some_and(|value| value < 0)
-                || message_limit.is_some_and(|value| value <= 0)
-                || (message_around.is_some()
-                    && (message_before.is_some() || message_limit.is_none()))
-            {
-                return Err(rpc_err(
-                    1002,
-                    "session read window must use non-negative messageBefore and positive messageLimit",
-                    "INVALID_PARAMS",
-                ));
-            }
-            let content_limit = params
-                .get("contentLimit")
-                .and_then(|v| v.as_u64())
-                .map(|limit| limit.min(256 * 1024) as usize);
-            if params
-                .get("contentLimit")
-                .and_then(|value| value.as_u64())
-                .is_some_and(|value| value == 0)
-            {
-                return Err(rpc_err(
-                    1002,
-                    "session contentLimit must be positive",
-                    "INVALID_PARAMS",
-                ));
-            }
-            let tool_content_limit = params.get("toolContentLimit").map(|value| {
-                value.as_u64().filter(|limit| *limit > 0)
-                    .map(|limit| limit.min(256 * 1024) as usize)
-                    .ok_or_else(|| rpc_err(1002, "toolContentLimit must be a positive integer", "INVALID_PARAMS"))
-            }).transpose()?;
+            let options = session_read_options(&params)?;
             let st = state.lock().await;
             let session = sessions::get_session_with_options(
                 &st.db,
                 id,
-                sessions::SessionReadOptions {
-                    message_around,
-                    message_before,
-                    message_limit,
-                    conversation_limit,
-                    history_byte_budget,
-                    history_record_budget,
-                    content_limit,
-                    tool_content_limit,
-                },
+                options,
             )
             .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "session": session }))
@@ -2466,6 +2471,17 @@ async fn handle_request(
                 .get("sessionId")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
+            if let Some(value) = params.get("smartStop") {
+                if params.get("withdrawLastUserId").is_some() {
+                    return Err(rpc_err(1002, "Conflicting transcript mutation modes", "INVALID_PARAMS"));
+                }
+                let request: sessions::SmartStopRequest = serde_json::from_value(value.clone())
+                    .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+                let st = state.lock().await;
+                sessions::smart_stop(&st.db, session_id, &request)
+                    .map_err(|e| rpc_err(1002, e.to_string(), "CONFLICT"))?;
+                return Ok(json!({ "ok": true }));
+            }
             let messages: Vec<UiMessage> = serde_json::from_value(
                 params
                     .get("messages")
@@ -4385,9 +4401,28 @@ async fn handle_request(
                     let st = state.lock().await;
                     st.tool_budget.clone()
                 };
-                let _tool_permit = match tool_budget.acquire(&p.session_id, &p.tool_name).await {
-                    Ok(permit) => permit,
-                    Err(error) => {
+                // Cancel only admission, never a runner that may have started
+                // side effects. Dropping acquire returns its queue/partial permits.
+                let admission = tokio::select! {
+                    biased;
+                    _ = wait_for_bash_cancellation(&mut permission_cancellation) => None,
+                    result = tool_budget.acquire(&p.session_id, &p.tool_name) => Some(result),
+                };
+                let _tool_permit = match admission {
+                    None => {
+                        let mut result = shell_failure_result(
+                            &p,
+                            "TOOL_ABORTED",
+                            "tool aborted while waiting for execution capacity",
+                            permission_shell_id.clone(),
+                            call_started,
+                        );
+                        result.denied = Some(false);
+                        return serde_json::to_value(result)
+                            .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"));
+                    }
+                    Some(Ok(permit)) => permit,
+                    Some(Err(error)) => {
                         tracing::warn!(
                             tool = %p.tool_name,
                             session_id = %p.session_id,
@@ -4498,6 +4533,20 @@ async fn handle_request(
                     let st = state.lock().await;
                     crate::assistant_identity::require_tool(&st.db, &p.session_id, &p.tool_name)
                         .map_err(|e| rpc_err(1002, e.to_string(), "PERMISSION_DENIED"))?;
+                }
+                // Cover cancellation racing admission or the subsequent state
+                // locks, before handing ownership to the side-effecting runner.
+                if bash_cancellation_requested(&cancellation_receiver) {
+                    let mut result = shell_failure_result(
+                        &p,
+                        "TOOL_ABORTED",
+                        "tool aborted before execution",
+                        permission_shell_id.clone(),
+                        call_started,
+                    );
+                    result.denied = Some(false);
+                    return serde_json::to_value(result)
+                        .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"));
                 }
                 let mut result = if tools::is_desktop_dispatched(&p.tool_name) {
                     // Plugin dispatch keeps its existing bounded default timeout;
@@ -5566,6 +5615,127 @@ mod tests {
             assert_eq!(read["session"]["messages"].as_array().unwrap().len(), 12);
             assert_eq!(read["session"]["messages"][0]["content"].as_str().unwrap().len(), 1024);
         }
+    }
+
+    #[tokio::test]
+    async fn session_fork_rpc_optional_history_window_and_legacy_full_response() {
+        let root = std::env::var_os("PI_SCRATCH_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let dir = tempfile::tempdir_in(root).unwrap();
+        let mut app = AppState::open(dir.path()).unwrap();
+        app.handshook = true;
+        let source = sessions::create_session(&app.db, None, None, None, None, None).unwrap();
+        let messages: Vec<sessions::UiMessage> = (0..12).flat_map(|index| {
+            ["user", "assistant"].map(|role| serde_json::from_value(json!({
+                "id":format!("{role}-{index}"), "role":role, "content":format!("{role}-{index}"),
+                "createdAt":"2026-07-28T00:00:00Z"
+            })).unwrap())
+        }).collect();
+        sessions::replace_messages(&app.db, &source.id, &messages).unwrap();
+        let state = Arc::new(Mutex::new(app));
+        let (tx, _rx) = mpsc::unbounded_channel();
+        for extra in [
+            json!({"conversationLimit":0}), json!({"conversationLimit":51}),
+            json!({"historyByteBudget":512}), json!({"messageBefore":-1}),
+            json!({"conversationLimit":10,"messageLimit":2}),
+            json!({"conversationLimit":10,"historyRecordBudget":0}),
+            json!({"conversationLimit":10,"historyByteBudget":"512"}),
+            json!({"conversationLimit":10,"historyRecordBudget":null}),
+            json!({"messageAround":"assistant-0"}), json!({"toolContentLimit":0}),
+        ] {
+            let mut params = extra;
+            params["sessionId"] = json!(source.id);
+            let error = handle_request(state.clone(), "session.fork", params, tx.clone()).await.unwrap_err();
+            assert_eq!(error.data.unwrap()["errorCode"], "INVALID_PARAMS");
+        }
+        assert_eq!(sessions::list_sessions(&state.lock().await.db).unwrap().len(), 1);
+        // Both RPCs must reject malformed present options, never silently fall
+        // back to an unbounded response or create a child before validation.
+        for method in ["session.get", "session.fork"] {
+            for key in super::SESSION_READ_OPTION_KEYS {
+                let mut invalid = vec![json!(true), json!([]), json!({}), json!(1.5), json!(-1), json!(1e30)];
+                if *key != "messageAround" {
+                    invalid.push(json!("10"));
+                } else {
+                    invalid.push(json!(10));
+                }
+                if !["messageBefore", "messageLimit", "messageAround", "contentLimit"].contains(key) {
+                    invalid.push(Value::Null);
+                }
+                if !["messageBefore", "messageAround"].contains(key) {
+                    invalid.push(json!(0));
+                }
+                for value in invalid {
+                    let mut params = json!({"id":source.id,"sessionId":source.id});
+                    if key.starts_with("history") {
+                        params["conversationLimit"] = json!(10);
+                    }
+                    if *key == "messageAround" {
+                        params["messageLimit"] = json!(2);
+                    }
+                    params[*key] = value;
+                    let error = handle_request(state.clone(), method, params, tx.clone()).await.unwrap_err();
+                    assert_eq!(error.data.unwrap()["errorCode"], "INVALID_PARAMS", "{method}: {key}");
+                    assert_eq!(sessions::list_sessions(&state.lock().await.db).unwrap().len(), 1);
+                }
+            }
+        }
+        // Null compatibility is explicit; unrelated keys are not allowlisted.
+        let null_options = json!({
+            "messageBefore":null,"messageLimit":null,"messageAround":null,"contentLimit":null
+        });
+        let parsed = super::session_read_options(&null_options).unwrap();
+        assert!(parsed.message_before.is_none() && parsed.message_limit.is_none()
+            && parsed.message_around.is_none() && parsed.content_limit.is_none());
+        for method in ["session.get", "session.fork"] {
+            let page = handle_request(state.clone(), method, json!({
+                "id":source.id,"sessionId":source.id,"messageLimit":24,
+                "messageBefore":24,"messageAround":null,"contentLimit":null,
+                "unrelatedFutureOption":true
+            }), tx.clone()).await.unwrap();
+            // Equal-limit boundary remains a valid, complete page.
+            assert_eq!(page["session"]["messages"].as_array().unwrap().len(), 24);
+            assert_eq!(page["session"]["messageStart"], 0);
+            assert_eq!(page["session"]["hasMoreBefore"], false);
+        }
+        let full = handle_request(state.clone(), "session.fork", json!({"sessionId":source.id}), tx.clone()).await.unwrap();
+        assert_eq!(full["session"]["messages"].as_array().unwrap().len(), 24);
+        assert!(full["session"].get("messageStart").is_none());
+        let page = handle_request(state.clone(), "session.fork", json!({
+            "sessionId":source.id,"conversationLimit":10,"historyByteBudget":524288,
+            "historyRecordBudget":256,"contentLimit":65536,"toolContentLimit":4096
+        }), tx.clone()).await.unwrap();
+        assert_eq!(page["session"]["messages"].as_array().unwrap().len(), 20);
+        assert_eq!(page["session"]["messageStart"], 4);
+        assert_eq!(page["session"]["messageEnd"], 24);
+        assert_eq!(page["session"]["messageCount"], 24);
+        assert_eq!(page["session"]["hasMoreBefore"], true);
+        for budget in ["historyByteBudget", "historyRecordBudget"] {
+            let mut params = json!({"sessionId":source.id,"conversationLimit":10,"messageBefore":12});
+            params[budget] = json!(1);
+            let page = handle_request(state.clone(), "session.fork", params, tx.clone()).await.unwrap();
+            // The newest complete conversation survives either undersized budget.
+            assert_eq!(page["session"]["messages"].as_array().unwrap().len(), 2);
+            assert_eq!(page["session"]["messageStart"], 10);
+            assert_eq!(page["session"]["messageEnd"], 12);
+            assert_eq!(page["session"]["hasMoreAfter"], true);
+        }
+        let around = handle_request(state.clone(), "session.fork", json!({
+            "sessionId":source.id,"messageAround":"assistant-0","messageLimit":2
+        }), tx.clone()).await.unwrap();
+        assert!(around["session"]["messages"].as_array().unwrap().iter().any(|message|
+            message["content"] == "assistant-0" && message["id"] != "assistant-0"));
+        let count = sessions::list_sessions(&state.lock().await.db).unwrap().len();
+        for extra in [json!({"throughMessageId":"missing"}),
+            json!({"throughMessageId":"assistant-0","messageAround":"assistant-1","messageLimit":2})] {
+            let mut params = extra;
+            params["sessionId"] = json!(source.id);
+            let error = handle_request(state.clone(), "session.fork", params, tx.clone()).await.unwrap_err();
+            assert_eq!(error.data.unwrap()["errorCode"], "NOT_FOUND");
+        }
+        let st = state.lock().await;
+        assert_eq!(sessions::list_sessions(&st.db).unwrap().len(), count);
+        assert_eq!(sessions::get_session(&st.db, &source.id).unwrap().unwrap().messages.len(), 24);
+        assert_eq!(sessions::get_session(&st.db, page["session"]["id"].as_str().unwrap()).unwrap().unwrap().messages.len(), 24);
     }
 
     #[tokio::test]
@@ -8591,6 +8761,105 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn tools_abort_during_budget_wait_returns_without_running_bash() {
+        use std::future::Future;
+        let shell_id = available_test_shell_id().expect("test requires an available command shell");
+        let data_dir = tempfile::tempdir().unwrap();
+        let project = data_dir.path().join("project");
+        fs::create_dir_all(&project).unwrap();
+        let marker = project.join("must-not-run.txt");
+        let mut app_state = AppState::open(data_dir.path()).unwrap();
+        app_state.handshook = true;
+        let session = sessions::create_session(
+            &app_state.db,
+            None,
+            Some("agent".into()),
+            None,
+            None,
+            Some(project.to_string_lossy().into_owned()),
+        )
+        .unwrap();
+        sessions::configure_session_with_thinking(
+            &app_state.db,
+            &session.id,
+            "agent",
+            None,
+            None,
+            None,
+            Some("auto"),
+        )
+        .unwrap();
+        let budget = app_state.tool_budget.clone();
+        let mut held = Vec::new();
+        // Occupy the budget without spawning any processes.
+        for index in 0..crate::tool_budget::MAX_IN_FLIGHT_SHELL {
+            held.push(
+                budget
+                    .acquire(&format!("holder-{index}"), "Bash")
+                    .await
+                    .unwrap(),
+            );
+        }
+        let state = Arc::new(Mutex::new(app_state));
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        #[cfg(windows)]
+        let command = format!("[IO.File]::WriteAllText('{}', 'ran')", marker.display());
+        #[cfg(not(windows))]
+        let command = format!("printf ran > '{}'", marker.display());
+        let mut pending = Box::pin(handle_request(
+            state.clone(),
+            "tools.execute",
+            json!({
+                "sessionId": session.id,
+                "toolCallId": "abort-during-budget",
+                "toolName": "Bash",
+                "args": { "command": command },
+                "expectedCommandShellId": shell_id,
+                "expectedCommandShellDialect": crate::tools::shell::dialect_for_id(&shell_id),
+                "mode": "agent"
+            }),
+            tx,
+        ));
+        std::future::poll_fn(|cx| {
+            assert!(pending.as_mut().poll(cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+        assert_eq!(
+            budget.snapshot().queued,
+            1,
+            "handler must reach budget admission"
+        );
+        let aborted = handle_request(
+            state.clone(),
+            "tools.abort",
+            json!({"sessionId": session.id, "toolCallId": "abort-during-budget"}),
+            mpsc::unbounded_channel().0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(aborted["found"], true);
+        let result = tokio::time::timeout(std::time::Duration::from_secs(1), pending)
+            .await
+            .expect("queued abort must not wait for the 30-second admission timeout")
+            .unwrap();
+        assert_eq!(result["errorCode"], "TOOL_ABORTED");
+        assert_eq!(result["denied"], false);
+        assert_eq!(budget.snapshot().queued, 0);
+        assert_eq!(budget.snapshot().active, held.len());
+        assert!(!marker.exists());
+        assert!(
+            rx.try_recv().is_err(),
+            "queued command must emit no runner output"
+        );
+        assert_bash_registry_empty(&state).await;
+        drop(held);
+        let permit = budget.acquire(&session.id, "Bash").await.unwrap();
+        drop(permit);
+        assert_eq!(budget.snapshot().active, 0);
+    }
+
+    #[tokio::test]
     async fn tools_abort_during_execution_kills_bash_and_cleans_registry() {
         let Some(shell_id) = available_test_shell_id() else {
             return;
@@ -9243,6 +9512,65 @@ mod tests {
         drop(st);
         let st = state.lock().await;
         sessions::end_turn(&st.db, &first, "aborted", None, None, false).unwrap();
+    }
+
+    #[tokio::test]
+    async fn smart_stop_rpc_validates_the_unanswered_tail_without_uploading_history() {
+        for case in ["ok", "missing", "wrong-role", "late-output", "late-thinking", "late-user", "observed-user", "late-empty", "tool", "steering", "collaboration", "running", "oversized", "long-id"] {
+            let data_dir = tempfile::tempdir().unwrap();
+            let mut app_state = AppState::open(data_dir.path()).unwrap();
+            app_state.handshook = true;
+            let session = sessions::create_session(&app_state.db, None, None, None, None, None).unwrap();
+            let mut rows = vec![
+                json!({"id":"old", "role":"user", "content":"retained history", "createdAt":"2025-05-01T00:00:00Z"}),
+                json!({"id":"target", "role":"user", "content":"draft", "createdAt":"2025-05-01T00:00:01Z"}),
+                json!({"id":"empty", "role":"assistant", "content":"", "createdAt":"2025-05-01T00:00:02Z"}),
+            ];
+            match case {
+                "wrong-role" => rows[1]["role"] = json!("assistant"),
+                "late-output" => rows[2]["content"] = json!("late answer"),
+                "late-thinking" => rows[2]["thinking"] = json!("late reasoning"),
+                "tool" => rows[2]["role"] = json!("tool"),
+                "steering" => rows[1]["steering"] = json!(true),
+                "late-user" | "observed-user" | "late-empty" => rows.push(json!({"id":"late", "role":if case == "late-empty" {"assistant"} else {"user"}, "content":"", "createdAt":"2025-05-01T00:00:03Z"})),
+                _ => {}
+            }
+            for row in rows {
+                let message = serde_json::from_value(row).unwrap();
+                sessions::append_message(&app_state.db, &session.id, &message, None).unwrap();
+            }
+            if case == "collaboration" {
+                // Seed persisted provenance directly, without forging an append receipt.
+                let mut records = crate::transcripts::read_transcript(data_dir.path(), &session.id).unwrap();
+                records[1].meta = Some(json!({"sessionMessage":{"messageId":"delivery"}}));
+                crate::transcripts::update_message(data_dir.path(), &session.id, &records[1]).unwrap();
+            }
+            if case == "running" {
+                sessions::begin_turn(&app_state.db, &session.id, None, None).unwrap();
+            }
+            let before = serde_json::to_value(sessions::get_session(&app_state.db, &session.id).unwrap().unwrap().messages).unwrap();
+            let state = Arc::new(Mutex::new(app_state));
+            let target = if case == "missing" { "missing" } else { "target" };
+            let long_id = "x".repeat(257);
+            let ids = match case {
+                "oversized" => vec![target; 1025],
+                "long-id" => vec![target, long_id.as_str()],
+                "observed-user" => vec![target, "empty", "late"],
+                _ => vec![target, "empty"],
+            };
+            let input = json!({"sessionId":session.id, "smartStop":{"targetUserId":target, "expectedTailIds":ids}});
+            let result = handle_request(state.clone(), "session.replaceMessages", input, mpsc::unbounded_channel().0).await;
+            let st = state.lock().await;
+            let after = serde_json::to_value(sessions::get_session(&st.db, &session.id).unwrap().unwrap().messages).unwrap();
+            if case == "ok" {
+                assert!(result.is_ok(), "{case}: {result:?}");
+                assert_eq!(after, json!([before[0]]));
+                assert!(sessions::list_message_revisions(&st.db, &session.id, "target").unwrap().is_empty());
+            } else {
+                assert!(result.is_err(), "{case} must fail closed");
+                assert_eq!(after, before, "{case} must not mutate history");
+            }
+        }
     }
 
     #[tokio::test]

@@ -817,3 +817,27 @@ test("unacknowledged first prompt allows immediate queue admission independently
     api.prioritizeQueuedPrompt = originalPrioritize;
   }
 });
+
+for (const mode of ["send", "queue", "steer", "immediate"]) {
+  test(`stale pending attachment snapshots never reach Host via ${mode}`, async () => {
+    const { get, slice, toasts, transcriptOps } = fixture();
+    get().queuedPrompts = {};
+    if (mode === "send") get().runningSessions = {};
+    const draft = { text: "keep this draft", fileReferences: [
+      { path: "pending://clipboard/old", kind: "image", name: "old.png" },
+    ] };
+    const original = { prompt: api.prompt, queuePrompt: api.queuePrompt, steer: api.steer };
+    const requests = [];
+    api.prompt = api.queuePrompt = api.steer = async (request) => { requests.push(request); return {}; };
+    try {
+      const accepted = mode === "queue" ? await slice.enqueuePrompt(draft.text, draft)
+        : mode === "steer" ? await slice.steerPrompt(draft.text, draft)
+        : await slice.sendPrompt(draft.text, draft, undefined, mode === "immediate");
+      assert.equal(accepted, false);
+      assert.deepEqual(requests, []); assert.deepEqual(transcriptOps, []);
+      assert.deepEqual(get().queuedPrompts, {});
+      assert.equal(draft.fileReferences[0].path, "pending://clipboard/old");
+      assert.equal(toasts.length, 1);
+    } finally { Object.assign(api, original); }
+  });
+}

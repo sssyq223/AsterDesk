@@ -13,6 +13,8 @@ import {
   type ModelConfigImportDraft,
   type Mode,
   type SessionThinkingLevel,
+  validateSmartStopRequest,
+  type SmartStopRequest,
 } from "@asterdesk/shared";
 import {
   convertSession,
@@ -106,6 +108,7 @@ export type SessionIpcDependencies = {
   enrichSession: (session: any, providers: any, defaults: any) => any;
   acquireSessionOperation: (sessionId: string) => Promise<() => void>;
   stripWinLongPrefix: (path: string) => string;
+  releaseBrowserSession?: (sessionId: string) => void;
 };
 
 export function registerSessionIpc({
@@ -122,6 +125,7 @@ export function registerSessionIpc({
   enrichSession,
   acquireSessionOperation,
   stripWinLongPrefix,
+  releaseBrowserSession,
 }: SessionIpcDependencies): void {
   let host: HostProcess | null = null;
   let sidecar: AgentSidecar | null = null;
@@ -234,6 +238,12 @@ export function registerSessionIpc({
           ...(input.sideAskParent && typeof input.sideAskParent === "object"
             ? { sideAskParent: input.sideAskParent }
             : {}),
+          // Match the bounded initial session.get display window; persistence stays full.
+          conversationLimit: 10,
+          contentLimit: 64 * 1024,
+          toolContentLimit: 4096,
+          historyByteBudget: 512 * 1024,
+          historyRecordBudget: 256,
         });
       } catch (error: any) {
         if (error?.data?.errorCode === ErrorCodes.CONFLICT) {
@@ -373,6 +383,7 @@ export function registerSessionIpc({
     }
     if (!host) throw new Error("host unavailable");
     const res = await host.call("session.delete", { id });
+    releaseBrowserSession?.(id);
     await persistenceOutbox.dropSession(id);
     // Drop the session's pi-agent so a later session with the same id (or a
     // stale runtime) can't answer with this session's context.
@@ -499,11 +510,35 @@ export function registerSessionIpc({
   );
   handle(
     IPC.invoke.sessionReplaceMessages,
-    async (input: { sessionId: string; messages: unknown[]; withdrawLastUserId?: string }) => {
+    async (input: { sessionId: string; messages?: unknown[]; withdrawLastUserId?: string; smartStop?: SmartStopRequest }) => {
       if (!host) throw new Error("host unavailable");
       const sessionId = String(input?.sessionId || "");
       if (!sessionId) throw new Error("sessionId required");
       rejectNativeMutation(sessionId, "transcript replacement");
+      if (input.smartStop !== undefined) {
+        const smartStop = validateSmartStopRequest(sessionId, input.smartStop);
+        if (input.withdrawLastUserId) throw new Error("Conflicting transcript mutation modes");
+        const release = await acquireSessionOperation(sessionId);
+        try {
+          if (activeTurns.has(sessionId)) {
+            throw Object.assign(new Error("Cannot undo a prompt in a running session"), { errorCode: ErrorCodes.AGENT_BUSY });
+          }
+          await persistenceOutbox.flush(() => host);
+          if (persistenceOutbox.size(sessionId) > 0) {
+            throw Object.assign(new Error("Session messages are still being saved; smart stop was not applied"), { errorCode: ErrorCodes.CONFLICT });
+          }
+          // Release the stopped runtime before committing a destructive mutation.
+          // A cleanup failure must leave durable history untouched.
+          if (sidecar) {
+            sidecar.clearProjectInstructionRoot(sessionId);
+            sidecar.clearVendorAuthBindings(sessionId);
+            await sidecar.call("agent.disposeSession", { sessionId });
+          }
+          // Host revalidates the exact unanswered suffix under its RPC lock.
+          // Never forward input.messages; a conflicting tail remains untouched.
+          return await host.call("session.replaceMessages", { sessionId, smartStop });
+        } finally { release(); }
+      }
       if (input.withdrawLastUserId) {
         const release = await acquireSessionOperation(sessionId);
         try {

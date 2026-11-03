@@ -47,7 +47,7 @@ export async function onLoad() {
   await pi.agent.registerTool({
     name: "Browser",
     description:
-      "Drive AsterDesk's work-panel browser via CDP: snapshot the accessibility tree, click/fill by uid, screenshot, evaluate JavaScript, read console output, or send an allowlisted raw CDP method. Click and fill return a fresh accessibility snapshot by default, so use the returned tree to choose the next action instead of spending an extra snapshot turn. Call ToolSearch for \"browser\" or \"cdp\" to load this tool. Use BrowserPreview to open a workspace HTML file with live reload.",
+      "Drive this conversation's own browser tab via CDP: snapshot the accessibility tree, click/fill by uid, screenshot, evaluate JavaScript, read console output, or send an allowlisted raw CDP method. Other conversations have independent targets; switching the visible work panel does not redirect your actions. Background navigation and reads do not reveal the panel. Native backend mouse/key input supports owned background targets without stealing foreground focus. Embedded webview background click uses target-local synthetic element.click(), not trusted pointer events; unsupported elements fail without raw-input fallback. Target-local fill remains available. Background webview raw Input and bringToFront are rejected for focus safety; a focus error is not another project's browser lock. Click and fill return a fresh accessibility snapshot by default, so use the returned tree to choose the next action instead of spending an extra snapshot turn. Call ToolSearch for \"browser\" or \"cdp\" to load this tool. Use BrowserPreview to open a workspace HTML file with live reload.",
     risk: "medium",
     planSafeActions: PLAN_SAFE_ACTIONS,
     schema: {
@@ -56,7 +56,7 @@ export async function onLoad() {
         action: {
           type: "string",
           enum: ACTIONS,
-          description: "Operation to run against the visible work-panel guest.",
+          description: "Operation on the calling conversation's browser tab, not the globally visible page.",
         },
         url: { type: "string", description: "http(s) URL for action=navigate." },
         path: {
@@ -65,7 +65,7 @@ export async function onLoad() {
         },
         uid: {
           type: "string",
-          description: "Snapshot uid (e1, e2, …) for click/fill.",
+          description: "Opaque uid from this tab's latest snapshot for click/fill; never reuse another conversation's uid.",
         },
         text: { type: "string", description: "Text to type for action=fill." },
         expression: {

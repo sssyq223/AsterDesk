@@ -1,3 +1,4 @@
+import { isPreservedPageAdvance } from "../../lib/transcript-reading";
 import type { SessionDetail } from "@asterdesk/shared";
 import type { SessionHistoryReadOptions } from "../../lib/api";
 import { delegationIdForMessage } from "../../lib/subagent-panel";
@@ -65,7 +66,7 @@ export function createTranscriptReadingRuntime({ get, set }: StoreAccess, read: 
 
   function reportError(sessionId: string, pending: TranscriptView, error: unknown) {
     if (get().transcriptViews[sessionId] !== pending) return;
-    publish(sessionId, { ...pending, loading: null });
+    publish(sessionId, { ...pending, loading: null, pageRequest: undefined });
     if (get().activeSessionId === sessionId)
       get().showToast(error instanceof Error ? error.message : String(error), { variant: "error" });
   }
@@ -76,7 +77,7 @@ export function createTranscriptReadingRuntime({ get, set }: StoreAccess, read: 
       const { sessionId } = input;
       if (get().activeSessionId !== sessionId) return;
       const focus: TranscriptSearchTarget = { ...input, requestId: ++nextRequestId };
-      const previous: TranscriptView = { ...currentView(sessionId), loading: null };
+      const previous: TranscriptView = { ...currentView(sessionId), loading: null, pageRequest: undefined };
       const pending: TranscriptView = { ...previous, loading: "target" };
       publish(sessionId, pending);
       try {
@@ -127,7 +128,8 @@ export function createTranscriptReadingRuntime({ get, set }: StoreAccess, read: 
       if (view.loading || !(direction === "before" ? view.hasMoreBefore : view.hasMoreAfter))
         return;
       const limit = view.focus ? TRANSCRIPT_SEARCH_PAGE_SIZE : TRANSCRIPT_PAGE_SIZE;
-      const pending: TranscriptView = { ...view, loading: direction };
+      const pageRequest = {};
+      const pending: TranscriptView = { ...view, loading: direction, pageRequest };
       publish(sessionId, pending);
       try {
         const { session } = await read(sessionId, {
@@ -139,11 +141,13 @@ export function createTranscriptReadingRuntime({ get, set }: StoreAccess, read: 
           contentLimit: TRANSCRIPT_CONTENT_LIMIT,
           toolContentLimit: 4096,
         });
-        if (get().transcriptViews[sessionId] !== pending) return;
+        const current = get().transcriptViews[sessionId];
+        if (current?.pageRequest !== pageRequest) return;
         if (!session) throw new Error("Conversation no longer exists.");
-        publish(sessionId, extendTranscriptView(pending, session, direction));
+        publish(sessionId, extendTranscriptView(current, session, direction));
       } catch (error) {
-        reportError(sessionId, pending, error);
+        const current = get().transcriptViews[sessionId];
+        if (current?.pageRequest === pageRequest) reportError(sessionId, current, error);
       }
     },
   };
@@ -156,13 +160,19 @@ export function createTranscriptReadingRuntime({ get, set }: StoreAccess, read: 
         (view.focus || view.loading === "target") &&
         state.runningSessions[id] &&
         !previous.runningSessions[id];
+      const pageAdvanced = state.messages !== previous.messages &&
+        state.activeSessionId === id && previous.activeSessionId === id &&
+        isPreservedPageAdvance(view, previous.messages, state.messages);
+      if (view.preservedPageHead && state.messages !== previous.messages && state.activeSessionId === id) {
+        publish(id, { ...view, preservedPageHead: undefined });
+      }
       const rewritten =
         state.activeSessionId === id &&
         previous.activeSessionId === id &&
         !state.runningSessions[id] &&
         !previous.runningSessions[id] &&
         state.messages !== previous.messages &&
-        transcriptWasRewritten(previous.messages, state.messages);
+        !pageAdvanced && transcriptWasRewritten(previous.messages, state.messages);
       if (evicted || started || rewritten) returnToLatestTranscript(id);
     }
   }

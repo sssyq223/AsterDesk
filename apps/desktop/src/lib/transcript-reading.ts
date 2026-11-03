@@ -11,6 +11,10 @@ export type TranscriptSearchTarget = {
 /** One renderer reading range, shared by ordinary history and search navigation. */
 export type TranscriptView = {
   messages: UiMessage[];
+  /** Stable identity while a page is loading and its reading range grows. */
+  pageRequest?: object;
+  /** One-shot evidence for a bounded-page replacement, never an edit. */
+  preservedPageHead?: string;
   messageStart: number;
   messageEnd?: number;
   hasMoreBefore: boolean;
@@ -81,6 +85,7 @@ export function extendTranscriptView(
     hasMoreBefore: direction === "before" ? session.hasMoreBefore === true : view.hasMoreBefore,
     hasMoreAfter: direction === "after" ? session.hasMoreAfter === true : view.hasMoreAfter,
     loading: null,
+    pageRequest: undefined,
   };
 }
 
@@ -89,11 +94,17 @@ export function transcriptWasRewritten(previous: UiMessage[], next: UiMessage[])
   const current = new Map(next.map((message) => [message.id, message]));
   return previous.some((message) => {
     const replacement = current.get(message.id);
-    return (
-      !replacement ||
-      replacement.content !== message.content ||
-      replacement.activeRevision !== message.activeRevision
-    );
+    if (!replacement || replacement.role !== message.role ||
+        replacement.activeRevision !== message.activeRevision) return true;
+    if (replacement.content === message.content) return false;
+    // A final chunk or a full preview can arrive after the running flag clears.
+    // Keep the reading range (and its pending page owner) for proven append-only
+    // completion; an arbitrary idle edit must still retire the old snapshot.
+    const completingAssistant = message.role === "assistant" &&
+      (message.status === "streaming" || message.displayTruncated === true) &&
+      (replacement.status === "streaming" || replacement.status === "complete") &&
+      replacement.content.startsWith(message.content);
+    return !completingAssistant;
   });
 }
 
@@ -118,4 +129,110 @@ export function boundTranscriptToConversationPage(
     if (seen === groups) return messages.slice(index);
   }
   return messages;
+}
+
+type TranscriptWindow = { messageStart: number; hasMoreBefore: boolean };
+
+/** Display membership comes from the pane; payloads come from the latest cache.
+ * Reject missing identities rather than reviving a deleted retained row.
+ */
+export function currentDisplayedTranscript(displayed: UiMessage[], canonical: UiMessage[]): UiMessage[] {
+  const byId = new Map(canonical.map(message => [message.id, message]));
+  if (displayed.some(message => {
+    const current = byId.get(message.id);
+    return !current || current.role !== message.role || current.activeRevision !== message.activeRevision;
+  })) return [];
+  return displayed.map(message => byId.get(message.id)!);
+}
+
+/** Only a verified page replacement may shorten a complete row to its preview.
+ * Ordinary edit/delete reconciliation deliberately keeps its stricter semantics.
+ */
+function pageSuffixWasRewritten(previous: UiMessage[], next: UiMessage[]): boolean {
+  const byId = new Map(previous.map(message => [message.id, message]));
+  return transcriptWasRewritten(previous, next.map(message => {
+    const full = byId.get(message.id);
+    return full && full.status === "complete" && message.status === "complete" &&
+      message.role === full.role && message.activeRevision === full.activeRevision &&
+      message.displayTruncated === true && full.content.startsWith(message.content)
+      ? { ...message, content: full.content } : message;
+  }));
+}
+
+/** Preserve a proven retired prefix, without deriving physical offsets from IDs. */
+function preserveTranscriptPrefix(
+  view: TranscriptView | undefined,
+  previous: UiMessage[],
+  next: UiMessage[],
+  previousWindow: TranscriptWindow | undefined,
+  nextStart?: number,
+): TranscriptView | undefined {
+  if (!next.length) return view;
+  const boundary = previous.findIndex(message => message.id === next[0].id);
+  if (boundary < 0 || pageSuffixWasRewritten(previous.slice(boundary), next)) return view;
+  if (!view) {
+    if (boundary === 0 || !previousWindow) return view;
+    return {
+      messages: [...previous.slice(0, boundary), next[0]],
+      messageStart: previousWindow.messageStart,
+      messageEnd: nextStart === undefined ? undefined : nextStart + 1,
+      hasMoreBefore: previousWindow.hasMoreBefore,
+      hasMoreAfter: false,
+      focus: null,
+      loading: null,
+      preservedPageHead: next[0].id,
+    };
+  }
+  if (view.focus || view.hasMoreAfter || view.loading === "target" || !view.messages.length) return view;
+  const join = previous.findIndex(message => message.id === view.messages.at(-1)?.id);
+  if (join < 0 || boundary < join) return view;
+  if (boundary === join && view.preservedPageHead === next[0].id) return view;
+  const canonical = new Map(previous.map(message => [message.id, message]));
+  return {
+    ...view,
+    messages: dedupeSessionMessages([
+      ...view.messages.map(message => canonical.get(message.id) ?? message),
+      ...previous.slice(join + 1, boundary), next[0],
+    ]),
+    messageEnd: nextStart === undefined ? undefined : nextStart + 1,
+    preservedPageHead: next[0].id,
+  };
+}
+
+/** A physical latest-page advance is evidence, not an expansion of model input. */
+export function preserveTranscriptPageBridge(
+  view: TranscriptView | undefined,
+  previous: UiMessage[],
+  next: UiMessage[],
+  nextStart: number,
+  previousWindow?: TranscriptWindow,
+): TranscriptView | undefined {
+  const start = view?.messageStart ?? previousWindow?.messageStart;
+  if (start === undefined || nextStart <= start) return view;
+  return preserveTranscriptPrefix(view, previous, next, previousWindow, nextStart);
+}
+
+/** A local conversation clamp proves only a logical suffix, never a new cursor.
+ * Call before publishing paint-ahead, and only for an already retained pane.
+ */
+export function preserveTranscriptPaintAhead(
+  view: TranscriptView | undefined,
+  displayed: UiMessage[],
+  canonical: UiMessage[],
+  next: UiMessage[],
+  previousWindow?: TranscriptWindow,
+): TranscriptView | undefined {
+  const boundary = canonical.indexOf(next[0]);
+  if (!previousWindow || boundary <= 0 || next.length !== canonical.length - boundary ||
+      !next.every((message, index) => message === canonical[boundary + index])) return view;
+  return preserveTranscriptPrefix(view, currentDisplayedTranscript(displayed, canonical), next, previousWindow);
+}
+
+export function isPreservedPageAdvance(view: TranscriptView, previous: UiMessage[], next: UiMessage[]): boolean {
+  if (!view.preservedPageHead || next[0]?.id !== view.preservedPageHead) return false;
+  const first = previous.findIndex(row => row.id === view.preservedPageHead);
+  if (first < 0) return false;
+  const retained = new Set(view.messages.map(row => row.id));
+  return !pageSuffixWasRewritten(previous.slice(first), next) &&
+    previous.slice(0, first).every(row => retained.has(row.id));
 }

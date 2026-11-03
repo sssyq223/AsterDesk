@@ -131,10 +131,12 @@ export function Composer({
     !!s.activeSessionId && (s.selectingSessionId !== s.activeSessionId ||
       s.sessionHistory[s.activeSessionId]?.contentLimited === true),
   );
+  const contextSessionRunning = useAppStore((s) => !!s.activeSessionId && !!s.runningSessions[s.activeSessionId]);
+  const contextHistoryStart = useAppStore((s) => s.activeSessionId ? s.sessionHistory[s.activeSessionId]?.messageStart : undefined);
   const contextStatus = useContextUsageSnapshot(
     activeSessionSummary, liveMessages, sessionCompactions?.at(-1),
     resolveContextWindow(activeSessionSummary?.providerId, activeSessionSummary?.modelId, providerModels, providers),
-    activeRuntimeStatus, contextHistoryReady,
+    activeRuntimeStatus, contextHistoryReady, contextSessionRunning, contextHistoryStart,
   );
   // One inspector in the composer toolbar, always the newest turn with usage.
   const composerContextUsage = useMemo(

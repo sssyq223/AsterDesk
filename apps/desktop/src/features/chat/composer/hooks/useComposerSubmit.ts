@@ -29,7 +29,7 @@ type UseComposerSubmitOptions = {
   modelReady: boolean;
   sendBlocked: boolean;
   pasting: boolean;
-  waitForPasting: () => Promise<void>;
+  waitForPasting: () => Promise<void> | null;
   activeFileReferences: ComposerFileReference[];
   t: TFunction;
   sendPrompt: AppState["sendPrompt"];
@@ -198,6 +198,7 @@ export function useComposerSubmit({
   const submit = async (mode: boolean | "immediate" = false) => {
     const state = useAppStore.getState();
     const currentSessionId = state.activeSessionId;
+    if (draftKeyForSession(currentSessionId) !== draftKey) return;
     const currentText = draft.ref.current ? readEditorValue(draft.ref.current) : value;
     // Connection/admission latency belongs to one session and one input lane.
     // A pending initial send must not lock another session or its follow-ups;
@@ -211,9 +212,21 @@ export function useComposerSubmit({
     try {
     const steering = mode === true;
     const immediate = mode === "immediate";
-    if (pasting) await waitForPasting();
-    const submitReferences = pasting ? draft.fileReferencesRef.current : activeFileReferences;
-    const text = draft.ref.current ? readEditorValue(draft.ref.current) : value;
+    // The paste signal is synchronous; React's `pasting` value can still be
+    // false when paste and submit happen in the same event turn.
+    const pendingPaste = waitForPasting();
+    if (pendingPaste) await pendingPaste;
+    if (useAppStore.getState().activeSessionId !== currentSessionId) return;
+    const text = currentText;
+    if (draft.ref.current && readEditorValue(draft.ref.current) !== text) return;
+    const submittedDraft = draft.draftSnapshot(text);
+    const submitReferences = submittedDraft.fileReferences;
+    // Failed or restored optimistic references remain editable/removable, but
+    // cannot become a prompt or a durable queue entry.
+    if (submitReferences.some((reference) => /^pending:\/\//i.test(reference.path))) {
+      showToast(t("chat.pasteInProgress"), { variant: "error" });
+      return;
+    }
     const inlineContent = serializeInlineComposerFileReferences(text, submitReferences);
     const serializedContent = serializeComposerFileReferences(text, submitReferences);
     if (!serializedContent) return;
@@ -267,12 +280,15 @@ export function useComposerSubmit({
             showToast(t("errors.MODEL_NOT_CONFIGURED"), { variant: "error" });
             return;
           }
-          const submittedDraft = draft.draftSnapshot(text);
           const visibleDraft = text.trim();
           const visibleCommandEnd = visibleDraft.search(/\s/);
           const visibleCommandBody = visibleCommandEnd === -1
             ? "" : visibleDraft.slice(visibleCommandEnd).trim();
-          const bodyDraft = draft.draftSnapshot(visibleCommandBody);
+          const bodyDraft: ComposerDraftSnapshot = {
+            text: visibleCommandBody,
+            fileReferences: submitReferences.filter((reference) =>
+              !reference.token || visibleCommandBody.includes(reference.token)),
+          };
           // Match ordinary sends: clear before asynchronous mode admission,
           // never after the provider response (which may take minutes).
           draft.clearDraftForKey(submittedDraftKey);
@@ -332,7 +348,6 @@ export function useComposerSubmit({
       showToast(t("errors.MODEL_NOT_CONFIGURED"), { variant: "error" });
       return;
     }
-    const submittedDraft = draft.draftSnapshot(text);
     // A prompt accepted by Ctrl+Enter is inserted optimistically before the
     // provider round trip completes. Clear the submitted draft at the same
     // boundary for every send mode so the composer cannot show the same
