@@ -39,6 +39,8 @@ HTMLElement.prototype.scrollTo = function(options) {
 };
 let messages = [], running = false, bodyHeight = 0, visible = true, api, phase = 'mount', key = 0;
 let hasMore = false, viewport = 800, answerHeight = 40;
+let sessionLoading = false, settleInitial = false, olderReads = 0;
+const onLoadOlder = () => { olderReads++; return new Promise(() => {}); };
 const user = id => ({id, role:'user', content:id, timestamp:1});
 const root = createRoot(document.getElementById('root'));
 const scroller = () => document.getElementById('scroller');
@@ -47,11 +49,11 @@ const runway = () => parseFloat(content()?.style.getPropertyValue('--submitted-t
 const rowOffset = () => document.querySelector('[data-message-id="new"]')?.getBoundingClientRect().top - scroller().getBoundingClientRect().top;
 function Fixture() {
   api = useTranscriptScroll({sessionId:'fixture', messages, hasMoreBefore:hasMore,
-    sessionLoading:false, settleInitial:false, isRunning:running, askPending:false,
+    sessionLoading, settleInitial, onLoadOlder, isRunning:running, askPending:false,
     approvalPending:false, paneVisible:visible, searchTarget:null, readingWindow:false});
   return <div ref={api.wrapRef}><div id="scroller" ref={api.scrollRef} onScroll={api.handleScroll}
     style={{height:viewport,width:900,overflow:'auto',overflowAnchor:'none',contentVisibility:visible?'visible':'hidden'}}>
-    <div id="content" ref={api.contentRef} style={{paddingTop:'calc(40px + var(--transcript-history-fill, 0px))',paddingBottom:'calc(216px + var(--submitted-turn-runway, 0px))'}}>
+    <div id="content" ref={api.contentRef} style={{paddingTop:'40px',paddingBottom:'calc(216px + var(--submitted-turn-runway, 0px))'}}>
       <div style={{height:bodyHeight}} />
       {messages.map(m=><div key={m.id} data-message-id={m.id} style={{height:m.role==='assistant'?answerHeight:40}}>{m.content}</div>)}
     </div></div></div>;
@@ -120,17 +122,17 @@ window.resultPromise = (async () => {
     render(); await frame(); await frame();
     check(Math.abs(rowOffset()-before)<1.1, 'materialized two-line completion stays put at '+height);
     visible=false; render(); await frame();
-    const fill=content().style.getPropertyValue('--transcript-history-fill');
+    const padding=content().style.paddingTop;
     dock(240); await frame();
-    check(content().style.getPropertyValue('--transcript-history-fill')===fill, 'hidden pane does not write history geometry');
+    check(content().style.paddingTop===padding, 'hidden pane does not write history geometry');
     visible=true; render(); await frame();
     check(rowOffset()<=41, 'materialized revisit stays at natural top at '+height);
     key++; hasMore=true; render(); await frame(); await frame();
-    check(parseFloat(content().style.getPropertyValue('--transcript-history-fill'))>0, 'real older history retains short-page alignment at '+height);
+    check(rowOffset()<=41 && content().style.getPropertyValue('--transcript-history-fill')==='', 'short page with older history stays at natural top at '+height);
     hasMore=false; render();
-    check(rowOffset()<=41, 'prop-only history exhaustion clears alignment synchronously at '+height);
+    check(rowOffset()<=41, 'prop-only history exhaustion preserves natural top at '+height);
     hasMore=true; render();
-    check(parseFloat(content().style.getPropertyValue('--transcript-history-fill'))>0, 'prop-only history availability aligns synchronously');
+    check(rowOffset()<=41 && content().style.getPropertyValue('--transcript-history-fill')==='', 'prop-only history availability cannot add top filler');
     scroller().dispatchEvent(new WheelEvent('wheel',{deltaY:-40,bubbles:true}));
     const readerOffset=rowOffset(); hasMore=false; render();
     check(Math.abs(rowOffset()-readerOffset)<1.1, 'prop-only history update cannot move a reader');
@@ -177,6 +179,19 @@ window.resultPromise = (async () => {
     messages=[...messages,user('second')]; render(); await new Promise(resolve=>setTimeout(resolve,280));
     check(runway()>0 && Math.abs(parseFloat(getComputedStyle(content()).paddingTop)-40)<1.1, 'second submission replaces owner without reviving first top reserve');
   }
+  // The first short page enters immediately; a deliberately stalled older read
+  // cannot revive a mask, wait for three pages, or add top alignment space.
+  viewport=800; key++; visible=true; running=false; bodyHeight=0; answerHeight=40;
+  hasMore=true; sessionLoading=true; settleInitial=true; messages=[]; render();
+  check(api.coldEntryLoading, 'empty primary read retains its ordinary status');
+  messages=[user('new'),{id:'answer',role:'assistant',content:'ready',timestamp:2}];
+  sessionLoading=false; render();
+  check(!api.coldEntryLoading && !api.veilCovering && rowOffset()<=41, 'first page enters in its data commit without a stable-frame wait');
+  await frame(); await frame();
+  check(olderReads===0, 'entry does not request speculative prefill pages');
+  api.revealEarlierHistory(); await frame(); await frame();
+  check(olderReads===1 && api.loadingOlder, 'synthetic older read remains pending');
+  check(!api.coldEntryLoading && !api.veilCovering && rowOffset()<=41, 'pending older read keeps acquired rows at their natural top');
   root.unmount();
   return {checks,samples};
 })().catch(error=>({error:String(error),stack:error.stack,checks,samples,writes}));

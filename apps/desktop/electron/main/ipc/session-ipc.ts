@@ -242,8 +242,6 @@ export function registerSessionIpc({
           conversationLimit: 10,
           contentLimit: 64 * 1024,
           toolContentLimit: 4096,
-          historyByteBudget: 512 * 1024,
-          historyRecordBudget: 256,
         });
       } catch (error: any) {
         if (error?.data?.errorCode === ErrorCodes.CONFLICT) {

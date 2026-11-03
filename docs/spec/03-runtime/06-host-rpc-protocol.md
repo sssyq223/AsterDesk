@@ -366,10 +366,10 @@ to later refresh and inference; the vendor picker does not collect them.
   `INVALID_PARAMS` (1002). Large valid budgets are compared without allocating
   from or adding to them. Budgeted pages cap `conversationLimit` at ten;
   unbudgeted conversation reads retain their existing `1..50` behavior.
-  The UI requests `conversationLimit: 10`, `historyByteBudget: 524288` (512 KiB),
-  and `historyRecordBudget: 256`, alongside its existing `contentLimit` preview.
-  Before decoding full message records, the host selects the newest contiguous
-  complete conversations using the cached physical message offsets and request
+  Ordinary UI reads request `conversationLimit: 10` without either history budget,
+  retaining `contentLimit: 65536` and `toolContentLimit: 4096` display previews.
+  For callers explicitly supplying budgets, the host selects the newest contiguous
+  complete conversations before decoding, using cached physical offsets and request
   boundaries. It stops before adding an older conversation that would exceed
   either supplied budget, never skips a conversation, and always includes at
   least one complete conversation when the requested range is nonempty, even

@@ -445,7 +445,6 @@ function TranscriptBody({
       className={`thread-wrap${assistant ? " assistant-conversation" : ""}`}
       ref={wrapRef}
       data-transcript-settling={veilCovering ? "true" : undefined}
-      data-transcript-cold-entry={coldEntryLoading ? "true" : undefined}
     >
       {/* The minimap measures row positions against a rendered scroller. A
         * hidden pane has none, so measuring there would cache junk offsets and
@@ -475,7 +474,10 @@ function TranscriptBody({
         aria-live="polite"
         aria-busy={coldEntryLoading || undefined}
       >
-        <div className="thread-content" ref={contentRef} aria-hidden={coldEntryLoading || undefined} inert={coldEntryLoading || undefined}>
+        <div className="thread-content" ref={contentRef}>
+          {coldEntryLoading ? (
+            <div className="transcript-cold-entry-loading" role="status">{t("chat.loadingSession")}</div>
+          ) : null}
           <div
             ref={historyBoundaryRef}
             className="transcript-history-loading"
@@ -563,9 +565,6 @@ function TranscriptBody({
           ) : null}
         </div>
       </div>
-      {coldEntryLoading ? (
-        <div className="transcript-cold-entry-loading" role="status">{t("chat.loadingSession")}</div>
-      ) : null}
       {navigationLoading && !coldEntryLoading ? (
         <div className="transcript-navigation-loading" role="status">{t("chat.loadingSession")}</div>
       ) : null}

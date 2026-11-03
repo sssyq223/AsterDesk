@@ -182,16 +182,16 @@
 
 ### E2E-TRANSCRIPT-latest-page-continuity
 
-- On first entry after restart, return the latest underfilled page, then delay an
-  already-requested older page beyond 2.5 seconds. The entry cover must remain
-  until that page finishes and geometry settles, rather than reveal the lower
-  tail first and the upper history later. The 2.5-second budget stops additional
-  prefill reads; it does not interrupt an in-flight read. Keep the three-head cap.
-- Repeat with a failed page request: clear its loading owner and settle/reveal
-  the available page. Explicit user takeover must still release the entry cover.
-  Compare a normal 500-ms page with a slow 3-second page using real transcript
-  components; both should have only one covered-to-visible transition, after
-  the final visible row count is committed. Native restart acceptance is separate.
+- On first entry after restart, return an underfilled fixed ten-conversation
+  page, then delay a boundary-triggered older read beyond 2.5 seconds. Already
+  committed rows must remain visible and interactive for the entire wait; no
+  entry cover, hidden/inert body, three-head prefill or geometry gate is allowed.
+  Do not add top padding for unloaded history. While the older read is pending,
+  the same boundary cannot dispatch duplicates.
+- Repeat with a failed page request: clear its loading owner without removing
+  the available body. Resolve a slow read with historical user/assistant rows;
+  preserve the reader's message ID/offset as they prepend. Compare 500-ms and
+  4-second responses using real components; native acceptance remains separate.
 
 - With older history already loaded, let the running flag clear before the final
   assistant chunk arrives. Same-revision, append-only completion of an explicitly
@@ -221,20 +221,20 @@
 - Verify canonical edits and interior deletions still invalidate reading views;
   disjoint windows and search snapshots must not acquire guessed bridges.
 - Assert latest caches remain restricted to the returned page plus live tail;
-  10-conversation, 512-KiB/256-record request budgets and complete-round semantics
-  remain unchanged. Reading views must never feed runtime/model input.
+  fixed ten-conversation requests omit byte/record budgets and retain complete
+  rounds. Reading views must never feed runtime/model input.
 - Automated evidence: `transcript-reading.test.mjs` and
   `session-runtime-retirement.test.mjs`; native restart/session-switch acceptance
   is separate and is not implied by these store-level checks.
 
 
-### E2E-TRANSCRIPT-budgeted-tool-details
+### E2E-TRANSCRIPT-fixed-groups-tool-details
 
 - Use synthetic history with more than ten turns, a turn above 512 KiB / 256
   records, tool results above 64 KiB, and ordinary assistant text above 4 KiB.
 - Switch sessions, refresh, load earlier, and navigate a search hit. Verify UI
-  requests pass both budgets, ordinary pages retain complete turns (at most ten),
-  and one oversized turn remains accessible. Ordinary text retains its old cap.
+  ordinary requests omit both budgets: 23 groups page 10/10/3 even with groups
+  exceeding both former budgets. Search stays at 60; ordinary text retains its cap.
 - Collapsed tools make no detail requests. Open a display-truncated row and
   verify one exact-ID read, a busy state, and the original full text/copy value
   through the existing tool presentation. Execution truncation stays visible.
@@ -1641,6 +1641,16 @@ identify the platform validation still needed.
 
 #### E2E-011f: Send while running queues per-session prompts and supports Send now
 
+- **Image queue admission regression**: With A running, defer referenced-image
+  display loading and press Enter repeatedly on a saved image draft. Queue IPC
+  must occur once before display loading resolves; durable ACK/rejection remains
+  authoritative. Pending paste persistence and `pending://` references still
+  block admission. Late image success/failure and queue ACK/rejection after
+  navigation must not change B's draft or queue. Idle direct sends, steering,
+  and immediate sends retain the image handoff barrier; a turn ending during
+  persistence must also retain it. Automated submit + queue-slice coverage:
+  `apps/desktop/test/image-send-handoff.test.mjs` (deferred IPC/display promises;
+  not a real-provider E2E run).
 - **Preconditions**: Provider configured; session A can produce a delayed
   response with at least one completed tool batch; session B exists and is
   idle.
@@ -1996,22 +2006,18 @@ identify the platform validation still needed.
 
 #### E2E-144: Sending a prompt keeps the transcript at the latest turn
 
-- **Entry prefill and prepend ownership regression**: Open a cold session whose
-  folded recent page is shorter than the transcript viewport, then revisit it
-  after hiding the pane. Keep the existing entry veil until data, bounded older
-  prefill, dock geometry and bottom placement are stable. Delayed older pages
-  must not reveal an intermediate tail. Preparation requests at most three
-  distinct page heads and has a 2.5-second post-data fallback; failed/unchanged
+- **Immediate entry and prepend ownership regression**: Open a cold session
+  whose folded page is shorter than the transcript viewport, then revisit it
+  after hiding the pane. Show an ordinary loading status only while the initial
+  empty read is pending. Available rows must not wait for older pages, stable
+  dock geometry or an entry veil. No synthetic history top fill is permitted.
+  Normal visible-boundary pagination remains single-flight; failed/unchanged
   heads must not loop. Repeat with no older history and a visible changed-files
-  strip. During followed collapse, keep the conclusion on the same bottom edge
-  before/after older rows prepend; short-tail top alignment must shrink to zero
-  as rows grow and must never accumulate scrollable whitespace. Manual readers
-  instead retain their visible message ID/offset, including reader movement
-  while the request is pending. A submitted 80% answer runway must not trigger
-  automatic history fill or be replaced by short-tail alignment. Exercise slow
-  history, continued streaming, and switching away during a pending request.
-  Browser fixtures verify the source contract; packaged acceptance remains a
-  separate manual check.
+  strip. Manual readers retain their visible message ID/offset, including
+  movement while a request is pending. A submitted 80% answer runway must remain
+  independent of history pagination. Exercise slow history, continued streaming
+  and switching away during a pending request. Browser fixtures verify source
+  behavior; packaged acceptance remains a separate manual check.
 
 - **Long-turn collapse regression**: Stream a multi-screen process until the
   submitted answer runway has been consumed, then let completion automatically
@@ -13756,7 +13762,7 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   Unseen/evicted panes, unknown cursors, and edits do not manufacture continuity.
   Current streaming text/status never rolls back. Existing search/new-turn,
   regeneration, deletion, revision, and pending-page cancellation rules remain.
-  Requests retain the 10-conversation, 512 KiB, 256-record budgets.
+  Requests use fixed ten-conversation pages without byte/record budgets.
   Additional first-boundary checks: start with ten displayed groups, append an
   eleventh, switch away/back with the detail response delayed, and inspect the
   first synchronous state. The oldest displayed group must already be in the
@@ -14951,12 +14957,12 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Repeat history entry and manual prepend with assistant presentation enabled.
   Include consecutive physical pages containing only hidden `sessionMessage`
   records, followed by an ordinary visible user/assistant round.
-- Physical page progress must advance request deduplication and entry preparation
+- Physical page progress must advance ordinary boundary request deduplication
   even when the first visible message does not change. Reading anchors still
   reference visible rows; internal messages must never become visible.
-- Preserve the existing three-page/2.5-second entry budget and same-head retry
-  guard. Background notifications must not release submission runway, and the
-  shared stream/arrow/manual-return follow paths must retain their contracts.
+- Preserve the same-head retry guard without reintroducing entry prefill or
+  hiding available rows. Background notifications must not release submission
+  runway; stream/arrow/manual-return follow paths retain their contracts.
 
 
 #### Explicit bottom-arrow animation regression (E2E-144 extension)

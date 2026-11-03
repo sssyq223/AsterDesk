@@ -37,30 +37,17 @@ function pane(initial = {}) {
 }
 const sample = extra => ({loading:false,loadingOlder:false,eligible:true,canLoad:true,firstId:'a',scrollHeight:800,clientHeight:800,bodyHeight:800,width:900,inset:140,...extra});
 
-test('cold entry covers primary read and short/long page commits until preparation reveals once', () => {
-  for (const short of [false,true]) {
+test('first page immediately releases the loading status, even during an older read', () => {
+  for (const sessionLoading of [false,true]) {
     const render=pane(), preparation=new TranscriptEntryPreparation();
-    let time=0;
-    const step = value => {
-      const action=preparation.step(sample(value),time+=16);
-      if (action==='reveal') render().finishColdEntry();
-      return action;
-    };
-    const stable = value => { let action; for(let i=0;i<40;i++) { action=step(value); if(action!=='wait')break; } return action; };
     assert.equal(render().coldEntryLoading,true);
-    assert.equal(step({loading:true}),'wait');
-    assert.equal(render({hasRows:true,sessionLoading:false}).coldEntryLoading,true,'primary commit is not reveal');
-    if (short) {
-      assert.equal(stable({}),'load');
-      assert.equal(step({loadingOlder:true}),'wait');
-      assert.equal(render().coldEntryLoading,true);
-      assert.equal(step({firstId:'b',loadingOlder:true,bodyHeight:1800,scrollHeight:1800}),'wait');
-      assert.equal(render().coldEntryLoading,true,'page rows remain covered during commit');
-    }
-    assert.equal(stable({firstId:'b',bodyHeight:1800,scrollHeight:1800}),'reveal');
-    assert.equal(render().coldEntryLoading,false);
-    assert.equal(render({hasRows:false,sessionLoading:true}).coldEntryLoading,false,'selection/running/revalidation cannot re-arm');
+    assert.equal(preparation.step(sample({loading:true})), 'wait');
+    assert.equal(render({hasRows:true,sessionLoading}).coldEntryLoading,false,'rows are readable in their first commit');
+    assert.equal(preparation.step(sample({loadingOlder:true})), 'reveal','a stalled older read cannot conceal rows');
+    assert.equal(render({hasRows:false,sessionLoading:true}).coldEntryLoading,false,'revalidation cannot re-arm');
   }
+  const empty=pane();
+  assert.equal(empty({sessionLoading:false}).coldEntryLoading,false,'empty or failed primary read releases status');
 });
 
 test('warm, new, reading and search mounts never conceal; navigation and reader takeover release cold', () => {
@@ -80,7 +67,7 @@ test('warm, new, reading and search mounts never conceal; navigation and reader 
   assert.equal(render().coldEntryLoading,false,'reader ownership wins even during primary read');
 });
 
-test('real transcript renders a truthful cold status with mounted measurable content, never a warm mask', async () => {
+test('real transcript renders an in-flow initial status without hiding or disabling loaded rows', async () => {
   const server=await createServer({root:fileURLToPath(new URL('..',import.meta.url)),configFile:false,
     server:{middlewareMode:true,hmr:false,ws:false},esbuild:{jsx:'automatic'},appType:'custom',
     optimizeDeps:{noDiscovery:true,include:[]}});
@@ -91,9 +78,10 @@ test('real transcript renders a truthful cold status with mounted measurable con
       sessionId:'synthetic-cold-entry',messages:[],isRunning:false,sessionLoading:true,settleInitial:true,...extra,
     })));
     const cold=render({});
-    assert.match(cold,/data-transcript-cold-entry="true"/);
+    assert.doesNotMatch(cold,/data-transcript-cold-entry/);
     assert.match(cold,/class="thread-scroll"/);
-    assert.match(cold,/class="thread-content" aria-hidden="true" inert=""/);
+    assert.match(cold,/class="thread-content"><div class="transcript-cold-entry-loading"/);
+    assert.doesNotMatch(cold,/class="thread-content"[^>]*(?:aria-hidden|inert)/);
     assert.ok(cold.includes(`<div class="transcript-cold-entry-loading" role="status">${i18n.t('chat.loadingSession')}</div>`));
     for (const extra of [
       {messages:[{id:'u',role:'user',content:'REAL_HISTORY',createdAt:'2026-01-01T00:00:00Z'}]},
@@ -105,9 +93,10 @@ test('real transcript renders a truthful cold status with mounted measurable con
       if (extra.messages) assert.match(html,/REAL_HISTORY/);
     }
     const css=read('../src/styles/chat-shell.css');
-    const rule=css.match(/\.thread-wrap\[data-transcript-cold-entry="true"\][^{]*\{([^}]+)\}/)?.[1];
-    assert.match(rule,/visibility: hidden/);
-    assert.doesNotMatch(rule,/display:|content-visibility:|opacity:|transition:|animation:/);
+    assert.doesNotMatch(css,/data-transcript-cold-entry/);
+    const rule=css.match(/\.transcript-cold-entry-loading\s*\{([^}]+)\}/)?.[1];
+    assert.ok(rule);
+    assert.doesNotMatch(rule,/position:|inset:|visibility:|opacity:|transition:|animation:/);
     assert.doesNotMatch(css,/transcript-settle-veil|transcript-skeleton-line/);
     const scroll=read('../src/features/chat/transcript/hooks/useTranscriptScroll.ts');
     assert.match(scroll,/if \(action === "reveal"\) \{\s*setVeilPhase\("leaving"\);\s*finishColdEntry\(\);/);

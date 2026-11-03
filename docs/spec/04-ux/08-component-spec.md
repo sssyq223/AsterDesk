@@ -2102,8 +2102,8 @@ twice.
   a run that printed nothing opens on an empty body, not on its arguments.
 - Every block exposes a compact copy action that copies the full payload, not
   the visible slice.
-- Historical UI windows request at most ten complete conversations with soft
-  512 KiB / 256-record budgets; one oversized conversation remains readable.
+- Historical UI windows request ten complete conversations (or all remaining),
+  without byte/record budgets; long groups never reduce the group count.
   Tools use a 4 KiB display preview while ordinary text keeps the 64 KiB limit.
 - A display-truncated tool loads its exact complete message only when opened.
   Loading and recoverable errors remain visible alongside the preview. Full

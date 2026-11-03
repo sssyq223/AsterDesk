@@ -293,6 +293,13 @@ const { ComposerAttachmentRecovery } = load("features/chat/composer/ComposerImag
   "../../../components/ContextMenu": {}, "../../../components/icons": {},
   "../../../stores/app-store": {}, "../../../lib/copy-image-to-clipboard": {},
 });
+
+test("saving attachments render no recovery text or empty recovery container", () => {
+  const controller = { recovery: [], retryAttachment() {}, removePendingAttachment() {} };
+  assert.equal(ComposerAttachmentRecovery({ controller, disabled: false }), null);
+  controller.recovery = [{ path: "pending://clipboard/image", name: "clipboard-image.png", status: "saving" }];
+  assert.equal(ComposerAttachmentRecovery({ controller, disabled: false }), null);
+});
 const recoveryUI = (controller) => ComposerAttachmentRecovery({ controller, disabled: false });
 const retryButton = (tree) => tree.props.children[0].props.children[2];
 
@@ -308,7 +315,7 @@ for (const repeatFailure of [false, true]) {
     const button = retryButton(recoveryUI(controller));
     button.props.onClick(); button.props.onClick(); await tick();
     assert.equal(f.saves.length, 2); assert.equal(f.saves[1].payload, f.saves[0].payload);
-    assert.equal(retryButton(recoveryUI(f.render().attachments)).props.disabled, true);
+    assert.equal(recoveryUI(f.render().attachments), null);
     if (repeatFailure) {
       f.saves[1].reject(new Error("still busy")); await tick(); f.flush();
       controller = f.render().attachments; assert.equal(controller.recovery[0].status, "failed");

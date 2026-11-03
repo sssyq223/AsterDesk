@@ -1,6 +1,6 @@
 import { startingQueuedUserMessageId } from "../../../../lib/queued-turn-presentation";
 import { animateSubmittedScroll, type SubmittedScrollMotion } from "../../../../lib/submitted-turn-scroll";
-import { alignTranscriptTail, TranscriptEntryPreparation } from "../../../../lib/transcript-page-layout";
+import { TranscriptEntryPreparation } from "../../../../lib/transcript-page-layout";
 import { useColdTranscriptEntry } from "./useColdTranscriptEntry";
 import { captureHistoryAnchor, restoreHistoryAnchor, type HistoryAnchor } from "../../../../lib/transcript-history-anchor";
 import {
@@ -186,7 +186,6 @@ export function useTranscriptScroll({
       contentRef.current.style.paddingTop = topSpace.paddingTop;
       submittedTopSpaceRef.current = null;
     }
-    if (contentRef.current) alignTranscriptTail(el, contentRef.current, hasMoreBefore);
     const targetTop = Math.max(0, el.scrollHeight - el.clientHeight);
     // An explicit jump owns its animation. Stream/dock/layout reconciliation
     // updates its destination instead of aborting it with a native auto scroll.
@@ -261,10 +260,8 @@ export function useTranscriptScroll({
       `[data-message-id="${CSS.escape(latestUser.id)}"]`,
     );
     if (!row) return false;
-    // A new submission owns its own 80% runway, not the previous tail alignment.
-    content.style.removeProperty("--transcript-history-fill");
     // With no earlier rows, scrollTop cannot become negative to reach the 20%
-    // band. Reserve only that missing top space, separately from history fill.
+    // band. Reserve only that missing top space for this submission.
     if (submittedTopSpaceRef.current) content.style.paddingTop = submittedTopSpaceRef.current.paddingTop;
     const topInset = Number.parseFloat(getComputedStyle(content).paddingTop) || 0;
     const bottomInset = Math.max(0, (Number.parseFloat(getComputedStyle(content).paddingBottom) || 0) - submittedTurnRunwayRef.current);
@@ -668,7 +665,6 @@ export function useTranscriptScroll({
       settledHistoryAnchorRef.current = null;
       scrollToBottom();
     } else {
-      contentRef.current?.style.removeProperty("--transcript-history-fill");
       const restored = historyAnchorRef.current && restoreHistoryAnchor(el, historyAnchorRef.current);
       settledHistoryAnchorRef.current = restored ? historyAnchorRef.current : null;
       if (!restored) el.scrollTop += Math.max(0, el.scrollHeight - previousHeight);
@@ -1036,8 +1032,7 @@ export function useTranscriptScroll({
     () => (liveTailIndex >= 0 ? entries.slice(liveTailIndex + 1) : entries),
     [entries, liveTailIndex],
   );
-  // Preparation also runs for warm layout, but only an initially empty durable
-  // read may conceal content. This latch is never re-armed by selection or runs.
+  // Only the first empty durable read shows a status; loaded rows remain readable.
   const { coldEntryLoading, finishColdEntry } = useColdTranscriptEntry({
     hasRows: entries.length > 0,
     sessionLoading,
@@ -1097,44 +1092,19 @@ export function useTranscriptScroll({
     onPosition: recordScrollPosition,
   });
 
-  // Keep the latest page state without restarting the navigation budget on
-  // every loading/stream render. Hidden panes cancel sampling and start fresh.
-  const entrySnapshotRef = useRef({ sessionLoading, hasMoreBefore, firstId: historyPageHead, loadOlder });
-  entrySnapshotRef.current = { sessionLoading, hasMoreBefore, firstId: historyPageHead, loadOlder };
-  useEffect(() => {
+  // Primary data is enough to enter. Paging and layout changes never delay
+  // readable rows or issue speculative prefill reads. Hidden panes do no work.
+  useLayoutEffect(() => {
     if (!veilCovering || !paneVisible) return;
-    const el = scrollRef.current;
-    const content = contentRef.current;
-    if (!el || !content) return;
-    const preparation = new TranscriptEntryPreparation();
-    let frame = 0;
-    const sample = () => {
-      frame = 0;
-      if (pinnedRef.current) scrollToBottom();
-      const current = entrySnapshotRef.current;
-      const action = preparation.step({
-        loading: current.sessionLoading,
-        loadingOlder: historyLoadRef.current !== null,
-        eligible: !readingWindow && !searchTarget && !userReleasedFollowRef.current && !submittedTurnActiveRef.current,
-        canLoad: current.hasMoreBefore,
-        firstId: current.firstId,
-        scrollHeight: el.scrollHeight,
-        clientHeight: el.clientHeight,
-        bodyHeight: content.getBoundingClientRect().height,
-        width: el.clientWidth,
-        inset: Number.parseFloat(getComputedStyle(content).paddingBottom) || 0,
-      }, performance.now());
-      if (action === "load") current.loadOlder(true);
-      if (action === "reveal") {
-        setVeilPhase("leaving");
-        finishColdEntry();
-        return;
-      }
-      frame = requestAnimationFrame(sample);
-    };
-    frame = requestAnimationFrame(sample);
-    return () => cancelAnimationFrame(frame);
-  }, [paneVisible, readingWindow, searchTarget, scrollToBottom, veilCovering, finishColdEntry]);
+    const action = new TranscriptEntryPreparation().step({
+      loading: sessionLoading && entries.length === 0,
+      eligible: !readingWindow && !searchTarget && !userReleasedFollowRef.current && !submittedTurnActiveRef.current,
+    });
+    if (action === "reveal") {
+      setVeilPhase("leaving");
+      finishColdEntry();
+    }
+  }, [paneVisible, readingWindow, searchTarget, sessionLoading, entries.length, veilCovering, finishColdEntry]);
 
   useEffect(() => {
     if (veilPhase !== "leaving") return;

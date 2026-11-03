@@ -70,8 +70,6 @@ export function createTranscriptSlice({
       conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
       contentLimit: 64 * 1024,
       toolContentLimit: 4096,
-      historyByteBudget: 512 * 1024,
-      historyRecordBudget: 256,
     });
     if (!detail.session) return;
     const page = detail.session.messages;
@@ -557,7 +555,7 @@ export function createTranscriptSlice({
         try {
           const detail = await api.getSession(sessionId, {
             conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE, contentLimit: 64 * 1024,
-            toolContentLimit: 4096, historyByteBudget: 512 * 1024, historyRecordBudget: 256,
+            toolContentLimit: 4096,
           });
           if (detail.session && isOriginalTurn()) {
             const rows = stoppedRows(detail.session.messages ?? []);

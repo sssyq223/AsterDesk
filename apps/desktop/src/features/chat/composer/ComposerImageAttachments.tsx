@@ -12,11 +12,13 @@ export function ComposerAttachmentRecovery({ controller, disabled }: {
   disabled: boolean;
 }) {
   const { t } = useTranslation();
+  const recovery = controller.recovery.filter((item) => item.status !== "saving");
+  if (recovery.length === 0) return null;
   return <div aria-live="polite">
-    {controller.recovery.map((item) => <div key={item.path}>
+    {recovery.map((item) => <div key={item.path}>
       <span>{item.name}: {t(`chat.attachmentSave.${item.status}`)}</span>{" "}
       {item.status !== "unavailable" && <button type="button"
-        disabled={disabled || item.status === "saving"}
+        disabled={disabled}
         onClick={() => { void controller.retryAttachment(item.path); }}
       >{t("chat.attachmentSave.retry")}</button>}
       <button type="button" disabled={disabled}

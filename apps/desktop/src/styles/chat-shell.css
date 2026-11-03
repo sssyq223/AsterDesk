@@ -230,19 +230,10 @@
   display: none;
 }
 
-/* Keep real rows laid out for bounded entry preparation, without partial paints.
- * The scroller remains hit-testable so reader input can take ownership. */
-.thread-wrap[data-transcript-cold-entry="true"] > .thread-scroll > .thread-content {
-  visibility: hidden;
-}
-
+/* Ordinary in-flow status for the first empty read, never a content mask. */
 .transcript-cold-entry-loading {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding-bottom: var(--composer-dock-height, 168px);
-  pointer-events: none;
+  padding: 20px 0;
+  text-align: center;
   color: var(--ds-text-muted);
   font-size: var(--text-sm);
 }
@@ -304,7 +295,7 @@
   /* The docked composer has 20px side rails. Keep transcript prose on the
      same inner edge so tool rows and completion text do not sit wider than
      the input box. */
-  padding: calc(20px + var(--transcript-history-fill, 0px)) 20px calc(
+  padding: 20px 20px calc(
     var(--composer-dock-height, 228px) + 8px +
       var(--submitted-turn-runway, 0px)
   );
@@ -514,7 +505,7 @@
 :root[data-platform="win32"] .thread-content,
 :root[data-platform="linux"] .thread-content,
 :root[data-platform="darwin"] .thread-content {
-  padding-top: calc(var(--ds-toolbar-height) + var(--transcript-history-fill, 0px));
+  padding-top: var(--ds-toolbar-height);
 }
 
 

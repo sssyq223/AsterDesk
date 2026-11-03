@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useState } from "react";
 
-/** A pane may conceal only its first, empty durable-history load. Never re-arm. */
+/** Show a status only during the first empty durable-history read. Never re-arm. */
 export function useColdTranscriptEntry({
   hasRows,
   sessionLoading,
@@ -20,10 +20,10 @@ export function useColdTranscriptEntry({
   const finishColdEntry = useCallback(() => setPending(false), []);
   // Navigation takes ownership immediately, and returning to latest cannot re-arm.
   useLayoutEffect(() => {
-    if (readingWindow || searching) finishColdEntry();
-  }, [readingWindow, searching, finishColdEntry]);
+    if (hasRows || !sessionLoading || readingWindow || searching) finishColdEntry();
+  }, [hasRows, sessionLoading, readingWindow, searching, finishColdEntry]);
   return {
-    coldEntryLoading: pending && !readingWindow && !searching,
+    coldEntryLoading: pending && !hasRows && sessionLoading && !readingWindow && !searching,
     finishColdEntry,
   };
 }

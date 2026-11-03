@@ -640,28 +640,23 @@ may be retained while exactly one workspace supplies the visible shell context.
   retained pane restores that pane's own follow state and offset instead: still
   pinned re-anchors to the bottom, scrolled up returns to the same offset.
   Neither path animates through history or exposes another session's position.
-  A complete short conversation stays at its natural top; only a page with
-  known earlier history may add bounded top alignment space before prepending.
-  This history space is separate from the submitted prompt's answer runway;
-  short completion must not consume that runway or jump the prompt to bottom.
-  Cursor-only eligibility changes reconcile in the same layout commit, unless
-  the reader or hidden pane owns the position. A fresh single-user pane without
+  Short history keeps its natural height, including pages with older history.
+  Never invent top alignment space to represent unloaded rows. This is separate
+  from the submitted prompt's answer runway: short completion must not consume
+  that runway or jump the prompt to bottom. A fresh single-user pane without
   earlier history acquires submission ownership only on a running/start signal.
   When no earlier row permits scrolling to the 20% readable-band target, reserve
-  the missing top space independently of history fill; short completion preserves
-  that anchor and its remaining answer runway. Completed history is not a send.
+  the missing submission top space independently; completed history is not a send.
   On runway exhaustion, release only the bottom reserve: keep first-turn top
   geometry until real overflow can absorb its removal in the same followed
   bottom write. Retained-pane reveal and resize obey that guard; manual reading
   never cleans it up. A subsequent submission measures its own anchor afresh.
-- A first open whose history exceeds the initial mount budget settles under an
-  opaque skeleton veil (D287). The veil is in the same commit as the bounded
-  first paint, covers the scroller but not the composer, and lifts only once the
-  scroller's `scrollHeight` and `clientHeight` have read the same for three
-  consecutive frames, or after a 600ms cap. Every sampled frame re-pins a pinned
-  transcript, so the frame the veil reveals is already at the newest turn. The
-  minimap and the jump control mount after the veil lifts. Short transcripts
-  never show the veil.
+- Initial empty reads show a localized loading status in normal flow. Render
+  available history immediately; do not hide or make it inert while waiting for
+  geometry stabilization or older pages. Entry does not prefill three pages.
+  Warm reveals and background refreshes must not conceal already readable rows.
+  Older-page loading preserves the current body and its reading anchor. These
+  rules supersede the historical D287 entry veil behavior.
 - Auto-scroll to bottom on each new token group (throttled: check every 100ms, not every token)
 - The first upward manual scroll movement pauses auto-scroll immediately and
   cancels any pending follow frame; small trackpad deltas must not snap back to

@@ -662,8 +662,8 @@ for (const refreshWhileAway of [false, true]) {
     await reading.loadTranscriptPage("old", "before");
     assert.equal(calls[0].messageBefore, 40, "older paging uses the original physical cursor");
     assert.equal(calls[0].conversationLimit, 10);
-    assert.equal(calls[0].historyByteBudget, 512 * 1024);
-    assert.equal(calls[0].historyRecordBudget, 256);
+    assert.equal(calls[0].historyByteBudget, undefined);
+    assert.equal(calls[0].historyRecordBudget, undefined);
     assert.deepEqual(visible(f.get()).map(m => m.id), ["earlier", "oldAI", "currentUser", "stream"]);
     f.set({ messages: [currentUser, { ...stream, status: "complete", content: "current partial completed" }], runningSessions: {} });
     assert.equal(visible(f.get()).at(-1).status, "complete");

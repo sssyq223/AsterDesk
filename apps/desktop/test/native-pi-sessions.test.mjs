@@ -362,7 +362,7 @@ test("desktop session fork keeps the existing host contract", async () => {
   assert.equal(result.session.id, "desktop-child");
   assert.deepEqual(hostCalls, [{
     method: "session.fork",
-    input: { sessionId: "desktop-parent", title: "Child", throughMessageId: "m1" },
+    input: { sessionId: "desktop-parent", title: "Child", throughMessageId: "m1", conversationLimit: 10, contentLimit: 65536, toolContentLimit: 4096 },
   }]);
 });
 
