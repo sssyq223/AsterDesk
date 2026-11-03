@@ -1,4 +1,5 @@
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
+import { hasContextEstimate } from "../../lib/context-usage-snapshot";
 import {
   boundTranscriptToConversationPage,
   preserveTranscriptPaintAhead,
@@ -376,6 +377,44 @@ export function createSessionSlice({
       const selection = runtime.beginSessionSelection(id, intent);
       const stateAtStart = get();
       const runningAtSelection = stateAtStart.runningSessions[id] === true;
+      // Start the read with the page, not from a post-paint composer effect.
+      // Never wait for it: a stalled context reader must not conceal ready rows.
+      let contextSource = stateAtStart.sessions.find(session => session.id === id);
+      // History navigation can precede list hydration. In that case defer the
+      // status read until the detail establishes identity; do not guess a source.
+      let detailContextSource: SessionSummary | undefined;
+      const contextStatusAtStart = stateAtStart.agentStatuses[id];
+      let preparedContext: Awaited<ReturnType<typeof api.getStatus>>["status"] | undefined;
+      let committedMessages = stateAtStart.activeSessionId === id ? stateAtStart.messages : undefined;
+      let contextInvalidated = false;
+      let pageCommitted = false;
+      const contextPatch = (state: AppState) => {
+        const current = state.sessions.find(session => session.id === id) ?? detailContextSource;
+        const mark = state.sessionCompactions[id]?.at(-1);
+        if (!preparedContext || !contextSource || !current ||
+          contextInvalidated || !runtime.navigationIntentIsCurrent(intent) ||
+          state.agentStatuses[id] !== contextStatusAtStart ||
+          state.runningSessions[id] || runningAtSelection ||
+          contextStatusAtStart?.isRunning || contextStatusAtStart?.currentTurnId ||
+          current.source !== contextSource.source || current.updatedAt !== contextSource.updatedAt ||
+          current.messageCount !== contextSource.messageCount || current.providerId !== contextSource.providerId ||
+          current.modelId !== contextSource.modelId || current.thinkingLevel !== contextSource.thinkingLevel ||
+          preparedContext.sessionId !== id || preparedContext.modelId !== current.modelId ||
+          preparedContext.isRunning || preparedContext.currentTurnId || !hasContextEstimate(preparedContext) ||
+          (preparedContext.contextGeneration ?? 0) !== (mark?.generation ?? 0)) return {};
+        return { agentStatuses: { ...state.agentStatuses, [id]: preparedContext } };
+      };
+      const readEntryContext = async () => {
+        try {
+          preparedContext = (await api.getStatus(id)).status;
+          // If the page won the race, publish only against that exact projection.
+          // A newer live status, navigation, model or transcript owns its own read.
+          if (pageCommitted && get().activeSessionId === id && get().messages === committedMessages) {
+            set(state => contextPatch(state));
+          }
+        } catch { /* The hook retains foreground retries; unknown is never zero. */ }
+      };
+      if (contextSource) void readEntryContext();
       if (runningAtSelection) runtime.liveSessionTranscripts.add(id);
       if (stateAtStart.activeSessionId) {
         runtime.cacheSessionTranscript(
@@ -406,6 +445,14 @@ export function createSessionSlice({
       ) => {
         const record = opts?.record !== false;
         const commit = (state: AppState) => {
+          // An optimistic prompt can precede running/status publication. Never
+          // attach the entry read to that newer request, even if the page wins.
+          if (state.activeSessionId === id && committedMessages && state.messages !== committedMessages) {
+            contextInvalidated = true;
+          }
+          const context = !revalidating ? contextPatch(state) : {};
+          committedMessages = messages;
+          pageCommitted = !revalidating;
           const view = state.transcriptViews[id];
           // Local clamping happens before the durable page reports its physical
           // boundary. Retain only previously displayed rows, in the same commit
@@ -415,6 +462,7 @@ export function createSessionSlice({
                 paintAheadSource, messages, state.sessionHistory[id])
             : view;
           return {
+            ...context,
             ...(state.activeSessionId === id ? {} : switchWorkPanelSession(state, id)),
             ...retainSessionPane(state, id, messages),
             ...(preserved && preserved !== view
@@ -516,6 +564,35 @@ export function createSessionSlice({
         } else {
           detail = await detailPromise;
           if (!runtime.navigationIntentIsCurrent(intent)) return;
+          if (!contextSource && detail.session?.id === id) {
+            const loaded = detail.session;
+            // Publish only list metadata: detail can contain base64 message bodies,
+            // navigation parents and retained compaction tails. Composer needs the
+            // same identity as the status guard, not a private selection fallback.
+            const bounded: SessionSummary = {
+              id: loaded.id, source: loaded.source, capabilities: loaded.capabilities,
+              readOnlyReason: loaded.readOnlyReason, sideAskParent: loaded.sideAskParent,
+              title: loaded.title, messageCount: loaded.messageCount,
+              projectPath: loaded.projectPath, modelId: loaded.modelId,
+              providerId: loaded.providerId, mode: loaded.mode,
+              thinkingLevel: loaded.thinkingLevel, permissionMode: loaded.permissionMode,
+              supportsReasoning: loaded.supportsReasoning, supportsVision: loaded.supportsVision,
+              supportedThinkingLevels: loaded.supportedThinkingLevels,
+              updatedAt: loaded.updatedAt, createdAt: loaded.createdAt,
+            };
+            detailContextSource = bounded;
+            contextSource = bounded;
+            set(state => {
+              // A concurrent list/configuration update owns its summary, including
+              // a changed source. Never replace it with this older detail.
+              if (!runtime.navigationIntentIsCurrent(intent) ||
+                state.sessions.some(session => session.id === id) ||
+                state.runningSessions[id] || state.agentStatuses[id] !== contextStatusAtStart ||
+                contextStatusAtStart?.isRunning || contextStatusAtStart?.currentTurnId) return {};
+              return { sessions: decorateSessions([...state.sessions, bounded], state.sessionMeta) };
+            });
+            void readEntryContext();
+          }
           // The project path only arrives with the detail, so this alignment
           // cannot start earlier - but it still must not gate the commit.
           void runtime.queueWorkspaceAlignment(() =>

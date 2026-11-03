@@ -1758,8 +1758,13 @@ Single message render — either user (plaintext) or assistant (markdown streami
   Occupancy and remaining capacity instead use the effective runtime context
   estimate or its identity- and generation-matched display cache; historical
   provider usage is never a substitute. Unknown occupancy displays `—`, not
-  zero. Opening an existing session actively reads status without sending a
-  prompt or creating an Agent. Missing estimates retry at 400, 1200, 3000 and
+  zero. Opening an existing session starts status alongside the bounded message
+  page, without sending a prompt or creating an Agent. A validated status that
+  finishes first is published atomically with the loaded page; a slower or failed
+  status never delays the transcript or introduces a hidden loading veil. Exact
+  cached estimates remain eligible under the existing identity checks. Truly
+  unknown context still displays loading/`—`; entry cannot guarantee a number
+  under every backend condition. Missing estimates retry at 400, 1200, 3000 and
   6000 ms, then back off to 30 seconds and a 60-second cap while foreground
   and unknown. Success, hiding, switching and unmount stop scheduled reads.
   Backend readiness, focus, visibility and reconnect can accelerate recovery.

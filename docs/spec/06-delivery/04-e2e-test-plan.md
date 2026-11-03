@@ -14879,6 +14879,19 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Cold context estimates do not prepare an Agent launch
 
+- Start a cold selection with independently deferred message-page and context
+  replies. Both reads start immediately. Context-first publishes valid numbers
+  and image authority in the same store transition as the loaded rows; page-first
+  displays the rows without waiting and adopts context later. Repeat with exact
+  cached context and a retained warm pane. No loading veil is introduced.
+- Navigate away, change provider/model, install a checkpoint, publish live usage,
+  or insert an optimistic new prompt before either reply. Old entry context must
+  not overwrite the newer request. Reject context and verify no unhandled promise
+  rejection, no blocked transcript, and no fabricated zero. Unknown may remain
+  loading/`—` until the existing foreground retry obtains authoritative data.
+- Deterministic coverage: `apps/desktop/test/session-entry-context.test.mjs`,
+  `context-usage-snapshot.test.mjs`, and `session-switch-performance.test.mjs`.
+
 - Cold-open an existing native-model session without sending a prompt. Restore
   its durable context and checkpoint through the read-only status path, using
   the same provider/model metadata and configured window as the launch path.
