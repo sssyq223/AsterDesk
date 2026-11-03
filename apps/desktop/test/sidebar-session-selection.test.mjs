@@ -715,3 +715,138 @@ for (const running of [true, false]) {
     assert.equal(calls[0].messageBefore, 40);
   });
 }
+
+
+for (const withView of [false, true]) {
+  for (const prefetch of [false, true]) {
+    test(`warm same-window preview preserves hydrated bodies (view=${withView}, prefetch=${prefetch})`, async () => {
+      const f = fixture();
+      f.connectTranscriptLifecycle();
+      const { transcriptViewMessages } = f.load(resolve(src, "lib/transcript-reading.ts"));
+      const full = { ...message("reply"), role: "assistant", status: "complete",
+        createdAt: "2026-01-01T00:00:00Z", activeRevision: 1, content: "x".repeat(70000), model: "old" };
+      const prompt = { ...message("prompt"), status: "complete" };
+      const rows = [prompt, full, { ...full, id: "same-text-distinct-id" }];
+      f.set({ runningSessions: {}, messages: rows, sessionHistory: { old: { messageStart: 100, hasMoreBefore: true } } });
+      if (withView) f.set({ transcriptViews: { old: { messages: [message("reading-old"), prompt],
+        messageStart: 80, hasMoreBefore: true, hasMoreAfter: false, focus: null, loading: null } } });
+      const awayRequest = f.request("a");
+      const away = f.get().selectSession("a"); awayRequest.resolve(detail("a")); await away;
+      const pending = f.request("old");
+      const incoming = rows.map(row => row.role === "assistant"
+        ? { ...row, content: row.content.slice(0, 65536), displayTruncated: true, model: "latest" } : row);
+      const response = { session: { ...summary("old"), messages: incoming, messageStart: 100, hasMoreBefore: true } };
+      const start = f.snapshots.length;
+      if (prefetch) {
+        const loading = f.runtime.loadSessionDetail("old", { conversationLimit: 10, contentLimit: 65536 });
+        pending.resolve(response);
+        const loaded = await loading;
+        assert.equal(loaded.session.messages[1].content.length, 70000, "returned detail and precache agree");
+        assert.equal(f.runtime.sessionTranscriptCache.get("old")[1].content.length, 70000);
+      }
+      const back = f.get().selectSession("old"); pending.resolve(response); await back;
+      for (const state of f.snapshots.slice(start).filter(s => s.activeSessionId === "old")) {
+        assert.equal(state.messages[1].content.length, 70000, "no short publication before final commit");
+        assert.equal(Boolean(state.transcriptViews.old), withView);
+        const visible = transcriptViewMessages(state.messages, state.transcriptViews.old);
+        assert.equal(visible.some(row => row.id === "reading-old"), withView);
+      }
+      assert.deepEqual(f.get().messages.map(row => row.id), rows.map(row => row.id), "same-text rows remain distinct; canonical count stays bounded");
+      assert.equal(f.get().messages[1].displayTruncated, false);
+      assert.equal(f.get().messages[1].model, "latest", "only body and truncation flag come from hydration");
+      assert.equal(incoming[1].displayTruncated, true, "API payload is not mutated");
+      assert.equal(f.reads.length, prefetch ? 3 : 2, "no extra history request");
+    });
+  }
+}
+
+for (const variant of ["delete", "edit", "revision", "role", "createdAt", "streaming", "mismatch", "already-preview", "window", "no-window"]) {
+  test(`warm preview rejects unproven hydration: ${variant}`, async () => {
+    const f = fixture();
+    f.connectTranscriptLifecycle();
+    const full = { ...message("reply"), role: "assistant", status: "complete",
+      createdAt: "2026-01-01T00:00:00Z", activeRevision: 1, content: "x".repeat(70000),
+      ...(variant === "already-preview" ? { displayTruncated: true } : {}) };
+    const prompt = message("prompt");
+    f.set({ runningSessions: {}, messages: [prompt, full], sessionHistory: { old: { messageStart: 100, hasMoreBefore: true } } });
+    f.set({ transcriptViews: { old: { messages: [message("reading-old"), prompt],
+      messageStart: 80, hasMoreBefore: true, hasMoreAfter: false, focus: null, loading: null } } });
+    const awayRequest = f.request("a");
+    const away = f.get().selectSession("a"); awayRequest.resolve(detail("a")); await away;
+    const preview = { ...full, content: full.content.slice(0, 65536), displayTruncated: true };
+    if (variant === "edit") { preview.content = "edited"; preview.displayTruncated = false; }
+    if (variant === "revision") preview.activeRevision = 2;
+    if (variant === "role") preview.role = "user";
+    if (variant === "createdAt") preview.createdAt = "2026-02-01T00:00:00Z";
+    if (variant === "streaming") preview.status = "streaming";
+    if (variant === "mismatch") preview.content = "different prefix";
+    const incoming = variant === "delete" ? [prompt] : [prompt, preview];
+    const pending = f.request("old"), back = f.get().selectSession("old");
+    pending.resolve({ session: { ...summary("old"), messages: incoming, hasMoreBefore: true,
+      ...(variant === "no-window" ? {} : { messageStart: variant === "window" ? 99 : 100 }) } });
+    await back;
+    assert.deepEqual(f.get().messages, incoming, "incoming rows and metadata remain authoritative");
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get("old"), incoming);
+    assert.equal(f.get().transcriptViews.old, undefined, "real rewrite/deletion still retires history");
+  });
+}
+
+
+// Rust truncate_display_text counts Unicode scalar values, including the marker.
+const hostDisplayMarker = "\n\n[truncated for display; the full content remains in the transcript]";
+const hostPreview = (body, limit = 65536) => Array.from(body).slice(0, limit - hostDisplayMarker.length).join("") + hostDisplayMarker;
+for (const variant of ["ascii", "unicode", "nonprefix", "marker-only", "revision", "revision-root", "missing-root", "partial-marker", "tool", "tool-bare", "native-tool", "tool-fields", "thinking", "empty-thinking", "error"]) {
+  test(`warm Host-marked preview: ${variant}`, async () => {
+    const f = fixture();
+    f.connectTranscriptLifecycle();
+    const full = { ...message("reply"), role: "assistant", status: "complete", activeRevision: 1, revisionRootId: "root-original",
+      createdAt: "2026-01-01T00:00:00Z", content: (variant === "unicode" ? "🙂" : "x").repeat(70000) };
+    if (variant === "native-tool") full.role = "tool";
+    const prompt = message("prompt");
+    f.set({ runningSessions: {}, messages: [prompt, full], sessionHistory: { old: { messageStart: 100, hasMoreBefore: true } } });
+    f.set({ transcriptViews: { old: { messages: [message("reading-old"), prompt], messageStart: 80,
+      hasMoreBefore: true, hasMoreAfter: false, focus: null, loading: null } } });
+    const other = f.request("a"), away = f.get().selectSession("a"); other.resolve(detail("a")); await away;
+    const preview = { ...full, content: hostPreview(full.content), displayTruncated: true };
+    assert.equal(Array.from(preview.content).length, 65536, "Host limit includes complete marker and counts Unicode scalars");
+    if (variant === "nonprefix") preview.content = "not the body" + hostDisplayMarker;
+    if (variant === "marker-only") preview.content = hostDisplayMarker;
+    if (variant === "revision") preview.activeRevision = 2;
+    if (variant === "revision-root") preview.revisionRootId = "root-replaced";
+    if (variant === "missing-root") delete preview.revisionRootId;
+    if (variant === "partial-marker") preview.content = preview.content.slice(0, -1);
+    if (variant.startsWith("tool")) preview.toolCalls = [{ id: "tool", name: "read", args: "preview args", result: "preview result" }];
+    if (variant === "tool-bare") preview.content = full.content.slice(0, 65536);
+    if (variant === "native-tool" || variant === "tool-fields") {
+      delete preview.toolCalls;
+      preview.toolArgs = { path: "preview" };
+      preview.toolResult = { content: "preview result" };
+      preview.content = full.content.slice(0, 65536);
+    }
+    if (variant === "thinking") preview.thinking = "preview thinking" + hostDisplayMarker;
+    if (variant === "empty-thinking") preview.thinking = "";
+    if (variant === "error") preview.error = { message: "preview error" };
+    const pending = f.request("old"), back = f.get().selectSession("old");
+    pending.resolve({ session: { ...summary("old"), messages: [prompt, preview], messageStart: 100, hasMoreBefore: true } });
+    await back;
+    const bodyMatches = !["nonprefix", "marker-only", "revision", "revision-root", "missing-root", "partial-marker"].includes(variant);
+    if (bodyMatches) {
+      const otherFieldsNeedHydration = variant !== "ascii" && variant !== "unicode";
+      const expected = { ...preview, content: full.content, displayTruncated: otherFieldsNeedHydration };
+      assert.deepEqual(f.get().messages[1], expected, "restore only body; incoming metadata and other-field hydration remain authoritative");
+      assert.ok(f.get().transcriptViews.old, "legal Host preview is not a rewrite");
+      assert.deepEqual(f.runtime.sessionTranscriptCache.get("old")[1], expected);
+      // A body restored while the aggregate flag remains true must also survive
+      // the next page read; the flag alone is not body completeness provenance.
+      const againRequest = f.request("old"), again = f.get().selectSession("old");
+      againRequest.resolve({ session: { ...summary("old"), messages: [prompt, preview], messageStart: 100, hasMoreBefore: true } });
+      await again;
+      assert.deepEqual(f.get().messages[1], expected);
+      assert.ok(f.get().transcriptViews.old);
+    } else {
+      assert.deepEqual(f.get().messages[1], preview, "unproven identity/body remains authoritative");
+      assert.equal(f.get().messages[1].displayTruncated, true);
+      assert.equal(f.get().transcriptViews.old, undefined, "real rewrite retires reading history");
+    }
+  });
+}

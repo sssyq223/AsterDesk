@@ -639,8 +639,21 @@ may be retained while exactly one workspace supplies the visible shell context.
   transcript at its last record before the browser paints its pane. Revealing a
   retained pane restores that pane's own follow state and offset instead: still
   pinned re-anchors to the bottom, scrolled up returns to the same offset.
-  Neither path animates through history, and no pane may ever expose the
-  transcript top or another session's scroll position.
+  Neither path animates through history or exposes another session's position.
+  A complete short conversation stays at its natural top; only a page with
+  known earlier history may add bounded top alignment space before prepending.
+  This history space is separate from the submitted prompt's answer runway;
+  short completion must not consume that runway or jump the prompt to bottom.
+  Cursor-only eligibility changes reconcile in the same layout commit, unless
+  the reader or hidden pane owns the position. A fresh single-user pane without
+  earlier history acquires submission ownership only on a running/start signal.
+  When no earlier row permits scrolling to the 20% readable-band target, reserve
+  the missing top space independently of history fill; short completion preserves
+  that anchor and its remaining answer runway. Completed history is not a send.
+  On runway exhaustion, release only the bottom reserve: keep first-turn top
+  geometry until real overflow can absorb its removal in the same followed
+  bottom write. Retained-pane reveal and resize obey that guard; manual reading
+  never cleans it up. A subsequent submission measures its own anchor afresh.
 - A first open whose history exceeds the initial mount budget settles under an
   opaque skeleton veil (D287). The veil is in the same commit as the bounded
   first paint, covers the scroller but not the composer, and lifts only once the
@@ -766,6 +779,18 @@ may be retained while exactly one workspace supplies the visible shell context.
 - Abort remains immediate and never clears the queue. Queued prompts survive
   application restart and remain held until a controller attaches (ADR 0213).
   Finalization during application shutdown must not start another queued turn.
+- Receipt recovery rows must distinguish an unconfirmed delivery from an
+  accepted delivery whose queue cleanup is pending, using visible localized
+  text rather than tooltip-only feedback. These rows are not evidence of a
+  second model dispatch. Rendering a receipt never retries delivery, removes
+  durable queue state, or coalesces independent submissions with equal text.
+- Request clock invariant: a new ordinary or queued-start request must not
+  adopt the previous request's active elapsed time or retry/planning phase.
+  Same-turn steering and confirmed identity hydration preserve their clock.
+  Runtime status arriving before its next request is provisional evidence;
+  associating it later must preserve the completed predecessor's duration.
+  See `docs/adr/request-owned-runtime-timing.md` for the pane-local binding
+  rules and the limits when an earlier owner is absent from a cold window.
 
 ### 3.5 Steer the current turn
 

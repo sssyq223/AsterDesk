@@ -34,11 +34,23 @@ test('height/dock changes reset stable reveal and the prefill budget waits for t
 });
 test('short followed tail gets bounded top alignment that shrinks and never accumulates',()=>{
  let natural=560;let fill=0;const content={style:{getPropertyValue:()=>String(fill),setProperty:(_k,v)=>{fill=parseFloat(v)},removeProperty:()=>{fill=0}},getBoundingClientRect:()=>({height:natural+fill})};const el={clientHeight:800};
- alignTranscriptTail(el,content);assert.equal(fill,240);
- for(let i=0;i<100;i++)alignTranscriptTail(el,content);assert.equal(fill,240);
- natural=700;alignTranscriptTail(el,content);assert.equal(fill,100);
- natural=1600;alignTranscriptTail(el,content);assert.equal(fill,0);
- natural=0;alignTranscriptTail(el,content);assert.equal(fill,800);
+ alignTranscriptTail(el,content,true);assert.equal(fill,240);
+ for(let i=0;i<100;i++)alignTranscriptTail(el,content,true);assert.equal(fill,240);
+ natural=700;alignTranscriptTail(el,content,true);assert.equal(fill,100);
+ natural=1600;alignTranscriptTail(el,content,true);assert.equal(fill,0);
+ natural=0;alignTranscriptTail(el,content,true);assert.equal(fill,800);
+});
+
+test('complete short conversations never receive fake history fill and clear obsolete fill',()=>{
+ for (const height of [480,800,1100]) {
+  let fill=0;let natural=300;
+  const content={style:{getPropertyValue:()=>String(fill),setProperty:(_k,v)=>{fill=parseFloat(v)},removeProperty:()=>{fill=0}},getBoundingClientRect:()=>({height:natural+fill})};
+  const el={clientHeight:height};
+  alignTranscriptTail(el,content,false);assert.equal(fill,0);
+  natural+=40;alignTranscriptTail(el,content,false);assert.equal(fill,0,'short completion');
+  alignTranscriptTail(el,content,true);assert.equal(fill,height-natural,'real history still aligns');
+  alignTranscriptTail(el,content,false);assert.equal(fill,0,'history exhausted');
+ }
 });
 
 test('production paging gate isolates entry preparation, answer runway and manual reading', async () => {

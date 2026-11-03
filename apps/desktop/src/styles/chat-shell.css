@@ -230,6 +230,23 @@
   display: none;
 }
 
+/* Keep real rows laid out for bounded entry preparation, without partial paints.
+ * The scroller remains hit-testable so reader input can take ownership. */
+.thread-wrap[data-transcript-cold-entry="true"] > .thread-scroll > .thread-content {
+  visibility: hidden;
+}
+
+.transcript-cold-entry-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding-bottom: var(--composer-dock-height, 168px);
+  pointer-events: none;
+  color: var(--ds-text-muted);
+  font-size: var(--text-sm);
+}
+
 /* Floats above the docked composer fade when the user scrolls away from latest */
 .jump-latest-btn {
   position: absolute;

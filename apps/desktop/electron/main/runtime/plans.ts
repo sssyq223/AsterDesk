@@ -1,4 +1,4 @@
-import { ErrorCodes, IPC, type AgentEventEnvelope, type AppNotification, type PlanExecution, type PlanExecutionFinishStatus, type UiMessage } from "@asterdesk/shared";
+import { ErrorCodes, IPC, type AgentEventEnvelope, type AppError, type AppNotification, type PlanExecution, type PlanExecutionFinishStatus, type UiMessage } from "@asterdesk/shared";
 import { executionFromResponse, executionListFromResponse, planExecutionFromUnknown } from "@asterdesk/host-runtime";
 import type { RuntimeState } from "./context";
 import type {
@@ -17,6 +17,10 @@ export type FinishTurnOptions = {
   turnId: string;
   createNotification?: boolean;
   recoverInflight?: boolean;
+  /** Main-owned failure when the runtime cannot deliver its terminal event. */
+  terminalError?: AppError;
+  /** The event fan-out already delivered a runtime terminal for this turn. */
+  terminalEventReceived?: boolean;
 };
 
 /**
@@ -102,6 +106,8 @@ export function createPlanRuntime({
   drainApprovedPlanExecutions: () => Promise<void>;
   dispatchExecutionForProposal: (proposalId: string) => Promise<void>;
 } {
+// Delivery receipts live only as long as their finalization claim.
+const terminalEventsReceived = new Set<string>();
 // Read the shared turn state once, by the names the finalizer below uses. The
 // instance is owned by the coordination factory; this module only reads it.
 const {
@@ -166,7 +172,10 @@ function finishTurn(
   // restating a completion, and what makes the announcement fire once per turn
   // when both agent_end and error arrive.
   const existing = turnFinalizations.get(finalizationKey);
-  if (existing) return existing;
+  if (existing) {
+    if (options.terminalEventReceived) terminalEventsReceived.add(finalizationKey);
+    return existing;
+  }
   // A turn that no longer owns its session was already settled by whoever took
   // it over. Recreating a record here would release the newer turn's queue, so
   // the settlement is refused — but this turn can no longer finalize itself
@@ -178,6 +187,12 @@ function finishTurn(
     releaseTurnClaims(id, turnId);
     return Promise.resolve();
   }
+  if (options.terminalEventReceived) terminalEventsReceived.add(finalizationKey);
+  // RPC/startup errors can beat the sidecar exit handler to this claim. They
+  // must own terminal delivery themselves, even if crash cleanup never joins.
+  const terminalError = options.terminalError ?? (status === "error"
+    ? { code: errorCode ?? "TURN_ERROR", message: errorCode ?? "TURN_ERROR", retriable: false }
+    : undefined);
 
   // Set once the durable end settled, so the collaboration hook below only runs
   // for a turn whose durable row really was closed.
@@ -251,6 +266,23 @@ function finishTurn(
           );
       }
     } finally {
+      // The finalization claim deduplicates this fallback with a normal end.
+      // Broadcast while the turn still owns the session: emitAgentEvent rejects
+      // terminals after ownership release, and a newer turn must remain intact.
+      if (terminalError && !terminalEventsReceived.has(finalizationKey) && activeTurns.get(id) === turnId && !isQuitting()) {
+        try {
+          emitAgentEvent({
+            sessionId: id,
+            turnId,
+            ts: Date.now(),
+            event: { type: "error", error: terminalError },
+          });
+        } catch (error) {
+          logger.app("runtime", "warn", "turn terminal delivery failed", {
+            sessionId: id, turnId, data: String(error),
+          });
+        }
+      }
       // Do not release local ownership until the durable endTurn request above
       // has settled. Ownership is checked by identity, so this teardown can
       // never release a newer turn.
@@ -284,6 +316,7 @@ function finishTurn(
    */
   const releaseFinalization = (): void => {
     if (!record || turnFinalizations.get(finalizationKey) !== record) return;
+    terminalEventsReceived.delete(finalizationKey);
     turnFinalizations.delete(finalizationKey);
     // The turn is over: its cancellation lock must not outlive it, or a later
     // turn on this session would inherit a stale cancellation.

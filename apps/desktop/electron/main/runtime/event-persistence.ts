@@ -164,7 +164,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
       envelope.sessionId,
       event.error.code === "TURN_ABORTED" ? "aborted" : "error",
       event.error.code,
-      { turnId: envelope.turnId ?? "" },
+      { turnId: envelope.turnId ?? "", terminalEventReceived: true },
     );
     void turnFinalization
       .then(() =>
@@ -203,6 +203,7 @@ function persistAgentEvent(envelope: AgentEventEnvelope): UiMessage | undefined 
       completionBlocked ? ErrorCodes.GOAL_COMPLETION_REQUIRED : undefined,
       {
         turnId: envelope.turnId ?? "",
+        terminalEventReceived: true,
       },
     );
     // The finalizer's promise can reject — its body attempts the durable end and

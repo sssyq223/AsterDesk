@@ -857,9 +857,25 @@ export function createSessionSlice({
     },
 
     retryNow: async () => {
-      const sessionId = get().activeSessionId;
-      if (!sessionId) return;
-      await api.retryNow(sessionId);
+      const sourceSessionId = get().activeSessionId;
+      if (!sourceSessionId) return;
+      const sourceIsVisible = () => {
+        const state = get();
+        return state.activeSessionId === sourceSessionId &&
+          (!state.selectingSessionId || state.selectingSessionId === sourceSessionId);
+      };
+      try {
+        const { requested } = await api.retryNow(sourceSessionId);
+        if (!sourceIsVisible()) return;
+        get().showToast(i18n.t(requested ? "chat.retryNowRequested" : "chat.retryNowUnavailable"), {
+          variant: "info",
+        });
+      } catch (error) {
+        if (!sourceIsVisible()) return;
+        get().showToast(i18n.t("chat.retryNowFailed", {
+          message: error instanceof Error ? error.message : String(error),
+        }), { variant: "error" });
+      }
     },
 
     /** Abort one session's running turn, whether or not it is the visible one. */

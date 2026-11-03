@@ -23,6 +23,27 @@
 
 ## 1. Goals
 
+### E2E-TRANSCRIPT-request-runtime-ownership
+
+- While an old runtime turn is still active/retrying, publish a new ordinary
+  user request and a queued-start projection. Neither may display the old
+  turn's elapsed time or reconnect phase beneath the new request.
+- Preserve legitimate same-turn steering, optimistic-to-durable identity
+  replacement, reconnect timing, status-before-message ordering, and history
+  recovery. A new confirmed runtime may adopt only its own request.
+- Exercise queued startup with deferred admission and snapshots. Distinguish
+  artificial events from real Host dequeue-before-start ordering and transient
+  store publications from painted frames. Failed startup must never retract a
+  confirmed durable echo. Different identities with equal text remain separate.
+  `queue-starting-display-contract.test.mjs` characterizes these boundaries;
+  it does not establish the cause of a persistent duplicate on screen.
+- Retain ambiguous and accepted-but-cleanup-pending receipts and label their
+  state visibly. Rendering them never triggers a retry or durable removal.
+  `composer-queue-card.test.mjs` executes the production component for these
+  labels; backend/messaging fixtures must remain synthetic.
+- Installed-application acceptance is separate from these isolated tests;
+  do not infer a duplicate model dispatch from two presentation surfaces.
+
 ### E2E-TRANSCRIPT-smart-stop-identities
 
 - Stop an unanswered prompt with synthetic retained history exceeding 64 MiB.
@@ -53,6 +74,22 @@
   reserve; real output consuming it still hands off to natural bottom follow.
   History mount/prepend/loading/search replacement and inline steering are not
   submissions. Hidden panes must not measure or acquire a new visible anchor.
+- With no earlier history, materialize a pane with its first user already
+  present, complete a two-line answer, and hide/reveal it at 480/800/1100px
+  heights. None may insert fake top history space. Repeat with a real earlier
+  page: short-page alignment remains bounded and clears when history exhausts.
+  The synthetic browser fixture applies history fill to top padding, matching
+  production CSS; hidden dock events cannot write new history geometry.
+  Assert both initially-running and delayed-running first-user mounts reach
+  the 20% readable-band target and keep it through completion; completed history
+  mounts and reader takeover before running must not acquire a new anchor.
+  Toggle only hasMoreBefore in both directions with identical messages/geometry,
+  without dock events or resize assistance: followed fill updates synchronously,
+  but reader-owned geometry remains unchanged.
+  Exhaust first-turn runway by answer growth and by dock growth. At the boundary
+  assert unchanged first-row position and an exact readable tail, then grow past
+  it and verify continuous natural follow while the top reserve retires safely.
+  Repeat retained reveal, viewport resize, manual takeover and a second send.
 - Automated evidence: `apps/desktop/test/transcript-submission-commit.test.mjs`
   mounts the real hook with React in isolated Chromium, records the first commit,
   then checks native RAF/dock reconciliation and normal/reduced-motion frames.

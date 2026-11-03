@@ -63,14 +63,17 @@ export class TranscriptEntryPreparation {
 }
 
 /**
- * Keep a followed short tail on the real bottom before older rows are prepended.
- * This is top alignment space, not answer runway: older rows consume it, and it
- * can never exceed a viewport. The reserve/manual owners do not call this.
+ * Keep a followed short history page on the bottom before older rows arrive.
+ * Only a known earlier page permits top alignment space; a complete short
+ * conversation must not invent missing history. Reserve/manual owners do not
+ * call this, so their reading anchors remain untouched.
  */
-export function alignTranscriptTail(scroller: HTMLElement, content: HTMLElement): void {
+export function alignTranscriptTail(scroller: HTMLElement, content: HTMLElement, hasMoreBefore: boolean): void {
   const previous = Number.parseFloat(content.style.getPropertyValue("--transcript-history-fill")) || 0;
   const naturalHeight = content.getBoundingClientRect().height - previous;
-  const fill = Math.max(0, Math.min(scroller.clientHeight, scroller.clientHeight - naturalHeight));
+  const fill = hasMoreBefore
+    ? Math.max(0, Math.min(scroller.clientHeight, scroller.clientHeight - naturalHeight))
+    : 0;
   if (Math.abs(fill - previous) < 0.5) return;
   if (fill > 0) content.style.setProperty("--transcript-history-fill", `${fill}px`);
   else content.style.removeProperty("--transcript-history-fill");

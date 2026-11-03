@@ -37,6 +37,7 @@ function fixture(initialRunning = false) {
     clearSubmittedTurnRunway() { clears++; scope.submittedTurnActiveRef.current = false; },
     positionSubmittedTurn() { placements++; return true; },
     requestAnimationFrame() { assert.fail('row is already mounted'); }, cancelAnimationFrame() {},
+    mountedFirstUserRef: { current: undefined },
   };
   return { scope, get placements() { return placements; }, get clears() { return clears; },
     render(messages, running = false) {

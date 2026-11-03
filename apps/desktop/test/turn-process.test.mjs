@@ -339,7 +339,7 @@ test("runtime ID retains the clock across request hydration and rejects unrelate
   const u = message("optimistic", "user", "request");
   const first = projectRuntimeTurnTimings(new Map(), u, "r1");
   const persisted = { ...u, id: "persisted", createdAt: "2026-09-17T00:00:03.000Z" };
-  const second = projectRuntimeTurnTimings(first, persisted, "r1");
+  const second = projectRuntimeTurnTimings(first, persisted, "r1", undefined, undefined, [persisted], u.id);
   assert.equal(second.get("persisted"), first.get("optimistic"));
   const unrelated = { turnId: "old", finishedAt: Date.parse(persisted.createdAt), status: "completed" };
   assert.equal(projectRuntimeTurnTimings(second, persisted, undefined, unrelated), second);
