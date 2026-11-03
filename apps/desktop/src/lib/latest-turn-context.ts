@@ -27,6 +27,7 @@ export type LatestTurnContextInspector = {
   contextWindow: number;
   /** Runtime's history estimate while a turn is actively compacting or settling. */
   contextTokens?: number;
+  contextImageCount?: number;
   contextDiagnostics?: AgentContextDiagnostics;
   tools: UiMessage[];
   responseDurationMs?: number;
@@ -46,6 +47,7 @@ export function latestTurnContextInspector(
   compactions: readonly ContextCompactionMark[] = [],
   activeRuntimeStatus?: Pick<AgentStatus, "isRunning" | "contextWindow"> & {
     contextTokens?: number;
+    contextImageCount?: number;
     contextDiagnostics?: AgentContextDiagnostics;
   },
 ): LatestTurnContextInspector | undefined {
@@ -123,6 +125,7 @@ export function latestTurnContextInspector(
         providers,
       ),
     contextTokens: runtimeContextWindow !== undefined ? runtimeContextTokens : undefined,
+    contextImageCount: activeRuntimeStatus?.contextImageCount,
     contextDiagnostics: activeRuntimeStatus?.contextDiagnostics,
     tools: latestTurn ? assistantTurnTools(latestTurn) : [],
     responseDurationMs: latestTurn

@@ -100,3 +100,26 @@ test('IPC-only failure is terminal evidence for late status and durable checkpoi
  f.emit({type:'agent_start'},'next');f.emit(f.status(1,{currentTurnId:'next'}),'next');
  assert.equal(f.get().runningSessions.s,true);assert.equal(f.get().agentStatuses.s.currentTurnId,'next');
 });
+
+test('image context follows installed checkpoint generations and unknown frames do not invent zero',()=>{
+ const f=fixture();f.emit(f.status(1,{contextImageCount:6}));
+ f.emit({type:'compaction_start',reason:'auto',background:true});
+ f.emit(f.status(2,{contextGeneration:2,contextImageCount:0}));
+ assert.equal(f.get().agentStatuses.s.contextImageCount,6,'candidate is staged with token ledger');
+ f.emit({type:'compaction_end',reason:'auto',background:true,ok:true});
+ assert.equal(f.get().agentStatuses.s.contextImageCount,0);
+ f.emit(f.status(3,{contextGeneration:1,contextImageCount:6}));
+ assert.equal(f.get().agentStatuses.s.contextImageCount,0,'old generations cannot revive unloaded images');
+ f.emit(f.status(4,{contextGeneration:2}));
+ assert.equal(f.get().agentStatuses.s.contextImageCount,undefined,'missing field is unknown in the same session');
+ assert.equal(f.get().agentStatuses.other,undefined,'background status does not leak to the selected session');
+});
+
+test('failed compaction discards staged image counts',()=>{
+ const f=fixture();f.emit(f.status(1,{contextImageCount:6}));
+ f.emit({type:'compaction_start',reason:'auto',background:true});
+ f.emit(f.status(2,{contextGeneration:2,contextImageCount:0}));
+ f.emit({type:'compaction_end',reason:'auto',background:true,ok:false});
+ assert.equal(f.get().agentStatuses.s.contextImageCount,6);
+ assert.equal(f.get().agentStatuses.s.contextGeneration,1);
+});

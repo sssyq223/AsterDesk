@@ -44,6 +44,7 @@ function SessionContextUsageInspector({
   turnUsage,
   contextWindow,
   contextTokens,
+  contextImageCount,
   tools,
   responseDurationMs,
   responseOutputTokens,
@@ -55,6 +56,7 @@ function SessionContextUsageInspector({
   contextWindow: number;
   /** Active runtime estimate supersedes stale last-request occupancy. */
   contextTokens?: number;
+  contextImageCount?: number;
   contextDiagnostics?: AgentContextDiagnostics;
   tools: UiMessage[];
   responseDurationMs?: number;
@@ -81,6 +83,7 @@ function SessionContextUsageInspector({
   // accounting remains unavailable in every visible provider/turn field.
   const context = calculateContextUsage(usage ?? { inputTokens: 0, outputTokens: 0, totalTokens: 0 }, contextWindow, contextKnown ? contextTokens : 0);
   const unavailable = t("chat.usageThroughputUnavailable");
+  const imagesKnown = typeof contextImageCount === "number" && Number.isSafeInteger(contextImageCount) && contextImageCount >= 0;
   // The display preference flips the leading figure only; capacity colors
   // still follow remaining space so the warning state keeps one meaning.
   const usageDisplay = useAppStore((state) =>
@@ -186,6 +189,7 @@ function SessionContextUsageInspector({
     compaction,
     context.usedTokens,
     contextTokens,
+    contextImageCount,
     open,
     toolRows.length,
     toolTotal,
@@ -360,6 +364,12 @@ function SessionContextUsageInspector({
                   tokens: formatCompactTokenCount(toolTotal),
                 })
               : t("chat.usageNoTools")}
+          </span>
+        </div>
+        <div className="context-inspector-summary-row">
+          <strong>{t("chat.usageImageContext")}</strong>
+          <span className="context-inspector-summary-values">
+            {imagesKnown ? t("chat.usageImageCount", { count: contextImageCount }) : unavailable}
           </span>
         </div>
         {contextDiagnostics ? (

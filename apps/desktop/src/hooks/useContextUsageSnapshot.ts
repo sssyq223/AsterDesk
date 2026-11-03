@@ -70,7 +70,9 @@ export function useContextUsageSnapshot(
       if (identity) writeContextEstimate(identity, currentCold);
     }
   }, [historyReady, currentCold, cold, coldKey, entryScope]);
-  const available = live || !!currentCold || (!busy && hasContextEstimate(restored));
+  // The token-only display cache cannot supply live image blocks. Refresh once
+  // from the authoritative context reader even when cached tokens are visible.
+  const available = live || !!currentCold;
   // A send invalidates the exact cold/cache identity before runtime publishes
   // its next estimate. Keep the last observed estimate only for append-only
   // handoff in the same model/checkpoint domain; it must not suppress refresh.
@@ -160,5 +162,6 @@ export function useContextUsageSnapshot(
   }, [coldSessionId, coldKey, entryScope, expectedGeneration, available]);
   // A running/preparing flag is not an estimate. It blocks idle cache reuse,
   // but must not block an authoritative read (which may repair a stale flag).
-  return known ?? carried;
+  // Append-only token continuity is not evidence that old images remain loaded.
+  return known ?? (carried ? { ...carried, contextImageCount: undefined } : undefined);
 }

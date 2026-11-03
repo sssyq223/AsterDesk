@@ -9939,7 +9939,8 @@ Delegation rules:
   }
 
   getStatus(): AgentStatus {
-    const contextTokens = this.contextBudget(this.liveSessionContext().messages).tokens;
+    const { messages } = this.liveSessionContext();
+    const contextTokens = this.contextBudget(messages).tokens;
     const contextGeneration = this.activeCompaction
       ? checkpointGeneration(this.activeCompaction.details)
       : 0;
@@ -9955,6 +9956,7 @@ Delegation rules:
       modelId: this.provider.modelId,
       contextWindow: Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW),
       contextTokens,
+      contextImageCount: countContextImages(messages),
       contextGeneration,
       ...(this.requestContextDiagnostics
         ? {
@@ -10210,11 +10212,19 @@ function restoredContextEntries(
     );
   }
 
+/** Count actual top-level content blocks, including custom archive messages, not references or metadata. */
+function countContextImages(messages: AgentMessage[]): number {
+  return messages.reduce((count, message) => count + (
+    "content" in message && Array.isArray(message.content)
+      ? message.content.filter((block) => block?.type === "image").length
+      : 0
+  ), 0);
+}
 /** Read-only reconstruction: no Agent instance, tools, host subscriptions or model request. */
 export function estimateRestoredContext(
   history: UiMessage[], checkpoint: ContextCompactionRecord | undefined,
   provider: RuntimeProviderConfig,
-): { contextTokens: number; contextWindow: number; contextGeneration: number } {
+): { contextTokens: number; contextImageCount: number; contextWindow: number; contextGeneration: number } {
   const model = buildProviderModel(provider);
   const entries = restoredContextEntries(restoredHistoryEntries(history, provider, model), checkpoint);
   const messages = buildSessionContext(entries, {
@@ -10225,6 +10235,7 @@ export function estimateRestoredContext(
   }).messages;
   return {
     contextTokens: estimateDurableContextTokens(messages),
+    contextImageCount: countContextImages(messages),
     contextWindow: Math.max(1, Math.round(model.contextWindow || DEFAULT_CONTEXT_WINDOW)),
     contextGeneration: checkpoint ? checkpointGeneration(checkpoint.details) : 0,
   };
