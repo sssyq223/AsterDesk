@@ -389,3 +389,15 @@ for (const phase of ['DOM.resolveNode', 'Runtime.callFunctionOn']) {
     assert.equal((await f.host.snapshot('B')).url, linux);
   });
 }
+test('new address wins if an older root lookup completes after it', async () => {
+  const f = fixture(); await agentPage(f, 'A', local);
+  let releaseFirst;
+  f.setRoot(() => new Promise(resolve => { releaseFirst = resolve; }));
+  const older = f.host.navigate({ url: linux }, undefined, false);
+  f.setRoot(async () => null);
+  const url = 'https://example.org/newer';
+  await f.host.navigate({ url }, undefined, false);
+  releaseFirst(null);
+  await assert.rejects(older, /superseded/);
+  assert.equal(f.pane.getState().url, url);
+});

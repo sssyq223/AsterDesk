@@ -3223,10 +3223,22 @@ pub fn save_active_branch_revision(
     db: &Database,
     session_id: &str,
 ) -> Result<Option<ActiveRevisionSave>> {
-    let Some(detail) = get_session(db, session_id)? else {
+    if get_session_summary(db, session_id)?.is_none() {
         return Ok(None);
+    }
+    let layout = session_layout(db, session_id)?;
+    let mut messages = if layout.has_unique_complete_positions() {
+        let Some(start) = layout.last_revision_user else { return Ok(None) };
+        let tail = transcripts::read_transcript_messages_with_layout(
+            db.data_dir(), session_id, &layout, start, None,
+        )?;
+        tail.messages.into_iter().map(record_to_ui).collect()
+    } else {
+        // Retried IDs keep their first logical position and their last body.
+        // Preserve that ordering for legacy, duplicate or incomplete records.
+        let Some(detail) = get_session(db, session_id)? else { return Ok(None) };
+        detail.messages
     };
-    let mut messages = detail.messages;
     let Some(root_index) = messages
         .iter()
         .rposition(|message| message.role == "user" && message.revision_count.is_some())
@@ -3271,12 +3283,16 @@ pub fn save_active_branch_revision(
     }
 
     let root = &mut messages[root_index];
-    root.revision_root_id = Some(root_user_id.clone());
-    root.revision_count = Some(total);
-    root.active_revision = Some(active);
-    let (record, _) = ui_to_record(root);
-    invalidate_transcript_layout(session_id);
-    transcripts::update_message(db.data_dir(), session_id, &record)?;
+    if root.revision_root_id.as_deref() != Some(root_user_id.as_str())
+        || root.revision_count != Some(total) || root.active_revision != Some(active)
+    {
+        root.revision_root_id = Some(root_user_id.clone());
+        root.revision_count = Some(total);
+        root.active_revision = Some(active);
+        let (record, _) = ui_to_record(root);
+        invalidate_transcript_layout(session_id);
+        transcripts::update_message(db.data_dir(), session_id, &record)?;
+    }
     Ok(Some(ActiveRevisionSave {
         root_user_id,
         revision_count: total,
@@ -6155,9 +6171,11 @@ mod tests {
             None,
         )
         .unwrap();
+        transcripts::FULL_TRANSCRIPT_READ_IO.with(|io| io.set((0, 0)));
         assert!(save_active_branch_revision(&db, &session.id)
             .unwrap()
             .is_none());
+        assert_eq!(transcripts::FULL_TRANSCRIPT_READ_IO.with(|io| io.get()), (0, 0));
         assert!(list_message_revisions(&db, &session.id, "u1")
             .unwrap()
             .is_empty());

@@ -1,3 +1,4 @@
+import { samePageValue } from "../../lib/transcript-reading";
 import type {
   ContextCompactionRecord,
   SessionDetail,
@@ -198,6 +199,7 @@ export function createSessionCoordination({
     );
     if (!hasCompactionField && sessionId in get().sessionCompactions) return;
     const marks = compactionMarksFrom(session);
+    if (samePageValue(get().sessionCompactions[sessionId] ?? [], marks)) return;
     // Checkpoint records are append-only per session, so a durable snapshot
     // that lacks a mark this renderer already shows is older than that mark (a
     // read that began before the append landed) rather than a deletion.

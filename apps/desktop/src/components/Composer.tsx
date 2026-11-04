@@ -289,6 +289,18 @@ export function Composer({
   // Clipboard images paint immediately and persist in the background. Keep the
   // editor writable during that IO; only sending and attachment mutations wait.
   const inputBlocked = approvalPending || pasteBlocksInput || nativeInputBlocked;
+  // The draft hook has restored this session's text before this layout effect.
+  // A late history response must never take focus from another control.
+  useLayoutEffect(() => {
+    const editor = ref.current;
+    const focused = document.activeElement;
+    if (!editor?.isContentEditable || !activeSessionId || document.querySelector('[aria-modal="true"], dialog[open]')) return;
+    const row = focused?.closest<HTMLElement>("[data-sidebar-session-row]");
+    if (focused === document.body || row?.dataset.sidebarSessionRow === activeSessionId) {
+      editor.focus({ preventScroll: true });
+    }
+  }, [activeSessionId, ref]);
+
   const controlsBlocked = approvalPending || nativeSession;
   const attachmentControlsBlocked = inputBlocked || pasting;
   const sendBlocked = approvalPending || nativeInputBlocked;
@@ -611,6 +623,14 @@ export function Composer({
           className={`composer-shell${assistant ? " assistant-simple-composer assistant-message-composer" : ""}${inputBlocked ? " is-gated" : ""}${
             dropTargetActive ? " is-drop-target" : ""
           }`}
+          onMouseDown={(event) => {
+            const target = event.target;
+            if (!inputBlocked && event.button === 0 && target instanceof HTMLElement &&
+              (target === event.currentTarget || target.matches(".composer-input-wrap, .composer-input-stage"))) {
+              event.preventDefault();
+              ref.current?.focus({ preventScroll: true });
+            }
+          }}
           onDragEnter={onComposerDragEnter}
           onDragOver={onComposerDragOver}
           onDragLeave={onComposerDragLeave}

@@ -1172,8 +1172,11 @@ export function Sidebar({
         });
         return true;
       }
+      // A revisit of the active row does not change the draft owner.
+      if (useAppStore.getState().activeSessionId === session.id) {
+        document.querySelector<HTMLElement>('.chat-surface .composer-input[contenteditable="true"]')?.focus({ preventScroll: true });
+      }
       await selectSession(session.id);
-      focusComposer();
       return true;
     } catch (error) {
       reportError(error);

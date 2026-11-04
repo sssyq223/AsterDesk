@@ -133,6 +133,21 @@ export function boundTranscriptToConversationPage(
 
 type TranscriptWindow = { messageStart: number; hasMoreBefore: boolean };
 
+// Page RPCs return fresh JSON objects. Only share equal plain wire values;
+// unusual extension objects and deeply nested payloads take the normal update path.
+export function samePageValue(a: unknown, b: unknown, depth = 0): boolean {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || depth > 64) return false;
+  const prototype = Object.getPrototypeOf(a);
+  if (prototype !== Object.getPrototypeOf(b) ||
+      (prototype !== Object.prototype && prototype !== Array.prototype && prototype !== null)) return false;
+  if (Array.isArray(a) && a.length !== (b as unknown[]).length) return false;
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length &&
+    keys.every(key => Object.hasOwn(right, key) && samePageValue(left[key], right[key], depth + 1));
+}
+
 // Exact suffix emitted by host-core sessions::truncate_display_text.
 const DISPLAY_TRUNCATION_MARKER = "\n\n[truncated for display; the full content remains in the transcript]";
 // Renderer-only provenance: the aggregate flag can remain true after restoring
@@ -151,8 +166,9 @@ export function preserveHydratedPageBodies(
 ): UiMessage[] {
   if (incomingStart === undefined || incomingStart !== previousWindow?.messageStart) return incoming;
   const byId = new Map(previous.map(message => [message.id, message]));
-  return incoming.map(message => {
+  const rows = incoming.map(message => {
     const full = byId.get(message.id);
+    if (full && samePageValue(message, full)) return full;
     // Body completeness and whole-message completeness are separate. Keep the
     // aggregate flag when incoming non-body fields may still require hydration.
     const otherFieldsNeedHydration = message.role === "tool" || message.toolArgs != null || message.toolResult != null ||
@@ -170,9 +186,11 @@ export function preserveHydratedPageBodies(
         !prefix || full.content.length <= prefix.length ||
         !full.content.startsWith(prefix)) return message;
     const hydrated = { ...message, content: full.content, displayTruncated: otherFieldsNeedHydration };
+    if (hydratedPageBodies.has(full) && samePageValue(hydrated, full)) return full;
     hydratedPageBodies.add(hydrated);
     return hydrated;
   });
+  return rows.length === previous.length && rows.every((row, i) => row === previous[i]) ? previous : rows;
 }
 
 /** Display membership comes from the pane; payloads come from the latest cache.

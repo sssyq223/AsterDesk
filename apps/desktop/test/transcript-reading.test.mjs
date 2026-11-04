@@ -6,7 +6,7 @@ register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { createTranscriptReadingRuntime } = await import(
   "../src/stores/runtime/transcript-reading-runtime.ts"
 );
-const { transcriptViewMessages } = await import("../src/lib/transcript-reading.ts");
+const { preserveHydratedPageBodies, transcriptViewMessages } = await import("../src/lib/transcript-reading.ts");
 const { buildTranscriptEntries } = await import("../src/lib/assistant-turns.ts");
 const { prepareTranscriptAction } = await import("../src/stores/runtime/transcript-action.ts");
 
@@ -592,4 +592,15 @@ test('review: local clamp requires displayed membership, an exact suffix, and a 
   assert.deepEqual(view.messages, rows.slice(0, 2));
   assert.equal(view.messageStart, 40);
   assert.equal(view.messageEnd, undefined);
+});
+
+test("a warm page reuses identical rows and applies nested host corrections", () => {
+  const window = { messageStart: 120, hasMoreBefore: true };
+  const previous = [message("user"), message("tool", "output", { toolResult: { details: [1, 2] } })];
+  const incoming = structuredClone(previous);
+  assert.equal(preserveHydratedPageBodies(incoming, previous, 120, window), previous);
+  incoming[1].toolResult.details[1] = 3;
+  const changed = preserveHydratedPageBodies(incoming, previous, 120, window);
+  assert.equal(changed[0], previous[0]);
+  assert.equal(changed[1], incoming[1]);
 });

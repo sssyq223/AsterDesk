@@ -189,6 +189,9 @@ pub struct TranscriptLayout {
     /// retained. None denotes a legacy offset-only layout, not an empty index.
     /// Sharing avoids copying all IDs when the session layout cache is cloned.
     message_positions: Option<Arc<HashMap<String, usize>>>,
+    /// Last physical user record carrying regenerate metadata.
+    pub last_revision_user: Option<usize>,
+    incomplete_line: bool,
     /// Top-level non-steering user requests, in physical message coordinates.
     /// Bodies are not retained by this index.
     pub request_boundaries: Vec<(usize, String)>,
@@ -205,6 +208,10 @@ impl TranscriptLayout {
     /// expressed in this coordinate space, not in deduplicated positions.
     pub fn message_count(&self) -> usize {
         self.message_offsets.len()
+    }
+
+    pub fn has_unique_complete_positions(&self) -> bool {
+        !self.incomplete_line && self.message_positions.as_ref().is_some_and(|ids| ids.len() == self.message_count())
     }
 
     /// Source span for physical message lines, without reading their bodies.
@@ -438,12 +445,13 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout) -> Result<TranscriptLa
         }
         Err(e) => return Err(e).with_context(|| format!("read {}", path.display())),
     };
+    layout.incomplete_line = false;
     let mut offset = layout.file_len;
     if offset > 0 {
         file.seek(SeekFrom::Start(offset))
             .with_context(|| format!("seek {}", path.display()))?;
     }
-    let mut reader = BufReader::new(file);
+    let mut reader = BufReader::with_capacity(256 * 1024, file);
     let mut line = String::new();
     loop {
         line.clear();
@@ -457,18 +465,27 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout) -> Result<TranscriptLa
         // out of both the offsets and `file_len` lets a later refresh pick it up
         // once the writer completes it.
         if !line.ends_with('\n') {
+            // A complete JSON record without its newline can still be read by the
+            // full archive reader. Do not rule out a revision on this prefix.
+            layout.incomplete_line = true;
             break;
         }
         match sniff_line_kind(line.trim_end()) {
             Some("message") => {
+                let mut possible_request = true;
                 if let Some(positions) = &mut layout.message_positions {
                     // Match the canonical reader's validity exactly. The decoded
                     // record is dropped immediately; only its ID is retained.
                     if let Ok(record) = serde_json::from_str::<MessageRecord>(&line) {
+                        possible_request = record.role == "user";
+                        if possible_request && record.meta.as_ref()
+                            .and_then(|meta| meta.get("revisionCount")).and_then(Value::as_i64).is_some() {
+                            layout.last_revision_user = Some(layout.message_offsets.len());
+                        }
                         Arc::make_mut(positions).insert(record.id, layout.message_offsets.len());
                     }
                 }
-                if let Ok(boundary) = serde_json::from_str::<Boundary>(&line) {
+                if let Some(boundary) = possible_request.then(|| serde_json::from_str::<Boundary>(&line).ok()).flatten() {
                     let meta = boundary.meta.unwrap_or_default();
                     if boundary.role == "user" && !meta.steering && meta.parent_tool_call_id.is_none()
                         && request_ids.insert(boundary.id.clone()) {
@@ -818,24 +835,10 @@ pub fn read_context_with_layout(
     let checkpoint = latest.compactions.pop();
     let mut start = 0;
     if let Some(ref checkpoint) = checkpoint {
-        // Locate only the suffix through the checkpoint boundary. The existing
-        // layout index avoids parsing retained payloads of all older checkpoints.
-        #[derive(Deserialize)]
-        struct IdOnly { id: String }
-        let path = transcript_path(data_dir, session_id)?;
-        let mut reader = BufReader::new(File::open(path)?);
-        let mut line = String::new();
-        for index in (0..layout.message_count()).rev() {
-            reader.seek(SeekFrom::Start(layout.message_offsets[index]))?;
-            line.clear();
-            reader.read_line(&mut line)?;
-            if serde_json::from_str::<IdOnly>(&line).ok()
-                .is_some_and(|message| message.id == checkpoint.through_message_id) {
-                // Retain the containing request so steering/tool boundaries replay correctly.
-                start = layout.request_boundaries.iter().rev()
-                    .find(|(position, _)| *position <= index).map(|(position, _)| *position).unwrap_or(0);
-                break;
-            }
+        if let Some(index) = find_message_position(data_dir, session_id, layout, &checkpoint.through_message_id)? {
+            // Include the containing request so steering and tool boundaries replay correctly.
+            start = layout.request_boundaries.iter().rev()
+                .find(|(position, _)| *position <= index).map(|(position, _)| *position).unwrap_or(0);
         }
     }
     let mut read = read_transcript_messages_with_layout(data_dir, session_id, layout, start, None)?;
@@ -1136,6 +1139,14 @@ pub fn append_revision(data_dir: &Path, session_id: &str, record: &RevisionRecor
 /// appending the complete branch each time makes the file grow quadratically
 /// and was responsible for multi-gigabyte `.revisions.jsonl` files.
 pub fn replace_revision(data_dir: &Path, session_id: &str, record: &RevisionRecord) -> Result<()> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct RevisionKey {
+        #[serde(rename = "type")]
+        kind: String,
+        root_user_id: String,
+        revision_index: i64,
+    }
     let path = revisions_path(data_dir, session_id)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -1145,7 +1156,7 @@ pub fn replace_revision(data_dir: &Path, session_id: &str, record: &RevisionReco
         let mut writer = BufWriter::new(File::create(&tmp)?);
         match File::open(&path) {
             Ok(file) => {
-                let mut reader = BufReader::new(file);
+                let mut reader = BufReader::with_capacity(256 * 1024, file);
                 let mut line = Vec::new();
                 loop {
                     line.clear();
@@ -1154,12 +1165,11 @@ pub fn replace_revision(data_dir: &Path, session_id: &str, record: &RevisionReco
                     }
                     let trimmed = line.strip_suffix(b"\n").unwrap_or(&line);
                     let trimmed = trimmed.strip_suffix(b"\r").unwrap_or(trimmed);
-                    let is_target = serde_json::from_slice::<Value>(trimmed).is_ok_and(|value| {
-                        value.get("type").and_then(Value::as_str) == Some("revision")
-                            && value.get("rootUserId").and_then(Value::as_str)
-                                == Some(record.root_user_id.as_str())
-                            && value.get("revisionIndex").and_then(Value::as_i64)
-                                == Some(record.revision_index)
+                    // Inspect the key only. Other branches can be hundreds of MB,
+                    // and their original bytes are copied straight to the new file.
+                    let is_target = serde_json::from_slice::<RevisionKey>(trimmed).is_ok_and(|key| {
+                        key.kind == "revision" && key.root_user_id == record.root_user_id
+                            && key.revision_index == record.revision_index
                     });
                     if !is_target {
                         writer.write_all(&line)?;

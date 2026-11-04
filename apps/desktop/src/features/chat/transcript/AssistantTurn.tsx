@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useEffect,
+  useLayoutEffect,
   useState,
   useContext,
   type MouseEvent as ReactMouseEvent,
@@ -74,6 +75,18 @@ type AssistantTurnProps = {
   runtimePhase?: ReactNode;
   processPhase?: ReactNode;
 };
+
+// A collapsed historical tool group can contain hundreds of rows. Mount it
+// when first revealed, then retain the subtree and its disclosure state.
+function FoldedActivityStep({ visible, children }: { visible: boolean; children: () => ReactNode }) {
+  const wasShown = useRef(false);
+  useLayoutEffect(() => {
+    if (visible) wasShown.current = true;
+  }, [visible]);
+  return <div className="turn-process-step" hidden={!visible} inert={!visible}>
+    {visible || wasShown.current ? children() : null}
+  </div>;
+}
 
 function selectedTextWithin(root: HTMLElement | null): string | undefined {
   if (!root || typeof window === "undefined") return undefined;
@@ -675,6 +688,9 @@ export const AssistantTurn = memo(function AssistantTurn({
                 const showStep = open || isFailedAssistantPart(part) ||
                   ((isActive || preserveUnfinishedProcess) &&
                     (part.kind === "activity" || hasVisibleMessage));
+                if (part.kind === "activity") {
+                  return <FoldedActivityStep key={key} visible={showStep}>{() => renderPart(part, partIndex)}</FoldedActivityStep>;
+                }
                 return userMessage
                   ? renderPart(part, partIndex)
                   : <div className="turn-process-step" key={key} hidden={!showStep} inert={!showStep}>{renderPart(part, partIndex)}</div>;

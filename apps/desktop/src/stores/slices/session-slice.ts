@@ -419,7 +419,6 @@ export function createSessionSlice({
           }
         } catch { /* The hook retains foreground retries; unknown is never zero. */ }
       };
-      if (contextSource) void readEntryContext();
       if (runningAtSelection) runtime.liveSessionTranscripts.add(id);
       if (stateAtStart.activeSessionId) {
         runtime.cacheSessionTranscript(
@@ -534,6 +533,9 @@ export function createSessionSlice({
           contentLimit: 64 * 1024,
           toolContentLimit: 4096,
         });
+        // Queue the visible page first on the shared host. The usage estimate
+        // still starts in the same turn and can publish independently.
+        if (contextSource) void readEntryContext();
         let detail: Awaited<typeof detailPromise> | undefined;
         const retainedMessages =
           runtime.sessionTranscriptCache.get(id) ?? get().retainedTranscripts[id];

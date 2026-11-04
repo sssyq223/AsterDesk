@@ -156,7 +156,6 @@ export const ToolRow = memo(function ToolRow({
   const root = useAppStore((s) => s.workspace?.path);
   const openTarget = useOpenPreviewTarget();
   const toggleSubagentPanel = useAppStore((s) => s.toggleSubagentPanel);
-  const subagentPanel = useAppStore((s) => s.subagentPanel);
   const status = message.toolStatus;
   const action = getToolAction(message.toolName);
   const browserAction = getBrowserToolAction(message.toolName, message.toolArgs);
@@ -173,9 +172,9 @@ export const ToolRow = memo(function ToolRow({
   const disclosure = useAutomaticDisclosure(false);
   const { open, toggle: toggleDisclosure, collapse: collapseDisclosure } = disclosure;
   const paneSessionId = useContext(ToolDetailSessionContext);
-  const activeSessionId = useAppStore(s => s.activeSessionId);
+  const detailSessionId = useAppStore(s => paneSessionId === null ? s.activeSessionId : paneSessionId);
   const detail = useToolMessageDetail(
-    paneSessionId === null ? activeSessionId : paneSessionId,
+    detailSessionId,
     message,
     variant !== "topology" && open,
   );
@@ -335,9 +334,7 @@ export const ToolRow = memo(function ToolRow({
     typeof delegationId === "string" && delegationId
       ? delegationId
       : message.toolCallId || message.id;
-  const panelOpen =
-    variant === "topology" &&
-    subagentPanel?.delegationId === panelSelectionId;
+  const panelOpen = useAppStore(s => variant === "topology" && s.subagentPanel?.delegationId === panelSelectionId);
   const renderedOpen = variant === "topology" ? panelOpen : open;
   const inlineOpen = variant !== "topology" && open;
   const delegationTiming =

@@ -113,6 +113,7 @@ export class BrowserHost {
   private readonly locations = new Map<string, string>();
   private started = false;
   private guestGeneration = 0;
+  private chromeNavigationSequence = 0;
   private readonly sessionVersions = new Map<string, number>();
 
   constructor(deps: BrowserHostDeps) {
@@ -143,6 +144,7 @@ export class BrowserHost {
     // second report repeats identical arguments and used to return early,
     // stranding the guest as permanently unnamed.
     // Publish adoption under its new visible owner, never the previous tab.
+    if (next !== this.chromeSessionId || nextTab !== this.chromeTabId) this.chromeNavigationSequence++;
     this.chromeSessionId = next;
     this.chromeTabId = nextTab;
     if (this.pane.adoptPending(nextTab ?? undefined, next ?? undefined)) {
@@ -205,6 +207,7 @@ export class BrowserHost {
     if (announce && tabId && tabId !== this.agentTabs.get(owner!)) {
       throw new Error("Browser tab does not belong to the calling session");
     }
+    const sequence = announce ? undefined : ++this.chromeNavigationSequence;
     const generation = this.guestGeneration;
     const version = this.sessionVersions.get(owner ?? "");
     const root = await this.deps.getFileRoot(owner ?? undefined);
@@ -213,6 +216,9 @@ export class BrowserHost {
     }
     if (!announce && (owner !== this.chromeSessionId || chromeTab !== this.chromeTabId)) {
       throw new Error("Browser session changed before navigation started");
+    }
+    if (!announce && sequence !== this.chromeNavigationSequence) {
+      throw new Error("Browser navigation was superseded");
     }
     const background = announce && owner !== this.chromeSessionId;
     const plan = planNavigateTab({

@@ -281,11 +281,15 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       row("mixed-final", "assistant", "MIXED CONCLUSION", { status: "complete" }),
     ];
     const mixedBatch = renderBatch(mixedBatchMessages, false);
-    assert.match(mixedBatch, /class="tool-activity-icon mixed"/);
+    assert.doesNotMatch(mixedBatch, /class="tool-activity-icon mixed"/);
+    const expandedMixed = renderCheckpoint(buildTranscriptEntries(mixedBatchMessages).entries[1], {
+      messageId: "mixed-search", requestId: 2, query: "SEARCH",
+    });
+    assert.match(expandedMixed, /class="tool-activity-icon mixed"/);
     const finishedBatches = renderBatch([...batchMessages.slice(0, -1),
       row("read-c", "tool", "READ C", { toolName: "Read", toolStatus: "success" }),
       row("batch-final", "assistant", "VISIBLE CONCLUSION", { status: "complete" })], false);
-    assert.deepEqual(groupStates(finishedBatches).map((state) => /\bopen\b/.test(state)), [false, false]);
+    assert.deepEqual(groupStates(finishedBatches), []);
     assert.doesNotMatch(finishedBatches, /class="turn-process open/);
     assert.match(finishedBatches, /<\/section><div class="message-line assistant-turn-line"><div class="message-bubble assistant-turn-fragment" data-message-id="batch-final"><div class="prose-chat"><p[^>]*>VISIBLE CONCLUSION/);
 
@@ -334,7 +338,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     ], false);
     assert.doesNotMatch(recovered, /执行失败|已中止/);
     assert.match(recovered, /RECOVERED CONCLUSION/);
-    assert.match(recovered, /hidden="" inert=""><div class="tool-activity-group/);
+    assert.match(recovered, /class="turn-process-step" hidden="" inert=""><\/div>/);
   } finally { await server.close(); }
 });
 
