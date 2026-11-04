@@ -359,6 +359,12 @@ to later refresh and inference; the vendor picker does not collect them.
   host `turn_id` ownership and exclude steering/nested user messages; leading
   system/import records belong to the first conversation. The newest in-progress
   conversation includes all currently persisted records, without waiting for completion.
+  Desktop conversation pages may set `foldedToolDetails: true` together with
+  `conversationLimit` and `toolContentLimit`. Text-only Bash, Read, ReadContext,
+  and Grep results carry row metadata and counters. A row with omitted output
+  sets `displayTruncated` and expands through `session.getMessage`. Tool results
+  with inline media keep their ordinary display projection.
+
   Optional UI-only `historyByteBudget` and `historyRecordBudget` require
   `conversationLimit` and cannot combine with `summaryOnly: true`, `messageLimit`,
   or `messageAround`. Each must be a positive unsigned 64-bit JSON integer;

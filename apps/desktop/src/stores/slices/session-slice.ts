@@ -369,6 +369,7 @@ export function createSessionSlice({
         conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
         contentLimit: 64 * 1024,
         toolContentLimit: 4096,
+        foldedToolDetails: true,
       });
     },
 
@@ -532,6 +533,7 @@ export function createSessionSlice({
           conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
           contentLimit: 64 * 1024,
           toolContentLimit: 4096,
+          foldedToolDetails: true,
         });
         // Queue the visible page first on the shared host. The usage estimate
         // still starts in the same turn and can publish independently.

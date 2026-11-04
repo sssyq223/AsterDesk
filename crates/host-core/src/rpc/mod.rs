@@ -540,7 +540,7 @@ fn thinking_level_param(params: &Value) -> Result<Option<String>, JsonRpcError> 
 /// Shared UI response-window contract for session.get and session.fork.
 const SESSION_READ_OPTION_KEYS: &[&str] = &[
     "messageBefore", "messageAround", "messageLimit", "conversationLimit",
-    "contentLimit", "toolContentLimit", "historyByteBudget", "historyRecordBudget",
+    "contentLimit", "toolContentLimit", "historyByteBudget", "historyRecordBudget", "foldedToolDetails",
 ];
 
 fn session_read_options(params: &Value) -> Result<sessions::SessionReadOptions, JsonRpcError> {
@@ -606,9 +606,14 @@ fn session_read_options(params: &Value) -> Result<sessions::SessionReadOptions, 
             .map(|limit| limit.min(256 * 1024) as usize)
             .ok_or_else(|| rpc_err(1002, "toolContentLimit must be a positive integer", "INVALID_PARAMS"))
     }).transpose()?;
+    let folded_tool_details = params.get("foldedToolDetails").map(|value| value.as_bool()
+        .ok_or_else(|| rpc_err(1002, "foldedToolDetails must be boolean", "INVALID_PARAMS"))).transpose()?.unwrap_or(false);
+    if folded_tool_details && (conversation_limit.is_none() || tool_content_limit.is_none()) {
+        return Err(rpc_err(1002, "foldedToolDetails requires a bounded conversation page", "INVALID_PARAMS"));
+    }
     Ok(sessions::SessionReadOptions {
         message_around, message_before, message_limit, conversation_limit,
-        history_byte_budget, history_record_budget, content_limit, tool_content_limit,
+        history_byte_budget, history_record_budget, content_limit, tool_content_limit, folded_tool_details,
     })
 }
 

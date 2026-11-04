@@ -192,6 +192,7 @@ pub struct TranscriptLayout {
     /// Last physical user record carrying regenerate metadata.
     pub last_revision_user: Option<usize>,
     incomplete_line: bool,
+    page_only: bool,
     /// Top-level non-steering user requests, in physical message coordinates.
     /// Bodies are not retained by this index.
     pub request_boundaries: Vec<(usize, String)>,
@@ -394,11 +395,19 @@ fn scan_json_string(bytes: &[u8], start: usize) -> Option<(&[u8], usize)> {
 /// new message is a short tail scan. A file that shrank or was replaced by a
 /// rewrite of a different length is rescanned from the start, because offsets
 /// recorded against the previous contents cannot be trusted.
+#[cfg(test)]
 pub fn refresh_layout(
     data_dir: &Path,
     session_id: &str,
     base: TranscriptLayout,
 ) -> Result<TranscriptLayout> {
+    refresh_layout_for_read(data_dir, session_id, base, true)
+}
+
+/// A first display page only needs physical offsets and request boundaries.
+/// Exact reads build the validated ID index on demand. Already indexed files
+/// keep their complete index, including when a new message has been appended.
+pub fn refresh_layout_for_read(data_dir: &Path, session_id: &str, base: TranscriptLayout, index_ids: bool) -> Result<TranscriptLayout> {
     let path = transcript_path(data_dir, session_id)?;
     let len = match fs::metadata(&path) {
         Ok(meta) => meta.len(),
@@ -407,10 +416,15 @@ pub fn refresh_layout(
         }
         Err(e) => return Err(e).with_context(|| format!("stat {}", path.display())),
     };
+    let base = if index_ids && base.page_only { TranscriptLayout::default() } else { base };
     if len == base.file_len {
         return Ok(base);
     }
-    let base = if len < base.file_len { TranscriptLayout::default() } else { base };
+    let mut base = if len < base.file_len { TranscriptLayout::default() } else { base };
+    if base.file_len == 0 {
+        // Small transcripts are cheaper to index once for both display and exact reads.
+        base.page_only = !index_ids && len >= 32 * 1024 * 1024;
+    }
     // The first open of a large history must validate every record. Split only
     // cold scans: tail refreshes already have a complete prefix to extend.
     const CHUNK_BYTES: u64 = 32 * 1024 * 1024;
@@ -418,13 +432,13 @@ pub fn refresh_layout(
     if base.file_len == 0 && base.message_offsets.is_empty() && chunks >= 2 {
         let workers = chunks.min(std::thread::available_parallelism().map_or(1, |n| n.get()));
         if workers > 1 {
-            return scan_layout_parallel(&path, len, workers);
+            return scan_layout_parallel(&path, len, workers, base.page_only);
         }
     }
     scan_layout(&path, base, u64::MAX)
 }
 
-fn scan_layout_parallel(path: &Path, len: u64, workers: usize) -> Result<TranscriptLayout> {
+fn scan_layout_parallel(path: &Path, len: u64, workers: usize, page_only: bool) -> Result<TranscriptLayout> {
     let mut reader = BufReader::new(File::open(path)?);
     let mut starts = vec![0];
     for part in 1..workers {
@@ -443,7 +457,8 @@ fn scan_layout_parallel(path: &Path, len: u64, workers: usize) -> Result<Transcr
             let end = starts.get(i + 1).copied().unwrap_or(u64::MAX);
             jobs.push(scope.spawn(move || scan_layout(path, TranscriptLayout {
                 file_len: start,
-                message_positions: Some(Arc::new(HashMap::new())),
+                page_only,
+                message_positions: (!page_only).then(|| Arc::new(HashMap::new())),
                 ..Default::default()
             }, end)));
         }
@@ -474,13 +489,29 @@ fn scan_layout_parallel(path: &Path, len: u64, workers: usize) -> Result<Transcr
         result.file_len = part.file_len;
         result.incomplete_line = part.incomplete_line;
     }
-    result.message_positions = Some(Arc::new(positions));
+    result.page_only = page_only;
+    result.message_positions = (!page_only).then(|| Arc::new(positions));
     Ok(result)
+}
+
+// Canonical sorted records end in a top-level role and optional tool name.
+// These exact suffixes cannot occur inside a JSON string (quotes are escaped)
+// or a nested object (another closing delimiter would follow). A differently
+// ordered import takes the ordinary metadata parser below.
+fn ends_in_non_request_role(line: &str) -> bool {
+    let Some(object) = line.trim_end().strip_suffix('}') else { return false };
+    let fields = match object.rsplit_once(',') {
+        Some((before, last)) if last.strip_prefix(r#""toolName":""#)
+            .and_then(|name| name.strip_suffix('"')).is_some_and(|name| !name.contains('"')) => before,
+        _ => object,
+    };
+    fields.ends_with(r#","role":"tool""#) || fields.ends_with(r#","role":"assistant""#)
+        || fields.ends_with(r#","role":"system""#)
 }
 
 /// Scan whole lines starting at `layout.file_len` up to an aligned chunk end.
 fn scan_layout(path: &Path, mut layout: TranscriptLayout, end: u64) -> Result<TranscriptLayout> {
-    if layout.file_len == 0 && layout.message_offsets.is_empty() {
+    if !layout.page_only && layout.file_len == 0 && layout.message_offsets.is_empty() {
         layout.message_positions = Some(Arc::new(HashMap::new()));
     }
     #[derive(Deserialize, Default)]
@@ -532,7 +563,7 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout, end: u64) -> Result<Tr
         }
         match sniff_line_kind(line.trim_end()) {
             Some("message") => {
-                let mut possible_request = true;
+                let mut possible_request = !layout.page_only || !ends_in_non_request_role(&line);
                 if let Some(positions) = &mut layout.message_positions {
                     // Match the canonical reader's validity exactly. The decoded
                     // record is dropped immediately; only its ID is retained.
@@ -1377,6 +1408,19 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn fast_display_scan_only_skips_definite_non_requests() {
+        for input in [
+            r#"{"id":"x","role":"tool","toolName":"Read"}"#,
+            r#"{"id":"x","role":"assistant"}"#,
+        ] { assert!(ends_in_non_request_role(input)); }
+        for input in [
+            r#"{"role":"user","meta":{"id":"x","role":"tool","toolName":"Read"}}"#,
+            r#"{"role":"user","text":"example: \"role\":\"assistant\""}"#,
+            r#"{"role":"user","id":"x","toolName":"Read"}"#,
+        ] { assert!(!ends_in_non_request_role(input)); }
+    }
+
+    #[test]
     fn parallel_layout_matches_serial_across_line_splits() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("history");
@@ -1395,7 +1439,7 @@ mod tests {
         fs::write(&path, &body).unwrap();
         let expected = scan_layout(&path, TranscriptLayout::default(), u64::MAX).unwrap();
         for workers in [2, 8, 32] {
-            let actual = scan_layout_parallel(&path, body.len() as u64, workers).unwrap();
+            let actual = scan_layout_parallel(&path, body.len() as u64, workers, false).unwrap();
             assert_eq!(actual.message_offsets, expected.message_offsets);
             assert_eq!(actual.message_positions, expected.message_positions);
             assert_eq!(actual.request_boundaries, expected.request_boundaries);
@@ -1403,6 +1447,11 @@ mod tests {
             assert_eq!(actual.compaction_offsets, expected.compaction_offsets);
             assert_eq!(serde_json::to_value(actual.compaction_previews).unwrap(),
                        serde_json::to_value(&expected.compaction_previews).unwrap());
+            let page = scan_layout_parallel(&path, body.len() as u64, workers, true).unwrap();
+            assert!(page.message_positions.is_none());
+            assert_eq!(page.request_boundaries, actual.request_boundaries);
+            assert_eq!(page.message_offsets, actual.message_offsets);
+            assert_eq!(page.compaction_offsets, actual.compaction_offsets);
             assert_eq!(actual.file_len, expected.file_len);
             assert!(actual.incomplete_line);
         }

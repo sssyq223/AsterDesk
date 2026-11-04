@@ -363,6 +363,7 @@ export type SessionHistoryReadOptions = {
   contentLimit?: number;
   /** Tool-only display preview; ordinary text keeps contentLimit. */
   toolContentLimit?: number;
+  foldedToolDetails?: boolean;
   /** Soft whole-conversation budgets selected before transcript decoding. */
   historyByteBudget?: number;
   historyRecordBudget?: number;

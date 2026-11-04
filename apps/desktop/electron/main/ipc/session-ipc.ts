@@ -275,6 +275,7 @@ export function registerSessionIpc({
             conversationLimit?: number;
             contentLimit?: number;
             toolContentLimit?: number;
+            foldedToolDetails?: boolean;
             historyByteBudget?: number;
             historyRecordBudget?: number;
           },
@@ -285,7 +286,8 @@ export function registerSessionIpc({
       if (!id) throw new Error("session id required");
       if (id.startsWith("native-pi:")) {
         if (!sidecar) throw new Error("sidecar unavailable");
-        return sidecar.call("native.session.get", { id, ...request });
+        const { foldedToolDetails: _desktopOnly, ...nativeRequest } = request;
+        return sidecar.call("native.session.get", { ...nativeRequest, id });
       }
       const [result, { providers, defaults }] = await Promise.all([
         host.call<{ session?: RuntimeSession | null }>("session.get", {
@@ -305,6 +307,7 @@ export function registerSessionIpc({
           ...(Number.isInteger(request.contentLimit) && request.contentLimit! > 0
             ? { contentLimit: request.contentLimit }
             : {}),
+          ...(request.foldedToolDetails === true ? { foldedToolDetails: true } : {}),
           ...(Number.isInteger(request.toolContentLimit) && request.toolContentLimit! > 0
             ? { toolContentLimit: request.toolContentLimit } : {}),
           ...(Number.isInteger(request.historyByteBudget) && request.historyByteBudget! > 0

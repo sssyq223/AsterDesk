@@ -224,7 +224,7 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
       options?.messageAround ?? null, options?.messageLimit ?? null,
       options?.conversationLimit ?? null, options?.contentLimit ?? null,
       options?.toolContentLimit ?? null, options?.historyByteBudget ?? null,
-      options?.historyRecordBudget ?? null]);
+      options?.historyRecordBudget ?? null, options?.foldedToolDetails === true]);
     const active = sessionDetailLoads.get(requestKey);
     if (options?.messageBefore === undefined) displayedDetailRequests.set(id, requestKey);
     if (active) return active;

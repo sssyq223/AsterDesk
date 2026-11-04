@@ -269,6 +269,7 @@ pub struct SessionReadOptions {
     pub content_limit: Option<usize>,
     /// Independent display cap for tool rows only; falls back to content_limit.
     pub tool_content_limit: Option<usize>,
+    pub folded_tool_details: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -897,7 +898,41 @@ fn record_to_ui_for_display(mut record: MessageRecord, limit: usize) -> UiMessag
     message
 }
 
-fn record_to_ui_with_options(record: MessageRecord, options: &SessionReadOptions) -> UiMessage {
+// A collapsed command/read/search row uses its arguments, timing and result
+// counters. Its output is often stored three times (text, content, details).
+// Keep other tools on their normal preview: e.g. images and change cards can
+// appear outside the disclosure.
+fn defer_folded_output(record: &mut MessageRecord) -> bool {
+    if !matches!(record.tool_name.as_deref(), Some("Bash" | "Read" | "ReadContext" | "Grep")) {
+        return false;
+    }
+    let Some(block) = record.blocks.as_array_mut().and_then(|blocks| blocks.iter_mut()
+        .find(|block| block.get("type").and_then(Value::as_str) == Some("tool_call")))
+        .and_then(Value::as_object_mut) else { return false };
+    let Some(result) = block.get_mut("result").and_then(Value::as_object_mut) else { return false };
+    if !result.get("details").is_some_and(Value::is_object) ||
+        result.get("content").is_some_and(|content| !content.as_array().is_some_and(|items|
+            items.iter().all(|item| item.get("type").and_then(Value::as_str) == Some("text")))) {
+        return false;
+    }
+    let mut omitted = result.remove("content").is_some();
+    if let Some(details) = result.get_mut("details").and_then(Value::as_object_mut) {
+        for key in ["stdout", "stderr", "content"] {
+            omitted |= details.remove(key).is_some();
+        }
+        // The collapsed count badge checks array presence and the count field.
+        for key in ["matches", "files", "counts"] {
+            if let Some(items) = details.get_mut(key).and_then(Value::as_array_mut) {
+                omitted |= !items.is_empty();
+                items.clear();
+            }
+        }
+    }
+    omitted |= block.remove("text").is_some();
+    omitted
+}
+
+fn record_to_ui_with_options(mut record: MessageRecord, options: &SessionReadOptions) -> UiMessage {
     let limit = if record.role == "tool" {
         options.tool_content_limit.or(options.content_limit)
     } else {
@@ -922,7 +957,10 @@ fn record_to_ui_with_options(record: MessageRecord, options: &SessionReadOptions
         if let Some(content) = content { message.content = content; }
         message
     } else {
-        record_to_ui_for_display(record, limit)
+        let deferred = options.folded_tool_details && record.role == "tool" && defer_folded_output(&mut record);
+        let mut message = record_to_ui_for_display(record, limit);
+        message.display_truncated |= deferred;
+        message
     }
 }
 
@@ -1583,12 +1621,16 @@ pub(crate) fn session_layout(
     db: &Database,
     session_id: &str,
 ) -> Result<transcripts::TranscriptLayout> {
+    session_layout_for_read(db, session_id, true)
+}
+
+fn session_layout_for_read(db: &Database, session_id: &str, index_ids: bool) -> Result<transcripts::TranscriptLayout> {
     let cached = layout_cache()
         .lock()
         .ok()
         .and_then(|guard| guard.get(session_id).cloned())
         .unwrap_or_default();
-    let layout = transcripts::refresh_layout(db.data_dir(), session_id, cached)?;
+    let layout = transcripts::refresh_layout_for_read(db.data_dir(), session_id, cached, index_ids)?;
     if let Ok(mut guard) = layout_cache().lock() {
         guard.insert(session_id.to_string(), layout.clone());
     }
@@ -1779,7 +1821,7 @@ fn get_session_read(
             let read = transcripts::read_context_with_layout(db.data_dir(), id, &layout)?;
             (dedupe_records(read.messages), read.compactions, None, None, None, None)
         } else if options.conversation_limit.is_some_and(|limit| limit > 0) {
-            let layout = session_layout(db, id)?;
+            let layout = session_layout_for_read(db, id, !options.folded_tool_details)?;
             let (start, end) = conversation_window(db, id, &layout, &options)?;
             let read = transcripts::read_transcript_page_with_layout(db.data_dir(), id, &layout,
                 start, Some(end.saturating_sub(start)))?;
@@ -7433,6 +7475,36 @@ mod tests {
         }).unwrap().unwrap();
         assert!(tool_only.messages[1].display_truncated);
         assert_eq!(tool_only.messages[2].content, messages[2].content);
+    }
+
+    #[test]
+    fn folded_page_defers_command_output_but_retains_the_header_and_exact_detail() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let mut messages = budget_messages(&[10_000]);
+        let tool = &mut messages[1];
+        tool.tool_name = Some("Bash".into());
+        tool.tool_args = Some(json!({"command":"echo hi"}));
+        tool.tool_result = Some(json!({"content":[{"type":"text","text":"output"}],
+            "details":{"stdout":"output","stderr":"failure","exitCode":2,"truncated":true}}));
+        replace_messages(&db, &session.id, &messages).unwrap();
+        let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+            folded_tool_details: true, tool_content_limit: Some(4096), ..ui_history_options()
+        }).unwrap().unwrap();
+        let head = &page.messages[1];
+        assert!(head.display_truncated && head.content.is_empty());
+        assert_eq!(head.tool_args, messages[1].tool_args);
+        assert_eq!(head.tool_result, Some(json!({"details":{"exitCode":2,"truncated":true}})));
+        assert_eq!(page.messages[2].content, messages[2].content);
+        let full = get_session_message(&db, &session.id, &head.id).unwrap().unwrap();
+        assert_eq!(full.tool_result, messages[1].tool_result);
+        assert_eq!(full.content, messages[1].content);
+
+        // Generated images are visible even with the tool disclosure closed.
+        messages[1].tool_result = Some(json!({"content":[{"type":"image","data":"abc"}],"details":{}}));
+        let mut record = ui_to_record(&messages[1]).0;
+        assert!(!defer_folded_output(&mut record));
+        assert_eq!(record_to_ui(record).tool_result, messages[1].tool_result);
     }
 
     #[test]
