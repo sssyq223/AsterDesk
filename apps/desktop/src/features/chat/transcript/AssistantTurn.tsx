@@ -76,15 +76,19 @@ type AssistantTurnProps = {
   processPhase?: ReactNode;
 };
 
-// A collapsed historical tool group can contain hundreds of rows. Mount it
+// Collapsed tool groups and intermediate replies can contain hundreds of rows. Mount each
 // when first revealed, then retain the subtree and its disclosure state.
-function FoldedActivityStep({ visible, children }: { visible: boolean; children: () => ReactNode }) {
+function FoldedProcessStep({ visible, message, children }: {
+  visible: boolean;
+  message?: UiMessage;
+  children: () => ReactNode;
+}) {
   const wasShown = useRef(false);
   useLayoutEffect(() => {
     if (visible) wasShown.current = true;
   }, [visible]);
   return <div className="turn-process-step" hidden={!visible} inert={!visible}>
-    {visible || wasShown.current ? children() : null}
+    {visible || wasShown.current ? children() : message ? <span data-message-id={message.id}>{message.content}</span> : null}
   </div>;
 }
 
@@ -580,7 +584,7 @@ export const AssistantTurn = memo(function AssistantTurn({
     ? [...process].reverse().find((part) => part.kind === "activity")
     : undefined;
 
-  const renderPart = (part: AssistantTurnPart, partIndex: number) =>
+  const renderPart = (part: AssistantTurnPart) =>
     part.kind === "compaction" ? (
       <CompactionRow key={part.mark.id} mark={part.mark} />
     ) : part.kind === "activity" &&
@@ -666,7 +670,6 @@ export const AssistantTurn = memo(function AssistantTurn({
                     ? part.mark.id
                     : `activity-${part.items[0].message.id}-${index}`;
                 const userMessage = part.kind === "message" && part.message.role === "user";
-                const partIndex = entry.parts.indexOf(part);
                 // Keep every already-rendered live process part mounted while
                 // the turn is active. Restricting this to `activePart` made a
                 // reconnect or the next tool hide the previous tool row, which
@@ -688,18 +691,19 @@ export const AssistantTurn = memo(function AssistantTurn({
                 const showStep = open || isFailedAssistantPart(part) ||
                   ((isActive || preserveUnfinishedProcess) &&
                     (part.kind === "activity" || hasVisibleMessage));
-                if (part.kind === "activity") {
-                  return <FoldedActivityStep key={key} visible={showStep}>{() => renderPart(part, partIndex)}</FoldedActivityStep>;
-                }
                 return userMessage
-                  ? renderPart(part, partIndex)
-                  : <div className="turn-process-step" key={key} hidden={!showStep} inert={!showStep}>{renderPart(part, partIndex)}</div>;
+                  ? renderPart(part)
+                  : part.kind === "compaction"
+                    ? <div className="turn-process-step" key={key} hidden={!showStep} inert={!showStep}>{renderPart(part)}</div>
+                    : <FoldedProcessStep key={key} visible={showStep} message={part.kind === "message" ? part.message : undefined}>
+                      {() => renderPart(part)}
+                    </FoldedProcessStep>;
               })}
             </TurnProcess>
-            {responses.map((part) => renderPart(part, entry.parts.indexOf(part)))}
+            {responses.map(renderPart)}
           </>
         ) : (
-          projectThinkingVisibility(entry.parts, showThinking).map((part, index) => renderPart(part, index))
+          projectThinkingVisibility(entry.parts, showThinking).map(renderPart)
         )}
         {!assistant && !isActive && (metaMessage || complete || metaActions) ? (
           <MessageMeta
@@ -712,7 +716,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           />
         ) : null}
         {!assistant && groupProcess && (processHasVisibleWork || isActive || hadLiveTurnProcessRef.current)
-          ? trailingMessages.map((part) => renderPart(part, entry.parts.indexOf(part)))
+          ? trailingMessages.map(renderPart)
           : null}
         {/* Waiting describes the next output, after all existing turn content.
             The process disclosure excludes trailing prose and steering, so it

@@ -410,16 +410,76 @@ pub fn refresh_layout(
     if len == base.file_len {
         return Ok(base);
     }
-    if len < base.file_len {
-        return scan_layout(&path, TranscriptLayout::default());
+    let base = if len < base.file_len { TranscriptLayout::default() } else { base };
+    // The first open of a large history must validate every record. Split only
+    // cold scans: tail refreshes already have a complete prefix to extend.
+    const CHUNK_BYTES: u64 = 32 * 1024 * 1024;
+    let chunks = (len / CHUNK_BYTES).min(8) as usize;
+    if base.file_len == 0 && base.message_offsets.is_empty() && chunks >= 2 {
+        let workers = chunks.min(std::thread::available_parallelism().map_or(1, |n| n.get()));
+        if workers > 1 {
+            return scan_layout_parallel(&path, len, workers);
+        }
     }
-    scan_layout(&path, base)
+    scan_layout(&path, base, u64::MAX)
 }
 
-/// Scan from `layout.file_len` to the end of the file, appending offsets.
-fn scan_layout(path: &Path, mut layout: TranscriptLayout) -> Result<TranscriptLayout> {
-    // Only a scan from the beginning can claim a complete identity index.
-    // Legacy layouts with existing offsets must keep their fallback semantics.
+fn scan_layout_parallel(path: &Path, len: u64, workers: usize) -> Result<TranscriptLayout> {
+    let mut reader = BufReader::new(File::open(path)?);
+    let mut starts = vec![0];
+    for part in 1..workers {
+        let split = len / workers as u64 * part as u64;
+        if split > *starts.last().unwrap() {
+            reader.seek(SeekFrom::Start(split - 1))?;
+            let aligned = split - 1 + reader.skip_until(b'\n')? as u64;
+            if aligned < len {
+                starts.push(aligned);
+            }
+        }
+    }
+    let parts = std::thread::scope(|scope| {
+        let mut jobs = Vec::new();
+        for (i, &start) in starts.iter().enumerate() {
+            let end = starts.get(i + 1).copied().unwrap_or(u64::MAX);
+            jobs.push(scope.spawn(move || scan_layout(path, TranscriptLayout {
+                file_len: start,
+                message_positions: Some(Arc::new(HashMap::new())),
+                ..Default::default()
+            }, end)));
+        }
+        jobs.into_iter().map(|job| job.join().map_err(|_| anyhow!("transcript scan worker failed"))?)
+            .collect::<Result<Vec<_>>>()
+    })?;
+    let mut result = TranscriptLayout::default();
+    let mut positions = HashMap::new();
+    let mut request_ids = std::collections::HashSet::new();
+    // Physical coordinates are relative to each worker. Merge in file order so
+    // duplicate IDs keep the last valid record and requests keep the first.
+    for part in parts {
+        let base = result.message_count();
+        result.message_offsets.extend(part.message_offsets);
+        if let Some(ids) = part.message_positions {
+            positions.extend(Arc::unwrap_or_clone(ids).into_iter().map(|(id, i)| (id, base + i)));
+        }
+        if let Some(i) = part.last_revision_user {
+            result.last_revision_user = Some(base + i);
+        }
+        for (i, id) in part.request_boundaries {
+            if request_ids.insert(id.clone()) {
+                result.request_boundaries.push((base + i, id));
+            }
+        }
+        result.compaction_offsets.extend(part.compaction_offsets);
+        result.compaction_previews.extend(part.compaction_previews);
+        result.file_len = part.file_len;
+        result.incomplete_line = part.incomplete_line;
+    }
+    result.message_positions = Some(Arc::new(positions));
+    Ok(result)
+}
+
+/// Scan whole lines starting at `layout.file_len` up to an aligned chunk end.
+fn scan_layout(path: &Path, mut layout: TranscriptLayout, end: u64) -> Result<TranscriptLayout> {
     if layout.file_len == 0 && layout.message_offsets.is_empty() {
         layout.message_positions = Some(Arc::new(HashMap::new()));
     }
@@ -453,7 +513,7 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout) -> Result<TranscriptLa
     }
     let mut reader = BufReader::with_capacity(256 * 1024, file);
     let mut line = String::new();
-    loop {
+    while offset < end {
         line.clear();
         let read = reader.read_line(&mut line)?;
         #[cfg(test)]
@@ -520,17 +580,14 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout) -> Result<TranscriptLa
 /// multi-megabyte tool result before it can tell what the line is. Writing it
 /// first makes classification a fixed-cost prefix check.
 fn tagged(tag: &str, body: &impl Serialize) -> Result<String> {
-    let value = serde_json::to_value(body)?;
-    let object = value
-        .as_object()
-        .ok_or_else(|| anyhow!("line body must be an object"))?;
-    let body = Value::Object(object.clone()).to_string();
-    let head = format!("{{\"type\":{}", Value::String(tag.into()));
-    // `{}` has no fields to append after the discriminator.
-    if object.is_empty() {
-        return Ok(format!("{head}}}"));
+    #[derive(Serialize)]
+    struct Tagged<'a, T> {
+        #[serde(rename = "type")]
+        kind: &'a str,
+        #[serde(flatten)]
+        body: &'a T,
     }
-    Ok(format!("{head},{}", &body[1..]))
+    Ok(serde_json::to_string(&Tagged { kind: tag, body })?)
 }
 
 /// Session ids come from our own DB (UUIDs), but stay defensive: an id that
@@ -1126,10 +1183,37 @@ pub fn update_message(data_dir: &Path, session_id: &str, record: &MessageRecord)
     Ok(true)
 }
 
+// Large legacy archives contain many unrelated branches. Keep their bytes
+// intact and atomically supersede just the refreshed key alongside the archive.
+const LARGE_REVISION_ARCHIVE: u64 = 64 * 1024 * 1024;
+
+fn branch_snapshot_path(archive: &Path, root: &str, index: i64) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let key = hex::encode(Sha256::digest(root.as_bytes()));
+    archive.with_extension("d").join(format!("{key}.{index}.json"))
+}
+
+fn write_branch_snapshot(path: &Path, record: &RevisionRecord) -> Result<()> {
+    fs::create_dir_all(path.parent().context("missing branch directory")?)?;
+    let tmp = path.with_extension("tmp");
+    let mut writer = BufWriter::with_capacity(128 * 1024, File::create(&tmp)?);
+    serde_json::to_writer(&mut writer, record)?;
+    writer.flush()?;
+    writer.get_ref().sync_all()?;
+    drop(writer);
+    // std::fs::rename replaces an existing file on Windows and Unix. Keep
+    // the previous complete snapshot accessible until the replacement lands.
+    fs::rename(&tmp, path).with_context(|| format!("replace {}", path.display()))
+}
+
 /// Append one archived branch. The file is append-only: the active revision
 /// flag lives in the DB index, so switching revisions never rewrites it.
 pub fn append_revision(data_dir: &Path, session_id: &str, record: &RevisionRecord) -> Result<()> {
     let path = revisions_path(data_dir, session_id)?;
+    let snapshot = branch_snapshot_path(&path, &record.root_user_id, record.revision_index);
+    if snapshot.try_exists()? {
+        return write_branch_snapshot(&snapshot, record);
+    }
     append_line(&path, None, tagged("revision", record)?)
         .with_context(|| format!("append revisions {}", path.display()))
 }
@@ -1148,6 +1232,10 @@ pub fn replace_revision(data_dir: &Path, session_id: &str, record: &RevisionReco
         revision_index: i64,
     }
     let path = revisions_path(data_dir, session_id)?;
+    let snapshot = branch_snapshot_path(&path, &record.root_user_id, record.revision_index);
+    if snapshot.try_exists()? || path.metadata().is_ok_and(|meta| meta.len() >= LARGE_REVISION_ARCHIVE) {
+        return write_branch_snapshot(&snapshot, record);
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -1203,6 +1291,18 @@ pub fn read_revision(
     revision_index: i64,
 ) -> Result<Option<RevisionRecord>> {
     let path = revisions_path(data_dir, session_id)?;
+    let snapshot = branch_snapshot_path(&path, root_user_id, revision_index);
+    match fs::read(&snapshot) {
+        Ok(bytes) => {
+            let current: RevisionRecord = serde_json::from_slice(&bytes)
+                .with_context(|| format!("decode {}", snapshot.display()))?;
+            anyhow::ensure!(current.root_user_id == root_user_id && current.revision_index == revision_index,
+                "revision snapshot key mismatch");
+            return Ok(Some(current));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).with_context(|| format!("read {}", snapshot.display())),
+    }
     let file = match File::open(&path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -1249,6 +1349,12 @@ pub fn remove_session_files(data_dir: &Path, session_id: &str) {
     let Ok(inflight) = inflight_path(data_dir, session_id) else {
         return;
     };
+    let branches = revisions.with_extension("d");
+    if let Err(error) = fs::remove_dir_all(&branches) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!(path = %branches.display(), %error, "revision cleanup failed");
+        }
+    }
     for path in [
         transcript.with_extension("jsonl.tmp"),
         transcript,
@@ -1269,6 +1375,64 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tempfile::tempdir;
+
+    #[test]
+    fn parallel_layout_matches_serial_across_line_splits() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("history");
+        let mut body = String::new();
+        for i in 0..28 {
+            let mut message = record(&format!("m{}", i % 9), &"x".repeat(i * 7));
+            message.meta = Some(json!({"revisionCount": i}));
+            body.push_str(&tagged("message", &message).unwrap());
+            body.push('\n');
+            if i % 5 == 0 {
+                body.push_str(&tagged("compaction", &compaction()).unwrap());
+                body.push_str("\n{\"type\":\"message\",\"id\":\"m0\"}\n");
+            }
+        }
+        body.push_str("{\"type\":\"message\"");
+        fs::write(&path, &body).unwrap();
+        let expected = scan_layout(&path, TranscriptLayout::default(), u64::MAX).unwrap();
+        for workers in [2, 8, 32] {
+            let actual = scan_layout_parallel(&path, body.len() as u64, workers).unwrap();
+            assert_eq!(actual.message_offsets, expected.message_offsets);
+            assert_eq!(actual.message_positions, expected.message_positions);
+            assert_eq!(actual.request_boundaries, expected.request_boundaries);
+            assert_eq!(actual.last_revision_user, expected.last_revision_user);
+            assert_eq!(actual.compaction_offsets, expected.compaction_offsets);
+            assert_eq!(serde_json::to_value(actual.compaction_previews).unwrap(),
+                       serde_json::to_value(&expected.compaction_previews).unwrap());
+            assert_eq!(actual.file_len, expected.file_len);
+            assert!(actual.incomplete_line);
+        }
+    }
+
+    #[test]
+    fn large_archive_replaces_only_one_branch_and_cleans_up_with_session() {
+        let dir = tempdir().unwrap();
+        let archive = revisions_path(dir.path(), "s1").unwrap();
+        let mut revision = RevisionRecord {
+            root_user_id: "../user".into(), revision_index: 1, created_at: "t".into(),
+            messages: vec![record("old", "legacy")], turns: HashMap::new(),
+        };
+        append_revision(dir.path(), "s1", &revision).unwrap();
+        revision.revision_index = 2;
+        append_revision(dir.path(), "s1", &revision).unwrap();
+        OpenOptions::new().write(true).open(&archive).unwrap().set_len(LARGE_REVISION_ARCHIVE).unwrap();
+        revision.messages = vec![record("new", "refreshed")];
+        replace_revision(dir.path(), "s1", &revision).unwrap();
+        assert_eq!(archive.metadata().unwrap().len(), LARGE_REVISION_ARCHIVE);
+        assert_eq!(read_revision(dir.path(), "s1", "../user", 2).unwrap().unwrap().messages[0].id, "new");
+        assert_eq!(read_revision(dir.path(), "s1", "../user", 1).unwrap().unwrap().messages[0].id, "old");
+        revision.messages = vec![record("updated", "again")];
+        replace_revision(dir.path(), "s1", &revision).unwrap();
+        assert_eq!(read_revision(dir.path(), "s1", "../user", 2).unwrap().unwrap().messages[0].id, "updated");
+        assert_eq!(fs::read_dir(archive.with_extension("d")).unwrap().count(), 1);
+        remove_session_files(dir.path(), "s1");
+        assert!(!archive.with_extension("d").exists());
+        assert!(!archive.exists());
+    }
 
     #[test]
     fn message_position_ignores_invalid_duplicates_and_nonmessages() {

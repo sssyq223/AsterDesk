@@ -235,9 +235,13 @@ export function useComposerDraft({
     ) {
       return;
     }
-    repaintEditorPreservingSelection(element, () => paintCurrentDraft(element, value));
     const pendingCaret = pendingEditorCaretRef.current;
-    if (pendingCaret !== null) {
+    if (pendingCaret === null) {
+      repaintEditorPreservingSelection(element, () => paintCurrentDraft(element, value));
+    } else {
+      // Restoring a different session's draft already supplies its caret.
+      // Applying the outgoing selection first forces a redundant layout.
+      paintCurrentDraft(element, value);
       pendingEditorCaretRef.current = null;
       setEditorCaret(element, pendingCaret);
     }

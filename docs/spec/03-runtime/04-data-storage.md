@@ -132,6 +132,13 @@ revisions never rewrites this file:
 {"type":"revision","rootUserId":"u1","revisionIndex":1,"createdAt":"…","messages":[…message records…],"turns":{"<messageId>":"<turnId>"}}
 ```
 
+Once the legacy archive reaches 64 MiB, refreshing an existing branch writes
+its current record under `sessions/<sessionId>.revisions.d/<sha256(rootUserId)>.<revisionIndex>.json`.
+The host syncs and replaces this file before updating the SQLite index. Readers
+prefer the keyed snapshot and fall back to JSONL for keys without one. Include
+the directory when backing up sessions. Deleting a session removes it. Older
+builds that read only JSONL see the last legacy snapshot for refreshed keys.
+
 Rules:
 
 - `blocks` is the canonical block vocabulary (§4.7) — not the UiMessage

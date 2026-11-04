@@ -59,7 +59,7 @@ function fixture(assistantIds = []) {
     agentStatuses: {}, sessionCompactions: {}, sessionTurnTimings: {},
     transcriptViews: {},
     pendingPermissions: { old: [{ id: "permission" }] }, pendingAsks: {},
-    sessionOutcomes: {}, sessionMeta: {}, projectMeta: {}, projectCollapsed: {},
+    sessionOutcomes: {}, sessionMeta: {}, projectMeta: {}, projectCollapsed: {}, pendingForkSessionIds: {},
     notifications: [], unreadNotificationCount: 0,
     sessionView: { sort: "updated", showArchived: false }, projectSort: "manual",
     openProjects: [], openProjectPaths: [], activeProjectPath: null, workspace: null,
