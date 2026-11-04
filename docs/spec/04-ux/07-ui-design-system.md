@@ -1210,7 +1210,12 @@ title blocks inheritance. Explicit shared-tooltip triggers take precedence.
 Title-only controls receive a fallback `aria-label` only when they lack an
 existing accessible name; explicit ARIA, visible text, associated form labels,
 and image alternatives are not replaced. Generated labels track title changes
-and are removed when no longer owned.
+and are removed when no longer owned. Each mutation delivery computes accessible
+names before applying title/name attributes, skips unchanged writes, and models
+pending descendant labels without forcing a style read/write cycle per control.
+Nameless icon/vector subtrees do not require computed-style reads; subtrees with
+potential names retain visibility checks. This must not replace explicit ARIA or
+promote hidden text into a name.
 
 Leaving a native-title trigger, scrolling, clicking, Escape, focus/window blur,
 a hidden document, trigger removal, or session/page switching dismisses the

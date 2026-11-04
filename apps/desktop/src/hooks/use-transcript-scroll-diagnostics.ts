@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { api } from "../lib/api";
 
-/** Temporary, bounded cold-entry diagnostics. No text, titles or paths. */
+/** Opt-in, bounded cold-entry diagnostics. No text, titles or paths. */
 export function useTranscriptScrollDiagnostics({ sessionId, paneVisible, scrollRef, contentRef, state }: {
   sessionId: string | undefined;
   paneVisible: boolean;
@@ -12,6 +12,13 @@ export function useTranscriptScrollDiagnostics({ sessionId, paneVisible, scrollR
   const latest = useRef(state);
   latest.current = state;
   useLayoutEffect(() => {
+    // Geometry reads force layout; never sample normal navigation. Opt in only
+    // for this renderer session, then re-enter the conversation to capture.
+    try {
+      if (window.sessionStorage.getItem("asterdesk.debug.scrollDiagnostics") !== "1") return;
+    } catch {
+      return;
+    }
     const el = scrollRef.current;
     const content = contentRef.current;
     if (!paneVisible || !sessionId || !el || !content) return;

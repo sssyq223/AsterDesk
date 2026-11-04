@@ -4693,6 +4693,29 @@ identify the platform validation still needed.
   `minimap re-measures dash centers when the rail's own box changes`);
   UI scenario Draft
 
+#### E2E-071-large-switch: Large conversation navigation remains interruptible
+
+- **Preconditions**: An isolated data directory and Electron profile with a large
+  ten-conversation-group page containing thousands of internal tool messages,
+  two small sessions, and registered open project paths. Do not use the live
+  profile or provider credentials; real-history copies require user permission.
+- **Steps**: Use trusted pointer clicks small -> large -> small, interrupt a cold
+  read after 100ms, let the large pane settle, then repeat warm switches twice.
+  Record click delivery, selected-session identity, frame gaps and long tasks.
+  Compare identical fixtures/build settings rather than one synthetic duration.
+- **Expected**: Every requested destination can win navigation; stale reads do
+  not replace it. History, ten-group pagination, retained scroll positions and
+  file-opening ownership remain unchanged. Normal entry installs no scroll
+  diagnostic sampler. Explicitly enable
+  `sessionStorage.setItem("asterdesk.debug.scrollDiagnostics", "1")`, re-enter,
+  and verify a bounded geometry-only capture; remove the key to disable it.
+  Batch tooltip naming avoids per-control read/write layout churn and retains
+  hidden-content/author-ARIA semantics. Captured file opens fence late results.
+- **Automation**: `scroll-diagnostics.test.mjs`,
+  `native-title-tooltip.test.mjs`, `tool-row-file-refs.test.mjs` under
+  `apps/desktop/test`; separate isolated Electron profiling for the measured
+  latency. Component tests alone do not establish installed-app acceptance.
+
 #### E2E-071g: Retained session panes are bounded and evict the oldest
 
 - **Preconditions**: At least five sessions with distinct transcripts, each

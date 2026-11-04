@@ -72,6 +72,19 @@ For verified page replacements only, a complete row's same-ID/role/revision
 `displayTruncated` prefix preview is not an edit. This exception is local to page
 continuity and its one-shot marker; ordinary rewrite/delete semantics stay strict.
 
+Navigation diagnostics must not become normal navigation work. The temporary
+scroll-geometry sampler is disabled unless the current renderer session explicitly
+sets `sessionStorage["asterdesk.debug.scrollDiagnostics"] = "1"` before entering
+a pane. An absent/denied storage entry installs no sampler, observer, listeners,
+or diagnostic IPC. Opted-in captures retain the six-second/1600-sample bounds
+and geometry-only payload; removing the key disables the next capture.
+
+File-reference openers read their session/workspace/actions at click time instead
+of subscribing every retained link to global navigation. The click's captured
+session remains the owner of asynchronous resolution; a late response cannot
+open a panel or emit a failure toast after switching to another session. This
+changes neither physical history limits nor durable/model history.
+
 Reading views never populate runtime/model caches. A message action hydrates
 canonical input when history is partial or display-limited, then rechecks the
 session, run, navigation, and message-snapshot ownership before publishing it.
