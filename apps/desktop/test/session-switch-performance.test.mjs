@@ -81,7 +81,7 @@ test("only the latest navigation may commit a loaded transcript", () => {
   const selection = sessionSlice.match(
     /selectSession: async[\s\S]*?\n    newSession: async/,
   )?.[0] ?? "";
-  assert.match(selection, /set\(\{ selectingSessionId: id, page: "chat", error: null, errorCode: null, errorRetriable: null \}\)/);
+  assert.match(selection, /set\(\{ selectingSessionId: warmSelection \? undefined : id, page: "chat", error: null, errorCode: null, errorRetriable: null \}\)/);
   assert.match(selection, /navigationIntentIsCurrent\(intent\)/);
   assert.match(
     selection,
@@ -92,14 +92,12 @@ test("only the latest navigation may commit a loaded transcript", () => {
       selection.indexOf("runtime.queueWorkspaceAlignment"),
     "the detail read must start before workspace alignment",
   );
-  // A warm switch must be revealed before any await, otherwise a session that is
-  // already fully painted still waits for workspace alignment to show up. The
-  // retained snapshot is clamped to one conversation page first, so a pane that
-  // accumulated a whole turn (or the entire history after an abort) cannot paint
-  // a full transcript on reselect.
+  // Warm retained panes reuse their projection before any await. An evicted
+  // cache may still need a local clamp; only the durable physical page retires
+  // a warm canonical prefix into the existing reading range.
   assert.match(
     selection,
-    /const paintAhead = boundTranscriptToConversationPage\(retainedMessages\)/,
+    /const paintAhead = warmSelection \? retainedMessages : boundTranscriptToConversationPage\(retainedMessages\)/,
   );
   assert.match(selection, /commitSelection\(paintAhead, true, undefined, retainedMessages\)/);
   assert.ok(

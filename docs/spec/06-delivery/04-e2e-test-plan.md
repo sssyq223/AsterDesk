@@ -182,6 +182,24 @@
 
 ### E2E-TRANSCRIPT-latest-page-continuity
 
+- Load three ordinary pages in A, switch to B and back repeatedly, and defer A's
+  latest-page revalidation. Reuse every loaded row and the physical before cursor
+  immediately; no foreground loading, repeated older-page request, or reduced
+  minimap marker set. The minimap may remount and remeasure visible DOM; it must
+  not perform IPC. Resolve a fresh same-summary page and an advancing appended
+  page: neither may shrink the loaded range or steal the reader's scroll offset.
+- Repeat with a before-page read already pending: preserve its token across a
+  verified advance, but discard its late completion after revision/delete/edit.
+  Fresh durable revisions/deletions (including background precache) must not
+  resurrect stale reading rows. A delayed revalidation must not undo a newer
+  local append/revision/delete. Keep live-tail, smart-stop and context-entry
+  ownership regressions, and cold ten-group reads without byte/record budgets.
+- Synthetic production-store coverage: `sidebar-session-selection.test.mjs`.
+  `transcript-submission-commit.test.mjs` executes the actual React scroll hook
+  and ConversationMinimap in isolated Chromium with thirty synthetic groups,
+  repeated hide/reveal, same-summary refresh and append; checks marker counts,
+  reader scroll and absence of extra older reads. This is not installed-app,
+  real-session, database or model acceptance.
 - On first entry after restart, return an underfilled fixed ten-conversation
   page, then delay a boundary-triggered older read beyond 2.5 seconds. Already
   committed rows must remain visible and interactive for the entire wait; no

@@ -227,9 +227,22 @@ function preserveTranscriptPrefix(
   }
   if (view.focus || view.hasMoreAfter || view.loading === "target" || !view.messages.length) return view;
   const join = previous.findIndex(message => message.id === view.messages.at(-1)?.id);
-  if (join < 0 || boundary < join) return view;
-  if (boundary === join && view.preservedPageHead === next[0].id) return view;
+  if (join < 0) return view;
   const canonical = new Map(previous.map(message => [message.id, message]));
+  if (boundary < join) {
+    // Ordinary paging retains the entire then-current tail, not just a shared
+    // boundary. A newer latest page can start inside that already loaded range.
+    // Prove every retiring row is still owned by the view before allowing the
+    // one-shot page replacement; edits/deletes in the shared suffix stay strict.
+    const retained = new Set(view.messages.map(message => message.id));
+    if (!previous.slice(0, boundary).every(message => retained.has(message.id))) return view;
+    return {
+      ...view,
+      messages: view.messages.map(message => canonical.get(message.id) ?? message),
+      preservedPageHead: next[0].id,
+    };
+  }
+  if (boundary === join && view.preservedPageHead === next[0].id) return view;
   return {
     ...view,
     messages: dedupeSessionMessages([

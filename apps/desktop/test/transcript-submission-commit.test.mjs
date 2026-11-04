@@ -28,6 +28,7 @@ import React from ${modulePath(require.resolve('react'))};
 import { createRoot } from ${modulePath(require.resolve('react-dom/client'))};
 import { flushSync } from ${modulePath(require.resolve('react-dom'))};
 import { useTranscriptScroll } from ${modulePath(join(root, 'src/features/chat/transcript/hooks/useTranscriptScroll.ts'))};
+import { ConversationMinimap } from ${modulePath(join(root, 'src/components/ConversationMinimap.tsx'))};
 ` + String.raw`
 const checks = [], samples = [], writes = [];
 const check = (ok, message) => { if (!ok) throw new Error(message); checks.push(message); };
@@ -39,7 +40,7 @@ HTMLElement.prototype.scrollTo = function(options) {
 };
 let messages = [], running = false, bodyHeight = 0, visible = true, api, phase = 'mount', key = 0;
 let hasMore = false, viewport = 800, answerHeight = 40;
-let sessionLoading = false, settleInitial = false, olderReads = 0;
+let sessionLoading = false, settleInitial = false, olderReads = 0, minimap = false;
 const onLoadOlder = () => { olderReads++; return new Promise(() => {}); };
 const user = id => ({id, role:'user', content:id, timestamp:1});
 const root = createRoot(document.getElementById('root'));
@@ -55,8 +56,9 @@ function Fixture() {
     style={{height:viewport,width:900,overflow:'auto',overflowAnchor:'none',contentVisibility:visible?'visible':'hidden'}}>
     <div id="content" ref={api.contentRef} style={{paddingTop:'40px',paddingBottom:'calc(216px + var(--submitted-turn-runway, 0px))'}}>
       <div style={{height:bodyHeight}} />
-      {messages.map(m=><div key={m.id} data-message-id={m.id} style={{height:m.role==='assistant'?answerHeight:40}}>{m.content}</div>)}
-    </div></div></div>;
+      {messages.map(m=><div key={m.id} data-message-id={m.id} data-minimap-id={m.id} style={{height:m.role==='assistant'?answerHeight:40}}>{m.content}</div>)}
+    </div></div>{minimap && visible && !api.transcriptOverlayCovering ? <ConversationMinimap scrollRef={api.scrollRef}
+      messages={messages} hasEarlier={hasMore} loadingEarlier={api.loadingOlder} onRevealEarlier={api.revealEarlierHistory} /> : null}</div>;
 }
 const render = () => flushSync(() => root.render(<Fixture key={key} />));
 const dock = inset => { content().style.paddingBottom = 'calc('+inset+'px + var(--submitted-turn-runway, 0px))'; window.dispatchEvent(new Event('asterdesk:composer-layout')); };
@@ -192,6 +194,29 @@ window.resultPromise = (async () => {
   api.revealEarlierHistory(); await frame(); await frame();
   check(olderReads===1 && api.loadingOlder, 'synthetic older read remains pending');
   check(!api.coldEntryLoading && !api.veilCovering && rowOffset()<=41, 'pending older read keeps acquired rows at their natural top');
+  // Warm A-B-A uses an already loaded projection while the store revalidates.
+  // The real minimap remounts and measures visible DOM; that is not a page read.
+  key++; minimap=true; sessionLoading=false; settleInitial=false; hasMore=true;
+  messages=Array.from({length:30},(_,i)=>[user('u'+i),{id:'a'+i,role:'assistant',content:'answer '+i,timestamp:2}]).flat();
+  render(); await frame(); await frame();
+  scroller().dispatchEvent(new WheelEvent('wheel',{deltaY:-40,bubbles:true}));
+  scroller().scrollTop=700; scroller().dispatchEvent(new Event('scroll')); await frame();
+  const warmTop=scroller().scrollTop, readsBeforeWarm=olderReads;
+  const markerCount=()=>document.querySelectorAll('.minimap-marker:not(.history)').length;
+  check(markerCount()===60, 'loaded thirty-group minimap has all sixty markers');
+  for (let cycle=0;cycle<3;cycle++) {
+    visible=false; render(); await frame();
+    check(markerCount()===0, 'hidden minimap unmounts without paging');
+    visible=true; render(); await frame(); await frame();
+    check(markerCount()===60, 'warm reveal remeasures all retained navigation markers');
+    check(!api.loadingOlder && !api.transcriptOverlayCovering && olderReads===readsBeforeWarm, 'deferred warm revalidation never repeats pagination or hides navigation');
+    check(Math.abs(scroller().scrollTop-warmTop)<1.1, 'warm reveal keeps reader-owned scroll');
+    messages=messages.map(message=>({...message})); render(); await frame();
+    check(markerCount()===60 && Math.abs(scroller().scrollTop-warmTop)<1.1, 'fresh same-summary projection keeps navigation and reading position');
+  }
+  messages=[...messages,user('u30'),{id:'a30',role:'assistant',content:'new answer',timestamp:3}]; render(); await frame(); await frame();
+  check(markerCount()===62 && olderReads===readsBeforeWarm, 'append extends navigation without repeating earlier pages');
+  check(Math.abs(scroller().scrollTop-warmTop)<1.1, 'reader wins over an appended revalidation tail');
   root.unmount();
   return {checks,samples};
 })().catch(error=>({error:String(error),stack:error.stack,checks,samples,writes}));

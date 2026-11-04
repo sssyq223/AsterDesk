@@ -54,10 +54,17 @@ shared suffix must not contain deletions or revisions. This view is published
 synchronously before cache replacement, so both switch paint-ahead and final
 selection already have continuity rather than repairing it in a render effect.
 Unseen prefetches and evicted panes cannot create this view.
-A switch's local ten-conversation clamp can retire a displayed prefix before
-that physical response arrives. It preserves the prefix in the same state
-commit as pane activation, using the exact canonical suffix as evidence and
-only the existing before cursor; it leaves the unknown end cursor unset.
+Warm retained panes now reuse their canonical projection without a local
+conversation clamp or a second cached selection commit. A physical latest-page
+advance may start inside an ordinary reading view that already holds the entire
+previous tail, not only after its final row. Require all retiring identities in
+that view and an unchanged shared suffix before issuing the one-shot marker;
+keep its before cursor, loading state and pending page token. Unseen/evicted
+cache paint-ahead remains bounded. Background revalidation is not skipped based
+on summary equality, and does not put a ready warm pane into foreground loading.
+A newer local canonical publication supersedes an in-flight idle page read;
+active append-only streams still merge. Background authoritative rewrites also
+retire reading snapshots before those snapshots can be revealed again.
 The displayed identities are refreshed from the pre-retirement canonical cache,
 so background completion cannot freeze an obsolete streaming payload in history.
 Missing canonical identities reject preservation rather than resurrecting deletes.

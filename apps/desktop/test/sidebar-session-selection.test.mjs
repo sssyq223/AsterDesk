@@ -674,7 +674,7 @@ for (const refreshWhileAway of [false, true]) {
 
 
 for (const running of [true, false]) {
-  test(`review: eleven displayed groups survive ten-group paint-ahead before detail (running=${running})`, async () => {
+  test(`eleven displayed groups are reused until the physical latest page arrives (running=${running})`, async () => {
     const f = fixture();
     const reading = f.connectTranscriptLifecycle();
     const { transcriptViewMessages } = f.load(resolve(src, 'lib/transcript-reading.ts'));
@@ -693,10 +693,9 @@ for (const running of [true, false]) {
     const back = f.get().selectSession('old');
     const visible = (s) => transcriptViewMessages(s.messages, s.transcriptViews.old);
     assert.deepEqual(visible(f.get()).map(m => m.id), live.map(m => m.id), 'first synchronous frame keeps the retired oldest group');
-    assert.equal(f.get().transcriptViews.old.messageStart, 40);
-    assert.equal(f.get().transcriptViews.old.messageEnd, undefined, 'local clamp cannot invent a physical end');
-    assert.equal(f.get().sessionHistory.old.messageStart, 40, 'local clamp cannot infer a physical start from row counts');
-    assert.equal(f.runtime.sessionTranscriptCache.get('old').filter(m => m.role === 'user').length, 10);
+    assert.equal(f.get().transcriptViews.old, undefined, 'warm reuse needs no synthetic local page retirement');
+    assert.equal(f.get().sessionHistory.old.messageStart, 40, 'warm reuse keeps its known physical start');
+    assert.equal(f.runtime.sessionTranscriptCache.get('old').filter(m => m.role === 'user').length, 11);
     const latest = live.slice(2).map(m => m.id === 'a1'
       ? { ...m, content: 'fixture', displayTruncated: true } : m);
     pending.resolve({ session: { ...summary('old'), messages: latest, messageStart: 97, hasMoreBefore: true } });
@@ -847,6 +846,146 @@ for (const variant of ["ascii", "unicode", "nonprefix", "marker-only", "revision
       assert.deepEqual(f.get().messages[1], preview, "unproven identity/body remains authoritative");
       assert.equal(f.get().messages[1].displayTruncated, true);
       assert.equal(f.get().transcriptViews.old, undefined, "real rewrite retires reading history");
+    }
+  });
+}
+
+for (const change of ["same", "append", "revision", "delete"]) {
+  test(`warm multipage A-B-A revalidation: ${change}`, async () => {
+    const f = fixture();
+    const reading = f.connectTranscriptLifecycle();
+    const { transcriptViewMessages } = f.load(resolve(src, "lib/transcript-reading.ts"));
+    const rows = Array.from({ length: 30 }, (_, i) => [
+      { ...message(`u${i}`), status: "complete", activeRevision: 1 },
+      { ...message(`a${i}`), role: "assistant", status: "complete", activeRevision: 1 },
+    ]).flat();
+    f.set({ runningSessions: {}, messages: rows.slice(40),
+      sessionHistory: { old: { messageStart: 40, hasMoreBefore: true } } });
+    const calls = [];
+    f.api.getSession = async (id, options) => {
+      calls.push({ id, ...options });
+      return { session: { ...summary(id), messages: rows.slice(options.messageBefore - 20, options.messageBefore),
+        messageStart: options.messageBefore - 20, hasMoreBefore: options.messageBefore > 20 } };
+    };
+    await reading.loadTranscriptPage("old", "before");
+    await reading.loadTranscriptPage("old", "before");
+    const loaded = f.get().transcriptViews.old;
+    assert.equal(loaded.messageStart, 0);
+    assert.equal(loaded.hasMoreBefore, false);
+    f.api.getSession = async (id, options) => {
+      calls.push({ id, ...options });
+      return detail(id);
+    };
+    await f.get().selectSession("a");
+    const pending = deferredPromise();
+    f.api.getSession = (id, options) => { calls.push({ id, ...options }); return pending.promise; };
+    const start = f.snapshots.length;
+    const back = f.get().selectSession("old");
+    assert.equal(f.get().activeSessionId, "old");
+    assert.equal(f.get().transcriptViews.old, loaded, "reuse the loaded reading range during deferred revalidation");
+    const warmLoading = f.get().selectingSessionId;
+    const fresh = rows.slice(change === "append" ? 42 : 40).map(row => ({ ...row }));
+    if (change === "append") fresh.push(message("new-user"), { ...message("new-answer"), role: "assistant" });
+    if (change === "revision") fresh[2].activeRevision = 2;
+    if (change === "delete") fresh.splice(2, 1);
+    // Deliberately unchanged summary: it is not proof that a page is fresh.
+    pending.resolve({ session: { ...summary("old"), messages: fresh,
+      messageStart: change === "append" ? 42 : 40, hasMoreBefore: true } });
+    await back;
+    const visible = state => transcriptViewMessages(state.messages, state.transcriptViews.old);
+    if (change === "same" || change === "append") {
+      for (const state of f.snapshots.slice(start).filter(s => s.activeSessionId === "old")) {
+        assert.ok(visible(state).length >= rows.length, "a verified latest page must never discard loaded history");
+        assert.equal(state.transcriptViews.old?.messageStart, 0);
+        assert.equal(state.transcriptViews.old?.hasMoreBefore, false);
+        assert.equal(state.transcriptViews.old?.loading, null);
+      }
+      assert.deepEqual(visible(f.get()).map(row => row.id), [...rows, ...(change === "append" ? fresh.slice(-2) : [])].map(row => row.id));
+      await reading.loadTranscriptPage("old", "before");
+      assert.equal(calls.length, 4, "two explicit history reads, B and one background A read; no repeat pagination");
+      assert.equal(warmLoading, undefined, "warm selection is ready, not a second foreground load");
+    } else {
+      assert.equal(f.get().transcriptViews.old, undefined, "authoritative rewrite retires old reading snapshots");
+      assert.deepEqual(visible(f.get()), fresh);
+      assert.equal(warmLoading, undefined, "warm selection is ready, not a second foreground load");
+    }
+    assert.ok(calls.every(call => call.historyByteBudget === undefined && call.historyRecordBudget === undefined));
+    assert.equal(calls.at(-1).conversationLimit, 10);
+  });
+}
+
+for (const change of ["append", "revision", "delete"]) {
+  test(`late warm detail cannot overwrite a newer local ${change}`, async () => {
+    const f = fixture();
+    f.connectTranscriptLifecycle();
+    const rows = [message("prompt"), { ...message("reply"), role: "assistant", status: "complete" }];
+    f.set({ runningSessions: {}, messages: rows, sessionHistory: { old: { messageStart: 20, hasMoreBefore: true } } });
+    const pending = f.request("old");
+    const back = f.get().selectSession("old");
+    const newer = change === "append" ? [...rows, message("new")]
+      : change === "delete" ? rows.slice(0, 1) : [rows[0], { ...rows[1], activeRevision: 2 }];
+    f.set({ messages: newer });
+    pending.resolve({ session: { ...summary("old"), messages: rows, messageStart: 20, hasMoreBefore: true } });
+    await back;
+    assert.deepEqual(f.get().messages, newer);
+    assert.deepEqual(f.runtime.sessionTranscriptCache.get("old"), newer);
+  });
+}
+
+for (const rewrite of [false, true]) {
+  test(`in-flight history page ownership across warm revalidation (rewrite=${rewrite})`, async () => {
+    const f = fixture();
+    const reading = f.connectTranscriptLifecycle();
+    const rows = Array.from({ length: 20 }, (_, i) => message(`row${i}`));
+    f.set({ runningSessions: {}, messages: rows, sessionHistory: { old: { messageStart: 40, hasMoreBefore: true } } });
+    const page = deferredPromise(), latest = deferredPromise();
+    const calls = [];
+    f.api.getSession = (id, options) => {
+      calls.push({ id, ...options });
+      if (id === "a") return Promise.resolve(detail(id));
+      return options.messageBefore === undefined ? latest.promise : page.promise;
+    };
+    const paging = reading.loadTranscriptPage("old", "before");
+    const owner = f.get().transcriptViews.old.pageRequest;
+    await f.get().selectSession("a");
+    const back = f.get().selectSession("old");
+    const fresh = [...rows.slice(2), message("new-tail")];
+    if (rewrite) fresh[2] = { ...fresh[2], activeRevision: 2 };
+    latest.resolve({ session: { ...summary("old"), messages: fresh, messageStart: 42, hasMoreBefore: true } });
+    await back;
+    assert.equal(f.get().transcriptViews.old?.pageRequest, rewrite ? undefined : owner);
+    page.resolve({ session: { ...summary("old"), messages: [message("earlier")], messageStart: 20, hasMoreBefore: true } });
+    await paging;
+    const { transcriptViewMessages } = f.load(resolve(src, "lib/transcript-reading.ts"));
+    const visible = transcriptViewMessages(f.get().messages, f.get().transcriptViews.old);
+    assert.equal(visible.some(row => row.id === "earlier"), !rewrite);
+    assert.equal(f.get().transcriptViews.old?.messageStart, rewrite ? undefined : 20);
+    assert.equal(calls.filter(call => call.messageBefore !== undefined).length, 1);
+  });
+}
+
+for (const change of ["append", "revision", "delete"]) {
+  test(`background fresh page before warm reveal: ${change}`, async () => {
+    const f = fixture();
+    f.connectTranscriptLifecycle();
+    const rows = Array.from({ length: 20 }, (_, i) => message(`row${i}`));
+    f.set({ runningSessions: {}, messages: rows, sessionHistory: { old: { messageStart: 40, hasMoreBefore: true } },
+      transcriptViews: { old: { messages: [message("earlier"), ...rows], messageStart: 20,
+        hasMoreBefore: true, hasMoreAfter: false, focus: null, loading: null } } });
+    f.api.getSession = async id => detail(id);
+    await f.get().selectSession("a");
+    const fresh = change === "append" ? [...rows.slice(2), message("new-tail")]
+      : change === "delete" ? rows.slice(0, -1) : rows.map((row, i) => i === 3 ? { ...row, activeRevision: 2 } : row);
+    f.api.getSession = async id => ({ session: { ...summary(id), messages: fresh,
+      messageStart: change === "append" ? 42 : 40, hasMoreBefore: true } });
+    await f.runtime.loadSessionDetail("old", { conversationLimit: 10 });
+    const start = f.snapshots.length;
+    await f.get().selectSession("old");
+    const { transcriptViewMessages } = f.load(resolve(src, "lib/transcript-reading.ts"));
+    for (const state of f.snapshots.slice(start).filter(s => s.activeSessionId === "old")) {
+      const visible = transcriptViewMessages(state.messages, state.transcriptViews.old);
+      assert.deepEqual(visible.map(row => row.id), (change === "append"
+        ? [message("earlier"), ...rows, message("new-tail")] : fresh).map(row => row.id));
     }
   });
 }

@@ -377,6 +377,11 @@ export function createSessionSlice({
       const selection = runtime.beginSessionSelection(id, intent);
       const stateAtStart = get();
       const runningAtSelection = stateAtStart.runningSessions[id] === true;
+      // A retained pane already owns its rows, reading cursor and scroll state.
+      // Revalidate its durable tail without turning navigation into cold entry.
+      const warmSelection = stateAtStart.retainedSessionIds.includes(id) && Boolean(
+        (stateAtStart.activeSessionId === id ? stateAtStart.messages : stateAtStart.retainedTranscripts[id])?.length,
+      );
       // Start the read with the page, not from a post-paint composer effect.
       // Never wait for it: a stalled context reader must not conceal ready rows.
       let contextSource = stateAtStart.sessions.find(session => session.id === id);
@@ -423,7 +428,7 @@ export function createSessionSlice({
           stateAtStart.sessionHistory[stateAtStart.activeSessionId],
         );
       }
-      set({ selectingSessionId: id, page: "chat", error: null, errorCode: null, errorRetriable: null });
+      set({ selectingSessionId: warmSelection ? undefined : id, page: "chat", error: null, errorCode: null, errorRetriable: null });
 
       const commitSelection = (
         messages: UiMessage[],
@@ -471,7 +476,7 @@ export function createSessionSlice({
             error: null,
             errorCode: null,
             errorRetriable: false,
-            selectingSessionId: revalidating ? id : undefined,
+            selectingSessionId: revalidating && !warmSelection ? id : undefined,
             messages,
             sessionHistory: { ...state.sessionHistory, [id]: historyWindow },
             page: "chat" as const,
@@ -535,12 +540,9 @@ export function createSessionSlice({
         // Change marker: cold sessions reveal their pane before the bounded
         // transcript detail settles; the newest complete conversation page replaces it later.
         if (retainedMessages && get().activeSessionId !== id && summary) {
-          // Paint-ahead only. The stored snapshot may be a whole live turn's worth
-          // of rows (or the entire history after an abort), so it is clamped to the
-          // conversation page its window describes before it reaches the pane;
-          // otherwise the reselect renders everything and the pager has nothing
-          // left to fetch.
-          const paintAhead = boundTranscriptToConversationPage(retainedMessages);
+          // Reuse the warm projection verbatim. Only an evicted/unseen cache is
+          // clamped locally; the physical response owns later page retirement.
+          const paintAhead = warmSelection ? retainedMessages : boundTranscriptToConversationPage(retainedMessages);
           commitSelection(paintAhead, true, undefined, retainedMessages);
         } else if (summary && get().activeSessionId !== id) {
           // Reveal the destination pane immediately. The bounded detail request
@@ -603,6 +605,7 @@ export function createSessionSlice({
         const cachedMessages = runtime.sessionTranscriptCache.get(id);
         if (
           cachedMessages &&
+          !warmSelection &&
           (cachedMessages.length > 0 || retainedMessages) &&
           runtime.navigationIntentIsCurrent(intent)
         ) {
@@ -619,7 +622,7 @@ export function createSessionSlice({
         }
 
         detail ??= await detailPromise;
-        if (!runtime.navigationIntentIsCurrent(intent)) return;
+        if (!runtime.navigationIntentIsCurrent(intent) || detail.superseded) return;
         if (opts?.assistantReportIds?.length && !detail.session) {
           throw new Error(i18n.t("notifications.actionFailed"));
         }
