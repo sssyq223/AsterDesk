@@ -85,8 +85,7 @@ import {
 } from "./shared";
 import {
   delegateAgentName,
-  delegateModelId,
-  delegateThinkingLevel,
+  delegateModelLabel,
 } from "./model";
 
 type ToolRowProps = {
@@ -242,11 +241,10 @@ export const ToolRow = memo(function ToolRow({
     action === "delegate" && !lifecycle
       ? delegateAgentName(message, delegate)
       : "";
-  const modelId = variant === "topology" ? delegateModelId(message) : "";
-  const thinkingLevel =
-    variant === "topology" ? delegateThinkingLevel(message) : undefined;
-  const thinkingLabel = thinkingLevel ?? "";
-  const modelLabel = [modelId, thinkingLabel].filter(Boolean).join(" ");
+  const providers = useAppStore((s) => s.providers);
+  const providerModels = useAppStore((s) => s.providerModels);
+  const modelLabel = variant === "topology"
+    ? delegateModelLabel(message, providers, providerModels, t, delegate) : "";
   // The delegate's last answer row is its report, so the body must not print
   // the same text a second time.
   const nestedReport = delegate?.items.some((item) => item.kind === "answer");

@@ -1218,8 +1218,13 @@ It does not render separate Details or Output tabs.
   control.
 - The selected delegate uses a sticky identity header: a 36px avatar with a
   status dot, the agent name as the title, and the effective model plus a
-  concrete non-`off` thinking level as a caption (for example, `GPT-5.6-Luna
-  Max`). `off`, `omit`, and models without reasoning support add no suffix. A
+  concrete non-`off` thinking level as a caption (for example, `GPT-5.6 Luna •
+  高`). Captions reuse the Composer model resolver: provider-scoped configured
+  alias, then catalog display name, then the same conservative ID fallback.
+  Never borrow a same-ID model label from another provider when the effective
+  provider is missing. Preserve custom spelling and localize thinking labels;
+  use the surrounding UI font rather than a wire-ID monospace treatment.
+  `off`, `omit`, and models without reasoning support add no suffix. A
   tinted status capsule and elapsed time sit on the same row, trailing the
   identity, and never wrap onto a second line; the name ellipsizes first. The
   same caption appears on every delegation topology node, and its accessible

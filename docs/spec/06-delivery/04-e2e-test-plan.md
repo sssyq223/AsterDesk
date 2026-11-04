@@ -23,6 +23,17 @@
 
 ## 1. Goals
 
+### Subagent model caption consistency
+
+- Synthetic coverage: `apps/desktop/test/subagent-model-label.test.mjs` checks
+  GPT and non-GPT catalog names, custom spelling, provider-specific aliases,
+  duplicate model IDs across providers, missing providers, unknown IDs, and
+  localized thinking without mutating effective runtime values.
+- Desktop acceptance (not run): compare topology cards and their detail
+  headers with the Composer configured model label in English and Chinese;
+  both captions use the UI font and a bullet-separated localized level.
+  Missing provider identity must not borrow another provider's label.
+
 ### E2E-TRANSCRIPT-request-runtime-ownership
 
 - While an old runtime turn is still active/retrying, publish a new ordinary

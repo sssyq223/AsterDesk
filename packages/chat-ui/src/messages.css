@@ -2837,7 +2837,7 @@
   max-width: 38%;
   overflow: hidden;
   color: var(--ds-text-muted);
-  font-family: var(--font-mono);
+  font-family: inherit;
   font-size: var(--text-2xs);
   text-overflow: ellipsis;
   white-space: nowrap;

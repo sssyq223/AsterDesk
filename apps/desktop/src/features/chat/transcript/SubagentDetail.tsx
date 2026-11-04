@@ -36,8 +36,7 @@ import { useDisclosureAnchorNotifier } from "../../../lib/disclosure-anchor-cont
 import { CopyButton } from "./shared";
 import {
   delegateAgentName,
-  delegateModelId,
-  delegateThinkingLevel,
+  delegateModelLabel,
 } from "./model";
 import {
   SubagentRunRows,
@@ -155,10 +154,9 @@ export function SubagentDetail({
   const detail = useToolMessageDetail(sessionId ?? undefined, preview, true);
   const message = detail.message;
   const agentName = delegateAgentName(message, delegate);
-  const modelId = delegateModelId(message);
-  const thinkingLevel = delegateThinkingLevel(message);
-  const thinkingLabel = thinkingLevel ?? "";
-  const modelLabel = [modelId, thinkingLabel].filter(Boolean).join(" ");
+  const providers = useAppStore((s) => s.providers);
+  const providerModels = useAppStore((s) => s.providerModels);
+  const modelLabel = delegateModelLabel(message, providers, providerModels, t, delegate);
   const outcome = subagentOutcome(message, delegationStatuses);
   // A bare `running` Task row (no delegation handle yet) is still being
   // created: the delegate runtime is spawning. Name that phase explicitly

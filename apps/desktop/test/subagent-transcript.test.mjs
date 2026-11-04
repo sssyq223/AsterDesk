@@ -30,7 +30,7 @@ const sessionRuntimeSource = await readStoreModule("runtime/session-runtime.ts")
 const messagesCss = await readFile(
   new URL("../src/styles/messages.css", import.meta.url),
   "utf8",
-);
+) + await readFile(new URL("../../../packages/chat-ui/src/messages.css", import.meta.url), "utf8");
 const topologySource = await readFile(
   new URL("../src/lib/subagent-topology.ts", import.meta.url),
   "utf8",
@@ -164,7 +164,7 @@ test("a Task node shows the effective model after the subagent name", () => {
   );
   assert.match(
     transcriptSource,
-    /const modelId = variant === "topology" \? delegateModelId\(message\) : "";/,
+    /const modelLabel = variant === "topology"\s*\? delegateModelLabel\(message, providers, providerModels, t, delegate\) : "";/,
   );
   assert.match(
     transcriptSource,
@@ -176,7 +176,7 @@ test("a Task node shows the effective model after the subagent name", () => {
   );
   assert.match(
     messagesCss,
-    /\.subagent-topology-node-model \{[^}]*font-family: var\(--font-mono\)/,
+    /\.subagent-topology-node-model \{[^}]*font-family: inherit/,
   );
 });
 
@@ -191,11 +191,11 @@ test("a Task node and detail header show the effective thinking level", () => {
   );
   assert.match(transcriptSource, /function delegateThinkingLevel\(message: UiMessage\)/);
   assert.match(transcriptSource, /value === "off"/);
-  assert.match(transcriptSource, /const thinkingLabel = thinkingLevel \?\? "";/);
+  assert.match(transcriptSource, /thinkingLevelDisplayName\(thinking, t\)/);
   assert.doesNotMatch(transcriptSource, /thinkingLevel\./);
   assert.match(
     transcriptSource,
-    /const modelLabel = \[modelId, thinkingLabel\]\.filter\(Boolean\)\.join\(" "\);/,
+    /const modelLabel = delegateModelLabel\(message, providers, providerModels, t, delegate\);/,
   );
   assert.match(
     transcriptSource,
