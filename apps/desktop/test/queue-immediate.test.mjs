@@ -161,6 +161,25 @@ test("busy Ctrl+Enter steers directly; ordinary Enter queues durably and queue f
   assert.equal(draft.fileReferences[0].inlineData, "YWJj");
 });
 
+test("a running command accepts both Ctrl+Enter drafts before the first receipt", async () => {
+  const { get, slice } = fixture();
+  get().messages = [{ id: "command", role: "tool", toolName: "Bash", toolStatus: "running" }];
+  const original = api.steer;
+  const calls = [];
+  api.steer = (request) => new Promise(resolve => calls.push({ request, resolve }));
+  try {
+    const first = slice.sendPrompt("first", undefined, undefined, true);
+    const second = slice.sendPrompt("second", undefined, undefined, true);
+    assert.deepEqual(calls.map(({ request }) => [request.expectedTurnId, request.content]),
+      [["old", "first"], ["old", "second"]]);
+    assert.deepEqual(get().messages.filter(row => row.steering).map(row => row.content), ["first","second"]);
+    assert.notEqual(calls[0].request.messageId, calls[1].request.messageId);
+    calls.forEach(call => call.resolve({ accepted: true, turnId: "old" }));
+    assert.deepEqual(await Promise.all([first, second]), [true, true]);
+    assert.equal(get().messages.find(row => row.id === "command").toolStatus, "running");
+  } finally { api.steer = original; }
+});
+
 test("busy Ctrl+Enter falls back to immediate queue admission while reconnect has no turn id", async () => {
   const { get, slice, draft } = fixture();
   get().agentStatuses = {};

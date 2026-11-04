@@ -41,7 +41,7 @@ const [
   readComposerModule("ComposerToolbar.tsx"),
   readComposerModule("hooks/useComposerSubmit.ts"),
   readComposerModule("hooks/useComposerDraft.ts"),
-]);
+]).then(parts => parts.map(text => text.replaceAll("\r\n", "\n")));
 
 const queuedPromptsLib = await read("../src/lib/queued-prompts.ts");
 
@@ -244,14 +244,10 @@ test("send clears the composer before the round trip and restores a rejected dra
   assert.match(submit, /else\s*\{\s*showToast\(t\("chat\.nativeSessionBusy"\)/);
   assert.match(
     submit,
-    /if \(!steering && !modelReady\) \{\s*showToast\(t\("errors\.MODEL_NOT_CONFIGURED"\), \{ variant: "error" \}\);\s*return;\s*\}/,
+    /if \(!steering && lane !== "steer" && !modelReady\) \{\s*showToast\(t\("errors\.MODEL_NOT_CONFIGURED"\), \{ variant: "error" \}\);\s*return;\s*\}/,
   );
   // Optimistic clear, restore on rejection. The clear must precede the await
   // for ordinary Enter and Ctrl/Cmd+Enter alike.
-  const clearAt = submit.indexOf(
-    "draft.clearDraftForKey(submittedDraftKey);\n    const accepted = steering",
-  );
-  assert.ok(clearAt > 0, "draft must be cleared before awaiting sendPrompt");
   assert.match(
     submit,
     /const submittedDraft = draft\.draftSnapshot\(text\);[\s\S]*?draft\.clearDraftForKey\(submittedDraftKey\);[\s\S]*?const accepted = steering/,
@@ -435,4 +431,24 @@ test("immediate composer draft clears at submission; duplicate shortcuts and new
   editor.text = "hello";
   const navigating = submit("immediate"); viewing = "s2"; editor.text = "other session"; finish(true); await navigating;
   assert.equal(clears, 5, "accepted unchanged source draft clears even after navigation");
+
+  // A command is still running while the first steering receipt is pending.
+  // The existing turn owns its model even when the selector is refreshing.
+  viewing = "s1";
+  env.modelReady = false;
+  env.useAppStore.getState = () => ({ activeSessionId: viewing, runningSessions: { s1: true } });
+  const receipts = [];
+  env.sendPrompt = (content) => new Promise(resolve => receipts.push({ content, resolve }));
+  const steer = new Function(...Object.keys(env), `${js}; return submit;`)(...Object.values(env));
+  editor.text = "first guide";
+  const firstGuide = steer("immediate");
+  await steer("immediate"); // key repeat on the cleared editor
+  editor.text = "second guide";
+  const secondGuide = steer("immediate");
+  assert.deepEqual(receipts.map(r => r.content), ["first guide", "second guide"]);
+  assert.equal(editor.text, "");
+  editor.text = "first guide"; // freshly typed, even though the text matches
+  receipts.forEach(r => r.resolve(true));
+  await Promise.all([firstGuide, secondGuide]);
+  assert.equal(editor.text, "first guide");
 });

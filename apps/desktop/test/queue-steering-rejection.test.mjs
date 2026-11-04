@@ -60,6 +60,7 @@ function fixture({ dataDir = projectPath, supportsVision = false, lifecycle = fa
       if (method === "session.queueReorder") return { moved: true };
       if (lifecycle) {
         if (method === "settings.get") return {};
+        if (method === "session.getMessage") return { message: appended.find(row => row.message.id === params.messageId)?.message ?? null };
         if (method === "session.beginTurn") return { turnId: `queued-runtime-${++nextTurn}` };
         if (method === "session.appendMessage") { appended.push(params); return {}; }
         if (method === "session.endTurn") {
@@ -133,7 +134,7 @@ function fixture({ dataDir = projectPath, supportsVision = false, lifecycle = fa
   });
   bridge.ingest({ sessionId: SESSION, turnId: TURN, ts: Date.now(), event: { type: "agent_start" } });
   return {
-    bridge, persisted, receipts, sidecarCalls, queueEvents, control, handlers,
+    bridge, persisted, receipts, sidecar, sidecarCalls, queueEvents, control, handlers,
     promptAttempts, appended, ended, activeTurns, coordination, releaseFinalization,
     finish: (turnId = TURN) => {
       bridge.ingest({ sessionId: SESSION, turnId, ts: Date.now(), event: { type: "agent_end", messageIds: [] } });
@@ -154,6 +155,33 @@ async function waitFor(check, message) {
   }
   assert.fail(typeof message === "function" ? message() : message);
 }
+
+test("steering posts in submission order without waiting for the previous receipt", async () => {
+  const f = fixture();
+  let finishPreparation, acknowledgeFirst;
+  const preparing = new Promise(resolve => { finishPreparation = resolve; });
+  const receipt = new Promise(resolve => { acknowledgeFirst = resolve; });
+  const call = f.sidecar.call.bind(f.sidecar);
+  f.sidecar.call = async (method, params) => {
+    if (method === "agent.steeringContext" && params.messageId === "one") await preparing;
+    const result = await call(method, params);
+    if (method === "agent.steer" && params.message.id === "one") await receipt;
+    return result;
+  };
+  const send = messageId => f.handlers.get(IPC.invoke.agentSteer)({
+    sessionId: SESSION, expectedTurnId: TURN, messageId, content: messageId,
+  });
+  const first = send("one");
+  const second = send("two");
+  await setImmediate();
+  assert.equal(f.steers().length, 0);
+  finishPreparation();
+  try {
+    await waitFor(() => f.steers().length === 2, "both inputs must reach the running turn");
+    assert.deepEqual(f.steers().map(call => call.params.message.id), ["one", "two"]);
+    assert.equal((await second).accepted, true);
+  } finally { acknowledgeFirst(); await first; }
+});
 
 test("pending clipboard refusal releases FIFO after owner settlement and later Send now starts B only once", async () => {
   const f = fixture({ lifecycle: true });

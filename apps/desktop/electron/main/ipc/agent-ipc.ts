@@ -271,6 +271,7 @@ export function registerAgentIpc({
     return { title };
   });
 
+  const pendingSteerPosts = new Map<string, Promise<void>>();
   handle(IPC.invoke.agentSteer, async (req: AgentSteerRequest) => {
     if (!host || !sidecar) throw new Error("backend unavailable");
     if (
@@ -282,50 +283,63 @@ export function registerAgentIpc({
       });
     }
     rejectNativeAgentOperation(req.sessionId);
-    // A lost acknowledgement can be retried after finalization without replay.
-    const context = await sidecar.call<{ projectPath?: string; supportsVision: boolean; accepted?: boolean }>(
-      "agent.steeringContext", { sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, messageId: req.sessionMessageId ?? req.messageId },
-    );
-    if (context.accepted) return { accepted: true, turnId: req.expectedTurnId };
-    const collaboration = await resolveSessionSteeringInput(host, req);
-    // A steering input belongs to the turn it names: it is refused once that
-    // turn was cancelled, has started finalizing, or no longer owns the session.
-    if (!isTurnDispatchable(req.sessionId, req.expectedTurnId)) {
-      throw Object.assign(new Error("The target turn has ended"), {
-        errorCode: ErrorCodes.TURN_NOT_FOUND,
-      });
-    }
-    let prepared: PreparedPromptAttachment[];
+    // File preparation can outlast a later text-only submission. Order the
+    // posts for this turn, releasing the next as soon as agent.steer is sent.
+    const key = JSON.stringify([req.sessionId, req.expectedTurnId]);
+    const previous = pendingSteerPosts.get(key);
+    let release!: () => void;
+    const posted = new Promise<void>((resolve) => { release = resolve; });
+    pendingSteerPosts.set(key, posted);
     try {
-      prepared = await preparePromptAttachments(
-        dataDir, req.sessionId, context.projectPath, req.attachments ?? [], context.supportsVision,
+      if (previous) await previous;
+      // A lost acknowledgement can be retried after finalization without replay.
+      const context = await sidecar.call<{ projectPath?: string; supportsVision: boolean; accepted?: boolean }>(
+        "agent.steeringContext", { sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, messageId: req.sessionMessageId ?? req.messageId },
       );
-    } catch (error) {
-      // The receipt lookup above succeeded without acceptance, and agent.steer
-      // has not been called. Only this local preparation failure is a proven
-      // refusal; lookup/dispatch transport errors must remain ambiguous.
-      throw new SteeringNotDispatchedError(error);
+      if (context.accepted) return { accepted: true, turnId: req.expectedTurnId };
+      const collaboration = await resolveSessionSteeringInput(host, req);
+      // A steering input belongs to the turn it names: it is refused once that
+      // turn was cancelled, has started finalizing, or no longer owns the session.
+      if (!isTurnDispatchable(req.sessionId, req.expectedTurnId)) {
+        throw Object.assign(new Error("The target turn has ended"), {
+          errorCode: ErrorCodes.TURN_NOT_FOUND,
+        });
+      }
+      let prepared: PreparedPromptAttachment[];
+      try {
+        prepared = await preparePromptAttachments(
+          dataDir, req.sessionId, context.projectPath, req.attachments ?? [], context.supportsVision,
+        );
+      } catch (error) {
+        // The receipt lookup above succeeded without acceptance, and agent.steer
+        // has not been called. Only this local preparation failure is a proven
+        // refusal; lookup/dispatch transport errors must remain ambiguous.
+        throw new SteeringNotDispatchedError(error);
+      }
+      const message: UiMessage = {
+        id: collaboration?.origin.messageId || req.messageId || crypto.randomUUID(),
+        role: "user",
+        content: collaboration?.content ?? req.content,
+        ...(collaboration ? { sessionMessage: collaboration.origin } : {}),
+        status: "complete",
+        createdAt: new Date().toISOString(),
+        steering: true,
+        ...(prepared.length ? { attachments: prepared.map((attachment) => attachment.message) } : {}),
+      };
+      // Revalidate inside the runtime after all file/host IO. A stale target must
+      // never turn into a normal prompt or alter the next turn's configuration.
+      return sidecar.call<{ accepted: boolean; turnId: string }>("agent.steer", {
+        sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, message,
+        content: appendPromptFallbackPaths(collaboration?.content ?? req.content, prepared),
+        attachments: prepared.filter((attachment) => attachment.inlineData).map((attachment) => ({
+          path: attachment.message.ref, name: attachment.message.name, kind: attachment.message.kind,
+          mimeType: attachment.message.mimeType, size: attachment.message.size, data: attachment.inlineData,
+        })),
+      });
+    } finally {
+      release();
+      if (pendingSteerPosts.get(key) === posted) pendingSteerPosts.delete(key);
     }
-    const message: UiMessage = {
-      id: collaboration?.origin.messageId || req.messageId || crypto.randomUUID(),
-      role: "user",
-      content: collaboration?.content ?? req.content,
-      ...(collaboration ? { sessionMessage: collaboration.origin } : {}),
-      status: "complete",
-      createdAt: new Date().toISOString(),
-      steering: true,
-      ...(prepared.length ? { attachments: prepared.map((attachment) => attachment.message) } : {}),
-    };
-    // Revalidate inside the runtime after all file/host IO. A stale target must
-    // never turn into a normal prompt or alter the next turn's configuration.
-    return sidecar.call<{ accepted: boolean; turnId: string }>("agent.steer", {
-      sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, message,
-      content: appendPromptFallbackPaths(collaboration?.content ?? req.content, prepared),
-      attachments: prepared.filter((attachment) => attachment.inlineData).map((attachment) => ({
-        path: attachment.message.ref, name: attachment.message.name, kind: attachment.message.kind,
-        mimeType: attachment.message.mimeType, size: attachment.message.size, data: attachment.inlineData,
-      })),
-    });
   });
 
   handle(IPC.invoke.agentContinue, async (req: { sessionId: string }) => {

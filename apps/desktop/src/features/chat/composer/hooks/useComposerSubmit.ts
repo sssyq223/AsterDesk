@@ -209,6 +209,7 @@ export function useComposerSubmit({
     const submissionKey = JSON.stringify([currentSessionId ?? null, lane]);
     if (submittingRef.current.has(submissionKey)) return;
     submittingRef.current.add(submissionKey);
+    let ownsSubmission = true;
     try {
     const steering = mode === true;
     const immediate = mode === "immediate";
@@ -359,7 +360,7 @@ export function useComposerSubmit({
         }
       }
     }
-    if (!steering && !modelReady) {
+    if (!steering && lane !== "steer" && !modelReady) {
       showToast(t("errors.MODEL_NOT_CONFIGURED"), { variant: "error" });
       return;
     }
@@ -369,10 +370,16 @@ export function useComposerSubmit({
     // message after it already appeared in the transcript. The restore path
     // below protects the draft when admission fails.
     draft.clearDraftForKey(submittedDraftKey);
+    if (lane === "steer") {
+      // Clearing the DOM transfers this draft. A repeat key now sees an empty
+      // editor, while newly typed input can steer the same running command.
+      submittingRef.current.delete(submissionKey);
+      ownsSubmission = false;
+    }
     const accepted = steering
       ? await steerPrompt(inlineContent, submittedDraft)
       : await sendPrompt(inlineContent, submittedDraft, undefined, immediate);
-    if (immediate || steering) {
+    if (lane !== "steer" && (immediate || steering)) {
       // Do not erase newer typing while admission/attachment IO was pending.
       const currentText = draft.ref.current ? readEditorValue(draft.ref.current) : value;
       const currentKey = draftKeyForSession(useAppStore.getState().activeSessionId);
@@ -390,7 +397,7 @@ export function useComposerSubmit({
     }
     if (!accepted) draft.restoreDraftForKey(submittedDraftKey, submittedDraft);
     } finally {
-      submittingRef.current.delete(submissionKey);
+      if (ownsSubmission) submittingRef.current.delete(submissionKey);
     }
   };
 

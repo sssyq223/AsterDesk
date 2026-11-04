@@ -1006,10 +1006,13 @@ export function createQueueSlice({
             // immediate queue path in that gap so the user message is painted
             // synchronously and is delivered when the host is ready.
             const currentTurnId = get().agentStatuses[sessionId]?.currentTurnId;
-            if (currentTurnId) return await get().steerPrompt(content, draft);
+            // steerPrompt takes ownership synchronously, with its own message ID.
+            // Release this admission guard in finally before awaiting the receipt.
+            if (currentTurnId) return get().steerPrompt(content, draft);
           }
-          const accepted = await get().enqueuePrompt(content, draft, sessionId, immediate);
-          return accepted;
+          const admission = get().enqueuePrompt(content, draft, sessionId, immediate);
+          if (immediate) return admission;
+          return await admission;
         }
         const startedIn = sessionId;
         const messageCountBeforeSend =
