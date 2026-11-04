@@ -69,6 +69,18 @@ export const SUBAGENT_LIST_TOOL_NAME = "TaskList";
 /** Stop running delegations (ADR 0089). */
 export const SUBAGENT_STOP_TOOL_NAME = "TaskStop";
 
+/** Shared threshold for the enabled-only prompt and Task description. */
+export const SUBAGENT_DELEGATION_POLICY = "Default to one owner: complete small, bounded tasks directly. Delegate only when the user explicitly requests delegation, independent parallel work has a clear benefit, a broad investigation saves substantial parent context, or the risk warrants an independent review. Multiple files alone are not a reason to delegate; a non-trivial change does not automatically require a reviewer. Never delegate work that needs interaction with the user.";
+
+export function subagentToolsPrompt(): string {
+  return [
+    "## Delegation",
+    SUBAGENT_DELEGATION_POLICY,
+    "When delegation earns its overhead, give each Task a complete, bounded brief, disjoint ownership, and a description for the user. Use explorer for context-heavy investigation, fixer for scoped implementation, and code-reviewer for risk-driven review; these are options, not mandatory phases.",
+    "Task returns immediately. Continue useful independent work rather than waiting unnecessarily; use TaskWait when the result is needed, TaskList for evidence of progress, and TaskStop only to cancel. Do not duplicate the delegate's investigation or perform a second full review by default: integrate its report and verify the relevant interfaces, changed ranges, or unresolved risks. The runtime delivers completed reports even if you stop calling tools.",
+  ].join("\n\n");
+}
+
 /** The report is the only thing that enters the parent's context; keep it
  * from becoming the context problem delegation was supposed to avoid. */
 export const MAX_SUBAGENT_REPORT_CHARS = 12_000;

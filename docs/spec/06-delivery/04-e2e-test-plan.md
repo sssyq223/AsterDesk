@@ -23,6 +23,20 @@
 
 ## 1. Goals
 
+### Behavior-profile and delegation prompt regression
+
+- Synthetic: `packages/agent-runtime/src/runtime.test.ts` checks parent Fast/Safe,
+  child inheritance and opposite explicit overrides, complete execution guidance,
+  matching actual tool catalogs, preserved custom personas, and no parent
+  collaboration cadence in child prompts. Existing Plan/Goal tests retain the
+  read-only tool boundary.
+- Synthetic: disabled/enabled recomposition removes/restores delegation guidance;
+  enabled prompts and Task descriptions share the small-task direct-owner and
+  explicit-request / parallel-benefit / context-savings / risk-review threshold.
+- Live-model acceptance (not run): a small bounded edit stays with the parent;
+  a justified independent delegation receives the effective behavior strategy.
+  Prompt tests verify instructions, not guaranteed model compliance.
+
 ### Subagent model caption consistency
 
 - Synthetic coverage: `apps/desktop/test/subagent-model-label.test.mjs` checks

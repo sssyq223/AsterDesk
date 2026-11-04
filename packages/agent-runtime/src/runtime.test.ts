@@ -614,6 +614,14 @@ describe("DesktopAgentRuntime configuration matching", () => {
     expect(prompt).not.toContain(DEFAULT_RUNTIME_SYSTEM_PROMPT);
     expectPhaseCollaboration(prompt);
     expect(prompt).toContain("Tool batching:");
+    expect(prompt).toContain(behaviorMode === "fast" ? "Fast behavior profile:" : "Safe behavior profile:");
+    expect(prompt).not.toContain(behaviorMode === "fast" ? "Safe behavior profile:" : "Fast behavior profile:");
+    if (behaviorMode === "fast") {
+      expect(prompt).toContain("bound exploration");
+      expect(prompt).toContain("reasonable context budget");
+      expect(prompt).toContain("one coherent implementation");
+      expect(prompt).toContain("run the narrowest relevant check");
+    }
 
     await runtime.dispose();
   });
@@ -7693,6 +7701,20 @@ describe("DesktopAgentRuntime subagents", () => {
     expect(prompt.includes("## Delegation")).toBe(enabled);
     expect(prompt.includes("RESUMABLE_TEST_MARKER")).toBe(enabled);
     expect(promptBlock).toHaveBeenCalledTimes(enabled ? 1 : 0);
+    expect(prompt.includes("Default to one owner")).toBe(enabled);
+    expect(prompt).not.toContain("Work splits into independent pieces — delegate");
+    expect(prompt).not.toContain("delegate a read-only review of it");
+    if (enabled) {
+      for (const text of ["small, bounded tasks directly", "user explicitly requests delegation", "independent parallel work has a clear benefit", "saves substantial parent context", "risk warrants an independent review", "Multiple files alone", "does not automatically require a reviewer"]) {
+        expect(prompt).toContain(text);
+        expect(taskTool(runtime).description).toContain(text);
+      }
+    }
+    // Recomposition must not retain enabled guidance in the base prompt.
+    (runtime as any).allowSubagents = !enabled;
+    expect((runtime as any).composeSystemPrompt().includes("Default to one owner")).toBe(!enabled);
+    (runtime as any).allowSubagents = enabled;
+    expect((runtime as any).composeSystemPrompt().includes("Default to one owner")).toBe(enabled);
     await runtime.dispose();
   });
 
@@ -7713,32 +7735,45 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
-  it("applies a subagent behavior profile to its delegated tools", async () => {
+  it.each([
+    ["fast", undefined, "fast"],
+    ["safe", undefined, "safe"],
+    ["safe", "fast", "fast"],
+    ["fast", "safe", "safe"],
+  ] as const)("applies parent %s / child %s profile to the full prompt and tools", async (parent, override, effective) => {
     const writable: SubagentDefinition = {
       ...explorer,
       tools: ["Read", "Edit", "Write"],
-      behaviorMode: "fast",
+      behaviorMode: override,
+      prompt: "CUSTOM_CHILD_PERSONA",
     };
-    const fastChild = createRuntime({ behaviorMode: "safe", subagents: [writable] });
-    subagentRuns.calls.length = 0;
-    await taskTool(fastChild).execute("fast-child", { agent: "explorer", task: "Patch it." });
-    const fastNames = subagentRuns.calls[0].tools.map((tool: { name: string }) => tool.name);
-    expect(fastNames).toEqual(expect.arrayContaining(["Read", "ReadContext", "PatchEdit", "Write"]));
-    expect(fastNames).not.toContain("Edit");
-    expect(subagentRuns.calls[0].systemPrompt).toContain("PatchEdit");
-    await fastChild.dispose();
-
-    const safeChild = createRuntime({
-      behaviorMode: "fast",
-      subagents: [{ ...writable, behaviorMode: "safe" }],
-    });
-    subagentRuns.calls.length = 0;
-    await taskTool(safeChild).execute("safe-child", { agent: "explorer", task: "Edit it." });
-    const safeNames = subagentRuns.calls[0].tools.map((tool: { name: string }) => tool.name);
-    expect(safeNames).toEqual(expect.arrayContaining(["Read", "Edit", "Write"]));
-    expect(safeNames).not.toContain("PatchEdit");
-    expect(safeNames).not.toContain("ReadContext");
-    await safeChild.dispose();
+    const runtime = createRuntime({ behaviorMode: parent, subagents: [writable] });
+    try {
+      subagentRuns.calls.length = 0;
+      await taskTool(runtime).execute("profile-child", { agent: "explorer", task: "Patch it." });
+      const child = subagentRuns.calls[0];
+      const names = child.tools.map((tool: { name: string }) => tool.name);
+      expect(child.systemPrompt).toContain("CUSTOM_CHILD_PERSONA");
+      expect(child.systemPrompt).toContain((runtime as any).behaviorPrompt(effective));
+      expect(child.systemPrompt).not.toContain("Collaboration:");
+      expect(child.systemPrompt).not.toContain("Collaboration tool-call cadence");
+      expect(child.systemPrompt).toContain("Plan and Goal remain read-only");
+      if (effective === "fast") {
+        expect(names).toEqual(expect.arrayContaining(["Read", "ReadContext", "PatchEdit", "Write"]));
+        expect(names).not.toContain("Edit");
+        for (const text of ["bound exploration", "reasonable context budget", "one coherent implementation", "Use ReadContext", "use PatchEdit", "run the narrowest relevant check", "Broaden verification only"]) {
+          expect(child.systemPrompt).toContain(text);
+        }
+        expect(child.systemPrompt).not.toContain("Safe behavior profile:");
+      } else {
+        expect(names).toEqual(expect.arrayContaining(["Read", "Edit", "Write"]));
+        expect(names).not.toContain("PatchEdit");
+        expect(names).not.toContain("ReadContext");
+        expect(child.systemPrompt).not.toContain("Fast behavior profile:");
+        expect(child.systemPrompt).not.toContain("PatchEdit");
+        expect(child.systemPrompt).not.toContain("ReadContext");
+      }
+    } finally { await runtime.dispose(); }
   });
 
   it("allowSubagents changes the next runtime reuse key without mutating the current runtime", async () => {

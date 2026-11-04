@@ -165,6 +165,27 @@ containment, permission, tag/provenance, timeout, write-lock, and mutation
 failure guards. Plan and Goal never expose file mutation tools in either
 profile. Fast does not imply Auto permissions or unrestricted access.
 
+The parent and delegates receive the same execution strategy for their effective
+profile: a definition's explicit `fast` / `safe` overrides the parent, otherwise
+it inherits. Fast bounds exploration, moves to coherent implementation, uses
+ReadContext/PatchEdit when available, rereads changed ranges, and runs the
+narrowest relevant verification, expanding only for dependencies, risk, or
+failures. Independent reads use a reasonable context budget, not a hard call
+limit. Safe retains its own Edit strategy without Fast residue. Delegates do
+not inherit the parent's user-facing collaboration cadence. Custom parent and
+child personas remain intact alongside operational guidance; tool grants and
+permission enforcement do not change.
+
+Delegation guidance is composed only when subagents are enabled and definitions
+exist, including on prompt recomposition. The default is one owner completing
+small, bounded tasks directly. Task is appropriate for an explicit user request,
+clear independent parallel benefit, substantial parent context savings, or risk
+warranting independent review. Multi-file work alone is insufficient, and
+non-trivial changes do not require an automatic review phase. Continue useful
+independent work while delegates run, converge only when results are needed,
+and verify integration points or unresolved risks rather than repeating a full
+investigation or review. The Task description uses this same benefit threshold.
+
 ### 5d. Bounded provider recovery and diagnostics (D186, D245, D259, D378, ADR 0091, ADR 0128, ADR 0206)
 
 Provider request setup and stream delivery are separate failure phases, but
