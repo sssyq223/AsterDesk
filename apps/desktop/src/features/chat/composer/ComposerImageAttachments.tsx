@@ -4,6 +4,30 @@ import { IconClose, IconCopy, IconImage } from "../../../components/icons";
 import { useAppStore } from "../../../stores/app-store";
 import { copyImageBlobToClipboard, copyImageElementToClipboard } from "../../../lib/copy-image-to-clipboard";
 import type { ComposerImagePreviewController } from "./hooks/useComposerImagePreview";
+import type { ComposerAttachmentsController } from "./hooks/useComposerAttachments";
+
+/** Pending paths remain unsendable even when their memory-only retry task is gone. */
+export function ComposerAttachmentRecovery({ controller, disabled }: {
+  controller: Pick<ComposerAttachmentsController, "recovery" | "retryAttachment" | "removePendingAttachment">;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const recovery = controller.recovery.filter((item) => item.status !== "saving");
+  if (recovery.length === 0) return null;
+  return <div aria-live="polite">
+    {recovery.map((item) => <div key={item.path}>
+      <span>{item.name}: {t(`chat.attachmentSave.${item.status}`)}</span>{" "}
+      {item.status !== "unavailable" && <button type="button"
+        disabled={disabled}
+        onClick={() => { void controller.retryAttachment(item.path); }}
+      >{t("chat.attachmentSave.retry")}</button>}
+      <button type="button" disabled={disabled}
+        aria-label={t("chat.removeFileReference", { name: item.name })}
+        onClick={() => controller.removePendingAttachment(item.path)}
+      >{t("chat.attachmentSave.remove")}</button>
+    </div>)}
+  </div>;
+}
 
 /** Attachment controls sit inside the shell, above and outside the editable draft. */
 export function ComposerImageAttachments({ controller, onRemove, disabled }: {

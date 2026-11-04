@@ -133,6 +133,48 @@ export function boundTranscriptToConversationPage(
 
 type TranscriptWindow = { messageStart: number; hasMoreBefore: boolean };
 
+// Exact suffix emitted by host-core sessions::truncate_display_text.
+const DISPLAY_TRUNCATION_MARKER = "\n\n[truncated for display; the full content remains in the transcript]";
+// Renderer-only provenance: the aggregate flag can remain true after restoring
+// just the body. Weak identity evidence survives repeated reads without retaining
+// evicted rows or treating arbitrary incoming previews as complete bodies.
+const hydratedPageBodies = new WeakSet<UiMessage>();
+/** A bounded same-window read may reuse a proven complete body, never old rows.
+ * All other metadata remains authoritative from the incoming page. Call only
+ * for explicit content-limited page responses, not canonical edit/event writes.
+ */
+export function preserveHydratedPageBodies(
+  incoming: UiMessage[],
+  previous: UiMessage[],
+  incomingStart: number | undefined,
+  previousWindow?: TranscriptWindow,
+): UiMessage[] {
+  if (incomingStart === undefined || incomingStart !== previousWindow?.messageStart) return incoming;
+  const byId = new Map(previous.map(message => [message.id, message]));
+  return incoming.map(message => {
+    const full = byId.get(message.id);
+    // Body completeness and whole-message completeness are separate. Keep the
+    // aggregate flag when incoming non-body fields may still require hydration.
+    const otherFieldsNeedHydration = message.role === "tool" || message.toolArgs != null || message.toolResult != null ||
+      ("toolCalls" in message && message.toolCalls != null) ||
+      message.thinking != null || message.error != null;
+    // Strip only the complete, exact Host suffix; no trimming or fuzzy markers.
+    const prefix = message.content.endsWith(DISPLAY_TRUNCATION_MARKER)
+      ? message.content.slice(0, -DISPLAY_TRUNCATION_MARKER.length) : message.content;
+    if (!message.id || !full || message.displayTruncated !== true ||
+        (full.displayTruncated === true && !hydratedPageBodies.has(full)) ||
+        full.status !== "complete" || message.status !== "complete" ||
+        full.role !== message.role || full.activeRevision !== message.activeRevision ||
+        full.revisionRootId !== message.revisionRootId ||
+        !full.createdAt || full.createdAt !== message.createdAt ||
+        !prefix || full.content.length <= prefix.length ||
+        !full.content.startsWith(prefix)) return message;
+    const hydrated = { ...message, content: full.content, displayTruncated: otherFieldsNeedHydration };
+    hydratedPageBodies.add(hydrated);
+    return hydrated;
+  });
+}
+
 /** Display membership comes from the pane; payloads come from the latest cache.
  * Reject missing identities rather than reviving a deleted retained row.
  */

@@ -1758,8 +1758,13 @@ Single message render — either user (plaintext) or assistant (markdown streami
   Occupancy and remaining capacity instead use the effective runtime context
   estimate or its identity- and generation-matched display cache; historical
   provider usage is never a substitute. Unknown occupancy displays `—`, not
-  zero. Opening an existing session actively reads status without sending a
-  prompt or creating an Agent. Missing estimates retry at 400, 1200, 3000 and
+  zero. Opening an existing session starts status alongside the bounded message
+  page, without sending a prompt or creating an Agent. A validated status that
+  finishes first is published atomically with the loaded page; a slower or failed
+  status never delays the transcript or introduces a hidden loading veil. Exact
+  cached estimates remain eligible under the existing identity checks. Truly
+  unknown context still displays loading/`—`; entry cannot guarantee a number
+  under every backend condition. Missing estimates retry at 400, 1200, 3000 and
   6000 ms, then back off to 30 seconds and a 60-second cap while foreground
   and unknown. Success, hiding, switching and unmount stop scheduled reads.
   Backend readiness, focus, visibility and reconnect can accelerate recovery.
@@ -2102,8 +2107,8 @@ twice.
   a run that printed nothing opens on an empty body, not on its arguments.
 - Every block exposes a compact copy action that copies the full payload, not
   the visible slice.
-- Historical UI windows request at most ten complete conversations with soft
-  512 KiB / 256-record budgets; one oversized conversation remains readable.
+- Historical UI windows request ten complete conversations (or all remaining),
+  without byte/record budgets; long groups never reduce the group count.
   Tools use a 4 KiB display preview while ordinary text keeps the 64 KiB limit.
 - A display-truncated tool loads its exact complete message only when opened.
   Loading and recoverable errors remain visible alongside the preview. Full

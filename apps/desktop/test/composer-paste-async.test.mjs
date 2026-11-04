@@ -3,11 +3,13 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import * as shared from "@asterdesk/shared";
+import * as jsxRuntime from "react/jsx-runtime";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const source = (path) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
 function load(path, dependencies, globals = {}) {
   const exports = {};
-  const js = ts.transpileModule(source(path), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const js = ts.transpileModule(source(path), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   new Function("require", "exports", ...Object.keys(globals), js)((name) => {
     assert.ok(name in dependencies, `Unexpected dependency: ${name}`);
     return dependencies[name];
@@ -21,6 +23,7 @@ function hooks() {
   return {
     begin() { index = 0; },
     flush() { for (const fn of effects.splice(0)) fn(); },
+    dispose() { for (const cell of cells) cell?.cleanup?.(); },
     useRef(value) { const i = index++; return cells[i] ??= { current: value }; },
     useState(value) { const i = index++; if (!(i in cells)) cells[i] = typeof value === "function" ? value() : value; return [cells[i], (next) => { cells[i] = typeof next === "function" ? next(cells[i]) : next; }]; },
     useMemo(fn, deps) { const i = index++; if (!same(cells[i]?.deps, deps)) cells[i] = { deps, value: fn() }; return cells[i].value; },
@@ -31,10 +34,10 @@ function hooks() {
 function reactHooks() { const h = hooks(); return Object.fromEntries(Object.keys(h).map((k) => [k, h[k].bind(h)])); }
 const defer = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-function fixture() {
+function fixture(home = false, failFirstMaterialization = false) {
   const react = reactHooks(), saves = [], timers = [], cache = new Map(), errors = [];
-  const store = { activeSessionId: "a", showToast: (message) => errors.push(message) };
-  let sequence = 0, paints = 0;
+  const store = { activeSessionId: home ? null : "a", showToast: (message) => errors.push(message) };
+  let sequence = 0, paints = 0, materializations = 0;
   const editor = { text: "before", selection: { start: 3, end: 3 } };
   const draft = {
     ref: { current: editor }, valueRef: { current: editor.text }, fileReferencesRef: { current: [] },
@@ -46,19 +49,94 @@ function fixture() {
   const fetchGate = defer();
   const { useComposerAttachments } = load("features/chat/composer/hooks/useComposerAttachments.ts", {
     react,
-    "../../../../stores/app-store": { useAppStore: { getState: () => store }, materializeDraftSession: async () => "a" },
+    "../../../../stores/app-store": { useAppStore: { getState: () => store }, materializeDraftSession: async () => {
+      materializations++;
+      if (failFirstMaterialization && materializations === 1) throw new Error("create busy");
+      store.activeSessionId = "a"; options.activeSessionId = "a"; options.draftKey = "a";
+      draft.fileReferencesRef.current = draft.fileReferencesRef.current.map((reference) => ({ ...reference, sessionId: "a" }));
+      return "a";
+    } },
     "../../../../lib/api": { api: { getDroppedFilePath: () => null, pasteFiles: async (id, payload) => { const gate = defer(); saves.push({ ...gate, id, payload }); return gate.promise; }, recordClipboardPaste: async () => {} } },
     "../../../../lib/composer-paste-file": { readComposerPasteFile: async (file) => ({ name: file.name, mimeType: file.type, data: await file.arrayBuffer() }) },
-    "../../../../lib/composer-draft-cache": { HOME_DRAFT_KEY: "__home__", writeComposerDraft: (key, value) => cache.set(key, value), deleteComposerDraft: (key) => cache.delete(key) },
+    "../../../../lib/composer-draft-cache": { HOME_DRAFT_KEY: "__home__", readComposerDraft: (key) => cache.get(key), writeComposerDraft: (key, value) => cache.set(key, value), deleteComposerDraft: (key) => cache.delete(key) },
     "../../../../lib/composer-drop": {},
     "../editor": { ...editorModule, readEditorValue: (el) => el.text, editorSelectionRange: (el) => el.selection },
   }, { window: { setTimeout: (fn) => timers.push(fn) }, URL: { createObjectURL: () => `blob:test-${++sequence}` }, fetch: () => fetchGate.promise });
-  const options = { inputBlocked: false, activeSessionId: "a", draftKey: "a", largePasteThreshold: 1000, t: (key) => key, draft };
+  const options = { inputBlocked: false, activeSessionId: home ? null : "a", draftKey: home ? "__home__" : "a", largePasteThreshold: 1000, t: (key) => key, draft };
   const render = () => { react.begin(); return useComposerAttachments(options); };
   const event = (html = "", files = [new File(["png"], "test.png", { type: "image/png" })]) => ({ currentTarget: editor, prevented: false, preventDefault() { this.prevented = true; }, clipboardData: { files, items: [], getData: (type) => type === "text/html" ? html : "" } });
-  const complete = (i) => saves[i].resolve({ files: saves[i].payload.map((file) => ({ path: `C:/scratch/${i}-${file.name}`, name: file.name, kind: "image", mimeType: file.mimeType })) });
-  return { render, event, editor, draft, saves, store, cache, errors, fetchGate, complete, flush: () => { for (const fn of timers.splice(0)) fn(); }, get paints() { return paints; } };
+  const complete = (i) => saves[i].resolve({ files: saves[i].payload.map((file) => ({ path: `C:/scratch/${i}-${file.name}`, name: file.name, kind: file.mimeType?.startsWith("image/") ? "image" : "file", mimeType: file.mimeType })) });
+  return { render, event, editor, draft, saves, store, cache, errors, fetchGate, complete, flush: () => { for (const fn of timers.splice(0)) fn(); }, get paints() { return paints; }, get materializations() { return materializations; } };
 }
+
+test("home file retry reuses materialized owner and original sentinel without repainting", async () => {
+  const f = fixture(true);
+  const paste = f.render().pasteClipboardFiles(f.event("", [new File(["file"], "note.txt", { type: "text/plain" })]));
+  const original = f.draft.fileReferencesRef.current[0]; const text = f.editor.text;
+  await tick(); f.saves[0].reject(new Error("busy")); await paste; f.flush();
+  assert.equal(f.materializations, 1); assert.equal(f.paints, 1);
+  const retry = f.render().retryAttachment(original.path); await tick();
+  assert.equal(f.materializations, 1); assert.equal(f.saves[1].id, "a");
+  f.complete(1); await retry; f.flush();
+  assert.equal(f.paints, 1); assert.equal(f.editor.text, text);
+  assert.equal(f.draft.fileReferencesRef.current.length, 1);
+  assert.equal(f.draft.fileReferencesRef.current[0].token, original.token);
+  assert.equal(f.draft.fileReferencesRef.current[0].id, original.id);
+});
+
+test("home materialization rejection is retryable without duplicate chips or file reads", async () => {
+  const f = fixture(true, true);
+  let reads = 0;
+  const image = new File(["png"], "test.png", { type: "image/png" });
+  image.arrayBuffer = async () => { reads++; return new Uint8Array([1, 2]).buffer; };
+  const paste = f.render().pasteClipboardFiles(f.event("", [image]));
+  const original = f.draft.fileReferencesRef.current[0];
+  await paste; f.flush();
+  assert.equal(f.materializations, 1); assert.equal(f.saves.length, 0);
+  assert.equal(f.render().recovery[0].status, "failed");
+  const retry = f.render().retryAttachment(original.path); await tick();
+  assert.equal(f.materializations, 2); assert.equal(reads, 1);
+  assert.equal(f.saves.length, 1); assert.equal(f.saves[0].payload.length, 1);
+  f.complete(0); await retry; f.flush();
+  assert.equal(f.materializations, 2); assert.equal(f.paints, 0);
+  assert.equal(f.draft.fileReferencesRef.current.length, 1);
+  assert.equal(f.draft.fileReferencesRef.current[0].id, original.id);
+  assert.equal(f.draft.fileReferencesRef.current[0].previewUrl, original.previewUrl);
+});
+
+test("deleting an unreadable file lets the remaining cached file retry without reading or saving the deleted file", async () => {
+  const f = fixture(); const reads = [0, 0];
+  const bad = new File(["bad"], "bad.png", { type: "image/png" });
+  const good = new File(["good"], "good.png", { type: "image/png" });
+  bad.arrayBuffer = async () => { reads[0]++; throw new Error("unreadable"); };
+  good.arrayBuffer = async () => { reads[1]++; return new Uint8Array([7]).buffer; };
+  const paste = f.render().pasteClipboardFiles(f.event("", [bad, good]));
+  const [removed, retained] = f.draft.fileReferencesRef.current;
+  await paste; await tick(); f.flush();
+  assert.equal(f.saves.length, 0); assert.deepEqual(reads, [1, 1]);
+  const controller = f.render(); controller.removePendingAttachment(removed.path);
+  const retry = f.render().retryAttachment(retained.path); await tick();
+  assert.deepEqual(reads, [1, 1]);
+  assert.deepEqual(f.saves[0].payload.map((file) => file.name), ["good.png"]);
+  f.complete(0); await retry; f.flush();
+  assert.equal(f.draft.fileReferencesRef.current.length, 1);
+  assert.equal(f.draft.fileReferencesRef.current[0].id, retained.id);
+  assert.equal(f.draft.fileReferencesRef.current[0].path, "C:/scratch/0-good.png");
+});
+
+test("partial deletion during persistence never restores the removed chip", async () => {
+  const f = fixture();
+  const paste = f.render().pasteClipboardFiles(f.event("", [
+    new File(["a"], "a.png", { type: "image/png" }),
+    new File(["b"], "b.png", { type: "image/png" }),
+  ]));
+  const [removed, retained] = f.draft.fileReferencesRef.current;
+  await tick(); f.render().removePendingAttachment(removed.path);
+  f.complete(0); await paste; f.flush();
+  assert.equal(f.draft.fileReferencesRef.current.length, 1);
+  assert.equal(f.draft.fileReferencesRef.current[0].id, retained.id);
+  assert.equal(f.draft.fileReferencesRef.current[0].path, "C:/scratch/0-b.png");
+});
 
 test("image persistence preserves live typing, attachment identity and editor DOM ownership", async () => {
   const f = fixture(); const job = f.render().pasteClipboardFiles(f.event());
@@ -195,6 +273,7 @@ function composerFixture() {
       activeFileReferences: draft.activeFileReferences, t: (key) => key, showToast: store.showToast, draft,
       sendPrompt: async (...args) => { sent.push(args); return true; }, steerPrompt: async (...args) => { sent.push(args); return true; } });
     return { draft, attachments, submit };
+
   };
   render(); draftReact.flush(); render();
   const paste = () => attachments.pasteClipboardFiles({ currentTarget: editor, preventDefault() {},
@@ -203,9 +282,97 @@ function composerFixture() {
     get draft() { return draft; }, get submit() { return submit; },
     flush: () => { for (const fn of timers.splice(0)) fn(); },
     complete: (i) => saves[i].resolve({ files: [{ path: `C:/scratch/a/${i}.png`, name: "test.png", kind: "image", mimeType: "image/png" }] }),
-    navigate(id) { draft.persistDraft(); store.activeSessionId = id; render(); draftReact.flush(); render(); draftReact.flush(); },
+    effects: () => pasteReact.flush(), close: () => pasteReact.dispose(),
+    navigate(id) { draft.persistDraft(); store.activeSessionId = id; render(); draftReact.flush(); render(); draftReact.flush(); pasteReact.flush(); render(); },
   };
 }
+
+const { ComposerAttachmentRecovery } = load("features/chat/composer/ComposerImageAttachments.tsx", {
+  "react/jsx-runtime": jsxRuntime,
+  "react-i18next": { useTranslation: () => ({ t: (key) => key }) },
+  "../../../components/ContextMenu": {}, "../../../components/icons": {},
+  "../../../stores/app-store": {}, "../../../lib/copy-image-to-clipboard": {},
+});
+
+test("saving attachments render no recovery text or empty recovery container", () => {
+  const controller = { recovery: [], retryAttachment() {}, removePendingAttachment() {} };
+  assert.equal(ComposerAttachmentRecovery({ controller, disabled: false }), null);
+  controller.recovery = [{ path: "pending://clipboard/image", name: "clipboard-image.png", status: "saving" }];
+  assert.equal(ComposerAttachmentRecovery({ controller, disabled: false }), null);
+});
+const recoveryUI = (controller) => ComposerAttachmentRecovery({ controller, disabled: false });
+const retryButton = (tree) => tree.props.children[0].props.children[2];
+
+for (const repeatFailure of [false, true]) {
+  test(`recovery UI retries retained payload only, singleflight and stable preview (fail again=${repeatFailure})`, async () => {
+    const f = composerFixture(); f.effects(); const paste = f.paste();
+    const original = f.draft.fileReferencesRef.current[0];
+    await tick(); f.saves[0].reject(new Error("HOST_OVERLOADED(session.get)")); await paste; f.flush();
+    let controller = f.render().attachments;
+    assert.equal(controller.recovery[0].status, "failed");
+    assert.match(renderToStaticMarkup(recoveryUI(controller)), /attachmentSave.failed/);
+    await f.submit.submit(); assert.equal(f.sent.length, 0);
+    const button = retryButton(recoveryUI(controller));
+    button.props.onClick(); button.props.onClick(); await tick();
+    assert.equal(f.saves.length, 2); assert.equal(f.saves[1].payload, f.saves[0].payload);
+    assert.equal(recoveryUI(f.render().attachments), null);
+    if (repeatFailure) {
+      f.saves[1].reject(new Error("still busy")); await tick(); f.flush();
+      controller = f.render().attachments; assert.equal(controller.recovery[0].status, "failed");
+      retryButton(recoveryUI(controller)).props.onClick(); await tick();
+      assert.equal(f.saves.length, 3); assert.equal(f.saves[2].payload, f.saves[0].payload);
+    }
+    f.editor.text = "typing during retry";
+    f.complete(repeatFailure ? 2 : 1); await tick(); f.flush(); f.render();
+    const saved = f.draft.fileReferencesRef.current;
+    assert.equal(saved.length, 1); assert.equal(saved[0].id, original.id);
+    assert.equal(saved[0].previewUrl, original.previewUrl);
+    assert.equal(f.editor.text, "typing during retry"); assert.equal(f.sent.length, 0);
+    assert.equal(f.render().attachments.recovery.length, 0);
+  });
+}
+
+test("retry completion after navigation writes only owner cache; retry survives returning to owner", async () => {
+  const f = composerFixture(); f.effects(); const paste = f.paste();
+  const path = f.draft.fileReferencesRef.current[0].path;
+  await tick(); f.saves[0].reject(new Error("busy")); await paste; f.flush();
+  f.navigate("b"); f.navigate("a");
+  const controller = f.render().attachments;
+  assert.equal(controller.recovery[0].status, "failed");
+  const retry = controller.retryAttachment(path); await tick();
+  f.cache.writeComposerDraft("b", { text: "other draft", fileReferences: [] }); f.navigate("b");
+  f.complete(1); await retry; f.flush();
+  assert.equal(f.editor.text, "other draft"); assert.equal(f.sent.length, 0);
+  assert.equal(f.cache.readComposerDraft("a").fileReferences[0].path, "C:/scratch/a/1.png");
+});
+
+for (const duringRetry of [false, true]) {
+  test(`removed attachment never resurrects (in-flight=${duringRetry})`, async () => {
+    const f = composerFixture(); f.effects(); const paste = f.paste();
+    const path = f.draft.fileReferencesRef.current[0].path;
+    await tick(); f.saves[0].reject(new Error("busy")); await paste; f.flush();
+    const controller = f.render().attachments;
+    const retry = duringRetry ? controller.retryAttachment(path) : null;
+    if (retry) await tick();
+    controller.removePendingAttachment(path); f.render();
+    await controller.retryAttachment(path);
+    if (retry) { f.complete(1); await retry; f.flush(); }
+    assert.equal(f.saves.length, duringRetry ? 2 : 1);
+    assert.equal(f.draft.fileReferencesRef.current.length, 0); assert.equal(f.sent.length, 0);
+  });
+}
+
+test("lost in-memory task is explicit and removable, not an eternal saving indicator", async () => {
+  const f = composerFixture(); f.effects(); const paste = f.paste();
+  await tick(); f.saves[0].reject(new Error("busy")); await paste; f.flush();
+  f.close(); const controller = f.render().attachments;
+  assert.equal(controller.recovery[0].status, "unavailable");
+  const ui = recoveryUI(controller);
+  assert.match(renderToStaticMarkup(ui), /attachmentSave.unavailable/);
+  assert.equal(retryButton(ui), false);
+  ui.props.children[0].props.children[3].props.onClick();
+  assert.equal(f.draft.fileReferencesRef.current.length, 0);
+});
 
 for (const mode of [false, true, "immediate"]) {
   for (const sameTick of [false, true]) {

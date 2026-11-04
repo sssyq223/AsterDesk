@@ -47,6 +47,7 @@ import { TurnProcessTimingContext, TurnProcessDisclosureContext, type TurnProces
 import {
   firstTurnRequest,
   projectRuntimeTurnTimings,
+  requestOwnsRuntimeTurn,
   projectTurnProcess,
   turnProcessStepCount,
   type RuntimeTurnTiming,
@@ -77,7 +78,7 @@ type ChatTranscriptProps = {
   onLoadNewer?: () => Promise<void>;
   onReturnToLatest?: () => void;
   navigationLoading?: boolean;
-  /** Initial durable history read, rendered by the same stable veil as layout settling. */
+  /** Initial durable history read; only an empty cold entry conceals its rows. */
   sessionLoading?: boolean;
   /** Whether the pane belongs to a session with durable history. */
   settleInitial?: boolean;
@@ -207,13 +208,20 @@ function TranscriptBody({
   const compactions = useAppStore((state) =>
     sessionId ? state.sessionCompactions[sessionId] : undefined,
   );
-  const timingRef = useRef<{ sessionId?: string; timings: ReadonlyMap<string, RuntimeTurnTiming> }>({ sessionId, timings: new Map() });
+  const timingRef = useRef<{ sessionId?: string; requestId?: string; timings: ReadonlyMap<string, RuntimeTurnTiming> }>({ sessionId, timings: new Map() });
   if (timingRef.current.sessionId !== sessionId) timingRef.current = { sessionId, timings: new Map() };
   timingRef.current.timings = projectRuntimeTurnTimings(
     // Idle history must not seed a pending clock for a later background turn.
     timingRef.current.timings, readingWindow || !transcriptRunning ? undefined : request,
     transcriptRunning ? runtimeTurnId : undefined, latestTurnResult,
     transcriptRunning ? runtimeTurnStartedAt : undefined,
+    messages, timingRef.current.requestId,
+  );
+  if (!readingWindow && transcriptRunning) timingRef.current.requestId = request?.id;
+  // Keep the live lane/runway mounted, but do not move an old runtime phase
+  // under a new prompt whose turn identity has not been acknowledged yet.
+  const requestOwnsRuntime = requestOwnsRuntimeTurn(
+    request ? timingRef.current.timings.get(request.id) : undefined, runtimeTurnId,
   );
   // Lives above Tail/History: moving a turn between them remounts its row.
   const disclosuresRef = useRef<{ sessionId?: string; choices: TurnProcessDisclosures }>({ sessionId, choices: new Map() });
@@ -231,6 +239,7 @@ function TranscriptBody({
     minimapMessages,
     hasEarlierHistory,
     transcriptOverlayCovering,
+    coldEntryLoading,
     handleScroll,
     revealEarlierHistory,
     jumpToLatest,
@@ -258,8 +267,7 @@ function TranscriptBody({
   useTranscriptScrollDiagnostics({ sessionId, paneVisible, scrollRef, contentRef,
     state: { loading: sessionLoading, more: hasMoreBefore, count: messages.length,
       running: isRunning, older: loadingOlder } });
-  // Keep the renderer's existing veil contract while extending it to cover
-  // the initial durable read as well as the post-mount settle pass.
+  // Preparation gates floating controls on warm entries too, never their body.
   const veilCovering = transcriptOverlayCovering;
 
   const lastEntry = tailEntry;
@@ -294,16 +302,16 @@ function TranscriptBody({
     lastTurnPart?.kind === "message" &&
     lastTurnPart.message.status === "streaming" &&
     Boolean((lastTurnPart.message.content || "").trim());
-  const specializedActivity = agentActivity;
+  const specializedActivity = requestOwnsRuntime ? agentActivity : undefined;
   const hasSpecializedActivity = specializedActivity !== undefined;
   // A reconnect is transient: the phase row reports the attempt while it is
   // happening and empties as soon as the provider resumes, so the resumed
   // thinking/answer continues where the reconnect text was. A retry outranks
   // tool activity — a provider that dropped mid-batch must still say so.
   const reconnecting =
-    agentActivity?.phase === "retrying" ||
-    (agentActivity?.phase === "waiting-model" &&
-      agentActivity.retryAttempt !== undefined);
+    specializedActivity?.phase === "retrying" ||
+    (specializedActivity?.phase === "waiting-model" &&
+      specializedActivity.retryAttempt !== undefined);
   const showRunActivity =
     transcriptRunning &&
     hasSpecializedActivity &&
@@ -320,6 +328,7 @@ function TranscriptBody({
   // the composer. The Composer mode chip keeps pulsing for the turn.
   const showPlanning =
     transcriptRunning &&
+    requestOwnsRuntime &&
     planningState === "planning" &&
     !approvalPending &&
     !pendingPermission &&
@@ -463,8 +472,12 @@ function TranscriptBody({
         onScroll={handleScroll}
         role="log"
         aria-live="polite"
+        aria-busy={coldEntryLoading || undefined}
       >
         <div className="thread-content" ref={contentRef}>
+          {coldEntryLoading ? (
+            <div className="transcript-cold-entry-loading" role="status">{t("chat.loadingSession")}</div>
+          ) : null}
           <div
             ref={historyBoundaryRef}
             className="transcript-history-loading"
@@ -552,7 +565,7 @@ function TranscriptBody({
           ) : null}
         </div>
       </div>
-      {navigationLoading ? (
+      {navigationLoading && !coldEntryLoading ? (
         <div className="transcript-navigation-loading" role="status">{t("chat.loadingSession")}</div>
       ) : null}
       {showJump && !veilCovering ? (

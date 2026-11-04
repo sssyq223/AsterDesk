@@ -1,4 +1,4 @@
-import { IPC, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
+import { ErrorCodes, IPC, type AgentEventEnvelope, type UiMessage } from "@asterdesk/shared";
 import {
   findSubagentProviderSource,
   genericModelConfig,
@@ -164,6 +164,11 @@ export function createSidecarRuntime({
     await finishTurn(sessionId, "aborted", "PLAN_APPROVAL_INTERRUPTED", {
       recoverInflight: true,
       turnId: crashedTurnId,
+      terminalError: {
+        code: ErrorCodes.AGENT_UNAVAILABLE,
+        message: "Agent runtime exited unexpectedly",
+        retriable: true,
+      },
     });
     if (executionId) {
       await finishApprovedExecution(
@@ -177,6 +182,8 @@ export function createSidecarRuntime({
     s.setAssistantSessionResolver(isAssistantSession);
 
   s.onNotification((method, params) => {
+    // A disposed/replaced transport must not end or revive the current turn.
+    if (runtimeState.sidecar !== s) return;
     if (method === "native.agent.event") {
       // Native AgentSession already persisted the event to its canonical Pi
       // JSONL. It owns neither the Desktop outbox nor Host queue/turn state.

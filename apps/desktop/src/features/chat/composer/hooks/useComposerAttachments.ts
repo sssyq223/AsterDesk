@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ClipboardEvent, type DragEvent as ReactDragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent as ReactDragEvent } from "react";
 import type { TFunction } from "i18next";
 import { materializeDraftSession, useAppStore } from "../../../../stores/app-store";
 import { api } from "../../../../lib/api";
@@ -48,10 +48,26 @@ type UseComposerAttachmentsOptions = {
   >;
 };
 
+type PasteTask = {
+  owner: string;
+  status: "saving" | "failed";
+  run: () => Promise<void>;
+  files: File[];
+  references: ComposerFileReference[];
+};
+
+export type AttachmentRecovery = {
+  path: string;
+  name: string;
+  status: "saving" | "failed" | "unavailable";
+};
 export type ComposerAttachmentsController = {
   pasting: boolean;
   pasteBlocksInput: boolean;
   waitForPasting: () => Promise<void> | null;
+  recovery: AttachmentRecovery[];
+  retryAttachment: (path: string) => Promise<void>;
+  removePendingAttachment: (path: string) => void;
   dropTargetActive: boolean;
   setDropTargetActive: (active: boolean) => void;
   droppedDirectories: ComposerDropItem[];
@@ -88,6 +104,56 @@ export function useComposerAttachments({
   const pasteWaitRef = useRef<Promise<void> | null>(null);
   const pasteResolveRef = useRef<(() => void) | null>(null);
   const pendingPasteCountRef = useRef(0);
+  // Files and retry closures are renderer memory only, never draft snapshots.
+  const tasks = useRef(new Map<string, PasteTask>());
+  const mounted = useRef(true);
+  const [, refreshRecovery] = useState(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; tasks.current.clear(); };
+  }, []);
+  useEffect(() => {
+    const owner = activeSessionId ?? "";
+    const references = draft.fileReferencesRef.current;
+    let changed = false;
+    const restored = references.map((reference) => {
+      const task = tasks.current.get(reference.path);
+      if (!task || reference.sessionId !== owner || reference.previewUrl) return reference;
+      const index = task.references.findIndex((item) => item.path === reference.path);
+      if (index < 0 || !isClipboardImage(task.files[index])) return reference;
+      changed = true;
+      return { ...reference, id: task.references[index].id, previewUrl: URL.createObjectURL(task.files[index]) };
+    });
+    if (changed) draft.replaceFileReferences(restored);
+    for (const [path, task] of tasks.current) {
+      const ownerReferences = task.owner === owner ? references : readComposerDraft(task.owner || HOME_DRAFT_KEY)?.fileReferences;
+      if (!ownerReferences?.some((reference) => reference.path === path)) tasks.current.delete(path);
+    }
+  });
+  const retryAttachment = async (path: string) => {
+    const task = tasks.current.get(path);
+    if (inputBlocked || !task || task.status === "saving" || task.owner !== (useAppStore.getState().activeSessionId ?? "")) return;
+    const reference = draft.fileReferencesRef.current.find((item) => item.path === path);
+    const text = draft.ref.current ? readEditorValue(draft.ref.current) : draft.valueRef.current;
+    if (!reference || (reference.token && !text.includes(reference.token))) return;
+    task.status = "saving"; // Synchronous singleflight, including same-tick double clicks.
+    beginPasteWait();
+    setPasting(true);
+    refreshRecovery((value) => value + 1);
+    await task.run();
+  };
+  const removePendingAttachment = (path: string) => {
+    if (inputBlocked) return;
+    const reference = draft.fileReferencesRef.current.find((item) => item.path === path);
+    if (!reference || reference.sessionId !== (useAppStore.getState().activeSessionId ?? "")) return;
+    tasks.current.delete(path);
+    const references = draft.fileReferencesRef.current.filter((item) => item.path !== path);
+    if (reference.token) {
+      const text = draft.ref.current ? readEditorValue(draft.ref.current) : draft.valueRef.current;
+      const nextText = text.replaceAll(reference.token, "");
+      draft.applyEditorDraft(nextText, references, nextText.length);
+    } else draft.replaceFileReferences(references);
+  };
   const beginPasteWait = () => {
     pendingPasteCountRef.current += 1;
     if (pasteWaitRef.current) return;
@@ -273,126 +339,179 @@ export function useComposerAttachments({
           draft.replaceFileReferences(references);
         }
       }
-      try {
-        const payload = files.length
-          ? await Promise.all(files.map(readComposerPasteFile))
-          : (() => {
-              const bytes = new TextEncoder().encode(text);
-              return [
-                {
-                  name: `pasted-text-${crypto.randomUUID().slice(0, 8)}.txt`,
-                  mimeType: "text/plain",
-                  recordHistory: true,
-                  data: bytes.buffer.slice(
-                    bytes.byteOffset,
-                    bytes.byteOffset + bytes.byteLength,
-                  ) as ArrayBuffer,
-                },
-              ];
-            })();
-        let sessionId = sourceSessionId;
-        if (!sessionId) sessionId = (await materializeDraftSession()) ?? "";
-        if (!sessionId) throw new Error("session unavailable");
-
-        const result = await api.pasteFiles(sessionId, payload);
-        const chips = result.files.map((file, index) => {
-          const immediate = immediateChips[index];
-          // The editor sentinel and attachment must share one identity, including
-          // large text pastes which have no optimistic file chip.
-          const token = immediate?.token ?? nextChipToken();
-          return {
-            token,
-            // Carry the optimistic chip's identity through the swap. The blob
-            // preview is kept, so the thumbnail keeps rendering from memory; the
-            // id keeps the image's React identity stable so the preview hook does
-            // not treat this as a brand-new attachment and decode it again.
-            reference: createFileReference(file.path, file.name, sessionId, {
-              ...(immediate ? { id: immediate.reference.id } : {}),
-              kind: file.kind,
-              mimeType: file.mimeType,
-              ...(file.kind === "image" || file.mimeType?.startsWith("image/") ? {} : { token }),
-              ...(immediate?.reference.previewUrl
-                ? { previewUrl: immediate.reference.previewUrl }
-                : {}),
-            }),
-          };
-        });
-        const inserted = chips.map((chip) => chip.reference.token ?? "").join("");
-        const nextText =
-          sourceValue.slice(0, selectionStart) +
-          inserted +
-          sourceValue.slice(selectionEnd);
-        const nextReferences = [
-          ...previousReferences.map((reference) =>
-            createFileReference(reference.path, reference.name, sessionId!, reference),
-          ),
-          ...chips.map((chip) => chip.reference),
-        ];
-        const currentSessionId = useAppStore.getState().activeSessionId;
-        // Navigation replaces the live editor. Complete only the paste owner's
-        // cached draft in that case, never the newly selected session's input.
-        const ownsEditor = currentSessionId === sessionId;
-        const cached = ownsEditor ? undefined : readComposerDraft(sessionId);
-        const liveEditor = ownsEditor ? draft.ref.current : null;
-        const liveText = ownsEditor
-          ? (liveEditor ? readEditorValue(liveEditor) : draft.valueRef.current)
-          : cached?.text ?? immediateText;
-        const ownerReferences = ownsEditor
-          ? draft.fileReferencesRef.current.filter((reference) =>
-              reference.sessionId === sessionId || (!sourceSessionId && reference.sessionId === ""))
-          : cached?.fileReferences.map((reference) =>
-              createFileReference(reference.path, reference.name, sessionId!, reference))
-            ?? [...previousDraftReferences, ...immediateChips.map((chip) => chip.reference)];
-        const byToken = new Map(chips.map((chip) => [chip.token, chip.reference]));
-        const byPendingPath = new Map(
-          immediateChips.map((chip, index) => [chip.reference.path, chips[index]?.reference]),
-        );
-        const liveReferences = ownerReferences.map((reference) =>
-          byToken.get(reference.token ?? "") ??
-          byPendingPath.get(reference.path) ??
-          reference,
-        );
-        const persistedText = files.length ? liveText : nextText;
-        const persistedReferences = files.length ? liveReferences : nextReferences;
-        writeComposerDraft(sessionId, {
-          text: persistedText,
-          fileReferences: persistedReferences.map(toDraftReference),
-        });
-        if (currentSessionId === sessionId) {
-          if (files.length) {
-            // The editor already contains the live draft. Only replace the
-            // pending attachment metadata here; repainting contenteditable
-            // would cancel an IME composition that started while the image
-            // was being persisted or decoded for its thumbnail.
-            draft.replaceFileReferences(persistedReferences);
-          } else {
-            draft.applyEditorDraft(persistedText, persistedReferences, selectionStart + inserted.length);
+      let sessionId = sourceSessionId;
+      let materialization: ReturnType<typeof materializeDraftSession> | undefined;
+      let retainedPayload: Awaited<ReturnType<typeof readComposerPasteFile>>[] | undefined;
+      let retainedIndices: number[] = [];
+      const filePayloads = new Map<number, ReturnType<typeof readComposerPasteFile>>();
+      const task: PasteTask = {
+        owner: sourceSessionId ?? "", status: "saving", files,
+        references: immediateChips.map((chip) => chip.reference), run: async () => {},
+      };
+      const run = async () => {
+        try {
+          // Deleted placeholders must not be read or persisted on a retry.
+          const liveOwner = mounted.current && (useAppStore.getState().activeSessionId ?? "") === task.owner;
+          const references = liveOwner
+            ? draft.fileReferencesRef.current.filter((reference) => reference.sessionId === task.owner)
+            : readComposerDraft(task.owner || HOME_DRAFT_KEY)?.fileReferences ?? [];
+          const ownerText = liveOwner
+            ? (draft.ref.current ? readEditorValue(draft.ref.current) : draft.valueRef.current)
+            : readComposerDraft(task.owner || HOME_DRAFT_KEY)?.text ?? "";
+          const eligibleIndices = immediateChips.flatMap((chip, index) =>
+            references.some((reference) => reference.path === chip.reference.path &&
+              (!reference.token || ownerText.includes(reference.token))) ? [index] : []);
+          if (files.length && !eligibleIndices.length) return;
+          const eligibleChips = eligibleIndices.map((index) => immediateChips[index]);
+          if (eligibleIndices.length !== retainedIndices.length ||
+              eligibleIndices.some((index, position) => index !== retainedIndices[position])) {
+            retainedPayload = undefined;
+            retainedIndices = eligibleIndices;
           }
-        } else if (sourceDraftKey === HOME_DRAFT_KEY) {
-          deleteComposerDraft(HOME_DRAFT_KEY);
+          const payload = files.length
+            ? retainedPayload ??= await Promise.all(eligibleIndices.map((index) => {
+                let pending = filePayloads.get(index);
+                if (!pending) {
+                  pending = readComposerPasteFile(files[index]).catch((error) => {
+                    filePayloads.delete(index);
+                    throw error;
+                  });
+                  filePayloads.set(index, pending);
+                }
+                return pending;
+              }))
+            : (() => {
+                const bytes = new TextEncoder().encode(text);
+                return [
+                  {
+                    name: `pasted-text-${crypto.randomUUID().slice(0, 8)}.txt`,
+                    mimeType: "text/plain",
+                    recordHistory: true,
+                    data: bytes.buffer.slice(
+                      bytes.byteOffset,
+                      bytes.byteOffset + bytes.byteLength,
+                    ) as ArrayBuffer,
+                  },
+                ];
+              })();
+          if (!sessionId) {
+            try {
+              sessionId = (await (materialization ??= materializeDraftSession())) ?? "";
+            } catch (error) {
+              materialization = undefined;
+              throw error;
+            }
+            if (!sessionId) materialization = undefined;
+          }
+          if (!sessionId) throw new Error("session unavailable");
+          task.owner = sessionId;
+
+          const result = await api.pasteFiles(sessionId, payload);
+          const chips = result.files.map((file, index) => {
+            const immediate = eligibleChips[index];
+            // The editor sentinel and attachment must share one identity, including
+            // large text pastes which have no optimistic file chip.
+            const token = immediate?.token ?? nextChipToken();
+            return {
+              token,
+              // Carry the optimistic chip's identity through the swap. The blob
+              // preview is kept, so the thumbnail keeps rendering from memory; the
+              // id keeps the image's React identity stable so the preview hook does
+              // not treat this as a brand-new attachment and decode it again.
+              reference: createFileReference(file.path, file.name, sessionId!, {
+                ...(immediate ? { id: immediate.reference.id } : {}),
+                kind: file.kind,
+                mimeType: file.mimeType,
+                ...(file.kind === "image" || file.mimeType?.startsWith("image/") ? {} : { token }),
+                ...(immediate?.reference.previewUrl
+                  ? { previewUrl: immediate.reference.previewUrl }
+                  : {}),
+              }),
+            };
+          });
+          const inserted = chips.map((chip) => chip.reference.token ?? "").join("");
+          const nextText =
+            sourceValue.slice(0, selectionStart) +
+            inserted +
+            sourceValue.slice(selectionEnd);
+          const nextReferences = [
+            ...previousReferences.map((reference) =>
+              createFileReference(reference.path, reference.name, sessionId!, reference),
+            ),
+            ...chips.map((chip) => chip.reference),
+          ];
+          const currentSessionId = useAppStore.getState().activeSessionId;
+          // Navigation replaces the live editor. Complete only the paste owner's
+          // cached draft in that case, never the newly selected session's input.
+          const ownsEditor = mounted.current && currentSessionId === sessionId;
+          const cached = ownsEditor ? undefined : readComposerDraft(sessionId);
+          const liveEditor = ownsEditor ? draft.ref.current : null;
+          const liveText = ownsEditor
+            ? (liveEditor ? readEditorValue(liveEditor) : draft.valueRef.current)
+            : cached?.text ?? immediateText;
+          const ownerReferences = ownsEditor
+            ? draft.fileReferencesRef.current.filter((reference) =>
+                reference.sessionId === sessionId || (!sourceSessionId && reference.sessionId === ""))
+            : cached?.fileReferences.map((reference) =>
+                createFileReference(reference.path, reference.name, sessionId!, reference))
+              ?? [];
+          if (files.length && !ownerReferences.some((reference) => immediateChips.some((chip) => chip.reference.path === reference.path))) return;
+          const byToken = new Map(chips.map((chip) => [chip.token, chip.reference]));
+          const byPendingPath = new Map(
+            eligibleChips.map((chip, index) => [chip.reference.path, chips[index]?.reference]),
+          );
+          const liveReferences = ownerReferences.map((reference) => {
+            const replacement = byToken.get(reference.token ?? "") ?? byPendingPath.get(reference.path);
+            return replacement ? { ...replacement, id: reference.id, previewUrl: reference.previewUrl } : reference;
+          });
+          const persistedText = files.length ? liveText : nextText;
+          const persistedReferences = files.length ? liveReferences : nextReferences;
+          writeComposerDraft(sessionId, {
+            text: persistedText,
+            fileReferences: persistedReferences.map(toDraftReference),
+          });
+          if (ownsEditor) {
+            if (files.length) {
+              // The editor already contains the live draft. Only replace the
+              // pending attachment metadata here; repainting contenteditable
+              // would cancel an IME composition that started while the image
+              // was being persisted or decoded for its thumbnail.
+              draft.replaceFileReferences(persistedReferences);
+            } else {
+              draft.applyEditorDraft(persistedText, persistedReferences, selectionStart + inserted.length);
+            }
+          } else if (sourceDraftKey === HOME_DRAFT_KEY) {
+            deleteComposerDraft(HOME_DRAFT_KEY);
+          }
+          // A successful file paste is already visible in the composer. Do not
+          // update the global ToastHost here: its React update can make
+          // Chromium/contenteditable briefly yield and interrupt the next
+          // keystroke or IME composition. Error notices still use the normal
+          // path below; large text pastes keep their success notice.
+          if (!files.length) {
+            window.setTimeout(() => {
+              showToast(
+                t,
+                "chat.largeTextPasted",
+                { name: result.files[0]?.name ?? "pasted-text" },
+                "success",
+              );
+            }, 0);
+          }
+          for (const chip of immediateChips) tasks.current.delete(chip.reference.path);
+        } catch (error) {
+          // Keep failed optimistic attachments visible and removable. Dropping
+          // them would let a waiting submit silently send text without its image.
+          task.status = "failed";
+          if (mounted.current) refreshRecovery((value) => value + 1);
+          showErrorToast(t, error);
+        } finally {
+          finishPasteAsync();
         }
-        // A successful file paste is already visible in the composer. Do not
-        // update the global ToastHost here: its React update can make
-        // Chromium/contenteditable briefly yield and interrupt the next
-        // keystroke or IME composition. Error notices still use the normal
-        // path below; large text pastes keep their success notice.
-        if (!files.length) {
-          window.setTimeout(() => {
-            showToast(
-              t,
-              "chat.largeTextPasted",
-              { name: result.files[0]?.name ?? "pasted-text" },
-              "success",
-            );
-          }, 0);
-        }
-      } catch (error) {
-        // Keep failed optimistic attachments visible and removable. Dropping
-        // them would let a waiting submit silently send text without its image.
-        showErrorToast(t, error);
-      } finally {
-        finishPasteAsync();
-      }
+      };
+      task.run = run;
+      for (const chip of immediateChips) tasks.current.set(chip.reference.path, task);
+      await run();
       return;
     }
 
@@ -550,6 +669,11 @@ export function useComposerAttachments({
 
   return {
     pasting,
+    recovery: draft.fileReferencesRef.current
+      .filter((reference) => reference.sessionId === (activeSessionId ?? "") && reference.path.startsWith("pending://"))
+      .map((reference) => ({ path: reference.path, name: reference.name, status: tasks.current.get(reference.path)?.status ?? "unavailable" })),
+    retryAttachment,
+    removePendingAttachment,
     waitForPasting,
     pasteBlocksInput,
     dropTargetActive,

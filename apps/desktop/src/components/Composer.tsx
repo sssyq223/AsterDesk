@@ -61,7 +61,7 @@ import {
 import { useComposerAttachments } from "../features/chat/composer/hooks/useComposerAttachments";
 import { useComposerDraft } from "../features/chat/composer/hooks/useComposerDraft";
 import { useComposerSubmit } from "../features/chat/composer/hooks/useComposerSubmit";
-import { ComposerImageAttachments } from "../features/chat/composer/ComposerImageAttachments";
+import { ComposerAttachmentRecovery, ComposerImageAttachments } from "../features/chat/composer/ComposerImageAttachments";
 import { ComposerInput } from "../features/chat/composer/ComposerInput";
 import { useAssistantPresentation } from "../lib/assistant-presentation";
 import { useComposerModelMenu } from "../features/chat/composer/hooks/useComposerModelMenu";
@@ -617,6 +617,7 @@ export function Composer({
           onDrop={onComposerDrop}
         >
           <ComposerImageAttachments controller={draft.imagePreview} onRemove={draft.removeImage} disabled={attachmentControlsBlocked} />
+          <ComposerAttachmentRecovery controller={attachments} disabled={inputBlocked} />
           {inputFocused ? (
             <ComposerAutocomplete
               anchorRef={ref}

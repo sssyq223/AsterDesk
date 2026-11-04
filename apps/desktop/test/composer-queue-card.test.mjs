@@ -138,6 +138,19 @@ test("priority is editable/cancelable; receipts remain actionable and inflight r
   assert.equal(single.find("composer-queued-prompt-drag").props.disabled, true);
 });
 
+test("receipt cards visibly distinguish unconfirmed delivery from accepted cleanup", () => {
+  for (const [queueStatus, key] of [["ambiguous", "chat.queueReceiptUnconfirmed"], ["delivered", "chat.queueReceiptAccepted"]]) {
+    const f = fixture([prompt("receipt", { queueStatus })]);
+    const label = f.find("composer-queued-prompt-text");
+    const html = renderToStaticMarkup(label);
+    assert.ok(html.includes(`<span role="status">${key} · </span>`));
+    assert.equal(label.props.title, `${key} · Long queued message receipt <text>`);
+    assert.equal(f.calls.length, 0, "rendering a receipt must never retry delivery");
+    assert.equal(f.find("composer-queued-prompt-send-now").props.disabled, false);
+  }
+  assert.doesNotMatch(renderToStaticMarkup(fixture([prompt("ordinary")]).render()), /queueReceipt/);
+});
+
 test("queue CSS has one owner, compact shadowless rows and bounded scrolling above shell", () => {
   const rules = (selector) => [...css.matchAll(new RegExp(`^\\.${selector}\\s*\\{([^}]+)\\}`, "gm"))];
   for (const selector of ["composer-queued-prompts", "composer-queued-prompt", "composer-queued-prompt-text"]) assert.equal(rules(selector).length, 1);

@@ -19,7 +19,7 @@ const source = readFileSync(new URL("../electron/main/ipc/session-ipc.ts", impor
 const output = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
 const module = { exports: {} };
 new Function("require", "exports", "module", output)(id => id === "@asterdesk/shared" ? shared : id.startsWith("node:") ? nativeRequire(id) : {}, module.exports, module);
-const tail = { conversationLimit: 10, contentLimit: 65536, toolContentLimit: 4096, historyByteBudget: 524288, historyRecordBudget: 256 };
+const tail = { conversationLimit: 10, contentLimit: 65536, toolContentLimit: 4096 };
 const row = (id) => ({ id, role: "assistant", content: "answer", status: "complete", createdAt: "2025-01-01T00:00:00Z" });
 const child = (id = "child") => ({ id, title: "Branch", mode: "agent", messages: [row("child-answer")], messageStart: 750, hasMoreBefore: true });
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };

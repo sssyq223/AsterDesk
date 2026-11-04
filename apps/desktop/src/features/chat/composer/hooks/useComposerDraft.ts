@@ -139,6 +139,7 @@ export function useComposerDraft({
   const [composing, setComposing] = useState(false);
   const composingRef = useRef(false);
   composingRef.current = composing;
+  const workspaceOwnerRef = useRef(draftKey);
   const [inputFocused, setInputFocused] = useState(false);
   const [placeholderIndex, setPlaceholderIndex] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
@@ -352,15 +353,19 @@ export function useComposerDraft({
       invalidatePromptEnhancement();
       persistDraft(previousKey);
       if (previousKey === HOME_DRAFT_KEY) flushScheduledHomeDraftAdopt(draftKey);
-      draftKeyRef.current = draftKey;
       const nextDraft = readComposerDraft(draftKey);
-      setValue(nextDraft?.text ?? "");
-      setFileReferences(
-        nextDraft?.fileReferences.map((fileReference) =>
-          createFileReferenceFromSnapshot(fileReference, referenceSessionId),
-        ) ?? [],
-      );
-      setCursor(nextDraft?.text.length ?? 0);
+      const nextValue = nextDraft?.text ?? "";
+      const nextReferences = nextDraft?.fileReferences.map((fileReference) =>
+        createFileReferenceFromSnapshot(fileReference, referenceSessionId),
+      ) ?? [];
+      // Publish the new owner and its data together. Later effects in this
+      // commit must not observe the new key with the previous owner's refs.
+      valueRef.current = nextValue;
+      fileReferencesRef.current = nextReferences;
+      draftKeyRef.current = draftKey;
+      setValue(nextValue);
+      setFileReferences(nextReferences);
+      setCursor(nextValue.length);
       return;
     }
     // Current drafts are serialized lazily on switch, unmount, blur, or a
@@ -416,14 +421,19 @@ export function useComposerDraft({
   }, []);
 
   useEffect(() => {
+    const ownerChanged = workspaceOwnerRef.current !== draftKey;
+    workspaceOwnerRef.current = draftKey;
+    // A restored owner's references belong to its own workspace. Its DOM is
+    // painted on the next render; never read the previous owner's editor here.
+    if (ownerChanged) return;
+    const keepReference = (fileReference: ComposerFileReference) =>
+      isPersistedScratchReference(fileReference.path) || fileReference.path.startsWith("pending://clipboard/");
     const current = fileReferencesRef.current;
-    const kept = current.filter((fileReference) =>
-      isPersistedScratchReference(fileReference.path),
-    );
+    const kept = current.filter(keepReference);
     if (kept.length === current.length) return;
     const droppedTokens = new Set(
       current
-        .filter((fileReference) => !isPersistedScratchReference(fileReference.path))
+        .filter((fileReference) => !keepReference(fileReference))
         .flatMap((fileReference) =>
           fileReference.token ? [fileReference.token] : [],
         ),
@@ -449,7 +459,7 @@ export function useComposerDraft({
       setCursor(nextIndex);
     }
     setFileReferences(kept);
-  }, [workspacePath]);
+  }, [workspacePath, draftKey]);
 
   useEffect(() => {
     if (!composerPrefill || composerPrefill.sessionId !== activeSessionId) return;

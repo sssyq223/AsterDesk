@@ -261,6 +261,8 @@ export function ComposerStatus({
               item.content.trim() ||
               item.draft.fileReferences.map((reference) => reference.name).join(", ") ||
               t("chat.queuedPromptEmpty");
+            const receiptLabel = item.queueStatus === "delivered" ? t("chat.queueReceiptAccepted")
+              : item.queueStatus === "ambiguous" ? t("chat.queueReceiptUnconfirmed") : undefined;
             const priority = isPromotedQueuedPrompt(item);
             const mutationLocked = isQueueMutationLocked(item);
             const sending = Boolean(item.sendingNow) || item.queueStatus === "sending";
@@ -322,7 +324,8 @@ export function ComposerStatus({
                 >
                   <span aria-hidden="true">⠿</span>
                 </button>
-                <span className="composer-queued-prompt-text" title={label}>
+                <span className="composer-queued-prompt-text" title={receiptLabel ? `${receiptLabel} · ${label}` : label}>
+                  {receiptLabel ? <span role="status">{receiptLabel} · </span> : null}
                   {label}{sending ? <span role="status"> · {t("chat.steeringSubmitting")}</span> : null}
                 </span>
                 <TooltipButton

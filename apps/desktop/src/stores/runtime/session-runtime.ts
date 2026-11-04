@@ -1,4 +1,4 @@
-import { currentDisplayedTranscript, preserveTranscriptPageBridge } from "../../lib/transcript-reading";
+import { currentDisplayedTranscript, preserveHydratedPageBodies, preserveTranscriptPageBridge } from "../../lib/transcript-reading";
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import type {
   AgentEventEnvelope,
@@ -219,6 +219,18 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
           sessionDetailLoads.get(requestKey) !== request) return { session: null };
       if (detail.session && options?.messageBefore === undefined && displayedDetailRequests.get(id) === requestKey) {
         const state = get();
+        let session = detail.session;
+        // Normalize before both the eager cache write and the returned selection
+        // detail. Normalizing only the cache lets selectSession overwrite it again.
+        if (options?.contentLimit !== undefined && (options.conversationLimit || options.messageLimit)) {
+          const displayed = state.activeSessionId === id;
+          const cached = sessionTranscriptCache.get(id);
+          const previous = displayed ? state.messages : cached ?? state.retainedTranscripts[id] ?? [];
+          const previousWindow = displayed || !cached ? state.sessionHistory[id] : sessionHistoryCache.get(id);
+          session = { ...session, messages: preserveHydratedPageBodies(
+            session.messages ?? [], previous, session.messageStart, previousWindow,
+          ) };
+        }
         const liveMessages =
           sessionTranscriptCache.get(id) ?? state.retainedTranscripts[id];
         // The durable session is authoritative once the turn is idle.  The
@@ -231,13 +243,14 @@ export function createSessionRuntime({ get, set }: StoreAccess): SessionRuntime 
         const messages =
           liveTurn &&
           liveMessages
-            ? (options?.conversationLimit ? mergePagedSessionMessages : mergeLiveSessionMessages)(detail.session.messages ?? [], liveMessages)
-            : detail.session.messages ?? [];
+            ? (options?.conversationLimit ? mergePagedSessionMessages : mergeLiveSessionMessages)(session.messages ?? [], liveMessages)
+            : session.messages ?? [];
         cacheSessionTranscript(id, messages, {
-          messageStart: detail.session.messageStart ?? 0,
-          hasMoreBefore: detail.session.hasMoreBefore === true,
+          messageStart: session.messageStart ?? 0,
+          hasMoreBefore: session.hasMoreBefore === true,
           contentLimited: options?.contentLimit !== undefined,
         });
+        detail = { ...detail, session };
       }
       return detail;
     });

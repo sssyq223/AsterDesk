@@ -1230,8 +1230,8 @@ export function Sidebar({
       const known = useAppStore.getState().sessions.some((session) => session.id === sessionId);
       if (!known) {
         const detail = await api.getSession(sessionId, {
-          messageLimit: 1, contentLimit: 64 * 1024,
-          toolContentLimit: 4096, historyByteBudget: 512 * 1024, historyRecordBudget: 256,
+          conversationLimit: 10, contentLimit: 64 * 1024,
+          toolContentLimit: 4096,
         });
         if (!detail.session) {
           reportError(new Error(t("sessionCollaboration.sessionMissing")));

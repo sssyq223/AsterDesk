@@ -245,12 +245,27 @@ export function useComposerSubmit({
     if (images.length) {
       const imageOwner = useAppStore.getState().activeSessionId;
       const imageRoot = useAppStore.getState().workspace?.path ?? null;
-      const originalReferences = draft.fileReferencesRef.current;
-      await Promise.all(images.map((image) => loadReferencedImage(imageRoot, image.path, image.mimeType)));
-      if (useAppStore.getState().activeSessionId !== imageOwner) return;
-      // Do not send an obsolete draft if the user edited while a cold image read ran.
-      if (draft.ref.current && readEditorValue(draft.ref.current) !== text) return;
-      if (draft.fileReferencesRef.current !== originalReferences) return;
+      // Recheck after paste persistence: the turn may have ended while saving.
+      // Existing queue entries also keep ordinary sends in the queue handoff
+      // even before the next running-status event. Neither path inserts an
+      // optimistic transcript image. Warm only captured cache keys; late
+      // display IO must not mutate any session's draft.
+      const queueState = useAppStore.getState();
+      const queueOnly = mode === false && currentSessionId &&
+        (queueState.runningSessions[currentSessionId] ||
+          (queueState.queuedPrompts?.[currentSessionId]?.length ?? 0) > 0) &&
+        !text.trimStart().startsWith("/");
+      if (queueOnly) {
+        void Promise.all(images.map(async (image) =>
+          loadReferencedImage(imageRoot, image.path, image.mimeType))).catch(() => {});
+      } else {
+        const originalReferences = draft.fileReferencesRef.current;
+        await Promise.all(images.map((image) => loadReferencedImage(imageRoot, image.path, image.mimeType)));
+        if (useAppStore.getState().activeSessionId !== imageOwner) return;
+        // Do not send an obsolete draft if the user edited while a cold image read ran.
+        if (draft.ref.current && readEditorValue(draft.ref.current) !== text) return;
+        if (draft.fileReferencesRef.current !== originalReferences) return;
+      }
     }
     invalidatePromptEnhancement();
     const submittedDraftKey = draftKey;

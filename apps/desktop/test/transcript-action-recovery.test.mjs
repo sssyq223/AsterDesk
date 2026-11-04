@@ -5,20 +5,27 @@ register(new URL('./helpers/ts-import-hooks.mjs',import.meta.url));
 const {createTranscriptSlice}=await import('../src/stores/slices/transcript-slice.ts');
 const {prepareTranscriptAction}=await import('../src/stores/runtime/transcript-action.ts');
 const {api}=await import('../src/lib/api.ts');
+const {createTranscriptReadingRuntime}=await import('../src/stores/runtime/transcript-reading-runtime.ts');
+const {transcriptViewMessages}=await import('../src/lib/transcript-reading.ts');
 const msg=(id,role='user')=>({id,role,status:'complete',content:id,createdAt:'2026-10-28T00:00:00Z'});
-function fixture(){
- let state={activeSessionId:'s',messages:[msg('old'),msg('reply','assistant')],sessions:[{id:'s'}],isRunning:false,runningSessions:{},pendingPlans:{},latestTurnResults:{},sessionOutcomes:{},sessionHistory:{s:{messageStart:100,hasMoreBefore:true}},error:null,errorCode:null,errorRetriable:null,page:'chat'};
+function fixture(read){
+ let state={activeSessionId:'s',messages:[msg('old'),msg('reply','assistant')],sessions:[{id:'s'}],isRunning:false,runningSessions:{},pendingPlans:{},latestTurnResults:{},sessionOutcomes:{},sessionHistory:{s:{messageStart:100,hasMoreBefore:true}},error:null,errorCode:null,errorRetriable:null,page:'chat',transcriptViews:{},retainedTranscripts:{},retainedSessionIds:['s','other'],subagentPanel:null,agentStatuses:{},pendingPermissions:[],queuedPrompts:{},showToast:()=>{}};
  const writes=[],cached=[],forgot=[];
+ let reading;
  const get=()=>state;
- const set=update=>{state={...state,...(typeof update==='function'?update(state):update)};writes.push(state)};
+ const set=update=>{const previous=state;state={...state,...(typeof update==='function'?update(state):update)};writes.push(state);reading?.reconcile(state,previous)};
  const runtime={
+  submittedComposerDrafts:new Map(),
+  sessionTranscriptCache:new Map(),
   cacheSessionTranscript:(...args)=>cached.push(args),
   forgetOptimisticUserMessage:(...args)=>forgot.push(args),
   insertOptimisticUserMessage:(_id,message)=>set({messages:[...state.messages,message]}),
   loadFullSessionMessages:async()=>{throw Error('unexpected full read')},
  };
  const slice=createTranscriptSlice({get,set,runtime,promptAttachmentsFromMessage:a=>a??[],viewingSessionIdForPrompt:()=>null,flushPendingSessionConfiguration:async()=>{}});
- return {get,set,runtime,slice,writes,cached,forgot};
+ reading=read?createTranscriptReadingRuntime({get,set},read):undefined;
+ state={...state,...slice};
+ return {get,set,runtime,slice,writes,cached,forgot,reading,visible:()=>transcriptViewMessages(state.messages,state.transcriptViews.s)};
 }
 function mock(t,name,value){const old=api[name];api[name]=value;t.after(()=>{api[name]=old})}
 const page={session:{id:'s',messages:[msg('canonical')],messageStart:100,hasMoreBefore:true}};
@@ -86,4 +93,155 @@ test('retry last prompt failure refreshes page and does not leak errors across s
  mock(t,'prompt',async()=>{f.set({activeSessionId:'other',messages:[msg('other')],error:'other error',isRunning:true});throw Error('old error')});
  mock(t,'getSession',async(_id,options)=>{assert.equal(options.conversationLimit,10);return page});
  await f.slice.retryLastPrompt();assert.equal(f.get().error,'other error');assert.equal(f.get().messages[0].id,'other');assert.equal(f.get().isRunning,true);
+});
+
+const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve}};
+const ordinary=messages=>({messages,messageStart:20,messageEnd:120,hasMoreBefore:true,hasMoreAfter:false,focus:null,loading:null});
+function readingFixture(read){
+ const f=fixture(read);
+ const old={...msg('old'),content:'same prompt',revisionRootId:'root',activeRevision:2,revisionCount:2};
+ const reply={...msg('reply','assistant'),status:'streaming'};
+ const view=ordinary([msg('early'),old,reply]);
+ f.set({messages:[old,reply]});
+ f.set({transcriptViews:{s:view,other:ordinary([msg('other')])}});
+ f.set({isRunning:true,runningSessions:{s:true}});
+ return f;
+}
+
+for(const action of ['edit','retryAssistant','retryLast']){
+ test(`${action}: stop then rewrite retires ordinary history atomically and rejects a delayed old page`,async t=>{
+  const stale=deferred(),promptDone=deferred(),requested=deferred();let reads=0;
+  const f=readingFixture(async(_id,options)=>{
+   reads++;
+   if(reads===1)return stale.promise;
+   assert.equal(options.messageBefore,100,'restart from the canonical physical cursor');
+   return {session:{id:'s',messages:[msg('early')],messageStart:0,messageEnd:100,hasMoreBefore:false}};
+  });
+  const other=f.get().transcriptViews.other;
+  const old=f.get().messages[0];
+  const pendingPage=f.reading.actions.loadTranscriptPage('s','before');
+  mock(t,'abort',async()=>({}));
+  await f.slice.abort();
+  assert.equal(f.get().transcriptViews.s.messages[1].activeRevision,2);
+  let prompts=0,input;
+  mock(t,'prompt',async value=>{prompts++;input=value;requested.resolve();await promptDone.promise});
+  const invoke=()=>action==='edit'?f.slice.editUserMessage('old','same prompt'):
+   action==='retryAssistant'?f.slice.retryAssistantMessage('reply'):f.slice.retryLastPrompt();
+  const first=invoke(),second=invoke();
+  await requested.promise;
+  assert.equal(prompts,1,'two concurrent clicks send only one synthetic API request');
+  assert.equal(input.truncateFromMessageId,'old');
+  assert.equal(input.content,'same prompt');
+  const commit=f.writes.findLast(s=>s.isRunning&&s.messages!==f.writes[0].messages);
+  assert.equal(commit.transcriptViews.s,undefined,'the running + rewrite commit must already release the old view');
+  assert.equal(f.get().transcriptViews.other,other,'another retained session keeps its history');
+  assert.ok(!f.visible().some(m=>m.id==='old'||m.id==='reply'));
+  // Simulate the canonical persisted echo: a new ID, same text, revision 3/3.
+  const fresh={...old,id:input.messageId??'new-last',activeRevision:3,revisionCount:3};
+  f.set({messages:[fresh]});
+  stale.resolve({session:{id:'s',messages:[msg('stale-page'),old],messageStart:0,hasMoreBefore:false}});
+  await pendingPage;
+  assert.deepEqual(f.visible().map(m=>[m.id,m.activeRevision,m.revisionCount]),[[fresh.id,3,3]]);
+  promptDone.resolve();await Promise.all([first,second]);
+  assert.equal(prompts,1);
+  await f.reading.actions.loadTranscriptPage('s','before');
+  assert.deepEqual(f.visible().map(m=>m.id),['early',fresh.id],'unmodified history can be legally paged again');
+ });
+}
+
+test('same-text revision 2/2 cannot remain beside canonical revision 3/3',async t=>{
+ const stale=deferred();const f=readingFixture(()=>stale.promise);
+ mock(t,'abort',async()=>({}));await f.slice.abort();
+ const old=f.get().messages[0];let prompts=0;
+ mock(t,'prompt',async input=>{
+  prompts++;
+  f.set({messages:[{...old,id:input.messageId,activeRevision:3,revisionCount:3}]});
+ });
+ await f.slice.editUserMessage('old','same prompt');
+ assert.equal(prompts,1,'display duplication is independent of request count in this fixture');
+ assert.deepEqual(f.visible().filter(m=>m.content==='same prompt').map(m=>`${m.activeRevision}/${m.revisionCount}`),['3/3']);
+});
+
+test('ordinary append-only starts retain history and its in-flight page owner',async()=>{
+ const stale=deferred();const f=readingFixture(()=>stale.promise);
+ f.set({isRunning:false,runningSessions:{s:false}});
+ const pending=f.reading.actions.loadTranscriptPage('s','before');
+ const owner=f.get().transcriptViews.s.pageRequest;
+ f.set({messages:[...f.get().messages,msg('next')],isRunning:true,runningSessions:{s:true}});
+ assert.equal(f.get().transcriptViews.s.pageRequest,owner);
+ stale.resolve({session:{id:'s',messages:[msg('earliest')],messageStart:0,hasMoreBefore:false}});await pending;
+ assert.deepEqual(f.visible().map(m=>m.id),['earliest','early','old','reply','next']);
+});
+
+test('revision activation after navigating away updates only its retained owner and cache',async t=>{
+ const f=fixture();const replacement=[msg('revision-user'),msg('revision-answer','assistant')];
+ f.set({sessionHistory:{s:{messageStart:0,hasMoreBefore:false}}});
+ let cached;
+ f.runtime.cacheSessionTranscript=(id,messages,history)=>{cached={id,messages,history}};
+ mock(t,'activateSessionRevision',async()=>{
+  f.set({activeSessionId:'other',messages:[msg('other')],error:'other error',errorCode:'OTHER'});
+  return {messages:replacement};
+ });
+ await f.slice.activateMessageRevision('old',0);
+ assert.deepEqual(f.get().retainedTranscripts.s,replacement);
+ assert.deepEqual(cached,{id:'s',messages:replacement,history:{messageStart:0,hasMoreBefore:false}});
+ assert.equal(f.get().transcriptViews.s,undefined);
+ assert.equal(f.get().messages[0].id,'other');
+ assert.equal(f.get().error,'other error');assert.equal(f.get().errorCode,'OTHER');
+});
+for(const action of ['revision','withdraw','delete']){
+ test(`${action}: authoritative commit invalidates the owning session even after navigation`,async t=>{
+  const stale=deferred();const f=readingFixture(()=>stale.promise);
+  f.set({isRunning:false,runningSessions:{s:false},sessionHistory:{s:{messageStart:0,hasMoreBefore:false}}});
+  f.runtime.loadFullSessionMessages=async()=>f.get().messages;
+  const pending=f.reading.actions.loadTranscriptPage('s','before');
+  const other=f.get().transcriptViews.other;
+  const leave=()=>f.set({activeSessionId:'other',messages:[msg('other-live')],subagentPanel:{sessionId:'s',searchRequestId:4}});
+  mock(t,'activateSessionRevision',async()=>{leave();return {messages:[msg('revision')]}});
+  mock(t,'replaceSessionMessages',async()=>{leave()});
+  mock(t,'deleteSessionMessage',async()=>{leave()});
+  mock(t,'getSession',async()=>page);
+  if(action==='revision')await f.slice.activateMessageRevision('old',1);
+  else if(action==='withdraw')await f.slice.withdrawAssistantRound('old');
+  else await f.slice.deleteMessage('old');
+  assert.equal(f.get().transcriptViews.s,undefined);
+  assert.equal(f.get().transcriptViews.other,other);
+  assert.equal(f.get().subagentPanel,null);
+  assert.equal(f.get().messages[0].id,'other-live');
+  stale.resolve({session:{id:'s',messages:[msg('resurrected')],messageStart:0}});await pending;
+  assert.equal(f.get().transcriptViews.s,undefined);
+ });
+}
+
+for(const offline of [false,true]){
+ test(`smart-stop truncation cancels pending history (${offline?'offline':'durable'})`,async t=>{
+  const stale=deferred();const f=readingFixture(()=>stale.promise);
+  const rows=[msg('prior'),msg('unanswered')];
+  f.set({messages:rows,transcriptViews:{s:ordinary(rows)}});
+  f.runtime.submittedComposerDrafts.set('s',{messageCountBeforeSend:1,draft:{text:'unanswered',fileReferences:[]}});
+  f.runtime.loadFullSessionMessages=async()=>offline?null:rows;
+  mock(t,'abort',async()=>({}));mock(t,'replaceSessionMessages',async()=>({}));
+  const pending=f.reading.actions.loadTranscriptPage('s','before');
+  await f.slice.abort();
+  stale.resolve({session:{id:'s',messages:rows,messageStart:0}});await pending;
+  assert.deepEqual(f.visible().map(m=>m.id),['prior']);
+  assert.equal(f.get().composerPrefill.text,'unanswered');
+ });
+}
+
+test('confirmed smart-stop truncation retires reads even if navigation overtakes its acknowledgement',async t=>{
+ const stale=deferred();const f=readingFixture(()=>stale.promise);
+ const rows=[msg('prior'),msg('unanswered')];
+ f.set({messages:rows,transcriptViews:{s:ordinary(rows)}});
+ f.runtime.submittedComposerDrafts.set('s',{messageCountBeforeSend:1,draft:{text:'unanswered',fileReferences:[]}});
+ f.runtime.loadFullSessionMessages=async()=>rows;
+ mock(t,'abort',async()=>({}));
+ mock(t,'replaceSessionMessages',async()=>{f.set({activeSessionId:'other',messages:[msg('other-live')]})});
+ const pending=f.reading.actions.loadTranscriptPage('s','before');
+ await f.slice.abort();
+ assert.equal(f.get().transcriptViews.s,undefined);
+ stale.resolve({session:{id:'s',messages:rows,messageStart:0}});await pending;
+ assert.equal(f.get().transcriptViews.s,undefined);
+ assert.equal(f.get().messages[0].id,'other-live');
+ assert.equal(f.get().composerPrefill,undefined);
 });

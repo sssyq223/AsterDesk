@@ -28,6 +28,23 @@ through its accessible name. The tooltip closes when the activity phase clears;
 the final assistant error and outcome surfaces remain the only terminal error
 presentation.
 
+### Manual retry acknowledgement
+
+The retry button also reports its IPC acknowledgement through the existing
+localized toast channel. `requested: true` acknowledges only the wake request,
+not successful model execution. `requested: false` means there is currently no
+retry wait that can be woken immediately; it does not mean the turn has ended.
+The runtime may be absent, or a provider request may already be in flight.
+Transport failures produce an explicit error toast rather than an unhandled
+rejection from the fire-and-forget click handler.
+
+The action captures the source session before IPC and suppresses late feedback
+when another session is active or being selected. It never resends a prompt,
+aborts, clears activity, restarts a runtime, or changes provider retry budgets.
+The status row remains runtime-owned; a toast cannot repair a stale status.
+Synthetic coverage in `apps/desktop/test/session-retry-now.test.mjs` exercises
+true/false/error replies, navigation races, and the absence of extra IPC calls.
+
 ## Consequences
 
 - Users can identify rate limits, timeouts, network failures, and provider

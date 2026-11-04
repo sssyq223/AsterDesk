@@ -101,7 +101,7 @@ export function SideAskPanel() {
       try {
         const detail = await api.getSession(childId, {
           conversationLimit: 10, contentLimit: 64 * 1024,
-          toolContentLimit: 4096, historyByteBudget: 512 * 1024, historyRecordBudget: 256,
+          toolContentLimit: 4096,
         });
         if (!current) return;
         const messages = detail.session?.messages ?? [];

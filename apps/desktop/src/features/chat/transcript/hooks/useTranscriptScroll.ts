@@ -1,6 +1,7 @@
 import { startingQueuedUserMessageId } from "../../../../lib/queued-turn-presentation";
 import { animateSubmittedScroll, type SubmittedScrollMotion } from "../../../../lib/submitted-turn-scroll";
-import { alignTranscriptTail, TranscriptEntryPreparation } from "../../../../lib/transcript-page-layout";
+import { TranscriptEntryPreparation } from "../../../../lib/transcript-page-layout";
+import { useColdTranscriptEntry } from "./useColdTranscriptEntry";
 import { captureHistoryAnchor, restoreHistoryAnchor, type HistoryAnchor } from "../../../../lib/transcript-history-anchor";
 import {
   useCallback,
@@ -124,11 +125,20 @@ export function useTranscriptScroll({
   const lastScrollGestureAtRef = useRef(-Infinity);
   const startingQueuedUserId = startingQueuedUserMessageId(messages);
   const presentingTurn = isRunning || startingQueuedUserId !== undefined;
-  const queuedStartupRef = useRef({ sessionId, userId: startingQueuedUserId, messages,
+  // Only an unambiguous fresh first turn may acquire submission ownership on
+  // mount. Completed/history/loading/search mounts retain their existing owner.
+  const freshFirstUser = !hasMoreBefore && !sessionLoading && !settleInitial &&
+    !readingWindow && !searchTarget && messages.length === 1 &&
+    messages[0].role === "user" && !messages[0].steering && !messages[0].parentToolCallId
+    ? messages[0].id : undefined;
+  const mountedFirstUserRef = useRef(freshFirstUser);
+  const queuedStartupRef = useRef({ sessionId,
+    userId: freshFirstUser && paneVisible ? undefined : startingQueuedUserId, messages,
     acceptingSubmission: !sessionLoading && !readingWindow });
-  const wasRunningRef = useRef(presentingTurn);
+  const wasRunningRef = useRef(freshFirstUser && paneVisible ? false : presentingTurn);
   const submittedTurnRunwayRef = useRef(0);
   const submittedTurnAnchorOffsetRef = useRef<{ userId: string; top: number } | undefined>(undefined);
+  const submittedTopSpaceRef = useRef<{ paddingTop: string; space: number; retained?: boolean } | null>(null);
   const submittedMotionRef = useRef<SubmittedScrollMotion | null>(null);
   const submittedMotionStartedRef = useRef(false);
   const submittedTurnActiveRef = useRef(false);
@@ -167,7 +177,15 @@ export function useTranscriptScroll({
   const writeBottom = useCallback((behavior: ScrollBehavior = "auto") => {
     const el = scrollRef.current;
     if (!el || !transcriptHasLayout(el)) return;
-    if (contentRef.current) alignTranscriptTail(el, contentRef.current);
+    const topSpace = submittedTopSpaceRef.current;
+    // Handoff at scrollTop=0 still needs its first-turn top geometry. Retire it
+    // only once real overflow can absorb the removal in this same bottom write.
+    // Do not change coordinates beneath an in-flight explicit jump animation.
+    if (contentRef.current && topSpace?.retained && !bottomMotionRef.current && behavior !== "smooth" &&
+        el.scrollHeight - el.clientHeight >= topSpace.space) {
+      contentRef.current.style.paddingTop = topSpace.paddingTop;
+      submittedTopSpaceRef.current = null;
+    }
     const targetTop = Math.max(0, el.scrollHeight - el.clientHeight);
     // An explicit jump owns its animation. Stream/dock/layout reconciliation
     // updates its destination instead of aborting it with a native auto scroll.
@@ -198,7 +216,7 @@ export function useTranscriptScroll({
     });
     // Reduced motion and an already-reached target complete synchronously.
     if (!completed) bottomMotionRef.current = motion;
-  }, []);
+  }, [hasMoreBefore]);
 
   const cancelSubmittedMotion = useCallback(() => {
     submittedMotionRef.current?.cancel();
@@ -206,12 +224,17 @@ export function useTranscriptScroll({
   }, []);
   useLayoutEffect(() => () => cancelSubmittedMotion(), [sessionId, paneVisible, cancelSubmittedMotion]);
 
-  const clearSubmittedTurnRunway = useCallback(() => {
+  const clearSubmittedTurnRunway = useCallback((retainTopSpace = false) => {
     cancelSubmittedMotion();
     submittedTurnActiveRef.current = false;
     submittedTurnRunwayRef.current = 0;
     submittedTurnAnchorOffsetRef.current = undefined;
     contentRef.current?.style.removeProperty("--submitted-turn-runway");
+    if (retainTopSpace && submittedTopSpaceRef.current) submittedTopSpaceRef.current.retained = true;
+    if (contentRef.current && submittedTopSpaceRef.current && !submittedTopSpaceRef.current.retained) {
+      contentRef.current.style.paddingTop = submittedTopSpaceRef.current.paddingTop;
+      submittedTopSpaceRef.current = null;
+    }
   }, [cancelSubmittedMotion]);
 
   // Codex leaves room for the answer below a newly submitted prompt. Keep the
@@ -237,14 +260,25 @@ export function useTranscriptScroll({
       `[data-message-id="${CSS.escape(latestUser.id)}"]`,
     );
     if (!row) return false;
-    // A new submission owns its own 80% runway, not the previous tail alignment.
-    content.style.removeProperty("--transcript-history-fill");
+    // With no earlier rows, scrollTop cannot become negative to reach the 20%
+    // band. Reserve only that missing top space for this submission.
+    if (submittedTopSpaceRef.current) content.style.paddingTop = submittedTopSpaceRef.current.paddingTop;
+    const topInset = Number.parseFloat(getComputedStyle(content).paddingTop) || 0;
+    const bottomInset = Math.max(0, (Number.parseFloat(getComputedStyle(content).paddingBottom) || 0) - submittedTurnRunwayRef.current);
     const scrollerRect = scroller.getBoundingClientRect();
-    const rowRect = row.getBoundingClientRect();
-    const rowTop = rowRect.top - scrollerRect.top + scroller.scrollTop;
+    let rowTop = row.getBoundingClientRect().top - scrollerRect.top + scroller.scrollTop;
+    const anchorOffset = submittedTurnAnchorOffsetRef.current?.userId === latestUser.id
+      ? submittedTurnAnchorOffsetRef.current.top : undefined;
+    const desiredOffset = anchorOffset ?? topInset + Math.max(0, scroller.clientHeight - bottomInset - topInset) * 0.2;
+    const topSpace = Math.max(0, desiredOffset - rowTop);
+    if (topSpace > 0) {
+      submittedTopSpaceRef.current = { paddingTop: content.style.paddingTop, space: topSpace };
+      content.style.paddingTop = `${topInset + topSpace}px`;
+      rowTop += topSpace;
+    } else submittedTopSpaceRef.current = null;
     const { runway, targetTop } = submittedTurnPlacement({
       rowTop,
-      topInset: Number.parseFloat(getComputedStyle(content).paddingTop) || 0,
+      topInset,
       // scrollHeight is floored at clientHeight even when the body is shorter.
       // Measure the content box so that short turns retain their answer runway.
       scrollHeight: content.getBoundingClientRect().height,
@@ -261,7 +295,7 @@ export function useTranscriptScroll({
       // The answer has reached the viewport/composer boundary. Remove the
       // temporary reserve and let the established bottom-follow logic own the
       // stream from this point onward.
-      clearSubmittedTurnRunway();
+      clearSubmittedTurnRunway(true);
       pinnedRef.current = true;
       userReleasedFollowRef.current = false;
       setShowJump(false);
@@ -293,7 +327,7 @@ export function useTranscriptScroll({
           finished = true;
           submittedMotionRef.current = null;
           if (submittedTurnActiveRef.current && submittedTurnRunwayRef.current === 0) {
-            clearSubmittedTurnRunway();
+            clearSubmittedTurnRunway(true);
             pinnedRef.current = true;
             userReleasedFollowRef.current = false;
             scrollToBottom();
@@ -631,7 +665,6 @@ export function useTranscriptScroll({
       settledHistoryAnchorRef.current = null;
       scrollToBottom();
     } else {
-      contentRef.current?.style.removeProperty("--transcript-history-fill");
       const restored = historyAnchorRef.current && restoreHistoryAnchor(el, historyAnchorRef.current);
       settledHistoryAnchorRef.current = restored ? historyAnchorRef.current : null;
       if (!restored) el.scrollTop += Math.max(0, el.scrollHeight - previousHeight);
@@ -799,6 +832,9 @@ export function useTranscriptScroll({
       !previousMessages.some(message => message.id === latestUserId) &&
       (previousMessages.length === 0 || messages.some(message => message.id === previousMessages.at(-1)?.id));
     const turnStarted = insertedUser || (presentingTurn && !wasRunningRef.current && !continuingQueuedTurn) || queuedTurnStarted;
+    const mountedFirstTurn = mountedFirstUserRef.current !== undefined &&
+      mountedFirstUserRef.current === latestUserId && !insertedUser;
+    if (turnStarted) mountedFirstUserRef.current = undefined;
     const turnEnded = !presentingTurn && wasRunningRef.current;
     wasRunningRef.current = presentingTurn;
     queuedStartupRef.current = { sessionId, messages,
@@ -809,6 +845,7 @@ export function useTranscriptScroll({
         ? (insertedUser ? latestUserId : (continuingQueuedTurn ? previousStartup.userId : undefined))
         : undefined) };
     if (!sameSession || !paneVisible || readingWindow) return;
+    if (mountedFirstTurn && userReleasedFollowRef.current) return;
     if (!turnStarted && previousStartup.userId && !presentingTurn &&
         !messages.some(message => message.id === previousStartup.userId)) {
       // Startup failed: do not transfer the removed prompt's runway to an old turn.
@@ -882,6 +919,12 @@ export function useTranscriptScroll({
     }
     positionedSubmittedUserIdRef.current = latestUser.id;
   }, [presentingTurn, messages, paneVisible, positionSubmittedTurn]);
+
+  // A cursor-only update need not resize or replace any row. Reconcile during
+  // this commit through the same owner; manual/hidden panes must remain inert.
+  useLayoutEffect(() => {
+    scrollToBottom();
+  }, [hasMoreBefore, scrollToBottom]);
 
   useLayoutEffect(() => {
     scheduleFollowScroll();
@@ -989,13 +1032,14 @@ export function useTranscriptScroll({
     () => (liveTailIndex >= 0 ? entries.slice(liveTailIndex + 1) : entries),
     [entries, liveTailIndex],
   );
-  // Mount the bounded recent page under one entry veil. Underfilled pages can
-  // advance before reveal; never confuse this with loading the complete log.
-  // A new session can acquire a user row and a live assistant tail on its
-  // first turn. That row is structurally before the tail, but it is not
-  // historical content and must not trigger the history skeleton. The flag is
-  // captured by the pane from its durable session summary, so streaming cannot
-  // turn a new conversation into a fake history load.
+  // Only the first empty durable read shows a status; loaded rows remain readable.
+  const { coldEntryLoading, finishColdEntry } = useColdTranscriptEntry({
+    hasRows: entries.length > 0,
+    sessionLoading,
+    settleInitial,
+    readingWindow,
+    searching: searchTarget !== null,
+  });
   const settleInitialRef = useRef(settleInitial);
   const settleFirstCommit =
     settleInitialRef.current &&
@@ -1005,9 +1049,7 @@ export function useTranscriptScroll({
     () => ((settleFirstCommit || sessionLoading) && !readingWindow ? "covering" : "off"),
   );
   const veilCovering = veilPhase === "covering";
-  // Keep the initial history read and the post-mount geometry settle in one
-  // visual lane. The same skeleton remains mounted while the durable snapshot
-  // arrives and while Markdown/code rows finish measuring.
+  // Measurement/floating-control ownership is separate from cold concealment.
   const transcriptOverlayCovering =
     sessionLoading || settleFirstCommit || veilCovering;
   entryCoveringRef.current = transcriptOverlayCovering;
@@ -1050,43 +1092,19 @@ export function useTranscriptScroll({
     onPosition: recordScrollPosition,
   });
 
-  // Keep the latest page state without restarting the navigation budget on
-  // every loading/stream render. Hidden panes cancel sampling and start fresh.
-  const entrySnapshotRef = useRef({ sessionLoading, hasMoreBefore, firstId: historyPageHead, loadOlder });
-  entrySnapshotRef.current = { sessionLoading, hasMoreBefore, firstId: historyPageHead, loadOlder };
-  useEffect(() => {
+  // Primary data is enough to enter. Paging and layout changes never delay
+  // readable rows or issue speculative prefill reads. Hidden panes do no work.
+  useLayoutEffect(() => {
     if (!veilCovering || !paneVisible) return;
-    const el = scrollRef.current;
-    const content = contentRef.current;
-    if (!el || !content) return;
-    const preparation = new TranscriptEntryPreparation();
-    let frame = 0;
-    const sample = () => {
-      frame = 0;
-      if (pinnedRef.current) scrollToBottom();
-      const current = entrySnapshotRef.current;
-      const action = preparation.step({
-        loading: current.sessionLoading,
-        loadingOlder: historyLoadRef.current !== null,
-        eligible: !readingWindow && !userReleasedFollowRef.current && !submittedTurnActiveRef.current,
-        canLoad: current.hasMoreBefore,
-        firstId: current.firstId,
-        scrollHeight: el.scrollHeight,
-        clientHeight: el.clientHeight,
-        bodyHeight: content.getBoundingClientRect().height,
-        width: el.clientWidth,
-        inset: Number.parseFloat(getComputedStyle(content).paddingBottom) || 0,
-      }, performance.now());
-      if (action === "load") current.loadOlder(true);
-      if (action === "reveal") {
-        setVeilPhase("leaving");
-        return;
-      }
-      frame = requestAnimationFrame(sample);
-    };
-    frame = requestAnimationFrame(sample);
-    return () => cancelAnimationFrame(frame);
-  }, [paneVisible, readingWindow, scrollToBottom, veilCovering]);
+    const action = new TranscriptEntryPreparation().step({
+      loading: sessionLoading && entries.length === 0,
+      eligible: !readingWindow && !searchTarget && !userReleasedFollowRef.current && !submittedTurnActiveRef.current,
+    });
+    if (action === "reveal") {
+      setVeilPhase("leaving");
+      finishColdEntry();
+    }
+  }, [paneVisible, readingWindow, searchTarget, sessionLoading, entries.length, veilCovering, finishColdEntry]);
 
   useEffect(() => {
     if (veilPhase !== "leaving") return;
@@ -1230,6 +1248,7 @@ export function useTranscriptScroll({
     veilCovering,
     veilPhase,
     transcriptOverlayCovering,
+    coldEntryLoading,
     handleScroll,
     revealEarlierHistory,
     scrollToBottom,

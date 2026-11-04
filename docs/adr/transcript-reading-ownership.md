@@ -18,11 +18,27 @@ The renderer store owns one transient `TranscriptView` per retained session.
 Ordinary paging and search use the same read actions and physical cursors;
 MainChat and the subagent dock use the same projection. Target reads use the
 pending view identity; page reads use an explicit request token so a verified
-continuity update can preserve the in-flight page owner. Replacement, eviction, return to latest,
-canonical edits, and a new turn invalidate stale target or page completions.
-Ordinary history always uses the current canonical value for overlapping rows,
-including streaming-to-complete transitions. Explicit search retains its
-selected historical snapshot until the user leaves it or starts a turn.
+continuity update can preserve the in-flight page owner. Replacement, eviction,
+return to latest, and canonical edits invalidate stale target or page completions.
+A new append-only turn invalidates search, not ordinary history. Ordinary history
+always uses the current canonical value for overlapping rows, including
+streaming-to-complete transitions. Explicit search retains its selected historical
+snapshot until the user leaves it or starts a turn.
+
+Transcript edit/retry commits explicitly release the owning session's view in
+the same state update that replaces messages and starts the turn. This must not
+rely on the idle-to-idle rewrite observer: a new UUID and a running flag can be
+published together, otherwise the ID-based display merge keeps both old and new
+same-text user revisions. Revision activation, withdrawal, smart-stop truncation,
+and action-page recovery use the same session-scoped invalidation; confirmed
+deletion releases reads before awaiting its refreshed page. Releasing a view
+also retires its pending target identity/page token and search-owned dock.
+Other sessions and ordinary append-only starts keep their reading ranges.
+
+After a rewrite, earlier unmodified history may be paged again from the canonical
+physical before cursor rather than preserving an unproven snapshot or old page
+request. This does not enlarge the latest cache or change durable revisions,
+prompt transport, or model input.
 
 Before an advancing bounded latest page replaces its cache, an ordinary reading
 view retains the already-displayed bridge plus one shared boundary, only when
@@ -95,3 +111,13 @@ StrictMode-style cleanup/replay. Host tests cover bounded physical pages and
 latest parent context outside the page. The interaction contract is
 `E2E-SESSION-content-search-and-message-navigation`; these unit/rendering checks
 do not claim a completed native-app E2E run.
+
+`transcript-action-recovery.test.mjs` combines the production action slice,
+reading runtime, and display projection with synthetic session rows and stubbed
+APIs. It covers an ordinary view present before running, stop then same-text
+edit/retry, the atomic running/rewrite commit, revisions 2/2 versus 3/3, delayed
+old-page rejection, legal earlier-history reload, and two concurrent clicks
+producing one prompt request. It also covers revision/withdraw/delete after
+navigation, smart-stop truncation, and append-only history retention. These
+checks demonstrate a display-ownership defect independently of request count;
+they do not establish whether a reported real session sent duplicate requests.

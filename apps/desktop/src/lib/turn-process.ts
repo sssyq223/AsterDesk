@@ -352,6 +352,21 @@ export function firstTurnRequest(messages: readonly UiMessage[]): UiMessage | un
   return messages.findLast((message) => message.role === "user" && !message.steering && !message.parentToolCallId);
 }
 
+/** A phase is turn-owned too: a fresh pending clock must not carry an old retry. */
+export function requestOwnsRuntimeTurn(timing: RuntimeTurnTiming | undefined, activeTurnId?: string): boolean {
+  return Boolean(timing && !timing.turnId.startsWith("pending:") &&
+    timing.endedAt === undefined && timing.status === undefined &&
+    (!activeTurnId || timing.turnId === activeTurnId));
+}
+
+// Observations belong to a projection snapshot, not to a historical request.
+// Weak keys give them the same lifetime as the pane's timing map; no durable
+// message fields or synthetic request keys are introduced.
+const provisionalRuntimeTurns = new WeakMap<ReadonlyMap<string, RuntimeTurnTiming>, {
+  previousRequestId: string;
+  timing: RuntimeTurnTiming;
+  awaitingOutput?: boolean;
+}>();
 /** Pane-local projection of existing runtime identity and terminal metadata.
  * A result is attached only to a runtime ID observed for that request. No guessed
  * finish on unmount/stop, and no association of an old result with a new request.
@@ -362,44 +377,98 @@ export function projectRuntimeTurnTimings(
   activeTurnId: string | undefined,
   result: { turnId: string; finishedAt: number; status: "completed" | "failed" } | undefined,
   activeStartedAt?: number,
+  messages: readonly UiMessage[] = [],
+  previousRequestId?: string,
 ): ReadonlyMap<string, RuntimeTurnTiming> {
   let next = previous;
   const validActiveStartedAt = Number.isFinite(activeStartedAt) ? activeStartedAt : undefined;
+  let provisional = provisionalRuntimeTurns.get(previous);
+  if (activeTurnId && provisional && provisional.timing.turnId !== activeTurnId) {
+    provisional = undefined;
+    next = new Map(next);
+  }
   if (request) {
     const requestStartedAt = turnProcessTiming([], {
       startedAt: Date.parse(request.createdAt),
     }).startedAt;
-    // Sending the next prompt can make the coarse running flag true one render
-    // before status replaces the previous turn id. Never attach that new prompt
-    // to a runtime turn which has already reported its terminal result.
-    const requestTurnId =
-      activeTurnId &&
-      result?.turnId === activeTurnId &&
-      requestStartedAt !== undefined &&
-      result.finishedAt <= requestStartedAt
-        ? undefined
-        : activeTurnId;
     const requestTiming = previous.get(request.id);
-    const activeTiming = requestTurnId
-      ? [...previous.values()].find(
-          (timing) => timing.turnId === requestTurnId && timing.endedAt === undefined,
-        )
+    const requestIndex = messages.findIndex((message) => message.id === request.id);
+    const sameRequestOutput = requestIndex >= 0 && validActiveStartedAt !== undefined &&
+      messages.some((message, index) => index > requestIndex && message.role === "assistant" &&
+        Date.parse(message.createdAt) >= validActiveStartedAt);
+    // A cold status without an observed request binding is ambiguous: it can
+    // describe either preparation of this request or a status-first next turn.
+    // Cold observations require output; only a known terminal boundary permits
+    // a request transition alone. Never settle history from a status alone.
+    const unboundColdRequest = previous.size === 0 && requestIndex >= 0;
+    const deferredRequest = provisional?.previousRequestId === request.id;
+    const terminalRequest = requestTiming && requestTiming.turnId !== activeTurnId &&
+      requestTiming.endedAt !== undefined && validActiveStartedAt !== undefined &&
+      validActiveStartedAt > requestTiming.endedAt;
+    const deferBinding = Boolean(activeTurnId && requestIndex >= 0 && !sameRequestOutput &&
+      (unboundColdRequest || provisional?.awaitingOutput || deferredRequest || terminalRequest));
+    if (deferBinding && !provisional) {
+      provisional = { previousRequestId: request.id,
+        awaitingOutput: unboundColdRequest,
+        timing: { turnId: activeTurnId!, startedAt: validActiveStartedAt } };
+      next = new Map(next);
+    }
+    const observedTiming = provisional && !deferBinding &&
+      (provisional.previousRequestId !== request.id || sameRequestOutput)
+      ? provisional.timing : undefined;
+    const activeEntry = activeTurnId
+      ? [...previous.entries()].findLast(([, timing]) => timing.turnId === activeTurnId)
       : undefined;
-    const pendingTiming = [...previous.values()].findLast(
-      // A pending entry from another request is not evidence of continuity.
-      // Message-ID hydration may reuse the same send timestamp; unrelated
-      // requests (including background deliveries) must get their own clock.
-      (timing) => timing.turnId.startsWith("pending:") && timing.endedAt === undefined &&
-        requestStartedAt !== undefined && timing.startedAt === requestStartedAt,
-    );
+    const activeOwner = activeEntry && messages.find((message) => message.id === activeEntry[0]);
+    // Status can arrive while the transcript still ends in the previous request.
+    // Only that terminal-boundary evidence permits transferring a provisional
+    // binding. A queued/ordinary append is not steering of the preceding turn.
+    const statusBeforeRequest = Boolean(activeEntry && result &&
+      result.turnId !== activeTurnId && activeEntry[1].startedAt !== undefined &&
+      activeEntry[1].startedAt > result.finishedAt && activeOwner &&
+      Date.parse(activeOwner.createdAt) <= result.finishedAt);
+    const replacedOwner = Boolean(activeEntry && !activeOwner &&
+      !("queuedTurnStarting" in request && request.queuedTurnStarting === true) &&
+      ((messages.length > 0 && previousRequestId === activeEntry[0]) ||
+        (requestStartedAt !== undefined && activeEntry[1].startedAt === requestStartedAt)));
+    const differentOwner = activeEntry && activeEntry[0] !== request.id &&
+      requestTiming?.turnId !== activeTurnId && !request.steering &&
+      !replacedOwner && !statusBeforeRequest;
+    // On a cold mount there is no pane-local binding. Require a distinct older
+    // request as well as the timestamp boundary; never reset a known same-ID
+    // clock just because its durable timestamp or reconnect status moved.
+    const coldOlderRequest = !observedTiming && !activeEntry && requestTiming?.turnId !== activeTurnId &&
+      validActiveStartedAt !== undefined && requestStartedAt !== undefined &&
+      requestStartedAt > validActiveStartedAt &&
+      messages.some((message) => message.id !== request.id && message.role === "user" &&
+        !message.steering && !message.parentToolCallId &&
+        (!result || result.turnId === activeTurnId || Date.parse(message.createdAt) > result.finishedAt) &&
+        Date.parse(message.createdAt) <= validActiveStartedAt);
+    const requestTurnId = deferBinding || differentOwner || coldOlderRequest ||
+      (activeTurnId && result?.turnId === activeTurnId &&
+        requestStartedAt !== undefined && result.finishedAt <= requestStartedAt)
+      ? undefined : activeTurnId;
+    const activeTiming = requestTurnId && activeEntry?.[1].endedAt === undefined
+      ? activeEntry?.[1] : undefined;
+    const pendingTiming = [...previous.entries()].findLast(
+      // Hydration replaces a row; two retained requests with identical send
+      // timestamps are still separate requests.
+      ([id, timing]) => timing.turnId.startsWith("pending:") && timing.endedAt === undefined &&
+        (id === request.id || !messages.some((message) => message.id === id)) &&
+        ((requestStartedAt !== undefined && timing.startedAt === requestStartedAt) ||
+          (messages.length > 0 && id === previousRequestId &&
+            !("queuedTurnStarting" in request && request.queuedTurnStarting === true))),
+    )?.[1];
     // A live pending clock already includes send/preparation time. Runtime
     // adoption and reconnect status must never move that same clock forward.
     // A completed attempt or a different real turn still starts a fresh clock.
     const continuousStartedAt = (source: RuntimeTurnTiming): number | undefined => {
       const previousStart = turnProcessTiming([], source).startedAt;
       const pendingBelongsToRequest = source.turnId.startsWith("pending:") &&
-        previousStart !== undefined && (source === requestTiming || requestStartedAt === previousStart) &&
-        (!result || result.turnId === requestTurnId || previousStart > result.finishedAt);
+        previousStart !== undefined && (source === requestTiming || source === pendingTiming) &&
+        (!result || result.turnId === requestTurnId || previousStart > result.finishedAt ||
+          (source === requestTiming && messages.some((message) => message.id !== request.id &&
+            previous.get(message.id)?.turnId === result.turnId)));
       const continuous = source.endedAt === undefined && source.status === undefined &&
         (source.turnId === requestTurnId || pendingBelongsToRequest);
       if (!continuous) return validActiveStartedAt ?? requestStartedAt;
@@ -408,7 +477,18 @@ export function projectRuntimeTurnTimings(
         : previousStart ?? validActiveStartedAt ?? requestStartedAt;
     };
     if (requestTurnId && requestTiming?.turnId !== requestTurnId) {
-      const source = activeTiming ?? requestTiming ?? pendingTiming;
+      const ownPending = requestTiming?.turnId.startsWith("pending:")
+        ? requestTiming : pendingTiming;
+      const pendingStart = ownPending?.endedAt === undefined
+        ? turnProcessTiming([], ownPending).startedAt : undefined;
+      // The observation owns runtime identity, not send/preparation time. Only
+      // this request (or an actual replacement) may contribute a pending start.
+      const observedSource = observedTiming && pendingStart !== undefined
+        ? { ...observedTiming, startedAt: observedTiming.startedAt === undefined
+            ? pendingStart : Math.min(pendingStart, observedTiming.startedAt) }
+        : observedTiming;
+      const source = observedSource ?? activeTiming ?? requestTiming ?? pendingTiming;
+      if (observedTiming) provisional = undefined;
       next = new Map(next).set(request.id, source
         ? source.turnId === requestTurnId
           ? continuousStartedAt(source) === source.startedAt ? source : { ...source, startedAt: continuousStartedAt(source) }
@@ -427,16 +507,22 @@ export function projectRuntimeTurnTimings(
         turnId: `pending:${request.id}`,
         // Without an adopted runtime identity its timestamp may still belong
         // to the previous turn. The new request owns the pending clock.
-        startedAt: requestStartedAt,
+        startedAt: pendingTiming?.startedAt ?? requestStartedAt,
       });
     }
   }
   if (result) {
+    if (provisional?.timing.turnId === result.turnId) {
+      provisional = { ...provisional, timing: { ...provisional.timing,
+        endedAt: result.finishedAt, status: result.status } };
+      if (next === previous) next = new Map(next);
+    }
     for (const [id, timing] of next) {
       if (timing.turnId !== result.turnId || (timing.endedAt === result.finishedAt && timing.status === result.status)) continue;
       const endedAt = turnProcessTiming([], { ...timing, endedAt: result.finishedAt }).endedAt;
       next = new Map(next).set(id, { ...timing, endedAt, status: result.status });
     }
   }
+  if (provisional) provisionalRuntimeTurns.set(next, provisional);
   return next;
 }

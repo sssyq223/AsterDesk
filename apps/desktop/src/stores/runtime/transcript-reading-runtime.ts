@@ -137,7 +137,7 @@ export function createTranscriptReadingRuntime({ get, set }: StoreAccess, read: 
             direction === "before" ? view.messageStart : (view.messageEnd ?? 0) + limit,
           ...(view.focus || direction === "after"
             ? { messageLimit: limit }
-            : { conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE, historyByteBudget: 512 * 1024, historyRecordBudget: 256 }),
+            : { conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE }),
           contentLimit: TRANSCRIPT_CONTENT_LIMIT,
           toolContentLimit: 4096,
         });

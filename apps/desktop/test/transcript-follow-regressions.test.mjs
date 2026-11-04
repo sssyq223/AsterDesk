@@ -60,12 +60,13 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
   };
   let automatic;
   const deps = {
-    ...geometry, historyPageHead: 'u', alignTranscriptTail: () => {},
+    ...geometry, historyPageHead: 'u', hasMoreBefore: false, alignTranscriptTail: () => {},
     animateSubmittedScroll: (opts) => animateSubmittedScroll({ ...opts, requestFrame: fn => { frames.set(++frameId, fn); return frameId; }, cancelFrame: id => frames.delete(id) }),
     paneVisible: true, paneVisibleRef: ref(true), readingWindow,
     scrollRef: ref(el), contentRef: ref(content),
     userReleasedFollowRef: ref(false), pinnedRef: ref(!reserve),
     submittedTurnActiveRef: ref(reserve), submittedTurnRunwayRef: ref(runway),
+    submittedTopSpaceRef: ref(null),
     submittedTurnAnchorOffsetRef: ref(undefined), submittedMotionRef: ref(null), bottomMotionRef: ref(null), submittedMotionStartedRef: ref(false),
     followLayoutRef: ref(null), layoutHeldRef: ref(false), followFrameRef: ref(0),
     lastScrollTopRef: ref(el.scrollTop), lastLaidOutScrollTopRef: ref(el.scrollTop), lastScrollGestureAtRef: ref(-Infinity),
