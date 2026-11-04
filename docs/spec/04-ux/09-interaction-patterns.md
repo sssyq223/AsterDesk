@@ -587,6 +587,27 @@ may be retained while exactly one workspace supplies the visible shell context.
 
 ## 2. Streaming message behavior
 
+### Ordinary conversation date separators
+
+- Before a non-steering user message, show a centered, muted date/time separator
+  only when its timestamp is more than twelve hours after the preceding loaded
+  top-level message. Exactly twelve hours does not qualify. Delegate child rows
+  do not supply the predecessor. Missing or invalid timestamps do not invent a
+  date, and a page head without its predecessor has no separator.
+- Use local calendar time and a 24-hour HH:mm clock. Labels are today + time,
+  yesterday + time, weekday + time within the current Monday-start week, and
+  full year/month/day + time outside that week. Yesterday takes precedence at
+  week/year boundaries. Labels follow the UI locale and refresh across midnight.
+- Normal user turns with a loaded predecessor have 32px top margin, independent
+  of the history/tail rendering lane (16px more than the previous settled-turn
+  spacing). First messages and in-turn steering keep their existing spacing.
+- This affects ordinary conversation presentation only. Private-assistant time
+  markers, per-message timestamps, message identity, model context, pagination,
+  and scroll/follow ownership remain unchanged.
+- Automated coverage: conversation-time-breaks.test.mjs, including actual
+  MessageRow rendering; retain assistant-time-markers and submitted-turn-motion
+  regression checks.
+
 ### Message deletion confirmation
 
 - Both the message action button and its context-menu Delete item open the same

@@ -507,10 +507,38 @@ function insertCompactionRows(
   messages.forEach((message, index) => {
     if (!messageOrder.has(message.id)) messageOrder.set(message.id, index);
   });
+  // A covered frame may be absent from the rendered projection (for example,
+  // an empty assistant frame between commands). Resolve its boundary to the
+  // last rendered message at or before it, not to the end of the growing turn.
+  // Keep the durable checkpoint unchanged; this map is presentation-only.
+  const renderedIds = new Set<string>();
+  for (const entry of entries) {
+    if (entry.kind === "message" || entry.kind === "assistant-error") {
+      renderedIds.add(entry.message.id);
+    } else if (entry.kind === "assistant-turn") {
+      for (const part of entry.parts) {
+        if (part.kind === "message") renderedIds.add(part.message.id);
+        else if (part.kind === "activity") {
+          for (const item of part.items) renderedIds.add(item.message.id);
+        }
+      }
+    }
+  }
+  const coveredIds = new Set(compactions.map((mark) => mark.throughMessageId));
+  const renderedAnchors = new Map<string, string>();
+  let previousRenderedId: string | undefined;
+  for (const message of messages) {
+    if (renderedIds.has(message.id)) previousRenderedId = message.id;
+    if (previousRenderedId && coveredIds.has(message.id)) {
+      renderedAnchors.set(message.id, previousRenderedId);
+    }
+  }
+  const renderedAnchor = (mark: ContextCompactionMark) =>
+    renderedAnchors.get(mark.throughMessageId) ?? mark.throughMessageId;
   const visibleThroughIds = new Set(
     compactions
       .filter((mark) =>
-        entries.some((entry) => entryContainsMessage(entry, mark.throughMessageId)),
+        entries.some((entry) => entryContainsMessage(entry, renderedAnchor(mark))),
       )
       .map((mark) => mark.throughMessageId),
   );
@@ -533,19 +561,21 @@ function insertCompactionRows(
       }
     }
     const anchoredMarks = compactions.filter((mark) =>
-      entryContainsMessage(entry, mark.throughMessageId),
+      entryContainsMessage(entry, renderedAnchor(mark)),
     );
     let segments: TranscriptEntry[] = [entry];
-    for (const mark of anchoredMarks) {
+    // Insertion is immediately after the anchor; walk backwards so marks
+    // sharing a rendered boundary keep their checkpoint order.
+    for (const mark of anchoredMarks.reverse()) {
       const index = segments.findIndex((segment) =>
-        entryContainsMessage(segment, mark.throughMessageId),
+        entryContainsMessage(segment, renderedAnchor(mark)),
       );
       if (index < 0) continue;
       const segment = segments[index];
       if (segment.kind === "assistant-turn") {
         const withCheckpoint = insertCompactionPart(
           segment,
-          mark.throughMessageId,
+          renderedAnchor(mark),
           mark,
         );
         if (withCheckpoint) {

@@ -166,6 +166,23 @@ compaction controls and still ignores persisted `contextCompaction` values
   is a per-turn system-prompt append instead — equivalent in effect and with no
   persistence risk.
 
+### Transcript boundary projection (2026-11-04)
+
+Compaction rows remain inside their assistant turn rather than splitting its
+identity. When a loaded covered frame is folded away (an empty command-time
+assistant frame or a delegated row), resolve its display boundary to the last
+rendered message at or before that frame in durable message order. Insert the
+mark after that message, splitting a tool activity group when necessary. Later
+output must remain after the mark, not push it to the end of a growing turn.
+Multiple marks at the same display boundary retain checkpoint order.
+
+This is a renderer-only projection: the mark and its durable throughMessageId
+remain unchanged, as do model context, compaction execution, and ten-conversation
+pagination. Missing anchors outside the loaded page still wait for their page
+(or use the existing retained-message anchor); they do not become tail
+placeholders. Regression coverage lives in
+apps/desktop/test/assistant-turns.test.mjs.
+
 ## Consequences
 
 - Compaction usually has no additional wait when the background checkpoint is

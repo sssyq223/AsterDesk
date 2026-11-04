@@ -6,6 +6,7 @@ import { AssistantTimeProvider } from "./AssistantTimeMarker";
 import { Fragment, memo, useMemo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
 import "./assistant-conversation.css";
+import "./conversation-time.css";
 import { AssistantChatTasks } from "../../../components/AssistantChatTasks";
 import { useTranslation } from "react-i18next";
 import type { AgentActivity, PlanningState, UiMessage } from "@asterdesk/shared";
@@ -99,7 +100,9 @@ export const ChatTranscript = memo(function ChatTranscript(
     <AssistantPresentationContext.Provider value={assistant}>
     <ToolDetailSessionContext.Provider value={props.paneVisible === false ? undefined : props.sessionId}>
     <TranscriptMenuProvider>
-      {assistant ? <AssistantTimeProvider messages={visibleMessages}><TranscriptBody {...props} messages={visibleMessages} historyPageHead={props.messages[0]?.id} /></AssistantTimeProvider> : <TranscriptBody {...props} />}
+      <AssistantTimeProvider messages={visibleMessages} conversation={!assistant}>
+        {assistant ? <TranscriptBody {...props} messages={visibleMessages} historyPageHead={props.messages[0]?.id} /> : <TranscriptBody {...props} />}
+      </AssistantTimeProvider>
     </TranscriptMenuProvider>
     </ToolDetailSessionContext.Provider>
     </AssistantPresentationContext.Provider>

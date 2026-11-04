@@ -1,4 +1,4 @@
-import { AssistantTimeMarker } from "./AssistantTimeMarker";
+import { AssistantTimeMarker, useConversationMessageSpacing } from "./AssistantTimeMarker";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
 import { MessageFrame } from "@asterdesk/chat-ui/transcript";
 import {
@@ -53,6 +53,7 @@ export const MessageRow = memo(function MessageRow({
   const activateMessageRevision = useAppStore((s) => s.activateMessageRevision);
   const assistant = useContext(AssistantPresentationContext);
   const isUser = message.role === "user";
+  const conversationBreak = useConversationMessageSpacing(message.id);
   const isSessionMessage = Boolean(message.sessionMessage);
   const displayContent = sessionMessageDisplayText(message.content || "", message.sessionMessage, (key) => t(key));
   const editableUserMessage = isUser && !isSessionMessage;
@@ -141,8 +142,8 @@ export const MessageRow = memo(function MessageRow({
       }),
     });
   };
-  return <>{assistant ? <AssistantTimeMarker messageId={message.id} /> : null}<MessageFrame
-    rowProps={{ className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}`,
+  return <><AssistantTimeMarker messageId={message.id} /><MessageFrame
+    rowProps={{ className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}${conversationBreak ? " conversation-user-break" : ""}`,
       "data-minimap-id": message.id, "data-message-id": message.id, "data-row-role": isSessionMessage ? undefined : "user",
       onContextMenu, role: "article", "aria-label": isSessionMessage ? t("sessionCollaboration.agentMessage") : isUser ? t("chat.userMessage") : t("chat.assistantMessage") }}
     bubbleProps={{ ref: messageBubbleRef,
