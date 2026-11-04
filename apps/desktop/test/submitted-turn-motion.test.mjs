@@ -12,7 +12,9 @@ test('initial placement travels through intermediate positions rather than a one
  const c=clock(),positions=[];let done=0;
  animateSubmittedScroll({from:100,to:700,write:x=>positions.push(x),complete:()=>done++,...c});
  assert.deepEqual(positions,[]);
- for(const time of [0,55,110,165,220])c.frame(time);
+ for(const time of [0,16,64,128,250,400,500])c.frame(time);
+ assert.ok(positions[1]-100 < 30, "first moving frame should ease in");
+ assert.ok(positions.every((p,i)=>!i || p>=positions[i-1] && p<=700));
  assert.equal(positions[0],100);assert.equal(positions.at(-1),700);
  assert.ok(positions[1]>100&&positions[1]<700);assert.ok(positions[2]>positions[1]&&positions[2]<700);
  assert.equal(done,1);assert.equal(c.pending,0);
@@ -20,7 +22,11 @@ test('initial placement travels through intermediate positions rather than a one
 test('stream updates retarget the existing animation without resetting its deadline',()=>{
  const c=clock(),positions=[];let done=0;
  const motion=animateSubmittedScroll({from:100,to:700,write:x=>positions.push(x),complete:()=>done++,...c});
- c.frame(0);c.frame(110);motion.updateTarget(730);c.frame(165);c.frame(220);
+ c.frame(0);c.frame(110);
+ const painted=positions.at(-1);
+ motion.updateTarget(730);c.frame(110);
+ assert.equal(positions.at(-1),painted,"a new target must not move an already-painted frame");
+ c.frame(165);c.frame(500);
  assert.equal(positions.at(-1),730);assert.equal(done,1);assert.equal(c.pending,0);
 });
 test('user cancellation stops all subsequent frames and never completes the old placement',()=>{
@@ -76,11 +82,11 @@ test('reserve is consumed without moving the anchor until the answer fills the v
 test('the actual placement hook animates once and holds the prompt while tokens consume runway',()=>{
  const c=clock();let intrinsic=1200,reserve=0,bottom=0,starts=0;
  const scroller={scrollTop:400,clientHeight:800,get scrollHeight(){return intrinsic+reserve;},getBoundingClientRect:()=>({top:0}),scrollTo({top}){this.scrollTop=top;}};
- const content={style:{setProperty:(key,value)=>{reserve=parseFloat(value);}},querySelector:()=>({getBoundingClientRect:()=>({top:1000-scroller.scrollTop})})};
+ const content={getBoundingClientRect:()=>({height:intrinsic+reserve}),style:{setProperty:(key,value)=>{reserve=parseFloat(value);}},querySelector:()=>({getBoundingClientRect:()=>({top:1000-scroller.scrollTop})})};
  const motion={current:null},started={current:false},active={current:true},runway={current:0};
  const position=callback('positionSubmittedTurn',{
  scrollRef:{current:scroller},contentRef:{current:content},messages:[{id:'request',role:'user'},{id:'guidance',role:'user',steering:true}],
- paneVisible:true,getComputedStyle:()=>({paddingBottom:String(reserve)}),transcriptHasLayout:()=>true,CSS:{escape:x=>x},submittedTurnPlacement,
+ submittedTopSpaceRef:{current:null},paneVisible:true,getComputedStyle:()=>({paddingBottom:String(reserve)}),transcriptHasLayout:()=>true,CSS:{escape:x=>x},submittedTurnPlacement,
  submittedMotionRef:motion,submittedMotionStartedRef:started,submittedTurnActiveRef:active,submittedTurnRunwayRef:runway,submittedTurnAnchorOffsetRef:{current:undefined},
  pinnedRef:{current:false},userReleasedFollowRef:{current:false},setShowJump:()=>{},clearSubmittedTurnRunway:()=>{active.current=false;reserve=0;},
  lastScrollTopRef:{current:0},lastLaidOutScrollTopRef:{current:0},scrollToBottom:()=>bottom++,
@@ -89,7 +95,7 @@ test('the actual placement hook animates once and holds the prompt while tokens 
  assert.equal(position(),true);assert.equal(scroller.scrollTop,400,'the send commit must not jump');
  c.frame(0);c.frame(55);assert.ok(scroller.scrollTop>400&&scroller.scrollTop<840);
  const mid=scroller.scrollTop;intrinsic+=60;position();assert.equal(scroller.scrollTop,mid,'token commit must not snap the active animation');
- c.frame(110);c.frame(220);assert.equal(scroller.scrollTop,840);assert.equal(starts,1);
+ c.frame(110);c.frame(500);assert.equal(scroller.scrollTop,840);assert.equal(starts,1);
  intrinsic+=60;position();assert.equal(scroller.scrollTop,840);assert.equal(starts,1);assert.equal(bottom,0);
  assert.equal(reserve,320);
 });
@@ -97,7 +103,7 @@ test('real reader input cancels placement and releases both held anchors immedia
  let canceled=0,released=0;
  const active={current:true},pinned={current:false},manual={current:false},anchor={current:{messageId:'old'}};
  const handler=callback('markScrollGesture',{
- readScrollInputContext:()=>({}),scrollRef:{current:null},contentRef:{current:null},
+ cancelBottomMotion:()=>{},readScrollInputContext:()=>({}),scrollRef:{current:null},contentRef:{current:null},
  isScrollGestureInput:()=>true,lastScrollGestureAtRef:{current:0},submittedMotionRef:{current:{}},
  cancelFollowScroll:()=>{},refreshJumpVisibility:()=>{},cancelSubmittedMotion:()=>canceled++,submittedTurnActiveRef:active,pinnedRef:pinned,userReleasedFollowRef:manual,
  releaseDisclosureAnchor:()=>released++,settledHistoryAnchorRef:anchor,

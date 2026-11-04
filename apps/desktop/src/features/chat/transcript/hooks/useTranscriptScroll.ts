@@ -205,6 +205,7 @@ export function useTranscriptScroll({
     }
     let completed = false;
     const motion = animateSubmittedScroll({
+      preset: "jump",
       from: el.scrollTop,
       to: targetTop,
       write,
