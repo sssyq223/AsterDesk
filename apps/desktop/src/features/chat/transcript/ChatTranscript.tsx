@@ -315,9 +315,18 @@ function TranscriptBody({
     specializedActivity?.phase === "retrying" ||
     (specializedActivity?.phase === "waiting-model" &&
       specializedActivity.retryAttempt !== undefined);
+  // A final text/tool event can beat the status update that clears waiting.
+  // A later retry still owns its slot above any output from the old attempt.
+  const outputAt = lastTurnPart?.kind === "activity" && activeToolGroup
+    ? lastTurnPart.items.at(-1)?.message.createdAt
+    : lastTurnPart?.kind === "message" && lastTurnPart.message.role === "assistant" &&
+      lastTurnPart.message.content.trim() ? lastTurnPart.message.createdAt : undefined;
+  const waitingReplaced = specializedActivity?.phase === "waiting-model" &&
+    outputAt !== undefined && Date.parse(outputAt) >= specializedActivity.since;
   const showRunActivity =
     transcriptRunning &&
     hasSpecializedActivity &&
+    !waitingReplaced &&
     !pendingPermission &&
     !askPending &&
     !approvalPending &&

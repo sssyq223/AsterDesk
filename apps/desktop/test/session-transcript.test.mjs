@@ -329,3 +329,18 @@ test("new canonical prompt stays before its newer streaming answer", () => {
   const answer = message("new-answer", { status: "streaming", createdAt: "2026-08-31T00:00:02.000Z" });
   assert.deepEqual(mergeLiveSessionMessages([old, prompt], [old, answer]).map(m => m.id), ["old", "new-prompt", "new-answer"]);
 });
+
+test("guidance received before the first delta appears before the reserved stream row", () => {
+  const empty = message("stream", { content: "", status: "streaming" });
+  const first = message("g1", { role: "user", steering: true });
+  const second = { ...first, id: "g2" };
+  const pending = upsertLiveSessionMessage(upsertLiveSessionMessage([empty], first), second);
+  assert.deepEqual(pending, [first, second, empty]);
+  for (const fields of [{ content: "answer" }, { thinking: "working" }]) {
+    const output = { ...empty, ...fields };
+    const resumed = upsertLiveSessionMessage(pending, output);
+    assert.deepEqual(resumed, [first, second, output]);
+    const later = { ...second, id: "g3" };
+    assert.deepEqual(upsertLiveSessionMessage(resumed, later), [...resumed, later]);
+  }
+});

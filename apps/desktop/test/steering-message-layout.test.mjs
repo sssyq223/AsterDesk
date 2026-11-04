@@ -5,7 +5,7 @@ import test from "node:test";
 
 const require = createRequire(import.meta.url);
 const { parse } = createRequire(require.resolve("vite"))("postcss");
-const css = parse(readFileSync(new URL("../src/styles/messages.css", import.meta.url), "utf8"));
+const css = parse(readFileSync(new URL("../../../packages/chat-ui/src/messages.css", import.meta.url), "utf8"));
 const rules = [];
 css.walkRules((rule) => rules.push(rule));
 const withSelector = (selector) => rules.filter((rule) => rule.selectors.includes(selector));

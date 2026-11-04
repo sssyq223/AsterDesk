@@ -248,8 +248,10 @@ export function buildTranscriptEntries(
   };
 
   const appendMessage = (message: UiMessage) => {
-    if (message.role === "user" && message.steering && turn) {
-      turn.parts.push({ kind: "message", message });
+    if (message.role === "user" && message.steering && (turn || request)) {
+      // Guidance can arrive before even the first empty assistant frame.
+      // Keep it under the clock of the request it continues.
+      ensureTurn(message).parts.push({ kind: "message", message });
       return;
     }
     if (message.role === "user" || message.role === "system") {

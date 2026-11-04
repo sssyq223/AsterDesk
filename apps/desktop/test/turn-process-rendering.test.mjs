@@ -33,6 +33,12 @@ test("steering stays below current answer and above the next answer in actual tr
       row("gs", "user", "LATEST_GUIDANCE", { steering: true })];
     const renderGuidance = (rows, active) => renderToStaticMarkup(h(I18nextProvider, { i18n },
       h(AssistantTurn, { entry: buildTranscriptEntries(rows).entries[1], isActive: active })));
+    // The stream can have a local assistant row before the provider sends a token.
+    const waiting = [guidanceRows[0], row("connecting", "assistant", "", { status: "streaming" }),
+      row("before-headers", "user", "GUIDANCE_WHILE_CONNECTING", { steering: true })];
+    const waitingHtml = renderGuidance(waiting, true);
+    assert.equal(waitingHtml.split("GUIDANCE_WHILE_CONNECTING").length - 1, 1);
+    assert.doesNotMatch(waitingHtml, /tool-activity-caret/);
     const assertOrder = (html, ...tokens) => {
       let last = -1;
       for (const token of tokens) {
@@ -42,6 +48,11 @@ test("steering stays below current answer and above the next answer in actual tr
       }
       assert.equal(html.split("LATEST_GUIDANCE").length - 1, 1);
     };
+    const beforeFirstFrame = [guidanceRows[0], guidanceRows[2], row("second", "user", "SECOND_GUIDANCE", { steering: true })];
+    const pending = renderGuidance(beforeFirstFrame, true);
+    assertOrder(pending, "turn-process-label", "LATEST_GUIDANCE", "SECOND_GUIDANCE");
+    assertOrder(renderGuidance([...beforeFirstFrame, guidanceRows[1]], true),
+      "turn-process-label", "LATEST_GUIDANCE", "SECOND_GUIDANCE", "CURRENT_ANSWER");
     for (const active of [true, false]) {
       assertOrder(renderGuidance(guidanceRows, active), "CURRENT_ANSWER", "LATEST_GUIDANCE");
       assertOrder(renderGuidance([guidanceRows[0],

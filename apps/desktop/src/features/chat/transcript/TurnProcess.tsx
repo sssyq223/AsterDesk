@@ -190,6 +190,7 @@ export function TurnProcess({
   // new block above the streamed answer.
   return <TurnProcessView sectionRef={motion.ref} titleRef={disclosure.titleRef} processOpen={processOpen}
     isActive={isActive} hasPersistentRows={hasPersistentRows} runtimePhase={runtimePhase} showHeader={showHeader}
+    hasInlineMessages={processParts.some(part => part.kind === "message" && part.message.role === "user")}
     hasBody={hasBody} detailsId={detailsId}
     onToggle={() => { if (hasBody && !isActive) { motion.prepare(); disclosure.toggle(); } }}
     label={<TurnProcessLabel timing={timing} status={status} count={count} />} caret={<IconChevronRight size={12} />}>

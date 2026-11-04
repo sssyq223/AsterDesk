@@ -72,9 +72,9 @@ export function PermissionCardView({ permission, risk, queued = 0, t, workspace,
     </section>
   );
 }
-export function TurnProcessView({ sectionRef, titleRef, processOpen, isActive, hasPersistentRows = false, runtimePhase, showHeader = true, hasBody, detailsId, onToggle, label, caret, children }: {
+export function TurnProcessView({ sectionRef, titleRef, processOpen, isActive, hasPersistentRows = false, runtimePhase, showHeader = true, hasBody, hasInlineMessages = false, detailsId, onToggle, label, caret, children }: {
  sectionRef?: Ref<HTMLElement>; titleRef?: Ref<HTMLButtonElement>; processOpen: boolean; isActive: boolean;
- hasPersistentRows?: boolean; runtimePhase?: ReactNode; showHeader?: boolean; hasBody: boolean;
+ hasPersistentRows?: boolean; runtimePhase?: ReactNode; showHeader?: boolean; hasBody: boolean; hasInlineMessages?: boolean;
  detailsId: string; onToggle(): void; label: ReactNode; caret?: ReactNode; children?: ReactNode;
 }) {
   return (
@@ -102,7 +102,7 @@ export function TurnProcessView({ sectionRef, titleRef, processOpen, isActive, h
         </button>
       ) : null}
       {/* Individual process chunks collapse, never interleaved user steering. */}
-      {hasBody ? (
+      {hasBody || hasInlineMessages ? (
         <div id={detailsId} className="turn-process-body">
           {children}
         </div>
