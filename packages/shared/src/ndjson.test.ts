@@ -97,6 +97,22 @@ describe("readNdjsonLines", () => {
     }
   });
 
+  it("rejects an oversized split frame once and delivers the next response", () => {
+    const input = new FakeNdjsonInput();
+    const lines: string[] = [];
+    const rejected: string[] = [];
+    readNdjsonLines(input, line => lines.push(line), {
+      maxCodeUnits: 300, onOversize: prefix => rejected.push(prefix),
+    });
+    const head = '{"jsonrpc":"2.0","id":"request","result":"';
+    input.write(head.slice(0, 12));
+    input.write(head.slice(12) + "x".repeat(300));
+    input.write("x".repeat(500));
+    input.finish('" }\n' + "y".repeat(300) + "\r\nnext\nlast");
+    expect(rejected).toEqual([(head + "x".repeat(300)).slice(0, 256), "y".repeat(256)]);
+    expect(lines).toEqual(["next", "last"]);
+  });
+
   it("stops buffered frames on close and removes only owned listeners", () => {
     const input = new FakeNdjsonInput();
     const external: DataListener = () => {};

@@ -575,7 +575,7 @@ export function createPluginServices({
       if (!sessionId) return getWorkspacePath();
       const host = getHost();
       if (!host) throw new Error("Browser session host is unavailable");
-      const res = await host.call<{ session: { projectPath?: string } | null }>("session.get", { id: sessionId });
+      const res = await host.call<{ session: { projectPath?: string } | null }>("session.get", { id: sessionId, summaryOnly: true });
       if (!res?.session) throw new Error("Browser calling session is not available");
       // A project-less or missing session must never inherit another project's root.
       return res.session.projectPath?.trim() || null;

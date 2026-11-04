@@ -139,7 +139,7 @@ export function registerAgentIpc({
     const sessionId =
       typeof req.sessionId === "string" ? req.sessionId.trim() : "";
     const session = sessionId
-      ? (await host.call<{ session?: any }>("session.get", { id: sessionId })).session
+      ? (await host.call<{ session?: any }>("session.get", { id: sessionId, summaryOnly: true })).session
       : {};
     if (sessionId && !session) {
       throw Object.assign(new Error("Session not found"), {
@@ -232,7 +232,7 @@ export function registerAgentIpc({
         errorCode: ErrorCodes.INVALID_ARGUMENT,
       });
     }
-    const session = (await host.call<{ session?: any }>("session.get", { id: sessionId })).session;
+    const session = (await host.call<{ session?: any }>("session.get", { id: sessionId, summaryOnly: true })).session;
     if (!session) {
       throw Object.assign(new Error("Session not found"), {
         errorCode: ErrorCodes.NOT_FOUND,
@@ -306,11 +306,8 @@ export function registerAgentIpc({
       // refusal; lookup/dispatch transport errors must remain ambiguous.
       throw new SteeringNotDispatchedError(error);
     }
-    const session = await host.call<{ session?: { messages?: UiMessage[] } }>("session.get", {
-      id: req.sessionId, messageLimit: 1,
-    });
     const message: UiMessage = {
-      id: collaboration?.origin.messageId || req.messageId || durableUserMessageId(undefined, session.session?.messages ?? []),
+      id: collaboration?.origin.messageId || req.messageId || crypto.randomUUID(),
       role: "user",
       content: collaboration?.content ?? req.content,
       ...(collaboration ? { sessionMessage: collaboration.origin } : {}),
@@ -342,7 +339,7 @@ export function registerAgentIpc({
         });
       }
       const session = (await host.call<{ session?: any }>("session.get", {
-        id: req.sessionId,
+        id: req.sessionId, summaryOnly: true,
       })).session;
       if (!session) {
         throw Object.assign(new Error("Session not found"), {
@@ -409,7 +406,7 @@ export function registerAgentIpc({
     const settings = await host.call<any>("settings.get");
     const sessionResult = await host.call<{ session?: any }>("session.get", {
       id: req.sessionId,
-      messageLimit: 1,
+      summaryOnly: true,
     });
     let session = sessionResult.session;
     if (!session) {
@@ -491,7 +488,7 @@ export function registerAgentIpc({
       }
       const refreshed = await host.call<{ session?: any }>("session.get", {
         id: req.sessionId,
-        messageLimit: 1,
+        summaryOnly: true,
       });
       session = refreshed.session ?? session;
     }
@@ -502,6 +499,13 @@ export function registerAgentIpc({
       settings,
     );
     sidecar.setProjectInstructionRoot(req.sessionId, launch.projectPath);
+
+    // Resolve retries by identity without loading the entire last turn.
+    const requestedId = typeof req.messageId === "string" ? req.messageId : "";
+    const prior = requestedId ? await host.call<{ message?: UiMessage }>("session.getMessage", {
+      id: req.sessionId, messageId: requestedId,
+    }) : undefined;
+    const existingMessages = prior?.message ? [prior.message] : [];
 
     // Open a durable turn row, then persist the user message under it.
     const turn = await host.call<{ turnId?: string }>("session.beginTurn", {
@@ -625,8 +629,6 @@ export function registerAgentIpc({
     // timed-out retry can reach this boundary after the first request already
     // persisted the row. Reuse that exact row instead of appending a second
     // visual user message that never entered the model input.
-    const existingMessages = Array.isArray(session.messages) ? session.messages : [];
-    const requestedId = typeof req.messageId === "string" ? req.messageId : "";
     const existingUserMessage = existingMessages.find((message: any) =>
       isRetryOfPersistedUserMessage(
         message,

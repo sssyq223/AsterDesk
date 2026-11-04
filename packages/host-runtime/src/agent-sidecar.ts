@@ -56,6 +56,7 @@ const HOST_PROXY_ALLOWED = new Set([
   // remain UI-only and must not be exposed through the model sidecar.
   "memory.settings.get",
   "session.get",
+  "session.getContext",
   "session.appendMessage",
   "session.appendCompaction",
   "session.replaceMessages",

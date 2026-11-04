@@ -371,7 +371,7 @@ async function runtimeFor(
         messages?: UiMessage[];
         compaction?: ContextCompactionRecord;
       } | null;
-    }>("session.get", { id: sessionId });
+    }>("session.getContext", { id: sessionId });
     history = await hydrateAttachmentHistory(detail?.session?.messages ?? [], params);
     compaction = detail?.session?.compaction;
   } catch {

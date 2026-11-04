@@ -70,12 +70,18 @@ describe("assistant policy at the real reverse-RPC boundary", () => {
     const f=fixture();expect((await f.request("tools.execute",{sessionId:"assistant",toolName:"AssistantStatus",args:{}})).result.ok).toBe(true);
     expect(f.local).toHaveBeenCalledOnce();expect(f.call).not.toHaveBeenCalled();
   });
-  it.each(["session.get","session.appendMessage","session.appendCompaction","session.replaceMessages","memory.settings.get","plans.pending"])(
+  it.each(["session.get","session.getContext","session.appendMessage","session.appendCompaction","session.replaceMessages","memory.settings.get","plans.pending"])(
     "preserves own-session maintenance: %s",async method=>{
-      const f=fixture();const params=method==="session.get"?{id:"assistant"}:{sessionId:"assistant"};
+      const f=fixture();const params=(method==="session.get" || method==="session.getContext")?{id:"assistant"}:{sessionId:"assistant"};
       expect((await f.request(method,params)).result.ok).toBe(true);expect(f.call).toHaveBeenCalledWith(method,params);
     },
   );
+  it("blocks context reads targeting the assistant under a forged sessionId", async () => {
+    const f = fixture();
+    const result = await f.request("session.getContext", { id: "assistant", sessionId: "worker" }, "worker");
+    expect(result.error.data.errorCode).toBe("PERMISSION_DENIED");
+    expect(f.call).not.toHaveBeenCalled();
+  });
   it("rejects a forged target and an ordinary worker impersonating the assistant",async()=>{
     const f=fixture();
     for(const [source,target]of [["assistant","worker"],["worker","assistant"]]) {

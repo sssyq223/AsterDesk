@@ -496,7 +496,7 @@ export function createSidecarRuntime({
     }
     let root: string | null = null;
     try {
-      const res = (await runtimeState.host?.call("session.get", { id: sessionId })) as
+      const res = (await runtimeState.host?.call("session.get", { id: sessionId, summaryOnly: true })) as
         | { session: { projectPath?: string } | null }
         | undefined;
       root = res?.session?.projectPath?.trim() || null;
@@ -593,7 +593,7 @@ export function createSidecarRuntime({
   registerPluginDevTools(s, {
     resolveWorkspace: async (sessionId) => {
       try {
-        const res = (await runtimeState.host?.call("session.get", { id: sessionId })) as
+        const res = (await runtimeState.host?.call("session.get", { id: sessionId, summaryOnly: true })) as
           | { session: { projectPath?: string } | null }
           | undefined;
         return res?.session?.projectPath?.trim() || null;
