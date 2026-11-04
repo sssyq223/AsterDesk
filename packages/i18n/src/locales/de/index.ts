@@ -384,6 +384,8 @@ export const de = {
     "usageContextAria": "Kontext zu {{percent}}% {{state}}, {{count}} Token",
     "usageContextAriaRemaining": "verbleibend",
     "usageContextAriaUsed": "verwendet",
+    "usageContextBeforeCompaction": "Nutzung vor der Komprimierung",
+    "usageContextAwaiting": "Komprimierung abgeschlossen, Nutzungsaktualisierung ausstehend",
     "usageTurnTotal": "Diese Runde",
     "usageThroughputLabel": "Generierungsgeschwindigkeit",
     "usageThroughput": "{{count}} Tokens/s",

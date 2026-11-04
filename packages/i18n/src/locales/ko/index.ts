@@ -393,6 +393,8 @@ export const ko = {
     usageContextAria: "컨텍스트 {{percent}}% {{state}}, 토큰 {{count}}개",
     usageContextAriaRemaining: "남음",
     usageContextAriaUsed: "사용됨",
+    usageContextBeforeCompaction: "압축 전 사용량",
+    usageContextAwaiting: "압축 완료, 사용량 업데이트 대기 중",
     usageTurnTotal: "이번 턴",
     usageThroughputLabel: "생성 속도",
     usageThroughput: "{{count}} tokens/s",

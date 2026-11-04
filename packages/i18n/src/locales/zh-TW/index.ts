@@ -385,6 +385,8 @@ export const zhTW = {
     usageContextAria: "上下文{{state}} {{percent}}%，共 {{count}} tokens",
     usageContextAriaRemaining: "剩餘",
     usageContextAriaUsed: "已用",
+    usageContextBeforeCompaction: "壓縮前用量",
+    usageContextAwaiting: "壓縮已完成，等待用量更新",
     usageTurnTotal: "本輪合計",
     usageThroughputLabel: "生成速度",
     usageThroughput: "{{count}} tokens/s",

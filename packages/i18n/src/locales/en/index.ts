@@ -392,6 +392,8 @@ export const en = {
     usageContextAria: "{{percent}}% context {{state}}, {{count}} tokens",
     usageContextAriaRemaining: "remaining",
     usageContextAriaUsed: "used",
+    usageContextBeforeCompaction: "Pre-compaction usage",
+    usageContextAwaiting: "Compaction complete, waiting for usage update",
     usageTurnTotal: "This turn",
     usageThroughputLabel: "Generation speed",
     usageThroughput: "{{count}} tokens/s",

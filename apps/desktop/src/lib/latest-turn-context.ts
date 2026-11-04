@@ -27,6 +27,7 @@ export type LatestTurnContextInspector = {
   contextWindow: number;
   /** Runtime's history estimate while a turn is actively compacting or settling. */
   contextTokens?: number;
+  contextUsageState?: AgentStatus["contextUsageState"];
   contextImageCount?: number;
   contextDiagnostics?: AgentContextDiagnostics;
   tools: UiMessage[];
@@ -45,7 +46,7 @@ export function latestTurnContextInspector(
   providerModels: Record<string, ModelInfo[]>,
   providers: ProviderPublic[],
   compactions: readonly ContextCompactionMark[] = [],
-  activeRuntimeStatus?: Pick<AgentStatus, "isRunning" | "contextWindow"> & {
+  activeRuntimeStatus?: Pick<AgentStatus, "isRunning" | "contextWindow" | "contextUsageState" | "contextDisplayTokens"> & {
     contextTokens?: number;
     contextImageCount?: number;
     contextDiagnostics?: AgentContextDiagnostics;
@@ -98,14 +99,13 @@ export function latestTurnContextInspector(
     activeRuntimeStatus.contextWindow > 0
       ? Math.round(activeRuntimeStatus.contextWindow)
       : undefined;
-  const runtimeContextTokens =
-    activeRuntimeStatus &&
-    typeof activeRuntimeStatus.contextTokens === "number" &&
-    Number.isFinite(activeRuntimeStatus.contextTokens) &&
-    activeRuntimeStatus.contextTokens >= 0
-      ? Math.round(activeRuntimeStatus.contextTokens)
-      : undefined;
-  if (!latestUsage && (runtimeContextWindow === undefined || runtimeContextTokens === undefined)) return undefined;
+  const displayTokens = activeRuntimeStatus?.contextUsageState
+    ? activeRuntimeStatus.contextUsageState === "estimated" ? undefined : activeRuntimeStatus.contextDisplayTokens
+    : activeRuntimeStatus?.contextTokens;
+  const runtimeContextTokens = typeof displayTokens === "number" && Number.isFinite(displayTokens) && displayTokens >= 0
+    ? Math.round(displayTokens) : undefined;
+  if (!latestUsage && (runtimeContextWindow === undefined ||
+    (runtimeContextTokens === undefined && !activeRuntimeStatus?.contextUsageState))) return undefined;
   // Request usage (including the historical maximum) is not a reconstruction
   // estimate. Missing runtime/cache data stays unknown instead of inventing
   // capacity from whichever history page happens to be loaded.
@@ -125,6 +125,7 @@ export function latestTurnContextInspector(
         providers,
       ),
     contextTokens: runtimeContextWindow !== undefined ? runtimeContextTokens : undefined,
+    contextUsageState: activeRuntimeStatus?.contextUsageState,
     contextImageCount: activeRuntimeStatus?.contextImageCount,
     contextDiagnostics: activeRuntimeStatus?.contextDiagnostics,
     tools: latestTurn ? assistantTurnTools(latestTurn) : [],

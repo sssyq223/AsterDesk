@@ -393,6 +393,8 @@ export const tr = {
     usageContextAria: "Bağlam %{{percent}} {{state}}, {{count}} token",
     usageContextAriaRemaining: "kaldı",
     usageContextAriaUsed: "kullanıldı",
+    usageContextBeforeCompaction: "Sıkıştırma öncesi kullanım",
+    usageContextAwaiting: "Sıkıştırma tamamlandı, kullanım güncellemesi bekleniyor",
     usageTurnTotal: "Bu tur",
     usageThroughputLabel: "Üretim hızı",
     usageThroughput: "{{count}} token/sn",

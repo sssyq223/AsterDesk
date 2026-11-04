@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import {
   formatCompactTokenCount,
   type AgentContextDiagnostics,
+  type AgentStatus,
   type MessageUsage,
   type UiMessage,
 } from "@asterdesk/shared";
@@ -44,6 +45,7 @@ function SessionContextUsageInspector({
   turnUsage,
   contextWindow,
   contextTokens,
+  contextUsageState,
   contextImageCount,
   tools,
   responseDurationMs,
@@ -54,8 +56,9 @@ function SessionContextUsageInspector({
   usage?: MessageUsage;
   turnUsage?: MessageUsage;
   contextWindow: number;
-  /** Active runtime estimate supersedes stale last-request occupancy. */
+  /** Confirmed display occupancy, never the internal compaction budget. */
   contextTokens?: number;
+  contextUsageState?: AgentStatus["contextUsageState"];
   contextImageCount?: number;
   contextDiagnostics?: AgentContextDiagnostics;
   tools: UiMessage[];
@@ -78,6 +81,7 @@ function SessionContextUsageInspector({
   const [popoverPosition, setPopoverPosition] =
     useState<ContextInspectorPlacement | null>(null);
   const contextKnown = typeof contextTokens === "number" && Number.isFinite(contextTokens) && contextTokens >= 0;
+  const awaitingUsage = contextUsageState === "awaiting";
   // Do not let calculateContextUsage fall back to provider request usage.
   // The empty usage below is only an input to ring geometry; missing request
   // accounting remains unavailable in every visible provider/turn field.
@@ -121,6 +125,10 @@ function SessionContextUsageInspector({
         ? t("chat.usageContextAriaUsed")
         : t("chat.usageContextAriaRemaining"),
   };
+  const contextLabel = contextKnown ? t("chat.usageContextAria", ariaArguments) : `${t("chat.usageContextLabel")} ${unavailable}`;
+  const accessibleLabel = awaitingUsage
+    ? `${t("chat.usageContextBeforeCompaction")}: ${contextLabel}. ${t("chat.usageContextAwaiting")}`
+    : contextLabel;
 
   const closeInspector = useCallback(() => {
     setOpen(false);
@@ -189,6 +197,7 @@ function SessionContextUsageInspector({
     compaction,
     context.usedTokens,
     contextTokens,
+    contextUsageState,
     contextImageCount,
     open,
     toolRows.length,
@@ -289,6 +298,12 @@ function SessionContextUsageInspector({
           {contextKnown ? `${display.percent}%` : unavailable}
         </strong>
       </div>
+      {awaitingUsage ? (
+        <div className="context-inspector-summary-row" role="status">
+          <strong>{t("chat.usageContextBeforeCompaction")}</strong>
+          <span>{t("chat.usageContextAwaiting")}</span>
+        </div>
+      ) : null}
       <div className="context-inspector-window">
         <span>{t("chat.usageContextWindow")}</span>
         <strong>
@@ -416,8 +431,8 @@ function SessionContextUsageInspector({
         ref={triggerRef}
         type="button"
         className="context-inspector-trigger"
-        tooltip={contextKnown ? t("chat.usageContextAria", ariaArguments) : `${t("chat.usageContextLabel")} ${unavailable}`}
-        ariaLabel={contextKnown ? t("chat.usageContextAria", ariaArguments) : `${t("chat.usageContextLabel")} ${unavailable}`}
+        tooltip={accessibleLabel}
+        ariaLabel={accessibleLabel}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}

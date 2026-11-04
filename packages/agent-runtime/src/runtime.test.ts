@@ -11159,3 +11159,196 @@ describe("live context image status", () => {
     } finally { await restored?.dispose(); await runtime.dispose(); }
   });
 });
+
+
+describe("confirmed context display pipeline", () => {
+  const history: UiMessage[] = [
+    { id: "display-user", role: "user", content: "Continue the task", createdAt: new Date(1).toISOString(), status: "complete" },
+    { id: "display-actual", role: "assistant", content: "Confirmed context", createdAt: new Date(2).toISOString(),
+      status: "complete", providerId: provider.id, modelId: provider.modelId,
+      usage: { inputTokens: 204_800, outputTokens: 0, totalTokens: 204_800 } },
+  ];
+  function build(r: any) {
+    const checkpoint = r.createCheckpoint({ retainedTail: [], tokensBefore: 204_800,
+      firstKeptEntryId: "display-user" }, "display-actual", "Compact task summary", undefined,
+      { retainedTailShape: "recent_window", generation: 1 });
+    return { checkpoint, entries: [...r.fullEntries], budget: r.contextBudget(r.liveSessionContext().messages), preparation: {} };
+  }
+  function response(tokens: number) {
+    const message = assistantMessage({ content: [{ type: "text", text: "Completed response" }] }) as AssistantMessage;
+    message.timestamp = Date.now();
+    message.usage = { ...message.usage, input: tokens, output: 0, totalTokens: tokens };
+    return message;
+  }
+  it("installs pending display at 80%, ignores an old in-flight request, then confirms the new generation at 25%", async () => {
+    const events: any[] = [];
+    const runtime = createRuntime({ history: structuredClone(history), onEvent: e => events.push(e) });
+    const r = runtime as any;
+    r.compactionEnabled = false; // Exercise explicit installation, not the background scheduler.
+    const streams = [createAssistantMessageEventStream(), createAssistantMessageEventStream()];
+    let request = 0;
+    const streamSimple = vi.fn(() => streams[request++]!);
+    r.models = { ...r.models, streamSimple };
+    try {
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 204_800 });
+      const oldRun = r.agent.prompt("old generation request");
+      await vi.waitFor(() => expect(streamSimple).toHaveBeenCalledTimes(1));
+      const oldId = r.usageRequestMessageId;
+      expect(oldId).toBeTypeOf("string");
+      expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(true);
+      const pending = runtime.getStatus();
+      expect(pending).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: 204_800, contextGeneration: 1 });
+      expect(pending.contextTokens).toBeLessThan(10_000);
+      expect(pending.contextTokens).toBe(r.contextBudget(r.liveSessionContext().messages).tokens);
+      expect(r.activeCompaction.details.usageInvalidMessageIds).toContain(oldId);
+      streams[0]!.push({ type: "start", partial: response(0) });
+      streams[0]!.push({ type: "done", reason: "stop", message: response(210_000) }); streams[0]!.end();
+      await oldRun;
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: 204_800 });
+      expect(runtime.getStatus().contextTokens).toBeLessThan(10_000);
+      // Pausing/settlement is not a provider usage confirmation.
+      await r.handleAgentEvent({ type: "agent_end", messages: [] });
+      expect(runtime.getStatus().contextUsageState).toBe("awaiting");
+      const saved = structuredClone(r.activeCompaction);
+      const oldHistory = [...history, { id: oldId, role: "assistant", content: "Old request", createdAt: new Date().toISOString(),
+        status: "complete", providerId: provider.id, modelId: provider.modelId,
+        usage: { inputTokens: 210_000, outputTokens: 0, totalTokens: 210_000 } }] as UiMessage[];
+      const { estimateRestoredContext } = await import("./runtime.js");
+      expect(estimateRestoredContext(oldHistory, saved, provider)).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: 204_800 });
+      const newRun = r.agent.prompt("new generation request");
+      await vi.waitFor(() => expect(streamSimple).toHaveBeenCalledTimes(2));
+      streams[1]!.push({ type: "start", partial: response(0) });
+      streams[1]!.push({ type: "done", reason: "stop", message: response(64_000) }); streams[1]!.end();
+      await newRun;
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 64_000, contextGeneration: 1 });
+      const installed = events.findIndex(e => e.event.type === "status" && e.event.status.contextGeneration === 1);
+      expect(installed).toBeGreaterThanOrEqual(0);
+      expect(events[installed].event.status.contextUsageState).toBe("awaiting");
+      expect(installed).toBeLessThan(events.findIndex(e => e.event.type === "compaction_end"));
+    } finally { await runtime.dispose(); }
+  });
+  it("failed persistence leaves the confirmed window intact; later request failure does not clear pending", async () => {
+    const host = { call: vi.fn().mockRejectedValue(new Error("disk unavailable")), onNotification: vi.fn(() => () => {}) };
+    const runtime = createRuntime({ history: structuredClone(history), host });
+    const r = runtime as any;
+    r.compactionEnabled = false;
+    try {
+      expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(false);
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 204_800, contextGeneration: 0 });
+      host.call.mockResolvedValue(undefined);
+      expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(true);
+      await r.handleAgentEvent({ type: "message_start", message: response(0) });
+      await r.handleAgentEvent({ type: "message_end", message: { ...response(64_000), stopReason: "aborted" } });
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: 204_800, contextGeneration: 1 });
+    } finally { await runtime.dispose(); }
+  });
+  it("cold reconstruction never promotes estimates, failed usage or another model to a confirmation", async () => {
+    const { estimateRestoredContext } = await import("./runtime.js");
+    const runtime = createRuntime({ history: structuredClone(history) });
+    const r = runtime as any;
+    try {
+      await r.installCheckpoint(build(r), "manual", false, "completed_turn");
+      const saved = structuredClone(r.activeCompaction);
+      expect(estimateRestoredContext(history, saved, provider)).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: 204_800 });
+      for (const other of [{ ...provider, modelId: "other" }, { ...provider, id: "other" }]) {
+        expect(estimateRestoredContext(history, saved, other).contextDisplayTokens).toBeUndefined();
+      }
+      delete saved.details.contextUsageBefore;
+      expect(estimateRestoredContext([], saved, provider)).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: undefined });
+      expect(estimateRestoredContext([], undefined, provider)).toMatchObject({ contextUsageState: "estimated", contextDisplayTokens: undefined });
+      for (const status of ["error", "aborted"] as const) {
+        expect(estimateRestoredContext(history.map(m => ({ ...m, status })), undefined, provider).contextDisplayTokens).toBeUndefined();
+      }
+      const fresh: UiMessage = { ...history[1]!, id: "fresh", createdAt: new Date().toISOString(),
+        usage: { inputTokens: 64_000, outputTokens: 0, totalTokens: 64_000 } };
+      expect(estimateRestoredContext([...history, fresh], saved, provider)).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 64_000 });
+    } finally { await runtime.dispose(); }
+  });
+  it("does not reuse an invalidated bubble when a recovery request enters the new generation", async () => {
+    const runtime = createRuntime({ history: structuredClone(history) });
+    const r = runtime as any;
+    r.compactionEnabled = false;
+    try {
+      await r.handleAgentEvent({ type: "message_start", message: response(0) });
+      const oldId = r.currentAssistant.id;
+      await r.installCheckpoint(build(r), "manual", false, "completed_turn");
+      r.providerRetryInProgress = true;
+      r.usageRequestGeneration = 1;
+      r.usageRequestMessageId = "new-generation-recovery";
+      await r.handleAgentEvent({ type: "message_start", message: response(0) });
+      expect(r.currentAssistant.id).not.toBe(oldId);
+      await r.handleAgentEvent({ type: "message_end", message: response(64_000) });
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 64_000 });
+      const { estimateRestoredContext } = await import("./runtime.js");
+      const fresh = { ...history[1]!, id: "new-generation-recovery", createdAt: new Date().toISOString(),
+        usage: { inputTokens: 64_000, outputTokens: 0, totalTokens: 64_000 } };
+      expect(estimateRestoredContext([...history, fresh], r.activeCompaction, provider)).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 64_000 });
+    } finally { await runtime.dispose(); }
+  });
+  it.each([false, true])("extension model switches clear confirmed/awaiting display but preserve identical identity (pending=%s)", async (pending) => {
+    const runtime = createRuntime({ history: structuredClone(history) });
+    const r = runtime as any;
+    r.compactionEnabled = false;
+    const originalModel = { ...r.model };
+    const extension = { providerId: provider.id, key: "display-extension", name: "Display extension", stream: vi.fn() };
+    try {
+      if (pending) await r.installCheckpoint(build(r), "manual", false, "completed_turn");
+      const original = runtime.getStatus();
+      r.applyExtensionAgent(extension, originalModel);
+      expect(runtime.getStatus().contextDisplayTokens).toBe(original.contextDisplayTokens);
+      expect(runtime.getStatus().contextUsageState).toBe(original.contextUsageState);
+      for (const [nextAgent, nextModel] of [
+        [extension, { ...originalModel, id: "other-model" }],
+        [{ ...extension, providerId: "other-provider" }, originalModel],
+        [extension, { ...originalModel, contextWindow: 128_000 }],
+      ]) {
+        r.applyExtensionAgent(extension, originalModel);
+        r.contextUsageDisplay = { contextUsageState: original.contextUsageState, contextDisplayTokens: 204_800 };
+        r.applyExtensionAgent(nextAgent, nextModel);
+        expect(runtime.getStatus().contextDisplayTokens).toBeUndefined();
+        expect(runtime.getStatus().contextUsageState).toBe(pending ? "awaiting" : "estimated");
+      }
+      expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(true);
+      expect(r.activeCompaction.details.contextUsageBefore).toBeUndefined();
+    } finally { await runtime.dispose(); }
+  });
+  it.each([false, true])("extension identity switch rejects old in-flight usage, including switch-back (roundTrip=%s)", async (roundTrip) => {
+    const events: any[] = [];
+    const runtime = createRuntime({ history: structuredClone(history), onEvent: e => events.push(e) });
+    const r = runtime as any;
+    r.compactionEnabled = false;
+    const originalModel = { ...r.model };
+    const oldStream = createAssistantMessageEventStream();
+    const oldRequest = vi.fn(() => oldStream);
+    r.models = { ...r.models, streamSimple: oldRequest };
+    const freshStream = createAssistantMessageEventStream();
+    const freshRequest = vi.fn(() => freshStream);
+    const extension = { providerId: provider.id, key: "display-extension", name: "Display extension", stream: freshRequest };
+    try {
+      const oldRun = r.agent.prompt("request before model switch");
+      await vi.waitFor(() => expect(oldRequest).toHaveBeenCalledTimes(1));
+      r.applyExtensionAgent(extension, { ...originalModel, id: "other-model", contextWindow: 128_000 });
+      if (roundTrip) r.applyExtensionAgent(extension, originalModel);
+      expect(runtime.getStatus().contextDisplayTokens).toBeUndefined();
+      oldStream.push({ type: "start", partial: response(0) });
+      oldStream.push({ type: "done", reason: "stop", message: response(210_000) }); oldStream.end();
+      await oldRun;
+      expect(runtime.getStatus().contextDisplayTokens).toBeUndefined();
+      expect(runtime.getStatus().contextUsageState).toBe("estimated");
+      const oldRow = [...events].reverse().find(e => e.event.type === "message_end" && e.event.message.role === "assistant").event.message;
+      expect(oldRow.modelId).toBe(provider.modelId);
+      expect(oldRow.providerId).toBe(provider.id);
+      if (!roundTrip) {
+        const { estimateRestoredContext } = await import("./runtime.js");
+        expect(estimateRestoredContext([...history, oldRow], undefined, r.provider).contextDisplayTokens).toBeUndefined();
+      }
+      const freshRun = r.agent.prompt("request after model switch");
+      await vi.waitFor(() => expect(freshRequest).toHaveBeenCalledTimes(1));
+      const fresh = { ...response(32_000), model: r.model.id };
+      freshStream.push({ type: "start", partial: response(0) });
+      freshStream.push({ type: "done", reason: "stop", message: fresh }); freshStream.end();
+      await freshRun;
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 32_000 });
+    } finally { await runtime.dispose(); }
+  });
+});

@@ -162,6 +162,10 @@ export type AgentStatus = {
   contextWindow?: number;
   /** Estimated tokens currently held by the active runtime context. */
   contextTokens?: number;
+  /** Display provenance, independent of the scheduling/compaction estimate above. */
+  contextUsageState?: "actual" | "estimated" | "awaiting";
+  /** Last confirmed provider occupancy; while awaiting, this is pre-compaction usage. */
+  contextDisplayTokens?: number;
   /** Image blocks in the effective live context; absent when not reconstructed. */
   contextImageCount?: number;
   /**

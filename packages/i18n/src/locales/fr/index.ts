@@ -384,6 +384,8 @@ export const fr = {
     "usageContextAria": "Contexte {{state}} à {{percent}} %, {{count}} jetons",
     "usageContextAriaRemaining": "restant",
     "usageContextAriaUsed": "utilisé",
+    "usageContextBeforeCompaction": "Utilisation avant compression",
+    "usageContextAwaiting": "Compression terminée, en attente de la mise à jour de l’utilisation",
     "usageTurnTotal": "Ce tour",
     "usageThroughputLabel": "Vitesse de génération",
     "usageThroughput": "{{count}} jetons/s",
