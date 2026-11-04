@@ -3,7 +3,7 @@ import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-conte
 import { assistantVisibleMessages } from "../../../lib/assistant-visible-messages";
 import { useAssistantWithdrawal } from "../../../components/AssistantWithdrawalDialog";
 import { AssistantTimeProvider } from "./AssistantTimeMarker";
-import { memo, useMemo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
+import { Fragment, memo, useMemo, useRef, useContext, type MouseEvent as ReactMouseEvent } from "react";
 import { AssistantPresentationContext, useAssistantPresentation } from "../../../lib/assistant-presentation";
 import "./assistant-conversation.css";
 import { AssistantChatTasks } from "../../../components/AssistantChatTasks";
@@ -24,7 +24,7 @@ import {
   RunActivityIndicator,
 
 } from "./ActivityGroup";
-import { TranscriptHistory, TranscriptTail } from "./AssistantTurn";
+import { TranscriptRow, transcriptEntryKey, useSettledTranscriptRows } from "./AssistantTurn";
 import { latestRevealMessageId, StreamingRevealContext } from "../../../lib/streaming-text";
 import { useTranscriptScroll } from "./hooks/useTranscriptScroll";
 import { useTranscriptScrollDiagnostics } from "../../../hooks/use-transcript-scroll-diagnostics";
@@ -223,7 +223,7 @@ function TranscriptBody({
   const requestOwnsRuntime = requestOwnsRuntimeTurn(
     request ? timingRef.current.timings.get(request.id) : undefined, runtimeTurnId,
   );
-  // Lives above Tail/History: moving a turn between them remounts its row.
+  // Disclosure choices also survive navigation and history page replacement.
   const disclosuresRef = useRef<{ sessionId?: string; choices: TurnProcessDisclosures }>({ sessionId, choices: new Map() });
   if (disclosuresRef.current.sessionId !== sessionId) disclosuresRef.current = { sessionId, choices: new Map() };
   const {
@@ -404,6 +404,21 @@ function TranscriptBody({
     </div>
   )) : null;
 
+  const historyRows = useSettledTranscriptRows(historyEntries, transcriptRunning);
+  const afterRows = useSettledTranscriptRows(tailAfterEntries, transcriptRunning);
+  const terminalTiming = !readingWindow && !transcriptRunning &&
+    tailEntry?.kind === "assistant-error" &&
+    latestTurnResult?.status === "failed" &&
+    request &&
+    Number.isFinite(timingRef.current.timings.get(request.id)?.endedAt) ? (
+    <div className="transcript-runtime-timing transcript-terminal-timing" aria-label={t("chat.turnFailed")}>
+      <TurnProcessLabel
+        timing={timingRef.current.timings.get(request.id) ?? {}}
+        status="failed"
+      />
+    </div>
+  ) : null;
+
   /*
     The background menu answers the right-clicks no row claimed: the space below
     the last turn, a system row, a permission or outcome card. It reads the
@@ -487,41 +502,23 @@ function TranscriptBody({
           >
             {loadingOlder ? t("chat.loadingEarlierMessages") : null}
           </div>
-          <TranscriptHistory entries={historyEntries} isRunning={transcriptRunning} />
-          {!readingWindow && !transcriptRunning &&
-          tailEntry?.kind === "assistant-error" &&
-          latestTurnResult?.status === "failed" &&
-          request &&
-          Number.isFinite(timingRef.current.timings.get(request.id)?.endedAt) ? (
-            <div className="transcript-runtime-timing transcript-terminal-timing" aria-label={t("chat.turnFailed")}>
-              <TurnProcessLabel
-                timing={timingRef.current.timings.get(request.id) ?? {}}
-                status="failed"
+          {[
+            ...historyRows,
+            <Fragment key="status:before-tail">
+              {terminalTiming}
+              {runtimeStatusBeforeError ? runtimeStatusRow : null}
+            </Fragment>,
+            tailEntry ? (
+              <TranscriptRow key={`row:${transcriptEntryKey(tailEntry)}`} entry={tailEntry}
+                isRunning={tailEntry.kind === "message" && transcriptRunning}
+                isActive={hasAssistantTail && transcriptRunning}
+                runtimePhase={hasAssistantTail && !promptAfterTail && processRuntimePhase ? processRuntimePhase : undefined}
               />
-            </div>
-          ) : null}
-          {runtimeStatusBeforeError ? runtimeStatusRow : null}
-          {tailEntry && tailEntry.kind !== "assistant-turn" ? (
-            <TranscriptTail
-              entry={tailEntry}
-              isRunning={transcriptRunning}
-              isActive={false}
-            />
-          ) : null}
-          {runtimeStatusLane && !runtimeStatusDocked && !runtimeStatusBeforeError
-            ? runtimeStatusRow
-            : null}
-          {tailEntry?.kind === "assistant-turn" ? (
-            <TranscriptTail
-              entry={tailEntry}
-              isRunning={transcriptRunning}
-              isActive={transcriptRunning && tailEntry.kind === "assistant-turn"}
-              runtimePhase={promptAfterTail ? null : processRuntimePhase}
-            />
-          ) : null}
-          {tailAfterEntries.length > 0 ? (
-            <TranscriptHistory entries={tailAfterEntries} isRunning={transcriptRunning} />
-          ) : null}
+            ) : null,
+            runtimeStatusLane && !runtimeStatusDocked && !runtimeStatusBeforeError
+              ? <Fragment key="status:after-tail">{runtimeStatusRow}</Fragment> : null,
+            ...afterRows,
+          ]}
           {assistant && transcriptRunning && tailEntry?.kind !== "assistant-turn" ? assistantWaiting : null}
           {runtimeStatusDocked ? (assistant ? null : (
             <div

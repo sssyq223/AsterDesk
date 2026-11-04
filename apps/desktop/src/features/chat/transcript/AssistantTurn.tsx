@@ -266,51 +266,22 @@ export function TranscriptEntryView({
   return <MessageRow message={entry.message} isRunning={isRunning} />;
 }
 
-function transcriptEntryKey(entry: TranscriptEntry): string {
+export function transcriptEntryKey(entry: TranscriptEntry): string {
   if (entry.kind === "compaction") return entry.mark.id;
   if (entry.kind === "assistant-turn") return entry.id;
   return entry.message.id;
 }
 
-type TranscriptHistoryProps = {
-  entries: TranscriptEntry[];
-  isRunning: boolean;
-};
+// Cache the settled elements on status-only renders while keeping them in
+// the same sibling list as the tail. A row's parent and key survive a send.
+export function useSettledTranscriptRows(entries: TranscriptEntry[], isRunning: boolean) {
+  return useMemo(() => entries.map(entry => (
+    <TranscriptRow key={`row:${transcriptEntryKey(entry)}`} entry={entry}
+      isRunning={entry.kind === "message" && isRunning} isActive={false} />
+  )), [entries, isRunning]);
+}
 
-/**
- * Keep the completed transcript out of the streaming reconciliation path.
- * The projection is still rebuilt for correctness, but React can now bail out
- * before walking every historical row when only the active tail changed.
- */
-export const TranscriptHistory = memo(function TranscriptHistory({
-  entries,
-  isRunning,
-}: TranscriptHistoryProps) {
-  return (
-    <>
-      {entries.map((entry) => (
-        <TranscriptEntryView
-          key={transcriptEntryKey(entry)}
-          entry={entry}
-          isRunning={isRunning}
-          isActive={false}
-        />
-      ))}
-    </>
-  );
-}, (previous, next) => {
-  if (
-    previous.isRunning !== next.isRunning ||
-    previous.entries.length !== next.entries.length
-  ) {
-    return false;
-  }
-  return previous.entries.every((entry, index) =>
-    transcriptEntryEqual(entry, next.entries[index]),
-  );
-});
-
-export const TranscriptTail = memo(function TranscriptTail({
+export const TranscriptRow = memo(function TranscriptRow({
   entry,
   isRunning,
   isActive,

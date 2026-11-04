@@ -77,18 +77,18 @@ test("stream rendering avoids duplicate frame state and coalesces following", ()
     transcript,
     /buildTranscriptEntries\(renderedMessages, renderedCompactions\)/,
   );
-  assert.match(transcript, /const TranscriptHistory = memo/);
-  assert.match(transcript, /const TranscriptTail = memo/);
+  assert.match(transcript, /function useSettledTranscriptRows/);
+  assert.match(transcript, /const TranscriptRow = memo/);
   assert.match(transcript, /function transcriptEntryEqual/);
   // Memoized on `entries`: a re-render that changed no message must hand
-  // `TranscriptHistory` the same array so its comparator bails on identity
+  // the settled row hook the same array so its memo bails on identity
   // instead of deep-walking every mounted row (D261).
   assert.match(
     transcript,
     /const allHistoryEntries = useMemo\([\s\S]*?entries\.slice\(0, Math\.max\(0, liveTailIndex\)\)/,
   );
-  assert.match(transcript, /<TranscriptHistory entries=\{historyEntries\}/);
-  assert.match(transcript, /<TranscriptTail[\s\S]*?entry=\{tailEntry\}/);
+  assert.match(transcript, /useSettledTranscriptRows\(historyEntries, transcriptRunning\)/);
+  assert.match(transcript, /<TranscriptRow[\s\S]*?entry=\{tailEntry\}/);
   assert.match(transcript, /activityGroupPropsEqual/);
   assert.match(transcript, /assistantTurnPropsEqual/);
 });

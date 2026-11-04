@@ -426,7 +426,7 @@ test("disclosure memory is owned above both transcript lanes and reset on sessio
   const turn = await read("../src/features/chat/transcript/AssistantTurn.tsx");
   const process = await read("../src/features/chat/transcript/TurnProcess.tsx");
   assert.match(pane, /disclosuresRef.current.sessionId !== sessionId[^\n]*choices: new Map\(\)/);
-  assert.match(pane, /<TurnProcessDisclosureContext.Provider key=\{sessionId\} value=\{disclosuresRef.current.choices\}>[\s\S]*<TranscriptHistory[\s\S]*<TranscriptTail[\s\S]*<\/TurnProcessDisclosureContext.Provider>/);
+  assert.match(pane, /<TurnProcessDisclosureContext.Provider key=\{sessionId\} value=\{disclosuresRef.current.choices\}>[\s\S]*\.\.\.historyRows[\s\S]*<TranscriptRow[\s\S]*<\/TurnProcessDisclosureContext.Provider>/);
   assert.match(turn, /turnKey=\{entry.requestId \? `request:\$\{entry.requestId\}` : `turn:\$\{entry.id\}`\}/);
   assert.match(process, /turnProcessDisclosureChoice\(choices, turnKey\)/);
   assert.match(process, /useAutomaticDisclosure\(\s*false,\s*revealRequest,\s*memory,\s*1400/);
