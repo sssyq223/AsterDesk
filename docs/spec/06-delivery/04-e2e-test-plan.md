@@ -15081,6 +15081,16 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Prompt regression covers the shared authorized memory lifecycle; real-model writing quality remains a separate acceptance check.
 
 
+### Initial model wait (2026-11-05)
+
+- Send the first prompt through the packaged app with an isolated local provider.
+  Capture both status events and DOM changes before the provider responds.
+  Initial prompt preparation and provider wait must use only `waiting-model`
+  and the localized waiting-for-model label, without a separate startup label
+  or resetting `since` at request dispatch. Thinking/content still replace it.
+- Legacy `starting` status payloads use the same waiting label and icon.
+  Retry, compaction, and subsequent request preparation keep their own states.
+
 ### Sidebar database migration (2026-11-05)
 
 - In isolated data and renderer directories, seed legacy session pins, retained

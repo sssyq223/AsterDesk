@@ -208,6 +208,7 @@ export type AgentActivityAgent = {
 
 /** The runtime phase that explains a quiet interval in an active turn. */
 export type AgentActivity =
+  /** Legacy payload only; new turns use waiting-model from prompt preparation. */
   | { phase: "starting"; since: number }
   | {
       phase: "waiting-model";

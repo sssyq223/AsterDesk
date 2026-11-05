@@ -6335,6 +6335,12 @@ export class DesktopAgentRuntime {
   }
 
   private setAgentActivity(activity: AgentActivity): void {
+    // Local prompt preparation and the first provider wait share one clock.
+    // Retry attempts still start a fresh wait after the retrying phase.
+    if (activity.phase === "waiting-model" && this.agentActivity?.phase === "waiting-model"
+      && activity.retryAttempt === this.agentActivity.retryAttempt) {
+      activity = { ...activity, since: this.agentActivity.since };
+    }
     if (agentActivityEqual(this.agentActivity, activity)) return;
     if (activity.phase === "retrying") {
       // The retry UI becomes visible just before waitForProviderRetryNow is
@@ -9397,7 +9403,7 @@ export class DesktopAgentRuntime {
       this.currentAssistant = undefined;
       this.requestStartedAt = Date.now();
       this.turnStartedAt = this.requestStartedAt;
-      this.setAgentActivity({ phase: "starting", since: Date.now() });
+      this.setAgentActivity({ phase: "waiting-model", since: Date.now() });
       await this.agent.continue();
       await this.waitForIdleAndSteering();
       if (!(await this.runPendingRecoveries())) return { turnId: this.turnId };
@@ -9505,7 +9511,7 @@ export class DesktopAgentRuntime {
     if (this.imageRetentionRun) this.imageRetentionRun.captureFirstUser = true;
     this.appendLiveEntry(internalId, internalMessage);
     this.agent.state.messages = this.liveSessionContext().messages;
-    this.setAgentActivity({ phase: "starting", since: Date.now() });
+    this.setAgentActivity({ phase: "waiting-model", since: Date.now() });
     await this.agent.continue();
     await this.waitForIdleAndSteering();
     // Same recovery contract as a user prompt: a plan execution that overflows,
@@ -9583,7 +9589,7 @@ export class DesktopAgentRuntime {
     this.abortDelegationsFromPreviousTurns();
     this.requestStartedAt = Date.now();
     this.turnStartedAt = this.requestStartedAt;
-    this.setAgentActivity({ phase: "starting", since: Date.now() });
+    this.setAgentActivity({ phase: "waiting-model", since: Date.now() });
     try {
       const content = promptContent(modelInput);
       const incomingUserMessage: AgentMessage = {

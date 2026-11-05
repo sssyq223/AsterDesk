@@ -583,7 +583,6 @@ export const fr = {
     "thinkingFor": "Réflexion · {{time}}",
     "thoughtFor": "Pensé pendant {{time}}",
     "waitingForModel": "En attente du modèle",
-    "startingTurn": "Démarrage…",
     "preparingNextRequest": "Préparation de la prochaine requête…",
     "compactingContext": "Compactage du contexte…",
     "compactingContextElapsed": "Compactage du contexte · {{time}}",

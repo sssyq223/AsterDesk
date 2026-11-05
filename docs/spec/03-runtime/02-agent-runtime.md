@@ -138,9 +138,10 @@ No host RPC or storage schema change is required.
 12. finalize and persist successful answer/thinking blocks independently
 
 While an active turn has no new transcript row, the runtime emits a normalized
-`status` event that names the quiet interval: `starting` for the prompt
-handoff, `waiting-model` while a provider request waits for its first assistant
-event, `preparing` after a tool batch and before the next request,
+`status` event that names the quiet interval: `waiting-model` from initial prompt
+preparation through the first provider response, with one continuous clock
+across request dispatch (`starting` is a legacy alias),
+`preparing` after a tool batch and before the next request,
 `compacting` during a context checkpoint, `recovering` during a silent-turn
 re-run, `retrying` during a bounded provider backoff, and `waiting-subagents`
 while the parent waits for delegated work (including each running target's

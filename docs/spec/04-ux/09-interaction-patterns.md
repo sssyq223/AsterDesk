@@ -646,8 +646,9 @@ may be retained while exactly one workspace supplies the visible shell context.
 - Cursor indicator: subtle pulsing accent dot or line at the end of streaming content
 - Before the first assistant or tool event, the active turn shows one compact
   localized `Working…` status with elapsed time. When the runtime reports a
-  quiet interval, that same row names the wait: starting, waiting for the
-  model, preparing the next request, compacting context, recovering an empty
+  quiet interval, that same row names the wait: waiting for the model (including
+  initial prompt preparation, without resetting its clock at request dispatch),
+  preparing the next request, compacting context, recovering an empty
   response, retrying a provider request, or waiting for delegated work (with
   each running subagent's latest coarse action). It is replaced by concrete
   thinking/tool/answer feedback or the inline permission card as soon as one of

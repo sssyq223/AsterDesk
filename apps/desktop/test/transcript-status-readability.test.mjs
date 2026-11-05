@@ -165,6 +165,10 @@ test("720/320 parent-column SSR keeps long lifecycle names, descriptions and ful
         assert.equal((phrase.match(/Waiting for input/g) ?? []).length, autoOpen ? 1 : 0);
         assert.doesNotMatch(phrase, /tool-row-thinking-preview/);
       }
+      const legacyStartup = render(RunActivityIndicator, { activity: { phase: "starting", since: Date.now() - 4000 } });
+      assert.match(legacyStartup, /data-phase="waiting-model"/);
+      assert.match(legacyStartup, /Waiting for model/);
+      assert.doesNotMatch(legacyStartup, /Starting/);
       const waiting = render(RunActivityIndicator, { activity: {
         phase: "waiting-subagents", since: Date.now(), subagentCount: 1,
         agents: [{ name, lastPhase: "waiting-model" }],

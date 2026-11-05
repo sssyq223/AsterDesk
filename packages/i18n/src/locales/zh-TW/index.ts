@@ -588,7 +588,6 @@ export const zhTW = {
     thoughtFor: "已思考 {{time}}",
     waitingForModel: "等待模型響應",
     modelResponseSlow: "模型回應較慢，正在檢查連線…",
-    startingTurn: "正在開始…",
     preparingNextRequest: "正在準備下一次請求…",
     compactingContext: "正在壓縮上下文…",
     compactingContextElapsed: "正在壓縮上下文 · {{time}}",

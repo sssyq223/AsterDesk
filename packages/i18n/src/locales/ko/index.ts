@@ -593,7 +593,6 @@ export const ko = {
     thoughtFor: "{{time}} 동안 생각함",
     waitingForModel: "모델 대기 중",
     modelResponseSlow: "모델 응답이 지연되고 있습니다. 연결을 확인하는 중…",
-    startingTurn: "시작하는 중…",
     preparingNextRequest: "다음 요청 준비 중…",
     compactingContext: "컨텍스트 압축 중…",
     compactingContextElapsed: "컨텍스트 압축 중 · {{time}}",

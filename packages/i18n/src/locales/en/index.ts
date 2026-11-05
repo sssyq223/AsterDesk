@@ -592,7 +592,6 @@ export const en = {
     thoughtFor: "Thought for {{time}}",
     waitingForModel: "Waiting for model",
     modelResponseSlow: "Model response is taking longer; checking the connection…",
-    startingTurn: "Starting…",
     preparingNextRequest: "Preparing next request…",
     compactingContext: "Compacting context…",
     compactingContextElapsed: "Compacting context · {{time}}",

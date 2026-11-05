@@ -1806,7 +1806,8 @@ describe("DesktopAgentRuntime live activity", () => {
     const runtime = createRuntime({ onEvent });
     const setActivity = (runtime as any).setAgentActivity.bind(runtime);
 
-    setActivity({ phase: "starting", since: 50 });
+    setActivity({ phase: "waiting-model", since: 50 });
+    // Issuing the provider request must not restart the preparation clock.
     setActivity({ phase: "waiting-model", since: 100 });
     setActivity({ phase: "preparing", since: 150 });
     setActivity({
@@ -1841,8 +1842,7 @@ describe("DesktopAgentRuntime live activity", () => {
       .filter((event) => event.type === "status")
       .map((event) => event.status.activity);
     expect(statuses).toEqual([
-      { phase: "starting", since: 50 },
-      { phase: "waiting-model", since: 100 },
+      { phase: "waiting-model", since: 50 },
       { phase: "preparing", since: 150 },
       { phase: "compacting", since: 180, reason: "threshold" },
       { phase: "recovering", since: 190 },

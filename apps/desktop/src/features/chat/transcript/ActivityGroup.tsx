@@ -206,7 +206,7 @@ export function runActivityLabel(
 ): string {
   switch (activity.phase) {
     case "starting":
-      return t("chat.startingTurn");
+      return t("chat.waitingForModel");
     case "waiting-model":
       return activity.retryAttempt !== undefined
         ? reconnectingLabel(activity.retryAttempt, t)
@@ -710,7 +710,10 @@ export function WorkingIndicator({ startedAt }: { startedAt?: number } = {}) {
   );
 }
 
-export function RunActivityIndicator({ activity }: { activity: AgentActivity }) {
+export function RunActivityIndicator({ activity: inputActivity }: { activity: AgentActivity }) {
+  const activity = inputActivity.phase === "starting"
+    ? { ...inputActivity, phase: "waiting-model" as const }
+    : inputActivity;
   const { t } = useTranslation();
   const [now, setNow] = useState(Date.now);
   const retryNow = useAppStore((state) => state.retryNow);

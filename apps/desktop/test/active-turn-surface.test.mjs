@@ -28,7 +28,7 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.match(transcript, /waiting-model/);
   assert.match(transcript, /waitingForSubagents/);
   assert.match(transcript, /waitingForSubagentNamed/);
-  assert.match(transcript, /startingTurn/);
+  assert.doesNotMatch(transcript, /startingTurn/);
   assert.match(transcript, /preparingNextRequest/);
   assert.match(transcript, /compactingContext/);
   assert.match(transcript, /recoveringTurn/);
@@ -106,7 +106,7 @@ test("active turns show immediate and phase-specific feedback without a progress
   );
   for (const catalog of [en, zh]) {
     assert.match(catalog, /waitingForModel:/);
-    assert.match(catalog, /startingTurn:/);
+    assert.doesNotMatch(catalog, /startingTurn:/);
     assert.match(catalog, /preparingNextRequest:/);
     assert.match(catalog, /compactingContext:/);
     assert.match(catalog, /recoveringTurn:/);

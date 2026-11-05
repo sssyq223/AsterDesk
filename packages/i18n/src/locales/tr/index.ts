@@ -593,7 +593,6 @@ export const tr = {
     thoughtFor: "{{time}} düşünüldü",
     waitingForModel: "Model bekleniyor",
     modelResponseSlow: "Model yanıtı gecikiyor; bağlantı kontrol ediliyor…",
-    startingTurn: "Başlatılıyor…",
     preparingNextRequest: "Sonraki istek hazırlanıyor…",
     compactingContext: "Bağlam sıkıştırılıyor…",
     compactingContextElapsed: "Bağlam sıkıştırılıyor · {{time}}",
