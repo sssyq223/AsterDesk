@@ -15117,6 +15117,9 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Initial model wait (2026-11-05)
 
+- A new conversation with unknown occupancy retains the neutral context ring
+  without a dash or percentage beside it. The ring still opens the inspector;
+  confirmed occupancy restores the percentage, including a known zero.
 - Send the first prompt through the packaged app with an isolated local provider.
   Capture both status events and DOM changes before the provider responds.
   Initial prompt preparation and provider wait must use only `waiting-model`

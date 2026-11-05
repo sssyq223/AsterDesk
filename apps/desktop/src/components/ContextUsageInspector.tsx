@@ -460,9 +460,9 @@ function SessionContextUsageInspector({
             }
           />
         </svg>
-        <span className="context-inspector-ring-value">
-          {contextKnown ? `${display.percent}%` : unavailable}
-        </span>
+        {contextKnown ? (
+          <span className="context-inspector-ring-value">{`${display.percent}%`}</span>
+        ) : null}
       </TooltipButton>
       {popover && typeof document !== "undefined"
         ? createPortal(popover, document.body)

@@ -909,6 +909,9 @@ may be retained while exactly one workspace supplies the visible shell context.
 - The context usage inspector keeps one muted line for the newest checkpoint,
   shown while its panel is open — the count and summary cost sit below the
   compact model/tool usage summaries without adding explanatory copy.
+- When context occupancy is unknown, the composer retains the neutral ring
+  and its inspector button but omits the adjacent value instead of showing a
+  dash. Known occupancy, including zero, displays its normal percentage.
 
 ## 4. Long content collapse / expand
 

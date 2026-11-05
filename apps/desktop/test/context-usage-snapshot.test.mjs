@@ -77,10 +77,11 @@ function render(tokens,display='used',requestUsage=tail.usage,opened=false,optio
  return shell.type(shell.props);
 }
 function nodes(root){return root&&typeof root==='object'?[root,...[].concat(root.props?.children??[]).flatMap(nodes)]:[];}
-test('unknown occupancy renders neither a provider percentage nor a fake full/empty ring',()=>{
+test('unknown occupancy keeps the ring without placeholder text or a fabricated percentage',()=>{
  for(const mode of ['used','remaining']){
   const tree=render(undefined,mode),all=nodes(tree);
-  assert.equal(all.find(n=>n.props?.className==='context-inspector-ring-value').props.children,'—');
+  assert.equal(all.find(n=>n.props?.className==='context-inspector-ring-value'),undefined);
+  assert.ok(all.some(n=>n.props?.className==='context-inspector-ring'));
   assert.equal(tree.props['data-level'],'comfortable');
   const ring=all.find(n=>n.props?.className==='context-inspector-ring-progress');
   assert.equal(ring.props.strokeDashoffset,ring.props.strokeDasharray);
@@ -542,7 +543,7 @@ function displayed(snapshot, checkpoint=mark) { return inspect([tail],{},[],[che
 function ring(snapshot) {
  const view=displayed(snapshot);
  return nodes(render(view?.contextTokens,'used',tail.usage,false,{contextUsageState:view?.contextUsageState}))
-   .find(n=>n.props?.className==='context-inspector-ring-value').props.children;
+   .find(n=>n.props?.className==='context-inspector-ring-value')?.props.children;
 }
 test('installed compaction displays 80%, never estimated 15%, until generation-confirmed 25%',()=>{
  const h=hookHarness();
@@ -583,11 +584,11 @@ test('cold unknown and legacy estimated cache cannot fabricate confirmed occupan
  for(const state of ['awaiting','estimated']) {
   const h=hookHarness();
   h.render();h.requests[0].resolve({status:{...pendingStatus,contextUsageState:state,contextDisplayTokens:undefined}});
-  const cold=await h.flush();assert.equal(ring(cold),'—');
+  const cold=await h.flush();assert.equal(ring(cold),undefined);
   assert.equal(displayed(cold).contextUsageState,state);h.dispose();
  }
  const s=store();write(key(),status,s);
- assert.equal(read(key(),s).contextUsageState,'estimated');assert.equal(ring(read(key(),s)),'—');
+ assert.equal(read(key(),s).contextUsageState,'estimated');assert.equal(ring(read(key(),s)),undefined);
  const data=new Map([['asterdesk.context-estimates.v1',JSON.stringify({a:{fingerprint:key().fingerprint,generation:30,tokens:46800,window:312000,savedAt:1}})]]);
  assert.equal(read(key(),{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)}),undefined);
 });
@@ -598,7 +599,7 @@ test('pending UI labels the old percentage and waiting state in tooltip, accessi
   assert.match(button.props.tooltip,/usageContextBeforeCompaction/);
   assert.match(button.props.ariaLabel,/usageContextAwaiting/);
   assert.ok(all.some(n=>n.props?.role==='status'));
-  assert.equal(all.find(n=>n.props?.className==='context-inspector-ring-value').props.children,tokens===undefined?'—':'80%');
+  assert.equal(all.find(n=>n.props?.className==='context-inspector-ring-value')?.props.children,tokens===undefined?undefined:'80%');
  }
  assert.ok(!nodes(render(78000,'used',tail.usage,true,{contextUsageState:'actual'})).some(n=>n.props?.role==='status'));
 });
