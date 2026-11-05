@@ -15040,3 +15040,23 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Select one or multiple candidates, close with Escape/close button, and reopen: selections survive; close is not skip or decline. Submit still requires an explicit action. Preserve custom answers, multi-question next/previous/skip and all-decline behavior.
 - Verify dialog focus trapping, focus restoration, background scroll lock and cleanup on unmount/request replacement, disabled/submitting controls, and arrow keys not hijacking typing. Images remain viewable when answer controls become disabled; successful/failed image state survives candidate changes and close/reopen. Automatic image loading and navigation must not select or submit; isolated source links remain intact.
 - Shared QuestionCard is used by desktop assistant, normal desktop chat and remote web; regression checks must cover the actual assistant Composer path. Installed application acceptance remains separate from isolated browser fixtures.
+
+
+### Generic choice viewport centering and lateral navigation (2026-11-05)
+
+- Run `apps/desktop/test/fixtures/choice-card-browser-check.cjs` with production globals/resets and assistant-conversation > composer-dock > composer-stack ancestry. Optionally set `ASTERDESK_PRODUCTION_CSS` to a shipped renderer stylesheet extracted into scratch; the fixture overlays only the owned rich-choice rules. No real profile, installed application or network research is needed.
+- At 1311x800, 930x575, 390x600 and 700x320 in light/dark, assert both dialog center coordinates within 1px of viewport center and all four bounds inside the viewport. Collapsed preview fills the Composer track, not a left-aligned fixed-width inset.
+- Header children are only the question and close. Previous/next flank the expanded candidate region, never form a top button strip; the optional position counter belongs in the footer. Image, description, facts and isolated source remain directly available without folds.
+- Assert no horizontal overflow in dialog, detail or footer. Long text reflows and scrolls. Every footer button is hit-testable after scrolling; short windows use a single dialog scroll surface and retain reachable description, custom input and submit controls.
+- Retain single/multi/custom drafts and candidate position through close/reopen, selection-free navigation/source opening, image failure/loading/read-only states, HTTPS/no-referrer/no collapsed prefetch, pending/error/retry, request replacement, focus trapping/restoration and reduced-motion behavior. Unit fixtures additionally enforce header/navigation structure and multi/custom draft retention.
+- Keep installed-release acceptance distinct from these isolated browser assertions; compare runtime screenshots and computed layout before claiming the reported runtime-specific cause is proven.
+
+
+### Assistant historical decision receipts (2026-11-05)
+
+1. Resolve a rich assistant asktool question containing multiple candidates, verified source links and explicit unknown facts. A compact title/status/chevron receipt remains at the tool's transcript position; unrelated tool payloads remain hidden and duplicate tool snapshots produce one receipt.
+2. Open it and verify the original options, descriptions and exact selected/custom answers. Navigate candidates and multiple questions, close/reopen, and confirm no submit/skip/decline controls, no mutable inputs and no resolution IPC. Keyboard Enter must not submit again.
+3. Reload the serialized tool row / revisit the assistant session and repeat. All-null legacy results say no recorded selection, not declined; failed results never become answered. A prose-only assistant summary cannot create a decision receipt.
+4. Force a bounded display preview of a result larger than 4096 characters. The generic receipt remains visible, no detail request occurs while collapsed, and opening fetches only that exact message. Loading, missing detail, retry and stale response after session/source switch must not expose partial/other-session answers.
+5. While collapsed, no external image request occurs. Opening and candidate navigation load only the current validated HTTPS image; source links remain independent and images can fail without losing original text/answers. History viewing never authorizes purchase or new work.
+6. Check light/dark, narrow/short viewport, focus return and side-navigation layout using production styles. Installed application, actual persisted-session reload/restart and real-model acceptance remain separate from synthetic tests.

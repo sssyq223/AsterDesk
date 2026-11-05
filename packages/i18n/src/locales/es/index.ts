@@ -1627,6 +1627,16 @@ sklm: {
     "queued_other": "{{count}} más solicitudes están esperando"
   },
   "askTool": {
+    decisionAnswered: "Respondido",
+    decisionUnanswered: "Sin selección registrada",
+    decisionInterrupted: "Sin confirmar",
+    decisionReadOnly: "Historial de solo lectura",
+    recordedAnswer: "Respuesta registrada",
+    nextQuestion: "Siguiente pregunta",
+    decisionHistory: "Registro de decisión",
+    historyLoading: "Cargando la decisión original…",
+    historyUnavailable: "Los detalles originales no están disponibles. No se puede confirmar ninguna respuesta.",
+    historyDetails: "Ver original",
     browseChoices: "Explorar opciones",
     closeChoices: "Cerrar opciones",
     candidateCount: "Opciones: {{count}}",

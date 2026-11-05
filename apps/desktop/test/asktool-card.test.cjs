@@ -104,3 +104,27 @@ test('unsafe image URLs fall back to usable text-only options without an image',
   assert.equal(imageIn(h.render()),undefined,imageUrl);
  }
 });
+
+test('rich dialog header is only the question and close; navigation flanks expanded content',()=>{
+ const h=harness([richQuestion]);byClass(h.render(),'asktool-stack-front').props.onClick();
+ const tree=h.render(),heading=byClass(tree,'asktool-dialog-heading'),nav=byClass(tree,'asktool-candidate-nav');
+ assert.deepEqual(heading.props.children.map(n=>n.type),['h2','button']);
+ assert.equal(heading.props.children[0].props.children,q.question);
+ assert.deepEqual(nav.props.children.map(n=>n.type),['button','div','button']);
+ assert.equal(nav.props.children[1].props.className,'asktool-candidate-detail');
+ assert.equal(nav.props.children[0].props['aria-label'],'askTool.previousCandidate');
+ assert.equal(nav.props.children[2].props['aria-label'],'askTool.nextCandidate');
+ assert.ok(byClass(byClass(tree,'asktool-dialog-footer'),'asktool-candidate-position'));
+ assert.ok(!all(nav).some(n=>n.type==='details'||n.type==='summary'));
+});
+test('multi selections and custom draft survive closing and reopening the side-navigation dialog',()=>{
+ const h=harness([{...richQuestion,multiSelect:true}]);byClass(h.render(),'asktool-stack-front').props.onClick();
+ options(h.render())[0].props.onClick();byLabel(h.render(),'askTool.nextCandidate').props.onClick();
+ options(h.render())[0].props.onClick();openCustom(h,'Retained custom answer');
+ byClass(h.render(),'asktool-dialog-close').props.onClick();assert.deepEqual(h.sent,[]);
+ byClass(h.render(),'asktool-stack-front').props.onClick();
+ assert.equal(customInput(h).props.value,'Retained custom answer');assert.equal(options(h.render())[0].props['aria-checked'],true);
+ byLabel(h.render(),'askTool.previousCandidate').props.onClick();assert.equal(options(h.render())[0].props['aria-checked'],true);
+ all(h.render()).find(n=>n.props?.variant==='primary').props.onClick();
+ assert.deepEqual(h.sent[0][1].answers,[[...q.options,'Retained custom answer']]);
+});
