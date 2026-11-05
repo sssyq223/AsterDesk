@@ -31,14 +31,18 @@ test('labels are localized and invalid dates do not render', () => {
   assert.equal(label(at(2026, 11, 4), now, 'en-US'), 'today 15:24');
   assert.equal(label('invalid', now), '');
 });
-test('only gaps strictly longer than twelve hours get a label', () => {
+test('only gaps strictly longer than six hours get a label', () => {
   const start = new Date(2026, 10, 4, 0).getTime();
-  for (const [gap, show] of [[1, false], [12 * 3600000, false], [12 * 3600000 + 1, true], [-1, false]]) {
+  for (const [gap, show] of [[1, false], [6 * 3600000, false], [6 * 3600000 + 1, true], [(9 * 60 + 5) * 60000, true], [-1, false]]) {
     const date = new Date(start + gap).toISOString();
     const result = breaks([row('previous', 'assistant', new Date(start).toISOString()), row('user', 'user', date)]);
     assert.equal(result.has('user'), true);
     assert.equal(result.get('user'), show ? date : null);
   }
+});
+test('00:45 to 09:50 displays a date separator', () => {
+  const user = row('morning', 'user', at(2026, 11, 5, 9, 50));
+  assert.equal(breaks([row('night', 'assistant', at(2026, 11, 5, 0, 45)), user]).get(user.id), user.createdAt);
 });
 test('compare with immediately preceding message, not the previous user turn', () => {
   const result = breaks([row('old-user', 'user', at(2026, 11, 1)), row('recent-answer', 'assistant', at(2026, 11, 4, 15)), row('new-user', 'user', at(2026, 11, 4, 16))]);

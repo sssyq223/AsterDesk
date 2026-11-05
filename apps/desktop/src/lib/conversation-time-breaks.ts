@@ -1,6 +1,6 @@
 import type { UiMessage } from "@asterdesk/shared";
 
-const HALF_DAY_MS = 12 * 60 * 60 * 1000;
+const CONVERSATION_GAP_MS = 6 * 60 * 60 * 1000;
 
 /** A null value adds turn spacing without a date label. Never guess a page's predecessor. */
 export function conversationTimeBreaks(messages: readonly UiMessage[]): ReadonlyMap<string, string | null> {
@@ -11,7 +11,7 @@ export function conversationTimeBreaks(messages: readonly UiMessage[]): Readonly
     if (message.role === "user" && !message.steering && previous) {
       const at = Date.parse(message.createdAt ?? "");
       const before = Date.parse(previous.createdAt ?? "");
-      result.set(message.id, Number.isFinite(at) && Number.isFinite(before) && at - before > HALF_DAY_MS
+      result.set(message.id, Number.isFinite(at) && Number.isFinite(before) && at - before > CONVERSATION_GAP_MS
         ? new Date(at).toISOString() : null);
     }
     previous = message;

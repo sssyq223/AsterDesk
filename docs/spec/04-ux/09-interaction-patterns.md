@@ -590,8 +590,8 @@ may be retained while exactly one workspace supplies the visible shell context.
 ### Ordinary conversation date separators
 
 - Before a non-steering user message, show a centered, muted date/time separator
-  only when its timestamp is more than twelve hours after the preceding loaded
-  top-level message. Exactly twelve hours does not qualify. Delegate child rows
+  only when its timestamp is more than six hours after the preceding loaded
+  top-level message. Exactly six hours does not qualify. Delegate child rows
   do not supply the predecessor. Missing or invalid timestamps do not invent a
   date, and a page head without its predecessor has no separator.
 - Use local calendar time and a 24-hour HH:mm clock. Labels are today + time,
