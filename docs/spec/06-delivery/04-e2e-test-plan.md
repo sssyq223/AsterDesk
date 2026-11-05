@@ -8659,17 +8659,13 @@ This test plan spec is accepted when:
 - Window restores ≥1000×700 (target 1200×800) if Stage Manager collapses it.
 
 ### US-UI-16 Sidebar footer utility layout
-- On the light/dark home shell, the sidebar footer is a transparent utility
-  band with no separator. Settings, Plugins, and notification actions
-  are grouped on the left, while the build/version chip is right-aligned.
-- The notification Bell remains visible in the left action group with its
-  unread badge and opens the inbox above the footer; the main titlebar has no
-  duplicate Bell.
-- Clicking the build/version chip checks for updates when current, or opens
-  Settings → Info when an actionable update is available.
-- Traffic lights sit at Codex `{x:16,y:16}` with a 46px toolbar; the expanded
-  macOS sidebar places Collapse sidebar at the right in that same
-  row, with no Logo/Home brand or back/forward buttons.
+
+- In light and dark themes, Settings and Theme appear as plain icon-and-text
+  actions on the sidebar surface, with no shared card background, border or shadow.
+- Both controls remain reachable by keyboard. Settings opens the settings page;
+  Theme toggles light/dark and updates its tooltip and accessible label.
+- With a long sidebar list, the footer remains visible at the bottom and the
+  list scrolls independently. Hover/focus feedback does not shift either control.
 
 ### US-UI-17 AsterDesk home hero logo
 - On empty chat home, the 100px `HomeMascotLogo` GIF renders above the title
@@ -9080,6 +9076,11 @@ This test plan spec is accepted when:
   affordance.
 
 ### E2E-SIDEBAR-global-pinned-conversations
+
+- With 12 pinned rows and a short window, the pinned section shows its full
+  content height without an internal scrollbar. Scroll the sidebar body to reach
+  the last pin, Projects and ordinary Sessions; no pinned rows are clipped by a
+  section height cap. Repeat with a tall window and a single pin.
 
 - Seed an old pinned conversation in project A, today's unpinned conversation
   and eleven other normal rows in A, a pinned conversation in collapsed project

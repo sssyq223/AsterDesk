@@ -255,7 +255,9 @@ may be retained while exactly one workspace supplies the visible shell context.
   survive. This does not remove repository files, project/session data, agent Git
   operations or the Review surface; project details no longer poll Git summaries.
 - **Pin** toggles presentation priority. Pinned projects/conversations appear
-  before unpinned rows within the selected secondary order. In the sidebar, a
+  in a content-height section with no internal scrollbar or viewport-height cap;
+  the sidebar body owns scrolling for pins, projects and ordinary sessions.
+  Pins precede unpinned rows within the selected secondary order. In the sidebar, a
   pinned project replaces its Folder glyph with a filled accent Star so its
   state remains recognizable without opening its overflow menu.
 - **Archive** is non-destructive. Archived rows are hidden by default,
@@ -413,23 +415,14 @@ may be retained while exactly one workspace supplies the visible shell context.
   scroll of anything behind them. An empty item list never opens a
   surface.
 
-### 1.6 Local profile footer
+### 1.6 Sidebar utility footer
 
-- The `44px` profile trigger toggles the menu; its chevron and
-  `aria-expanded` state change together.
-- The `280px` menu opens `8px` above the transparent footer band. Opening it
-  moves focus to the first actionable row after the non-interactive identity
-  header and divider.
-- `ArrowDown` / `ArrowUp` wrap among Settings, Logs, and Theme. `Home` and
-  `End` move to the first and last action.
-- `Escape` closes the menu and restores focus to the profile trigger. A pointer
-  press outside closes it without stealing focus from the pointer target.
-- Selecting Settings, Logs, or Theme closes the menu before performing the
-  action. Theme applies the next theme value without reopening the menu.
-- The separate `32px` Help button bypasses the profile menu and navigates
-  directly to Settings → Info.
-- Collapsing the sidebar closes the menu and restores the collapsed rail's
-  normal navigation state.
+- Settings and Theme are plain icon-and-text actions on the sidebar background.
+  Their shared container has no card fill, border, shadow or rounded enclosure.
+- Settings opens Settings; Theme toggles the current light/dark appearance and
+  retains the existing tooltip and accessible action label. Both remain keyboard
+  focusable, with ordinary button hover/focus feedback and a 32px hit height.
+- The footer stays at the bottom independently of sidebar content scrolling.
 
 ### 1.7 Notification inbox (D117)
 
