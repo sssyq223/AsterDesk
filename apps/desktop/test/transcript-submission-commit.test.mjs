@@ -79,7 +79,12 @@ window.resultPromise = (async () => {
       samples.at(-1).firstFrame={runway:runway(),top:scroller().scrollTop,offset:rowOffset()};
       check(initialReserve>0, 'first user-row commit has runway: '+JSON.stringify(samples.at(-1)));
       check(!writes.some(w=>w.runway===0), 'no unreserved tail write in insertion commit or first frame');
-      if (reduced) check(Math.abs(samples.at(-1).offset-148.8)<1.1, 'first commit uses 20% readable-band target');
+      // An empty transcript has nothing above the prompt, so the first message
+      // sits at the natural top; earlier rows keep the 20% readable band.
+      if (reduced) check(history > 0
+        ? Math.abs(samples.at(-1).offset-148.8)<1.1
+        : Math.abs(samples.at(-1).offset-40)<1.1,
+        'first commit anchors at '+(history>0?'20% readable band':'natural top')+': '+JSON.stringify(samples.at(-1)));
       check(runway()>0, 'queued RAF and dock event keep insertion owner');
       const reserveBeforeRunning=runway();
       phase='running'; running=true; render();
@@ -118,7 +123,7 @@ window.resultPromise = (async () => {
     phase='materialized'; render(); await frame(); await frame();
     if (!initiallyRunning) { check(runway()===0,'unconfirmed mounted user is not a send'); running=true; render(); }
     await frame(); await frame();
-    check(Math.abs(rowOffset()-(40+(height-216-40)*0.2))<1.1 && runway()>0, 'materialized first user owns 20%/80% at '+height+' initialRunning='+initiallyRunning);
+    check(Math.abs(rowOffset()-40)<1.1 && runway()>0, 'materialized first user owns the answer canvas at '+height+' initialRunning='+initiallyRunning);
     const before=rowOffset();
     messages=[...messages,{id:'answer',role:'assistant',content:'First line\nSecond line',timestamp:2}]; running=false;
     render(); await frame(); await frame();

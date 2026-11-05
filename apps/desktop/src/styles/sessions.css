@@ -11,15 +11,18 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
+  /* A compact numeral chip, not a plate: it sits on the row baseline next to
+     13px labels, so it stays small and centers its own digit. */
+  min-width: 16px;
+  height: 16px;
   margin-left: auto;
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: var(--radius-full);
   background: var(--ds-accent);
   color: var(--ds-accent-foreground);
   font-size: var(--text-xs);
   font-weight: var(--font-weight-semibold);
+  line-height: 1;
 }
 
 /* -------------------------------------------------------------------------
@@ -708,6 +711,21 @@
 .session-rename-dialog-description {
   margin: 5px 0 0;
   color: var(--ds-text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+/* A blocked/error notice is body copy in the same type ramp as the
+ * description above it, not a browser-default paragraph. Without this it
+ * inherits the 16px UA size and 1em margins, so a two-sentence reason sits at
+ * a visibly larger size than the sentence introducing it. The tint carries the
+ * warning; the type stays in the dialog's ramp. */
+.session-rename-dialog-notice {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in oklab, var(--ds-warning) 8%, transparent);
+  color: var(--ds-text-primary);
   font-size: var(--text-sm);
   line-height: var(--leading-body);
 }

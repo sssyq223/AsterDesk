@@ -77,15 +77,9 @@ function render(tokens,display='used',requestUsage=tail.usage,opened=false,optio
  return shell.type(shell.props);
 }
 function nodes(root){return root&&typeof root==='object'?[root,...[].concat(root.props?.children??[]).flatMap(nodes)]:[];}
-test('unknown occupancy keeps the ring without placeholder text or a fabricated percentage',()=>{
+test('unknown occupancy renders no entry so a new conversation shows no empty ring',()=>{
  for(const mode of ['used','remaining']){
-  const tree=render(undefined,mode),all=nodes(tree);
-  assert.equal(all.find(n=>n.props?.className==='context-inspector-ring-value'),undefined);
-  assert.ok(all.some(n=>n.props?.className==='context-inspector-ring'));
-  assert.equal(tree.props['data-level'],'comfortable');
-  const ring=all.find(n=>n.props?.className==='context-inspector-ring-progress');
-  assert.equal(ring.props.strokeDashoffset,ring.props.strokeDasharray);
-  assert.ok(!all.find(n=>n.type==='button').props.ariaLabel.includes('%'));
+  assert.equal(render(undefined,mode),null);
  }
  const known=nodes(render(259431)).find(n=>n.props?.className==='context-inspector-ring-value');assert.equal(known.props.children,'83%');
 });
@@ -593,13 +587,13 @@ test('cold unknown and legacy estimated cache cannot fabricate confirmed occupan
  assert.equal(read(key(),{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)}),undefined);
 });
 test('pending UI labels the old percentage and waiting state in tooltip, accessibility and open inspector',()=>{
- for(const tokens of [249600,undefined]) {
-  const all=nodes(render(tokens,'used',tail.usage,true,{contextUsageState:'awaiting'}));
-  const button=all.find(n=>n.type==='button');
-  assert.match(button.props.tooltip,/usageContextBeforeCompaction/);
-  assert.match(button.props.ariaLabel,/usageContextAwaiting/);
-  assert.ok(all.some(n=>n.props?.role==='status'));
-  assert.equal(all.find(n=>n.props?.className==='context-inspector-ring-value')?.props.children,tokens===undefined?undefined:'80%');
- }
+ const all=nodes(render(249600,'used',tail.usage,true,{contextUsageState:'awaiting'}));
+ const button=all.find(n=>n.type==='button');
+ assert.match(button.props.tooltip,/usageContextBeforeCompaction/);
+ assert.match(button.props.ariaLabel,/usageContextAwaiting/);
+ assert.ok(all.some(n=>n.props?.role==='status'));
+ assert.equal(all.find(n=>n.props?.className==='context-inspector-ring-value')?.props.children,'80%');
+ // Still waiting for the first estimate: no entry at all, not an empty ring.
+ assert.equal(render(undefined,'used',tail.usage,true,{contextUsageState:'awaiting'}),null);
  assert.ok(!nodes(render(78000,'used',tail.usage,true,{contextUsageState:'actual'})).some(n=>n.props?.role==='status'));
 });

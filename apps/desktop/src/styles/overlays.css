@@ -556,10 +556,16 @@
 
 .toast-action {
   flex: 0 0 auto;
-  padding: 4px 8px;
+  /* Match the message's first line box exactly: the row is top-aligned, so
+     vertical padding would sink the label below the sentence it belongs to. */
+  padding: 0 8px;
+  height: calc(var(--text-md) * var(--leading-compact-plus));
+  display: inline-flex;
+  align-items: center;
   border-radius: var(--radius-2xs);
   color: var(--ds-accent);
   font-size: var(--text-md);
+  line-height: var(--leading-compact-plus);
 }
 .toast-action:hover { background: var(--ds-bg-hover); }
 .toast-action:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 2px; }

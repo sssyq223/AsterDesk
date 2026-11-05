@@ -421,6 +421,11 @@ function SessionContextUsageInspector({
     </div>
   ) : null;
 
+  // No percentage, no entry: a new conversation and a compaction that is still
+  // waiting for a fresh estimate have no number to report, and an empty ring
+  // read as a broken gauge. The trigger appears with its first real estimate.
+  if (!contextKnown) return null;
+
   return (
     <div
       className="context-inspector"

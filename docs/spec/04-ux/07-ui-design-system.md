@@ -190,6 +190,7 @@ All color references in components use **semantic token names**, never raw hex v
 | `--color-accent` | `#FFFFFF` (dark) / `#1a1c1f` (light) | inverted gray ink | Primary accent, CTA |
 | `--color-accent-hover` | `#EDEDED` (dark) / `#303030` (light) | gray-100 / gray-700 | Accent hover |
 | `--color-accent-soft` | `#AFAFAF` (dark) / `#5d5d5d` (light) | gray-300 / gray-500 | Soft accent, links |
+| `--color-accent-foreground` | `#0d0d0d` (dark) / `#FFFFFF` (light) | gray-1000 / gray-0 | Ink on a solid accent fill: badge numerals, filled chips, checkmarks. Must stay defined in both themes — an undefined foreground makes filled numerals inherit body ink and read as a solid dot. |
 | `--color-success` | `#22C55E` | `text-green-500` | Success, run complete |
 | `--color-warning` | `#F59E0B` | `text-amber-500` | Warning, caution |
 | `--color-error` | `#EF4444` | `text-red-500` | Error, denied |

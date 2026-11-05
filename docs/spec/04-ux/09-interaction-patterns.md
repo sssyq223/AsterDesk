@@ -666,8 +666,10 @@ may be retained while exactly one workspace supplies the visible shell context.
   from the submitted prompt's answer runway: short completion must not consume
   that runway or jump the prompt to bottom. A fresh single-user pane without
   earlier history acquires submission ownership only on a running/start signal.
-  When no earlier row permits scrolling to the 20% readable-band target, reserve
-  the missing submission top space independently; completed history is not a send.
+  When no earlier row permits scrolling to the 20% readable-band target, an
+  empty pane anchors its first prompt at the natural top instead of reserving
+  fabricated band space above it; the whole viewport below is that prompt's
+  answer canvas. Completed history is not a send.
   On runway exhaustion, release only the bottom reserve: keep first-turn top
   geometry until real overflow can absorb its removal in the same followed
   bottom write. Retained-pane reveal and resize obey that guard; manual reading
@@ -909,9 +911,12 @@ may be retained while exactly one workspace supplies the visible shell context.
 - The context usage inspector keeps one muted line for the newest checkpoint,
   shown while its panel is open — the count and summary cost sit below the
   compact model/tool usage summaries without adding explanatory copy.
-- When context occupancy is unknown, the composer retains the neutral ring
-  and its inspector button but omits the adjacent value instead of showing a
-  dash. Known occupancy, including zero, displays its normal percentage.
+- When context occupancy is unknown, the composer renders no inspector entry
+  at all: no ring and no adjacent value. A new conversation therefore shows a
+  bare composer toolbar, and a compaction waiting for its refreshed estimate
+  does not display an empty gauge. Known occupancy, including zero, displays
+  the ring with its normal percentage; the open panel still marks genuinely
+  unavailable provider fields with a dash.
 
 ## 4. Long content collapse / expand
 

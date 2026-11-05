@@ -1762,8 +1762,11 @@ Single message render — either user (plaintext) or assistant (markdown streami
   assistant request, not the sum of the visual tool-loop (D347, D355).
   Occupancy and remaining capacity instead use the effective runtime context
   estimate or its identity- and generation-matched display cache; historical
-  provider usage is never a substitute. Unknown occupancy displays `—`, not
-  zero. Opening an existing session starts status alongside the bounded message
+  provider usage is never a substitute. Unknown occupancy displays `—` inside
+  the open panel, not zero, and the composer entry itself stays hidden until
+  the first real occupancy exists: a new conversation and a compaction still
+  awaiting its refreshed estimate show no ring and no percentage rather than an
+  empty gauge. Opening an existing session starts status alongside the bounded message
   page, without sending a prompt or creating an Agent. A validated status that
   finishes first is published atomically with the loaded page; a slower or failed
   status never delays the transcript or introduces a hidden loading veil. Exact
@@ -2729,6 +2732,19 @@ reasoning-level control.
   Revalidation and older-page prepends are idempotent by message id, so leaving
   and re-entering a session cannot display a second copy of an existing user
   row.
+- Withdrawal dialog type ramp: the latest-turn withdrawal dialog uses `--text-lg`
+  for its title, `--text-sm` with `--leading-body` for both its description and
+  its blocked/error notice. A blocked notice must not fall back to browser-default
+  paragraph type — an unstyled `role="alert"` paragraph renders at the UA 16px
+  size, four steps above the 12px description directly above it, so a two-sentence
+  reason visually overpowers the sentence that introduces it. The notice is a
+  `--text-sm` tinted block (`--ds-warning` at 8%, `--radius-xs`) with a 10px gap
+  above it, and it carries the warning through tint rather than a larger type size.
+- Withdrawal dialog blocked state: when the round cannot be withdrawn, the dialog
+  replaces its description instead of stacking a notice under it. The description
+  promises "撤回后可以重新提问", which is false in the blocked state. `aria-describedby`
+  follows the rendered paragraph, so it names the notice id when the description
+  is absent and never points at a missing node.
 - Shift+Enter: newline in textarea. Cmd/Ctrl+Enter sends when Enter-to-send is off. IME composition and an open autocomplete menu still take precedence over send.
 - Placeholder guidance: the initially rendered context starts on its welcome copy and remains
   unchanged while the page/session context, draft, focus, and IME state change.

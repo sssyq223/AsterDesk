@@ -295,8 +295,14 @@ export function useTranscriptScroll({
     let rowTop = row.getBoundingClientRect().top - scrollerRect.top + scroller.scrollTop;
     const anchorOffset = submittedTurnAnchorOffsetRef.current?.userId === latestUser.id
       ? submittedTurnAnchorOffsetRef.current.top : undefined;
+    // Nothing above the prompt means there is no earlier row to keep in view.
+    // Fabricating the 20% reading band there only pushes a brand-new
+    // conversation's first message down under empty space, so anchor that
+    // prompt at the natural top and let the viewport itself be its answer
+    // canvas. A transcript that already shows earlier rows keeps the band.
+    const hasEarlierContent = rowTop > topInset + 1;
     const desiredOffset = anchorOffset ?? topInset + Math.max(0, scroller.clientHeight - bottomInset - topInset) * 0.2;
-    const topSpace = Math.max(0, desiredOffset - rowTop);
+    const topSpace = hasEarlierContent ? Math.max(0, desiredOffset - rowTop) : 0;
     if (topSpace > 0) {
       submittedTopSpaceRef.current = { paddingTop: content.style.paddingTop, space: topSpace };
       content.style.paddingTop = `${topInset + topSpace}px`;

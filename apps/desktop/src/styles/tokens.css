@@ -109,6 +109,11 @@
   --ds-accent: var(--gray-0);
   --ds-accent-hover: var(--gray-100);
   --ds-accent-soft: var(--gray-300);
+  /* Ink that reads on top of a solid `--ds-accent` fill: badge numerals,
+     checkmarks and other filled chips. Light theme's accent is dark navy, so
+     it takes white ink; the dark theme's accent is near-white and takes deep
+     ink. Without this token those numerals inherited body ink and vanished. */
+  --ds-accent-foreground: var(--gray-1000);
   --ds-file-link: #78a9ff;
   --ds-file-link-hover: #9bbfff;
   /* Focus rings / resize affordances. Tied to the accent so themes stay monochrome. */
@@ -286,6 +291,7 @@
   --ds-accent: #172334;
   --ds-accent-hover: #243246;
   --ds-accent-soft: #52667b;
+  --ds-accent-foreground: var(--gray-0);
   --ds-file-link: #285fa8;
   --ds-file-link-hover: #1f4f90;
   --ds-focus: var(--ds-accent);
