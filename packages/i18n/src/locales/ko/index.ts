@@ -74,6 +74,9 @@ export const ko = {
     dismissHint: "Esc로 닫기",
   },
   menu: {
+    cut: "잘라내기",
+    copy: "복사",
+    paste: "붙여넣기",
     file: "파일",
     edit: "편집",
     view: "보기",

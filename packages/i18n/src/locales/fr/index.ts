@@ -65,6 +65,9 @@ export const fr = {
     "dismissHint": "Échap pour fermer"
   },
   "menu": {
+    "cut": "Couper",
+    "copy": "Copier",
+    "paste": "Coller",
     "file": "Fichier",
     "edit": "Modifier",
     "view": "Afficher",

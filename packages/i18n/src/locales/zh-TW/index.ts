@@ -67,6 +67,9 @@ export const zhTW = {
     dismissHint: "Esc 關閉",
   },
   menu: {
+    cut: "剪下",
+    copy: "複製",
+    paste: "貼上",
     file: "檔案",
     edit: "編輯",
     view: "檢視",

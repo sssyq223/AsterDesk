@@ -1,5 +1,5 @@
 import { workPanelGuestBackend, workPanelSurfaces } from "../work-panel-surface";
-import { app, BrowserWindow, nativeImage, nativeTheme, screen, type Tray } from "electron";
+import { app, BrowserWindow, Menu, nativeImage, nativeTheme, screen, type Tray } from "electron";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import {
   MAC_TRAFFIC_LIGHT_POSITION,
   type CloseBehavior,
 } from "@asterdesk/shared";
+import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import type { BrowserPane } from "../browser-view";
 import type { HostProcess } from "../host-process";
 import type { Logger } from "../logger";
@@ -82,6 +83,7 @@ export type WindowMenuRendererReadyGate = {
 
 export type WindowLifecycleDependencies = {
   state: WindowLifecycleState;
+  getLocale: () => string;
   dataDir: string;
   windowMinWidth: number;
   windowMinHeight: number;
@@ -109,6 +111,7 @@ export type WindowLifecycleDependencies = {
 
 export async function createWindow({
   state: windowState,
+  getLocale,
   dataDir,
   windowMinWidth,
   windowMinHeight,
@@ -214,6 +217,15 @@ export async function createWindow({
     },
   });
   const window = windowState.mainWindow;
+  window.webContents.on("context-menu", (_event, { isEditable, editFlags }) => {
+    if (!isEditable) return;
+    const labels = catalogs[resolveLocale(getLocale())].menu;
+    Menu.buildFromTemplate([
+      { role: "cut", label: labels.cut, enabled: editFlags.canCut },
+      { role: "copy", label: labels.copy, enabled: editFlags.canCopy },
+      { role: "paste", label: labels.paste, enabled: editFlags.canPaste },
+    ]).popup({ window });
+  });
   workPanelSurfaces.setWindow(window);
   if (process.platform === "win32") {
     const iconPath = windowsIconPath();

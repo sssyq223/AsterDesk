@@ -65,6 +65,9 @@ export const es = {
     "dismissHint": "Esc para descartar"
   },
   "menu": {
+    "cut": "Cortar",
+    "copy": "Copiar",
+    "paste": "Pegar",
     "file": "Archivo",
     "edit": "Editar",
     "view": "Ver",

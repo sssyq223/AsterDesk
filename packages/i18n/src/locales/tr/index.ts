@@ -74,6 +74,9 @@ export const tr = {
     dismissHint: "Kapatmak için Esc",
   },
   menu: {
+    cut: "Kes",
+    copy: "Kopyala",
+    paste: "Yapıştır",
     file: "Dosya",
     edit: "Düzen",
     view: "Görünüm",

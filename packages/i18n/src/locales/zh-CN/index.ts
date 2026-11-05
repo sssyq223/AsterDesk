@@ -67,6 +67,9 @@ export const zhCN = {
     dismissHint: "Esc 关闭",
   },
   menu: {
+    cut: "剪切",
+    copy: "复制",
+    paste: "粘贴",
     file: "文件",
     edit: "编辑",
     view: "视图",

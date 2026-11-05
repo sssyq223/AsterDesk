@@ -316,6 +316,7 @@ export function createApplicationLifecycle({
 
   function createWindowForLifecycle(): Promise<void> {
     return createWindow({
+      getLocale: () => appearanceState.updaterLocale || app.getLocale(),
       state: state,
       dataDir,
       windowMinWidth,

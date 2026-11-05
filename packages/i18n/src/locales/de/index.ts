@@ -65,6 +65,9 @@ export const de = {
     "dismissHint": "Esc zum Schließen"
   },
   "menu": {
+    "cut": "Ausschneiden",
+    "copy": "Kopieren",
+    "paste": "Einfügen",
     "file": "Datei",
     "edit": "Bearbeiten",
     "view": "Anzeigen",

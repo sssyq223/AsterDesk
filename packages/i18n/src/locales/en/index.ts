@@ -72,6 +72,9 @@ export const en = {
     dismissHint: "Esc to dismiss",
   },
   menu: {
+    cut: "Cut",
+    copy: "Copy",
+    paste: "Paste",
     file: "File",
     edit: "Edit",
     view: "View",
