@@ -13,7 +13,6 @@ import { ContextUsageInspector } from "../../../components/ContextUsageInspector
 import { TooltipButton } from "../../../components/ui";
 import {
   IconArrowUp,
-  IconBranch,
   IconCheck,
   IconPlus,
   IconPencil,
@@ -65,9 +64,6 @@ export type ComposerToolbarProps = {
   hasDraftContent: boolean;
   abort: AppState["abort"];
   submit: () => Promise<void>;
-  projectBranch?: string;
-  /** Opens the Git work panel; the branch chip is the composer's only handle on it. */
-  openGitWorkspace?: () => void;
 };
 
 /** Composer controls: permission, model, enhancement, and send/stop. */
@@ -102,8 +98,6 @@ export function ComposerToolbar({
   hasDraftContent,
   abort,
   submit,
-  projectBranch,
-  openGitWorkspace,
   assistantSimple = false,
 }: ComposerToolbarProps) {
   const platform = (window.piDesktop?.platform ?? "darwin") as ShortcutPlatform;
@@ -126,18 +120,6 @@ export function ComposerToolbar({
             <IconPlus size={15} aria-hidden="true" />
           </TooltipButton>
         </div>
-        {projectBranch ? (
-          <button
-            type="button"
-            className="composer-branch-chip"
-            title={projectBranch}
-            onClick={openGitWorkspace}
-            disabled={!openGitWorkspace}
-          >
-            <IconBranch size={13} aria-hidden="true" />
-            <span>{projectBranch}</span>
-          </button>
-        ) : null}
         {!assistantSimple ? <AnchoredMenu
           className="composer-permission"
           open={permissionOpen}

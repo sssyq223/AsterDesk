@@ -166,6 +166,22 @@ test("only plugin views are launchable tools", () => {
   assert.equal(isKnownWorkPanelTab(newWorkPanelTab()), true);
 });
 
+test("retired Git tabs cannot reopen or replace review/browser resources", () => {
+  const git = { id: "git", kind: "git" };
+  const browser = browserPluginTab("https://example.com");
+  const review = toolWorkPanelTab("review");
+  const state = { tabs: [browser, git, review], activeTabId: "git" };
+  const cleaned = sanitizeWorkPanelTabsState(state);
+  assert.deepEqual(cleaned, { tabs: [browser, review], activeTabId: "review" });
+  assert.deepEqual(openWorkPanelTabState(cleaned, git), cleaned);
+  assert.deepEqual(replaceWorkPanelTabState(cleaned, browser.id, git), cleaned);
+  const context = { ...state, open: true, fileRequest: null };
+  const restored = switchWorkPanelContextState({ old: context }, undefined, emptyWorkPanelContext(), "old");
+  assert.deepEqual(restored.visible.tabs.map(tab => tab.kind), ["plugin", "review"]);
+  assert.equal(restored.visible.activeTabId, "review");
+  assert.deepEqual(sanitizeWorkPanelTabsState({ tabs: [git], activeTabId: "git" }), { tabs: [], activeTabId: null });
+});
+
 test("a host-chosen project file prefers the bundled file view", () => {
   // A plan or goal artifact is project markdown the host opens for the user, so
   // it lands in the same view the user's own file work uses. The bundle is

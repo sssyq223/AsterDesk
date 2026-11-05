@@ -38,7 +38,6 @@ import {
   IconChevronLeft,
   IconClose,
   IconDiff,
-  IconBranch,
   IconFileText,
   IconGlobe,
   IconPanelMaximize,
@@ -49,7 +48,6 @@ import {
 import { ReviewTab } from "./ReviewTab";
 import { FilesTab } from "./FilesTab";
 import { PluginViewTab } from "./PluginViewTab";
-import { GitWorkspacePanel } from "./GitWorkspacePanel";
 import { SubagentPanel } from "./SubagentPanel";
 import type { SubagentPanelSelection } from "../../lib/subagent-panel";
 import {
@@ -66,7 +64,6 @@ const TAB_ICONS = {
   new: IconPlus,
   review: IconDiff,
   file: IconFileText,
-  git: IconBranch,
   plugin: IconPlug,
 } as const;
 
@@ -142,7 +139,6 @@ function tabLabel(
     return view?.title ?? tab.resource ?? t("panel.tabs.plugin");
   }
   if (tab.kind === "new") return t("panel.new.title");
-  if (tab.kind === "git") return t("project.gitTitle");
   if (tab.kind !== "file") return t(`panel.tabs.${tab.kind}`);
   const path = tab.resource ?? "";
   return path.split("/").filter(Boolean).pop() || t("panel.tabs.file");
@@ -177,12 +173,6 @@ function workPanelTools(
 ): WorkPanelTool[] {
   // Host-owned tools stay next to plugin-contributed views in the launcher.
   return [
-    {
-      id: "git",
-      tab: toolWorkPanelTab("git"),
-      label: t("project.gitTitle"),
-      icon: IconBranch,
-    },
     {
       id: "review",
       tab: toolWorkPanelTab("review"),
@@ -1089,17 +1079,6 @@ export function WorkPanel({
               aria-labelledby={`work-panel-tab-${activeTab.id}`}
             >
               <FilesTab />
-            </div>
-          )}
-          {!subagentPanel && activeTab?.kind === "git" && (
-            <div
-              key={activeTab.id}
-              id={`work-panel-surface-${activeTab.id}`}
-              className="work-panel-tabpane"
-              role="tabpanel"
-              aria-labelledby={`work-panel-tab-${activeTab.id}`}
-            >
-              <GitWorkspacePanel />
             </div>
           )}
           {!subagentPanel &&

@@ -20,9 +20,6 @@ import {
 } from "@asterdesk/shared";
 import { useAppStore } from "../stores/app-store";
 import { latestTurnContextInspector } from "../lib/latest-turn-context";
-import { resolveProjectBranch } from "../lib/project-branch";
-import { loadRecentProjects } from "../lib/recent-projects";
-import { toolWorkPanelTab } from "../lib/work-panel-tabs";
 import { isActivePlanExecution } from "../lib/plan-mode-state";
 import { headAsk, queuedAskCount } from "../lib/pending-asks";
 import type { QueuedPrompt } from "../lib/queued-prompts";
@@ -118,9 +115,6 @@ export function Composer({
     nativeSession && activeSessionSummary.capabilities?.canPrompt !== true;
   const nativeInputBlocked = nativeReadOnly || (nativeSession && isRunning);
   const workspacePath = useAppStore((s) => s.workspace?.path ?? "");
-  const workspaceBranch = useAppStore((s) => s.workspace?.branch);
-  const openProjects = useAppStore((s) => s.openProjects);
-  const openGitWorkspace = useAppStore((s) => s.openWorkPanelTab);
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);
   const liveMessages = useAppStore((s) => s.messages);
@@ -154,26 +148,6 @@ export function Composer({
       providers,
       sessionCompactions,
       contextStatus,
-    ],
-  );
-  // The chip must paint with the rest of the toolbar. `workspace.branch` only
-  // lands after the host reads git during a background workspace alignment, so
-  // a session switch rendered every other control first and the chip popped in
-  // a beat later, shoving them aside. Fall back to the branch already recorded
-  // for the session's own project instead of waiting for that round trip.
-  const projectBranch = useMemo(
-    () =>
-      resolveProjectBranch({
-        projectPath: activeSessionSummary?.projectPath,
-        workspace: workspacePath ? { path: workspacePath, branch: workspaceBranch } : null,
-        openProjects,
-        recentProjects: loadRecentProjects(),
-      }),
-    [
-      activeSessionSummary?.projectPath,
-      workspacePath,
-      workspaceBranch,
-      openProjects,
     ],
   );
   const configureActiveSession = useAppStore((s) => s.configureActiveSession);
@@ -706,8 +680,6 @@ export function Composer({
             hasDraftContent={hasDraftContent}
             abort={abort}
             submit={submit}
-            projectBranch={!assistant ? projectBranch : undefined}
-            openGitWorkspace={() => openGitWorkspace(toolWorkPanelTab("git"))}
           />
         </div>
       </div>

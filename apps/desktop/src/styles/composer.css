@@ -564,45 +564,6 @@
   flex: 0 1 auto;
 }
 
-.composer-branch-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 150px;
-  height: 28px;
-  padding: 0 9px;
-  /* A button now, so clear the UA chrome before drawing the chip. */
-  border: 1px solid var(--ds-border-default);
-  border-radius: var(--radius-xs);
-  background: none;
-  font: inherit;
-  color: var(--ds-text-secondary);
-  font-size: var(--text-branch-chip);
-  white-space: nowrap;
-  overflow: hidden;
-  cursor: pointer;
-}
-
-.composer-branch-chip:hover:not(:disabled) {
-  background: var(--ds-bg-hover);
-  color: var(--ds-text-primary);
-}
-
-.composer-branch-chip:disabled {
-  cursor: default;
-}
-
-.composer-branch-chip:focus-visible {
-  outline: 2px solid var(--ds-accent);
-  outline-offset: 1px;
-}
-
-.composer-branch-chip span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .composer-right {
   justify-content: flex-end;
 }

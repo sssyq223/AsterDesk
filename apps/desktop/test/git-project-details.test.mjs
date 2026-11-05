@@ -61,13 +61,13 @@ test("parses linked Git worktrees and strips refs/heads from branch labels", () 
   );
 });
 
-test("project details expose the read-only Git surface through Main IPC", () => {
+test("read-only Git IPC remains available without a project-details UI", () => {
   assert.match(protocolSource, /projectGitDetails:\s*"asterdesk\/project\/gitDetails"/);
   assert.match(apiSource, /projectGitDetails: \(path: string\)/);
   assert.match(workspaceIpcSource, /handle\(IPC\.invoke\.projectGitDetails/);
   assert.match(workspaceIpcSource, /managedProjectPath\(input\.path\)/);
   for (const marker of ["gitRepository", "gitWorktrees", "gitCommits", "gitWorkspace"]) {
-    assert.match(detailSource, new RegExp(`t\\("project\\.${marker}"`));
+    assert.doesNotMatch(detailSource, new RegExp(`t\\("project\\.${marker}"`));
   }
   assert.match(gitProjectSource, /--date=iso-strict/);
   assert.match(gitProjectSource, /%P%x1f%s/);

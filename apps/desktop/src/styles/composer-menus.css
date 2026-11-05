@@ -764,16 +764,6 @@
   .composer-toolbar .composer-right { display: contents; }
   /* Collapse secondary labels to their icon affordances. Tooltips and aria
    * labels keep the full descriptions for discoverability. */
-  .composer-toolbar .composer-branch-chip {
-    width: 28px;
-    max-width: 28px;
-    flex: 0 0 28px;
-    justify-content: center;
-    gap: 0;
-    padding-inline: 0;
-  }
-
-  .composer-toolbar .composer-branch-chip > span,
   .composer-toolbar .composer-permission .mode-chip > span {
     display: none;
   }

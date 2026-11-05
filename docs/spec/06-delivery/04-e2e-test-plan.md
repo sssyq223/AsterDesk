@@ -2479,25 +2479,19 @@ identify the platform validation still needed.
 - **Milestone**: M4
 - **Status**: Unit-covered (`settings-project-archive.test.mjs`, `project-archive.test.mjs`, `sidebar-navigation.test.mjs`); rendered scenario Draft
 
-#### E2E-038a: Project chat exposes bounded Git repository details
+#### E2E-038a: Git workspace UI retirement
 
-- **Preconditions**: App running with a registered local Git project that has
-  one linked worktree, at least one commit, and one pending workspace change;
-  a second registered non-Git folder is also available.
-- **Steps**: 1) Open a chat that belongs to a registered Git project. 2) Confirm
-  the lower-left status shows the project and current branch. 3) Click it to
-  open the right-side Git workspace. 4) Inspect repository/branch/HEAD,
-  worktrees, recent commits, and workspace file totals. 5) Open a temporary
-  chat and confirm the project branch status is absent.
-- **Expected**: The chat keeps the project/session context visible while
-  showing the sanitized remote and bounded Git summaries; refresh is scoped to
-  the active registered project and stale results do not replace another
-  selected session. Temporary chats do not show a branch status. No commit,
-  stage, reset, or arbitrary-path operation is exposed.
-- **Specs linked**: `00-baseline.md`
-- **Acceptance**: D (project archive and workspace inspection), Quality
-- **Milestone**: M6 follow-up
-- **Status**: Documented; unit/source contract covered, rendered scenario Draft
+- Open a project chat and a temporary chat. Neither composer offers a Git branch
+  chip. Project details retain folder and conversation actions, without Git
+  repository/worktree/commit/change cards or automatic Git detail requests.
+- Open the right-side launcher: Review, Browser and File manager remain; Git
+  workspace is absent. Restore a context containing an active legacy `git` tab:
+  discard only that tab, select a remaining resource or show the empty launcher.
+  Stale open/replace calls cannot revive the retired tab or replace a live resource.
+- Existing repositories, worktrees, project associations, pins and transcripts
+  remain intact. Review and agent Git operations retain their existing contracts.
+- Automated: `git-workspace-ui.test.mjs`, `work-panel-tabs.test.mjs`, and the
+  retained read-only IPC checks in `git-project-details.test.mjs`.
 
 #### E2E-091: Appearance card selects searchable theme and language pickers
 

@@ -240,7 +240,6 @@ export function Sidebar({
   onToggleSidebar,
   onNewTask,
   onOpenSearch,
-  onOpenGitWorkspace,
   sidebarToggleShortcut,
   sidebarWidth,
   widthMax = SIDEBAR_WIDTH_MAX,
@@ -253,7 +252,6 @@ export function Sidebar({
   onToggleSidebar: () => void;
   onNewTask: () => void;
   onOpenSearch: () => void;
-  onOpenGitWorkspace?: () => void;
   sidebarToggleShortcut: string;
   sidebarWidth: number;
   widthMax?: number;

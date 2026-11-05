@@ -1,4 +1,4 @@
-import { type CSSProperties, lazy, type ReactNode, Suspense, useCallback, useEffect } from "react";
+import { type CSSProperties, lazy, type ReactNode, Suspense, useEffect } from "react";
 import { ChatSurface } from "../../components/ChatSurface";
 import { ConversationTopbar } from "../../components/ConversationTopbar";
 import { ExtensionPromptHost } from "../../components/ExtensionPromptDialog";
@@ -17,7 +17,6 @@ import { cx, TooltipButton } from "../../components/ui";
 import { WindowControls } from "../../components/WindowControls";
 import { WorkPanel } from "../../components/workpanel/WorkPanel";
 import { api } from "../../lib/api";
-import { toolWorkPanelTab } from "../../lib/work-panel-tabs";
 import { useAppStore } from "../../stores/app-store";
 import { CollapsedTitlebarActions, RoutePending } from "./chrome";
 import { useAppShellRuntime } from "./useAppShellRuntime";
@@ -83,12 +82,6 @@ export function AppShell() {
     workPanelToggleTooltip,
   } = useAppShellRuntime();
 
-  const openGitWorkspace = useCallback(() => {
-    const state = useAppStore.getState();
-    if (!state.activeSessionId) return;
-    state.openWorkPanelTab(toolWorkPanelTab("git"));
-  }, []);
-
   // Compatibility for a restored/externally supplied legacy page value.
   useEffect(() => {
     if (page === "plugins") useAppStore.getState().setPage("plugins", { record: false });
@@ -118,7 +111,6 @@ export function AppShell() {
               onToggleSidebar={toggleSidebar}
               onNewTask={() => void runMenuCommand("newTask")}
               onOpenSearch={() => setSearchOpen(true)}
-              onOpenGitWorkspace={openGitWorkspace}
               sidebarToggleShortcut={sidebarToggleShortcut}
               sidebarWidth={sidebarWidth}
               widthMax={sidebarWidthMax}

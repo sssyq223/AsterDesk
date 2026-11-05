@@ -91,17 +91,7 @@ test("ordinary and merge nodes use the compact row midpoint, not legacy coordina
   assert.doesNotMatch(graphSource, /cy="18"/);
 });
 
-test("the details card and the workspace tab draw the same graph component", () => {
-  const details = readFileSync(
-    new URL("../src/features/projects/ProjectDetailPanel.tsx", import.meta.url),
-    "utf8",
-  );
-  const workspace = readFileSync(
-    new URL("../src/components/workpanel/GitWorkspacePanel.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.match(details, /<CommitHistory commits=\{gitDetails\.commits\.slice\(0, 6\)\} \/>/);
-  assert.match(workspace, /<CommitHistory commits=\{details\.commits\} \/>/);
+test("the reusable commit history draws compact graph rows", () => {
   const history = readFileSync(new URL("../src/components/workpanel/CommitHistory.tsx", import.meta.url), "utf8");
   assert.match(history, /<CommitGraph row=\{row\} \/>/);
   assert.match(history, /rows\.map\(commitGraphWidth\)/);

@@ -2,7 +2,6 @@ export type WorkPanelTabKind =
   | "new"
   | "review"
   | "file"
-  | "git"
   | "plugin";
 
 export type WorkPanelTab = {
@@ -208,7 +207,7 @@ export function isKnownWorkPanelTab(tab: WorkPanelTab): boolean {
   return (
     Boolean(tab) &&
     (tab.kind === "new" || tab.kind === "review" ||
-      tab.kind === "file" || tab.kind === "git" || tab.kind === "plugin")
+      tab.kind === "file" || tab.kind === "plugin")
   );
 }
 
@@ -240,7 +239,7 @@ export function sanitizeWorkPanelTabsState(
  * they remain visible in the opened-resource section.
  */
 export function isToolWorkPanelTab(tab: WorkPanelTab): boolean {
-  return tab.kind === "git" || tab.kind === "plugin";
+  return tab.kind === "plugin";
 }
 
 export function normalizeWorkPanelFilePath(path: string): string {
@@ -280,6 +279,7 @@ export function openWorkPanelTabState(
   state: WorkPanelTabsState,
   tab: WorkPanelTab,
 ): WorkPanelTabsState {
+  if (!isKnownWorkPanelTab(tab)) return sanitizeWorkPanelTabsState(state);
   const index = state.tabs.findIndex((item) => item.id === tab.id);
   if (index === -1) {
     return { tabs: [...state.tabs, tab], activeTabId: tab.id };
@@ -295,6 +295,7 @@ export function replaceWorkPanelTabState(
   sourceTabId: string,
   tab: WorkPanelTab,
 ): WorkPanelTabsState {
+  if (!isKnownWorkPanelTab(tab)) return sanitizeWorkPanelTabsState(state);
   const sourceIndex = state.tabs.findIndex((item) => item.id === sourceTabId);
   if (sourceIndex < 0) return openWorkPanelTabState(state, tab);
   if (sourceTabId === tab.id) return { ...state, activeTabId: tab.id };

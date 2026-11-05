@@ -249,6 +249,11 @@ may be retained while exactly one workspace supplies the visible shell context.
   removed individually. Saving updates the host-owned group while preserving
   the normalized paths, workspace identity, sessions, transcripts, and on-disk
   folders. A folder with existing chats cannot be removed.
+- The Git workspace UI is retired: project details show folders and sessions,
+  composers omit branch chips, and the work-panel launcher exposes no Git tab.
+  Retained legacy Git tabs are discarded while other tabs and their selection
+  survive. This does not remove repository files, project/session data, agent Git
+  operations or the Review surface; project details no longer poll Git summaries.
 - **Pin** toggles presentation priority. Pinned projects/conversations appear
   before unpinned rows within the selected secondary order. In the sidebar, a
   pinned project replaces its Folder glyph with a filled accent Star so its
