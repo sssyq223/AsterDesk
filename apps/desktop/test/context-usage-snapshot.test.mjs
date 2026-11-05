@@ -16,9 +16,9 @@ const status = {sessionId:'a',isRunning:false,modelId:'m',contextTokens:259431,c
 const key=()=>identity(session,[tail],mark,312000);
 function store(){ let raw=null;return {getItem:()=>raw,setItem:(_,s)=>{raw=s},raw:()=>raw}; }
 
-test('restart restores runtime estimate, never the 180215 historical request peak',()=>{
+test('restart restores confirmed display, never the 180215 historical request peak',()=>{
  const s=store(); assert.equal(inspect([tail],{},[]).contextTokens,undefined);
- write(key(),status,s);const restored=read(key(),s);
+ write(key(),{...status,contextUsageState:'actual',contextDisplayTokens:259431},s);const restored=read(key(),s);
  assert.equal(inspect([tail],{},[],[mark],restored).contextTokens,259431);
  assert.equal(inspect([tail],{},[],[mark],restored).contextWindow,312000);
  assert.equal(restored.isRunning,false); assert.ok(!s.raw().includes('private text'));
@@ -73,7 +73,7 @@ function render(tokens,display='used',requestUsage=tail.usage,opened=false,optio
   if(name==='./ui')return {TooltipButton:'button'};
   return {};
  },exports,{body:{}});
- const shell=exports.ContextUsageInspector({usage:requestUsage??undefined,turnUsage:requestUsage??undefined,contextTokens:tokens,contextImageCount:options.contextImageCount,contextWindow:312000,tools:[]});
+ const shell=exports.ContextUsageInspector({usage:requestUsage??undefined,turnUsage:requestUsage??undefined,contextTokens:tokens,contextUsageState:options.contextUsageState,contextImageCount:options.contextImageCount,contextWindow:312000,tools:[]});
  return shell.type(shell.props);
 }
 function nodes(root){return root&&typeof root==='object'?[root,...[].concat(root.props?.children??[]).flatMap(nodes)]:[];}
@@ -533,4 +533,72 @@ test('cached send continuity refreshes images without allowing old reads or stat
  assert.equal(h.render([session,sent,checkpoint,312000,{...old},true,true])?.contextImageCount,0,'old live generation cannot replace the checkpoint');
  assert.equal(read(key(),h.storage)?.contextTokens,status.contextTokens,'admitted idle-looking status is not persisted');
  h.dispose();
+});
+
+
+const confirmedStatus = { ...status, contextTokens:249600, contextDisplayTokens:249600, contextUsageState:'actual', contextImageCount:6 };
+const pendingStatus = { ...status, contextTokens:46800, contextDisplayTokens:249600, contextUsageState:'awaiting', contextImageCount:0 };
+function displayed(snapshot, checkpoint=mark) { return inspect([tail],{},[],[checkpoint],snapshot); }
+function ring(snapshot) {
+ const view=displayed(snapshot);
+ return nodes(render(view?.contextTokens,'used',tail.usage,false,{contextUsageState:view?.contextUsageState}))
+   .find(n=>n.props?.className==='context-inspector-ring-value').props.children;
+}
+test('installed compaction displays 80%, never estimated 15%, until generation-confirmed 25%',()=>{
+ const h=hookHarness();
+ assert.equal(ring(h.render([session,[tail],mark,312000,confirmedStatus])),'80%');
+ const nextMark={...mark,id:'cp31',generation:31};
+ const installed={...pendingStatus,contextGeneration:31};
+ let snapshot=h.render([session,[tail],nextMark,312000,installed]);
+ assert.equal(ring(snapshot),'80%');assert.equal(snapshot.contextTokens,46800);
+ assert.equal(snapshot.contextImageCount,0);assert.equal(snapshot.contextGeneration,31);
+ const paused={...installed,isRunning:false,currentTurnId:undefined};
+ assert.equal(ring(h.render([session,[tail],nextMark,312000,paused])),'80%');
+ // A stale old request/frame must not end pending or restore old images.
+ snapshot=h.render([session,[tail],nextMark,312000,{...confirmedStatus}]);
+ assert.notEqual(snapshot?.contextUsageState,'actual');
+ const fresh={...installed,contextTokens:78000,contextDisplayTokens:78000,contextUsageState:'actual'};
+ assert.equal(ring(h.render([session,[tail],nextMark,312000,fresh])),'25%');
+ h.dispose();
+});
+test('pending confirmation survives durable display cache and cold reads without overriding the new budget/images',async()=>{
+ const h=hookHarness();write(key(),pendingStatus,h.storage);
+ assert.equal(ring(h.render()),'80%');
+ h.requests[0].resolve({status:{...pendingStatus,contextDisplayTokens:undefined,contextImageCount:2,contextTokens:47000}});
+ const cold=await h.flush();
+ assert.equal(ring(cold),'80%');assert.equal(cold.contextUsageState,'awaiting');
+ assert.equal(cold.contextTokens,47000);assert.equal(cold.contextImageCount,2);
+ assert.equal(read(key(),h.storage).contextDisplayTokens,249600);
+ h.dispose();
+});
+test('pending cache is isolated across sessions, models, providers, generations and revisions',()=>{
+ const s=store();write(key(),pendingStatus,s);
+ for(const scope of [{...session,id:'b'},{...session,modelId:'other'},{...session,providerId:'other'},{...session,updatedAt:'edited'}]) {
+  assert.equal(read(identity(scope,[tail],mark,312000),s),undefined);
+ }
+ assert.equal(read(identity(session,[tail],{...mark,generation:31},312000),s),undefined);
+ assert.equal(read(identity(session,[tail],mark,256000),s),undefined);
+});
+test('cold unknown and legacy estimated cache cannot fabricate confirmed occupancy',async()=>{
+ for(const state of ['awaiting','estimated']) {
+  const h=hookHarness();
+  h.render();h.requests[0].resolve({status:{...pendingStatus,contextUsageState:state,contextDisplayTokens:undefined}});
+  const cold=await h.flush();assert.equal(ring(cold),'—');
+  assert.equal(displayed(cold).contextUsageState,state);h.dispose();
+ }
+ const s=store();write(key(),status,s);
+ assert.equal(read(key(),s).contextUsageState,'estimated');assert.equal(ring(read(key(),s)),'—');
+ const data=new Map([['asterdesk.context-estimates.v1',JSON.stringify({a:{fingerprint:key().fingerprint,generation:30,tokens:46800,window:312000,savedAt:1}})]]);
+ assert.equal(read(key(),{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)}),undefined);
+});
+test('pending UI labels the old percentage and waiting state in tooltip, accessibility and open inspector',()=>{
+ for(const tokens of [249600,undefined]) {
+  const all=nodes(render(tokens,'used',tail.usage,true,{contextUsageState:'awaiting'}));
+  const button=all.find(n=>n.type==='button');
+  assert.match(button.props.tooltip,/usageContextBeforeCompaction/);
+  assert.match(button.props.ariaLabel,/usageContextAwaiting/);
+  assert.ok(all.some(n=>n.props?.role==='status'));
+  assert.equal(all.find(n=>n.props?.className==='context-inspector-ring-value').props.children,tokens===undefined?'—':'80%');
+ }
+ assert.ok(!nodes(render(78000,'used',tail.usage,true,{contextUsageState:'actual'})).some(n=>n.props?.role==='status'));
 });

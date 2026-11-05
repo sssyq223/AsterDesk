@@ -123,3 +123,36 @@ test('failed compaction discards staged image counts',()=>{
  assert.equal(f.get().agentStatuses.s.contextImageCount,6);
  assert.equal(f.get().agentStatuses.s.contextGeneration,1);
 });
+
+
+test('compaction commits display provenance with the new image/generation ledger, not the estimate',()=>{
+ const f=fixture();
+ const actual={contextTokens:80000,contextDisplayTokens:80000,contextUsageState:'actual',contextImageCount:6};
+ const pending={contextTokens:15000,contextDisplayTokens:80000,contextUsageState:'awaiting',contextImageCount:0,contextGeneration:2};
+ f.emit(f.status(1,actual));
+ f.emit({type:'compaction_start',reason:'auto',background:true});
+ f.emit(f.status(2,pending));
+ assert.equal(f.get().agentStatuses.s.contextUsageState,'actual');
+ f.emit({type:'compaction_end',reason:'auto',background:true,ok:true});
+ assert.equal(f.get().agentStatuses.s.contextDisplayTokens,80000);
+ assert.equal(f.get().agentStatuses.s.contextTokens,15000);
+ assert.equal(f.get().agentStatuses.s.contextUsageState,'awaiting');
+ assert.equal(f.get().agentStatuses.s.contextImageCount,0);
+ assert.equal(f.get().agentStatuses.s.contextGeneration,2);
+ f.emit(f.status(3,actual));
+ assert.equal(f.get().agentStatuses.s.contextUsageState,'awaiting');
+ f.emit({type:'error',error:{code:'TURN_ABORTED',message:'paused'}});
+ assert.equal(f.get().agentStatuses.s.contextUsageState,'awaiting');
+ f.emit({type:'agent_start'},'next');
+ f.emit(f.status(1,{...pending,currentTurnId:'next',contextDisplayTokens:25000,contextUsageState:'actual'}),'next');
+ assert.equal(f.get().agentStatuses.s.contextDisplayTokens,25000);
+ assert.equal(f.get().agentStatuses.s.contextUsageState,'actual');
+});
+test('failed compaction never commits a staged display confirmation',()=>{
+ const f=fixture();f.emit(f.status(1,{contextUsageState:'actual',contextDisplayTokens:80000}));
+ f.emit({type:'compaction_start',reason:'auto',background:true});
+ f.emit(f.status(2,{contextGeneration:2,contextUsageState:'awaiting',contextDisplayTokens:80000}));
+ f.emit({type:'compaction_end',reason:'auto',background:true,ok:false});
+ assert.equal(f.get().agentStatuses.s.contextUsageState,'actual');
+ assert.equal(f.get().agentStatuses.s.contextGeneration,1);
+});

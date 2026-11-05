@@ -4341,15 +4341,96 @@ dialog.image-lightbox::backdrop { background:color-mix(in srgb, var(--gray-1000)
   outline-offset: 2px;
 }
 
-/* Generic optional comparison details; text-only asktool layout remains intact. */
-.asktool-choice { min-width:0; }
-.asktool-choice-rich { border:1px solid var(--ds-border-subtle, #d6dce5); border-radius:12px; overflow:hidden; }
-.asktool-choice-content { padding:0 12px 12px; display:grid; gap:10px; overflow-wrap:anywhere; }
-.asktool-choice-content p { margin:0; white-space:pre-wrap; }
-.asktool-choice-content dl { margin:0; display:grid; gap:6px; }
-.asktool-choice-content dl > div { display:flex; gap:10px; flex-wrap:wrap; }
-.asktool-choice-content dt { color:var(--ds-text-secondary, #667085); }
-.asktool-choice-content dd { margin:0; }
-.asktool-choice-image { min-height:64px; display:flex; justify-content:center; align-items:center; }
-.asktool-choice-image img { display:block; max-width:100%; max-height:200px; object-fit:contain; border-radius:8px; }
-.asktool-choice-image button { font:inherit; color:inherit; background:transparent; border:1px solid var(--ds-border-subtle, #d6dce5); border-radius:8px; padding:8px 12px; cursor:pointer; }
+/* Rich choices: a quiet receipt stack, then a single-candidate top-layer dialog.
+   Use host semantic surfaces/type/radii; 4/8px spacing. Plain questions stay in-flow. */
+.asktool-choice { min-width: 0; }
+.asktool-card-compact { max-width: 520px; }
+.asktool-stack { position: relative; isolation: isolate; margin-top: 12px; padding-right: 20px; }
+.asktool-stack-layer {
+  position: absolute; pointer-events: none; border: 1px solid var(--ds-border-subtle);
+  border-radius: var(--radius-md); background: var(--ds-text-muted);
+}
+.asktool-stack-layer-far { inset: 16px 0 16px 24px; opacity: .12; }
+.asktool-stack-layer-near { inset: 8px 10px 8px 12px; opacity: .18; }
+.asktool-stack-front {
+  position: relative; display: grid; gap: 8px; width: 100%; min-width: 0; padding: 16px;
+  border: 1px solid var(--ds-border-subtle); border-radius: var(--radius-md);
+  background: var(--ds-bg-elevated-opaque); color: var(--ds-text-primary);
+  font: inherit; text-align: start; cursor: pointer;
+  transition: border-color 120ms var(--motion-ease-out), transform 160ms cubic-bezier(.2,.8,.2,1);
+}
+.asktool-stack-front:hover:not(:disabled) { border-color: var(--ds-text-muted); transform: translateX(-2px); }
+.asktool-stack-front:active:not(:disabled) { transform: translateX(0); }
+.asktool-stack-meta, .asktool-stack-open { display: flex; justify-content: space-between; gap: 8px; font-size: var(--text-xs); }
+.asktool-stack-meta { color: var(--ds-text-secondary); flex-wrap: wrap; }
+.asktool-stack-title { font-size: var(--text-md); font-weight: var(--font-weight-medium); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.asktool-stack-summary { color: var(--ds-text-secondary); font-size: var(--text-sm); white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.asktool-stack-open { margin-top: 4px; font-weight: var(--font-weight-medium); }
+.asktool-dialog {
+  box-sizing: border-box; width: min(680px, calc(100vw - 32px));
+  height: min(760px, calc(100dvh - 48px)); max-height: calc(100dvh - 48px); max-width: none;
+  margin: auto; padding: 0; border: 1px solid var(--ds-border-subtle); border-radius: var(--radius-lg);
+  background: var(--ds-bg-elevated-opaque); color: var(--ds-text-primary); box-shadow: var(--ds-shadow-dialog);
+  font: inherit; overflow: visible; overscroll-behavior: contain;
+}
+.asktool-dialog[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; animation: asktool-dialog-in 180ms cubic-bezier(.16,1,.3,1); }
+.asktool-dialog::backdrop { background: rgb(0 0 0 / .48); }
+.asktool-dialog-heading { display: flex; align-items: flex-start; gap: 16px; padding: 24px 24px 16px; }
+.asktool-dialog-heading > div { min-width: 0; flex: 1; }
+.asktool-dialog-heading h2 { margin: 8px 0 0; font-size: var(--text-lg); font-weight: var(--font-weight-medium); line-height: var(--leading-normal); overflow-wrap: anywhere; max-height: 15dvh; overflow-y: auto; }
+.asktool-dialog-close, .asktool-candidate-nav button {
+  display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0;
+  border: 1px solid var(--ds-border-subtle); border-radius: var(--radius-sm);
+  background: transparent; color: var(--ds-text-primary); font: inherit; font-size: var(--text-lg); cursor: pointer;
+}
+.asktool-dialog-close:hover, .asktool-candidate-nav button:hover:not(:disabled) { background: var(--ds-bg-hover); }
+.asktool-dialog-close:active, .asktool-candidate-nav button:active:not(:disabled) { background: var(--ds-bg-active); }
+.asktool-candidate-nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 24px 16px; color: var(--ds-text-secondary); font-size: var(--text-sm); }
+.asktool-candidate-detail { min-height: 0; min-width: 0; padding: 20px 24px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; border-block: 1px solid var(--ds-border-subtle); background: var(--ds-tile); overflow-wrap: anywhere; user-select: text; }
+.asktool-candidate-detail h3 { margin: 0 0 16px; font-size: var(--text-lg); font-weight: var(--font-weight-medium); }
+.asktool-choice-content { display: grid; gap: 16px; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-md); line-height: var(--leading-normal); }
+.asktool-choice-content p { margin: 0; white-space: pre-wrap; }
+.asktool-choice-content dl { margin: 0; display: grid; gap: 0; }
+.asktool-choice-content dl > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--ds-border-subtle); }
+.asktool-choice-content dt { color: var(--ds-text-secondary); }
+.asktool-choice-content dd { margin: 0; }
+.asktool-choice-content a { color: var(--ds-text-primary); text-decoration: underline; text-underline-offset: 3px; justify-self: start; }
+.asktool-choice-image { min-height: 112px; display: flex; flex-direction: column; gap: 8px; justify-content: center; align-items: center; border-radius: var(--radius-sm); background: var(--ds-bg-hover); color: var(--ds-text-secondary); }
+.asktool-choice-image img { display: block; max-width: 100%; max-height: 220px; object-fit: contain; border-radius: var(--radius-sm); }
+.asktool-choice-image button { font: inherit; color: var(--ds-text-primary); background: transparent; border: 1px solid var(--ds-border-subtle); border-radius: var(--radius-sm); padding: 12px 16px; cursor: pointer; }
+.asktool-dialog-footer { padding: 16px 24px 24px; min-width: 0; }
+.asktool-dialog-selection { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.asktool-dialog .asktool-dialog-selection .asktool-option { min-height: 44px; border: 1px solid var(--ds-border-subtle); overflow-wrap: anywhere; }
+.asktool-dialog .asktool-dialog-selection .asktool-option.selected { border-color: var(--ds-success); background: color-mix(in oklab, var(--ds-success) 8%, var(--ds-bg-elevated-opaque)); }
+.asktool-dialog-selection .chat-choice-content { min-width: 0; }
+/* The full label is in the scrollable candidate heading; keep the action dock stable. */
+.asktool-dialog-selection .chat-choice-label { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.asktool-selection-summary { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 12px; font-size: var(--text-xs); color: var(--ds-text-secondary); }
+.asktool-selection-summary > :first-child { color: var(--ds-text-primary); }
+.asktool-dialog .asktool-card-actions .btn { min-height: 44px; padding: 8px 16px; }
+.asktool-dialog .asktool-card-actions .btn-ghost { border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--ds-text-secondary); font: inherit; cursor: pointer; }
+.asktool-dialog .asktool-card-actions .btn-ghost:hover:not(:disabled) { background: var(--ds-bg-hover); }
+.asktool-dialog :is(button, a, input, [tabindex]):focus-visible, .asktool-card-compact button:focus-visible { outline: 2px solid var(--ds-accent); outline-offset: 3px; }
+.asktool-dialog button:disabled, .asktool-card-compact button:disabled { opacity: .45; cursor: not-allowed; }
+@keyframes asktool-dialog-in { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
+@media (max-width: 560px) {
+  .asktool-dialog { width: calc(100vw - 24px); height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); }
+  .asktool-dialog-heading { padding: 16px 16px 12px; gap: 8px; }
+  .asktool-candidate-nav { padding: 0 16px 12px; }
+  .asktool-candidate-detail { padding: 16px; }
+  .asktool-dialog-footer { padding: 12px 16px 16px; }
+  .asktool-dialog-selection { grid-template-columns: minmax(0, 1fr); }
+  .asktool-dialog-selection .asktool-option { padding: 8px 12px; }
+}
+/* Landscape/keyboard-constrained windows need one scroll surface, not a
+   fixed action dock that consumes the entire available detail track. */
+@media (max-height: 480px) {
+  .asktool-dialog[open] { display: block; overflow-y: auto; }
+  .asktool-dialog-heading h2 { max-height: none; overflow: visible; }
+  .asktool-candidate-detail { overflow: visible; scrollbar-gutter: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .asktool-dialog[open] { animation: none; }
+  .asktool-stack-front { transition: none; }
+  .asktool-stack-front:hover:not(:disabled) { transform: none; }
+}

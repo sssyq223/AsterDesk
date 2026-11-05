@@ -115,6 +115,10 @@ export function renderTranscript(element: HTMLElement, props: Props) {
 const labels: Record<string, string> = {
  'askTool.title':'需要回答几个问题','askTool.progress':'第 {{current}} / {{total}} 题','askTool.queued':'还有 {{count}} 项','askTool.decline':'全部拒绝','askTool.indicatorLabel':'问题进度','askTool.questionNumber':'问题 {{number}}',
  'askTool.status.answered':'问题 {{number}} 已回答','askTool.status.unanswered':'问题 {{number}} 未回答','askTool.status.skipped':'问题 {{number}} 已跳过','askTool.customOption':'输入其他答案','askTool.customPlaceholder':'输入你的回答','askTool.skip':'跳过','askTool.submit':'提交答案','askTool.next':'下一题',
+ 'askTool.browseChoices':'展开查看选项','askTool.closeChoices':'关闭选项对比','askTool.candidateCount':'共 {{count}} 个选项','askTool.chosenCount':'已选 {{count}} 项',
+ 'askTool.candidatePosition':'第 {{current}} / {{total}} 个选项','askTool.previousCandidate':'上一个选项','askTool.nextCandidate':'下一个选项','askTool.backQuestion':'上一题',
+ 'askTool.selectionHint':'选择仅表示偏好，不代表操作授权。','askTool.submitting':'正在提交…','askTool.imageLoading':'正在加载图片…',
+ 'askTool.loadImage':'加载图片','askTool.imageUnavailable':'图片暂不可用','askTool.viewSource':'查看来源',
  'permission.title':'需要权限','permission.queued':'还有 {{count}} 项','permission.risk.low':'低风险','permission.risk.medium':'中风险','permission.risk.high':'高风险','permission.fromSubagent':'来自 {{agent}}','permission.workspace':'项目：{{workspace}}','permission.temporarySession':'临时会话',
 };
 function translate(key: string, vars: Record<string, unknown> = {}) { return (labels[key] || key).replace(/\{\{(\w+)\}\}/g, (_, name) => String(vars[name] ?? '')); }

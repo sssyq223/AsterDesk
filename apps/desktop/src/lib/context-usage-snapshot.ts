@@ -1,11 +1,12 @@
 import type { AgentStatus, ContextCompactionMark, SessionSummary, UiMessage } from "@asterdesk/shared";
 
 // Display-only cache. Never restores turn state or drives compaction/scheduling.
-const STORAGE_KEY = "asterdesk.context-estimates.v1";
+const STORAGE_KEY = "asterdesk.context-estimates.v2";
 const MAX_ENTRIES = 64;
-export type ContextEstimate = Pick<AgentStatus, "contextTokens" | "contextWindow" | "contextGeneration"> & { isRunning: false };
+export type ContextEstimate = Pick<AgentStatus, "contextTokens" | "contextWindow" | "contextGeneration" | "contextUsageState" | "contextDisplayTokens"> & { isRunning: false };
 export type SnapshotIdentity = { sessionId: string; fingerprint: string; generation: number; modelId?: string };
-type StoredEstimate = { fingerprint: string; generation: number; tokens: number; window: number; savedAt: number };
+type StoredEstimate = { fingerprint: string; generation: number; tokens: number; window: number; savedAt: number;
+  usageState?: AgentStatus["contextUsageState"]; displayTokens?: number };
 type StoragePort = Pick<Storage, "getItem" | "setItem">;
 
 export function contextSnapshotIdentity(
@@ -66,7 +67,11 @@ export function readContextEstimate(identity: SnapshotIdentity | undefined, stor
     const value = readEntries(port)[identity.sessionId];
     if (!value || value.fingerprint !== identity.fingerprint || value.generation !== identity.generation ||
       !Number.isFinite(value.savedAt) || !hasContextEstimate({ contextTokens: value.tokens, contextWindow: value.window })) return undefined;
-    return { isRunning: false, contextTokens: value.tokens, contextWindow: value.window, contextGeneration: value.generation };
+    const usageState = value.usageState === "actual" || value.usageState === "awaiting" ? value.usageState : "estimated";
+    const displayTokens = usageState !== "estimated" && typeof value.displayTokens === "number" &&
+      Number.isFinite(value.displayTokens) && value.displayTokens >= 0 ? value.displayTokens : undefined;
+    return { isRunning: false, contextTokens: value.tokens, contextWindow: value.window, contextGeneration: value.generation,
+      contextUsageState: usageState, contextDisplayTokens: displayTokens };
   } catch { return undefined; }
 }
 export function writeContextEstimate(identity: SnapshotIdentity | undefined, status: AgentStatus | undefined, storage?: StoragePort): void {
@@ -78,10 +83,19 @@ export function writeContextEstimate(identity: SnapshotIdentity | undefined, sta
     let entries: Record<string, StoredEstimate>;
     try { entries = readEntries(port); } catch { entries = {}; }
     const value: StoredEstimate = { fingerprint: identity.fingerprint, generation: identity.generation,
-      tokens: status.contextTokens!, window: status.contextWindow!, savedAt: Date.now() };
+      tokens: status.contextTokens!, window: status.contextWindow!, savedAt: Date.now(),
+      usageState: status.contextUsageState ?? "estimated", displayTokens: status.contextDisplayTokens };
     const previous = entries[identity.sessionId];
+    // A cold reader can reconstruct the new budget without knowing the old
+    // confirmation. Preserve only an exact-identity awaiting display, not images.
+    if (value.usageState === "awaiting" && value.displayTokens === undefined &&
+      previous?.usageState === "awaiting" && previous.fingerprint === value.fingerprint &&
+      previous.generation === value.generation && previous.window === value.window) {
+      value.displayTokens = previous.displayTokens;
+    }
     if (previous?.fingerprint === value.fingerprint && previous.generation === value.generation &&
-      previous.tokens === value.tokens && previous.window === value.window) return;
+      previous.tokens === value.tokens && previous.window === value.window &&
+      previous.usageState === value.usageState && previous.displayTokens === value.displayTokens) return;
     entries[identity.sessionId] = value;
     const bounded = Object.fromEntries(Object.entries(entries).filter(([, entry]) => entry && Number.isFinite(entry.savedAt))
       .sort((a, b) => b[1].savedAt - a[1].savedAt).slice(0, MAX_ENTRIES));

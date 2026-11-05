@@ -60,6 +60,7 @@ function harness(activeSessionId = 'assistant') {
     try { return type(props); } finally { [hooks, cursor] = previous; }
   };
   const react = {
+    useId: () => 'fixture-title',
     useEffect: noop, useLayoutEffect: noop, useMemo: fn => fn(), useRef: value => ({ current: value }),
     useState: initial => {
       const values = hooks, index = cursor++;
@@ -118,13 +119,23 @@ const request = {
 test('assistant event renders rich pending card in real Composer and resolves preference through the interaction slice', async () => {
   const h = harness();
   h.emit({ type: 'asktool_request', request });
-  const tree = h.render({ assistantPresentation: true });
-  assert.ok(nodes(tree).some(n => n.props?.className?.includes('assistant-simple-composer')));
-  assert.ok(nodes(tree).some(n => n.props?.className?.includes('asktool-card')));
+  const collapsed = h.render({ assistantPresentation: true });
+  assert.ok(nodes(collapsed).some(n => n.props?.className?.includes('assistant-simple-composer')));
+  assert.ok(nodes(collapsed).some(n => n.props?.className?.includes('asktool-card')));
+  assert.equal(nodes(collapsed).filter(n => n.type === 'dialog').length, 0, 'rich UI opens only on intent');
+  assert.equal(nodes(collapsed).filter(n => n.type === 'img').length, 0, 'collapsed stacks never fetch images');
+  assert.equal(nodes(collapsed).filter(n => n.props?.role === 'radio').length, 0);
+  nodes(collapsed).find(n => n.props?.className === 'asktool-stack-front').props.onClick();
+  const tree = h.render();
   assert.ok(nodes(tree).some(n => n.type === 'p' && n.props.children === 'Verified candidate'));
   assert.ok(nodes(tree).some(n => n.type === 'dd' && n.props.children === 'Unknown'));
   assert.equal(nodes(tree).find(n => n.type === 'a').props.href, 'https://example.com/a');
-  assert.equal(nodes(tree).filter(n => n.type === 'img').length, 0, 'images require user intent');
+  const image = nodes(tree).find(n => n.type === 'img');
+  assert.equal(image.props.src, 'https://example.com/a.png', 'explicit opening automatically displays the current image');
+  assert.equal(image.props.referrerPolicy, 'no-referrer');
+  assert.ok(!nodes(tree).some(n => n.props?.children === 'askTool.loadImage'));
+  assert.equal(nodes(tree).find(n => n.props?.role === 'radio').props['aria-checked'], false);
+  assert.deepEqual(h.sent, []);
   nodes(tree).find(n => n.props?.role === 'radio').props.onClick();
   nodes(h.render()).find(n => n.props?.variant === 'primary').props.onClick();
   await new Promise(resolve => setImmediate(resolve));

@@ -57,7 +57,7 @@ function fixture(assistantIds = []) {
     retainedSessionIds: ["old"], retainedTranscripts: { old: [message("old")] },
     sessionHistory: {}, runningSessions: { old: true }, isRunning: true,
     agentStatuses: {}, sessionCompactions: {}, sessionTurnTimings: {},
-    transcriptViews: {},
+    transcriptViews: {}, pendingForkSessionIds: {},
     pendingPermissions: { old: [{ id: "permission" }] }, pendingAsks: {},
     sessionOutcomes: {}, sessionMeta: {}, projectMeta: {}, projectCollapsed: {}, pendingForkSessionIds: {},
     notifications: [], unreadNotificationCount: 0,

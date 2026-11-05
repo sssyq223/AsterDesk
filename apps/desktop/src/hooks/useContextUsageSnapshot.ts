@@ -88,8 +88,13 @@ export function useContextUsageSnapshot(
     knownStart: number | undefined; latestStart: number | undefined; messageCount: number | undefined;
     status: AgentStatus | NonNullable<typeof restored>;
   } | undefined>(undefined);
-  const known = live ? status : hasContextEstimate(currentCold) ? currentCold :
+  const observed = live ? status : hasContextEstimate(currentCold) ? currentCold :
     !busy && hasContextEstimate(restored) ? restored : undefined;
+  // Cache continuity may supply only the prior confirmed display, never the
+  // current budget, generation or images. The fingerprint already pins scope.
+  const known = observed?.contextUsageState === "awaiting" && observed.contextDisplayTokens === undefined &&
+    restored?.contextUsageState === "awaiting" && observed.contextWindow === restored.contextWindow
+    ? { ...observed, contextDisplayTokens: restored.contextDisplayTokens } : observed;
   const prior = lastObserved.current;
   const parents = messages.filter(message => !message.parentToolCallId);
   const ids = parents.map(message => message.id);

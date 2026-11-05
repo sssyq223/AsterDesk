@@ -1,7 +1,7 @@
 import { normalizeChoiceDetails } from "@asterdesk/shared";
 import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
-import { clearPreCompactionUsage, checkpointUsageEntries } from "./compaction-usage.js";
+import { actualContextTokens, checkpointDisplayUsage, clearPreCompactionUsage, checkpointUsageEntries, type ContextUsageDisplay } from "./compaction-usage.js";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import {
@@ -2037,6 +2037,12 @@ export class DesktopAgentRuntime {
   private planningState: PlanningState;
   private pendingPlanId?: string;
   private currentAssistant?: UiMessage;
+  private contextUsageDisplay: ContextUsageDisplay = { contextUsageState: "estimated" };
+  private usageRequestGeneration = 0;
+  private usageRequestMessageId?: string;
+  private contextUsageIdentityRevision = 0;
+  private usageRequestIdentityRevision = 0;
+  private usageRequestProvider?: Pick<RuntimeProviderConfig, "id" | "modelId">;
   // Once an accepted user echo follows this bubble, recovery must not rewrite
   // that earlier slot with a reply to the new input (including retryNow).
   private currentAssistantHasSteeringAfter = false;
@@ -2313,6 +2319,7 @@ export class DesktopAgentRuntime {
     this.transcriptHistory = [...(opts.history ?? [])];
     this.fullEntries = this.historyToEntries(this.transcriptHistory);
     this.activeCompaction = opts.compaction;
+    this.contextUsageDisplay = restoredUsageDisplay(this.transcriptHistory, opts.compaction, this.provider, model);
     this.delegationChains.hydrate(
       rebuildChainsFromTranscript(this.transcriptHistory),
     );
@@ -2372,6 +2379,14 @@ export class DesktopAgentRuntime {
     if (this.assistantCoordinator) this.baseSystemPrompt += `\n\n${ASSISTANT_COORDINATOR_PROMPT}${assistantPersonaPrompt(this.assistantPersona)}`;
     this.agent = new Agent({
       streamFn: (m, context, options) => {
+        // Retries of this transport keep its context generation, even if a
+        // checkpoint is installed while the response is in flight.
+        this.usageRequestGeneration = this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0;
+        this.usageRequestIdentityRevision = this.contextUsageIdentityRevision;
+        this.usageRequestProvider = { id: this.provider.id, modelId: this.provider.modelId };
+        // Reserve the eventual transcript id before the first byte arrives, so
+        // a checkpoint can invalidate an older request even without a UI bubble.
+        this.usageRequestMessageId = randomUUID();
         this.setAgentActivity({
           phase: "waiting-model",
           since: Date.now(),
@@ -2958,7 +2973,14 @@ export class DesktopAgentRuntime {
   }
 
   private applyExtensionAgent(agent: RegisteredTrustedExtensionAgent, model: Model<Api>): void {
-    this.provider = this.extensionProviderFor(agent, model);
+    const provider = this.extensionProviderFor(agent, model);
+    const identityChanged = this.provider.id !== provider.id || this.provider.modelId !== provider.modelId ||
+      Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW) !== Math.round(model.contextWindow || DEFAULT_CONTEXT_WINDOW);
+    if (identityChanged) {
+      this.contextUsageIdentityRevision++;
+      this.contextUsageDisplay = { contextUsageState: this.activeCompaction ? "awaiting" : "estimated" };
+    }
+    this.provider = provider;
     this.model = model;
     this.models = createExtensionAgentModels({
       providerId: agent.providerId,
@@ -2969,6 +2991,7 @@ export class DesktopAgentRuntime {
     this.thinkingLevel = clampThinkingLevel(this.provider, this.thinkingLevel);
     this.agent.state.model = model;
     this.agent.state.thinkingLevel = agentThinkingLevel(this.thinkingLevel);
+    if (identityChanged) this.emitContextStatus();
   }
 
   async activateTrustedExtensionAgent(agentKey: string, modelId: string): Promise<boolean> {
@@ -3840,7 +3863,7 @@ export class DesktopAgentRuntime {
     const askTool: AgentTool = {
       name: ASK_TOOL_NAME,
       label: "Ask questions",
-      description: describe(ASK_TOOL_NAME) + " Optional optionDetails adds generic comparison cards keyed by exact option text: description, facts, HTTPS imageUrl and HTTP(S) sourceUrl. Use real retrieved sources, never invent prices, availability, links or images. Selection only returns user preferences, not permission to purchase, pay, book or execute. Images load only on user request. Do not provide custom executable actions.",
+      description: describe(ASK_TOOL_NAME) + " Optional optionDetails adds generic comparison cards keyed by exact option text: description, facts, HTTPS imageUrl and HTTP(S) sourceUrl. Use real retrieved sources, never invent prices, availability, links or images. Selection only returns user preferences, not permission to purchase, pay, book or execute. Explicitly opening the comparison dialog authorizes automatic inline loading of the visible candidate's validated HTTPS image with no referrer; switching candidates loads only the current image. Collapsed cards and hidden candidates do not fetch images; no separate Load image click is required. Do not provide custom executable actions.",
       parameters: Type.Object({
         questions: Type.Array(
           Type.Object({
@@ -7970,6 +7993,13 @@ export class DesktopAgentRuntime {
       details: {
         ...(isRecord(checkpoint.details) ? checkpoint.details : {}),
         usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? checkpoint.throughMessageId,
+        ...(this.usageRequestMessageId || this.currentAssistant?.status === "streaming"
+          ? { usageInvalidMessageIds: [this.usageRequestMessageId, this.currentAssistant?.id].filter(Boolean) } : {}),
+        ...(this.contextUsageDisplay.contextDisplayTokens !== undefined ? {
+          contextUsageBefore: { tokens: this.contextUsageDisplay.contextDisplayTokens,
+            providerId: this.provider.id, modelId: this.provider.modelId,
+            contextWindow: Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW) },
+        } : {}),
       },
     };
     checkpoint = retainCompactionImages(checkpoint, this.fullEntries, checkpoint.throughMessageId, this.activeCompaction,
@@ -7999,6 +8029,7 @@ export class DesktopAgentRuntime {
     }
 
     this.activeCompaction = checkpoint;
+    this.contextUsageDisplay = { ...this.contextUsageDisplay, contextUsageState: "awaiting" };
     this.backgroundCompactionRestartCount = 0;
     this.backgroundCompactionRetryAfter = 0;
     this.backgroundCompactionFailedBoundary = undefined;
@@ -8584,7 +8615,13 @@ export class DesktopAgentRuntime {
             this.goalContinuationInProgress
               ? this.currentAssistant
               : undefined;
-          const retryingAssistant = this.currentAssistantHasSteeringAfter
+          const details = this.activeCompaction?.details;
+          // A genuinely new-generation retry needs a new durable id; otherwise
+          // cold reconstruction would keep invalidating its confirmed usage.
+          const crossesUsageBoundary = recoveryAssistant && isRecord(details) &&
+            this.usageRequestGeneration === checkpointGeneration(details) &&
+            Array.isArray(details.usageInvalidMessageIds) && details.usageInvalidMessageIds.includes(recoveryAssistant.id);
+          const retryingAssistant = this.currentAssistantHasSteeringAfter || crossesUsageBoundary
             ? undefined : recoveryAssistant;
           if (recoveryAssistant && !retryingAssistant && recoveryAssistant.status === "streaming") {
             // Preserve the abandoned partial response before the steering echo.
@@ -8603,7 +8640,7 @@ export class DesktopAgentRuntime {
                 ? retryingAssistant.content
                 : content.text;
           this.currentAssistant = {
-            id: retryingAssistant?.id ?? randomUUID(),
+            id: retryingAssistant?.id ?? this.usageRequestMessageId ?? randomUUID(),
             role: "assistant",
             content: initialText,
             ...(content.hasThinking && content.thinking
@@ -8703,6 +8740,7 @@ export class DesktopAgentRuntime {
           break;
         }
         if (this.currentAssistant && event.message.role === "assistant") {
+          this.usageRequestMessageId = undefined;
           const assistantId = this.currentAssistant.id;
           const content = assistantContent((event.message as any).content);
           // pi-agent-core encodes stream failures in the final message
@@ -9007,8 +9045,9 @@ export class DesktopAgentRuntime {
               : aborted
                 ? "aborted"
                 : "complete",
-            modelId: this.provider.modelId,
-            providerId: this.provider.id,
+            // A model switch cannot relabel accounting from an older request.
+            modelId: this.usageRequestProvider?.modelId ?? this.provider.modelId,
+            providerId: this.usageRequestProvider?.id ?? this.provider.id,
             ...(usage ? { usage } : {}),
             ...(responseDurationMs !== undefined ? { responseDurationMs } : {}),
             ...(responseOutputTokens !== undefined
@@ -9040,6 +9079,12 @@ export class DesktopAgentRuntime {
             }
           } else if (!failed && !aborted && !emptyResponse) {
             this.appendLiveEntry(assistantId, event.message);
+            const tokens = actualContextTokens(event.message);
+            const generation = this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0;
+            if (tokens !== undefined && this.usageRequestGeneration === generation &&
+              this.usageRequestIdentityRevision === this.contextUsageIdentityRevision) {
+              this.contextUsageDisplay = { contextUsageState: "actual", contextDisplayTokens: tokens };
+            }
           } else {
             this.turnHadError = true;
             const continuationContent: AssistantMessage["content"] = [
@@ -9949,6 +9994,7 @@ export class DesktopAgentRuntime {
       modelId: this.provider.modelId,
       contextWindow: Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW),
       contextTokens,
+      ...this.contextUsageDisplay,
       contextImageCount: countContextImages(messages),
       contextGeneration,
       ...(this.requestContextDiagnostics
@@ -10213,11 +10259,25 @@ function countContextImages(messages: AgentMessage[]): number {
       : 0
   ), 0);
 }
+
+function restoredUsageDisplay(
+  history: UiMessage[], checkpoint: ContextCompactionRecord | undefined,
+  provider: RuntimeProviderConfig, model: ReturnType<typeof buildProviderModel>,
+): ContextUsageDisplay {
+  // Keep the full boundary ledger, but remove accounting from other models,
+  // delegates and unsuccessful requests. Replay normalization is budget-only.
+  const entries = restoredHistoryEntries(history.map(message => ({ ...message,
+    usage: !message.parentToolCallId && message.providerId === provider.id && message.modelId === provider.modelId &&
+      message.status === "complete" && !message.isError && !message.error ? message.usage : undefined,
+  })), provider, model);
+  return checkpointDisplayUsage(entries, checkpoint, { providerId: provider.id, modelId: provider.modelId,
+    contextWindow: Math.round(model.contextWindow || DEFAULT_CONTEXT_WINDOW) });
+}
 /** Read-only reconstruction: no Agent instance, tools, host subscriptions or model request. */
 export function estimateRestoredContext(
   history: UiMessage[], checkpoint: ContextCompactionRecord | undefined,
   provider: RuntimeProviderConfig,
-): { contextTokens: number; contextImageCount: number; contextWindow: number; contextGeneration: number } {
+): { contextTokens: number; contextImageCount: number; contextWindow: number; contextGeneration: number } & ContextUsageDisplay {
   const model = buildProviderModel(provider);
   const entries = restoredContextEntries(restoredHistoryEntries(history, provider, model), checkpoint);
   const messages = buildSessionContext(entries, {
@@ -10227,6 +10287,7 @@ export function estimateRestoredContext(
         ?.requiresReasoningContentOnAssistantMessages === true,
   }).messages;
   return {
+    ...restoredUsageDisplay(history, checkpoint, provider, model),
     contextTokens: estimateDurableContextTokens(messages),
     contextImageCount: countContextImages(messages),
     contextWindow: Math.max(1, Math.round(model.contextWindow || DEFAULT_CONTEXT_WINDOW)),
