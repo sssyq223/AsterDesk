@@ -695,8 +695,9 @@ in protocol v11 (D412).
 is active and an optional monotonic `contextGeneration`. Generation zero is the
 original window; every installed checkpoint advances it once. The renderer may
 apply lifecycle fields from an older status frame, but it must not let that
-frame replace context occupancy from a newer generation. `starting` is the prompt handoff; `waiting-model` is the interval
-after a provider request is issued and before the first assistant event;
+frame replace context occupancy from a newer generation. `waiting-model` covers
+initial prompt preparation through the first assistant event, preserving `since`
+when the provider request is dispatched. `starting` is a legacy display alias;
 `preparing` is the gap after a tool batch and before the next provider request;
 `compacting` is an in-progress context checkpoint (threshold, overflow, or
 manual); `recovering` is the silent-turn re-run; `retrying` is an abortable

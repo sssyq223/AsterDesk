@@ -1,4 +1,7 @@
 import type {
+  SidebarPersistenceState,
+  SidebarPreferencesLoad,
+  SidebarPreferencesPatch,
   ActivationScope,
   AgentCapabilityMove,
   AgentCapabilityQuery,
@@ -681,6 +684,10 @@ export const api = {
   runImportModelConfigs: (items: ModelConfigImportCandidate[]) =>
     invoke<ImportRunResult>(IPC.invoke.modelConfigImportRun, items),
   getSettings: () => invoke<AppSettings>(IPC.invoke.settingsGet).then(normalizeSettings),
+  loadSidebarPreferences: (legacy: SidebarPersistenceState) =>
+    invoke<SidebarPreferencesLoad>(IPC.invoke.sidebarPreferencesLoad, legacy),
+  saveSidebarPreferences: (patch: SidebarPreferencesPatch) =>
+    invoke<SidebarPersistenceState>(IPC.invoke.sidebarPreferencesSave, patch),
   setSettings: (settings: AppSettings) =>
     invoke(IPC.invoke.settingsSet, validateSettingsWrite(settings)),
   setAssistantPersona: (assistantPersona: string, assistantTimeAwareness?: boolean, assistantName?: string) => {

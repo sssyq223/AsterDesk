@@ -10,6 +10,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 mod admission;
+mod sidebar_preferences;
 #[cfg(test)]
 mod admission_tests;
 
@@ -1873,6 +1874,15 @@ async fn handle_request(
                 .map_err(|error| rpc_err(1000, error.to_string(), "INTERNAL"))?)
         }
 
+        "sidebarPreferences.load" => {
+            let st = state.lock().await;
+            let preferences = sidebar_preferences::load(&st.db, params["legacy"].clone())?;
+            Ok(json!({ "dataDirectory": st.data_dir.to_string_lossy(), "preferences": preferences }))
+        }
+        "sidebarPreferences.save" => {
+            let st = state.lock().await;
+            sidebar_preferences::save(&st.db, params["patch"].clone())
+        }
         "settings.get" => {
             let st = state.lock().await;
             let stored = st

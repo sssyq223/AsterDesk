@@ -116,6 +116,8 @@ export const IPC = {
     projectOpenFolder: "asterdesk/project/openFolder",
     projectGitDetails: "asterdesk/project/gitDetails",
     settingsGet: "asterdesk/settings/get",
+    sidebarPreferencesLoad: "asterdesk/sidebarPreferences/load",
+    sidebarPreferencesSave: "asterdesk/sidebarPreferences/save",
     settingsSet: "asterdesk/settings/set",
     dataDirGet: "asterdesk/dataDir/get",
     dataDirSet: "asterdesk/dataDir/set",

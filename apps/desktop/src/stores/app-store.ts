@@ -58,6 +58,9 @@ import {
 } from "../lib/session-create";
 import {
   rememberProject,
+  loadRecentProjects,
+  cacheRecentProjects,
+  configureRecentProjectPersistence,
   renameRecentProject,
   setProjectPinned,
 } from "../lib/recent-projects";
@@ -83,6 +86,10 @@ import {
 } from "../lib/sidebar-session-status";
 import {
   loadSidebarPreferences,
+  cacheSidebarPreferences,
+  configureSidebarPersistence,
+  readSidebarOutbox,
+  writeSidebarOutbox,
   projectIsArchived,
   projectIsCollapsed,
   projectIsPinned,
@@ -98,6 +105,7 @@ import {
   type SessionMeta,
   type SessionSort,
 } from "../lib/sidebar-preferences";
+import { createSidebarPreferencesSync } from "../lib/sidebar-preferences-sync";
 import { settleStoppedAssistantMetrics } from "../lib/context-usage";
 import { formatToolValue } from "../lib/tool-display";
 import { withReviewChangeState } from "../lib/workspace-review";
@@ -421,6 +429,15 @@ const runtimeStoreAccess: StoreAccess = {
     storeAccess.set(update);
   },
 };
+const sidebarSync = createSidebarPreferencesSync({
+  legacy: { ...initialSidebarPreferences, recentProjects: loadRecentProjects() },
+  transport: { load: api.loadSidebarPreferences, save: api.saveSidebarPreferences },
+  readOutbox: readSidebarOutbox,
+  writeOutbox: writeSidebarOutbox,
+  onError: (error) => runtimeStoreAccess.set({ error: error instanceof Error ? error.message : String(error) }),
+});
+configureSidebarPersistence(sidebarSync.saveSidebar);
+configureRecentProjectPersistence(sidebarSync.saveRecentProjects);
 const sessionRuntime: SessionRuntime = createSessionRuntime(runtimeStoreAccess);
 const catalogRuntime: CatalogRuntime = createCatalogRuntime();
 const interactionRuntime: InteractionRuntime = createInteractionRuntime();
@@ -587,6 +604,7 @@ export const useAppStore = create<AppState>((set, get) => {
         api.listPlugins(),
         api.listNotifications({ limit: 200 }),
         api.pendingPlans(),
+        sidebarSync.initialize(),
       ]);
       const bootstrapResult = await settleBootstrapRequests(
         settingsRequest,
@@ -607,7 +625,25 @@ export const useAppStore = create<AppState>((set, get) => {
         plugins,
         notifications,
         pendingPlansResult,
+        sidebarPreferences,
       ] = bootstrapResult.snapshot;
+      // The database is authoritative before decorating sessions or restoring tabs.
+      cacheSidebarPreferences(sidebarPreferences);
+      cacheRecentProjects(sidebarPreferences.recentProjects);
+      manuallyRenamedSessionIds.clear();
+      for (const [id, meta] of Object.entries(sidebarPreferences.sessionMeta)) {
+        if (meta.manualTitle) manuallyRenamedSessionIds.add(id);
+      }
+      set({
+        ...sidebarPreferences,
+        sessionView: {
+          ...sidebarPreferences.sessionView,
+          sortBy: sidebarPreferences.sessionView.sort,
+          showArchived: sidebarPreferences.sessionView.archived,
+        },
+        projectCollapsed: Object.fromEntries(Object.entries(sidebarPreferences.projectMeta)
+          .filter(([, meta]) => meta.collapsed).map(([path]) => [path, true])),
+      });
       if (version.protocolVersion !== PROTOCOL_VERSION) {
         set({
           error: `Protocol mismatch: UI ${PROTOCOL_VERSION} vs app ${version.protocolVersion}`,
@@ -707,6 +743,7 @@ export const useAppStore = create<AppState>((set, get) => {
         );
       }
       saveSidebarPreferences(preferencesFromState(get()));
+      await sidebarSync.flush();
       if (currentWorkspace?.path) {
         rememberProject({
           path: currentWorkspace.path,

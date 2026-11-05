@@ -15081,6 +15081,21 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Prompt regression covers the shared authorized memory lifecycle; real-model writing quality remains a separate acceptance check.
 
 
+### Sidebar database migration (2026-11-05)
+
+- In isolated data and renderer directories, seed legacy session pins, retained
+  projects, project labels/collapse state and recent-project history. Launch the
+  packaged app and verify initial sidebar hydration and database persistence.
+- Change pins and retained projects through normal store actions. Relaunch with
+  a fresh renderer profile and the same database; verify the changes survive.
+- Explicit unpins, closed projects and empty lists must not be resurrected by
+  stale legacy cache. Session content remains intact.
+- Exercise serialized rapid edits, failed-write retry, pending-write recovery
+  and rejection of an outbox belonging to another data directory. Invalid Host
+  patches must not partially mutate the saved document.
+- Never use production data for destructive fixtures or stop an existing user
+  process to run the isolated packaged-app check.
+
 ### Generic choice cards (2026-10-31)
 - Use asktool with optional optionDetails keyed by exact options; compare goods, destinations or plans without domain-specific actions. Legacy text-only prompts must remain unchanged.
 - Desktop and remote use the shared QuestionCard. Verify images request no network before an explicit load click, image failures retain selection, sources open without changing answers, and long facts fit a 390px viewport.

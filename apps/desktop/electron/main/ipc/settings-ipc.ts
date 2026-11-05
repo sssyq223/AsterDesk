@@ -60,6 +60,15 @@ export function registerSettingsIpc({
     return normalizeSettings(settings);
   });
 
+  handle(IPC.invoke.sidebarPreferencesLoad, async (legacy: unknown) => {
+    if (!host) throw new Error("host unavailable");
+    return host.call("sidebarPreferences.load", { legacy });
+  });
+  handle(IPC.invoke.sidebarPreferencesSave, async (patch: unknown) => {
+    if (!host) throw new Error("host unavailable");
+    return host.call("sidebarPreferences.save", { patch });
+  });
+
   handle(IPC.invoke.dataDirGet, async () => ({
     path: dataDir,
     restartRequired: false,

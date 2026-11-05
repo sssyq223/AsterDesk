@@ -5,6 +5,19 @@
 > visual tokens: [07-ui-design-system](07-ui-design-system.md); behavior:
 > [09-interaction-patterns](09-interaction-patterns.md).
 
+## Sidebar persistence
+
+Session/project pins, archive state, manual ordering, project display names and
+collapse state, retained open-project paths, recent-project history and sidebar
+sort/filter choices are persisted in the Host SQLite database. Renderer cache is
+not authoritative. On first upgrade, sanitized legacy localStorage seeds the
+database once; subsequent launches use the database even when lists are empty.
+Every corresponding user operation schedules an immediate serialized save.
+Failed saves show an error and retry with a data-directory-scoped local outbox.
+Reopening with a fresh renderer profile restores the saved organization from the
+same application data directory. Conversation records continue using their
+existing Host persistence, and a full migration includes the complete data directory.
+
 ## 1. Goal
 
 A clear, restrained, developer-first workbench: one window, one active

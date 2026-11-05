@@ -69,5 +69,6 @@ export * from "./types/lan-remote.js";
 export * from "./types/relay-remote.js";
 
 export * from "./sidebar-snapshot.js";
+export * from "./sidebar-preferences.js";
 
 export * from "./assistant-tasks.js";
