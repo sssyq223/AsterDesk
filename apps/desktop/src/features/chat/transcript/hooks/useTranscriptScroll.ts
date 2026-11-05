@@ -138,6 +138,7 @@ export function useTranscriptScroll({
   const wasRunningRef = useRef(freshFirstUser && paneVisible ? false : presentingTurn);
   const submittedTurnRunwayRef = useRef(0);
   const submittedTurnAnchorOffsetRef = useRef<{ userId: string; top: number } | undefined>(undefined);
+  const submittedTurnReadingPositionRef = useRef(false);
   const submittedTopSpaceRef = useRef<{ paddingTop: string; space: number; retained?: boolean } | null>(null);
   const submittedMotionRef = useRef<SubmittedScrollMotion | null>(null);
   const submittedMotionStartedRef = useRef(false);
@@ -230,6 +231,7 @@ export function useTranscriptScroll({
     submittedTurnActiveRef.current = false;
     submittedTurnRunwayRef.current = 0;
     submittedTurnAnchorOffsetRef.current = undefined;
+    submittedTurnReadingPositionRef.current = false;
     contentRef.current?.style.removeProperty("--submitted-turn-runway");
     if (retainTopSpace && submittedTopSpaceRef.current) submittedTopSpaceRef.current.retained = true;
     if (contentRef.current && submittedTopSpaceRef.current && !submittedTopSpaceRef.current.retained) {
@@ -237,6 +239,29 @@ export function useTranscriptScroll({
       submittedTopSpaceRef.current = null;
     }
   }, [cancelSubmittedMotion]);
+
+  // A visible tail with space below it is not a request to jump to the bottom.
+  // Adopt the reader's current viewport as the new answer-canvas anchor.
+  const retainSubmittedReadingPosition = useCallback(() => {
+    const el = scrollRef.current;
+    const content = contentRef.current;
+    const anchor = submittedTurnAnchorOffsetRef.current;
+    if (readingWindow || !el || !content || !anchor || submittedTurnRunwayRef.current <= 0) return false;
+    const viewportTop = el.getBoundingClientRect().top;
+    const tailDistance = content.getBoundingClientRect().bottom - viewportTop
+      - submittedTurnRunwayRef.current - el.clientHeight;
+    if (tailDistance > TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX) return false;
+    const row = content.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(anchor.userId)}"]`);
+    if (!row) return false;
+    submittedTurnAnchorOffsetRef.current = { userId: anchor.userId, top: row.getBoundingClientRect().top - viewportTop };
+    submittedTurnReadingPositionRef.current = true;
+    submittedMotionStartedRef.current = true;
+    submittedTurnActiveRef.current = true;
+    userReleasedFollowRef.current = false;
+    pinnedRef.current = false;
+    setShowJump(false);
+    return true;
+  }, [readingWindow]);
 
   // Codex leaves room for the answer below a newly submitted prompt. Keep the
   // prompt near the top of the reading window while the reserve is available;
@@ -288,6 +313,7 @@ export function useTranscriptScroll({
       anchorTop: submittedTurnAnchorOffsetRef.current?.userId === latestUser.id
         ? rowTop - submittedTurnAnchorOffsetRef.current.top
         : undefined,
+      readingPosition: submittedTurnReadingPositionRef.current,
       bottomInset: Math.max(0, (Number.parseFloat(getComputedStyle(content).paddingBottom) || 0) - submittedTurnRunwayRef.current),
     });
     submittedTurnAnchorOffsetRef.current = { userId: latestUser.id, top: rowTop - targetTop };
@@ -412,21 +438,15 @@ export function useTranscriptScroll({
       const el = scrollRef.current;
       const towardBottom = (event.type === "wheel" && (event as WheelEvent).deltaY > 0) ||
         (event.type === "keydown" && !(event as KeyboardEvent).shiftKey && ["ArrowDown", "PageDown", "End", " "].includes(input.key ?? ""));
-      // Return to the real tail without scrolling through abandoned answer space.
-      if (towardBottom && !readingWindow && el && submittedTurnRunwayRef.current > 0 &&
-          el.scrollHeight - submittedTurnRunwayRef.current - el.scrollTop - el.clientHeight <= TRANSCRIPT_REPIN_DISTANCE_PX) {
+      // Keep whatever answer space the reader leaves visible. Even a wheel at
+      // the physical end (no scroll event) must not delete the remaining canvas.
+      if (retainSubmittedReadingPosition()) {
         cancelFollowScroll();
         cancelSubmittedMotion();
         releaseDisclosureAnchor();
         settledHistoryAnchorRef.current = null;
-        clearSubmittedTurnRunway();
-        userReleasedFollowRef.current = false;
-        pinnedRef.current = true;
         followLayoutRef.current = null;
         layoutHeldRef.current = false;
-        scrollToBottom();
-        recordScrollPosition(el.scrollTop);
-        setShowJump(false);
         return;
       }
       // A downward gesture at the physical end emits no native scroll event.
@@ -443,7 +463,7 @@ export function useTranscriptScroll({
       releaseDisclosureAnchor();
       settledHistoryAnchorRef.current = null;
     },
-    [cancelBottomMotion, releaseDisclosureAnchor, cancelFollowScroll, cancelSubmittedMotion, refreshJumpVisibility, readingWindow, clearSubmittedTurnRunway, scrollToBottom, recordScrollPosition],
+    [cancelBottomMotion, releaseDisclosureAnchor, cancelFollowScroll, cancelSubmittedMotion, refreshJumpVisibility, retainSubmittedReadingPosition],
   );
 
   useEffect(() => {
@@ -698,6 +718,17 @@ export function useTranscriptScroll({
       performance.now(),
       lastScrollGestureAtRef.current,
     );
+    if (gesturing && submittedTurnRunwayRef.current > 0 && el.scrollTop !== lastScrollTopRef.current) {
+      if (retainSubmittedReadingPosition()) {
+        lastScrollTopRef.current = el.scrollTop;
+        scheduleFollowScroll();
+        return;
+      }
+      // The reader moved far enough into history that the live tail is offscreen.
+      submittedTurnActiveRef.current = false;
+      userReleasedFollowRef.current = true;
+      pinnedRef.current = false;
+    }
     if (gesturing && userReleasedFollowRef.current && historyLoadRef.current &&
         historyLoadRef.current.firstId === historyPageHead) {
       // Only reader movement may replace the pending anchor. Browser clamping
@@ -724,13 +755,14 @@ export function useTranscriptScroll({
       return;
     }
     if (userReleasedFollowRef.current) {
-      // Input stops reserve positioning but deliberately leaves its padding in
-      // place to avoid a clamp during reading. Repinning must remove that
-      // residual padding even though submittedTurnActive is already false.
+      // Reading older history stops reserve positioning but leaves its padding
+      // in place to avoid a clamp. Repinning at the real tail removes that
+      // residual padding; negative distance still represents visible blank space.
       // Exclude abandoned answer runway, but preserve dock/composer clearance,
       // and never repin an upward step just because it is within the end band.
-      const atRealBottom =
-        el.scrollHeight - submittedTurnRunwayRef.current - el.scrollTop - el.clientHeight <= TRANSCRIPT_REPIN_DISTANCE_PX;
+      const realBottomDistance = el.scrollHeight - submittedTurnRunwayRef.current - el.scrollTop - el.clientHeight;
+      const atRealBottom = realBottomDistance <= TRANSCRIPT_REPIN_DISTANCE_PX &&
+        (submittedTurnRunwayRef.current === 0 || realBottomDistance >= -TRANSCRIPT_SCROLL_ROUNDING_TOLERANCE_PX);
       if (atRealBottom && el.scrollTop >= lastScrollTopRef.current) {
         releaseDisclosureAnchor();
         settledHistoryAnchorRef.current = null;
@@ -807,6 +839,7 @@ export function useTranscriptScroll({
     scheduleFollowScroll,
     scrollToBottom,
     messages,
+    retainSubmittedReadingPosition,
   ]);
 
   // A new user turn starts with a Codex-style reading window. The submitted
@@ -869,6 +902,7 @@ export function useTranscriptScroll({
     cancelSubmittedMotion();
     submittedMotionStartedRef.current = false;
     submittedTurnAnchorOffsetRef.current = undefined;
+    submittedTurnReadingPositionRef.current = false;
     followLayoutRef.current = null;
     layoutHeldRef.current = false;
     submittedTurnActiveRef.current = true;

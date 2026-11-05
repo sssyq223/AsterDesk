@@ -125,6 +125,23 @@
   This is synthetic browser geometry, not real-session or native-app acceptance;
   the reported transient flash is not inferred from a final-layout screenshot.
 
+### E2E-TRANSCRIPT-reader-adjusted-answer-space
+
+- Send a prompt into retained history and stream a short answer. Scroll while
+  unused answer space remains below the live tail: preserve the chosen viewport
+  and let incremental output consume that space. Crossing the composer boundary
+  must start bottom follow with only the new overflow, without a jump to the tail.
+- Repeat with wheel, touch and keyboard input, including a downward wheel at the
+  physical end that emits no native scroll event. Moving far into older history
+  must remain manual even after output overflows. Explicit jump-to-latest still
+  removes unused space and reaches the true tail.
+- Automated coverage: `node scripts/e2e-submitted-runway.mjs` mounts the real hook
+  in isolated offscreen Electron/Chromium with synthetic rows and input events.
+  It measures viewport, answer gap and remaining reserve through streamed growth.
+  `--baseline` loads the HEAD hook for pre-commit comparison. This is browser
+  geometry coverage, not a claim of physical-device input or real-session testing.
+
+
 ### E2E-TRANSCRIPT-pending-page-submission-owner
 
 - Start an older-page request, send a new prompt before it resolves, and stream

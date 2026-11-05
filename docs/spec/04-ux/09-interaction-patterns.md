@@ -680,7 +680,14 @@ may be retained while exactly one workspace supplies the visible shell context.
   Older-page loading preserves the current body and its reading anchor. These
   rules supersede the historical D287 entry veil behavior.
 - Auto-scroll to bottom on each new token group (throttled: check every 100ms, not every token)
-- The first upward manual scroll movement pauses auto-scroll immediately and
+- While submitted answer space remains, a wheel/touch/key/scrollbar gesture
+  with the live tail still visible adopts the reader's chosen viewport offset.
+  Keep that offset as output consumes the remaining space, then hand off to
+  bottom follow only when the output reaches the composer boundary. Even a
+  downward gesture at the physical end must not discard unused answer space.
+  Moving into older history with the tail offscreen pauses this hand-off;
+  explicitly jumping to latest may consume the remaining space immediately.
+- Outside that visible answer space, the first upward manual scroll movement pauses auto-scroll immediately and
   cancels any pending follow frame; small trackpad deltas must not snap back to
   the bottom
 - Sending a new prompt, retrying, or regenerating always re-pins follow mode and jumps to the bottom before the turn continues, even if the user had scrolled up

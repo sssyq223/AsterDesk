@@ -46,6 +46,18 @@ test("a later submitted turn replaces the previous runway measurement", () => {
   );
 });
 
+test("reader-selected answer space can keep the prompt above the viewport and is consumed by output", () => {
+  const base = { rowTop: 1000, anchorTop: 1120, readingPosition: true,
+    clientHeight: 600, bottomInset: 100 };
+  assert.deepEqual(submittedTurnPlacement({ ...base, scrollHeight: 1500 }),
+    { runway: 220, targetTop: 1120 });
+  assert.deepEqual(submittedTurnPlacement({ ...base, scrollHeight: 1800, currentRunway: 220 }),
+    { runway: 140, targetTop: 1120 });
+  assert.deepEqual(submittedTurnPlacement({ ...base, scrollHeight: 1860, currentRunway: 140 }),
+    { runway: 0, targetTop: 1120 });
+  assert.equal(submittedTurnPlacement({ ...base, readingPosition: false, scrollHeight: 1500 }).targetTop, 1000);
+});
+
 test("composer padding does not count as unread transcript below the viewport", () => {
   assert.equal(
     transcriptMeaningfulDistanceFromBottom({

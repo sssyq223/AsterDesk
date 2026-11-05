@@ -95,6 +95,7 @@ export function submittedTurnPlacement({
   topInsetRatio = 0.2,
   topInset = 0,
   anchorTop,
+  readingPosition = false,
 }: {
   rowTop: number;
   scrollHeight: number;
@@ -107,11 +108,14 @@ export function submittedTurnPlacement({
   topInset?: number;
   /** Keep the initial reading position when the dock changes mid-turn. */
   anchorTop?: number;
+  /** A reader-selected offset may place the prompt above the viewport. */
+  readingPosition?: boolean;
 }): SubmittedTurnPlacement {
   const safeTop = Math.max(0, topInset);
   const readableHeight = Math.max(0, clientHeight - Math.max(0, bottomInset) - safeTop);
   const promptTopInset = safeTop + readableHeight * topInsetRatio;
-  const targetTop = Math.min(Math.max(0, rowTop), Math.max(0, anchorTop ?? rowTop - promptTopInset));
+  const requestedTop = Math.max(0, anchorTop ?? rowTop - promptTopInset);
+  const targetTop = readingPosition ? requestedTop : Math.min(Math.max(0, rowTop), requestedTop);
   const intrinsicHeight = Math.max(0, scrollHeight - currentRunway);
   // Underfilled content still needs the missing viewport space. Clamping this
   // difference first incorrectly treats empty viewport pixels as answer body.
