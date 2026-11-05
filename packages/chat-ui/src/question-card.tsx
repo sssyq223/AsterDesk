@@ -65,6 +65,32 @@ type QuestionCardProps = {
   request: { requestId: string; questions: AskToolQuestion[] }; queued?: number; t: Translate;
   onSubmit(answers: Array<string[] | null>): Promise<void>; onError(error: unknown): void; disabled?: boolean;
 };
+export type DecisionReceiptProps = {
+  request: { requestId: string; questions: AskToolQuestion[] };
+  answers: Array<string[] | null> | null;
+  status: "answered" | "unanswered" | "interrupted";
+  /** Open only after an explicit history click has hydrated exact details. */
+  initiallyOpen?: boolean;
+  t: Translate;
+};
+type QuestionCardStateProps = Omit<QuestionCardProps, "onSubmit" | "onError"> &
+  Partial<Pick<QuestionCardProps, "onSubmit" | "onError">> & {
+    history?: Pick<DecisionReceiptProps, "answers" | "status">;
+    initiallyOpen?: boolean;
+  };
+function decisionLabel(status: DecisionReceiptProps["status"], t: Translate) {
+  switch (status) {
+    case "answered": return t("askTool.decisionAnswered", { defaultValue: "Answered" });
+    case "unanswered": return t("askTool.decisionUnanswered", { defaultValue: "Unanswered" });
+    case "interrupted": return t("askTool.decisionInterrupted", { defaultValue: "Not confirmed" });
+  }
+}
+
+/** Immutable transcript receipt: deliberately accepts no resolution callbacks. */
+export function DecisionReceipt({ request, answers, status, t, initiallyOpen = false }: DecisionReceiptProps) {
+  return <QuestionCardState key={JSON.stringify([request, answers, status])}
+    request={request} t={t} history={{ answers, status }} initiallyOpen={initiallyOpen} />;
+}
 const CUSTOM_OPTION = "__asktool_custom__";
 const currentValues = (draft: DraftAnswer): string[] =>
   questionAnswerValues(draft.values, draft.customText, draft.customSelected);
@@ -74,7 +100,7 @@ export function QuestionCard(props: QuestionCardProps) {
   return <QuestionCardState key={JSON.stringify([props.request.requestId, props.request.questions])} {...props} />;
 }
 
-function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled = false }: QuestionCardProps) {
+function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled = false, history, initiallyOpen = false }: QuestionCardStateProps) {
   const [index, setIndex] = useState(0);
   const [drafts, setDrafts] = useState<DraftAnswer[]>(() => request.questions.map(() => ({
     values: [], customSelected: false, customText: "", skipped: false,
@@ -83,7 +109,7 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
   const submitting = useRef(false);
   const alive = useRef(true);
   useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(history && initiallyOpen));
   const [positions, setPositions] = useState<Record<number, number>>({});
   const [images, setImages] = useState<Record<string, ImageState>>({});
   const titleId = useId();
@@ -91,25 +117,32 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
   const currentDraft = drafts[index];
   const details = useMemo(() => normalizeChoiceDetails(current?.optionDetails, current?.options ?? []), [current]);
   const rich = !!details?.length;
-  const candidate = positions[index] ?? 0;
+  // Historical values are read directly, never normalized into editable drafts.
+  const recorded = history?.status !== "interrupted" ? history?.answers?.[index] ?? [] : [];
+  const initialCandidate = history ? Math.max(0, current?.options.findIndex(option => recorded.includes(option)) ?? 0) : 0;
+  const candidate = positions[index] ?? initialCandidate;
   const detailRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { if (detailRef.current) detailRef.current.scrollTop = 0; }, [index, candidate]);
-  const locked = resolving || disabled;
-  const statuses = useMemo(() => drafts.map(draft => draft.skipped ? "skipped" as const
-    : currentValues(draft).length > 0 ? "answered" as const : "unanswered" as const), [drafts]);
+  const locked = !!history || resolving || disabled;
+  const browsingLocked = !history && locked;
+  const statuses = useMemo(() => history ? request.questions.map((_, questionIndex) =>
+    history.answers === null || history.status === "interrupted" ? "interrupted" as const
+      : history.answers[questionIndex]?.length ? "answered" as const : "unanswered" as const)
+    : drafts.map(draft => draft.skipped ? "skipped" as const
+      : currentValues(draft).length > 0 ? "answered" as const : "unanswered" as const), [drafts, history, request.questions]);
   if (!current || !currentDraft) return null;
 
   const changeQuestion = (value: number) => {
-    if (locked) return;
-    setOpen(false);
+    if (browsingLocked || value < 0 || value >= request.questions.length) return;
+    if (!history) setOpen(false);
     setIndex(value);
   };
   const move = (direction: number) => {
-    if (locked) return;
+    if (browsingLocked) return;
     // Keep focus in the dialog when a source/image disappears or an edge arrow becomes disabled.
     if (detailRef.current && (detailRef.current.contains(document.activeElement) ||
       document.activeElement?.closest(".asktool-candidate-nav button"))) detailRef.current.focus({ preventScroll: true });
-    setPositions(previous => ({ ...previous, [index]: Math.max(0, Math.min(current.options.length - 1, (previous[index] ?? 0) + direction)) }));
+    setPositions(previous => ({ ...previous, [index]: Math.max(0, Math.min(current.options.length - 1, (previous[index] ?? initialCandidate) + direction)) }));
   };
   const updateDraft = (update: (draft: DraftAnswer) => DraftAnswer) => {
     if (locked) return;
@@ -130,7 +163,7 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
     return values.length > 0 && !draft.skipped ? values : null;
   });
   const submit = async (nextDrafts = drafts, explicitAnswers?: Array<string[] | null>) => {
-    if (submitting.current || locked) return;
+    if (submitting.current || locked || !onSubmit) return;
     submitting.current = true;
     setResolving(true);
     try {
@@ -139,7 +172,7 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
       if (!alive.current) return;
       submitting.current = false;
       setResolving(false);
-      onError(error);
+      onError?.(error);
     }
   };
   const next = () => {
@@ -173,8 +206,9 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
   const indicators = request.questions.length > 1 && <div className="asktool-indicators" aria-label={t("askTool.indicatorLabel")}>
     {statuses.map((status, statusIndex) => <button key={`${request.requestId}-${statusIndex}`} type="button"
       className={`asktool-indicator ${status} ${statusIndex === index ? "current" : ""}`}
-      aria-label={t(`askTool.status.${status}`, { number: statusIndex + 1 })}
-      aria-current={statusIndex === index ? "step" : undefined} disabled={locked} onClick={() => changeQuestion(statusIndex)} />)}
+      aria-label={history ? `${t("askTool.questionNumber", { number: statusIndex + 1 })}: ${decisionLabel(status === "skipped" ? "unanswered" : status, t)}`
+        : t(`askTool.status.${status}`, { number: statusIndex + 1 })}
+      aria-current={statusIndex === index ? "step" : undefined} disabled={browsingLocked} onClick={() => changeQuestion(statusIndex)} />)}
   </div>;
   const optionButton = (option: string, custom = false) => {
     const selected = custom ? currentDraft.customSelected : currentDraft.values.includes(option);
@@ -206,6 +240,74 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
   const detail = details?.find(item => item.option === option);
   const imageKey = `${index}:${candidate}:${detail?.imageUrl}`;
 
+  const dialog = open && <ChoiceDialog titleId={titleId} onClose={() => setOpen(false)} onMove={move}>
+    <div className="asktool-dialog-heading">
+      <h2 id={titleId}>{current.question}</h2>
+      <button type="button" className="asktool-dialog-close" aria-label={t("askTool.closeChoices")} onClick={() => setOpen(false)} autoFocus>×</button>
+    </div>
+    <div className="asktool-candidate-nav">
+      <button type="button" aria-label={t("askTool.previousCandidate")} disabled={browsingLocked || candidate === 0} onClick={() => move(-1)}>←</button>
+      <div className="asktool-candidate-detail" ref={detailRef} tabIndex={0} role="region" aria-label={option}>
+        <h3>{option}</h3>
+        {history && recorded.includes(option) && <span className="asktool-recorded-badge">{t("askTool.recordedAnswer", { defaultValue: "Recorded answer" })}</span>}
+        <div className="asktool-choice-content">
+          {detail?.imageUrl && <ChoiceImage key={imageKey} url={detail.imageUrl} label={option} state={images[imageKey]} t={t}
+            onState={state => setImages(previous => ({ ...previous, [imageKey]: state }))} />}
+          {detail?.description && <p>{detail.description}</p>}
+          {detail?.facts?.length ? <dl>{detail.facts.map((fact, i) => <div key={i}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl> : null}
+          {detail?.sourceUrl && <a href={detail.sourceUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{t("askTool.viewSource")} <span aria-hidden="true">↗</span></a>}
+        </div>
+      </div>
+      <button type="button" aria-label={t("askTool.nextCandidate")} disabled={browsingLocked || candidate >= current.options.length - 1} onClick={() => move(1)}>→</button>
+    </div>
+    <div className="asktool-dialog-footer">
+      {history ? <>
+        <div className="asktool-history-status" role="status">
+          {decisionLabel(statuses[index] === "skipped" ? "unanswered" : statuses[index], t)}
+          <span>{t("askTool.decisionReadOnly", { defaultValue: "Read-only history" })}</span>
+        </div>
+        {recorded.length > 0 && <ul className="asktool-recorded-answers" aria-label={t("askTool.recordedAnswer", { defaultValue: "Recorded answer" })}>
+          {recorded.map((value, answerIndex) => <li key={answerIndex} className="asktool-recorded-answer">
+            {!current.options.includes(value) && <span className="asktool-recorded-custom">{t("askTool.customOption")}</span>}
+            <span className="asktool-recorded-value">{value}</span>
+          </li>)}
+        </ul>}
+        <div className="asktool-selection-summary">
+          <span className="asktool-candidate-position" role="status" aria-live="polite">{t("askTool.candidatePosition", { current: candidate + 1, total: current.options.length })}</span>
+          {request.questions.length > 1 && <span>{t("askTool.progress", { current: index + 1, total: request.questions.length })}</span>}
+        </div>
+        {indicators}
+        {request.questions.length > 1 && <nav className="asktool-history-navigation" aria-label={t("askTool.indicatorLabel")}>
+          <button type="button" disabled={index === 0} onClick={() => changeQuestion(index - 1)}>{t("askTool.backQuestion")}</button>
+          <button type="button" disabled={index === request.questions.length - 1} onClick={() => changeQuestion(index + 1)}>{t("askTool.nextQuestion", { defaultValue: "Next question" })}</button>
+        </nav>}
+      </> : <>
+        <div className="asktool-dialog-selection" role={current.multiSelect ? "group" : "radiogroup"} aria-label={t("askTool.title")}>
+          {optionButton(option)}{optionButton(t("askTool.customOption"), true)}
+        </div>
+        {customInput}
+        <div className="asktool-selection-summary">
+          <span className="asktool-candidate-position" role="status" aria-live="polite">{t("askTool.candidatePosition", { current: candidate + 1, total: current.options.length })}</span>
+          <span role="status">{chosen}</span><span>{t("askTool.selectionHint")}</span>
+          <button type="button" className="asktool-decline" disabled={locked} onClick={() => void submit(drafts, request.questions.map(() => null))}>{t("askTool.decline")}</button>
+        </div>
+        {actions}
+      </>}
+    </div>
+  </ChoiceDialog>;
+
+  if (history) return <div className="asktool-decision-receipt chat-ui" data-status={history.answers === null ? "interrupted" : history.status}>
+    <button type="button" className="asktool-decision-trigger" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      <svg className="asktool-decision-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+        <rect x="4" y="3" width="16" height="18" rx="3" /><path d="m8 9 2 2 4-4M8 16h8" />
+      </svg>
+      <span className="asktool-decision-title">{request.questions[0].question}</span>
+      <span className="asktool-decision-status">{decisionLabel(history.answers === null ? "interrupted" : history.status, t)}</span>
+      <svg className="asktool-decision-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+    </button>
+    {dialog}
+  </div>;
+
   if (rich) return <section className="asktool-card asktool-card-compact chat-ui chat-confirm-card" role="region" aria-label={t("askTool.title")} aria-busy={resolving}>
     {header}{indicators}
     <div className="asktool-stack">
@@ -219,38 +321,7 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
         <span className="asktool-stack-open">{t("askTool.browseChoices")}<span aria-hidden="true">↗</span></span>
       </button>
     </div>
-    {open && <ChoiceDialog titleId={titleId} onClose={() => setOpen(false)} onMove={move}>
-      <div className="asktool-dialog-heading">
-        <div><div className="asktool-card-progress">{t("askTool.title")}{request.questions.length > 1 ? ` · ${t("askTool.progress", { current: index + 1, total: request.questions.length })}` : ""}</div>
-          <h2 id={titleId}>{current.question}</h2></div>
-        <button type="button" className="asktool-dialog-close" aria-label={t("askTool.closeChoices")} onClick={() => setOpen(false)} autoFocus>×</button>
-      </div>
-      <div className="asktool-candidate-nav">
-        <button type="button" aria-label={t("askTool.previousCandidate")} disabled={locked || candidate === 0} onClick={() => move(-1)}>←</button>
-        <span role="status" aria-live="polite">{t("askTool.candidatePosition", { current: candidate + 1, total: current.options.length })}</span>
-        <button type="button" aria-label={t("askTool.nextCandidate")} disabled={locked || candidate === current.options.length - 1} onClick={() => move(1)}>→</button>
-      </div>
-      <div className="asktool-candidate-detail" ref={detailRef} tabIndex={0} role="region" aria-label={option}>
-        <h3>{option}</h3>
-        <div className="asktool-choice-content">
-          {detail?.imageUrl && <ChoiceImage key={imageKey} url={detail.imageUrl} label={option} state={images[imageKey]} t={t}
-            onState={state => setImages(previous => ({ ...previous, [imageKey]: state }))} />}
-          {detail?.description && <p>{detail.description}</p>}
-          {detail?.facts?.length ? <dl>{detail.facts.map((fact, i) => <div key={i}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl> : null}
-          {detail?.sourceUrl && <a href={detail.sourceUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{t("askTool.viewSource")} <span aria-hidden="true">↗</span></a>}
-        </div>
-      </div>
-      <div className="asktool-dialog-footer">
-        <div className="asktool-dialog-selection" role={current.multiSelect ? "group" : "radiogroup"} aria-label={t("askTool.title")}>
-          {optionButton(option)}{optionButton(t("askTool.customOption"), true)}
-        </div>
-        {customInput}
-        <div className="asktool-selection-summary"><span role="status">{chosen}</span><span>{t("askTool.selectionHint")}</span>
-          <button type="button" className="asktool-decline" disabled={locked} onClick={() => void submit(drafts, request.questions.map(() => null))}>{t("askTool.decline")}</button>
-        </div>
-        {actions}
-      </div>
-    </ChoiceDialog>}
+    {dialog}
   </section>;
 
   return <section className="asktool-card chat-ui chat-confirm-card" role="region" aria-label={t("askTool.title")}>

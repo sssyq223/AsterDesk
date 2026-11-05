@@ -1,6 +1,6 @@
 import type { ReactNode, Ref, ComponentPropsWithRef } from "react";
 export { SharedChatView } from "./shared-chat-view.js";
-export { QuestionCard } from "./question-card.js";
+export { QuestionCard, DecisionReceipt, type DecisionReceiptProps } from "./question-card.js";
 export { Button } from "./button.js";
 export type Translate = (key: string, options?: Record<string, unknown>) => string;
 type DivProps = ComponentPropsWithRef<"div"> & { [key: `data-${string}`]: string | undefined };

@@ -1,6 +1,7 @@
 import type { UiMessage } from "@asterdesk/shared";
 import type { AssistantTurnPart } from "../../../lib/assistant-turns";
 import { assistantWorkLink, type AssistantWorkLink } from "../../../lib/assistant-work-links";
+import { isDecisionMessage } from "../../../lib/decision-record";
 
 /** Read known error envelopes only; never display their raw payloads. */
 function errorText(value: unknown, depth = 0): string {
@@ -32,11 +33,14 @@ export function assistantToolFailure(message: UiMessage): string {
 type AssistantVisiblePart =
   | { kind: "message"; message: UiMessage }
   | { kind: "error"; id: string; text: string }
+  | { kind: "decision"; message: UiMessage }
   | { kind: "work-link"; link: AssistantWorkLink; messageId: string };
 
 export function assistantVisibleParts(parts: readonly AssistantTurnPart[]): AssistantVisiblePart[] {
   const seenErrors = new Set<string>();
   const seenReceipts = new Set<string>();
+  const seenDecisionIds = new Set<string>();
+  const seenDecisionCalls = new Set<string>();
   const visible: AssistantVisiblePart[] = [];
   for (const part of parts) {
     if (part.kind === "message" && part.message.role === "assistant" && part.message.content?.trim()) {
@@ -44,6 +48,16 @@ export function assistantVisibleParts(parts: readonly AssistantTurnPart[]): Assi
     } else if (part.kind === "activity") {
       for (const item of part.items) {
         const message = item.message;
+        // Preserve the durable row's activity position, including unreadable previews.
+        // Decision failures belong to their receipt, not a second generic error.
+        if (isDecisionMessage(message)) {
+          if (!seenDecisionIds.has(message.id) && !(message.toolCallId && seenDecisionCalls.has(message.toolCallId))) {
+            visible.push({ kind: "decision", message });
+          }
+          seenDecisionIds.add(message.id);
+          if (message.toolCallId) seenDecisionCalls.add(message.toolCallId);
+          continue;
+        }
         if (message.status === "error" || message.toolStatus === "error" || message.toolStatus === "denied" || message.error) {
           const text = assistantToolFailure(message);
           if (!seenErrors.has(text)) {

@@ -15,6 +15,7 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
     import {sharedChatCss} from '${root}/packages/shared/src/chat-ui';
     import {en} from '${root}/packages/i18n/src/locales/en';
     import '${root}/apps/desktop/src/styles/globals.css';
+    import '${root}/apps/desktop/src/features/chat/transcript/assistant-conversation.css';
     const style=document.createElement('style'); style.textContent=sharedChatCss; document.head.append(style);
     const t=(key,options={})=>String(key.split('.').reduce((value,k)=>value?.[k],en)||key).replace(/\\{\\{(\\w+)\\}\\}/g,(_,k)=>String(options[k]??k));
     const q={question:'Choose an approach — demo data',options:['Plan A · Guided','Plan B · Independent','Plan C · Discuss first'],optionDetails:[
@@ -36,7 +37,16 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
   const cssPath = path.join(dir, 'app.css');
   const compiled = await compile(fs.readFileSync(cssPath, 'utf8'));
   fs.writeFileSync(cssPath, compiled.build([]));
-  fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html data-theme="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Choice card · isolated production fixture</title><link rel="stylesheet" href="app.css"><style>#fixture-shell{max-width:760px;margin:40px auto;padding:16px}#root{height:auto;background:transparent}#clip{overflow:hidden;max-height:340px;transform:translateZ(0)}</style><main id="fixture-shell"><p>Choice comparison · demo data</p><button id="background">Background control</button><div id="clip"><div id="root"></div></div></main><script src="app.js"></script></html>');
+  // Optionally retain a shipped renderer's exact reset/cascade; overlay only the
+  // owned rich-choice rules. Never edit or launch the installed application.
+  let styles = '<link rel="stylesheet" href="app.css">';
+  if (process.env.ASTERDESK_PRODUCTION_CSS) {
+    fs.copyFileSync(process.env.ASTERDESK_PRODUCTION_CSS, path.join(dir, 'production.css'));
+    const messages = fs.readFileSync(root + '/packages/chat-ui/src/messages.css', 'utf8');
+    fs.writeFileSync(path.join(dir, 'choice-fix.css'), messages.slice(messages.indexOf('/* Rich choices:')));
+    styles = '<link rel="stylesheet" href="production.css"><link rel="stylesheet" href="choice-fix.css">';
+  }
+  fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html data-theme="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Choice card · isolated production fixture</title>' + styles + '<style>#fixture-shell{position:relative;height:100%;padding:24px}#root{height:auto;background:transparent}#clip{transform:translateZ(0)}</style><main id="fixture-shell" class="assistant-conversation"><p>Choice comparison · demo data</p><button id="background">Background control</button><div id="clip" class="composer-dock composer-dock-docked"><div id="root" class="composer-stack"></div></div></main><script src="app.js"></script></html>');
   // Exercise the real remote adapter too, with the production mobile host CSS (no live connection script).
   await build({ entryPoints: [root + '/packages/remote-web/src/mobile-client.ts'], bundle: true, platform: 'node', format: 'cjs', outfile: dir + '/mobile-host.cjs' });
   const hostHtml = require(path.join(dir, 'mobile-host.cjs')).mobileClientHtml({ appVersion: 'fixture', subprotocol: 'fixture' });
@@ -62,27 +72,45 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320" viewBox="0 0 640 320"><rect width="640" height="320" fill="#dbeafe"/><rect x="80" y="64" width="480" height="192" rx="24" fill="#2563eb"/><text x="320" y="172" font-family="sans-serif" font-size="32" text-anchor="middle" fill="white">Plan A · Demo image</text></svg>' });
     });
     const button = name => page.getByRole('button', { name, exact: true });
-    const open = async () => { await page.locator('.asktool-stack-front').click(); await page.getByRole('dialog').waitFor(); };
+    const open = async () => {
+      await page.locator('.asktool-stack-front').click(); await page.getByRole('dialog').waitFor();
+      await page.locator('dialog').evaluate(async element => { await Promise.all(element.getAnimations().map(animation => animation.finished)); });
+    };
     const fresh = async mode => { await page.evaluate(mode => window.renderCase(mode), mode); await page.waitForFunction(() => !document.querySelector('dialog')); };
     const answers = () => page.evaluate(() => window.answers);
+    const reachable = locator => locator.evaluate(e => {
+      const r = e.getBoundingClientRect(), d = e.closest('dialog').getBoundingClientRect();
+      return r.top >= Math.max(0, d.top) && r.bottom <= Math.min(innerHeight, d.bottom) &&
+        r.left >= d.left && r.right <= d.right && e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    });
     const checkLayout = async () => {
       const layout = await page.evaluate(() => {
         const dialog = document.querySelector('dialog'), detail = document.querySelector('.asktool-candidate-detail'), footer = document.querySelector('.asktool-dialog-footer');
-        const d = dialog.getBoundingClientRect(), f = footer.getBoundingClientRect();
+        const d = dialog.getBoundingClientRect(), f = footer.getBoundingClientRect(), c = detail.getBoundingClientRect();
+        const arrows = [...dialog.querySelectorAll('.asktool-candidate-nav > button')].map(e => e.getBoundingClientRect());
         return { x: d.x, right: d.right, y: d.y, bottom: d.bottom, footerBottom: f.bottom, footerTop: f.top,
-          detailBottom: detail.getBoundingClientRect().bottom, width: innerWidth, height: innerHeight,
-          overflow: dialog.scrollWidth > dialog.clientWidth, pageOverflow: document.documentElement.scrollWidth > innerWidth,
+          detailBottom: c.bottom, width: innerWidth, height: innerHeight,
+          sideNavigation: arrows.length === 2 && arrows[0].right <= c.left && arrows[1].left >= c.right && arrows.every(a => a.top >= c.top && a.bottom <= c.bottom),
+          headerChildren: [...dialog.querySelector('.asktool-dialog-heading').children].map(e => e.tagName),
+          overflow: dialog.scrollWidth > dialog.clientWidth || detail.scrollWidth > detail.clientWidth || footer.scrollWidth > footer.clientWidth,
+          pageOverflow: document.documentElement.scrollWidth > innerWidth,
           background: getComputedStyle(dialog).backgroundColor, type: getComputedStyle(dialog.querySelector('h2')).fontSize,
           border: getComputedStyle(dialog.querySelector('.asktool-option')).borderTopWidth };
       });
       assert.ok(layout.x >= 0 && layout.right <= layout.width && layout.y >= 0 && layout.bottom <= layout.height + 1, JSON.stringify(layout));
-      assert.ok(layout.footerBottom <= layout.bottom + 1 && layout.detailBottom <= layout.footerTop + 1, JSON.stringify(layout));
+      assert.ok(Math.abs((layout.x + layout.right) / 2 - layout.width / 2) <= 1 && Math.abs((layout.y + layout.bottom) / 2 - layout.height / 2) <= 1, 'viewport centered: ' + JSON.stringify(layout));
+      if (layout.height > 480) assert.ok(layout.footerBottom <= layout.bottom + 1 && layout.detailBottom <= layout.footerTop + 1, JSON.stringify(layout));
+      assert.equal(layout.sideNavigation, true, JSON.stringify(layout));
+      assert.deepEqual(layout.headerChildren, ['H2', 'BUTTON'], 'question and close only; no top navigation strip');
       assert.equal(layout.overflow, false); assert.equal(layout.pageOverflow, false);
       assert.notEqual(layout.background, 'rgba(0, 0, 0, 0)');
+      for (const control of await page.locator('dialog .asktool-dialog-footer button').all()) {
+        await control.scrollIntoViewIfNeeded(); assert.equal(await reachable(control), true, await control.innerText());
+      }
       return layout;
     };
-    for (const width of [1000, 390]) for (const theme of ['light', 'dark']) {
-      await page.setViewportSize({ width, height: 844 });
+    for (const [width, height] of [[1311, 800], [930, 575], [390, 600], [700, 320]]) for (const theme of ['light', 'dark']) {
+      await page.setViewportSize({ width, height });
       const before = images;
       await page.goto('file:///' + dir.replaceAll('\\', '/') + '/index.html');
       await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
@@ -90,6 +118,8 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       assert.equal(await page.locator('dialog, img, .asktool-choice-content').count(), 0);
       assert.equal(await page.locator('.asktool-stack-layer').count(), 2);
       assert.ok((await page.locator('.asktool-card').boundingBox()).height < 260);
+      const preview = await page.locator('.asktool-card').boundingBox(), stack = await page.locator('.composer-stack').boundingBox();
+      assert.ok(Math.abs(preview.width - stack.width) <= 1 && Math.abs(preview.x - stack.x) <= 1, 'collapsed preview fills the composer instead of a left-aligned 520px cap');
       await page.screenshot({ path: path.join(dir, `collapsed-${width}-${theme}.png`) });
       assert.equal(images, before, 'collapsed stack never requests images');
       await open();
@@ -114,7 +144,8 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       await link.evaluate(e => e.addEventListener('click', event => event.preventDefault())); await link.click();
       assert.equal(await page.getByRole('radio', { name: 'Plan A · Guided', exact: true }).getAttribute('aria-checked'), 'false');
       await page.getByRole('radio', { name: 'Plan A · Guided', exact: true }).click(); assert.deepEqual(await answers(), []);
-      results.push({ width, theme, layout: await checkLayout() });
+      results.push({ width, height, theme, layout: await checkLayout() });
+      await page.locator('.asktool-candidate-detail').evaluate(e => { e.scrollTop = 0; e.closest('dialog').scrollTop = 0; });
       await page.screenshot({ path: path.join(dir, `dialog-${width}-${theme}.png`) });
       await page.keyboard.press('ArrowRight');
       await page.getByRole('heading', { name: 'Plan B · Independent', exact: true }).waitFor();
@@ -261,6 +292,6 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
     assert.deepEqual(errors, []);
     assert.ok(imageRequests.every(request => request.referer === undefined), 'all external image requests omit referrers');
     fs.writeFileSync(path.join(dir, 'results.json'), JSON.stringify({ results, errors, imageRequests, checks: 'keyboard, focus containment/restore, native inert background, scroll lock/cleanup, horizontal navigation, selection retention, zero collapsed image requests, automatic visible-image loading/no hidden prefetch/no referrer, image error/reopen/read-only, source isolation, single/multi/custom, next/back/skip/decline, disabled/pending/error/retry, request replacement/stale completion, reduced motion' }, null, 2));
-    console.log(JSON.stringify({ viewports: 2, themes: 2, productionCss: true, results: path.join(dir, 'results.json'), errors }));
+    console.log(JSON.stringify({ viewports: 4, themes: 2, productionCss: process.env.ASTERDESK_PRODUCTION_CSS || true, results: path.join(dir, 'results.json'), errors }));
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });

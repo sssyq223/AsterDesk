@@ -1,4 +1,6 @@
 import { AssistantWorkLinks } from "../../../components/AssistantWorkLinks";
+import { DecisionHistory } from "../../../components/DecisionHistory";
+import { ToolDetailSessionContext } from "../../../lib/tool-detail-session-context";
 import { assistantVisibleParts } from "./assistant-visible-parts";
 import { AssistantTimeMarker } from "./AssistantTimeMarker";
 import {
@@ -346,6 +348,9 @@ export const AssistantTurn = memo(function AssistantTurn({
   processPhase,
 }: AssistantTurnProps) {
   const assistant = useContext(AssistantPresentationContext);
+  const paneSessionId = useContext(ToolDetailSessionContext);
+  const activeSessionId = useAppStore(state => state.activeSessionId);
+  const decisionSessionId = paneSessionId === null ? activeSessionId : paneSessionId;
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, selectText } = useChatTextActions();
@@ -644,6 +649,11 @@ export const AssistantTurn = memo(function AssistantTurn({
               <Fragment key={`work:${part.link.messageId}`}>
                 <AssistantTimeMarker messageId={part.messageId} />
                 <AssistantWorkLinks links={[part.link]} />
+              </Fragment>
+            ) : part.kind === "decision" ? (
+              <Fragment key={`decision:${decisionSessionId ?? "hidden"}:${part.message.id}`}>
+                <AssistantTimeMarker messageId={part.message.id} />
+                <DecisionHistory sessionId={decisionSessionId} source={part.message} />
               </Fragment>
             ) : (
               <Fragment key={part.message.id}><AssistantTimeMarker messageId={part.message.id} /><div className="assistant-chat-bubble">
