@@ -417,7 +417,8 @@ may be retained while exactly one workspace supplies the visible shell context.
 
 ### 1.6 Sidebar utility footer
 
-- Settings and Theme are plain icon-and-text actions on the sidebar background.
+- Settings is an icon-and-text action; Theme is a moon/sun icon-only action.
+  Both icons use the same primary foreground color as the Settings label.
   Their shared container has no card fill, border, shadow or rounded enclosure.
 - Settings opens Settings; Theme toggles the current light/dark appearance and
   retains the existing tooltip and accessible action label. Both remain keyboard

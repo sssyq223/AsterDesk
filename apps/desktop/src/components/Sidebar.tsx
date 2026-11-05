@@ -2529,7 +2529,6 @@ export function Sidebar({
               }}
             >
               {document.documentElement.dataset.theme === "light" ? <IconMoon size={15} aria-hidden /> : <IconSun size={15} aria-hidden />}
-              <span>{t("settings.theme")}</span>
             </TooltipButton>
           </div>
         </div>

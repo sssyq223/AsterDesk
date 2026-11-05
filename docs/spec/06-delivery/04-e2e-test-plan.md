@@ -8660,8 +8660,9 @@ This test plan spec is accepted when:
 
 ### US-UI-16 Sidebar footer utility layout
 
-- In light and dark themes, Settings and Theme appear as plain icon-and-text
-  actions on the sidebar surface, with no shared card background, border or shadow.
+- In light and dark themes, Settings keeps its text while Theme shows only the
+  moon/sun icon. Both icons match the Settings label's foreground color, with no
+  shared card background, border or shadow.
 - Both controls remain reachable by keyboard. Settings opens the settings page;
   Theme toggles light/dark and updates its tooltip and accessible label.
 - With a long sidebar list, the footer remains visible at the bottom and the

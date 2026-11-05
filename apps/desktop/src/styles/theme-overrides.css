@@ -163,6 +163,11 @@
   white-space: nowrap;
 }
 
+.footer-settings > svg,
+.footer-action > svg {
+  color: inherit;
+}
+
 .footer-settings:hover,
 .footer-settings.active {
   background: var(--ds-bg-hover);
@@ -171,15 +176,14 @@
 
 .footer-action {
   display: inline-flex;
-  min-width: 32px;
+  width: 32px;
   height: 32px;
-  flex: 0 0 auto;
+  flex: 0 0 32px;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 0 10px;
+  padding: 0;
   border-radius: var(--radius-md);
-  color: var(--ds-text-muted);
+  color: var(--ds-text-primary);
   font-size: var(--text-base);
   font-weight: var(--font-weight-normal);
   line-height: var(--leading-row);
