@@ -141,6 +141,27 @@
   `--baseline` loads the HEAD hook for pre-commit comparison. This is browser
   geometry coverage, not a claim of physical-device input or real-session testing.
 
+### E2E-TRANSCRIPT-collapsed-tool-text-sweep
+
+- Thinking preview companion check: stream `前文**123**后文`, italic and inline
+  code through thinking-only and mixed tool/thinking groups. Complete emphasis
+  renders strongly without literal markers, and closing delimiters update the
+  existing preview. With Show thinking off, first standalone thoughts and compact
+  tool headers show the latest nonempty source line, retaining ellipsis and a
+  stable row height as new lines replace earlier content. Check narrow and wide
+  panes, trailing blank lines, and Show thinking on preserving the full expanded
+  Markdown body. Code containing literal asterisks stays literal; links/images/HTML
+  cannot create interactive or executable elements inside the disclosure button.
+  Regression coverage: `thinking-visibility.test.mjs`.
+
+- In light and dark themes, inspect a running collapsed activity group and a
+  standalone tool row. Only summary text sweeps; icon/caret geometry stays fixed.
+  Expand and collapse the disclosure, then complete, fail or deny the tool:
+  expanded and settled headers must have no sweep. A stale streaming flag on a
+  failed or successful result must not revive the animation.
+- Emulate reduced motion and forced colors in Chromium. Both must retain static
+  readable text with no gradient animation. Hidden nested tool rows pause their
+  paint loop. These checks require no provider request or user session.
 
 ### E2E-TRANSCRIPT-pending-page-submission-owner
 

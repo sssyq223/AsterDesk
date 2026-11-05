@@ -390,7 +390,7 @@ export const ToolRow = memo(function ToolRow({
   const caret = hasDetails ? <IconChevronRight size={12} /> : null;
 
   return <ToolRowView
-      className={`tool-row ${variant === "topology" ? "subagent-topology-node" : ""} ${
+      className={`tool-row${statusTone === "is-running" ? " is-tool-running" : ""} ${variant === "topology" ? "subagent-topology-node" : ""} ${
         renderedOpen ? "open" : ""
       } status-${run === "failed" ? "error" : status || "success"}${outcome ? ` outcome-${outcome.replaceAll("_", "-")}` : ""}${creating ? " outcome-creating" : ""}`}
       role={variant === "topology" ? "listitem" : "region"}

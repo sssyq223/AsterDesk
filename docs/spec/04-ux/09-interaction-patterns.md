@@ -701,6 +701,26 @@ may be retained while exactly one workspace supplies the visible shell context.
 
 ### 2.4 Active turn surface
 
+- With Show thinking off, the first standalone thought uses the same latest
+  nonempty-line ticker as a collapsed tool/thinking group. New source lines
+  replace earlier preview content without increasing row height. Trailing blank
+  lines do not erase the last meaningful line. The transient lifecycle when the
+  answer starts and the Show thinking on expanded-body behavior stay unchanged.
+- Compact thinking previews, including a collapsed activity header's latest line,
+  parse Markdown emphasis and inline code instead of printing or stripping its
+  delimiters. Adjacent prose needs no inserted spaces around complete emphasis.
+  Keep the preview a single ellipsized line; block boundaries retain whitespace.
+  Links and media remain noninteractive inside disclosure buttons, and raw HTML
+  is not rendered. Incomplete streaming syntax is formatted when its closing
+  delimiter arrives; stored reasoning and the expanded Markdown body are unchanged.
+
+- A collapsed executing-tool summary uses a subtle left-to-right text sweep on
+  a 3.2-second cycle, including standalone collapsed tool rows. Icons, carets,
+  clocks and surrounding layout stay stationary. Expanded or settled summaries
+  use ordinary ink; hidden nested rows pause the animation. Reduced-motion and
+  forced-colors modes keep static readable text. Model waiting and thinking
+  states do not inherit the tool animation.
+
 - An active turn keeps the lower transcript surface clear. Streamed assistant
   and tool rows remain inline with the transcript; no generic understanding,
   working, or checking card is rendered underneath them. A compact runtime

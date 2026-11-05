@@ -73,6 +73,7 @@ import { ToolRow } from "./ToolRow";
 import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
 import { useAppStore } from "../../../stores/app-store";
 import { HostedSearchRow } from "./HostedSearchRow";
+import { ThinkingPreview, latestThinkingPreviewLine } from "./ThinkingPreview";
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
@@ -116,11 +117,7 @@ export function activityItemDetail(item: ActivityItem): string {
   if (item.kind === "hostedSearch") return item.round.query ?? "";
   if (item.kind === "thinking") {
     // Latest thought line, so a collapsed header reads like a live ticker.
-    const lines = thinkingText(item.message)
-      .split("\n")
-      .map((line) => line.replace(/^#+\s*|\*\*/g, "").trim())
-      .filter(Boolean);
-    return lines[lines.length - 1] || "";
+    return latestThinkingPreviewLine(thinkingText(item.message));
   }
   if (lifecycleKindOf(item.message)) {
     return delegationRosterSummary(delegationRoster(item.message));
@@ -439,7 +436,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   const currentToolRunning = Boolean(
     lastItem?.kind === "tool" &&
       (lastItem.message.toolStatus === "running" ||
-        (lastItem.message.status === "streaming" && !lastItem.message.toolCompletedAt)),
+        (!lastItem.message.toolStatus && lastItem.message.status === "streaming" && !lastItem.message.toolCompletedAt)),
   );
   const batchActions = toolBatchActions(renderedItems);
   const hasMixedToolActions = batchActions.length > 1;
@@ -548,7 +545,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   // A thought-only run is one transcript step, never a disclosure of its own.
   // Rendering it through the group chrome put the live text inside the 34px
   // activity header, so it sat lower than the prose and the reconnect row.
-  // Off: it is a transient live line that must share the prose baseline and
+  // Off: it is a transient latest-line ticker that shares the prose baseline and
   // leave no block behind once the answer starts. On: it is a plain thinking
   // row, the same tool-row shape every other call in the turn uses.
   if (onlyThinking) {
@@ -578,7 +575,7 @@ export const ActivityGroup = memo(function ActivityGroup({
       .filter(Boolean)
       .join("\n\n");
     return liveThought ? (
-      <div className="tool-activity-thinking-inline" role="note">{liveThought}</div>
+      <div className="tool-activity-thinking-inline" role="note"><ThinkingPreview source={latestThinkingPreviewLine(liveThought)} /></div>
     ) : null;
   }
   // Off: reasoning is a live ticker, never a durable row. It is shown only while
@@ -638,7 +635,7 @@ export const ActivityGroup = memo(function ActivityGroup({
       );
     });
   };
-  return <ActivityGroupView className={`tool-activity-group ${hasSubagentTopology ? "has-subagents" : ""} ${open ? "open" : ""} ${live ? "active" : ""}${runtimeActivity ? ` phase-${runtimeActivity.phase}` : ""}`}
+  return <ActivityGroupView className={`tool-activity-group ${hasSubagentTopology ? "has-subagents" : ""} ${open ? "open" : ""} ${live ? "active" : ""}${currentToolRunning ? " is-tool-running" : ""}${runtimeActivity ? ` phase-${runtimeActivity.phase}` : ""}`}
     open={open} titleRef={titleRef} detailsId={detailsId} onToggle={toggleDisclosure}
     header={<>
             <span className={`tool-activity-icon${hasMixedToolActions ? " mixed" : ""}${
@@ -646,7 +643,9 @@ export const ActivityGroup = memo(function ActivityGroup({
             }`} aria-hidden>
               {headerIcon}
             </span>
-            <SharedChatView kind="activity" label={headerLabel} running={live} />
+            {live && lastItem?.kind === "thinking" ? (
+              <span className="tool-activity-label running"><ThinkingPreview source={headerLabel} /></span>
+            ) : <SharedChatView kind="activity" label={headerLabel} running={live} />}
             {hasSubagentTopology && !live ? (
               <span className="subagent-activity-metrics">
                 {t("chat.subagentCount", { count: subagentSummary.total })}
@@ -666,7 +665,7 @@ export const ActivityGroup = memo(function ActivityGroup({
                 {!live ? <DisclosureCollapseRail label={t("chat.collapseDetails")} onCollapse={collapseDisclosure} /> : null}
                 {!live ? <DisclosureCollapseRail label={t("chat.collapseDetails")} onCollapse={collapseDisclosure} /> : null}
                 {transientThinking ? (
-                  <div className="tool-activity-thinking-inline" role="note">{transientThinking}</div>
+                  <div className="tool-activity-thinking-inline" role="note"><ThinkingPreview source={latestThinkingPreviewLine(transientThinking)} /></div>
                 ) : null}
                 {renderActivityItems()}
   </ActivityGroupView>;

@@ -293,9 +293,51 @@
   color: var(--ds-text-muted);
 }
 
+/* A quiet sweep across only the collapsed, currently executing tool's text.
+   Background paint changes no layout or scroll geometry. Keep ordinary ink
+   when clipping is unsupported, reduced motion is requested, or details hide it. */
+@supports (background-clip: text) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .thread-content .tool-activity-group.is-tool-running:not(.open) > .tool-activity-header > .tool-activity-label,
+    .thread-content .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header > :is(.tool-row-name, .tool-row-summary) {
+      --tool-sweep-peak: color-mix(in srgb, var(--gray-0) 85%, var(--chat-tool-ink));
+      background-image: linear-gradient(105deg,
+        var(--chat-tool-ink) 0%, var(--chat-tool-ink) 39%,
+        var(--tool-sweep-peak) 49%, var(--chat-tool-ink) 59%, var(--chat-tool-ink) 100%);
+      background-size: 260% 100%;
+      background-position: 100% 0;
+      background-clip: text;
+      -webkit-background-clip: text;
+      color: transparent;
+      animation: tool-running-text-sweep 3.2s cubic-bezier(.35, 0, .3, 1) infinite;
+    }
+
+    /* Nested tool rows inside a folded group do not need their own paint loop. */
+    .thread-content .tool-activity-collapse[aria-hidden="true"] .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header > :is(.tool-row-name, .tool-row-summary) {
+      animation-play-state: paused;
+    }
+  }
+}
+
+@keyframes tool-running-text-sweep {
+  0%, 8% { background-position: 100% 0; }
+  72%, 100% { background-position: 0% 0; }
+}
+
 .thread-content .tool-activity-thinking-summary {
   color: var(--ds-text-muted);
   font-weight: var(--font-weight-normal);
+}
+
+.thinking-preview-markdown strong {
+  font-weight: var(--font-weight-semibold);
+}
+
+.thinking-preview-markdown code {
+  font-family: var(--font-mono);
+  font-size: inherit;
+  /* Monospace font metrics must not increase a one-line preview's height. */
+  line-height: var(--leading-none);
 }
 
 .thread-content :is(.tool-row-state, .tool-row-status) {
