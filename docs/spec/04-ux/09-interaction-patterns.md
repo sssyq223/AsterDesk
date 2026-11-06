@@ -670,6 +670,12 @@ may be retained while exactly one workspace supplies the visible shell context.
   empty pane anchors its first prompt at the natural top instead of reserving
   fabricated band space above it; the whole viewport below is that prompt's
   answer canvas. Completed history is not a send.
+  Decide that from rendered message rows, not from measured pixels: the
+  container always carries a 26px pager banner above the first row, so any
+  `rowTop > paddingTop` style test reports "earlier content" even in a brand-new
+  conversation and silently rebuilds the band. Compare row rectangles in one
+  coordinate space (viewport) against the submitted row; a row rendered below
+  it is not earlier content.
   On runway exhaustion, release only the bottom reserve: keep first-turn top
   geometry until real overflow can absorb its removal in the same followed
   bottom write. Retained-pane reveal and resize obey that guard; manual reading

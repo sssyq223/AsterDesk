@@ -293,6 +293,9 @@ export function useTranscriptScroll({
     const bottomInset = Math.max(0, (Number.parseFloat(getComputedStyle(content).paddingBottom) || 0) - submittedTurnRunwayRef.current);
     const scrollerRect = scroller.getBoundingClientRect();
     let rowTop = row.getBoundingClientRect().top - scrollerRect.top + scroller.scrollTop;
+    // Compare in viewport space: `rowTop` above is content-space, so it cannot
+    // be compared against another element's viewport rectangle once scrolled.
+    const rowViewportTop = row.getBoundingClientRect().top;
     const anchorOffset = submittedTurnAnchorOffsetRef.current?.userId === latestUser.id
       ? submittedTurnAnchorOffsetRef.current.top : undefined;
     // Nothing above the prompt means there is no earlier row to keep in view.
@@ -300,7 +303,14 @@ export function useTranscriptScroll({
     // conversation's first message down under empty space, so anchor that
     // prompt at the natural top and let the viewport itself be its answer
     // canvas. A transcript that already shows earlier rows keeps the band.
-    const hasEarlierContent = rowTop > topInset + 1;
+    //
+    // Measure rows, not pixels: the scroll container always carries a
+    // `.transcript-history-loading` placeholder (26px) above the first row, so
+    // a `rowTop > paddingTop` test is true even when the prompt is genuinely
+    // the first thing in the conversation and the band would be fabricated.
+    const hasEarlierContent = Array.from(
+      content.querySelectorAll<HTMLElement>(":scope > [data-message-id]"),
+    ).some(node => node !== row && node.getBoundingClientRect().top < rowViewportTop - 0.5);
     const desiredOffset = anchorOffset ?? topInset + Math.max(0, scroller.clientHeight - bottomInset - topInset) * 0.2;
     const topSpace = hasEarlierContent ? Math.max(0, desiredOffset - rowTop) : 0;
     if (topSpace > 0) {

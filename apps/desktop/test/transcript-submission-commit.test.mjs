@@ -55,6 +55,9 @@ function Fixture() {
   return <div ref={api.wrapRef}><div id="scroller" ref={api.scrollRef} onScroll={api.handleScroll}
     style={{height:viewport,width:900,overflow:'auto',overflowAnchor:'none',contentVisibility:visible?'visible':'hidden'}}>
     <div id="content" ref={api.contentRef} style={{paddingTop:'40px',paddingBottom:'calc(216px + var(--submitted-turn-runway, 0px))'}}>
+      {/* Mirrors ChatTranscript: the pager banner is an always-rendered 26px
+          box above the first row, so its height must take part in the geometry. */}
+      <div className="transcript-history-loading" style={{height:26,minHeight:26,boxSizing:'border-box'}} />
       <div style={{height:bodyHeight}} />
       {messages.map(m=><div key={m.id} data-message-id={m.id} data-minimap-id={m.id} style={{height:m.role==='assistant'?answerHeight:40}}>{m.content}</div>)}
     </div></div>{minimap && visible && !api.transcriptOverlayCovering ? <ConversationMinimap scrollRef={api.scrollRef}
@@ -83,7 +86,7 @@ window.resultPromise = (async () => {
       // sits at the natural top; earlier rows keep the 20% readable band.
       if (reduced) check(history > 0
         ? Math.abs(samples.at(-1).offset-148.8)<1.1
-        : Math.abs(samples.at(-1).offset-40)<1.1,
+        : Math.abs(samples.at(-1).offset-66)<1.1,
         'first commit anchors at '+(history>0?'20% readable band':'natural top')+': '+JSON.stringify(samples.at(-1)));
       check(runway()>0, 'queued RAF and dock event keep insertion owner');
       const reserveBeforeRunning=runway();
@@ -99,7 +102,7 @@ window.resultPromise = (async () => {
       phase='complete'; running=false; render(); await frame();
       check(runway()>0 && Math.abs(scroller().scrollTop-top)<1.1, 'completion preserves short-answer runway');
       visible=false; render(); await frame(); visible=true; render(); await frame();
-      if (history===0) check(rowOffset()<=41, 'completed short first turn revisit has no fake top history');
+      if (history===0) check(rowOffset()<=67, 'completed short first turn revisit has no fake top history');
       else check(Math.abs(scroller().scrollHeight-scroller().clientHeight-scroller().scrollTop)<1.1, 'long completed revisit still follows bottom');
     }
     window.matchMedia=nativeMatch;
@@ -123,7 +126,7 @@ window.resultPromise = (async () => {
     phase='materialized'; render(); await frame(); await frame();
     if (!initiallyRunning) { check(runway()===0,'unconfirmed mounted user is not a send'); running=true; render(); }
     await frame(); await frame();
-    check(Math.abs(rowOffset()-40)<1.1 && runway()>0, 'materialized first user owns the answer canvas at '+height+' initialRunning='+initiallyRunning);
+    check(Math.abs(rowOffset()-66)<1.1 && runway()>0, 'materialized first user owns the answer canvas at '+height+' initialRunning='+initiallyRunning);
     const before=rowOffset();
     messages=[...messages,{id:'answer',role:'assistant',content:'First line\nSecond line',timestamp:2}]; running=false;
     render(); await frame(); await frame();
@@ -133,23 +136,23 @@ window.resultPromise = (async () => {
     dock(240); await frame();
     check(content().style.paddingTop===padding, 'hidden pane does not write history geometry');
     visible=true; render(); await frame();
-    check(rowOffset()<=41, 'materialized revisit stays at natural top at '+height);
+    check(rowOffset()<=67, 'materialized revisit stays at natural top at '+height);
     key++; hasMore=true; render(); await frame(); await frame();
-    check(rowOffset()<=41 && content().style.getPropertyValue('--transcript-history-fill')==='', 'short page with older history stays at natural top at '+height);
+    check(rowOffset()<=67 && content().style.getPropertyValue('--transcript-history-fill')==='', 'short page with older history stays at natural top at '+height);
     hasMore=false; render();
-    check(rowOffset()<=41, 'prop-only history exhaustion preserves natural top at '+height);
+    check(rowOffset()<=67, 'prop-only history exhaustion preserves natural top at '+height);
     hasMore=true; render();
-    check(rowOffset()<=41 && content().style.getPropertyValue('--transcript-history-fill')==='', 'prop-only history availability cannot add top filler');
+    check(rowOffset()<=67 && content().style.getPropertyValue('--transcript-history-fill')==='', 'prop-only history availability cannot add top filler');
     scroller().dispatchEvent(new WheelEvent('wheel',{deltaY:-40,bubbles:true}));
     const readerOffset=rowOffset(); hasMore=false; render();
     check(Math.abs(rowOffset()-readerOffset)<1.1, 'prop-only history update cannot move a reader');
   }
   key++; hasMore=false; running=false; bodyHeight=0; messages=[user('new'),{id:'done',role:'assistant',content:'done',timestamp:2}]; render();
-  check(runway()===0 && rowOffset()<=41, 'completed first-turn history never acquires submission ownership');
+  check(runway()===0 && rowOffset()<=67, 'completed first-turn history never acquires submission ownership');
   key++; messages=[user('new')]; render();
   scroller().dispatchEvent(new WheelEvent('wheel',{deltaY:-40,bubbles:true}));
   running=true; render(); await frame();
-  check(runway()===0 && rowOffset()<=41, 'reader wins before mounted first user receives running flag');
+  check(runway()===0 && rowOffset()<=67, 'reader wins before mounted first user receives running flag');
   // First-turn top space must survive bottom-runway exhaustion until removing
   // it can be offset by real scrolling, not clamp the viewport back to zero.
   const tailOffset = () => document.querySelector('[data-message-id="answer"]').getBoundingClientRect().bottom-scroller().getBoundingClientRect().top;
@@ -193,12 +196,12 @@ window.resultPromise = (async () => {
   check(api.coldEntryLoading, 'empty primary read retains its ordinary status');
   messages=[user('new'),{id:'answer',role:'assistant',content:'ready',timestamp:2}];
   sessionLoading=false; render();
-  check(!api.coldEntryLoading && !api.veilCovering && rowOffset()<=41, 'first page enters in its data commit without a stable-frame wait');
+  check(!api.coldEntryLoading && !api.veilCovering && rowOffset()<=67, 'first page enters in its data commit without a stable-frame wait');
   await frame(); await frame();
   check(olderReads===0, 'entry does not request speculative prefill pages');
   api.revealEarlierHistory(); await frame(); await frame();
   check(olderReads===1 && api.loadingOlder, 'synthetic older read remains pending');
-  check(!api.coldEntryLoading && !api.veilCovering && rowOffset()<=41, 'pending older read keeps acquired rows at their natural top');
+  check(!api.coldEntryLoading && !api.veilCovering && rowOffset()<=67, 'pending older read keeps acquired rows at their natural top');
   // Warm A-B-A uses an already loaded projection while the store revalidates.
   // The real minimap remounts and measures visible DOM; that is not a page read.
   key++; minimap=true; sessionLoading=false; settleInitial=false; hasMore=true;
