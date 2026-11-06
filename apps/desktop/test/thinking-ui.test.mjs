@@ -235,6 +235,26 @@ test("expanded assistant activity rails collapse their disclosures", () => {
   assert.match(stylesSource, /\.disclosure-collapse-rail:focus-visible\s*\{/);
 });
 
+test("the live thinking ticker follows the calls it belongs to", () => {
+  // The ticker only exists while the model is still thinking, so it is always
+  // the newest activity in the turn. Rendered above the items it read as the
+  // oldest step and pushed every visible call down once the group expanded.
+  const items = transcriptActivityGroupSource.indexOf("{renderActivityItems()}");
+  const ticker = transcriptActivityGroupSource.indexOf(
+    'className="tool-activity-thinking-inline" role="note"><ThinkingPreview source={latestThinkingPreviewLine(transientThinking)}',
+  );
+  assert.ok(items > -1, "the activity body renders its items");
+  assert.ok(ticker > -1, "the transient thinking ticker belongs to the activity body");
+  assert.ok(items < ticker, "the thinking ticker must render after the activity items");
+  // One body, one rail: two identical absolute rails only added a duplicate
+  // control to the accessibility tree.
+  assert.equal(
+    (transcriptActivityGroupSource.match(/<DisclosureCollapseRail/g) ?? []).length,
+    1,
+    "the activity body renders exactly one collapse rail",
+  );
+});
+
 test("thinking groups use opt-in disclosures while tool summaries remain visible", () => {
   assert.match(transcriptSource, /function useAutomaticDisclosure\(\s*automaticOpen: boolean,\s*revealRequest\?: number/);
   assert.match(transcriptSource, /const userInteractedRef = useRef\(memory\?\.open !== undefined\)/);

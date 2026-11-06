@@ -99,8 +99,18 @@ export function latestTurnContextInspector(
     activeRuntimeStatus.contextWindow > 0
       ? Math.round(activeRuntimeStatus.contextWindow)
       : undefined;
+  // `actual` must publish the durable occupancy, the same ledger that decides
+  // automatic compaction. The provider only reports what one reduced request
+  // carried, so its usage systematically understates the retained transcript
+  // and could never climb to the compaction threshold. `awaiting` keeps the
+  // last confirmed value across a checkpoint install, and `estimated` stays
+  // unknown rather than inventing occupancy from a local text estimate.
   const displayTokens = activeRuntimeStatus?.contextUsageState
-    ? activeRuntimeStatus.contextUsageState === "estimated" ? undefined : activeRuntimeStatus.contextDisplayTokens
+    ? activeRuntimeStatus.contextUsageState === "estimated"
+      ? undefined
+      : activeRuntimeStatus.contextUsageState === "actual"
+        ? activeRuntimeStatus.contextTokens ?? activeRuntimeStatus.contextDisplayTokens
+        : activeRuntimeStatus.contextDisplayTokens
     : activeRuntimeStatus?.contextTokens;
   const runtimeContextTokens = typeof displayTokens === "number" && Number.isFinite(displayTokens) && displayTokens >= 0
     ? Math.round(displayTokens) : undefined;
