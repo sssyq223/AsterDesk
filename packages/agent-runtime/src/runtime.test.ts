@@ -11230,6 +11230,9 @@ describe("confirmed context display pipeline", () => {
       await vi.waitFor(() => expect(streamSimple).toHaveBeenCalledTimes(1));
       const oldId = r.usageRequestMessageId;
       expect(oldId).toBeTypeOf("string");
+      // The checkpoint's `tokensBefore` is the durable occupancy the composer was
+      // showing, so that is what it must hold until the new generation confirms.
+      // Holding the provider confirmation instead would step down first.
       expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(true);
       const pending = runtime.getStatus();
       expect(pending).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: 204_800, contextGeneration: 1 });
@@ -11344,7 +11347,38 @@ describe("confirmed context display pipeline", () => {
         expect(runtime.getStatus().contextUsageState).toBe(pending ? "awaiting" : "estimated");
       }
       expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(true);
-      expect(r.activeCompaction.details.contextUsageBefore).toBeUndefined();
+      // The pre-compaction snapshot is the durable ledger measured with the
+      // current identity, so it survives a display clear. Its identity fields
+      // are what stop a restore on another model from resurrecting it.
+      expect(r.activeCompaction.details.contextUsageBefore).toMatchObject({
+        tokens: 204_800,
+        providerId: r.provider.id,
+        modelId: r.provider.modelId,
+      });
+    } finally { await runtime.dispose(); }
+  });
+  it("holds the checkpoint's durable occupancy across install instead of the reduced request usage", async () => {
+    // The real shape of the bug: the composer shows the ledger (89%), while the
+    // provider only confirms one reduced request (31%). Carrying the
+    // confirmation into the checkpoint made the ring step 89 -> 31 -> 18.
+    const runtime = createRuntime({ history: structuredClone(history) });
+    const r = runtime as any;
+    r.compactionEnabled = false;
+    try {
+      // A confirmed request that carried far less than the retained transcript.
+      r.contextUsageDisplay = { contextUsageState: "actual", contextDisplayTokens: 64_000 };
+      expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(true);
+      const held = r.activeCompaction.tokensBefore;
+      expect(held).toBe(204_800);
+      expect(held).toBeGreaterThan(64_000);
+      expect(runtime.getStatus()).toMatchObject({
+        contextUsageState: "awaiting",
+        contextDisplayTokens: held,
+      });
+      expect(r.activeCompaction.details.contextUsageBefore).toMatchObject({ tokens: held });
+      // The post-compaction ledger is already small; the held value is not the
+      // new one, so the ring cannot step down before the confirmation arrives.
+      expect(runtime.getStatus().contextTokens).toBeLessThan(held);
     } finally { await runtime.dispose(); }
   });
   it.each([false, true])("extension identity switch rejects old in-flight usage, including switch-back (roundTrip=%s)", async (roundTrip) => {

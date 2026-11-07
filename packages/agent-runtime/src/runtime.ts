@@ -7988,6 +7988,14 @@ export class DesktopAgentRuntime {
     // The asynchronous snapshot boundary may be older than the installation
     // boundary. Messages produced in between still used the previous context.
     // Persist this separately; never move the actual summary/history boundary.
+    // `tokensBefore` is the durable occupancy this checkpoint was built from,
+    // which is also the figure the composer was showing. It is deliberately not
+    // the provider confirmation: that only reports the one request it saw and
+    // the request is reduced before it is sent, so it sits far below the real
+    // occupancy and would make the ring step down (89% -> 31%) on install.
+    const occupancyBefore = checkpoint.tokensBefore;
+    const occupancyKnown = typeof occupancyBefore === "number" &&
+      Number.isFinite(occupancyBefore) && occupancyBefore >= 0;
     checkpoint = {
       ...checkpoint,
       details: {
@@ -7995,8 +8003,8 @@ export class DesktopAgentRuntime {
         usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? checkpoint.throughMessageId,
         ...(this.usageRequestMessageId || this.currentAssistant?.status === "streaming"
           ? { usageInvalidMessageIds: [this.usageRequestMessageId, this.currentAssistant?.id].filter(Boolean) } : {}),
-        ...(this.contextUsageDisplay.contextDisplayTokens !== undefined ? {
-          contextUsageBefore: { tokens: this.contextUsageDisplay.contextDisplayTokens,
+        ...(occupancyKnown ? {
+          contextUsageBefore: { tokens: occupancyBefore,
             providerId: this.provider.id, modelId: this.provider.modelId,
             contextWindow: Math.round(this.model.contextWindow || DEFAULT_CONTEXT_WINDOW) },
         } : {}),
@@ -8029,7 +8037,16 @@ export class DesktopAgentRuntime {
     }
 
     this.activeCompaction = checkpoint;
-    this.contextUsageDisplay = { ...this.contextUsageDisplay, contextUsageState: "awaiting" };
+    // Hold the occupancy the composer was already showing. `awaiting` means the
+    // working set was just replaced, so the new ledger is small and the next
+    // provider confirmation has not arrived; keeping the durable pre-compaction
+    // value lets that confirmation perform the single drop. Holding
+    // `contextDisplayTokens` instead would show the reduced request's usage
+    // first and then step down again.
+    this.contextUsageDisplay = {
+      contextUsageState: "awaiting",
+      ...(occupancyKnown ? { contextDisplayTokens: occupancyBefore } : {}),
+    };
     this.backgroundCompactionRestartCount = 0;
     this.backgroundCompactionRetryAfter = 0;
     this.backgroundCompactionFailedBoundary = undefined;
