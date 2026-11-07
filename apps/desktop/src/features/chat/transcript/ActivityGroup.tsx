@@ -663,11 +663,14 @@ export const ActivityGroup = memo(function ActivityGroup({
             </span>
     </>}>
                 {!live ? <DisclosureCollapseRail label={t("chat.collapseDetails")} onCollapse={collapseDisclosure} /> : null}
-                {!live ? <DisclosureCollapseRail label={t("chat.collapseDetails")} onCollapse={collapseDisclosure} /> : null}
+                {renderActivityItems()}
+                {/* The live thinking ticker is the newest activity in the turn, so
+                    it belongs after every rendered call, not above them: hoisted
+                    here it read as the oldest step and pushed the real tools down
+                    as soon as the group was expanded. */}
                 {transientThinking ? (
                   <div className="tool-activity-thinking-inline" role="note"><ThinkingPreview source={latestThinkingPreviewLine(transientThinking)} /></div>
                 ) : null}
-                {renderActivityItems()}
   </ActivityGroupView>;
 }, activityGroupPropsEqual);
 

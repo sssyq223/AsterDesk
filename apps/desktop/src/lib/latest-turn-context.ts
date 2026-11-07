@@ -99,9 +99,29 @@ export function latestTurnContextInspector(
     activeRuntimeStatus.contextWindow > 0
       ? Math.round(activeRuntimeStatus.contextWindow)
       : undefined;
-  const displayTokens = activeRuntimeStatus?.contextUsageState
-    ? activeRuntimeStatus.contextUsageState === "estimated" ? undefined : activeRuntimeStatus.contextDisplayTokens
-    : activeRuntimeStatus?.contextTokens;
+  // `actual` publishes the durable occupancy: the same ledger that decides
+  // automatic compaction. The provider only reports what one reduced request
+  // carried, so its usage systematically understates the retained transcript
+  // and could never climb to the threshold.
+  //
+  // 90% is where a compaction is *requested*, not where the number stops.
+  // Compaction runs asynchronously while the turn continues, so this state
+  // (and the ledger) keeps growing past the threshold and the ring follows it.
+  //
+  // `awaiting` is the checkpoint install: the working message set was just
+  // replaced, so the new ledger is already small. Hold the last confirmed
+  // value for that moment and let the next confirmed request perform the single
+  // drop, instead of dropping at install and then drifting again.
+  // A snapshot without a usage state is a cold read, not a live transition: it
+  // carries the durable ledger directly.
+  const usageState = activeRuntimeStatus?.contextUsageState;
+  const displayTokens = usageState === undefined
+    ? activeRuntimeStatus?.contextTokens
+    : usageState === "estimated"
+      ? undefined
+      : usageState === "actual"
+        ? activeRuntimeStatus?.contextTokens ?? activeRuntimeStatus?.contextDisplayTokens
+        : activeRuntimeStatus?.contextDisplayTokens;
   const runtimeContextTokens = typeof displayTokens === "number" && Number.isFinite(displayTokens) && displayTokens >= 0
     ? Math.round(displayTokens) : undefined;
   if (!latestUsage && (runtimeContextWindow === undefined ||
