@@ -7988,12 +7988,20 @@ export class DesktopAgentRuntime {
     // The asynchronous snapshot boundary may be older than the installation
     // boundary. Messages produced in between still used the previous context.
     // Persist this separately; never move the actual summary/history boundary.
-    // `tokensBefore` is the durable occupancy this checkpoint was built from,
-    // which is also the figure the composer was showing. It is deliberately not
-    // the provider confirmation: that only reports the one request it saw and
-    // the request is reduced before it is sent, so it sits far below the real
-    // occupancy and would make the ring step down (89% -> 31%) on install.
-    const occupancyBefore = checkpoint.tokensBefore;
+    // The ring keeps climbing while the summary request runs, so the value to
+    // hold across the install is the live ledger as it stands right now. It is
+    // neither `tokensBefore` (measured when the request was planned, so it is
+    // already stale) nor the provider confirmation (one reduced request, far
+    // below the real occupancy). Either would step the ring down before the new
+    // request lands. Installing the checkpoint swaps the working set, so this
+    // must be measured first: afterwards `liveSessionContext()` already returns
+    // the new, much smaller set.
+    //
+    // Estimate the ledger directly instead of calling `contextBudget`, so the
+    // install path adds no second budget measurement.
+    const occupancyBefore = estimateDurableContextTokens(
+      this.liveSessionContext(this.activeCompaction).messages,
+    );
     const occupancyKnown = typeof occupancyBefore === "number" &&
       Number.isFinite(occupancyBefore) && occupancyBefore >= 0;
     checkpoint = {

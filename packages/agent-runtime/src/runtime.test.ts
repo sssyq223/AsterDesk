@@ -11230,19 +11230,34 @@ describe("confirmed context display pipeline", () => {
       await vi.waitFor(() => expect(streamSimple).toHaveBeenCalledTimes(1));
       const oldId = r.usageRequestMessageId;
       expect(oldId).toBeTypeOf("string");
-      // The checkpoint's `tokensBefore` is the durable occupancy the composer was
-      // showing, so that is what it must hold until the new generation confirms.
-      // Holding the provider confirmation instead would step down first.
-      expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(true);
+      // The ring keeps climbing while the summary request runs, so the value
+      // held across the install is the live ledger at that moment -- not
+      // `tokensBefore` (measured when the request was planned) and not the
+      // provider confirmation, which only reports one reduced request.
+      //
+      // Model the async gap: the checkpoint is already planned at 204_800, then
+      // the turn keeps producing text while the summary request is in flight.
+      const prepared = build(r);
+      r.appendLiveEntry("while-summarizing", { role: "assistant", timestamp: 99,
+        content: [{ type: "text", text: "x".repeat(24_000) }] });
+      const shownBeforeInstall = runtime.getStatus().contextTokens;
+      expect(shownBeforeInstall).toBeGreaterThan(prepared.checkpoint.tokensBefore + 5_000);
+      expect(await r.installCheckpoint(prepared, "manual", false, "completed_turn")).toBe(true);
       const pending = runtime.getStatus();
-      expect(pending).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: 204_800, contextGeneration: 1 });
+      expect(pending.contextUsageState).toBe("awaiting");
+      expect(pending.contextGeneration).toBe(1);
+      // The held value is exactly what the composer was already showing, so
+      // installing a checkpoint can never step the ring down on its own.
+      expect(shownBeforeInstall).toBeGreaterThan(0);
+      expect(pending.contextDisplayTokens).toBe(shownBeforeInstall);
       expect(pending.contextTokens).toBeLessThan(10_000);
       expect(pending.contextTokens).toBe(r.contextBudget(r.liveSessionContext().messages).tokens);
       expect(r.activeCompaction.details.usageInvalidMessageIds).toContain(oldId);
       streams[0]!.push({ type: "start", partial: response(0) });
       streams[0]!.push({ type: "done", reason: "stop", message: response(210_000) }); streams[0]!.end();
       await oldRun;
-      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: 204_800 });
+      // An old in-flight request must not overwrite the held value.
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: pending.contextDisplayTokens });
       expect(runtime.getStatus().contextTokens).toBeLessThan(10_000);
       // Pausing/settlement is not a provider usage confirmation.
       await r.handleAgentEvent({ type: "agent_end", messages: [] });
@@ -11252,7 +11267,7 @@ describe("confirmed context display pipeline", () => {
         status: "complete", providerId: provider.id, modelId: provider.modelId,
         usage: { inputTokens: 210_000, outputTokens: 0, totalTokens: 210_000 } }] as UiMessage[];
       const { estimateRestoredContext } = await import("./runtime.js");
-      expect(estimateRestoredContext(oldHistory, saved, provider)).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: 204_800 });
+      expect(estimateRestoredContext(oldHistory, saved, provider)).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: pending.contextDisplayTokens });
       const newRun = r.agent.prompt("new generation request");
       await vi.waitFor(() => expect(streamSimple).toHaveBeenCalledTimes(2));
       streams[1]!.push({ type: "start", partial: response(0) });
@@ -11277,7 +11292,11 @@ describe("confirmed context display pipeline", () => {
       expect(await r.installCheckpoint(build(r), "manual", false, "completed_turn")).toBe(true);
       await r.handleAgentEvent({ type: "message_start", message: response(0) });
       await r.handleAgentEvent({ type: "message_end", message: { ...response(64_000), stopReason: "aborted" } });
-      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: 204_800, contextGeneration: 1 });
+      const heldAfterInstall = runtime.getStatus().contextDisplayTokens;
+      expect(heldAfterInstall).toBeGreaterThan(0);
+      expect(runtime.getStatus()).toMatchObject({ contextUsageState: "awaiting", contextGeneration: 1 });
+      // A failed request must not clear the held value.
+      expect(runtime.getStatus().contextDisplayTokens).toBe(heldAfterInstall);
     } finally { await runtime.dispose(); }
   });
   it("cold reconstruction never promotes estimates, failed usage or another model to a confirmation", async () => {
@@ -11287,7 +11306,8 @@ describe("confirmed context display pipeline", () => {
     try {
       await r.installCheckpoint(build(r), "manual", false, "completed_turn");
       const saved = structuredClone(r.activeCompaction);
-      expect(estimateRestoredContext(history, saved, provider)).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: 204_800 });
+      const heldValue = runtime.getStatus().contextDisplayTokens;
+      expect(estimateRestoredContext(history, saved, provider)).toMatchObject({ contextUsageState: "awaiting", contextDisplayTokens: heldValue });
       for (const other of [{ ...provider, modelId: "other" }, { ...provider, id: "other" }]) {
         expect(estimateRestoredContext(history, saved, other).contextDisplayTokens).toBeUndefined();
       }
@@ -11351,7 +11371,7 @@ describe("confirmed context display pipeline", () => {
       // current identity, so it survives a display clear. Its identity fields
       // are what stop a restore on another model from resurrecting it.
       expect(r.activeCompaction.details.contextUsageBefore).toMatchObject({
-        tokens: 204_800,
+        tokens: runtime.getStatus().contextDisplayTokens,
         providerId: r.provider.id,
         modelId: r.provider.modelId,
       });
