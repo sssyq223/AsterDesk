@@ -1,5 +1,5 @@
 /* Stable user-turn spacing across history/tail lanes; never changes steering. */
-.message-row.user.conversation-user-break { margin-top: 32px; }
+.message-row.user.conversation-user-break { margin-top: 17px; }
 .conversation-time-marker {
   width: 100%;
   flex: none;

@@ -86,7 +86,7 @@ test('actual user row renders its centered date before the bubble and keeps row 
     assert.doesNotMatch(render([recent, user], user), /conversation-time-marker/);
     assert.match(render([recent, user], user), /conversation-user-break/);
     const css = await readFile(new URL('../src/features/chat/transcript/conversation-time.css', import.meta.url), 'utf8');
-    assert.match(css, /margin-top: 32px/);
+    assert.match(css, /margin-top: 17px/);
     assert.match(css, /text-align: center/);
     if (process.env.ASTERDESK_TIME_CAPTURE) {
       const messagesCss = await readFile(new URL('../../../packages/chat-ui/src/messages.css', import.meta.url), 'utf8');
