@@ -29,7 +29,7 @@
 /* Separate new user/collaboration turns from settled answers, not in-turn steering. */
 .assistant-turn[data-turn-settled="true"] + .message-row.user,
 .assistant-turn[data-turn-settled="true"] + .message-row.session-message {
-  margin-top: 24px;
+  margin-top: 50px;
 }
 
 .message-col {
