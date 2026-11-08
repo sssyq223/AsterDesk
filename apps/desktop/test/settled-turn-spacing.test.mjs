@@ -12,7 +12,7 @@ for (const role of ["user", "session-message"]) test(`extra spacing belongs only
   const rules = [];
   css.walkRules(rule => { if (rule.selectors.includes(selector)) rules.push(rule); });
   assert.equal(rules.length, 1);
-  assert.deepEqual(rules[0].nodes.filter(n => n.type === "decl").map(n => [n.prop,n.value]), [["margin-top","16px"]]);
+  assert.deepEqual(rules[0].nodes.filter(n => n.type === "decl").map(n => [n.prop,n.value]), [["margin-top","24px"]]);
   const source = readFileSync(new URL("../src/features/chat/transcript/AssistantTurn.tsx", import.meta.url), "utf8");
   assert.ok(source.includes('data-turn-settled={!isActive ? "true" : undefined}'));
 });
