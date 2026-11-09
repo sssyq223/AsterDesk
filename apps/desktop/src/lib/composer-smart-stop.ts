@@ -38,11 +38,27 @@ export function resolveComposerSmartStop<T extends AbortMessage>(
   | { kind: "settle" } {
   let lastUserIndex = -1;
   const userSearchFloor = submitted?.messageCountBeforeSend ?? 0;
+  // The send-time count is an index into the window that was mounted at submit
+  // time. A paging reload or a rebuilt window can replace it with a shorter one,
+  // leaving the submitted row unaddressable. Searching from that stale index
+  // would then find nothing, and the caller would treat the turn as unanswered
+  // and push the draft back into the composer while the row is still on screen.
+  // A window that already starts past the floor means the anchor is unreachable,
+  // so there is nothing to undo.
+  if (submitted && userSearchFloor > messages.length) return { kind: "settle" };
   for (let index = messages.length - 1; index >= userSearchFloor; index -= 1) {
     if (messages[index].role === "user") {
       lastUserIndex = index;
       break;
     }
+  }
+  // Rows past the floor with no submitted user row means the mounted window no
+  // longer describes the submitted turn: trimming or a page reload moved the
+  // anchor below the floor. Restoring there can only keep every row, which
+  // leaves the message on screen while its draft returns to the composer, so
+  // the same text renders twice. Nothing addressable is left to undo.
+  if (submitted && lastUserIndex < 0 && messages.length > userSearchFloor) {
+    return { kind: "settle" };
   }
 
   const tail = lastUserIndex >= 0 ? messages.slice(lastUserIndex + 1) : [];

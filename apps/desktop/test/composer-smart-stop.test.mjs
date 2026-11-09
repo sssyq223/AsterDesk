@@ -73,3 +73,37 @@ test("legacy sends without a snapshot keep the text-only fallback", () => {
     draft: { text: "plain prompt", fileReferences: [] },
   });
 });
+
+test("a page reload that shrank the window does not re-restore a sent draft", () => {
+  // The send-time count describes a window that pagination has since replaced
+  // with a shorter one, so the submitted row is no longer addressable by index.
+  // Restoring here duplicated the message: it stayed in the transcript and came
+  // back into the composer at the same time.
+  const messages = [
+    message("assistant", "earlier reply"),
+    message("user", "new prompt"),
+    message("assistant", "partial reply"),
+  ];
+
+  assert.deepEqual(
+    resolveComposerSmartStop(messages, { messageCountBeforeSend: 40, draft }),
+    { kind: "settle" },
+  );
+});
+
+test("a window whose anchor moved below the floor does not re-restore either", () => {
+  // Trimming old rows off the front shifts every index down, so the window is
+  // still longer than the floor while the submitted row now sits under it.
+  // The row after the floor is an empty assistant placeholder, so the old code
+  // saw no reply and restored every row plus the draft: the text rendered twice.
+  const messages = [
+    message("assistant", "earlier reply"),
+    message("user", "new prompt"),
+    message("assistant", ""),
+  ];
+
+  assert.deepEqual(
+    resolveComposerSmartStop(messages, { messageCountBeforeSend: 2, draft }),
+    { kind: "settle" },
+  );
+});
