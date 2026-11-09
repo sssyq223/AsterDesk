@@ -156,7 +156,9 @@ function fixture(screenshotPng, options = {}) {
       if (name === "./route-protocol") {
         return {
           enabled: () => options.protocol === true,
+          exeOf: () => "C:\\fake\\cloudmusic.exe",
           capture: async () => {
+            calls.push("protocol_capture");
             calls.push("protocol_capture");
             return options.protocolFrame
               ? { data: options.protocolFrame.toString("base64"), source: "cdp", width: null, height: null }

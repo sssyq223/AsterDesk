@@ -2495,8 +2495,12 @@ class ComputerUseRuntime {
       treeStale ? "tree_state=stale(earlier capture, not refreshed)" : null,
       imageStale ? "image_state=stale(earlier capture, not refreshed)" : null,
       captureNote(captureHealth),
+      // Why the protocol channel did not answer. Without this the observation says
+      // only "blank", which is equally consistent with "never tried".
+      this._protocolDecline && captureSource !== "cdp"
+        ? `protocol=declined(${this._protocolDecline.why}${this._protocolDecline.detail ? ": " + this._protocolDecline.detail : ""})`
+        : null,
       structured.degraded ? `degraded=${structured.degraded_reason || true}` : null,
-      includeScreenshot ? `screenshot_width=${structured.screenshot_width || size.width} screenshot_height=${structured.screenshot_height || size.height}` : "screenshot omitted",
       includeTree ? `elements=${elements.length}` : "tree omitted", query ? `query=${query}` : null].filter(Boolean).join(" ");
     const text = [meta, includeTree ? trimTreeText(compactElements(elements) || structured.tree_markdown) : null,
       treeError ? `tree unavailable: ${treeError.message || JSON.stringify(treeError)}` : null,
@@ -3465,23 +3469,58 @@ class ComputerUseRuntime {
   // supplied. Resolving it here, in the runtime that already owns the catalog
   // lookup (resolveLaunchTarget / peekCatalog), keeps route-protocol a pure
   // decision module: it still spawns nothing and reads no files of its own, which
-  // is what lets tests drive it from a fake install directory.
-  async _protocolScreenshot(target) {
-    if (!routeProtocol.enabled()) return null;
-    // Reaching into another process's page is a larger privilege than copying its
-    // window bitmap, so it takes the same authorisation the raise takes: the blue
-    // frame is up, which means the user has handed the desktop over. Before that
-    // point the driver frame -- blank or not -- is the only thing we are entitled
-    // to look at, and the caller still gets its "blank" verdict.
-    if (!(Number(this._controlDepth) > 0)) return null;
-    const withPath = this._withExecutablePath(target);
-    const shot = await routeProtocol.capture(withPath).catch(() => null);
-    if (!shot || !shot.data) return null;
-    const health = assessScreenshot({ data: shot.data, mimeType: "image/png" }, { app: target.app }, target, {});
-    if (!health || health.verdict === "blank") return null;
-    return { image: shot.data, health: { ...health, source: "cdp" } };
+  // Has the user handed the desktop over? Two things mean yes and they are the same
+  // fact seen from different sides: a control call is on the stack (_controlDepth,
+  // which is what raises the frame), or the lease that backs it is held. The lease
+  // outlives a single call, so an observation arriving between two actions still
+  // counts as being inside the hand-over.
+  _handoverHeld() {
+    if (Number(this._controlDepth) > 0) return true;
+    if (!this._lease) return false;
+    if (Number(this._controlDepth) > 0) return true;
+    if (!this._lease) return false;
+    // An expired lease is not a hand-over, even if nothing has swept it yet.
+    return typeof this.leaseIdleMs === "function" && this.leaseIdleMs() < LEASE_TTL_MS;
   }
 
+  // A screenshot over the protocol channel. Only for Chromium-family targets with a
+  async _protocolScreenshot(target) {
+    // Every way out of this function records why. An earlier version returned a bare
+    // null and that cost a real-machine debugging round: the observation line said
+    // "blank" with no indication that the channel had been declined at all, so
+    // "the fallback did not fire" and "the fallback fired and the page was blank"
+    // were indistinguishable from outside. A refusal is a fact about the run and
+    // belongs in the record.
+    const decline = (why, detail) => {
+      this._protocolDecline = { at: new Date().toISOString(), why, ...(detail ? { detail } : {}) };
+      return null;
+    };
+    if (!routeProtocol.enabled()) return decline("channel_disabled");
+    // Measured, and the reason this is not a tool-whitelist: get_app_state is an
+    // observation, but it is an observation of a window the user has just been
+    // asked to hand over, and it is the only call that has a frame to replace. On
+    // a real machine PrintWindow returns a pure-white surface for a CEF window that
+    // is fully visible on screen (screen avg=73 spread=255 vs PrintWindow
+    // avg=255 spread=0), so gating this on anything narrower than the hand-over
+    // leaves the app permanently white.
+    if (!this._handoverHeld()) return decline("no_handover", `depth=${this._controlDepth} lease=${this._lease ? "held" : "none"}`);
+    const withPath = this._withExecutablePath(target);
+    if (!withPath || !routeProtocol.exeOf(withPath)) {
+      return decline("no_executable_path", `app=${target && target.app}`);
+    }
+    let shot = null;
+    try {
+      shot = await routeProtocol.capture(withPath);
+    } catch (error) {
+      return decline("capture_threw", error && error.message ? error.message : String(error));
+    }
+    if (!shot || !shot.data) return decline("channel_declined", `exe=${routeProtocol.exeOf(withPath)}`);
+    const health = assessScreenshot({ data: shot.data, mimeType: "image/png" }, { app: target.app }, target, {});
+    if (!health) return decline("no_verdict");
+    if (health.verdict === "blank") return decline("page_blank", `size=${shot.width}x${shot.height}`);
+    this._protocolDecline = null;
+    return { image: shot.data, health: { ...health, source: "cdp" } };
+  }
   // Fill in the executable path the observation record does not carry. Names are
   // resolved through the same read-only catalog the launch path uses, so this adds
   // no new lookup mechanism and no new I/O behaviour: peekCatalog never spawns and
