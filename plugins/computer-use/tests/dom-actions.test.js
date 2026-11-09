@@ -38,10 +38,25 @@ const inventory = {
     { ref: "app:cell_pc_song#0", source: "app", oid: "cell_pc_song", tag: "div", role: "", label: "first", x: 10, y: 10, w: 40, h: 20, visible: true, enabled: true },
     { ref: "app:cell_pc_song#1", source: "app", oid: "cell_pc_song", tag: "div", role: "", label: "second", x: 20, y: 40, w: 40, h: 20, visible: true, enabled: true },
     { ref: "app:btn_disabled", source: "app", oid: "btn_disabled", tag: "button", role: "", label: "", x: 5, y: 5, w: 10, h: 10, visible: true, enabled: false },
+    // The wrapper whose text merely begins with the same words. Matching it clicked
+    // the middle of the page and reported success.
+    { ref: "app:page_result", source: "app", oid: "page_result", tag: "div", role: "", label: "播放列表里的全部内容", x: 600, y: 400, w: 780, h: 660, visible: true, enabled: true },
   ],
 };
 
 test("a click is dispatched as a real pointer sequence at the element centre", async () => {
+  const session = fakeSession(inventory);
+  const result = await dom.clickOid(session, "btn_pc_playall", { settleMs: 0 });
+  assert.equal(result.ok, true);
+  assert.equal(result.code, "clicked");
+  assert.equal(result.node.x, 484);
+  assert.equal(result.node.y, 1221);
+
+  const types = session.calls.filter((call) => call.kind === "send").map((call) => call.params.type);
+  assert.deepEqual(types, ["mouseMoved", "mousePressed", "mouseReleased"]);
+  const press = session.calls.find((call) => call.params?.type === "mousePressed");
+  assert.deepEqual({ x: press.params.x, y: press.params.y, button: press.params.button }, { x: 484, y: 1221, button: "left" });
+});
 
 test("the inventory expression reports both coordinates for every node", () => {
   // A missing y made every protocol click throw "Invalid parameters" from CDP, and
@@ -56,18 +71,6 @@ test("a resolved node always carries a usable click point", () => {
   const node = dom.resolveTarget(inventory, { name: "播放" });
   assert.equal(Number.isFinite(node.x), true);
   assert.equal(Number.isFinite(node.y), true);
-});
-  const session = fakeSession(inventory);
-  const result = await dom.clickOid(session, "btn_pc_playall", { settleMs: 0 });
-  assert.equal(result.ok, true);
-  assert.equal(result.code, "clicked");
-  assert.equal(result.node.x, 484);
-  assert.equal(result.node.y, 1221);
-
-  const types = session.calls.filter((call) => call.kind === "send").map((call) => call.params.type);
-  assert.deepEqual(types, ["mouseMoved", "mousePressed", "mouseReleased"]);
-  const press = session.calls.find((call) => call.params?.type === "mousePressed");
-  assert.deepEqual({ x: press.params.x, y: press.params.y, button: press.params.button }, { x: 484, y: 1221, button: "left" });
 });
 
 test("a hidden element is not clickable, even if it is in the inventory", async () => {
@@ -183,4 +186,45 @@ test("readNowPlaying tolerates a page with no player markup", async () => {
   };
   const state = await dom.readNowPlaying(session);
   assert.deepEqual(Object.keys(state).sort(), ["artist", "playing", "title"]);
+});
+
+test("a name match prefers the control over the container that contains it", () => {
+  // Both match "播放"; only one is a control. Picking the wrapper clicked the middle
+  // of the page and reported success.
+  const node = dom.resolveTarget(inventory, { name: "播放" });
+  assert.equal(node.oid, "btn_pc_playall");
+});
+
+test("typing replaces what the field held instead of appending to it", async () => {
+  const calls = [];
+  const session = {
+    async evaluate(expression) {
+      if (/querySelectorAll/.test(expression)) return inventory;
+      if (/setSelectionRange|selectNodeContents/.test(expression)) {
+        calls.push("select-all");
+        return "old query";
+      }
+      if (/document.activeElement/.test(expression)) return "稻香";
+      return inventory;
+    },
+    async send(method, params) {
+      calls.push(`${method}${params && params.text ? `:${params.text}` : ""}`);
+      return {};
+    },
+  };
+  const result = await dom.typeIntoTarget(session, { role: "searchbox" }, "稻香", { index: 0 });
+  assert.equal(result.code, "typed");
+  assert.equal(result.previous, "old query");
+  assert.ok(calls.includes("select-all"), "the existing content must be selected first");
+  const selectAt = calls.indexOf("select-all");
+  const insertAt = calls.findIndex((call) => call.startsWith("Input.insertText"));
+  assert.ok(selectAt >= 0 && selectAt < insertAt, "the selection has to happen before the insert");
+});
+
+test("the text layer embeds the request and refuses an empty one", () => {
+  // The request is embedded through JSON.stringify, so a quote in the name cannot end
+  // the generated string literal and turn a search into arbitrary script.
+  const expression = dom.textExpression('稻"香');
+  assert.ok(expression.includes(JSON.stringify('稻"香')), "the request must be JSON encoded");
+  assert.ok(expression.includes("if (!want) return { found: false }"), "an empty request is refused");
 });
