@@ -1,0 +1,803 @@
+﻿# Screen-edge control glow + top caption pill.
+#
+# Shape: one layered, click-through, never-focused window per monitor. The
+# bitmap holds a soft rounded-rect halo that hugs the physical screen edge plus
+# one caption pill centred on the primary monitor.
+#
+# The halo is generated from a signed distance field of a rounded rectangle, not
+# from stroked lines: alpha falls off smoothly with distance from the frame, so
+# there is no polygon chord and no hard inner rim at any resolution. A low
+# frequency noise field modulates the intensity along the edge, which is what
+# keeps it from looking like four straight bars of constant brightness meeting
+# at square corners.
+#
+# Cost: the bitmap is rasterised once per monitor into a persistent DIB section.
+# A breathing tick only re-issues UpdateLayeredWindow with a different
+# SourceConstantAlpha, so no pixels are re-rendered. SetLayeredWindowAttributes
+# is deliberately not used: mixing it with UpdateLayeredWindow drops per-pixel
+# alpha.
+#
+# Safety: physical Esc (LLKHF_INJECTED filtered out) writes "esc" to stdout and
+# exits; every window asks Windows to exclude itself from capture so our own
+# screenshots never contain the overlay.
+$ErrorActionPreference = "Stop"
+[Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+$OutputEncoding = [Console]::OutputEncoding
+
+Add-Type -AssemblyName System.Drawing
+$bannerReferences = if ($PSVersionTable.PSEdition -eq 'Core') {
+  # Add-Type replaces its default reference set when -ReferencedAssemblies is used.
+  # PowerShell 7's WinForms facade needs the already loaded WindowsDesktop dependency closure.
+  @([AppDomain]::CurrentDomain.GetAssemblies() | Where-Object { $_.Location } |
+    ForEach-Object { $_.Location } | Sort-Object -Unique)
+} else {
+  @('System.Windows.Forms', 'System.Drawing')
+}
+
+Add-Type -ReferencedAssemblies $bannerReferences @"
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+public class OcuLayerForm : Form {
+  public OcuLayerForm(int x, int y, int w, int h) {
+    FormBorderStyle = FormBorderStyle.None;
+    ShowInTaskbar = false;
+    TopMost = true;
+    StartPosition = FormStartPosition.Manual;
+    AutoScaleMode = AutoScaleMode.None;
+    Bounds = new Rectangle(x, y, w, h);
+    BackColor = Color.Black;
+    DoubleBuffered = false;
+  }
+  protected override bool ShowWithoutActivation { get { return true; } }
+  protected override void OnPaintBackground(PaintEventArgs e) { }
+  protected override CreateParams CreateParams {
+    get {
+      CreateParams cp = base.CreateParams;
+      cp.ExStyle |= 0x00080000; // WS_EX_LAYERED
+      cp.ExStyle |= 0x00000008; // WS_EX_TOPMOST
+      cp.ExStyle |= 0x00000080; // WS_EX_TOOLWINDOW
+      cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
+      cp.ExStyle |= 0x00000020; // WS_EX_TRANSPARENT
+      return cp;
+    }
+  }
+}
+
+// A layered window whose pixels live in a persistent DIB section, so animating
+// the global alpha costs one UpdateLayeredWindow call and zero re-rasterising.
+public class OcuSurface {
+  public OcuLayerForm Form;
+  IntPtr _screenDc;
+  IntPtr _memDc;
+  IntPtr _hBmp;
+  IntPtr _oldBmp;
+  int _width;
+  int _height;
+  bool _ok;
+
+  public bool Create(OcuLayerForm form, Bitmap bitmap) {
+    Form = form;
+    _width = bitmap.Width;
+    _height = bitmap.Height;
+    form.Show();
+    if (!form.IsHandleCreated) return false;
+    _screenDc = OcuBanner.GetDC(IntPtr.Zero);
+    _memDc = OcuBanner.CreateCompatibleDC(_screenDc);
+    if (_memDc == IntPtr.Zero) return false;
+
+    OcuBanner.BITMAPINFO bi = new OcuBanner.BITMAPINFO();
+    bi.bmiHeader.biSize = Marshal.SizeOf(typeof(OcuBanner.BITMAPINFOHEADER));
+    bi.bmiHeader.biWidth = _width;
+    bi.bmiHeader.biHeight = -_height;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = 0;
+    IntPtr bits;
+    _hBmp = OcuBanner.CreateDIBSection(_memDc, ref bi, 0, out bits, IntPtr.Zero, 0);
+    if (_hBmp == IntPtr.Zero || bits == IntPtr.Zero) return false;
+
+    BitmapData data = bitmap.LockBits(new Rectangle(0, 0, _width, _height),
+      ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+    byte[] row = new byte[_width * 4];
+    try {
+      for (int y = 0; y < _height; y++) {
+        IntPtr src = new IntPtr(data.Scan0.ToInt64() + (long)y * data.Stride);
+        Marshal.Copy(src, row, 0, _width * 4);
+        // UpdateLayeredWindow with AC_SRC_ALPHA wants premultiplied colour.
+        for (int x = 0; x < _width; x++) {
+          int i = x * 4;
+          int a = row[i + 3];
+          if (a == 255) continue;
+          if (a == 0) {
+            row[i] = 0;
+            row[i + 1] = 0;
+            row[i + 2] = 0;
+            continue;
+          }
+          row[i] = (byte)((row[i] * a + 127) / 255);
+          row[i + 1] = (byte)((row[i + 1] * a + 127) / 255);
+          row[i + 2] = (byte)((row[i + 2] * a + 127) / 255);
+        }
+        IntPtr dst = new IntPtr(bits.ToInt64() + (long)y * _width * 4);
+        Marshal.Copy(row, 0, dst, _width * 4);
+      }
+    } finally {
+      bitmap.UnlockBits(data);
+    }
+    _oldBmp = OcuBanner.SelectObject(_memDc, _hBmp);
+    // Keep the overlay out of any screenshot we take of the desktop, so the
+    // agent never sees its own glow. OCU_BANNER_SHOW_IN_CAPTURE=1 disables it
+    // purely for offline visual QA.
+    bool showInCapture = "1".Equals(Environment.GetEnvironmentVariable("OCU_BANNER_SHOW_IN_CAPTURE"));
+    if (!showInCapture) {
+      try { OcuBanner.SetWindowDisplayAffinity(form.Handle, OcuBanner.WDA_EXCLUDEFROMCAPTURE); } catch { }
+    }
+    _ok = true;
+    return true;
+  }
+
+  public void Present(int alpha) {
+    if (!_ok || Form == null || !Form.IsHandleCreated) return;
+    if (alpha < 0) alpha = 0;
+    if (alpha > 255) alpha = 255;
+    OcuBanner.POINT dst;
+    dst.x = Form.Left;
+    dst.y = Form.Top;
+    OcuBanner.SIZE size;
+    size.cx = _width;
+    size.cy = _height;
+    OcuBanner.POINT src;
+    src.x = 0;
+    src.y = 0;
+    OcuBanner.BLENDFUNCTION blend;
+    blend.BlendOp = OcuBanner.AC_SRC_OVER;
+    blend.BlendFlags = 0;
+    blend.SourceConstantAlpha = (byte)alpha;
+    blend.AlphaFormat = OcuBanner.AC_SRC_ALPHA;
+    OcuBanner.UpdateLayeredWindow(Form.Handle, _screenDc, ref dst, ref size,
+      _memDc, ref src, 0, ref blend, OcuBanner.ULW_ALPHA);
+  }
+
+  public void Dispose() {
+    if (_memDc != IntPtr.Zero && _oldBmp != IntPtr.Zero) OcuBanner.SelectObject(_memDc, _oldBmp);
+    if (_hBmp != IntPtr.Zero) OcuBanner.DeleteObject(_hBmp);
+    if (_memDc != IntPtr.Zero) OcuBanner.DeleteDC(_memDc);
+    if (_screenDc != IntPtr.Zero) OcuBanner.ReleaseDC(IntPtr.Zero, _screenDc);
+    _hBmp = IntPtr.Zero;
+    _memDc = IntPtr.Zero;
+    _screenDc = IntPtr.Zero;
+    _ok = false;
+  }
+}
+
+public static class OcuBanner {
+  const int WH_KEYBOARD_LL = 13;
+  const int WM_KEYDOWN = 0x0100;
+  const int WM_SYSKEYDOWN = 0x0104;
+  const uint LLKHF_INJECTED = 0x10;
+  const uint VK_ESCAPE = 0x1B;
+  const uint SWP_NOSIZE = 0x0001;
+  const uint SWP_NOMOVE = 0x0002;
+  const uint SWP_NOACTIVATE = 0x0010;
+  public const int ULW_ALPHA = 2;
+  public const int AC_SRC_OVER = 0;
+  public const int AC_SRC_ALPHA = 1;
+  public const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+  const int TICK_MS = 55;
+  const double BREATH_PERIOD_MS = 2800.0;
+  static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+
+  public delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
+  public delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdc, ref RECT rect, IntPtr data);
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct MONITORINFO {
+    public int cbSize;
+    public RECT rcMonitor;
+    public RECT rcWork;
+    public uint dwFlags;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct BLENDFUNCTION {
+    public byte BlendOp;
+    public byte BlendFlags;
+    public byte SourceConstantAlpha;
+    public byte AlphaFormat;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct BITMAPINFOHEADER {
+    public int biSize;
+    public int biWidth;
+    public int biHeight;
+    public short biPlanes;
+    public short biBitCount;
+    public int biCompression;
+    public int biSizeImage;
+    public int biXPelsPerMeter;
+    public int biYPelsPerMeter;
+    public int biClrUsed;
+    public int biClrImportant;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct BITMAPINFO {
+    public BITMAPINFOHEADER bmiHeader;
+    public int bmiColors;
+  }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct POINT { public int x; public int y; }
+  [StructLayout(LayoutKind.Sequential)]
+  public struct SIZE { public int cx; public int cy; }
+  [StructLayout(LayoutKind.Sequential)]
+  struct KBDLLHOOKSTRUCT {
+    public uint vkCode;
+    public uint scanCode;
+    public uint flags;
+    public uint time;
+    public UIntPtr dwExtraInfo;
+  }
+
+  [DllImport("user32.dll", SetLastError = true)]
+  static extern IntPtr SetWindowsHookEx(int idHook, HookProc lpfn, IntPtr hMod, uint dwThreadId);
+  [DllImport("user32.dll", SetLastError = true)]
+  static extern bool UnhookWindowsHookEx(IntPtr hhk);
+  [DllImport("user32.dll")]
+  static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+  [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+  static extern IntPtr GetModuleHandle(string name);
+  [DllImport("user32.dll")]
+  static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorEnumProc proc, IntPtr data);
+  [DllImport("user32.dll", CharSet = CharSet.Auto)]
+  static extern bool GetMonitorInfo(IntPtr monitor, ref MONITORINFO info);
+  [DllImport("user32.dll")]
+  public static extern IntPtr GetDC(IntPtr hWnd);
+  [DllImport("user32.dll")]
+  public static extern int ReleaseDC(IntPtr hWnd, IntPtr hdc);
+  [DllImport("gdi32.dll")]
+  public static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+  [DllImport("gdi32.dll")]
+  public static extern bool DeleteDC(IntPtr hdc);
+  [DllImport("gdi32.dll")]
+  public static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFO info, uint usage, out IntPtr bits, IntPtr section, uint offset);
+  [DllImport("gdi32.dll")]
+  public static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+  [DllImport("gdi32.dll")]
+  public static extern bool DeleteObject(IntPtr obj);
+  [DllImport("user32.dll", SetLastError = true)]
+  public static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref POINT dst, ref SIZE size,
+    IntPtr hdcSrc, ref POINT src, int colorKey, ref BLENDFUNCTION blend, int flags);
+  [DllImport("user32.dll", SetLastError = true)]
+  public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
+  [DllImport("user32.dll", SetLastError = true)]
+  static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")]
+  static extern bool SetProcessDPIAware();
+  [DllImport("shcore.dll")]
+  static extern int SetProcessDpiAwareness(int value);
+  static IntPtr _hook = IntPtr.Zero;
+  static HookProc _proc;
+  static readonly List<OcuSurface> _surfaces = new List<OcuSurface>();
+  static OcuSurface _pill;
+  static Color _accent = Color.FromArgb(255, 62, 170, 234);
+  static string _text = "";
+  static RECT _primary;
+  static Timer _tick;
+  static DateTime _startedUtc;
+  static bool _signaled;
+  static IntPtr Hook(int nCode, IntPtr wParam, IntPtr lParam) {
+    if (nCode >= 0) {
+      int msg = wParam.ToInt32();
+      if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
+        KBDLLHOOKSTRUCT data = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
+        // Ignore injected keys so our own input never cancels the session.
+        if ((data.flags & LLKHF_INJECTED) == 0 && data.vkCode == VK_ESCAPE && !_signaled) {
+          _signaled = true;
+          DoExit();
+          return new IntPtr(1);
+        }
+      }
+    }
+    return CallNextHookEx(_hook, nCode, wParam, lParam);
+  }
+
+  static void DoExit() {
+    try {
+      Console.WriteLine("esc");
+      Console.Out.Flush();
+    } catch {
+    }
+    Application.Exit();
+  }
+
+  static Color ParseAccent() {
+    try {
+      string raw = Environment.GetEnvironmentVariable("OCU_BANNER_ACCENT");
+      if (!string.IsNullOrEmpty(raw)) {
+        string hex = raw.Trim().TrimStart('#');
+        if (hex.Length == 6) {
+          int r = Convert.ToInt32(hex.Substring(0, 2), 16);
+          int g = Convert.ToInt32(hex.Substring(2, 2), 16);
+          int b = Convert.ToInt32(hex.Substring(4, 2), 16);
+          return Color.FromArgb(255, r, g, b);
+        }
+      }
+    } catch {
+    }
+    return Color.FromArgb(255, 46, 124, 246);
+  }
+
+  static List<RECT> Screens() {
+    List<RECT> list = new List<RECT>();
+    MonitorEnumProc proc = delegate(IntPtr monitor, IntPtr hdc, ref RECT rect, IntPtr data) {
+      MONITORINFO info = new MONITORINFO();
+      info.cbSize = Marshal.SizeOf(typeof(MONITORINFO));
+      if (GetMonitorInfo(monitor, ref info)) list.Add(info.rcMonitor);
+      else list.Add(rect);
+      return true;
+    };
+    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, proc, IntPtr.Zero);
+    if (list.Count == 0) {
+      RECT fallback = new RECT();
+      fallback.Left = 0;
+      fallback.Top = 0;
+      fallback.Right = Screen.PrimaryScreen.Bounds.Width;
+      fallback.Bottom = Screen.PrimaryScreen.Bounds.Height;
+      list.Add(fallback);
+    }
+    return list;
+  }
+
+  static float SmoothStep(float t) {
+    if (t <= 0f) return 0f;
+    if (t >= 1f) return 1f;
+    return t * t * (3f - 2f * t);
+  }
+
+  // Bilinear lookup into a tiny precomputed noise grid. Sampling a grid instead
+  // of evaluating sines per pixel keeps a 4K halo under ~40ms while still
+  // giving a smooth, irregular intensity along the whole perimeter.
+  static int _noiseSize = 24;
+  static float[] _noise = null;
+
+  static void BuildNoise() {
+    if (_noise != null) return;
+    int n = _noiseSize;
+    _noise = new float[n * n];
+    for (int y = 0; y < n; y++) {
+      for (int x = 0; x < n; x++) {
+        double u = (double)x / (n - 1);
+        double v = (double)y / (n - 1);
+        double a = Math.Sin(u * Math.PI * 2.0 * 1.0 + 1.10) * 0.50
+                 + Math.Sin(v * Math.PI * 2.0 * 2.0 + 2.70) * 0.30
+                 + Math.Sin((u + v) * Math.PI * 2.0 * 3.0 + 0.35) * 0.20;
+        _noise[y * n + x] = (float)((a + 1.0) / 2.0);
+      }
+    }
+  }
+
+  static float NoiseAt(float u, float v) {
+    int n = _noiseSize;
+    float fx = u * (n - 1);
+    float fy = v * (n - 1);
+    if (fx < 0f) fx = 0f;
+    if (fy < 0f) fy = 0f;
+    if (fx > n - 1.001f) fx = n - 1.001f;
+    if (fy > n - 1.001f) fy = n - 1.001f;
+    int x0 = (int)fx;
+    int y0 = (int)fy;
+    float tx = fx - x0;
+    float ty = fy - y0;
+    float a = _noise[y0 * n + x0];
+    float b = _noise[y0 * n + x0 + 1];
+    float c = _noise[(y0 + 1) * n + x0];
+    float d = _noise[(y0 + 1) * n + x0 + 1];
+    float top = a + (b - a) * tx;
+    float bottom = c + (d - c) * tx;
+    return top + (bottom - top) * ty;
+  }
+
+  // Signed distance to a rounded rectangle centred in the bitmap; negative
+  // inside. This is what removes the polygon-chord look of stroked paths.
+  static float FrameDistance(float px, float py, float cx, float cy, float halfW, float halfH, float radius) {
+    float dx = Math.Abs(px - cx) - (halfW - radius);
+    float dy = Math.Abs(py - cy) - (halfH - radius);
+    float ax = dx > 0f ? dx : 0f;
+    float ay = dy > 0f ? dy : 0f;
+    float outside = (float)Math.Sqrt(ax * ax + ay * ay);
+    float inside = (dx > dy ? dx : dy);
+    if (inside > 0f) inside = 0f;
+    return outside + inside - radius;
+  }
+
+  // Separable edge falloff: horizontal and vertical bands are computed
+  // independently and combined with max(), so the four sides meet in the
+  // corners without the diagonal seam that a nearest-edge distance field
+  // leaves behind. A single rounded-rect SDF would produce a hard 45° crease
+  // exactly at each corner.
+  // Edge falloff for the frame glow.
+  //
+  // NOTE ON THE SIGN: "distance" is the gap from the physical screen edge and
+  // grows as you move toward the middle of the display. Earlier revisions only
+  // treated distance < 0 as the lit side, so everything past ~7px fell into a
+  // tiny outward branch and the glow collapsed into a hairline. Both signs now
+  // use the same falloff, which is what keeps the band wide.
+  static float BandAlpha(float distance, float span) {
+    float depth = distance < 0f ? -distance : distance;
+    // Two exponentials: a tight core right at the bezel plus a long tail that
+    // still carries visible blue tens of pixels in. The tail is what reads as
+    // "wide" on screen; a single steep curve reads as a thin line.
+    float core = (float)Math.Exp(-depth / (span * 0.075f));
+    float tail = (float)Math.Exp(-depth / (span * 0.26f));
+    return 0.84f * core + 0.16f * tail;
+  }
+
+  static float HairAlpha(float distance, float sigma) {
+    float g = distance / sigma;
+    return (float)Math.Exp(-g * g);
+  }
+
+  // Renders the full-screen glow once. Horizontal and vertical bands are
+  // evaluated independently and screened together with 1-(1-a)(1-b): each side
+  // keeps its own falloff, the corners fill in, and there is no 45 degree
+  // bisector crease the way a rounded-rect distance field produces.
+  static Bitmap RenderHalo(int w, int h, Color accent) {
+    Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+    float minSide = Math.Min(w, h);
+    float span = minSide * 0.15f;
+    if (span < 120f) span = 120f;
+    if (span > 300f) span = 300f;
+    float hairSigma = Math.Max(1.6f, minSide * 0.0018f) * 2.6f;
+    float inset = 1f;
+    bool debug = Environment.GetEnvironmentVariable("OCU_BANNER_DEBUG") == "1";
+
+    BitmapData data = bmp.LockBits(new Rectangle(0, 0, w, h),
+      ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+    byte[] row = new byte[w * 4];
+    try {
+      for (int y = 0; y < h; y++) {
+        float fy = y + 0.5f;
+        float dy = Math.Min(fy - inset, (h - inset) - fy);
+        float bandY = BandAlpha(dy, span);
+        float hairY = HairAlpha(dy, hairSigma);
+        if (debug && (y % 10) == 0 && y <= 60) {
+          Console.WriteLine("row " + y + " dy=" + dy + " span=" + span + " bandY=" + bandY);
+        }
+        int i = 0;
+        for (int x = 0; x < w; x++) {
+          float fx = x + 0.5f;
+          float dx = Math.Min(fx - inset, (w - inset) - fx);
+          float bandX = BandAlpha(dx, span);
+          float alpha = 1f - (1f - bandY) * (1f - bandX);
+          float hair = Math.Max(hairY, HairAlpha(dx, hairSigma));
+          alpha += 0.45f * hair;
+          if (alpha <= 0f) {
+            row[i] = 0;
+            row[i + 1] = 0;
+            row[i + 2] = 0;
+            row[i + 3] = 0;
+          } else {
+            if (alpha > 1f) alpha = 1f;
+            row[i] = accent.B;
+            row[i + 1] = accent.G;
+            row[i + 2] = accent.R;
+            row[i + 3] = (byte)(alpha * 255f);
+          }
+          i += 4;
+        }
+        IntPtr dst = new IntPtr(data.Scan0.ToInt64() + (long)y * data.Stride);
+        Marshal.Copy(row, 0, dst, w * 4);
+      }
+    } finally {
+      bmp.UnlockBits(data);
+    }
+    return bmp;
+  }
+  static FontFamily PickFamily(bool chinese) {
+    if (!chinese) {
+      string[] latin = new string[] {
+        "Segoe UI Variable Display", "Segoe UI Semibold", "Segoe UI"
+      };
+      for (int i = 0; i < latin.Length; i++) {
+        try { return new FontFamily(latin[i]); } catch { }
+      }
+    }
+    string[] names = new string[] {
+      "HarmonyOS Sans SC",
+      "MiSans",
+      "Source Han Sans SC",
+      "Noto Sans SC",
+      "Microsoft YaHei UI",
+      "Microsoft YaHei",
+      "Segoe UI"
+    };
+    for (int i = 0; i < names.Length; i++) {
+      try { return new FontFamily(names[i]); } catch { }
+    }
+    return FontFamily.GenericSansSerif;
+  }
+
+  static bool NeedsChinese(string text) {
+    for (int i = 0; i < text.Length; i++) {
+      if (text[i] >= 0x2E80) return true;
+    }
+    return false;
+  }
+
+  static Bitmap RenderPill(string text, Color accent) {
+    bool chinese = NeedsChinese(text);
+    FontFamily family = PickFamily(chinese);
+    float em = chinese ? 31f : 27f;
+    GraphicsPath glyphs = new GraphicsPath(FillMode.Winding);
+    glyphs.AddString(text, family, (int)FontStyle.Bold, em, new PointF(0f, 0f), StringFormat.GenericTypographic);
+    RectangleF bounds = glyphs.GetBounds();
+    int padX = 40;
+    int padY = 20;
+    int w = Math.Max(140, (int)Math.Ceiling(bounds.Width) + padX * 2);
+    int h = Math.Max(56, (int)Math.Ceiling(bounds.Height) + padY * 2);
+    float radius = h / 2f;
+    // Tight margin on purpose: a wide margin was leaving a grey halo around the
+    // pill that read as a shadow cast onto the desktop.
+    float margin = 2f;
+
+    Bitmap bmp = new Bitmap(w + (int)margin * 2, h + (int)margin * 2, PixelFormat.Format32bppArgb);
+    using (Graphics g = Graphics.FromImage(bmp)) {
+      g.Clear(Color.Transparent);
+      g.SmoothingMode = SmoothingMode.AntiAlias;
+      g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+      g.CompositingQuality = CompositingQuality.HighQuality;
+      g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+      GraphicsPath shell = new GraphicsPath();
+      shell.AddArc(margin, margin, radius * 2f, radius * 2f, 180f, 90f);
+      shell.AddArc(margin + w - radius * 2f, margin, radius * 2f, radius * 2f, 270f, 90f);
+      shell.AddArc(margin + w - radius * 2f, margin + h - radius * 2f, radius * 2f, radius * 2f, 0f, 90f);
+      shell.AddArc(margin, margin + h - radius * 2f, radius * 2f, radius * 2f, 90f, 90f);
+      shell.CloseFigure();
+
+      RectangleF shellBounds = shell.GetBounds();
+      using (LinearGradientBrush fill = new LinearGradientBrush(
+        shellBounds,
+        Color.FromArgb(252, 13, 20, 30),
+        Color.FromArgb(252, 8, 12, 19),
+        90f)) {
+        g.FillPath(fill, shell);
+      }
+      using (Pen edge = new Pen(Color.FromArgb(150, accent), 1.4f)) {
+        g.DrawPath(edge, shell);
+      }
+      // A thin accent rail on the leading edge hints at live control.
+      using (Pen rail = new Pen(Color.FromArgb(215, accent), 3.2f)) {
+        rail.StartCap = LineCap.Round;
+        rail.EndCap = LineCap.Round;
+        g.DrawLine(rail, margin + 13f, margin + radius * 0.55f, margin + 13f, margin + h - radius * 0.55f);
+      }
+      shell.Dispose();
+
+      float tx = margin + padX - bounds.X;
+      float ty = margin + (h - bounds.Height) / 2f - bounds.Y;
+
+      // One pass of pure white. The old ghost copy underneath rendered as a
+      // doubled, slightly blurred glyph, which is what made the caption hard to
+      // read against the pill.
+      Matrix body = new Matrix();
+      body.Translate(tx, ty);
+      glyphs.Transform(body);
+      using (SolidBrush textBrush = new SolidBrush(Color.FromArgb(255, 255, 255, 255))) {
+        g.FillPath(textBrush, glyphs);
+      }
+      body.Dispose();
+    }
+    glyphs.Dispose();
+    return bmp;
+  }
+
+  static void DumpPreview(string path, string text, Color accent, List<RECT> screens) {
+    RECT primary = screens[0];
+    int fullW = primary.Right - primary.Left;
+    int fullH = primary.Bottom - primary.Top;
+    int scaleMaxW = 1400;
+    double scale = fullW > scaleMaxW ? (double)scaleMaxW / fullW : 1.0;
+    int w = (int)Math.Round(fullW * scale);
+    int h = (int)Math.Round(fullH * scale);
+    // OCU_BANNER_DUMP_BG=light renders the light-wallpaper worst case.
+    bool light = "light".Equals(Environment.GetEnvironmentVariable("OCU_BANNER_DUMP_BG"),
+      StringComparison.OrdinalIgnoreCase);
+    using (Bitmap canvas = new Bitmap(w, h, PixelFormat.Format32bppArgb)) {
+      using (Graphics g = Graphics.FromImage(canvas)) {
+        g.Clear(Color.FromArgb(255, 26, 27, 31));
+        using (LinearGradientBrush backdrop = new LinearGradientBrush(
+          new Rectangle(0, 0, w, h),
+          light ? Color.FromArgb(255, 244, 246, 249) : Color.FromArgb(255, 34, 37, 46),
+          light ? Color.FromArgb(255, 216, 222, 232) : Color.FromArgb(255, 22, 23, 27),
+          45f)) {
+          g.FillRectangle(backdrop, 0, 0, w, h);
+        }
+        using (Bitmap halo = RenderHalo(w, h, accent)) {
+          g.DrawImageUnscaled(halo, 0, 0);
+        }
+        Bitmap pill = RenderPill(text, accent);
+        g.DrawImageUnscaled(pill, (w - pill.Width) / 2, 4);
+        pill.Dispose();
+      }
+      canvas.Save(path, ImageFormat.Png);
+    }
+  }
+
+  public static void Run(string text) {
+    try { SetProcessDpiAwareness(2); } catch {
+      try { SetProcessDPIAware(); } catch { }
+    }
+    Application.EnableVisualStyles();
+    Application.SetCompatibleTextRenderingDefault(false);
+
+    if (string.IsNullOrEmpty(text)) {
+      text = "AsterDesk 正在控制你的电脑 · 按 Esc 中断";
+    }
+    _accent = ParseAccent();
+    _text = text;
+    List<RECT> screens = Screens();
+    _primary = screens[0];
+
+    string dump = Environment.GetEnvironmentVariable("OCU_BANNER_DUMP");
+    if (!string.IsNullOrEmpty(dump)) {
+      try {
+        DumpPreview(dump, text, _accent, screens);
+      } catch (Exception error) {
+        Console.WriteLine("dump-error " + error.ToString());
+        return;
+      }
+      Console.WriteLine("dumped");
+      Console.Out.Flush();
+      return;
+    }
+
+    for (int i = 0; i < screens.Count; i++) {
+      RECT screen = screens[i];
+      int sw = screen.Right - screen.Left;
+      int sh = screen.Bottom - screen.Top;
+      if (sw < 8 || sh < 8) continue;
+      Bitmap halo = RenderHalo(sw, sh, _accent);
+      OcuSurface surface = new OcuSurface();
+      if (!surface.Create(new OcuLayerForm(screen.Left, screen.Top, sw, sh), halo)) {
+        surface.Dispose();
+        halo.Dispose();
+        continue;
+      }
+      // The DIB owns the pixels now; the managed copy is no longer needed.
+      halo.Dispose();
+      surface.Present(0);
+      _surfaces.Add(surface);
+    }
+
+    BuildPill();
+    if (_surfaces.Count == 0) return;
+
+    _startedUtc = DateTime.UtcNow;
+    _tick = new Timer();
+    _tick.Interval = TICK_MS;
+    _tick.Tick += OnTick;
+
+    Application.ApplicationExit += delegate(object sender, EventArgs e) {
+      if (_hook != IntPtr.Zero) {
+        UnhookWindowsHookEx(_hook);
+        _hook = IntPtr.Zero;
+      }
+      DropPill();
+      for (int i = 0; i < _surfaces.Count; i++) _surfaces[i].Dispose();
+      _surfaces.Clear();
+    };
+
+    _proc = Hook;
+    _hook = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
+    _tick.Start();
+    StartStdinWatcher(_surfaces[0].Form);
+    Application.Run(_surfaces[0].Form);
+  }
+
+  static void BuildPill() {
+    DropPill();
+    Bitmap pillBitmap = RenderPill(_text, _accent);
+    int px = _primary.Left + Math.Max(0, ((_primary.Right - _primary.Left) - pillBitmap.Width) / 2);
+    int py = _primary.Top + 4;
+    OcuSurface pill = new OcuSurface();
+    if (pill.Create(new OcuLayerForm(px, py, pillBitmap.Width, pillBitmap.Height), pillBitmap)) {
+      pill.Present(255);
+      _pill = pill;
+    } else {
+      pill.Dispose();
+    }
+    pillBitmap.Dispose();
+  }
+
+  static void DropPill() {
+    if (_pill == null) return;
+    try {
+      if (_pill.Form != null) {
+        _pill.Form.Hide();
+        _pill.Form.Close();
+        _pill.Form.Dispose();
+      }
+    } catch {
+    }
+    _pill.Dispose();
+    _pill = null;
+  }
+
+  // stdin carries live status lines from the Node side:
+  //   text=<caption>   swap the caption without restarting the overlay
+  //   quit             tear down
+  // PowerShel's own Esc hook still owns the stdout side.
+  static void StartStdinWatcher(Form anchor) {
+    System.Threading.Thread thread = new System.Threading.Thread(delegate() {
+      try {
+        for (;;) {
+          string line = Console.In.ReadLine();
+          if (line == null) return;
+          line = line.Trim();
+          if (line.Length == 0) continue;
+          if (line == "quit") {
+            _signaled = true;
+            try { anchor.BeginInvoke((MethodInvoker)delegate { Application.Exit(); }); } catch { }
+            return;
+          }
+          if (line.StartsWith("text=")) {
+            string next = line.Substring(5);
+            if (next.Length == 0 || next == _text) continue;
+            _text = next;
+            try { anchor.BeginInvoke((MethodInvoker)delegate { BuildPill(); }); } catch { }
+          }
+        }
+      } catch {
+      }
+    });
+    thread.IsBackground = true;
+    thread.Start();
+  }
+
+  static void OnTick(object sender, EventArgs e) {
+    double elapsed = (DateTime.UtcNow - _startedUtc).TotalMilliseconds;
+    double phase = (Math.Sin(elapsed / BREATH_PERIOD_MS * Math.PI * 2.0 - Math.PI / 2.0) + 1.0) / 2.0;
+    // A slow breath plus a shallow fast shimmer: the edge never sits still,
+    // yet the pulsing stays calm enough to work underneath for hours.
+    // Never dim below ~78%: the band must keep its width at the trough of the
+    // breath, otherwise it reads as a hairline and the frame disappears.
+    double eased = 0.78 + 0.22 * phase + 0.03 * Math.Sin(elapsed / 190.0);
+    if (eased < 0.05) eased = 0.05;
+    if (eased > 1.0) eased = 1.0;
+    int haloAlpha = (int)Math.Round(255.0 * eased);
+    for (int i = 0; i < _surfaces.Count; i++) {
+      OcuSurface surface = _surfaces[i];
+      if (surface.Form == null || !surface.Form.IsHandleCreated) continue;
+      surface.Present(haloAlpha);
+    }
+    if (_pill != null && _pill.Form != null && _pill.Form.IsHandleCreated) {
+      // The caption stays fully opaque: it has to be readable at a glance.
+      _pill.Present(255);
+      if ((elapsed % 500.0) < TICK_MS) {
+        SetWindowPos(_pill.Form.Handle, HWND_TOPMOST, 0, 0, 0, 0,
+          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+      }
+    }
+    if (_surfaces.Count > 0 && _surfaces[0].Form != null && _surfaces[0].Form.IsHandleCreated
+        && ((elapsed % 500.0) < TICK_MS)) {
+      SetWindowPos(_surfaces[0].Form.Handle, HWND_TOPMOST, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+  }
+}
+"@
+
+$text = $env:OCU_BANNER_TEXT
+if ([string]::IsNullOrWhiteSpace($text)) {
+  $text = "AsterDesk 正在控制你的电脑 · 按 Esc 中断"
+}
+[OcuBanner]::Run($text)
