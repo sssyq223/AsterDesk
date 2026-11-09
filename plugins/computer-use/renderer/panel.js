@@ -18,6 +18,29 @@ async function invoke(channel, payload) {
   return window.pluginBridge.invoke(channel, payload || {});
 }
 
+// Six phases, no more: every extra shade has to earn a distinct colour in the
+// badge, and anything finer belongs in the timeline instead.
+const PHASES = {
+  stopped: { label: "已停止" },
+  starting: { label: "启动中" },
+  idle: { label: "待命" },
+  acting: { label: "执行中" },
+  waiting: { label: "等待中" },
+  interrupted: { label: "已中断" },
+  error: { label: "出错" },
+};
+
+function phaseOf(state) {
+  if (state.stoppedByUser || state.interruption) return "interrupted";
+  if (state.status === "stopped") return "stopped";
+  if (state.status === "starting") return "starting";
+  const current = state.activity?.current;
+  if (current?.waiting) return "waiting";
+  if (current) return "acting";
+  if (state.lastError) return "error";
+  return "idle";
+}
+
 function renderProbe(state) {
   const probe = state.probe || {};
   const install = state.install || {};
@@ -38,10 +61,78 @@ function renderProbe(state) {
   }
 }
 
-function render(state) {
-  const status = state.status || "stopped";
-  $("status").dataset.state = status;
-  $("statusText").textContent = status;
+let liveAction = null;
+let timelineSignature = "";
+
+function formatMs(ms) {
+  const value = Math.max(0, Number(ms) || 0);
+  if (value < 1000) return `${value}ms`;
+  return `${(value / 1000).toFixed(1)}s`;
+}
+
+function formatClock(at) {
+  try {
+    return new Date(at).toLocaleTimeString();
+  } catch {
+    return "";
+  }
+}
+
+function tickActionTimer() {
+  if (!liveAction) return;
+  const elapsed = Date.now() - Number(liveAction.startedAt || Date.now());
+  $("actionTimer").textContent = `${Math.max(0, elapsed / 1000).toFixed(1)}s`;
+}
+
+function timelineRow(step) {
+  const row = document.createElement("li");
+  row.className = step.ok ? "step" : "step failed";
+  const label = document.createElement("span");
+  label.className = "step-label";
+  label.textContent = step.label || step.name || "";
+  label.title = step.error || `${step.name} · ${formatClock(step.startedAt)}`;
+  const time = document.createElement("span");
+  time.className = "step-ms";
+  time.textContent = formatMs(step.ms);
+  row.append(label, time);
+  return row;
+}
+
+function renderLive(state) {
+  const phase = phaseOf(state);
+  const badge = $("liveState");
+  badge.dataset.phase = phase;
+  $("liveStateText").textContent = PHASES[phase].label;
+
+  const target = state.target;
+  $("liveTarget").textContent = target?.app
+    ? `${target.app}${target.windowId ? ` · 窗口 ${target.windowId}` : ""}`
+    : "没有目标窗口";
+
+  const current = state.activity?.current || null;
+  liveAction = current;
+  $("actionCard").hidden = !current;
+  if (current) {
+    $("actionLabel").textContent = current.label || current.name || "";
+    tickActionTimer();
+  }
+
+  const steps = state.activity?.steps || [];
+  $("timelineEmpty").hidden = steps.length > 0;
+  const list = $("timeline");
+  list.hidden = steps.length === 0;
+  // Rebuild only when the rows actually changed; rewriting this every poll
+  // would reset scroll position and force a full relayout four times a second.
+  const signature = steps.map((step) => `${step.id}:${step.ms}:${step.ok ? 1 : 0}`).join("|");
+  if (signature !== timelineSignature) {
+    timelineSignature = signature;
+    list.textContent = "";
+    for (const step of steps) list.appendChild(timelineRow(step));
+  }
+}
+
+function render(state, options = {}) {
+  const full = options.full !== false;
   $("meta").textContent = [
     state.version ? `runtime ${state.version}` : null,
     state.arch,
@@ -52,11 +143,13 @@ function render(state) {
     .join(" · ");
   $("allowlist").value = state.allowlist || "";
   renderProbe(state);
+  renderLive(state);
   const log = $("log");
   if (state.doctor?.text || state.stderrTail) {
     log.hidden = false;
     log.textContent = state.doctor?.text || state.stderrTail;
   }
+  if (!full) return;
   const frame = state.lastFrame;
   const img = $("frame");
   const tree = $("tree");
@@ -82,6 +175,7 @@ function render(state) {
 async function refresh() {
   const state = await invoke("cu.state");
   render(state);
+  return state;
 }
 
 function bind(id, fn) {
@@ -90,6 +184,7 @@ function bind(id, fn) {
     try {
       const state = await fn();
       render(state);
+      schedulePoll(state);
     } catch (error) {
       $("log").hidden = false;
       $("log").textContent = error instanceof Error ? error.message : String(error);
@@ -99,9 +194,59 @@ function bind(id, fn) {
   });
 }
 
-bind("refresh", () => invoke("cu.state"));
+// Poll cadence: fast while something is in flight, slow when idle. The host only
+// pushes fixed events, so the panel has to ask; 400ms is responsive enough to
+// watch an action run without hammering the main process.
+const POLL_ACTIVE_MS = 400;
+const POLL_IDLE_MS = 1500;
+let pollHandle = null;
+let polling = false;
+
+function nextDelay(state) {
+  if (state?.activity?.current || state?.status === "starting") return POLL_ACTIVE_MS;
+  return POLL_IDLE_MS;
+}
+
+function schedulePoll(state) {
+  if (!polling) return;
+  if (pollHandle) clearTimeout(pollHandle);
+  pollHandle = setTimeout(pollOnce, nextDelay(state));
+}
+
+async function pollOnce() {
+  pollHandle = null;
+  if (!polling) return;
+  if (document.hidden) {
+    schedulePoll(null);
+    return;
+  }
+  try {
+    const state = await invoke("cu.state", { compact: true });
+    render(state, { full: false });
+    schedulePoll(state);
+  } catch {
+    schedulePoll(null);
+  }
+}
+
+function startPolling(state) {
+  polling = true;
+  schedulePoll(state);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!polling) return;
+  if (!document.hidden) pollOnce();
+});
+
+bind("refresh", async () => {
+  const state = await invoke("cu.state");
+  render(state);
+  return state;
+});
 bind("start", () => invoke("cu.start"));
 bind("stop", () => invoke("cu.stop"));
+bind("halt", () => invoke("cu.stop"));
 bind("doctor", () => invoke("cu.doctor"));
 bind("probe", () => invoke("cu.probe"));
 bind("install", async () => {
@@ -113,8 +258,13 @@ bind("saveAllowlist", () =>
   invoke("cu.setAllowlist", { allowlist: $("allowlist").value }),
 );
 
-refresh().catch((error) => {
-  $("statusText").textContent = "error";
-  $("log").hidden = false;
-  $("log").textContent = error instanceof Error ? error.message : String(error);
-});
+setInterval(tickActionTimer, 100);
+
+refresh()
+  .then((state) => startPolling(state))
+  .catch((error) => {
+    $("statusText").textContent = "error";
+    $("log").hidden = false;
+    $("log").textContent = error instanceof Error ? error.message : String(error);
+    startPolling(null);
+  });

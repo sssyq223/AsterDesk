@@ -18,14 +18,28 @@
     <header class="titlebar">
       <h1>Computer Use</h1>
       <div class="spacer"></div>
-      <span class="status" id="status"><span class="dot"></span><span id="statusText">…</span></span>
     </header>
 
     <div class="scroller">
       <div class="lede">
-        <p class="sub">后端是本机 <code>cua-driver</code>（trycua/cua）。默认后台 UIA，不抢焦点。真正键鼠操作时主屏约 18% 高度会显示青绿无底字；按 <kbd>Esc</kbd> 可强行打断。急停会立刻杀掉 MCP 子进程。</p>
+        <p class="sub">后端是本机 <code>cua-driver</code>（trycua/cua）。默认后台 UIA，不抢焦点。真正键鼠操作时整屏会显示蓝色描边，顶部胶囊实时显示当前动作；按 <kbd>Esc</kbd> 可强行打断。急停会立刻杀掉 MCP 子进程。</p>
         <p class="meta" id="meta"></p>
       </div>
+
+      <h2>现在</h2>
+      <section class="card live">
+        <div class="live-head">
+          <span class="status" id="liveState"><span class="dot"></span><span id="liveStateText">…</span></span>
+          <span class="live-target" id="liveTarget"></span>
+          <button type="button" class="danger tight" id="halt">急停</button>
+        </div>
+        <div class="action" id="actionCard" hidden>
+          <span class="action-label" id="actionLabel"></span>
+          <span class="action-timer" id="actionTimer">0.0s</span>
+        </div>
+        <ol class="timeline" id="timeline"></ol>
+        <p class="hint" id="timelineEmpty">还没有动作。Agent 调用 Computer Use 工具后会出现在这里。</p>
+      </section>
 
       <h2>cua-driver</h2>
       <section class="card">

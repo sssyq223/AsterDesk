@@ -200,3 +200,102 @@ pre {
   font: 12px/1.4 ui-monospace, Consolas, monospace;
 }
 code { font-family: ui-monospace, Consolas, monospace; }
+
+/* ---- live status ------------------------------------------------------- */
+
+.card.live { gap: 12px; }
+.live-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.live-target {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+button.tight {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Phase colours. The desktop pill only uses three of them (blue / amber / red);
+   the panel can afford the extra shades because it has room to label them. */
+.status[data-phase="idle"] .dot { background: color-mix(in oklab, #3b82f6 45%, transparent); }
+.status[data-phase="acting"] .dot { background: #3b82f6; }
+.status[data-phase="waiting"] .dot { background: #22d3ee; }
+.status[data-phase="interrupted"] .dot { background: var(--warn); }
+.status[data-phase="error"] .dot { background: var(--danger); }
+.status[data-phase="stopped"] .dot { background: var(--faint); }
+.status[data-phase="starting"] .dot { background: var(--warn); }
+.status[data-phase="acting"] {
+  border-color: color-mix(in oklab, #3b82f6 55%, transparent);
+}
+
+.action {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: color-mix(in oklab, #3b82f6 12%, transparent);
+  border: 1px solid color-mix(in oklab, #3b82f6 30%, transparent);
+}
+.action-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.action-timer {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 240px;
+  overflow: auto;
+}
+.timeline .step {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.timeline .step:nth-child(odd) {
+  background: color-mix(in oklab, var(--fg) 4%, transparent);
+}
+.timeline .step-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.timeline .step-ms {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+}
+.timeline .step.failed .step-label { color: var(--danger); }
+.timeline .step.failed .step-ms { color: var(--danger); }

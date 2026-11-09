@@ -3,7 +3,7 @@
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
-const { ControlBanner } = require("./overlay");
+const { ControlBanner, BANNER_TEXT } = require("./overlay");
 const { probe: probeCua, doctor: cuaDoctor, installPreview } = require("./cua");
 const { filterRecords, gateRecord, namesMatch, normalize } = require("./policy");
 const { resolvePowerShell } = require("./powershell");
@@ -36,7 +36,57 @@ const CONTROL_TOOLS = new Set([
   "perform_secondary_action",
   "paste_text",
   "launch_app",
+  "launch_app",
 ]);
+
+// Caption vocabulary. The desktop pill has one line, so instead of a sentence
+// per tool we keep a fixed verb table and only swap the object. Ten verbs cover
+// every tool in CONTROL_TOOLS.
+const ACTIVITY_VERBS = {
+  launch_app: "\u6253\u5f00",
+  click: "\u70b9\u51fb",
+  scroll: "\u6eda\u52a8",
+  drag: "\u62d6\u62fd",
+  type_text: "\u8f93\u5165",
+  press_key: "\u6309\u952e",
+  set_value: "\u586b\u5199",
+  paste_text: "\u7c98\u8d34",
+  perform_secondary_action: "\u64cd\u4f5c",
+  get_app_state: "\u89c2\u5bdf",
+};
+
+const CAPTION_TAIL = " \u00b7 \u6309 Esc \u4e2d\u65ad";
+const CAPTION_INTERRUPTED = "\u5df2\u4e2d\u65ad \u00b7 \u8bf7\u5728\u9762\u677f\u91cd\u65b0\u542f\u52a8";
+const CAPTION_ERROR = "\u51fa\u9519 \u00b7 \u67e5\u770b\u9762\u677f";
+// One line, never wider than this: a long caption would cover the screen it is
+// supposed to annotate.
+const CAPTION_MAX = 26;
+const ACTIVITY_LIMIT = 20;
+
+function clipText(value, max) {
+  const text = String(value == null ? "" : value).replace(/\s+/g, " ").trim();
+  if (text.length <= max) return text;
+  return `${text.slice(0, Math.max(1, max - 1))}\u2026`;
+}
+
+// Turns a tool call into the short verb phrase the pill shows, e.g.
+// "\u6253\u5f00 \u7f51\u6613\u4e91\u97f3\u4e50" or "\u70b9\u51fb \u53d1\u9001". Element labels are resolved
+// separately by the runtime, which can see the cached accessibility tree.
+function describeActivity(name, args = {}) {
+  const verb = ACTIVITY_VERBS[name] || name;
+  const source = args || {};
+  let detail = "";
+  if (name === "launch_app") detail = clipText(source.name || source.app, 16);
+  else if (name === "type_text" || name === "paste_text") detail = source.text ? `\u201c${clipText(source.text, 12)}\u201d` : "";
+  else if (name === "press_key") detail = clipText(source.key, 12);
+  else if (name === "scroll") {
+    detail = source.direction === "up" ? "\u5411\u4e0a" : source.direction === "left" ? "\u5411\u5de6" : source.direction === "right" ? "\u5411\u53f3" : "\u5411\u4e0b";
+  } else if (name === "set_value") detail = clipText(source.value, 12);
+  else if (Number.isFinite(Number(source.element_index))) detail = `#${Number(source.element_index)}`;
+  const app = clipText(source.app || source.name, 16);
+  const head = detail ? `${verb} ${detail}` : verb;
+  return clipText(app && name !== "launch_app" && !detail ? `${head} ${app}` : head, 22);
+}
 
 function pngSize(b64) {
   try {
@@ -1178,6 +1228,9 @@ class ComputerUseRuntime {
     this._lastUserInputAt = 0;
     this.lastInterrupt = null;
     this._idleProbe = undefined;
+    // Everything the panel and the desktop pill need to answer "what is it doing
+    // right now": one current entry plus a short ring of finished steps.
+    this.activity = { current: null, steps: [], seq: 0 };
   }
 
   callTool(name, args, options = {}) {
@@ -1192,6 +1245,7 @@ class ComputerUseRuntime {
       let mapped;
       let operationEpoch;
       const waitStartedAt = Date.now();
+      const activity = this._beginActivity(name, nextArgs, waiting);
       try {
         const validation = name === "get_app_state" && validateStateArgs(nextArgs);
         if (validation) return normalizeActionResult(runtimeError("validation_error", validation, "not_sent"), name);
@@ -1221,6 +1275,7 @@ class ComputerUseRuntime {
       } finally {
         if (action) this._invalidateTrees();
         if (began) this.endControl();
+        this._endActivity(activity, mapped);
       }
       mapped = normalizeActionResult(mapped, name);
       if (action) {
@@ -2397,8 +2452,16 @@ class ComputerUseRuntime {
   // Snapshot must stay cheap enough for the panel to poll. Both probes are
   // injected through these hooks so tests (and future caching) can replace them
   // without touching the module-level driver discovery.
-  _probeDriver() {
-    return probeCua();
+  // probeCua() spawns `cua-driver manifest`, so it must never run on the panel's
+  // polling cadence. Five seconds is far below human patience for "did the driver
+  // disappear?" while keeping the spawn rate negligible.
+  _cachedProbe(ttlMs = 5_000) {
+    const now = Date.now();
+    if (this._probeCache && now - this._probeAt < ttlMs) return this._probeCache;
+    const probed = this._probeDriver();
+    this._probeCache = probed;
+    this._probeAt = now;
+    return probed;
   }
 
   _probeInstall() {
@@ -2406,7 +2469,8 @@ class ComputerUseRuntime {
   }
 
   snapshot() {
-    const probed = this._probeDriver();
+    const probed = this._cachedProbe();
+    const feed = this._feed();
     return {
       status: this.status,
       lastError: this.lastError,
@@ -2423,6 +2487,28 @@ class ComputerUseRuntime {
       interruption: this.lastInterrupt,
       lastUserInputAt: this._lastUserInputAt || null,
       userInputGuard: this._systemIdleMs() == null ? "unavailable" : "active",
+      activity: {
+        current: feed.current ? { ...feed.current } : null,
+        steps: feed.steps.map((step) => ({ ...step })),
+      },
+      caption: this._bannerText(),
+      target: this.lastFrame ? {
+        app: this.lastFrame.app || "",
+        pid: this.lastFrame.pid ?? null,
+        windowId: this.lastFrame.window_id ?? null,
+        at: this.lastFrame.at || null,
+      } : null,
+    };
+  }
+
+  // Panel polling runs every few hundred milliseconds; shipping a whole
+  // screenshot data URL on each tick would cost megabytes per second for a
+  // thumbnail nobody re-renders that often.
+  compactSnapshot() {
+    const snap = this.snapshot();
+    return {
+      ...snap,
+      lastFrame: snap.lastFrame ? { ...snap.lastFrame, imageDataUrl: null } : null,
     };
   }
 
@@ -2587,7 +2673,7 @@ class ComputerUseRuntime {
       clearTimeout(this._bannerHideTimer);
       this._bannerHideTimer = null;
     }
-    this.ensureBanner();
+    this.ensureBanner(this._bannerText());
   }
 
   endControl() {
@@ -2600,15 +2686,104 @@ class ComputerUseRuntime {
     }, 400);
   }
 
-  ensureBanner() {
+  ensureBanner(text) {
     if (this.status !== "running") return;
     this.banner.start({
       env: this._childEnv(),
+      text,
       onEsc: () => {
         if (this.status === "stopped") return;
         this.stop("stopped by Esc");
       },
     });
+  }
+
+  // ---- activity feed -----------------------------------------------------
+  // One entry per tool call. The desktop pill shows `current`, the panel shows
+  // `current` plus the ring of finished steps.
+
+  _activityLabel(name, args) {
+    const label = describeActivity(name, args);
+    if (!label) return ACTIVITY_VERBS[name] || name;
+    // click/drag/set_value carry only an element index; the cached tree usually
+    // knows a human label for it, which is far more useful on the pill.
+    if (/#\d+$/.test(label) && args && args.app && args.element_index != null) {
+      const cached = this.targets.get(normalize(args.app));
+      const element = Array.isArray(cached?.elements)
+        ? cached.elements.find((item) => Number(item?.index) === Number(args.element_index))
+        : null;
+      const human = clipText(element?.label || element?.name || element?.title, 16);
+      if (human) return clipText(`${ACTIVITY_VERBS[name] || name} ${human}`, 22);
+    }
+    return label;
+  }
+
+  _feed() {
+    if (!this.activity || typeof this.activity !== "object") {
+      this.activity = { current: null, steps: [], seq: 0 };
+    }
+    if (!Array.isArray(this.activity.steps)) this.activity.steps = [];
+    if (!Number.isFinite(this.activity.seq)) this.activity.seq = 0;
+    return this.activity;
+  }
+
+  _beginActivity(name, args, waiting) {
+    if (!CONTROL_TOOLS.has(name)) return null;
+    const feed = this._feed();
+    const label = waiting
+      ? clipText(`\u7b49\u5f85 ${describeActivity("get_app_state", args).replace(/^\u89c2\u5bdf\s*/, "")}`, 22)
+      : this._activityLabel(name, args);
+    const entry = {
+      id: ++feed.seq,
+      name,
+      label: label || name,
+      waiting: Boolean(waiting),
+      startedAt: Date.now(),
+      done: false,
+    };
+    feed.current = entry;
+    this._syncBanner();
+    return entry;
+  }
+
+  _endActivity(entry, result) {
+    if (!entry || entry.done) return;
+    entry.done = true;
+    const feed = this._feed();
+    const structured = result && typeof result === "object" ? structuredOf(result) : {};
+    const problem = structured?.error?.code || structured?.code
+      || (result && result.isError ? "error" : null);
+    const step = {
+      id: entry.id,
+      name: entry.name,
+      label: entry.label,
+      waiting: entry.waiting,
+      startedAt: entry.startedAt,
+      ms: Math.max(0, Date.now() - entry.startedAt),
+      ok: !problem,
+      error: problem ? clipText(structured?.error?.message || structured?.message || problem, 160) : null,
+    };
+    feed.steps.unshift(step);
+    if (feed.steps.length > ACTIVITY_LIMIT) feed.steps.length = ACTIVITY_LIMIT;
+    if (feed.current && feed.current.id === entry.id) feed.current = null;
+    this._syncBanner();
+  }
+
+  // The pill mirrors `current`; when nothing is in flight it falls back to the
+  // neutral caption instead of disappearing, so the frame never reads as idle.
+  _bannerText() {
+    const feed = this._feed();
+    if (feed.current) return clipText(`AsterDesk \u6b63\u5728${feed.current.label}${CAPTION_TAIL}`, 40);
+    if (this.stoppedByUser) return `AsterDesk ${CAPTION_INTERRUPTED}`;
+    const failed = feed.steps.find((step) => !step.ok);
+    if (failed && !this._controlDepth) return `AsterDesk ${CAPTION_ERROR}`;
+    return BANNER_TEXT;
+  }
+
+  _syncBanner() {
+    if (!this.banner || !this.banner.active) return;
+    const text = this._bannerText();
+    if (text && text !== this.banner.text) this.banner.setText(text);
   }
 
   _killChild() {
@@ -2847,6 +3022,7 @@ function presentResult(result, opts = {}) {
 
 module.exports = {
   ComputerUseRuntime,
+  describeActivity,
   presentResult,
   compressImageForAgent,
   imageFromResult,

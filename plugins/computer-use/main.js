@@ -27,9 +27,9 @@ function fail(error) {
   };
 }
 
-async function panelState() {
+async function panelState(options = {}) {
   const settings = await loadSettings();
-  const snap = runtime.snapshot();
+  const snap = options.compact ? runtime.compactSnapshot() : runtime.snapshot();
   return {
     ...snap,
     enabled: settings.enabled !== false,
@@ -90,7 +90,7 @@ async function onUnload() {
 }
 
 async function onPanelInvoke(channel, payload) {
-  if (channel === "cu.state") return panelState();
+  if (channel === "cu.state") return panelState({ compact: payload?.compact === true });
   if (channel === "cu.start") {
     const settings = await loadSettings();
     if (settings.enabled === false) return fail(new Error("Plugin is disabled in settings."));
