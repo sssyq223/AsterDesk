@@ -31,6 +31,7 @@ function fixture() {
       if (name === "./overlay") return { ControlBanner: class {} };
       if (name === "./cua") return {};
       if (name === "./policy") return require("../policy");
+      if (name === "./app-catalog") return require("../app-catalog");
       return require(name);
     },
   };

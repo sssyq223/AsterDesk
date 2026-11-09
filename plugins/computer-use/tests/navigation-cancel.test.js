@@ -46,6 +46,7 @@ function fixture({ platform = "win32", captures = [state(normal)], native, after
       if (name === "./overlay") return { ControlBanner: class {} };
       if (name === "./cua") return {};
       if (name === "./policy") return require("../policy");
+      if (name === "./app-catalog") return require("../app-catalog");
       return require(name);
     },
   };

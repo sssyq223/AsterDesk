@@ -7,6 +7,7 @@ const { ControlBanner, BANNER_TEXT } = require("./overlay");
 const { probe: probeCua, doctor: cuaDoctor, installPreview } = require("./cua");
 const { filterRecords, gateRecord, namesMatch, normalize } = require("./policy");
 const { resolvePowerShell } = require("./powershell");
+const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
 
 const PLUGIN_VERSION = "0.3.0";
 const START_TIMEOUT_MS = 15_000;
@@ -1401,8 +1402,12 @@ class ComputerUseRuntime {
     if (this.stoppedByUser) return runtimeError("stopped_by_user", "Computer Use stopped; no action sent", "not_sent");
     const actionEpoch = this._sessionEpoch || 0;
     const foreground = opts.overlay === true || opts.foreground === true;
-    const deliveryMode = foreground ? "foreground" : "background";
-    if (foreground) await this._cua("bring_to_front", { pid: args.pid, window_id: args.window_id }).catch(() => {});
+    // A target that once failed in background mode is promoted for the rest of
+    // the session, but the promotion has to be decided *before* delivery: a
+    // post-hoc retry could double an action whose first attempt did land.
+    const promoted = !foreground && this._needsForeground(args);
+    const deliveryMode = foreground || promoted ? "foreground" : "background";
+    if (foreground || promoted) await this._cua("bring_to_front", { pid: args.pid, window_id: args.window_id }).catch(() => {});
     if (this.stoppedByUser) return runtimeError("stopped_by_user", "Computer Use stopped; no action sent", "not_sent");
     if (actionEpoch !== (this._sessionEpoch || 0)) return runtimeError("session_changed", "Control session changed before delivery; no action sent", "not_sent");
     let result;
@@ -1414,14 +1419,47 @@ class ComputerUseRuntime {
       this._invalidateTrees();
     }
     result = result || runtimeError("action_delivery_unknown", "Empty action result");
+    // Learn that this target cannot be reached in the background. We must NOT
+    // retry here: an error proves nothing about delivery, and replaying a click
+    // could double it. The upgrade happens before the next delivery instead.
+    if (!foreground && result.isError && isBackgroundUnavailable(result)) {
+      this._noteNeedsForeground(args);
+    }
     if (name === "click" && captureFailed(result)) result = await this._verifyClickWindow(args, result, actionEpoch);
     result = { ...result, structuredContent: { ...structuredOf(result), verify_needed: true,
       delivery_mode: deliveryMode, delivery_path: `cua-${deliveryMode}`,
-      route_reason: opts.routeReason || (opts.overlay ? "existing_overlay" : "default_delivery") } };
+    route_reason: opts.routeReason
+      || (foreground ? "caller_requested_foreground" : promoted ? "promoted_after_background_failure" : opts.overlay ? "existing_overlay" : "default_delivery") } };
     if (opts.overlay && isUnverifiedAction(result)) result = annotateOverlayUnverified(result);
     if (observe) return result;
     return { ...result, content: [{ type: "text", text: actionSummary(result, name, this._labelForPid(args.pid) || "") },
       ...(result.content || []).filter((item) => item.type === "image")] };
+  }
+
+  _needsForeground(args) {
+    if (!this._foregroundTargets) return false;
+    const key = this._targetKey(args);
+    return Boolean(key && this._foregroundTargets.has(key));
+  }
+
+  _noteNeedsForeground(args) {
+    const key = this._targetKey(args);
+    if (!key) return;
+    if (!this._foregroundTargets) this._foregroundTargets = new Set();
+    this._foregroundTargets.add(key);
+  }
+
+  // Identify the window, not the call: one failure to reach a pid/window pair in
+  // background mode applies to every later action on that same pair.
+  _targetKey(args) {
+    if (!args) return "";
+    const pid = Number(args.pid);
+    const windowId = Number(args.window_id);
+    if (Number.isSafeInteger(pid) && pid > 0) {
+      return Number.isSafeInteger(windowId) && windowId > 0 ? `${pid}:${windowId}` : `${pid}:`;
+    }
+    const app = normalize(args.app);
+    return app ? `app:${app}` : "";
   }
 
   async _verifyClickWindow(args, result, actionEpoch) {
@@ -1565,23 +1603,67 @@ class ComputerUseRuntime {
 
   async _launchApp(args) {
     const payload = {};
+    // Resolve the human name against the installed-app catalog first. Passing a
+    // bare name to the driver only works when the driver happens to know it, and
+    // that is exactly what failed before ("找不到网易云").
+    const resolved = !args.launch_path && !args.path && args.name
+      ? this.resolveLaunchTarget(args.name, { build: true })
+      : null;
     if (args.launch_path) payload.launch_path = args.launch_path;
     else if (args.path) payload.path = args.path;
+    else if (resolved) payload.launch_path = resolved.path;
     else if (args.name) payload.name = args.name;
     else return { isError: true, content: [{ type: "text", text: "name, path, or launch_path is required" }] };
     const result = await this._cua("launch_app", payload);
     const structured = structuredOf(result);
     const pid = structured.pid;
     const windows = structured.windows || [];
+    const label = args.name || args.path || payload.path || String(pid);
     if (pid && windows[0]) {
-      this._rememberTarget(args.name || args.path || String(pid), {
-        app: args.name || args.path,
+      this._rememberTarget(label, {
+        app: label,
         ...windowIdentity(windows[0]),
         pid,
         window_id: windows[0].window_id,
       });
     }
+    if (!result || !result.isError) {
+      const note = resolved
+        ? `launched ${resolved.launch_name || args.name} via catalog entry ${resolved.path}`
+        : `launched ${label}`;
+      const text = textFromResult(result);
+      return {
+        ...result,
+        content: [...(Array.isArray(result?.content) ? result.content : []), { type: "text", text: note }],
+        structuredContent: { ...structured, launch: { resolved_path: payload.launch_path || null, catalog: Boolean(resolved), pid: pid ?? null, windows }, text },
+      };
+    }
     return result;
+  }
+
+  // and hand over a concrete executable path instead.
+  //
+  // build=false by default: routing an action must never trigger the 25s registry
+  // scan. Only launch_app, where the user really is asking to start something,
+  // pays for a build.
+  resolveLaunchTarget(name, { build = false } = {}) {
+    const query = String(name || "").trim();
+    if (!query) return null;
+    try {
+      const matches = matchCatalog(query, this._catalog({ build }));
+      return matches.length ? matches[0] : null;
+    } catch {
+      return null;
+    }
+  }
+
+  _catalog({ build = false } = {}) {
+    const now = Date.now();
+    if (this._catalogCache && now - this._catalogAt < 60_000) return this._catalogCache;
+    const entries = build ? loadCatalog() : peekCatalog();
+    this._catalogCache = entries;
+    this._catalogAt = now;
+    return entries;
   }
 
   async _resolveTarget(app, windowId, context = null) {
@@ -1608,10 +1690,28 @@ class ComputerUseRuntime {
     }
     const windows = await this._listWindowsRaw();
     checkResolution();
-    const matches = windows.filter((item) => namesMatch(app, item));
+    let matches = windows.filter((item) => namesMatch(app, item));
+    // Nothing matched by title. The app may be running under an exe name the
+    // agent never saw, so consult the catalog for the launch identity and retry
+    // against process names before giving up.
+    if (!matches.length) {
+      const hint = this.resolveLaunchTarget(app);
+      if (hint) {
+        const stem = normalize(displayStem(hint.path));
+        const exe = normalize(hint.exe);
+        matches = windows.filter((item) => {
+          const hay = normalize(`${item.app_name || ""} ${item.exe || ""} ${item.name || ""}`);
+          return (stem && hay.includes(stem)) || (exe && hay.includes(exe));
+        });
+      }
+    }
     const picked = windowId ? matches.find((item) => Number(item.window_id) === Number(windowId)) : pickWindow(matches);
     if (!picked) {
-      throw new Error(`no window for app=${app}. Call launch_app or list_windows.`);
+      const hint = this.resolveLaunchTarget(app);
+      const extra = hint
+        ? ` The catalog knows "${hint.launch_name || app}" -> ${hint.path}; it may not be running yet. Call launch_app with name="${hint.launch_name || app}".`
+        : " Call launch_app or list_windows.";
+      throw new Error(`no window for app=${app}.${extra}`);
     }
     const gate = gateRecord({ name: picked.app_name, pid: picked.pid }, this.settings);
     if (gate) throw new Error(gate);

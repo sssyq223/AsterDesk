@@ -24,6 +24,7 @@ function fixture(cropResult, fixtureOptions = {}) {
       if (name === "./overlay") return { ControlBanner: class {} };
       if (name === "./cua") return {};
       if (name === "./policy") return require("../policy");
+      if (name === "./app-catalog") return require("../app-catalog");
       if (name === "electron") throw new Error("no Electron in test host");
       if (name === "node:child_process" && fixtureOptions.platform === "win32") return {
         spawn() { throw new Error("unexpected spawn"); },
