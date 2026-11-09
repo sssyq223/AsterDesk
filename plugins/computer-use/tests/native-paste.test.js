@@ -40,8 +40,10 @@ test(`${host.name}: allowlist executes with a mocked native call for every key/m
   assert.match(keySource, nativeBlock);
   const call = /\[WinSendKey\]::Send\(\$Hwnd, \$TargetPid, \[uint16\]\$vkMap\[\$name\], \$Shift.IsPresent, \$Control.IsPresent(?:, \$Alt.IsPresent)?\)/g;
   assert.match(keySource, call);
-  const mocked = keySource.replace(nativeBlock, "").replace(call,
-    "New-MockDelivery $Hwnd $TargetPid $vkMap[$name] $Shift.IsPresent $Control.IsPresent")
+  const mocked = keySource
+    .replace(nativeBlock, "")
+    .replace(/\s*# OCU_NATIVE_BEGIN[\s\S]*?# OCU_NATIVE_END/g, "")
+    .replace(call, "New-MockDelivery $Hwnd $TargetPid $vkMap[$name] $Shift.IsPresent $Control.IsPresent")
     .replace("if (-not $result.ok) { exit 1 }", "");
   assert.doesNotMatch(mocked, /WinSendKey|Add-Type|DllImport/);
   const keys = ["escape", "return", "tab", "down", "up", "left", "right", "delete", "insert",

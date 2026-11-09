@@ -36,6 +36,7 @@ function fixture({ platform = "win32", actionResult, capture, native, clipboardF
       if (name === "./cua") return {};
       if (name === "./policy") return require("../policy");
       if (name === "./app-catalog") return require("../app-catalog");
+      if (name === "./native-cache") return require("../native-cache");
       if (name === "electron") return { clipboard: { writeText() { calls.clipboard++; if (clipboardFails) throw new Error("clipboard unavailable"); } } };
       return require(name);
     },

@@ -47,6 +47,7 @@ function fixture({ platform = "win32", identity = { app_name: "WINWORD" }, app =
       if (name === "./cua") return {};
       if (name === "./policy") return require("../policy");
       if (name === "./app-catalog") return require("../app-catalog");
+      if (name === "./native-cache") return require("../native-cache");
       return require(name);
     },
   };
@@ -217,7 +218,12 @@ const quote = value => `'${value.replace(/'/g, "''")}'`;
 for (const host of windowsPowerShellHosts) {
 test(`${host.name}: Office and legacy allowlists preserve modifiers without native APIs`, { skip: process.platform !== "win32" }, () => {
   const call = /\[WinSendKey\]::Send\(\$Hwnd, \$TargetPid, \[uint16\]\$vkMap\[\$name\], \$Shift.IsPresent, \$Control.IsPresent(?:, \$Alt.IsPresent)?\)/g;
-  const mocked = script.replace(nativeBlock, "").replace(call, "New-MockDelivery $Hwnd $TargetPid $vkMap[$name] $Shift.IsPresent $Control.IsPresent $Alt.IsPresent")
+  // The assembly-load stanza is native code too, so it is stripped by its own
+  // markers; the assertion below still demands zero native residue.
+  const stripNative = (text) => text
+    .replace(nativeBlock, "")
+    .replace(/\s*# OCU_NATIVE_BEGIN[\s\S]*?# OCU_NATIVE_END/g, "");
+  const mocked = stripNative(script).replace(call, "New-MockDelivery $Hwnd $TargetPid $vkMap[$name] $Shift.IsPresent $Control.IsPresent $Alt.IsPresent")
     .replace("if (-not $result.ok) { exit 1 }", "");
   assert.doesNotMatch(mocked, /WinSendKey|Add-Type|DllImport/);
   const parse = fixture().parse;

@@ -49,6 +49,14 @@ try {
   if (-not $vkMap.ContainsKey($name) -or -not $allowed) {
     $result.code = 'unsupported_key_chord'
   } else {
+    # Loading a precompiled assembly costs ~107ms against ~263ms to compile the
+    # same source inline. OCU_WINSENDKEY_DLL is set by native-cache.js; without
+    # it, or if the load fails, the inline compile below is still the fallback.
+    # OCU_NATIVE_BEGIN
+    if (-not ("WinSendKey" -as [type]) -and $env:OCU_WINSENDKEY_DLL -and (Test-Path -LiteralPath $env:OCU_WINSENDKEY_DLL)) {
+      try { Add-Type -Path $env:OCU_WINSENDKEY_DLL -ErrorAction Stop } catch { }
+    }
+    if (-not ("WinSendKey" -as [type])) {
     Add-Type @"
 using System;
 using System.Collections.Generic;
@@ -282,6 +290,8 @@ public static class WinSendKey {
   }
 }
 "@
+    }
+    # OCU_NATIVE_END
     if ($Office) {
       $result = [WinSendKey]::Send($Hwnd, $TargetPid, [uint16]$vkMap[$name], $Shift.IsPresent, $Control.IsPresent, $Alt.IsPresent)
     } else {

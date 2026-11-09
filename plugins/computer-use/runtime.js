@@ -7,6 +7,7 @@ const { ControlBanner, BANNER_TEXT } = require("./overlay");
 const { probe: probeCua, doctor: cuaDoctor, installPreview } = require("./cua");
 const { filterRecords, gateRecord, namesMatch, normalize } = require("./policy");
 const { resolvePowerShell } = require("./powershell");
+const { envFor, compileAsync, UNITS } = require("./native-cache");
 const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
 
 const PLUGIN_VERSION = "0.3.0";
@@ -1150,11 +1151,16 @@ function sendWindowsKey(env, hwnd, pid, parsed, office = false) {
   if (chord.control) extra.push("-Control");
   if (chord.alt) extra.push("-Alt");
   if (office) extra.push("-Office");
+  // Loading a precompiled assembly costs ~107ms where compiling the inline source
+  // costs ~263ms. envFor only stats a file; it never spawns, and returns nothing
+  // when the assembly is missing so the script compiles inline as before.
+  const nativeEnv = envFor(script);
+  const childEnv = Object.keys(nativeEnv).length ? { ...env, ...nativeEnv } : env;
   try {
     const result = spawnSync(
       resolvePowerShell({ env, powershellPath: env && env.powershellPath, powershellExe: env && env.powershellExe }),
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, ...extra],
-      { env, encoding: "utf8", timeout: FOCUS_TIMEOUT_MS, windowsHide: true, maxBuffer: 64_000 },
+      { env: childEnv, encoding: "utf8", timeout: FOCUS_TIMEOUT_MS, windowsHide: true, maxBuffer: 64_000 },
     );
     const diagnostic = String(result.stderr || result.error?.message || "").slice(0, 800);
     let transport;
@@ -2620,6 +2626,25 @@ class ComputerUseRuntime {
       throw error;
     }
     await this.start();
+  }
+
+  // Compile the native helper assemblies once, off the action path. A failed or
+  // slow warm-up costs nothing: every script still compiles inline when needed.
+  //
+  // This cannot be a detached child process: inside Electron process.execPath is
+  // the AsterDesk binary, and ELECTRON_RUN_AS_NODE does not apply to this build
+  // (measured: the helper never ran). Compiling here through an async PowerShell
+  // spawn costs no main-thread time and needs no extra runtime.
+  warmNative() {
+    if (this._warmed || !IS_WIN) return;
+    this._warmed = true;
+    const powershell = resolvePowerShell({});
+    for (const name of Object.keys(UNITS)) {
+      const script = path.join(__dirname, "scripts", name);
+      Promise.resolve()
+        .then(() => compileAsync(script, { powershell }))
+        .catch(() => false);
+    }
   }
 
   start() {

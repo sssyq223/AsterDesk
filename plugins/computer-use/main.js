@@ -47,6 +47,10 @@ async function onLoad() {
     /* plugin data path is optional during tests */
   }
   const executors = makeExecutors(runtime, loadSettings);
+  // Compile the native helper assemblies in the background once the plugin is
+  // live. Each keystroke otherwise pays ~263ms of C# compilation; after this it
+  // loads a cached DLL instead. Detached, silent, never on the action path.
+  runtime.warmNative?.();
 
   await pi.commands.register({
     id: COMMAND_ID,

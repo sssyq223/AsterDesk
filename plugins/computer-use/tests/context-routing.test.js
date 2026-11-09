@@ -28,6 +28,7 @@ function fixture({ elements = [button], clickResult, stopAfterFront = false, rep
       if (name === "./cua") return {};
       if (name === "./policy") return require("../policy");
       if (name === "./app-catalog") return require("../app-catalog");
+      if (name === "./native-cache") return require("../native-cache");
       return require(name);
     },
   };

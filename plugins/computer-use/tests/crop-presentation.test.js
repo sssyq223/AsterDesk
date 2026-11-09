@@ -25,6 +25,7 @@ function fixture(cropResult, fixtureOptions = {}) {
       if (name === "./cua") return {};
       if (name === "./policy") return require("../policy");
       if (name === "./app-catalog") return require("../app-catalog");
+      if (name === "./native-cache") return require("../native-cache");
       if (name === "electron") throw new Error("no Electron in test host");
       if (name === "node:child_process" && fixtureOptions.platform === "win32") return {
         spawn() { throw new Error("unexpected spawn"); },
