@@ -96,4 +96,28 @@ function debugArgs(exePath, port) {
   return { ok: true, engine: info.engine, env: info.env, arg: `${info.arg}=${port}` };
 }
 
-module.exports = { classify, debugArgs, MARKERS };
+// Which apps may be restarted to enable the channel.
+//
+// A debug port only exists if the app is launched with the argument, and an app that
+// is already running must therefore be restarted. That is cheap for a music player
+// and destructive for an editor holding unsaved buffers or a browser holding typed
+// form state, so the decision is made per app rather than globally.
+//
+// `caution: "unsaved_state"` means: tell the user and let them decide. Everything
+// else may be restarted without asking, because nothing is lost.
+const CAUTION_ENGINES = new Set(["electron", "chromebased", "webview2"]);
+const CAUTION_NAMES = /code|devenv|studio|idea|webstorm|pycharm|goland|rider|clion|\bword\b|winword|excel|powerpnt|notepad\+\+|sublime|atom|brackets/i;
+
+function restartPolicy(exePath) {
+  const info = classify(exePath);
+  if (!info.chromium) return { action: "not_applicable", info };
+  if (!info.chromium) return { action: "not_applicable", info };
+  // Engine alone is not enough: a music player and VS Code are both Electron, and
+  // only one of them has unsaved work.
+  const stem = path.basename(exePath, path.extname(exePath));
+  if (CAUTION_NAMES.test(stem)) return { action: "ask", reason: "unsaved_state", info };
+  if (CAUTION_ENGINES.has(info.engine)) return { action: "ask", reason: "unsaved_state", info };
+  return { action: "restart", reason: "nothing_to_lose", info };
+}
+
+module.exports = { classify, debugArgs, restartPolicy, MARKERS };

@@ -9,18 +9,18 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { classify, debugArgs, restartPolicy } = require("../chromium-app");
 
-const { classify, debugArgs } = require("../chromium-app");
-
-function fakeInstall(files) {
+function fakeInstall(files, exeName = "app.exe") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ocu-app-"));
-  fs.writeFileSync(path.join(dir, "app.exe"), "");
+  const exe = path.join(dir, exeName);
+  fs.writeFileSync(exe, "");
   for (const file of files) {
     const target = path.join(dir, file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, "");
   }
-  return path.join(dir, "app.exe");
+  return exe;
 }
 
 test("a CEF app is recognised by libcef.dll", () => {
@@ -81,4 +81,36 @@ test("every launch hint mentions the port placeholder, so nothing silently drops
     const info = classify(fakeInstall(files));
     assert.match(info.launchHint, /<port>/);
   }
+
+// Restarting to enable the channel is destructive exactly where unsaved work lives,
+// so the decision is made per app and never as a blanket policy.
+
+test("a music player may be restarted without asking", () => {
+  const policy = restartPolicy(fakeInstall(["libcef.dll"], "cloudmusic.exe"));
+  assert.equal(policy.action, "restart");
+  assert.equal(policy.reason, "nothing_to_lose");
+});
+
+test("an editor is asked about, because a restart can lose open buffers", () => {
+  for (const exe of ["Code.exe", "devenv.exe", "notepad++.exe", "WINWORD.exe"]) {
+    const policy = restartPolicy(fakeInstall([path.join("resources", "app.asar")], exe));
+    assert.equal(policy.action, "ask", `${exe} must not be restarted silently`);
+    assert.equal(policy.reason, "unsaved_state");
+  }
+});
+
+test("a browser is asked about, because a restart drops typed form state", () => {
+  assert.equal(restartPolicy(fakeInstall(["chrome_elf.dll"], "chrome.exe")).action, "ask");
+  assert.equal(restartPolicy(fakeInstall(["msedge_elf.dll"], "msedge.exe")).action, "ask");
+});
+
+test("a native app is never restarted for a channel it cannot have", () => {
+  assert.equal(restartPolicy(fakeInstall(["user32.dll"], "notepad.exe")).action, "not_applicable");
+});
+
+test("the restart policy tolerates junk instead of throwing", () => {
+  assert.equal(restartPolicy("").action, "not_applicable");
+  assert.equal(restartPolicy(null).action, "not_applicable");
+  assert.equal(restartPolicy("C:\\nope\\nope.exe").action, "not_applicable");
+});
 });
