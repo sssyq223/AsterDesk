@@ -27,6 +27,41 @@ function fail(error) {
   };
 }
 
+const TURN_ENDED_EVENT = "session:turnEnded";
+
+// `pi` is injected by the plugin host and absent in unit tests; a missing API is a
+// no-op, never a throw.
+function pluginEvents() {
+  try {
+    if (typeof pi === "undefined" || !pi) return null;
+    const events = pi.events;
+    if (!events || typeof events.on !== "function") return null;
+    return events;
+  } catch {
+    return null;
+  }
+}
+
+function onTurnEnded(payload) {
+  try {
+    runtime.handleTurnEnded(payload);
+  } catch {
+    /* an event must never take the plugin process down */
+  }
+}
+
+function registerTurnEndListener() {
+  const events = pluginEvents();
+  if (!events) return false;
+  events.on(TURN_ENDED_EVENT, onTurnEnded);
+  return true;
+}
+
+function unregisterTurnEndListener() {
+  const events = pluginEvents();
+  if (!events || typeof events.off !== "function") return;
+  events.off(TURN_ENDED_EVENT, onTurnEnded);
+}
 async function panelState(options = {}) {
   const settings = await loadSettings();
   const snap = options.compact ? runtime.compactSnapshot() : runtime.snapshot();
@@ -47,6 +82,12 @@ async function onLoad() {
     /* plugin data path is optional during tests */
   }
   const executors = makeExecutors(runtime, loadSettings);
+  // The host broadcasts `session:turnEnded` to every loaded plugin when a turn
+  // reaches a terminal state. This is the signal that ends the hand-over: no
+  // timer has to guess whether the agent is thinking or gone, and the blue frame
+  // stops outliving the work that raised it. Delivery is documented as
+  // best-effort, which is why the runtime keeps a long safety net as well.
+  registerTurnEndListener();
   // Compile the native helper assemblies in the background once the plugin is
   // live. Each keystroke otherwise pays ~263ms of C# compilation; after this it
   // loads a cached DLL instead. Detached, silent, never on the action path.
@@ -86,6 +127,7 @@ async function onLoad() {
 }
 
 async function onUnload() {
+  unregisterTurnEndListener();
   runtime.stop("plugin unload");
   await pi.commands.unregister(COMMAND_ID);
   for (const tool of ALL_TOOLS) {

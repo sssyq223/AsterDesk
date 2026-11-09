@@ -360,6 +360,17 @@ const OCU_TOOLS = [
   },
 ];
 
+// The host hands every tool call the turn that is driving it. Passing it through
+// is what lets the frame follow a real ending (session:turnEnded) instead of a
+// timer that has to guess.
+function turnOf(context) {
+  if (!context || typeof context !== "object") return null;
+  const sessionId = context.sessionId ? String(context.sessionId) : null;
+  const turnId = context.turnId ? String(context.turnId) : null;
+  if (!sessionId && !turnId) return null;
+  return { sessionId, turnId };
+}
+
 function makeExecutors(runtime, loadSettings, dependencies = {}) {
   const executors = {};
   for (const tool of OCU_TOOLS) {
@@ -403,14 +414,14 @@ function makeExecutors(runtime, loadSettings, dependencies = {}) {
               goal: "unconfirmed", retry_safe: true, evidence: [] },
           } }, { observe: false, action: tool.name, app: forwarded.app });
         }
-        const result = await runtime.callTool(routed.name, routed.args, { observe, settings });
+        const result = await runtime.callTool(routed.name, routed.args, { observe, settings, turn: turnOf(context) });
         const structured = result && result.structuredContent || {};
         const presented = { ...result, structuredContent: { ...structured, requested_action: forwarded.action,
           ...(structured.action_result ? { action_result: { ...structured.action_result, action: tool.name, routed_action: routed.name } } : {}) } };
         return presentResult(presented, { observe, region, action: tool.name, app: forwarded.app, screenshotExpected: observe,
           env: runtime._childEnv ? runtime._childEnv() : process.env });
       }
-      let result = await runtime.callTool(tool.name, forwarded, { observe, settings });
+      let result = await runtime.callTool(tool.name, forwarded, { observe, settings, turn: turnOf(context) });
       if (valueSelector !== undefined) result = await attachReadValue(runtime,
         { ...forwarded, read_value: valueSelector }, result, dependencies.readControlValue);
       const screenshotExpected =

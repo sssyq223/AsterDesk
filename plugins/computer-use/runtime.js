@@ -11,12 +11,31 @@ const { envFor, compileAsync, UNITS } = require("./native-cache");
 const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
 const routeProtocol = require("./route-protocol");
 
-const PLUGIN_VERSION = "0.5.4";
+const PLUGIN_VERSION = "0.5.5";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;
 // Long enough for a just-raised window to paint before PrintWindow copies it.
 const CAPTURE_SETTLE_MS = 180;
+// Desktop input is a lease, not a flag. A flag can be left set by any path that
+// forgot to lower it, and nothing downstream can tell "still held" from "nobody
+// remembered to lower it" -- which is exactly how a finished session kept the
+// frame up. A lease records who holds it and since when, and it is released by
+// the host signal that actually ends a hand-over: the `session:turnEnded` event
+// the host broadcasts to every loaded plugin, carrying {sessionId, turnId,
+// reason}. Codex uses the same model (DesktopInputLease, plus the note that a
+// plugin should scope overlays to one host turn id).
+//
+// The TTL below is a safety net, not the mechanism. The host documents event
+// delivery as best-effort with no replay, so a plugin that was mid-load can miss
+// the one event that lowers the frame; without a net that miss would restore the
+// exact bug this replaced. It is far longer than any model pause on purpose: an
+// agent thinking for minutes is still holding the desktop, and dropping the frame
+// under it would be the flicker this signal exists to avoid.
+const LEASE_TTL_MS = 15 * 60_000;
+const LEASE_SWEEP_MS = 10_000;
+// How long teardown waits for the overlay process to be verifiably gone.
+const BANNER_TEARDOWN_MS = 2_000;
 const AGENT_JPEG_QUALITIES = [80, 65, 50];
 const AGENT_MAX_EDGES = [0, 1280, 1024, 768];
 const AGENT_MAX_B64_CHARS = 200_000;
@@ -1336,13 +1355,28 @@ class ComputerUseRuntime {
     this.stderrTail = "";
     this.stoppedByUser = false;
     this.lastFrame = null;
+    this.banner = new ControlBanner();
+    this._controlDepth = 0;
+    // The lease that backs _controlDepth: who holds desktop input, since when,
+    // and when it was last renewed. _controlDepth stays the nesting counter the
+    // capture gate reads; the lease is the ownership record the panel and the
+    // turn-end handler read.
+    this._lease = null;
+    this._leaseSeq = 0;
+    this._leaseTimer = null;
+    this._lastToolAt = 0;
+    this._inflight = 0;
+    this._draining = null;
+    this.lastTeardown = null;
+    // The host turn currently driving us, from the tool-call context. Ending this
+    // turn is what lowers the frame; nothing else has to guess.
+    this._turn = null;
+    this.lastHandover = null;
     this.info = { version: null, exe: null };
     this._starting = null;
     this.tempDir = null;
     this.targets = new Map();
     this._nativeMenuContext = null;
-    this.banner = new ControlBanner();
-    this._controlDepth = 0;
     this._bannerHideTimer = null;
     this.settings = {};
     this._imageVersion = 0;
@@ -1362,7 +1396,17 @@ class ComputerUseRuntime {
   callTool(name, args, options = {}) {
     const observe = options.observe === true;
     if (options.settings) this.settings = options.settings;
+    // Remember which host turn is driving us before anything can raise the frame:
+    // the turn-end event names itself, and that name is the only way to tell
+    // "this hand-over is over" from "a different conversation just ended".
+    if (options.turn) this.noteTurn(options.turn);
     const run = async () => {
+      // Every tool call renews the lease clock, so the safety-net sweep cannot
+      // mistake an active session for an abandoned one. It only fires when
+      // nothing is in flight, which keeps a slow RPC (up to RPC_TIMEOUT_MS) out
+      // of its reach.
+      this._lastToolAt = Date.now();
+      this._inflight += 1;
       const nextArgs = args && typeof args === "object" ? { ...args } : {};
       const action = CONTROL_TOOLS.has(name) && name !== "get_app_state";
       const waiting = name === "get_app_state" && nextArgs.wait_for !== undefined;
@@ -1399,6 +1443,8 @@ class ComputerUseRuntime {
           predicate: { ...nextArgs.wait_for }, attempts: 0, elapsed_ms: Date.now() - waitStartedAt, reason: "startup_failed", evidence: [],
         };
       } finally {
+        this._inflight = Math.max(0, this._inflight - 1);
+        this._lastToolAt = Date.now();
         if (action) this._invalidateTrees();
         if (began) this.endControl();
         this._endActivity(activity, mapped);
@@ -3009,6 +3055,22 @@ class ComputerUseRuntime {
       interruption: this.lastInterrupt,
       lastUserInputAt: this._lastUserInputAt || null,
       userInputGuard: this._systemIdleMs() == null ? "unavailable" : "active",
+      // Who holds desktop input, since when, and how close it is to expiring. The
+      // panel needs this to say "controlled" truthfully: the frame being up is the
+      // claim, and the idle clock is the evidence for or against it.
+      lease: this._lease ? {
+        owner: this._lease.owner,
+        heldMs: Math.max(0, Date.now() - this._lease.acquiredAt),
+        idleMs: this.leaseIdleMs(),
+        ttlMs: LEASE_TTL_MS,
+      } : null,
+      overlay: this.banner ? (this.banner.active ? "up" : "down") : "absent",
+      teardown: this.lastTeardown,
+      // The turn the frame is scoped to, and the last hand-over that ended. The
+      // panel can now answer "is this controlled right now" from the same facts
+      // the runtime acts on instead of inferring it from status.
+      turn: this._turn ? { sessionId: this._turn.sessionId, turnId: this._turn.turnId } : null,
+      handover: this.lastHandover,
       activity: {
         current: feed.current ? { ...feed.current } : null,
         steps: feed.steps.map((step) => ({ ...step })),
@@ -3102,7 +3164,14 @@ class ComputerUseRuntime {
       this._nativeMenuContext = null;
       this._failAll(new Error(why));
       this.child = null;
+      // The driver dying ends the hand-over with it: drop the lease and take the
+      // frame down through the same verified path stop() uses, so a crash cannot
+      // leave the overlay standing with nobody accountable for it.
+      this._controlDepth = 0;
+      this.releaseInputLease();
+      this._clearLeaseSweep();
       if (this.banner) this.banner.stop();
+      void this.drainOverlayTeardown();
       if (this.status !== "stopped") {
         this.status = "error";
         this.lastError = why;
@@ -3202,6 +3271,9 @@ class ComputerUseRuntime {
 
   stop(reason) {
     this._controlDepth = 0;
+    this._inflight = 0;
+    this.releaseInputLease();
+    this._clearLeaseSweep();
     if (this._bannerHideTimer) {
       clearTimeout(this._bannerHideTimer);
       this._bannerHideTimer = null;
@@ -3209,7 +3281,7 @@ class ComputerUseRuntime {
     const text = reason || "stopped";
     this.lastInterrupt = {
       at: new Date().toISOString(),
-      source: /esc/i.test(text) ? "escape" : "panel",
+      source: /esc/i.test(text) ? "escape" : /lease/i.test(text) ? "lease" : "panel",
       reason: text,
     };
     this.stoppedByUser = true;
@@ -3218,7 +3290,29 @@ class ComputerUseRuntime {
     this.lastError = reason || "";
     this._failAll(new Error(reason || "Computer Use stopped"));
     if (this.banner) this.banner.stop();
+    // Removing the frame is a claim about the screen, so it gets verified instead
+    // of assumed: Codex tracks overlay destruction the same way and reports
+    // "overlay closed before ..." whenever the layer outlives its use.
+    void this.drainOverlayTeardown();
     this._killChild();
+  }
+
+  // Resolves once the overlay process is verifiably gone (or the deadline passes)
+  // and records the outcome in lastTeardown so the panel and the tests can read
+  // it. Never rejects, never blocks stop().
+  drainOverlayTeardown(timeoutMs = BANNER_TEARDOWN_MS) {
+    if (this._draining) return this._draining;
+    const pending = this.banner && typeof this.banner.drain === "function"
+      ? this.banner.drain(timeoutMs)
+      : Promise.resolve({ drained: true, reason: "no_overlay" });
+    this._draining = Promise.resolve(pending)
+      .catch((error) => ({ drained: false, reason: `error: ${error && error.message ? error.message : String(error)}` }))
+      .then((result) => {
+        this.lastTeardown = { at: new Date().toISOString(), ...result };
+        this._draining = null;
+        return this.lastTeardown;
+      });
+    return this._draining;
   }
 
   // Electron exposes the OS idle timer in the process the plugin runs in; when it
@@ -3316,21 +3410,173 @@ class ComputerUseRuntime {
     return { image: shot.data, health: { ...health, source: "cdp" } };
   }
 
-  beginControl() {
+  beginControl(owner) {
     this._controlDepth += 1;
+    this._lastToolAt = Date.now();
+    this.acquireInputLease(owner);
     if (this._bannerHideTimer) {
       clearTimeout(this._bannerHideTimer);
       this._bannerHideTimer = null;
     }
     this.ensureBanner(this._bannerText());
+    // Armed after the frame is up: the sweep's whole job is to notice a frame
+    // that is still standing with nobody using it.
+    this._armLeaseSweep();
   }
-
   endControl() {
+    this._lastToolAt = Date.now();
     this._controlDepth = Math.max(0, this._controlDepth - 1);
     // The blue frame is a session-level signal, not a per-action flash. Stopping
     // it 400ms after every action made it invisible once actions got fast (~150ms
-    // per click), so the overlay strobed instead of indicating control. It now
-    // goes up on the first control action and stays until the runtime stops.
+    // per click), so the overlay strobed instead of indicating control. It goes up
+    // on the first control action and stays until the runtime stops -- and since
+    // "stays" is what used to outlive the session, the lease sweep below is now
+    // what ends it.
+    if (this._controlDepth === 0) this.releaseInputLease();
+  }
+
+  // ---- input lease -------------------------------------------------------
+  // Codex's model: desktop input is held under a lease that records the holder
+  // and is released explicitly, and releasing twice is a reportable error rather
+  // than a silent no-op ("window input lease was already released"). The report
+  // is what makes a leaked release visible instead of invisible.
+
+  acquireInputLease(owner) {
+    const now = Date.now();
+    const held = this._lease;
+    if (held) {
+      held.renewedAt = now;
+      if (owner) held.owner = owner;
+      this._armLeaseSweep();
+      return held;
+    }
+    this._lease = {
+      token: ++this._leaseSeq,
+      owner: owner || "tool",
+      acquiredAt: now,
+      renewedAt: now,
+    };
+    this._armLeaseSweep();
+    return this._lease;
+  }
+
+  releaseInputLease(token) {
+    const held = this._lease;
+    if (!held) return { released: false, reason: "already_released" };
+    if (token != null && held.token !== token) return { released: false, reason: "token_mismatch" };
+    this._lease = null;
+    return { released: true, held_ms: Math.max(0, Date.now() - held.acquiredAt) };
+  }
+
+  // The sweep exists for the one case no tool call can report: the hand-over is
+  // still standing but the agent stopped using it. Tool calls renew the clock, so
+  // an active session never expires; nothing in flight plus no call for LEASE_TTL_MS
+  // means the desktop is ours for no reason, and that is what gets taken back.
+  _armLeaseSweep() {
+    if (this._leaseTimer || !this.banner || !this.banner.active) return;
+    this._leaseTimer = setInterval(() => this._checkLease(), LEASE_SWEEP_MS);
+    if (this._leaseTimer.unref) this._leaseTimer.unref();
+  }
+
+  _clearLeaseSweep() {
+    if (!this._leaseTimer) return;
+    clearInterval(this._leaseTimer);
+    this._leaseTimer = null;
+  }
+
+  leaseIdleMs(now = Date.now()) {
+    const seen = Math.max(this._lastToolAt || 0, this._lease ? this._lease.renewedAt : 0);
+    if (!seen) return 0;
+    return Math.max(0, now - seen);
+  }
+
+  _checkLease() {
+    const frameUp = Boolean(this.banner && this.banner.active);
+    if (!frameUp) {
+      this._clearLeaseSweep();
+      return;
+    }
+    if (this.stoppedByUser) {
+      this._clearLeaseSweep();
+      return;
+    }
+    // An action in flight is not an idle session: one RPC may legitimately take
+    // RPC_TIMEOUT_MS, so expiring here would kill real work.
+    if (this._inflight > 0) return;
+    const idle = this.leaseIdleMs();
+    if (idle < LEASE_TTL_MS) return;
+    this.releaseHandover("lease expired");
+  }
+
+  // ---- turn scope --------------------------------------------------------
+
+  noteTurn(turn) {
+    const sessionId = turn && turn.sessionId ? String(turn.sessionId) : null;
+    const turnId = turn && turn.turnId ? String(turn.turnId) : null;
+    if (!sessionId && !turnId) return;
+    const held = this._turn;
+    if (held && held.sessionId === sessionId && held.turnId === turnId) return;
+    // A new turn while the frame is still up means the previous turn ended without
+    // us hearing about it (delivery is best-effort). Take the frame down rather
+    // than attribute it to work that is no longer running.
+    const endedTurn = Boolean(held && held.turnId !== turnId);
+    this._turn = { sessionId, turnId, startedAt: Date.now() };
+    if (endedTurn) this.releaseHandover("turn replaced");
+  }
+
+  // The host's own answer to "did the work stop": session:turnEnded carries
+  // {sessionId, turnId, reason}. This is the signal the frame follows.
+  handleTurnEnded(payload) {
+    if (!payload || typeof payload !== "object") return null;
+    const sessionId = payload.sessionId ? String(payload.sessionId) : null;
+    const turnId = payload.turnId ? String(payload.turnId) : null;
+    const held = this._turn;
+    // No turn of ours was ever recorded: there is no frame to lower and nothing to
+    // attribute. Ignoring this keeps a plugin that merely happens to be loaded from
+    // reporting hand-overs it never made.
+    if (!held) return null;
+    if (sessionId && held.sessionId && held.sessionId !== sessionId) return null;
+    if (turnId && held.turnId && held.turnId !== turnId) {
+      // An older turn in the same session finishing late must not lower a frame the
+      // newer turn is using.
+      return null;
+    }
+    const reason = payload.reason ? String(payload.reason) : "completed";
+    const result = this.releaseHandover(`turn ${reason}`);
+    if (reason === "aborted") {
+      // The host cancelled this turn, so the agent is already standing down. Record
+      // it as an interruption so a queued call cannot restart the work by itself.
+      this.lastInterrupt = { at: new Date().toISOString(), source: "session", reason: `turn ${reason}` };
+      this.stoppedByUser = true;
+    }
+    return result;
+  }
+
+  // One teardown for every way a hand-over ends: the frame goes down, the lease is
+  // released, and the removal is verified. Cancellation (Esc / aborted turn) is a
+  // separate decision owned by stop() and handleTurnEnded(); this only returns the
+  // desktop.
+  releaseHandover(reason) {
+    const idle = this.leaseIdleMs();
+    const held = this._lease;
+    const wasUp = Boolean(this.banner && this.banner.active);
+    this._controlDepth = 0;
+    this.releaseInputLease();
+    this._clearLeaseSweep();
+    // Deliberately not lastInterrupt: the panel reads that as "已中断", and a
+    // finished hand-over is not an interruption.
+    this.lastHandover = {
+      at: new Date().toISOString(),
+      reason: String(reason || "released"),
+      idle_ms: idle,
+      owner: held ? held.owner : null,
+      frame_was_up: wasUp,
+    };
+    if (wasUp) {
+      if (this.banner) this.banner.stop();
+      void this.drainOverlayTeardown();
+    }
+    return this.lastHandover;
   }
 
   ensureBanner(text) {
@@ -3691,4 +3937,7 @@ module.exports = {
   parseKeyChord,
   keyNeedsEditorFocus,
   parseRegion,
+  LEASE_TTL_MS,
+  LEASE_SWEEP_MS,
+  BANNER_TEARDOWN_MS,
 };

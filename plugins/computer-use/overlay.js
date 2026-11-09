@@ -12,6 +12,7 @@ class ControlBanner {
     this.child = null;
     this.buf = "";
     this.text = BANNER_TEXT;
+    this._exiting = null;
   }
 
   get active() {
@@ -83,9 +84,38 @@ class ControlBanner {
   stop() {
     const child = this.child;
     this.child = null;
-    if (!child) return;
+    // Kept so drain() can wait on the process we just asked to die. "We sent
+    // kill" is not the same claim as "the frame is gone": the frame is the
+    // hand-over signal, so its removal has to be observable, not assumed.
+    this._exiting = child || this._exiting;
+    if (!child) return null;
     try { child.stdin.end("quit\n"); } catch { /* ignore */ }
     try { child.kill(); } catch { /* ignore */ }
+    return child;
+  }
+
+  // Resolves once the overlay process is actually gone, or after timeoutMs.
+  // Never rejects: a teardown that cannot be confirmed is reported, not thrown.
+  drain(timeoutMs = 2000) {
+    const child = this._exiting;
+    this._exiting = null;
+    if (!child) return Promise.resolve({ drained: true, reason: "nothing_to_drain" });
+    if (child.exitCode !== null || child.signalCode !== null) {
+      return Promise.resolve({ drained: true, reason: "exited" });
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (drained, reason) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ drained, reason });
+      };
+      const timer = setTimeout(() => finish(false, "timeout"), timeoutMs);
+      if (timer.unref) timer.unref();
+      child.once("exit", () => finish(true, "exited"));
+      child.once("error", () => finish(true, "error"));
+    });
   }
 }
 
