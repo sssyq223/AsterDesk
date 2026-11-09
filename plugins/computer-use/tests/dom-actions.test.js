@@ -1,0 +1,137 @@
+// Semantic actions over the protocol channel.
+//
+// The session is stubbed here on purpose: what matters is the decision logic and the
+// exact CDP calls it makes, and a real browser cannot tell us that a missing target
+// reports target_not_found instead of throwing.
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+
+const dom = require("../dom-actions");
+
+function fakeSession(inventory, { activeValue = null } = {}) {
+  const calls = [];
+  return {
+    calls,
+    async evaluate(expression) {
+      calls.push({ kind: "evaluate", expression });
+      if (/document.activeElement/.test(expression)) return activeValue;
+      return inventory;
+    },
+    async send(method, params) {
+      calls.push({ kind: "send", method, params });
+      return {};
+    },
+  };
+}
+
+const inventory = {
+  url: "orpheus://orpheus/pub/app.html",
+  title: "网易云音乐",
+  nodes: [
+    { oid: "btn_pc_playall", tag: "button", role: "", label: "播放", x: 484, y: 1221, w: 67, h: 28, visible: true, enabled: true },
+    { oid: "btn_pc_playlist_play", tag: "button", role: "", label: "", x: 0, y: 0, w: 0, h: 0, visible: false, enabled: true },
+    { oid: "cell_pc_search_nav_bar", tag: "div", role: "", label: "", x: 132, y: 28, w: 258, h: 36, visible: true, enabled: true },
+    { oid: "cell_pc_song", tag: "div", role: "", label: "first", x: 10, y: 10, w: 40, h: 20, visible: true, enabled: true },
+    { oid: "cell_pc_song", tag: "div", role: "", label: "second", x: 20, y: 40, w: 40, h: 20, visible: true, enabled: true },
+    { oid: "btn_disabled", tag: "button", role: "", label: "", x: 5, y: 5, w: 10, h: 10, visible: true, enabled: false },
+  ],
+};
+
+test("a click is dispatched as a real pointer sequence at the element centre", async () => {
+  const session = fakeSession(inventory);
+  const result = await dom.clickOid(session, "btn_pc_playall", { settleMs: 0 });
+  assert.equal(result.ok, true);
+  assert.equal(result.code, "clicked");
+  assert.equal(result.node.x, 484);
+  assert.equal(result.node.y, 1221);
+
+  const types = session.calls.filter((call) => call.kind === "send").map((call) => call.params.type);
+  assert.deepEqual(types, ["mouseMoved", "mousePressed", "mouseReleased"]);
+  const press = session.calls.find((call) => call.params?.type === "mousePressed");
+  assert.deepEqual({ x: press.params.x, y: press.params.y, button: press.params.button }, { x: 484, y: 1221, button: "left" });
+});
+
+test("a hidden element is not clickable, even if it is in the inventory", async () => {
+  const session = fakeSession(inventory);
+  const result = await dom.clickOid(session, "btn_pc_playlist_play", { settleMs: 0 });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "target_not_found", "a zero-size control is not a target");
+  assert.equal(session.calls.filter((call) => call.kind === "send").length, 0, "nothing is dispatched");
+});
+
+test("a disabled element reports why instead of being clicked", async () => {
+  const session = fakeSession(inventory);
+  const result = await dom.clickOid(session, "btn_disabled", { settleMs: 0 });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "target_disabled");
+  assert.equal(session.calls.filter((call) => call.kind === "send").length, 0);
+});
+
+test("an unknown id lists what is available so the caller can correct itself", async () => {
+  const session = fakeSession(inventory);
+  const result = await dom.clickOid(session, "btn_does_not_exist", { settleMs: 0 });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "target_not_found");
+  assert.equal(result.oid, "btn_does_not_exist");
+  assert.ok(result.available.includes("btn_pc_playall"));
+  assert.ok(!result.available.includes("btn_pc_playlist_play"), "hidden controls are not offered");
+});
+
+test("repeated ids are addressed by index", async () => {
+  assert.equal(dom.findNode(inventory, "cell_pc_song", { index: 0 }).label, "first");
+  assert.equal(dom.findNode(inventory, "cell_pc_song", { index: 1 }).label, "second");
+  assert.equal(dom.findNode(inventory, "cell_pc_song", { index: 2 }), null);
+
+  const session = fakeSession(inventory);
+  const second = await dom.clickOid(session, "cell_pc_song", { index: 1, settleMs: 0 });
+  const press = session.calls.find((call) => call.params?.type === "mousePressed");
+  assert.deepEqual([press.params.x, press.params.y], [20, 40]);
+  assert.equal(second.node.label, "second");
+});
+
+test("typing focuses the control first, then inserts text", async () => {
+  const session = fakeSession(inventory, { activeValue: "晴天" });
+  const result = await dom.typeIntoOid(session, "cell_pc_search_nav_bar", "晴天", { index: 0 });
+  assert.equal(result.ok, true);
+  const kinds = session.calls.map((call) => call.method || call.params?.type);
+  assert.ok(kinds.indexOf("mousePressed") < kinds.indexOf("Input.insertText"),
+    "focus must come from a real click, because these apps ignore synthetic focus");
+  const insert = session.calls.find((call) => call.method === "Input.insertText");
+  assert.equal(insert.params.text, "晴天");
+  assert.equal(result.value, "晴天", "the value is read back, not assumed");
+});
+
+test("typeIntoOid can commit with Enter and reports the value either way", async () => {
+  const session = fakeSession(inventory, { activeValue: "晴天" });
+  await dom.typeIntoOid(session, "cell_pc_search_nav_bar", "晴天", { commitWithEnter: true });
+  const keys = session.calls.filter((call) => call.method === "Input.dispatchKeyEvent").map((call) => call.params.type);
+  assert.deepEqual(keys, ["rawKeyDown", "char", "keyUp"]);
+});
+
+test("typing into a missing control does not touch the page", async () => {
+  const session = fakeSession(inventory);
+  const result = await dom.typeIntoOid(session, "nope", "x");
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "target_not_found");
+  assert.equal(session.calls.filter((call) => call.kind === "send").length, 0);
+});
+
+test("the inventory expression is self-contained and asks for oid from data-log", async () => {
+  const expression = dom.inventoryExpression({ limit: 50 });
+  assert.match(expression, /data-log/);
+  assert.match(expression, /JSON\.parse/);
+  assert.match(expression, /oid/);
+  assert.match(expression, /limit|>= 50/);
+  // A page-evaluated string must not close over Node identifiers.
+  assert.doesNotMatch(expression, /require\(|process\.|module\.exports/);
+});
+
+test("readNowPlaying tolerates a page with no player markup", async () => {
+  const session = {
+    async evaluate() { return { title: "", artist: "", playing: false }; },
+    async send() { return {}; },
+  };
+  const state = await dom.readNowPlaying(session);
+  assert.deepEqual(Object.keys(state).sort(), ["artist", "playing", "title"]);
+});
