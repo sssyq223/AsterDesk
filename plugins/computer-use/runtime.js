@@ -11,7 +11,7 @@ const { envFor, compileAsync, UNITS } = require("./native-cache");
 const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
 const routeProtocol = require("./route-protocol");
 
-const PLUGIN_VERSION = "0.5.1";
+const PLUGIN_VERSION = "0.5.2";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;
@@ -300,6 +300,53 @@ function structuredOf(result) {
   return (result && result.structuredContent) || {};
 }
 
+// Kept lazy: decoding a PNG costs a few milliseconds, and observations that
+// carry no screenshot must not pay for it.
+function captureHealthModule() {
+  try {
+    return require("./capture-health");
+  } catch {
+    return null;
+  }
+}
+
+// Which executable to classify. The target may have been remembered from
+// list_apps (full path) or named directly by the caller ("cloudmusic.exe");
+// capture-health resolves a bare name through the installed-app catalog
+// without spawning anything.
+function captureCandidates(args, target) {
+  const out = [];
+  for (const source of [target || {}, args || {}]) {
+    for (const key of ["executable_path", "exe_path", "process_path", "process_name", "exe", "app"]) {
+      const value = source[key];
+      if (typeof value === "string" && value.trim()) out.push(value.trim());
+    }
+  }
+  return out;
+}
+
+function assessScreenshot(image, args, target, options = {}) {
+  const module = captureHealthModule();
+  if (!module) return null;
+  try {
+    return module.assessCapture(image, { candidates: captureCandidates(args, target),
+      foreground: options.foreground === true });
+  } catch {
+    return null;
+  }
+}
+
+function captureNote(health) {
+  if (!health) return null;
+  const module = captureHealthModule();
+  if (!module) return null;
+  try {
+    return module.captureNote(health);
+  } catch {
+    return null;
+  }
+}
+
 function runtimeError(code, message, delivery = "unknown") {
   return { isError: true, content: [{ type: "text", text: message }], structuredContent: { code, delivery } };
 }
@@ -332,7 +379,24 @@ function normalizeActionResult(result, action) {
   return { ...result, structuredContent: { ...s, action_result: {
     schema_version: 1, action, delivery, ui_change: uiChange,
     goal: matched ? "confirmed" : "unconfirmed", retry_safe: readOnly || delivery === "not_sent", evidence,
+    next_step: nextStepFor(action, delivery, uiChange, s, readOnly),
   } } };
+}
+
+// A refusal has to name the way out, otherwise the caller's only option is to
+// repeat itself. `delivery=not_sent` alone does not say whether the answer is
+// "dismiss the dialog", "re-observe" or "just try again".
+function nextStepFor(action, delivery, uiChange, s, readOnly) {
+  if (readOnly) return "continue";
+  if (delivery === "not_sent") {
+    if (s.code === "click_blocked") return "dismiss_blocker";
+    if (s.code === "target_unpositioned" || s.code === "target_not_found") return "observe";
+    if (s.code === "target_disabled") return "observe";
+    return "retry";
+  }
+  // Delivered but unverified: the only honest instruction is to look.
+  if (uiChange === "unchanged") return "observe";
+  return "continue";
 }
 
 function validateStateArgs(args) {
@@ -999,6 +1063,19 @@ function protocolSummary(action, result) {
   }
   return `clicked ${label} over the protocol channel (${result.engine || "chromium"}); no screenshot involved`;
 }
+
+// The refusal is the whole value of the hit test: if it is not spelled out, the
+// caller reads "not delivered" as "try again" and clicks into the same mask.
+function refusedSummary(action, result) {
+  const label = result.node && result.node.label ? `"${result.node.label}"` : "the target";
+  const head = result.code === "target_unpositioned"
+    ? `could not click ${label}: it has no position on screen`
+    : `refused to click ${label}: something else would receive the click`;
+  const why = result.reason ? ` (${result.reason})` : "";
+  const advice = result.advice ? ` ${result.advice}` : "";
+  return `${head}${why}. Nothing was sent.${advice}`;
+}
+
 const KEY_ALIASES = {
   control: "ctrl",
   control_l: "ctrl",
@@ -2168,6 +2245,7 @@ class ComputerUseRuntime {
     const payload = { pid: target.pid, window_id: target.window_id, include_screenshot: includeScreenshot,
       include_accessibility_tree: includeTree, max_depth: Number(args.max_tree_depth) || 20,
       max_elements: Number(args.max_tree_nodes) || 400, max_dimension: MAX_IMAGE_DIMENSION };
+    const captureForeground = await this._ensureCaptureForeground(target, includeScreenshot);
     let result;
     let treeError = null;
     const captureContext = context || { active: true, deadline: Date.now() + RPC_TIMEOUT_MS + 10000 };
@@ -2233,8 +2311,24 @@ class ComputerUseRuntime {
     // frame, so every fresh tree came back non-actionable and element_index was
     // unusable for the one app that needed it. The tree is judged on the tree.
     const actionable = freshTree && !structured.tree_error;
+    // Truncation is a size limit, not a trust problem. The driver stops at
+    // max_elements and marks the tree partial, and treating that as "untrusted"
+    // threw away the snapshot_id along with it -- so every element_index click on
+    // 网易云 (72/192/384 nodes, always truncated) came back "stale_tree: tree
+    // missing" no matter how many times the caller re-observed. Keep the snapshot
+    // when the truncation is the only complaint: the element tokens are still
+    // bound to it, which is what actually prevents a stale index from landing.
+    const truncatedTree = includeTree && captureTargetMatch && explicitSnapshotTrusted(result, target)
+      && (structured.truncated === true || structured.elements_complete === false)
+      && typeof structured.snapshot_id === "string" && Boolean(structured.snapshot_id);
+    const keepSnapshot = freshTree || truncatedTree;
     if (includeTree && (!complete || !treeHasMenu(structured.elements || []))) this._nativeMenuContext = null;
     const image = includeScreenshot ? imageFromResult(result) : null;
+    // A blank frame must arrive with an explanation attached. Without one the
+    // caller invents a reason, and the reason it invents ("still rendering,
+    // wait") is the one that never converges -- 网易云 is CEF, so PrintWindow
+    // returns an empty surface on every attempt, forever.
+    const captureHealth = includeScreenshot ? assessScreenshot(image, args, target, { foreground: captureForeground === true }) : null;
     const capturedAt = new Date().toISOString();
     const origin = originFromBounds(structured.window_bounds) || originFromBounds(target.window_bounds) || originFromBounds(prev.window_bounds);
     const elements = includeTree ? (query ? filterElements(structured.elements || [], query) : structured.elements || []) : [];
@@ -2243,7 +2337,7 @@ class ComputerUseRuntime {
       window_bounds: structured.window_bounds || target.window_bounds || prev.window_bounds,
       screenshot_width: structured.screenshot_width || imageSize(image).width || prev.screenshot_width,
       screenshot_height: structured.screenshot_height || imageSize(image).height || prev.screenshot_height,
-      snapshot_id: freshTree ? structured.snapshot_id : prev.snapshot_id,
+      snapshot_id: keepSnapshot ? structured.snapshot_id : prev.snapshot_id,
       elements: includeTree ? localizeElements(elements, origin) : prev.elements || [],
       _ambiguousIndices: indices.filter((index, position) => indices.indexOf(index) !== position),
       observation_id: this._observationId = (this._observationId || 0) + 1,
@@ -2252,7 +2346,7 @@ class ComputerUseRuntime {
       image_captured_at: image ? capturedAt : prev.image_captured_at ?? null,
       tree_captured_at: freshTree ? capturedAt : prev.tree_captured_at ?? null,
       tree_actionable: Boolean(actionable && complete && !query),
-      snapshot_actionable: Boolean(actionable && typeof structured.snapshot_id === "string" && structured.snapshot_id),
+      snapshot_actionable: Boolean(keepSnapshot && typeof structured.snapshot_id === "string" && structured.snapshot_id),
       _everActionable: prev._everActionable === true || Boolean(actionable && complete),
       _elementState: !includeTree || !Array.isArray(structured.elements) ? "missing" : !trustedTree ? "untrusted" : complete ? "fresh" : "partial",
     };
@@ -2268,6 +2362,7 @@ class ComputerUseRuntime {
     }
     structured = { ...structured, ...observationFields(remembered), _capture_target_match: captureTargetMatch,
       ...(treeStale ? { tree_stale: true } : {}), ...(imageStale ? { image_stale: true } : {}),
+      ...(captureHealth && captureHealth.verdict !== "ok" ? { capture: captureHealth } : {}),
       ...(query ? { query, query_local: false, elements_complete: false, tree_markdown: compactElements(elements) } : {}) };
     if (userTouched) {
       structured.user_input_detected = true;
@@ -2280,6 +2375,7 @@ class ComputerUseRuntime {
     const meta = [`app=${target.app} snapshot_id=${remembered.snapshot_id || ""}`, observationText(remembered),
       treeStale ? "tree_state=stale(earlier capture, not refreshed)" : null,
       imageStale ? "image_state=stale(earlier capture, not refreshed)" : null,
+      captureNote(captureHealth),
       structured.degraded ? `degraded=${structured.degraded_reason || true}` : null,
       includeScreenshot ? `screenshot_width=${structured.screenshot_width || size.width} screenshot_height=${structured.screenshot_height || size.height}` : "screenshot omitted",
       includeTree ? `elements=${elements.length}` : "tree omitted", query ? `query=${query}` : null].filter(Boolean).join(" ");
@@ -2316,6 +2412,30 @@ class ComputerUseRuntime {
     }
     const result = await routeProtocol.perform(action, args, decision);
     if (!result.ok) {
+      // A refusal backed by a hit test must not be retried on another route: the
+      // pixel route would aim at the same point and hit the same blocker, so
+      // falling back would turn a known-bad click into a delivered one.
+      if (result.terminal) {
+        this.lastRoute = { action, route: "protocol", reason: result.code || "refused", at: Date.now() };
+        return {
+          isError: true,
+          content: [{ type: "text", text: refusedSummary(action, result) }],
+          structuredContent: {
+            ok: false,
+            route: "protocol",
+            engine: result.engine || decision.engine,
+            action,
+            code: result.code,
+            reason: result.reason || null,
+            advice: result.advice || null,
+            hit_test: result.hit_test || null,
+            element: result.node
+              ? { name: result.node.label, role: result.node.role, ref: result.node.ref }
+              : null,
+            sent: 0,
+          },
+        };
+      }
       this.lastRoute = { action, route: "fallback", reason: result.code || "protocol_failed", at: Date.now() };
       return null;
     }
@@ -3097,6 +3217,34 @@ class ComputerUseRuntime {
     result.structuredContent.do_not_retry = true;
     result.structuredContent.retry_safe = false;
     return result;
+  }
+
+  // Pixels need the window on top; trees do not.
+  //
+  // Measured on 网易云: unoccluded the driver returns a real 1567x1110 frame in
+  // ~650ms, but with any window over it -- white or red, it made no difference
+  // -- PrintWindow hands back a pure white surface. So a capture that runs
+  // while the target is covered is wasted, and the caller has no way to tell.
+  //
+  // The blue frame is the hand-over signal: while it is up the user has given
+  // the desktop to the agent, so raising the target is the contract rather than
+  // an interruption. ESC still stops the session, and the human-input guard
+  // still fires, so this cannot fight the user for focus indefinitely.
+  async _ensureCaptureForeground(target, includeScreenshot) {
+    if (!includeScreenshot) return null;
+    if (this.stoppedByUser) return null;
+    if (!(Number(this._controlDepth) > 0)) return null;
+    const pid = Number(target && target.pid);
+    const windowId = target && target.window_id;
+    if (!Number.isFinite(pid) || windowId == null) return null;
+    try {
+      const result = await this._cua("bring_to_front", { pid, window_id: windowId });
+      const structured = structuredOf(result);
+      if (structured.landed_on_target === false) return false;
+      return true;
+    } catch {
+      return null;
+    }
   }
 
   beginControl() {

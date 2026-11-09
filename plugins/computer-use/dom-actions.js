@@ -29,6 +29,7 @@ const TYPE_TIMEOUT_MS = 4_000;
 // visible text is addressable the same way.
 function inventoryExpression({ limit = 400 } = {}) {
   return `(() => {
+    const OCU_REFS = (globalThis.__ocuRefs ||= new Map());
     const out = [];
     const seen = new Set();
     const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
@@ -92,6 +93,11 @@ function inventoryExpression({ limit = 400 } = {}) {
       const visible = style.visibility !== 'hidden' && style.display !== 'none'
         && Number(style.opacity || '1') > 0;
       seen.add(ref);
+      // Keep a live handle so the click can hit-test the *same* element it
+      // inventoried, rather than re-deriving one from coordinates. A Map on the
+      // page keeps that exact reference with no DOM footprint; if the app
+      // re-renders, the entry goes stale and the hit test says so.
+      OCU_REFS.set(ref, el);
       out.push({
         ref,
         source,
@@ -221,13 +227,14 @@ function resolveTarget(inventory, target, { index = 0, role } = {}) {
 // the request. Smallest is the point: a page-sized wrapper also contains the text,
 // and picking it would click the middle of the page.
 const MAX_TEXT_TARGET_LENGTH = 400;
-
 function textExpression(text) {
   return `(() => {
+    const OCU_REFS = (globalThis.__ocuRefs ||= new Map());
     const want = ${JSON.stringify(String(text))}.trim().toLowerCase();
     if (!want) return { found: false };
     const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'HTML', 'BODY']);
     let best = null;
+    let key = 0;
     for (const el of document.querySelectorAll('*')) {
       if (skip.has(el.tagName)) continue;
       const rect = el.getBoundingClientRect();
@@ -241,10 +248,12 @@ function textExpression(text) {
       if (!shown.includes(want)) continue;
       const area = rect.width * rect.height;
       if (!best || area < best.area) {
+        const textRef = 'text:' + (++key);
+        OCU_REFS.set(textRef, el);
         best = {
           found: true, area,
+          key: textRef,
           tag: el.tagName.toLowerCase(),
-          role: el.getAttribute('role') || '',
           label: (el.innerText || el.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 40),
           x: Math.round(rect.left + rect.width / 2),
           y: Math.round(rect.top + rect.height / 2),
@@ -261,6 +270,172 @@ function textExpression(text) {
 async function findText(session, text) {
   const hit = await session.evaluate(textExpression(text));
   return hit && hit.found ? hit : null;
+
+}
+
+// Which element would actually receive this click?
+//
+// elementFromPoint alone cannot tell "the dialog is covering it" from "you aimed
+// at empty space": with a full-viewport mask both return the same node, and for an
+// empty area it returns <body>. The discriminating fact is whether the hit lands
+// inside the *intended* element, so the answer needs the element, not just the
+// point. Codex's browser skill hit-tests the same way (and compares against the
+// target's chain), and so does Playwright, so this is the portable shape rather
+// than a 网易云 specific guess.
+//
+// Two details are easy to get wrong:
+//  - Hit-test the *visible* rect. A control scrolled half out of view has a
+//    geometric centre that is not on screen, and testing there reports a block
+//    that does not exist.
+//  - Do not give up on the first blocked point. An inner span or label may sit a
+//    few pixels off centre and be perfectly clickable.
+const HIT_INSET = 3;
+function hitTestExpression(key, hint) {
+  return `(() => {
+    const OCU_REFS = (globalThis.__ocuRefs ||= new Map());
+    const el = OCU_REFS.get(${JSON.stringify(String(key || ""))});
+    const describe = (node) => {
+      if (!node) return null;
+      const st = window.getComputedStyle(node);
+      const r = node.getBoundingClientRect();
+      return {
+        tag: node.tagName ? node.tagName.toLowerCase() : '',
+        class: String(node.className || '').slice(0, 60),
+        zIndex: st.zIndex,
+        position: st.position,
+        pointerEvents: st.pointerEvents,
+        // An overlay is rarely where the hit lands: the face of a modal is a plain
+        // static box, and the element that actually owns the window is an ancestor.
+        // Nor is the parent of the hit often the interesting one.
+        area: Math.round(r.width * r.height),
+      };
+    };
+    // Was this hit swallowed by a layer that owns the whole window? Answer from the
+    // whole ancestor chain, because the mask sits above the thing it hit.
+    const overlayOf = (node) => {
+      let found = null;
+      for (let n = node; n && n.nodeType === 1; n = n.parentElement) {
+        const st = window.getComputedStyle(n);
+        if (st.position !== 'fixed' && st.position !== 'absolute') continue;
+        const r = n.getBoundingClientRect();
+        if (r.width < innerWidth * 0.9 || r.height < innerHeight * 0.9) continue;
+        found = describe(n); // keep walking: the outermost layer owns the window
+      }
+      return found;
+    };
+    if (!el || !el.isConnected) return { verdict: 'unpositioned', reason: 'stale_ref' };
+    const raw = el.getBoundingClientRect();
+    if (raw.width < 1 || raw.height < 1) return { verdict: 'unpositioned', reason: 'no_geometry' };
+    // Only the part that is actually on screen can receive a click.
+    const vx1 = Math.max(raw.left, 0), vy1 = Math.max(raw.top, 0);
+    const vx2 = Math.min(raw.right, innerWidth), vy2 = Math.min(raw.bottom, innerHeight);
+    if (vx2 - vx1 < 1 || vy2 - vy1 < 1) {
+      return { verdict: 'unpositioned', reason: 'offscreen', rect: [Math.round(raw.left), Math.round(raw.top), Math.round(raw.width), Math.round(raw.height)] };
+    }
+    const cx = (vx1 + vx2) / 2, cy = (vy1 + vy2) / 2;
+    const ix = Math.min(${HIT_INSET}, (vx2 - vx1) / 4);
+    const iy = Math.min(${HIT_INSET}, (vy2 - vy1) / 4);
+    const candidates = [
+      { x: cx, y: cy },
+      { x: vx1 + ix, y: vy1 + iy },
+      { x: vx2 - ix, y: vy1 + iy },
+      { x: vx1 + ix, y: vy2 - iy },
+      { x: vx2 - ix, y: vy2 - iy },
+    ];
+    // <label> forwards clicks to its control, so a hit inside it still counts.
+    const related = new Set([el]);
+    if (el.labels) for (const l of el.labels) related.add(l);
+    if (el.htmlFor) { const c = document.getElementById(el.htmlFor); if (c) related.add(c); }
+    const accepts = (node) => {
+      if (!node) return false;
+      for (const base of related) if (base === node || base.contains(node)) return true;
+      // The control may be *inside* the element we aimed at (an icon in a button).
+      if (node.contains && node.contains(el)) return true;
+      return false;
+    };
+    const hits = [];
+    for (const c of candidates) {
+      const px = Math.round(c.x), py = Math.round(c.y);
+      const node = document.elementFromPoint(px, py);
+      hits.push({ point: [px, py], node });
+      if (accepts(node)) return { verdict: 'clear', point: [px, py], target: describe(el) };
+    }
+    const first = hits[0] || { point: null, node: null };
+    const blocker = describe(first.node);
+    const intended = describe(el);
+    // Report the layer that owns the window, not just the pixel under the cursor:
+    // "a dialog is open" is actionable, "this div is in the way" is not.
+    const overlay = overlayOf(first.node);
+    // A modal often lives in a child document (payments, logins, ads). Those never
+    // appear in this page's tree or the accessibility tree, so the caller has to be
+    // told that re-reading the tree is pointless here.
+    // Deliberately NOT hunting for the close button: a guessed dismiss target is a
+    // click we would be recommending, and a wrong guess sends the caller to click
+    // something else entirely. Naming the blocker is the honest part; choosing the
+    // way out belongs to whoever can see the screen.
+    return {
+      verdict: 'blocked',
+      point: first.point,
+      intended,
+      blocker: overlay ? { ...overlay, hit: blocker } : blocker,
+      coversViewport: Boolean(overlay),
+      separateDocument: Boolean(first.node && first.node.tagName === 'IFRAME'),
+    };
+  })()`;
+}
+
+async function hitTest(session, key, hint) {
+  if (!key) return null;
+  try {
+    const result = await session.evaluate(hitTestExpression(key, hint));
+    return result && result.verdict ? result : null;
+  } catch {
+    return null;
+  }
+}
+
+// A hit test that says the click would land elsewhere is a refusal, not a warning:
+// the action is only safe to deliver when its outcome can be attributed to it.
+function blockedClick(hit, node, matchedBy) {
+  if (!hit || hit.verdict === "clear") return null;
+  const base = {
+    ok: false,
+    code: hit.verdict === "unpositioned" ? "target_unpositioned" : "click_blocked",
+    node,
+    matched_by: matchedBy,
+    hit_test: hit,
+    sent: 0,
+    // A hit test is proof, not a guess: another route would aim at the same point
+    // and be eaten by the same blocker. Falling back would silently undo the
+    // refusal, so the caller has to be told instead.
+    terminal: true,
+  };
+  if (hit.verdict === "blocked") {
+    const blocker = hit.blocker || {};
+    const where = [blocker.tag, blocker.class].filter(Boolean).join(".");
+    const hitTag = blocker.hit && blocker.hit.tag ? blocker.hit.tag : "";
+    // Say what blocked the click and what kind of thing the caller is dealing with.
+    // Do not prescribe the way out: the caller can see the screen, and a guessed
+    // "click here to dismiss" is the kind of advice that gets a purchase confirmed.
+    const advice = hit.separateDocument
+      ? "The click would land in a <" + hitTag + ">: a separate document (payment, login or ad dialog) that is not part of this page's tree, so no amount of re-reading the tree will ever show or dismiss it. Either close it the way a user would, or observe the screen and click it by pixel."
+      : hit.coversViewport
+        ? "A modal layer <" + where + "> covers the whole window, so every click lands on it. Deal with the dialog first, then retry this click."
+        : "<" + where + "> would receive this click instead of the target. Dismiss it, or aim at a different control.";
+    return { ...base, reason: "occluded", advice };
+  }
+  if (hit.verdict === "aim_miss") {
+    return {
+      ...base,
+      reason: hit.reason || "point_outside_target",
+      advice: "The computed point is not inside the element you named, so the coordinates are wrong -- re-read the tree and use the element's own frame instead of guessing a position.",
+    };
+  }
+  return {
+    ...base,
+    reason: hit.reason || "no_geometry",
+    advice: "The element has no box on screen (zero size, or scrolled out of view). Re-observe before clicking.",
+  };
 }
 
 // Click a control. `target` is an oid string (app adapter), or an object with any
@@ -278,8 +453,12 @@ async function clickTarget(session, target, { index = 0, settleMs = CLICK_SETTLE
       : String(target?.name || (target?.text != null ? target.text : "") || "").trim();
     const byText = wanted ? await findText(session, wanted).catch(() => null) : null;
     if (byText) {
-      await clickPoint(session, byText.x, byText.y, { settleMs });
-      return { ok: true, code: "clicked", node: { ...byText, matched_by: "text" } };
+      const hit = await hitTest(session, byText.key, wanted);
+      const blocked = blockedClick(hit, byText, "text");
+      if (blocked) return blocked;
+      await clickPoint(session, hit && hit.point ? hit.point[0] : byText.x,
+        hit && hit.point ? hit.point[1] : byText.y, { settleMs });
+      return { ok: true, code: "clicked", node: { ...byText, matched_by: "text", hit_verdict: hit ? hit.verdict : "unchecked" } };
     }
     return {
       ok: false,
@@ -302,12 +481,24 @@ async function clickTarget(session, target, { index = 0, settleMs = CLICK_SETTLE
       : String(target?.name || (target?.text != null ? target.text : "") || "").trim();
     const byText = wanted ? await findText(session, wanted).catch(() => null) : null;
     if (byText) {
-      await clickPoint(session, byText.x, byText.y, { settleMs });
-      return { ok: true, code: "clicked", node: { ...byText, matched_by: "text" } };
+      const hit = await hitTest(session, byText.key, wanted);
+      const blocked = blockedClick(hit, byText, "text");
+      if (blocked) return blocked;
+      await clickPoint(session, hit && hit.point ? hit.point[0] : byText.x,
+        hit && hit.point ? hit.point[1] : byText.y, { settleMs });
+      return { ok: true, code: "clicked", node: { ...byText, matched_by: "text", hit_verdict: hit ? hit.verdict : "unchecked" } };
     }
   }
-  await clickPoint(session, node.x, node.y, { settleMs });
-  return { ok: true, code: "clicked", node };
+  // Never fire a click we can already prove will land on something else. A delivered
+  // click whose outcome cannot be attributed is worse than a refusal: the caller
+  // cannot tell "it worked but the tree did not change" from "a dialog ate it", and
+  // whatever it does next is a guess.
+  const hit = await hitTest(session, node.ref, node.label);
+  const blocked = blockedClick(hit, node, "inventory");
+  if (blocked) return blocked;
+  const point = hit && hit.point ? hit.point : [node.x, node.y];
+  await clickPoint(session, point[0], point[1], { settleMs });
+  return { ok: true, code: "clicked", node: { ...node, matched_by: "inventory", hit_verdict: hit ? hit.verdict : "unchecked" } };
 }
 
 const CONTAINER_TAGS = new Set(["div", "p", "section", "main", "nav", "header", "footer", "article"]);

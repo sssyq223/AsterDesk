@@ -1,0 +1,256 @@
+"use strict";
+// A screenshot must never arrive without a verdict. These tests pin the three
+// things that were previously left for the caller to guess: is the frame
+// usable, why not, and would retrying help.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const zlib = require("node:zlib");
+const { inspectPng, assessCapture, captureNote } = require("../capture-health");
+
+// --- minimal PNG writer, so fixtures are real files-not-strings -------------
+function crc32(buf) {
+  let crc = 0xffffffff;
+  for (let n = 0; n < buf.length; n += 1) {
+    let c = (crc ^ buf[n]) & 0xff;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crc = (crc >>> 8) ^ c;
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function chunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+function makePng(width, height, pixelAt) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  const stride = width * 4;
+  const raw = Buffer.alloc((stride + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const [r, g, b] = pixelAt(x, y);
+      const at = y * (stride + 1) + 1 + x * 4;
+      raw[at] = r; raw[at + 1] = g; raw[at + 2] = b; raw[at + 3] = 255;
+    }
+  }
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+const solid = (rgb) => makePng(240, 180, () => rgb);
+const white = solid([255, 255, 255]);
+const black = solid([0, 0, 0]);
+// A flat-ish UI: two tones only, but genuinely painted.
+const ui = makePng(240, 180, (x, y) => ((x % 24 < 12) !== (y % 24 < 12) ? [24, 26, 32] : [238, 240, 245]));
+
+// --- decoder ---------------------------------------------------------------
+test("a flat surface is blank regardless of colour", () => {
+  assert.equal(inspectPng(white).blank, true);
+  assert.equal(inspectPng(white).reason, "uniform_white");
+  assert.equal(inspectPng(black).blank, true);
+  assert.equal(inspectPng(black).reason, "uniform_black");
+});
+
+test("a painted window is not blank even when it is mostly one colour", () => {
+  const seen = inspectPng(ui);
+  assert.equal(seen.decoded, true);
+  assert.equal(seen.blank, false);
+  assert.ok(seen.spread > 3, `expected real variation, got ${seen.spread}`);
+});
+
+test("an unparseable payload is unknown, never blank", () => {
+  const seen = inspectPng(Buffer.from("not a png at all"));
+  assert.equal(seen.decoded, false);
+  assert.equal(seen.blank, false);
+});
+
+// --- verdicts --------------------------------------------------------------
+test("a blank frame on a composited engine says so, and says retrying is futile", () => {
+  const health = assessCapture(
+    { type: "image", data: white.toString("base64") },
+    { engine: { chromium: true, engine: "cef" } },
+  );
+  assert.equal(health.verdict, "blank");
+  assert.equal(health.reason, "window_occluded");
+  assert.equal(health.engine, "cef");
+  assert.equal(health.trustworthy, false);
+  // Measured: an unoccluded capture of the same window works, so raising it
+  // and retrying is a real fix, not a hope.
+  assert.equal(health.retry_helps, true);
+  assert.equal(health.next, "bring_to_front_then_retry");
+});
+
+test("a blank frame on an already-foreground window stops recommending retries", () => {
+  const health = assessCapture(
+    { type: "image", data: white.toString("base64") },
+    { engine: { chromium: true, engine: "cef" }, foreground: true },
+  );
+  assert.equal(health.reason, "blank_while_foreground");
+  assert.equal(health.retry_helps, false);
+  assert.equal(health.next, "use_tree_or_protocol");
+});
+
+test("a blank frame on an unknown engine still allows a foreground retry", () => {
+  const health = assessCapture(
+    { type: "image", data: white.toString("base64") },
+    { engine: { chromium: null, engine: null } },
+  );
+  assert.equal(health.reason, "window_occluded");
+  assert.equal(health.retry_helps, true);
+  assert.equal(health.next, "bring_to_front_then_retry");
+});
+
+test("a missing image is named, not silently absent", () => {
+  const health = assessCapture(null, { engine: { chromium: true, engine: "cef" } });
+  assert.equal(health.verdict, "missing");
+  assert.equal(health.reason, "no_image_returned");
+  assert.equal(health.trustworthy, false);
+});
+
+test("a healthy frame carries no warning line", () => {
+  const health = assessCapture({ type: "image", data: ui.toString("base64") });
+  assert.equal(health.verdict, "ok");
+  assert.equal(captureNote(health), null);
+});
+
+test("the warning line names the reason and the next move", () => {
+  const note = captureNote(assessCapture(
+    { type: "image", data: white.toString("base64") },
+    { engine: { chromium: true, engine: "cef" } },
+  ));
+  assert.match(note, /capture=blank/);
+  assert.match(note, /reason=window_occluded/);
+  assert.match(note, /NOT trustworthy/);
+  assert.match(note, /foreground retry may help/);
+  assert.match(note, /bring_to_front_then_retry/);
+});
+
+// --- runtime wiring --------------------------------------------------------
+const runtimePath = path.join(__dirname, "..", "runtime.js");
+const source = fs.readFileSync(runtimePath, "utf8");
+const button = { element_index: 1, element_token: "t:1", enabled: true, visible: true, role: "Button", label: "Play", frame: { x: 0, y: 0, w: 40, h: 40 } };
+
+function fixture(screenshotPng, options = {}) {
+  const calls = [];
+  const sandbox = {
+    module: { exports: {} }, Buffer, console, setTimeout, clearTimeout,
+    process: { platform: "win32", env: {} }, __dirname: path.dirname(runtimePath),
+    require(name) {
+      if (name === "./powershell") return { resolvePowerShell: () => "powershell.exe" };
+      if (name === "./overlay") return { ControlBanner: class {} };
+      if (name === "./cua") return {};
+      if (name === "node:child_process") return { spawn() {}, spawnSync() { return { status: 0, stdout: "{}" }; } };
+      // Sibling plugin modules live one level up from tests/.
+      if (name.startsWith("./")) return require(path.join(__dirname, "..", name));
+      return require(name);
+    },
+  };
+  vm.runInNewContext(source, sandbox, { filename: runtimePath });
+  const runtime = new sandbox.module.exports.ComputerUseRuntime();
+  runtime.targets.set("cloudmusic.exe", { app: "cloudmusic.exe", pid: 42, window_id: 100 });
+  runtime.ensureRunning = async () => {};
+  runtime.beginControl = () => {};
+  runtime.endControl = () => {};
+  // The blue frame being up is what authorises raising the target.
+  runtime._controlDepth = options.controlDepth ?? 0;
+  runtime._cua = async (name) => {
+    calls.push(name);
+    if (name === "get_window_state") {
+      return {
+        content: screenshotPng ? [{ type: "image", mimeType: "image/png", data: screenshotPng.toString("base64") }] : [],
+        structuredContent: { snapshot_id: "snap-1", elements: [button] },
+      };
+    }
+    if (name === "bring_to_front") {
+      return { structuredContent: { landed_on_target: options.landedOnTarget ?? true } };
+    }
+    return {};
+  };
+  return { runtime, calls };
+}
+
+const textOf = (result) => (result.content || []).filter((i) => i.type === "text").map((i) => i.text).join("\n");
+
+test("a blank observation surfaces the verdict in the structured payload", async () => {
+  const { runtime } = fixture(white);
+  const result = await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+  const capture = result.structuredContent.capture;
+  assert.ok(capture, "blank capture must be labelled");
+  assert.equal(capture.verdict, "blank");
+  assert.equal(capture.trustworthy, false);
+  assert.equal(capture.retry_helps, true);
+  assert.equal(capture.reason, "window_occluded");
+  assert.equal(capture.png_reason, "uniform_white");
+});
+test("a blank observation also warns in the text channel", async () => {
+  const { runtime } = fixture(white);
+  const result = await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+  assert.match(textOf(result), /capture=blank/);
+});
+
+test("a healthy observation gains no capture field and no warning", async () => {
+  const { runtime } = fixture(ui);
+  const result = await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+  assert.equal(result.structuredContent.capture, undefined);
+  assert.doesNotMatch(textOf(result), /capture=blank/);
+});
+test("no screenshot at all is named, not left absent", async () => {
+  const { runtime } = fixture(null);
+  const result = await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+  const capture = result.structuredContent.capture;
+  assert.ok(capture, "a requested-but-missing image must be labelled");
+  assert.equal(capture.verdict, "missing");
+  assert.equal(capture.reason, "no_image_returned");
+  assert.equal(capture.trustworthy, false);
+  // The engine is resolved from the caller's app name alone -- no probe.
+  assert.equal(capture.engine, "cef");
+});
+
+// --- hand-over contract ----------------------------------------------------
+// The blue frame means the user gave the desktop away, so pixels may raise the
+// window. Without it, nothing is raised.
+test("a screenshot while the session is handed over raises the window first", async () => {
+  const { runtime, calls } = fixture(white, { controlDepth: 1 });
+  await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+  assert.deepEqual(calls, ["bring_to_front", "get_window_state"]);
+});
+
+test("no hand-over means no focus theft", async () => {
+  const { runtime, calls } = fixture(white, { controlDepth: 0 });
+  await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+  assert.deepEqual(calls, ["get_window_state"]);
+});
+
+test("trees do not need the window raised", async () => {
+  const { runtime, calls } = fixture(white, { controlDepth: 1 });
+  await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: false, include_tree: true }, {});
+  assert.deepEqual(calls, ["get_window_state"]);
+});
+
+test("blank after a successful raise is named as a foreground blank", async () => {
+  const { runtime } = fixture(white, { controlDepth: 1, landedOnTarget: true });
+  const result = await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+  const capture = result.structuredContent.capture;
+  assert.equal(capture.reason, "blank_while_foreground");
+  assert.equal(capture.retry_helps, false);
+  assert.equal(capture.next, "use_tree_or_protocol");
+});
+
+test("blank after a refused raise still advises raising again", async () => {
+  const { runtime } = fixture(white, { controlDepth: 1, landedOnTarget: false });
+  const result = await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+  const capture = result.structuredContent.capture;
+  assert.equal(capture.reason, "window_occluded");
+  assert.equal(capture.retry_helps, true);
+});

@@ -199,3 +199,36 @@ test("perform answers a missing control with a failure, never a false success", 
   assert.equal(result.code, "target_not_found");
   assert.deepEqual(result.candidates, ["\u64ad\u653e"]);
 });
+
+// A blocked click is the one failure that must not be retried elsewhere: falling
+// back to the pixel route would aim at the same point and hit the same blocker,
+// turning a refusal into a delivered click.
+test("a hit-test refusal is passed through as terminal, not downgraded", async () => {
+  const refusal = {
+    ok: false,
+    code: "click_blocked",
+    reason: "occluded",
+    advice: "A modal layer covers the whole window.",
+    node: { label: "\u64ad\u653e" },
+    hit_test: { verdict: "blocked", blocker: { coversViewport: true } },
+    sent: 0,
+    terminal: true,
+  };
+  const controls = { clickTarget: async () => refusal };
+  const channel = { ...liveChannel(), CdpSession: { open: async () => ({ close() {} }) } };
+  const decision = { page: { webSocketDebuggerUrl: "ws://127.0.0.1:9/x" }, engine: "cef" };
+  const result = await route.perform("click", { element_name: "\u64ad\u653e" }, decision, { channel, controls });
+  assert.equal(result.ok, false);
+  assert.equal(result.terminal, true);
+  assert.equal(result.code, "click_blocked");
+  assert.equal(result.route, "protocol");
+  assert.equal(result.hit_test.verdict, "blocked");
+});
+
+test("a transport failure stays retryable so another route may try", async () => {
+  const controls = { clickTarget: async () => ({ ok: false, code: "target_not_found" }) };
+  const channel = { ...liveChannel(), CdpSession: { open: async () => ({ close() {} }) } };
+  const decision = { page: { webSocketDebuggerUrl: "ws://127.0.0.1:9/x" } };
+  const result = await route.perform("click", { element_name: "x" }, decision, { channel, controls });
+  assert.equal(result.terminal, undefined);
+});

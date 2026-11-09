@@ -228,3 +228,118 @@ test("the text layer embeds the request and refuses an empty one", () => {
   assert.ok(expression.includes(JSON.stringify('稻"香')), "the request must be JSON encoded");
   assert.ok(expression.includes("if (!want) return { found: false }"), "an empty request is refused");
 });
+
+// --- hit testing -----------------------------------------------------------
+// The point of the hit test is to expose a blocked click *before* delivery, so
+// the caller is never left holding a click it cannot attribute.
+function hitSession(inventory, verdicts) {
+  // verdicts: { [ref]: "clear" | "blocked" | "aim_miss" | "unpositioned" }
+  const calls = [];
+  return {
+    calls,
+    async evaluate(expression) {
+      calls.push({ kind: "evaluate", expression });
+      if (/elementFromPoint/.test(expression)) {
+        const key = /OCU_REFS\.get\("([^"]*)"\)/.exec(expression);
+        const v = verdicts[key ? key[1] : ""] || "clear";
+        if (v === "clear") return { verdict: "clear", point: [10, 20], target: { tag: "button" } };
+        if (v === "blocked") {
+          return { verdict: "blocked", point: [10, 20], intended: { tag: "button" },
+            blocker: { tag: "div", class: "modal-wrap", zIndex: "1000", position: "fixed",
+              hit: { tag: "div", class: "modal-body" } },
+            coversViewport: true, separateDocument: false };
+        }
+        if (v === "blocked_frame") {
+          return { verdict: "blocked", point: [10, 20], intended: { tag: "button" },
+            blocker: { tag: "div", class: "modal-wrap", zIndex: "1000", position: "fixed",
+              hit: { tag: "iframe", class: "pay" } },
+            coversViewport: true, separateDocument: true };
+        }
+        if (v === "aim_miss") return { verdict: "aim_miss", reason: "point_outside_target", point: [0, 0] };
+        return { verdict: "unpositioned", reason: "no_geometry" };
+      }
+      if (/document.activeElement/.test(expression)) return null;
+      return inventory;
+    },
+    async send(method, params) {
+      calls.push({ kind: "send", method, params });
+      return {};
+    },
+  };
+}
+
+const PLAY = { ref: "app:btn_pc_playall", name: "播放" };
+
+test("a clear hit test clicks the point it verified", async () => {
+  const session = hitSession(inventory, { "app:btn_pc_playall": "clear" });
+  const result = await dom.clickTarget(session, PLAY);
+  assert.equal(result.ok, true);
+  assert.equal(result.node.hit_verdict, "clear");
+  const press = session.calls.find((c) => c.kind === "send" && c.params && c.params.type === "mousePressed");
+  assert.deepEqual([press.params.x, press.params.y], [10, 20], "clicked the verified point, not the raw centre");
+});
+
+test("a blocked click is refused, never delivered", async () => {
+  const session = hitSession(inventory, { "app:btn_pc_playall": "blocked" });
+  const result = await dom.clickTarget(session, PLAY);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "click_blocked");
+  assert.equal(result.reason, "occluded");
+  assert.equal(result.sent, 0);
+  assert.equal(result.hit_test.coversViewport, true);
+  assert.match(result.advice, /covers the whole window/);
+  // Nothing was dispatched: a refusal is only useful if no click escapes.
+  assert.equal(session.calls.filter((c) => c.kind === "send").length, 0);
+});
+
+test("the refusal names the layer that owns the window, not just the pixel hit", async () => {
+  const session = hitSession(inventory, { "app:btn_pc_playall": "blocked" });
+  const result = await dom.clickTarget(session, PLAY);
+  assert.match(result.advice, /modal-wrap/);
+  assert.equal(result.hit_test.blocker.hit.tag, "div");
+  assert.equal(result.hit_test.blocker.position, "fixed");
+});
+
+test("a dialog in a child document says re-reading the tree is pointless", async () => {
+  // A payment/login iframe is invisible to the accessibility tree, so the advice has
+  // to stop the caller from re-observing the same page forever.
+  const session = hitSession(inventory, { "app:btn_pc_playall": "blocked_frame" });
+  const result = await dom.clickTarget(session, PLAY);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "click_blocked");
+  assert.equal(result.hit_test.separateDocument, true);
+  assert.match(result.advice, /separate document/);
+  assert.match(result.advice, /re-reading the tree/);
+  // The plugin must not tell the caller where to click: a guessed dismiss target is
+  // a recommendation, and a wrong one sends it to click something else entirely.
+  assert.doesNotMatch(result.advice, /\(\d+, \d+\)/);
+  assert.equal(session.calls.filter((c) => c.kind === "send").length, 0);
+});
+
+test("aiming outside the element is named as a aiming problem, not a block", async () => {
+  const session = hitSession(inventory, { "app:btn_pc_playall": "aim_miss" });
+  const result = await dom.clickTarget(session, PLAY);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "click_blocked");
+  assert.equal(result.reason, "point_outside_target");
+  assert.match(result.advice, /coordinates are wrong/);
+  assert.equal(session.calls.filter((c) => c.kind === "send").length, 0);
+});
+
+test("an element with no box on screen is not clicked either", async () => {
+  const session = hitSession(inventory, { "app:btn_pc_playall": "unpositioned" });
+  const result = await dom.clickTarget(session, PLAY);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "target_unpositioned");
+  assert.equal(session.calls.filter((c) => c.kind === "send").length, 0);
+});
+
+test("no hit test available still clicks, and says it was unchecked", async () => {
+  const session = {
+    async evaluate(expression) { return /document.activeElement|elementFromPoint/.test(expression) ? null : inventory; },
+    async send() { return {}; },
+  };
+  const result = await dom.clickTarget(session, PLAY);
+  assert.equal(result.ok, true);
+  assert.equal(result.node.hit_verdict, "unchecked");
+});
