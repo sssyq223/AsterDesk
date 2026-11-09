@@ -111,7 +111,12 @@ test("a collapsed sidebar keeps the preferred chat band and only changes motion"
 
   const threadContentBlock =
     globalStyles.match(/^\.thread-content\s*\{[\s\S]*?\}/m)?.[0] ?? "";
-  assert.match(threadContentBlock, /width:\s*min\(100%,\s*var\(--chat-content-max-width\)\)/);
+  // The transcript band is the pane minus the dock's 20px side rails, matching
+  // the composer box exactly at every width.
+  assert.match(
+    threadContentBlock,
+    /width:\s*min\(100% - 40px,\s*var\(--chat-content-max-width\)\)/,
+  );
   assert.match(threadContentBlock, /transition:\s*width var\(--chat-width-transition\)/);
 
   const homeStackBlock =

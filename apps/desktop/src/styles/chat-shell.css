@@ -288,7 +288,14 @@
      main-branch 4px rhythm; ordinary prose/tool rows still use 8px. */
   --runtime-status-gap: 4px;
   box-sizing: border-box;
-  width: min(100%, var(--chat-content-max-width));
+  /* Keep the transcript on the same horizontal band as the docked composer.
+     The dock owns the 20px side rails (`padding: 0 20px 16px`), so the content
+     band is the pane minus those rails. Using `min(100%, cap)` here instead
+     made the transcript box wider than the composer box by 20px per side
+     whenever the pane was narrower than the cap: prose then escaped the input
+     box on the left while the composer kept its gutter. Both boxes now resolve
+     to the identical left/right edge at every pane width. */
+  width: min(100% - 40px, var(--chat-content-max-width));
   margin: 0 auto;
   transition: width var(--chat-width-transition);
   /* Keep the transcript edges on the same width band as the Composer. */

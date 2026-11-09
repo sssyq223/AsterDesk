@@ -40,20 +40,38 @@ test("chat width handles are invisible at rest and show a quiet capsule on hover
 });
 
 
-test("a squeezed pane keeps min\(100%, preferred\) and does not force 640px", () => {
+test("the transcript band matches the docked composer at every pane width", () => {
   assert.match(styles, /--chat-content-max-width:\s*760px/);
   assert.doesNotMatch(
     styles,
     /\.app-shell\.sidebar-collapsed \.main-pane\s*\{[\s\S]*?--chat-content-max-width:\s*640px/,
   );
+  // The dock owns 20px side rails, so the transcript must subtract the same
+  // 40px. `min(100%, cap)` made the transcript box 20px wider per side than the
+  // composer once the pane fell below the cap: prose escaped the input box on
+  // the left while the composer kept its gutter.
   assert.match(
     styles,
-    /\.thread-content\s*\{[\s\S]*?width:\s*min\(100%,\s*var\(--chat-content-max-width\)\)/,
+    /\.thread-content\s*\{[\s\S]*?width:\s*min\(100% - 40px,\s*var\(--chat-content-max-width\)\)/,
+  );
+  const threadContent = styles.match(/\.thread-content\s*\{[\s\S]*?\}/)?.[0] ?? "";
+  assert.doesNotMatch(
+    threadContent,
+    /width:\s*min\(100%,\s*var\(--chat-content-max-width\)\)/,
+    "the transcript must not keep the pre-band width formula",
+  );
+  // Both sides of the band come from one source: the dock's inline padding.
+  assert.match(
+    styles,
+    /\.composer-dock-docked\s*\{[\s\S]*?padding:\s*0 20px 16px/,
   );
   assert.match(styles, /\.main-pane\s*\{[\s\S]*?container-type:\s*inline-size/);
-  assert.match(
+  // The minimap reservation must not reintroduce a one-sided inset: a rail
+  // padding on the transcript alone breaks the shared band.
+  assert.doesNotMatch(
     styles,
-    /@container main-pane \(max-width: 720px\)[\s\S]*?\.thread-content\s*\{\s*padding-inline-start:\s*34px/,
+    /\.thread-content\s*\{\s*padding-inline-start:\s*34px/,
+    "a transcript-only rail inset desynchronizes the band",
   );
   assert.match(
     styles,
