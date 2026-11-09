@@ -223,6 +223,15 @@ test("no screenshot at all is named, not left absent", async () => {
 test("a screenshot while the session is handed over raises the window first", async () => {
   const { runtime, calls } = fixture(white, { controlDepth: 1 });
   await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+  // The raise comes first, and the blank it produces buys exactly one re-capture:
+  // a window that has just been raised has not repainted, so the first frame is
+  // empty for a reason that has nothing to do with the app.
+  assert.deepEqual(calls, ["bring_to_front", "get_window_state", "get_window_state"]);
+});
+
+test("a healthy first frame is not captured twice", async () => {
+  const { runtime, calls } = fixture(ui, { controlDepth: 1 });
+  await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
   assert.deepEqual(calls, ["bring_to_front", "get_window_state"]);
 });
 

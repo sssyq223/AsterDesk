@@ -11,10 +11,12 @@ const { envFor, compileAsync, UNITS } = require("./native-cache");
 const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
 const routeProtocol = require("./route-protocol");
 
-const PLUGIN_VERSION = "0.5.2";
+const PLUGIN_VERSION = "0.5.3";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;
+// Long enough for a just-raised window to paint before PrintWindow copies it.
+const CAPTURE_SETTLE_MS = 180;
 const AGENT_JPEG_QUALITIES = [80, 65, 50];
 const AGENT_MAX_EDGES = [0, 1280, 1024, 768];
 const AGENT_MAX_B64_CHARS = 200_000;
@@ -2291,8 +2293,13 @@ class ComputerUseRuntime {
     }
     let structured = structuredOf(result);
     if (!treeError && !context && includeScreenshot && structured.screenshot_error) {
-      await this._cua("bring_to_front", { pid: target.pid, window_id: target.window_id }).catch(() => {});
-      await sleep(200);
+      // Same contract as every other raise: only while the session is handed over,
+      // and only through the helper that reports whether the window actually landed.
+      const raised = await this._ensureCaptureForeground(target, true);
+      if (raised === false) {
+        structured = { ...structured, foreground: "refused" };
+      }
+      checkWait();
       checkWait();
       result = await this._cua("get_window_state", payload);
       checkWait();
@@ -2323,12 +2330,30 @@ class ComputerUseRuntime {
       && typeof structured.snapshot_id === "string" && Boolean(structured.snapshot_id);
     const keepSnapshot = freshTree || truncatedTree;
     if (includeTree && (!complete || !treeHasMenu(structured.elements || []))) this._nativeMenuContext = null;
-    const image = includeScreenshot ? imageFromResult(result) : null;
+    const image0 = includeScreenshot ? imageFromResult(result) : null;
     // A blank frame must arrive with an explanation attached. Without one the
     // caller invents a reason, and the reason it invents ("still rendering,
     // wait") is the one that never converges -- 网易云 is CEF, so PrintWindow
     // returns an empty surface on every attempt, forever.
-    const captureHealth = includeScreenshot ? assessScreenshot(image, args, target, { foreground: captureForeground === true }) : null;
+    let captureHealth = includeScreenshot ? assessScreenshot(image0, args, target, { foreground: captureForeground === true }) : null;
+    let image = image0;
+    // Raising a window and capturing it in the same breath returns an empty
+    // surface: PrintWindow copies what has been painted, and a window that just
+    // came forward has not repainted yet. When the raise was ours, re-capture once
+    // before saying anything -- a blank *right after a raise* is not a fact about
+    // the app, and reporting it as one sends the caller off to the tree for no
+    // reason. 网易云 showed exactly this: white on the raising call, real the next.
+    if (includeScreenshot && captureForeground === true && captureHealth
+      && captureHealth.verdict === "blank") {
+      await sleep(CAPTURE_SETTLE_MS);
+      const retaken = await this._cua("get_window_state", payload,
+        Math.min(RPC_TIMEOUT_MS, Math.max(1, captureContext.deadline - Date.now()))).catch(() => null);
+      const retakenImage = retaken ? imageFromResult(retaken) : null;
+      if (retakenImage) {
+        const recheck = assessScreenshot(retakenImage, args, target, { foreground: true, afterRaise: true });
+        if (recheck && recheck.verdict !== "blank") { image = retakenImage; captureHealth = recheck; }
+      }
+    }
     const capturedAt = new Date().toISOString();
     const origin = originFromBounds(structured.window_bounds) || originFromBounds(target.window_bounds) || originFromBounds(prev.window_bounds);
     const elements = includeTree ? (query ? filterElements(structured.elements || [], query) : structured.elements || []) : [];
@@ -3222,9 +3247,10 @@ class ComputerUseRuntime {
   // Pixels need the window on top; trees do not.
   //
   // Measured on 网易云: unoccluded the driver returns a real 1567x1110 frame in
-  // ~650ms, but with any window over it -- white or red, it made no difference
-  // -- PrintWindow hands back a pure white surface. So a capture that runs
-  // while the target is covered is wasted, and the caller has no way to tell.
+  // ~630ms. Covered by a white window, and again by a red one, it returned pure
+  // white both times -- PrintWindow hands back an empty surface for a covered CEF
+  // window, which is why "raise it and retry" is the useful instruction and
+  // "wait for it to render" is not.
   //
   // The blue frame is the hand-over signal: while it is up the user has given
   // the desktop to the agent, so raising the target is the contract rather than
@@ -3241,6 +3267,10 @@ class ComputerUseRuntime {
       const result = await this._cua("bring_to_front", { pid, window_id: windowId });
       const structured = structuredOf(result);
       if (structured.landed_on_target === false) return false;
+      // The capture follows immediately, and a just-raised window has not
+      // repainted yet: PrintWindow copies painted content, so a zero wait buys an
+      // empty surface and a "blank" verdict that is about timing, not the app.
+      await sleep(CAPTURE_SETTLE_MS);
       return true;
     } catch {
       return null;
