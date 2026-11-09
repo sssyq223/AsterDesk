@@ -410,15 +410,24 @@
   opacity: 0.68;
 }
 
-/* Reserve the capsule's width on the title only. Padding the row would shift
-   the trailing actions slot out from under the hover menu. */
+.thread-item {
+  /* One capsule label line plus the badge's own padding, border and the 4px
+     trailing inset: a Chinese "待确认" needs 49px at 1x, this gives it a 6px gap.
+     Longer localized labels truncate inside the band instead of crossing it. */
+  --thread-item-status-reserve: calc(var(--text-2xs) * 3 + 22px);
+}
+
 .thread-item:has(.thread-item-confirmation) .thread-item-title {
-  padding-right: 48px;
+  padding-right: var(--thread-item-status-reserve);
+  /* `overflow: hidden` clips at the padding box, so the reserved band stays
+     paintable: the hover marquee is absolutely positioned with
+     `width: max-content` and would otherwise run underneath the capsule.
+     Clip the paint box to the same band the layout already reserves. */
+  clip-path: inset(0 var(--thread-item-status-reserve) 0 0);
 }
 
 .thread-item-confirmation {
-  display: inline-flex;
-  flex: 0 0 auto;
+  display: block;
   position: absolute;
   right: 4px;
   top: 50%;
@@ -426,9 +435,11 @@
   /* One trailing control at a time, exactly like the status dot: the hover
      menu takes the edge while the row is hovered. */
   transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
-  align-items: center;
-  justify-content: center;
-  max-width: 50%;
+  text-align: center;
+  /* Bounded by the same band the title reserves, so the badge can never paint
+     over the title no matter how long its translated label is. The full label
+     stays on `title`/`aria-label`; a cramped row truncates instead of colliding. */
+  max-width: var(--thread-item-status-reserve, 50%);
   overflow: hidden;
   padding: 1px 7px;
   border: 1px solid color-mix(in oklab, var(--ds-purple) 24%, transparent);
@@ -438,6 +449,7 @@
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-medium);
   line-height: 18px;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
