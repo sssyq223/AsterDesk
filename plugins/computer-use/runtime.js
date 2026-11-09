@@ -11,7 +11,7 @@ const { envFor, compileAsync, UNITS } = require("./native-cache");
 const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
 const routeProtocol = require("./route-protocol");
 
-const PLUGIN_VERSION = "0.5.6";
+const PLUGIN_VERSION = "0.5.7";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;
@@ -1430,7 +1430,9 @@ class ComputerUseRuntime {
           const startup = { active: true, deadline: Math.min(nextArgs._waitDeadline, waitStartedAt + START_TIMEOUT_MS) };
           await this._waitStep(() => this.ensureRunning(), startup);
         } else await this.ensureRunning();
-        if (controlling) { this.beginControl(); began = true; }
+        // Name the tool that holds the desktop: the panel shows the lease owner, and
+        // "tool" tells the user nothing about what is being done to their screen.
+        if (controlling) { this.beginControl(name); began = true; }
         if (action) this._lastActionAt = Date.now();
         const beforeSig = action && observe && nextArgs.app ? this._treeSignatureFor(nextArgs.app) : null;
         operationEpoch = this._sessionEpoch || 0;
@@ -1448,6 +1450,13 @@ class ComputerUseRuntime {
         if (action) this._invalidateTrees();
         if (began) this.endControl();
         this._endActivity(activity, mapped);
+        // A turn boundary that arrived mid-call is honoured now, when nothing else
+        // is using the hand-over.
+        if (this._inflight === 0 && this._pendingHandoverRelease) {
+          const pending = this._pendingHandoverRelease;
+          this._pendingHandoverRelease = null;
+          this.releaseHandover(pending);
+        }
       }
       mapped = normalizeActionResult(mapped, name);
       if (action) {
@@ -3138,9 +3147,14 @@ class ComputerUseRuntime {
   }
 
   start() {
+    // Clearing the interrupt has to precede the already-running check. An aborted
+    // turn leaves stoppedByUser set while the driver child stays alive, so the early
+    // return below would skip the reset and every later call would answer
+    // INTERRUPT_DIRECTIVE forever -- the panel's Start included. Starting is an
+    // explicit act by the user; it re-authorises the desktop whatever stopped it.
+    this.stoppedByUser = false;
     if (this.status === "running" && this.child) return Promise.resolve();
     if (this._starting) return this._starting;
-    this.stoppedByUser = false;
     this.status = "starting";
     this.lastError = "";
     const starting = this._startChild().finally(() => {
@@ -3182,7 +3196,7 @@ class ComputerUseRuntime {
       this._controlDepth = 0;
       this.releaseInputLease();
       this._clearLeaseSweep();
-      if (this.banner) this.banner.stop();
+      this._stopFrame();
       void this.drainOverlayTeardown();
       if (this.status !== "stopped") {
         this.status = "error";
@@ -3281,7 +3295,12 @@ class ComputerUseRuntime {
     }
   }
 
-  stop(reason) {
+  // Why a stop happened decides what it means. ESC and the panel's emergency stop
+  // are the user taking the desktop back, so a queued call must not resume on its
+  // own. An agent that stops itself, or a plugin being unloaded, is not a user
+  // interruption -- telling the model "the user pressed Esc" when nobody did would
+  // make it report something false about the person it is working for.
+  stop(reason, { source } = {}) {
     this._controlDepth = 0;
     this._inflight = 0;
     this.releaseInputLease();
@@ -3291,17 +3310,20 @@ class ComputerUseRuntime {
       this._bannerHideTimer = null;
     }
     const text = reason || "stopped";
-    this.lastInterrupt = {
-      at: new Date().toISOString(),
-      source: /esc/i.test(text) ? "escape" : /lease/i.test(text) ? "lease" : "panel",
-      reason: text,
-    };
-    this.stoppedByUser = true;
+    const origin = source || (/esc/i.test(text) ? "escape" : /lease/i.test(text) ? "lease" : "panel");
+    const userStop = origin === "escape" || origin === "panel";
+    // A lease expiry returns the desktop without cancelling anything, so it is not
+    // an interruption either -- it is recorded in lastHandover by releaseHandover.
+    if (origin !== "lease") {
+      this.lastInterrupt = { at: new Date().toISOString(), source: origin, reason: text };
+    }
+    if (userStop) this.stoppedByUser = true;
     this._starting = null;
     this.status = "stopped";
     this.lastError = reason || "";
     this._failAll(new Error(reason || "Computer Use stopped"));
-    if (this.banner) this.banner.stop();
+    this._failAll(new Error(reason || "Computer Use stopped"));
+    this._stopFrame();
     // Removing the frame is a claim about the screen, so it gets verified instead
     // of assumed: Codex tracks overlay destruction the same way and reports
     // "overlay closed before ..." whenever the layer outlives its use.
@@ -3312,21 +3334,45 @@ class ComputerUseRuntime {
   // Resolves once the overlay process is verifiably gone (or the deadline passes)
   // and records the outcome in lastTeardown so the panel and the tests can read
   // it. Never rejects, never blocks stop().
+
+  // Stopping a frame is the event a drain has to be able to tell apart from a
+  // repeated request: each stop takes a new sequence number, and a drain records
+  // which one it covered. Without this a second stop during an in-flight drain is
+  // either double-counted or silently left unverified.
+  _stopFrame() {
+    this._frameSeq = (this._frameSeq || 0) + 1;
+    if (this.banner) this.banner.stop();
+  }
+
   drainOverlayTeardown(timeoutMs = BANNER_TEARDOWN_MS) {
-    if (this._draining) return this._draining;
-    const pending = this.banner && typeof this.banner.drain === "function"
-      ? this.banner.drain(timeoutMs)
-      : Promise.resolve({ drained: true, reason: "no_overlay" });
-    this._draining = Promise.resolve(pending)
+    // A repeat request for the same frame is answered with the drain already in
+    // flight -- re-running it would double-count. A request that arrives after a
+    // *new* frame was stopped is a different frame, and that one has to be verified
+    // on its own: returning the earlier promise would report "drained" about a
+    // layer that is no longer the one on screen. The frame sequence number is what
+    // tells the two apart.
+    const seq = this._frameSeq || 0;
+    if (this._draining && seq === this._drainCovered) return this._draining;
+    const previous = this._draining;
+    this._drainCovered = seq;
+    // run() is wrapped so a synchronous throw cannot escape stop(): the contract is
+    // that this never rejects, and that must hold for the sync case too.
+    const run = () => (this.banner && typeof this.banner.drain === "function"
+      ? Promise.resolve().then(() => this.banner.drain(timeoutMs))
+      : Promise.resolve({ drained: true, reason: "no_overlay" }));
+    const settled = (previous ? previous.catch(() => null) : Promise.resolve())
+      .then(run)
       .catch((error) => ({ drained: false, reason: `error: ${error && error.message ? error.message : String(error)}` }))
       .then((result) => {
         this.lastTeardown = { at: new Date().toISOString(), ...result };
-        this._draining = null;
         return this.lastTeardown;
       });
-    return this._draining;
+    this._draining = settled;
+    // Only clear the slot this promise owns: a later chained drain may already have
+    // replaced it, and nulling that would hide an unverified frame.
+    settled.then(() => { if (this._draining === settled) { this._draining = null; this._drainCovered = 0; } });
+    return settled;
   }
-
   // Electron exposes the OS idle timer in the process the plugin runs in; when it
   // is missing the guard reports itself unavailable instead of spawning a probe.
   _systemIdleMs() {
@@ -3563,7 +3609,16 @@ class ComputerUseRuntime {
     // than attribute it to work that is no longer running.
     const endedTurn = Boolean(held && held.turnId !== turnId);
     this._turn = { sessionId, turnId, startedAt: Date.now() };
-    if (endedTurn) this.releaseHandover("turn replaced");
+    // Not while a call is in flight. noteTurn runs synchronously ahead of the queued
+    // action, so tearing the hand-over down here would zero _controlDepth under a
+    // call that is still using it -- its remaining captures would stop raising the
+    // target and come back as the blank PrintWindow surface this whole path exists
+    // to avoid. The in-flight call finishes under the old authorisation, and the
+    // frame comes down when the queue drains.
+    if (endedTurn) {
+      if (this._inflight > 0) this._pendingHandoverRelease = "turn replaced";
+      else this.releaseHandover("turn replaced");
+    }
   }
 
   // The host's own answer to "did the work stop": session:turnEnded carries
@@ -3577,12 +3632,12 @@ class ComputerUseRuntime {
     // attribute. Ignoring this keeps a plugin that merely happens to be loaded from
     // reporting hand-overs it never made.
     if (!held) return null;
-    if (sessionId && held.sessionId && held.sessionId !== sessionId) return null;
-    if (turnId && held.turnId && held.turnId !== turnId) {
-      // An older turn in the same session finishing late must not lower a frame the
-      // newer turn is using.
-      return null;
-    }
+    // Both ids must match. An absent id on either side is unattributable, not a
+    // wildcard: treating it as "skip this guard" lets a payload with no turnId lower
+    // a frame belonging to another session, and lets a turn we cannot name lower
+    // whatever turn is current -- the two cases these guards exist to prevent.
+    if (sessionId !== held.sessionId) return null;
+    if (turnId !== held.turnId) return null;
     const reason = payload.reason ? String(payload.reason) : "completed";
     const result = this.releaseHandover(`turn ${reason}`);
     if (reason === "aborted") {
@@ -3607,6 +3662,12 @@ class ComputerUseRuntime {
     this._clearLeaseSweep();
     // Deliberately not lastInterrupt: the panel reads that as "已中断", and a
     // finished hand-over is not an interruption.
+    // Only a real hand-over is recorded. Calling this again when nothing was held --
+    // a second release in the same turn boundary -- would overwrite the record of
+    // who held the desktop with a phantom "nobody had it", which is precisely the
+    // question the panel is asking this field.
+    if (!held && !wasUp) return this.lastHandover;
+    if (!held && !wasUp) return this.lastHandover;
     this.lastHandover = {
       at: new Date().toISOString(),
       reason: String(reason || "released"),
@@ -3615,7 +3676,7 @@ class ComputerUseRuntime {
       frame_was_up: wasUp,
     };
     if (wasUp) {
-      if (this.banner) this.banner.stop();
+      this._stopFrame();
       void this.drainOverlayTeardown();
     }
     return this.lastHandover;

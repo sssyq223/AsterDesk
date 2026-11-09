@@ -253,6 +253,7 @@ test("the panel can read the lease and overlay state", () => {
   assert.equal(snapshot.lease.heldMs >= 0, true);
   assert.equal(snapshot.lease.idleMs >= 0, true);
   assert.ok(["up", "down"].includes(snapshot.overlay));
+});
 
 test("a driver crash ends the hand-over instead of orphaning the frame", () => {
   // The runtime dying is the other way a session ends, and it must not leave the
@@ -360,4 +361,79 @@ test("the panel can tell which turn the frame belongs to", () => {
   assert.deepEqual(snapshot.turn, { sessionId: "s1", turnId: "t7" });
   assert.equal(snapshot.handover, null);
 });
+
+// ---- recovery after a host-side abort -------------------------------------
+// An aborted turn stands the agent down without killing the driver. That state has
+// to be recoverable, or every later call answers "the user pressed Esc" forever.
+test("starting again after an aborted turn really re-authorises the desktop", async () => {
+  const runtime = makeRuntime({ status: "running", child: { pid: 1 } });
+  runtime.noteTurn({ sessionId: "s1", turnId: "t1" });
+  runtime.beginControl("click");
+  runtime.handleTurnEnded({ sessionId: "s1", turnId: "t1", reason: "aborted" });
+  assert.equal(runtime.stoppedByUser, true);
+
+  // The driver child survives the abort, so this is the already-running path --
+  // the one that used to return before clearing the interrupt.
+  runtime._startChild = async () => {};
+  await runtime.start();
+
+  assert.equal(runtime.stoppedByUser, false, "a queued call must not stay vetoed by a finished turn");
+  await runtime.ensureRunning();
+});
+
+// ---- attribution guards must not pass vacuously ---------------------------
+test("a turn end with no turn id cannot lower another session's frame", () => {
+  const runtime = makeRuntime();
+  runtime.noteTurn({ sessionId: "mine", turnId: "t1" });
+  runtime.beginControl("click");
+
+  runtime.handleTurnEnded({ sessionId: "someone-else", reason: "completed" });
+  runtime.handleTurnEnded({ sessionId: "mine", reason: "completed" });
+
+  assert.equal(runtime.snapshot().overlay, "up", "a payload we cannot attribute lowered the frame");
+  assert.ok(runtime._lease);
+});
+
+// ---- who ended the hand-over ---------------------------------------------
+test("an agent stopping itself is not reported as the user interrupting", () => {
+  const runtime = makeRuntime();
+  runtime.beginControl("click");
+  runtime.stop("agent finished", { source: "agent" });
+
+  assert.equal(runtime.stoppedByUser, false, "nobody took the desktop back");
+  assert.equal(runtime.lastInterrupt.source, "agent");
+});
+
+test("a user stop still stands the agent down", () => {
+  const runtime = makeRuntime();
+  runtime.beginControl("click");
+  runtime.stop("stopped by Esc");
+  assert.equal(runtime.stoppedByUser, true);
+  assert.equal(runtime.lastInterrupt.source, "escape");
+});
+
+// ---- record fidelity ------------------------------------------------------
+test("releasing nothing does not erase who held the desktop", () => {
+  const runtime = makeRuntime();
+  runtime.beginControl("click");
+  runtime.releaseHandover("turn completed");
+  const real = { ...runtime.lastHandover };
+  assert.equal(real.owner, "click");
+
+  runtime.releaseHandover("turn replaced");
+
+  assert.deepEqual(runtime.lastHandover, real, "a phantom release overwrote the real hand-over");
+});
+
+// ---- a turn boundary during an in-flight call -----------------------------
+test("a new turn does not tear the hand-over out from under a running call", () => {
+  const runtime = makeRuntime();
+  runtime.noteTurn({ sessionId: "s1", turnId: "t1" });
+  runtime.beginControl("click");
+  runtime._inflight = 1;
+
+  runtime.noteTurn({ sessionId: "s1", turnId: "t2" });
+
+  assert.equal(runtime.snapshot().overlay, "up", "the in-flight call lost its authorisation");
+  assert.equal(runtime._pendingHandoverRelease, "turn replaced");
 });
