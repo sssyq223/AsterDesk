@@ -9,6 +9,7 @@ const { filterRecords, gateRecord, namesMatch, normalize } = require("./policy")
 const { resolvePowerShell } = require("./powershell");
 const { envFor, compileAsync, UNITS } = require("./native-cache");
 const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
+const routeProtocol = require("./route-protocol");
 
 const PLUGIN_VERSION = "0.3.0";
 const START_TIMEOUT_MS = 15_000;
@@ -959,6 +960,16 @@ function actionSummary(result, action, app) {
 const IS_MAC = process.platform === "darwin";
 const IS_WIN = process.platform === "win32";
 
+// What the caller is told when the protocol channel delivered the action.
+// Deliberately explicit about the element name, because that is the whole benefit:
+// the action was addressed by control, not by a screen coordinate.
+function protocolSummary(action, result) {
+  const label = result.node && result.node.label ? `"${result.node.label}"` : "control";
+  if (action === "type_text") {
+    return `typed into ${label} over the protocol channel (${result.engine || "chromium"}); no screenshot involved`;
+  }
+  return `clicked ${label} over the protocol channel (${result.engine || "chromium"}); no screenshot involved`;
+}
 const KEY_ALIASES = {
   control: "ctrl",
   control_l: "ctrl",
@@ -2109,8 +2120,59 @@ class ComputerUseRuntime {
     return { ...result, content, structuredContent: structured };
   }
 
+  // Serve an action over the protocol channel when it is genuinely available.
+  //
+  // Returns null whenever the action must stay on the existing routes, which is the
+  // overwhelmingly common case: not Chromium, port shut, coordinate click, right
+  // click, or the channel was switched off. A protocol failure is *also* null - the
+  // action has not been delivered at that point (the channel dispatches only after
+  // resolving a named control), so falling through cannot double-deliver.
+  async _tryProtocol(action, args, target) {
+    let decision;
+    try {
+      decision = await routeProtocol.plan(action, args, target);
+    } catch {
+      return null; // routing must never be the reason an action fails
+    }
+    this.lastRoute = { action, route: decision.route, reason: decision.reason || "", at: Date.now() };
+    if (decision.route !== "protocol") {
+      // Remember *why*, because "the channel is on" being true while actions keep
+      // falling back is the kind of thing that needs evidence, not intuition.
+      this.lastRouteHint = decision.reason === "port_closed"
+        ? `protocol channel available for ${decision.engine} once launched with ${decision.hint}`
+        : "";
+      return null;
+    }
+    const result = await routeProtocol.perform(action, args, decision);
+    if (!result.ok) {
+      this.lastRoute = { action, route: "fallback", reason: result.code || "protocol_failed", at: Date.now() };
+      return null;
+    }
+    // Report the action the way the existing routes do, so the caller's contract
+    // does not change depending on which route served it.
+    return {
+      content: [{ type: "text", text: protocolSummary(action, result) }],
+      structuredContent: {
+        ok: true,
+        route: "protocol",
+        engine: result.engine || decision.engine,
+        action,
+        element: result.node
+          ? { name: result.node.label, role: result.node.role, ref: result.node.ref }
+          : null,
+        value: result.value ?? null,
+        sent: 1,
+      },
+    };
+  }
+
   async _click(args, observe) {
     const target = await this._resolveTarget(args.app, args.window_id);
+    // Protocol first. It is only taken when the app is a Chromium host with an open
+    // debug port and the action has no explicit coordinate, so a decline costs one
+    // cheap check and the existing routes below run unchanged.
+    const protocol = await this._tryProtocol("click", args, target);
+    if (protocol) return protocol;
     const payload = { pid: target.pid, window_id: target.window_id };
     const cached = this.targets.get(normalize(args.app)) || {};
     const rightClick = String(args.mouse_button || "left").toLowerCase() === "right";
@@ -2182,9 +2244,12 @@ class ComputerUseRuntime {
       to_y: Number(args.to_y),
     }, observe);
   }
-
   async _typeText(args, observe) {
     const target = await this._resolveTarget(args.app, args.window_id);
+    // Same rule as click: the channel may only take this when the control can be
+    // addressed by name, and a decline leaves the verified path untouched.
+    const protocol = await this._tryProtocol("type_text", args, target);
+    if (protocol) return protocol;
     const extra = await this._ensureEditableFields(args.app, target.window_id, args.element_index, false);
     const payload = { pid: target.pid, window_id: target.window_id, text: String(args.text ?? ""), ...extra };
     let result = await this._cuaAction("type_text", payload, observe, callerDeliveryOpts(args));
@@ -2581,7 +2646,11 @@ class ComputerUseRuntime {
       status: this.status,
       lastError: this.lastError,
       stoppedByUser: this.stoppedByUser,
-      bannerActive: Boolean(this.banner && this.banner.active),
+      // Which route served the most recent action, and why it did not if it did not.
+      // The channel being available while actions keep falling back is exactly the
+      // kind of thing that needs evidence rather than intuition.
+      route: this.lastRoute || null,
+      routeHint: this.lastRouteHint || "",
       platform: process.platform,
       arch: process.arch,
       exe: this.info.exe || probed.path,

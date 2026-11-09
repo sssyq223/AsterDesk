@@ -45,6 +45,7 @@ function fixture({ platform = "win32", elements = overlay, live = elements, nati
       if (name === "./policy") return require("../policy");
       if (name === "./app-catalog") return require("../app-catalog");
       if (name === "./native-cache") return require("../native-cache");
+      if (name === "./route-protocol") return require("../route-protocol");
       return require(name);
     },
   };

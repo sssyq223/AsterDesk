@@ -106,8 +106,19 @@ function renderLive(state) {
 
   const target = state.target;
   $("liveTarget").textContent = target?.app
-    ? `${target.app}${target.windowId ? ` · 窗口 ${target.windowId}` : ""}`
-    : "没有目标窗口";
+    ? `${target.app}${target.windowId ? ` \u00b7 \u7a97\u53e3 ${target.windowId}` : ""}`
+    : "\u6ca1\u6709\u76ee\u6807\u7a97\u53e3";
+
+  // Show which route served the last action. "protocol" means the action was
+  // addressed by control name, so the screen resolution and monitor never entered
+  // into it; a fallback says why, which is what makes a slow action diagnosable
+  // instead of merely annoying.
+  const route = state.route;
+  if (route && route.route === "protocol") {
+    $("liveTarget").textContent += " \u00b7 \u534f\u8bae";
+  } else if (route && route.reason) {
+    $("liveTarget").textContent += ` \u00b7 \u56de\u9000`;
+  }
 
   const current = state.activity?.current || null;
   liveAction = current;

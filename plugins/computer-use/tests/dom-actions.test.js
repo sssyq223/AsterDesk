@@ -42,6 +42,21 @@ const inventory = {
 };
 
 test("a click is dispatched as a real pointer sequence at the element centre", async () => {
+
+test("the inventory expression reports both coordinates for every node", () => {
+  // A missing y made every protocol click throw "Invalid parameters" from CDP, and
+  // the failure looked like a connection problem, not a coordinate one.
+  const expression = dom.inventoryExpression();
+  assert.match(expression, /x: Math\.round\(rect\.left \+ rect\.width \/ 2\)/);
+  assert.match(expression, /y: Math\.round\(rect\.top \+ rect\.height \/ 2\)/);
+  assert.equal((expression.match(/x: Math\.round/g) || []).length, 1, "x must not be declared twice");
+});
+
+test("a resolved node always carries a usable click point", () => {
+  const node = dom.resolveTarget(inventory, { name: "播放" });
+  assert.equal(Number.isFinite(node.x), true);
+  assert.equal(Number.isFinite(node.y), true);
+});
   const session = fakeSession(inventory);
   const result = await dom.clickOid(session, "btn_pc_playall", { settleMs: 0 });
   assert.equal(result.ok, true);
