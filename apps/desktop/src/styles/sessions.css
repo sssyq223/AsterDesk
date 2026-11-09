@@ -410,10 +410,22 @@
   opacity: 0.68;
 }
 
-/* Pending interaction is an in-flow capsule, not a hover-hidden status dot. */
+/* Reserve the capsule's width on the title only. Padding the row would shift
+   the trailing actions slot out from under the hover menu. */
+.thread-item:has(.thread-item-confirmation) .thread-item-title {
+  padding-right: 48px;
+}
+
 .thread-item-confirmation {
   display: inline-flex;
   flex: 0 0 auto;
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  /* One trailing control at a time, exactly like the status dot: the hover
+     menu takes the edge while the row is hovered. */
+  transition: opacity var(--motion-duration-fast) var(--motion-ease-out);
   align-items: center;
   justify-content: center;
   max-width: 50%;
@@ -451,6 +463,19 @@
 .thread-item:hover .thread-item-status,
 .thread-item:focus-within .thread-item-status {
   opacity: 0;
+}
+
+/* The pending badge follows the same one-control-at-the-edge rule. */
+.thread-item:hover .thread-item-confirmation,
+.thread-item:focus-within .thread-item-confirmation {
+  opacity: 0;
+}
+
+/* A blurred window keeps :hover latched under the cursor while the menu
+   collapses back to inert, which would hide the pending badge for no reason.
+   The badge carries information rather than an affordance, so it returns. */
+.sidebar[data-window-blur="true"] .thread-item:hover .thread-item-confirmation {
+  opacity: 1;
 }
 
 .thread-item-status.running::before {

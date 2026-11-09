@@ -123,8 +123,10 @@
 /* Use the same trailing 12px slot and 4px inset as ordinary session rows. */
 .sidebar-assistant-entry .assistant-entry-status { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 12px; height: 12px; display: inline-flex; align-items: center; overflow: visible; pointer-events: none; }
 .assistant-entry-status > .thread-item-status { position: static; transform: none; }
-/* Keep wide confirmation badges on the same trailing edge as status dots. */
-.sidebar-assistant-entry .assistant-entry-status:has(.thread-item-confirmation) { position: absolute; right: 4px; top: 50%; width: auto; height: auto; transform: translateY(-50%); margin-left: 0; }
+/* The capsule positions itself on the shared trailing guide, so the wrapper
+   steps out of the way instead of stacking a second 4px offset on top. */
+.sidebar-assistant-entry .assistant-entry-status:has(.thread-item-confirmation) { position: static; width: auto; height: auto; }
+.sidebar-assistant-entry:has(.thread-item-confirmation) > .sidebar-primary-action { padding-right: 68px; }
 .assistant-entry-status > .thread-item-confirmation { max-width: none; }
 .sidebar-assistant-entry:hover .assistant-entry-status,
 .sidebar-assistant-entry:focus-within .assistant-entry-status,

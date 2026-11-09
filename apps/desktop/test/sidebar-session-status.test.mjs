@@ -166,5 +166,14 @@ test("production badge renders localized text instead of a running dot", async (
   assert.match(text,/<\/button>\s*\{status \? renderSessionStatus\(status\) : null\}\s*<div className="sidebar-row-actions">/);
   const styles=loadStylesSync();const rule=styles.match(/\.thread-item-confirmation\s*\{([^}]+)\}/)?.[1];
   assert.ok(rule);assert.match(rule,/flex:\s*0 0 auto/);assert.match(rule,/white-space:\s*nowrap/);
-  assert.doesNotMatch(rule,/position:\s*absolute|animation:/);
+  // The badge sits on the status dot's trailing guide rather than trailing the
+  // title, so it lands where the running dot would have been.
+  assert.match(rule,/position:\s*absolute/);assert.match(rule,/right:\s*4px/);
+  assert.match(rule,/top:\s*50%/);assert.match(rule,/transform:\s*translateY\(-50%\)/);
+  assert.doesNotMatch(rule,/animation:/);
+  // The row keeps its actions slot in place and reserves the badge width on the
+  // title, or hovering would shift the menu left by the capsule width.
+  assert.match(styles,/\.thread-item:has\(\.thread-item-confirmation\) \.thread-item-title \{\s*padding-right:\s*48px;/);
+  assert.match(styles,/\.thread-item:hover \.thread-item-confirmation,[\s\S]*?\.thread-item:focus-within \.thread-item-confirmation \{\s*opacity:\s*0;/);
+  assert.match(styles,/\.sidebar\[data-window-blur="true"\] \.thread-item:hover \.thread-item-confirmation \{\s*opacity:\s*1;/);
 });
