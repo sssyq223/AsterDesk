@@ -11,7 +11,7 @@ const { envFor, compileAsync, UNITS } = require("./native-cache");
 const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
 const routeProtocol = require("./route-protocol");
 
-const PLUGIN_VERSION = "0.3.0";
+const PLUGIN_VERSION = "0.5.1";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;
@@ -1604,7 +1604,7 @@ class ComputerUseRuntime {
   async _listApps(args) {
     if (args.include_installed === true || args.include_installed === "true") {
       const result = await this._cua("list_apps", {});
-      const apps = filterRecords(structuredOf(result).apps || [], this.settings);
+      const apps = this._mergeInstalledCatalog(filterRecords(structuredOf(result).apps || [], this.settings));
       const lines = [`${apps.length} app(s) (installed+running)`];
       for (const app of apps) {
         lines.push(`- ${app.name} pid=${app.pid || 0} running=${app.running} ${app.launch_path || ""}`.trim());
@@ -1633,6 +1633,39 @@ class ComputerUseRuntime {
     return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: { apps } };
   }
 
+  // The driver's installed list is UWP-heavy: on this machine it returned 146
+  // entries and not one of them was 网易云音乐, so an agent asking for a desktop
+  // app concluded "not installed" and went off to parse the registry and start
+  // menu shortcuts by itself (75s in the first end-to-end run). The catalog
+  // already knows those apps, so merge it in read-only. peekCatalog never
+  // spawns, which keeps list_apps cheap.
+  _mergeInstalledCatalog(apps) {
+    const entries = peekCatalog();
+    if (!entries.length) return apps;
+    const known = new Set();
+    for (const app of apps) {
+      const full = normalize(app.launch_path || app.path || "");
+      if (full) known.add(full);
+      const name = normalize(app.name || "");
+      if (name) known.add(name);
+    }
+    const merged = [...apps];
+    for (const entry of entries) {
+      const full = normalize(entry.path || "");
+      // Uninstallers and updaters share a display name with the real app and
+      // would out-rank it in a name match, so they never enter the list.
+      if (!full || !entry.exe || /unins|setup|update|crash|helper|report/i.test(entry.exe)) continue;
+      if (known.has(full)) continue;
+      const named = Array.isArray(entry.names) ? entry.names.map((item) => String(item || "").trim()).find(Boolean) : "";
+      const label = named || displayStem(entry.path);
+      if (!label) continue;
+      known.add(full);
+      known.add(normalize(label));
+      merged.push({ name: label, pid: 0, running: false, launch_path: entry.path, source: "catalog" });
+    }
+    return merged;
+  }
+
   async _listWindows(args) {
     let windows = await this._listWindowsRaw();
     if (args.app) windows = windows.filter((item) => namesMatch(args.app, item));
@@ -1647,6 +1680,74 @@ class ComputerUseRuntime {
     return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: { windows } };
   }
 
+  // The driver launches executables without arguments, so a Chromium-family app
+  // started through it can never expose a CDP port, and the protocol route stays
+  // unreachable for the rest of the session (observed: 网易云 launched bare, so
+  // every click fell back to pixels). Starting the exe ourselves is the only way
+  // to add the flag. Anything that is not Chromium-family, already running, or
+  // unresolvable to a concrete path falls straight through to the driver.
+  async _launchWithDebugPort(exePath, label) {
+    if (!exePath || !routeProtocol.enabled()) return null;
+    const { debugArgs } = require("./chromium-app");
+    const debug = debugArgs(exePath, routeProtocol.DEFAULT_PORT);
+    if (!debug.ok) return null;
+    // A second instance of a single-instance app just exits, and waiting for
+    // windows that will never appear would cost the caller the full settle
+    // window. When it is already up, keep the driver's behaviour.
+    try {
+      const stem = path.basename(exePath).toLowerCase();
+      const running = await this._listWindowsRaw();
+      if (running.some((win) => String(win.app_name || "").toLowerCase() === stem)) return null;
+    } catch {
+      /* if liveness cannot be determined, try the launch anyway */
+    }
+    let pid = null;
+    try {
+      const child = spawn(exePath, [debug.arg], {
+        // Some shells refuse a launch from an unrelated cwd (relative asset
+        // lookups, plugin dirs resolved against the exe).
+        cwd: path.dirname(exePath) || undefined,
+        detached: true,
+        stdio: "ignore",
+        windowsHide: false,
+      });
+      pid = child.pid ?? null;
+      child.on("error", () => { pid = null; });
+      child.unref();
+    } catch {
+      return null;
+    }
+    if (!pid) return null;
+    const deadline = Date.now() + 6_000;
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      let windows = [];
+      try { windows = await this._listWindowsRaw(); } catch { continue; }
+      const mine = windows.filter((win) => Number(win.pid) === Number(pid));
+      if (!mine.length) continue;
+      const first = mine[0];
+      const name = label || path.basename(exePath);
+      this._rememberTarget(name, {
+        app: name,
+        ...windowIdentity(first),
+        pid: first.pid ?? pid,
+        window_id: first.window_id,
+      });
+      const lines = [
+        `launched ${path.basename(exePath)} with ${debug.arg} (pid ${pid}); the protocol channel can attach.`,
+        ...mine.map((win) => `- ${win.app_name} pid=${win.pid} window_id=${win.window_id} "${win.title || ""}"`),
+      ];
+      return {
+        content: [{ type: "text", text: lines.join("\n") }],
+        structuredContent: {
+          pid,
+          windows: mine,
+          launch: { resolved_path: exePath, catalog: false, pid, windows: mine, debug_port: debug.arg },
+        },
+      };
+    }
+    return null;
+  }
   async _launchApp(args) {
     const payload = {};
     // Resolve the human name against the installed-app catalog first. Passing a
@@ -1660,6 +1761,8 @@ class ComputerUseRuntime {
     else if (resolved) payload.launch_path = resolved.path;
     else if (args.name) payload.name = args.name;
     else return { isError: true, content: [{ type: "text", text: "name, path, or launch_path is required" }] };
+    const debugLaunch = await this._launchWithDebugPort(payload.launch_path || payload.path || null, args.name || payload.name);
+    if (debugLaunch) return debugLaunch;
     const result = await this._cua("launch_app", payload);
     const structured = structuredOf(result);
     const pid = structured.pid;
@@ -1848,6 +1951,31 @@ class ComputerUseRuntime {
     } else if (cached.tree_actionable !== true) fail("partial snapshot requires an exact element token");
     if (cached.snapshot_id) out.snapshot_id = cached.snapshot_id;
     return out;
+  }
+
+  // An element_index only means something together with the snapshot it came
+  // from, but making the caller re-observe by hand costs a full round-trip every
+  // time it is stale (40-90s in the first end-to-end run). Refresh once here and
+  // replay the lookup; an index that is genuinely gone still fails identically.
+  async _resolveElementFields(app, windowId, elementIndex) {
+    if (elementIndex == null || elementIndex === "") return {};
+    try {
+      return this._elementFields(app, elementIndex);
+    } catch (error) {
+      if (error?.code !== "stale_tree") throw error;
+    }
+    try {
+      await this._getAppState({
+        app,
+        window_id: windowId,
+        include_screenshot: false,
+        include_tree: true,
+        refresh: true,
+      });
+    } catch {
+      // Keep the original failure: it is the honest answer.
+    }
+    return this._elementFields(app, elementIndex);
   }
 
   async _ensureEditableFields(app, windowId, elementIndex, force) {
@@ -2100,7 +2228,11 @@ class ComputerUseRuntime {
     const freshTree = includeTree && trustedTree && Array.isArray(structured.elements);
     const complete = freshTree && liveTreeGuard(result, target).usable
       && completeFreshTree(result, payload.max_elements, payload.max_depth, true);
-    const actionable = freshTree && (!includeScreenshot || imageFromResult(result)) && !structured.screenshot_error;
+    // A screenshot that failed is not evidence about the accessibility tree, and
+    // tying the two together cost the CEF apps everything: 网易云 renders a white
+    // frame, so every fresh tree came back non-actionable and element_index was
+    // unusable for the one app that needed it. The tree is judged on the tree.
+    const actionable = freshTree && !structured.tree_error;
     if (includeTree && (!complete || !treeHasMenu(structured.elements || []))) this._nativeMenuContext = null;
     const image = includeScreenshot ? imageFromResult(result) : null;
     const capturedAt = new Date().toISOString();
@@ -2220,9 +2352,10 @@ class ComputerUseRuntime {
     let via = null;
     if (args.element_index != null && args.element_index !== "") {
       if (userTouched) return this._noteUserInput(args.app);
-      Object.assign(payload, this._elementFields(args.app, args.element_index));
-      hit = Array.isArray(cached.elements)
-        ? cached.elements.find((item) => Number(item.element_index) === Number(args.element_index))
+      Object.assign(payload, await this._resolveElementFields(args.app, target.window_id, args.element_index));
+      const fresh = this.targets.get(normalize(args.app)) || cached;
+      hit = Array.isArray(fresh.elements)
+        ? fresh.elements.find((item) => Number(item.element_index) === Number(args.element_index))
         : null;
       via = "ax";
     } else if (args.x != null && args.y != null) {
@@ -2822,6 +2955,10 @@ class ComputerUseRuntime {
       this.status = "running";
       if (init?.serverInfo?.version) this.info.version = init.serverInfo.version;
       await this._cua("set_config", { key: "max_image_dimension", value: MAX_IMAGE_DIMENSION }).catch(() => {});
+      // Opening the CDP channel is a start-of-session concern: the decision needs
+      // the machine as it is before the first action, and doing it mid-action would
+      // mean killing an app the caller is working with.
+      await this._ensureProtocolChannels().catch(() => {});
     } catch (err) {
       if (this.child === child) {
         this._killChild();
@@ -2829,6 +2966,65 @@ class ComputerUseRuntime {
         this.lastError = err instanceof Error ? err.message : String(err);
       }
       throw err;
+    }
+  }
+
+  // A CDP port only exists if the app was started with the flag, so an app that is
+  // already running can never be reached on the fast route. Reconciling that once
+  // at runtime start is worth more than doing it per launch_app call, because the
+  // app an agent wants is usually already up. Anyone who may lose work is skipped:
+  // restartPolicy says "restart" only for apps with nothing to save (a music
+  // player), while editors, browsers and Electron hosts answer "ask" and are left
+  // alone with the existing hint.
+  async _ensureProtocolChannels() {
+    if (!routeProtocol.enabled() || this._channelPassDone) return;
+    this._channelPassDone = true;
+    let windows = [];
+    try { windows = await this._listWindowsRaw(); } catch { return; }
+    const byExe = new Map();
+    for (const win of windows) {
+      const exe = routeProtocol.exeOf(win);
+      if (!exe) continue;
+      const key = exe.toLowerCase();
+      if (!byExe.has(key)) byExe.set(key, { exe, pids: new Set(), title: win.title || "" });
+      const entry = byExe.get(key);
+      if (win.pid != null) entry.pids.add(Number(win.pid));
+      if (!entry.title) entry.title = win.title || "";
+    }
+    for (const entry of byExe.values()) {
+      try { await this._promoteProtocolChannel(entry); } catch { /* one app never blocks the rest */ }
+    }
+  }
+
+  async _promoteProtocolChannel({ exe, pids, title }) {
+    const { debugArgs, restartPolicy } = require("./chromium-app");
+    const debug = debugArgs(exe, routeProtocol.DEFAULT_PORT);
+    if (!debug.ok) return;
+    const policy = restartPolicy(exe);
+    if (policy.action !== "restart") return;
+    // Never stop the host driving us, the driver itself, or the shell.
+    const stem = path.basename(exe).toLowerCase();
+    if (["asterdesk.exe", "cua-driver.exe", "explorer.exe", "cmd.exe", "powershell.exe"].includes(stem)) return;
+    const selfDir = process.execPath ? path.dirname(process.execPath).toLowerCase() : "";
+    if (selfDir && exe.toLowerCase().startsWith(selfDir)) return;
+    // Already answering on the port: nothing to restart.
+    const decision = await routeProtocol.plan("click", {}, { executable_path: exe, window_title: title });
+    if (decision.reason !== "port_closed") return;
+    const targets = [...pids].filter((pid) => Number.isInteger(pid) && pid > 0);
+    if (!targets.length) return;
+    for (const pid of targets) {
+      try { spawnSync("taskkill", ["/F", "/T", "/PID", String(pid)], { stdio: "ignore", windowsHide: true }); } catch { /* already gone */ }
+    }
+    // Give the single-instance lock time to clear, or the relaunch becomes a new
+    // process that immediately forwards to the dying one and shows no window.
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    routeProtocol._resetPortCache();
+    const relaunched = await this._launchWithDebugPort(exe, path.basename(exe, path.extname(exe)));
+    // Killing an app and failing to bring it back is far worse than staying on the
+    // slow route. If the debug launch produced no window, put the app back the way
+    // the driver would have.
+    if (!relaunched) {
+      try { await this._cua("launch_app", { launch_path: exe }); } catch { /* best effort */ }
     }
   }
 
@@ -2914,12 +3110,10 @@ class ComputerUseRuntime {
 
   endControl() {
     this._controlDepth = Math.max(0, this._controlDepth - 1);
-    if (this._controlDepth > 0) return;
-    if (this._bannerHideTimer) clearTimeout(this._bannerHideTimer);
-    this._bannerHideTimer = setTimeout(() => {
-      this._bannerHideTimer = null;
-      if (this._controlDepth === 0 && this.banner) this.banner.stop();
-    }, 400);
+    // The blue frame is a session-level signal, not a per-action flash. Stopping
+    // it 400ms after every action made it invisible once actions got fast (~150ms
+    // per click), so the overlay strobed instead of indicating control. It now
+    // goes up on the first control action and stays until the runtime stops.
   }
 
   ensureBanner(text) {
