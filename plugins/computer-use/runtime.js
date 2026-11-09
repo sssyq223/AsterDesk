@@ -555,6 +555,35 @@ function hitTestElement(elements, x, y) {
   return best;
 }
 
+// A screenshot coordinate is not a native pixel. Captures are downscaled to fit the
+// driver's dimension cap, while element frames are stored in native window pixels,
+// so hit-testing an image point directly against those frames picks the wrong
+// control as soon as the window is larger than the cap. That is not a cosmetic
+// error: the pixel-to-AX upgrade would then invoke a control the caller never
+// pointed at. Convert for the hit test only; the driver is still given image
+// coordinates, because that is the space the caller reads them from.
+function imageToNativePoint(cached, x, y) {
+  // Number(null) and Number("") are both 0, which would silently mean "the top left
+  // corner". A coordinate that was never supplied must not become one.
+  if (x == null || y == null || x === "" || y === "") return null;
+  const px = Number(x);
+  const py = Number(y);
+  if (!Number.isFinite(px) || !Number.isFinite(py)) return null;
+  const bounds = (cached && cached.window_bounds) || null;
+  const frameW = bounds ? Number(bounds.width ?? bounds.w) : NaN;
+  const frameH = bounds ? Number(bounds.height ?? bounds.h) : NaN;
+  const shotW = Number(cached && cached.screenshot_width);
+  const shotH = Number(cached && cached.screenshot_height);
+  if (!Number.isFinite(frameW) || frameW <= 0 || !Number.isFinite(shotW) || shotW <= 0) {
+    return { x: px, y: py };
+  }
+  const scaleX = frameW / shotW;
+  const scaleY = Number.isFinite(frameH) && frameH > 0 && Number.isFinite(shotH) && shotH > 0
+    ? frameH / shotH
+    : scaleX;
+  return { x: px * scaleX, y: py * scaleY };
+}
+
 function describeHit(el, via) {
   if (!el) return via === "pixel" ? "hit=none (pixel)" : "";
   const role = el.role || "";
@@ -1771,7 +1800,15 @@ class ComputerUseRuntime {
     const tree = !captureFailed(result) && Array.isArray(s.elements) && s.snapshot_id && !s.query_local;
     const at = new Date().toISOString();
     if (image || tree) cached.observation_id = this._observationId = (this._observationId || 0) + 1;
-    if (image) { cached.image_version = this._imageVersion = (this._imageVersion || 0) + 1; cached.image_captured_at = at; }
+    if (image) {
+      cached.image_version = this._imageVersion = (this._imageVersion || 0) + 1;
+      cached.image_captured_at = at;
+      // Remembered so a later pixel click can leave image space before it is
+      // hit-tested; the frames it is compared against are native pixels.
+      const shot = imageSize(image);
+      if (shot.width) cached.screenshot_width = shot.width;
+      if (shot.height) cached.screenshot_height = shot.height;
+    }
     if (tree) {
       cached.tree_version = this._treeVersion = (this._treeVersion || 0) + 1;
       cached.tree_captured_at = at;
@@ -2072,6 +2109,8 @@ class ComputerUseRuntime {
     const indices = (structured.elements || []).filter(el => el && validElementIndex(el.element_index)).map(el => Number(el.element_index));
     const remembered = { ...target,
       window_bounds: structured.window_bounds || target.window_bounds || prev.window_bounds,
+      screenshot_width: structured.screenshot_width || imageSize(image).width || prev.screenshot_width,
+      screenshot_height: structured.screenshot_height || imageSize(image).height || prev.screenshot_height,
       snapshot_id: freshTree ? structured.snapshot_id : prev.snapshot_id,
       elements: includeTree ? localizeElements(elements, origin) : prev.elements || [],
       _ambiguousIndices: indices.filter((index, position) => indices.indexOf(index) !== position),
@@ -2193,7 +2232,10 @@ class ComputerUseRuntime {
       payload.y = y;
       // Pixel clicks stay allowed, but the cached tree is not trusted for the
       // hit test or the AX upgrade once a human has used the machine.
-      hit = !userTouched && cached.tree_actionable === true ? hitTestElement(cached.elements, x, y) : null;
+      const native = imageToNativePoint(cached, x, y);
+      hit = !userTouched && cached.tree_actionable === true && native
+        ? hitTestElement(cached.elements, native.x, native.y)
+        : null;
       // A right click is semantically different from a default AX Invoke/Select;
       // preserve its explicit pixel operation instead of upgrading it to AX.
       if (!rightClick && hit && shouldUpgradePixelToAx(hit)) {
@@ -3227,6 +3269,7 @@ module.exports = {
   mergeTreeCache,
   filterElements,
   hitTestElement,
+  imageToNativePoint,
   shouldUpgradePixelToAx,
   describeHit,
   isTypeIndexError,

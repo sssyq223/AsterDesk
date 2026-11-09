@@ -69,7 +69,7 @@ function _resetPortCache() {
 //
 // Returns { route: "protocol", port, page } or { route: "fallback", reason }.
 // `reason` is meant to be readable in a log line, not swallowed.
-async function plan(action, args, target, { env = process.env } = {}) {
+async function plan(action, args, target, { env = process.env, channel = cdp } = {}) {
   if (!enabled(env)) return { route: "fallback", reason: "channel_disabled" };
   if (!PROTOCOL_ACTIONS.has(action)) return { route: "fallback", reason: `not_protocol_action:${action}` };
   // A coordinate is a coordinate. Reinterpreting it as an element would silently
@@ -85,7 +85,7 @@ async function plan(action, args, target, { env = process.env } = {}) {
   if (!info.chromium) return { route: "fallback", reason: `not_chromium:${info.reason}` };
 
   const { port } = await portFor(exePath, { env });
-  const version = await cdp.probe(port);
+  const version = await channel.probe(port);
   if (!version.ok) {
     // The app is Chromium but the port is shut. Say how it could be opened; do not
     // open it here, because that decision needs user consent for most apps.
@@ -99,10 +99,10 @@ async function plan(action, args, target, { env = process.env } = {}) {
     };
   }
 
-  const list = await cdp.pages(port);
+  const list = await channel.pages(port);
   if (!list.ok || !list.pages.length) return { route: "fallback", reason: "no_page_target", port };
 
-  const page = cdp.choosePage(list.pages, {
+  const page = channel.choosePage(list.pages, {
     title: target?.window_title || target?.title || "",
     scheme: info.engine === "cef" ? String(list.pages[0].url).split(":")[0] : "",
   });
@@ -118,20 +118,20 @@ async function plan(action, args, target, { env = process.env } = {}) {
 
   return { route: "protocol", port, page, engine: info.engine };
 }
-async function perform(action, args, decision) {
+async function perform(action, args, decision, { channel = cdp, controls = dom } = {}) {
   // Refuse before opening anything: an unsupported action must not cost a session.
   if (action !== "click" && action !== "type_text") {
     return { ok: false, code: "unsupported_action", route: "protocol" };
   }
   let session = null;
   try {
-    session = await cdp.CdpSession.open(decision.page.webSocketDebuggerUrl);
+    session = await channel.CdpSession.open(decision.page.webSocketDebuggerUrl);
     const target = decision.target || { name: String(args?.element_name || args?.name || "") };
     if (action === "click") {
-      const result = await dom.clickTarget(session, target);
+      const result = await controls.clickTarget(session, target);
       return { ...result, route: "protocol", engine: decision.engine };
     }
-    const result = await dom.typeIntoTarget(session, target, String(args?.text ?? ""));
+    const result = await controls.typeIntoTarget(session, target, String(args?.text ?? ""));
     return { ...result, route: "protocol", engine: decision.engine };
   } catch (error) {
     return { ok: false, code: "protocol_error", message: String(error && error.message || error), route: "protocol" };

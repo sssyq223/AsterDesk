@@ -122,3 +122,80 @@ test("the enabled flag treats only an explicit 0 as off", () => {
   assert.equal(route.enabled({ OCU_CDP: "false" }), true, "only 0 disables it");
   assert.equal(route.enabled({}), true);
 });
+
+// The happy path used to be verified only against a real running application, which
+// meant a regression in it could pass the whole suite. These use an injected channel
+// so the decision and the delivery are both covered.
+function liveChannel(pages = [{ title: "app", url: "app://x", webSocketDebuggerUrl: "ws://127.0.0.1:9/x" }]) {
+  return {
+    probe: async () => ({ ok: true, version: { Browser: "CEF" } }),
+    pages: async () => ({ ok: true, pages }),
+    choosePage: (list) => list[0],
+  };
+}
+
+test("plan offers the protocol when the port answers and a page exists", async () => {
+  const decision = await route.plan(
+    "click",
+    { element_name: "\u64ad\u653e" },
+    { executable_path: cef(), window_title: "app" },
+    { channel: liveChannel() }
+  );
+  assert.equal(decision.route, "protocol");
+  assert.equal(decision.engine, "cef");
+  assert.ok(decision.page.webSocketDebuggerUrl);
+});
+
+test("plan refuses to serve an unnamed element index over the protocol", async () => {
+  // An index is a position in the runtime's own observation. Without a name there is
+  // nothing for the page to resolve, so this must fall back rather than guess.
+  const decision = await route.plan(
+    "click",
+    { element_index: 3 },
+    { executable_path: cef() },
+    { channel: liveChannel() }
+  );
+  assert.equal(decision.route, "fallback");
+  assert.equal(decision.reason, "element_has_no_name");
+});
+
+test("plan reports an open port with no page as a distinct reason", async () => {
+  const decision = await route.plan(
+    "click",
+    { element_name: "x" },
+    { executable_path: cef() },
+    { channel: liveChannel([]) }
+  );
+  assert.equal(decision.route, "fallback");
+  assert.equal(decision.reason, "no_page_target");
+});
+
+test("perform reports delivery only when the page resolved a control", async () => {
+  const controls = {
+    clickTarget: async () => ({ ok: true, code: "clicked", node: { label: "\u64ad\u653e", x: 1, y: 2 } }),
+    typeIntoTarget: async () => ({ ok: true, code: "typed", value: "x" }),
+  };
+  const channel = {
+    ...liveChannel(),
+    CdpSession: { open: async () => ({ close() {} }) },
+  };
+  const decision = { page: { webSocketDebuggerUrl: "ws://127.0.0.1:9/x" }, engine: "cef" };
+  const clicked = await route.perform("click", { element_name: "\u64ad\u653e" }, decision, { channel, controls });
+  assert.equal(clicked.ok, true);
+  assert.equal(clicked.route, "protocol");
+  const typed = await route.perform("type_text", { text: "x" }, decision, { channel, controls });
+  assert.equal(typed.ok, true);
+  assert.equal(typed.value, "x");
+});
+
+test("perform answers a missing control with a failure, never a false success", async () => {
+  const controls = {
+    clickTarget: async () => ({ ok: false, code: "target_not_found", candidates: ["\u64ad\u653e"] }),
+  };
+  const channel = { ...liveChannel(), CdpSession: { open: async () => ({ close() {} }) } };
+  const decision = { page: { webSocketDebuggerUrl: "ws://127.0.0.1:9/x" } };
+  const result = await route.perform("click", { element_name: "nope" }, decision, { channel, controls });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, "target_not_found");
+  assert.deepEqual(result.candidates, ["\u64ad\u653e"]);
+});
