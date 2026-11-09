@@ -28,13 +28,16 @@ function fakeSession(inventory, { activeValue = null } = {}) {
 const inventory = {
   url: "orpheus://orpheus/pub/app.html",
   title: "网易云音乐",
+  // Shaped exactly like the real inventory: every node carries the ref it was
+  // reported with and the strategy that found it.
   nodes: [
-    { oid: "btn_pc_playall", tag: "button", role: "", label: "播放", x: 484, y: 1221, w: 67, h: 28, visible: true, enabled: true },
-    { oid: "btn_pc_playlist_play", tag: "button", role: "", label: "", x: 0, y: 0, w: 0, h: 0, visible: false, enabled: true },
-    { oid: "cell_pc_search_nav_bar", tag: "div", role: "", label: "", x: 132, y: 28, w: 258, h: 36, visible: true, enabled: true },
-    { oid: "cell_pc_song", tag: "div", role: "", label: "first", x: 10, y: 10, w: 40, h: 20, visible: true, enabled: true },
-    { oid: "cell_pc_song", tag: "div", role: "", label: "second", x: 20, y: 40, w: 40, h: 20, visible: true, enabled: true },
-    { oid: "btn_disabled", tag: "button", role: "", label: "", x: 5, y: 5, w: 10, h: 10, visible: true, enabled: false },
+    { ref: "app:btn_pc_playall", source: "app", oid: "btn_pc_playall", tag: "button", role: "", label: "播放", x: 484, y: 1221, w: 67, h: 28, visible: true, enabled: true },
+    { ref: "app:btn_pc_playlist_play", source: "app", oid: "btn_pc_playlist_play", tag: "button", role: "", label: "", x: 0, y: 0, w: 0, h: 0, visible: false, enabled: true },
+    { ref: "role:0|search", source: "role", oid: "", tag: "div", role: "searchbox", label: "search", x: 132, y: 28, w: 258, h: 36, visible: true, enabled: true },
+    { ref: "app:cell_pc_search_nav_bar", source: "app", oid: "cell_pc_search_nav_bar", tag: "div", role: "", label: "", x: 132, y: 28, w: 258, h: 36, visible: true, enabled: true },
+    { ref: "app:cell_pc_song#0", source: "app", oid: "cell_pc_song", tag: "div", role: "", label: "first", x: 10, y: 10, w: 40, h: 20, visible: true, enabled: true },
+    { ref: "app:cell_pc_song#1", source: "app", oid: "cell_pc_song", tag: "div", role: "", label: "second", x: 20, y: 40, w: 40, h: 20, visible: true, enabled: true },
+    { ref: "app:btn_disabled", source: "app", oid: "btn_disabled", tag: "button", role: "", label: "", x: 5, y: 5, w: 10, h: 10, visible: true, enabled: false },
   ],
 };
 
@@ -68,14 +71,45 @@ test("a disabled element reports why instead of being clicked", async () => {
   assert.equal(session.calls.filter((call) => call.kind === "send").length, 0);
 });
 
-test("an unknown id lists what is available so the caller can correct itself", async () => {
+test("an unknown target lists what is reachable so the caller can correct itself", async () => {
   const session = fakeSession(inventory);
-  const result = await dom.clickOid(session, "btn_does_not_exist", { settleMs: 0 });
+  const result = await dom.clickTarget(session, "btn_does_not_exist", { settleMs: 0 });
   assert.equal(result.ok, false);
   assert.equal(result.code, "target_not_found");
-  assert.equal(result.oid, "btn_does_not_exist");
-  assert.ok(result.available.includes("btn_pc_playall"));
-  assert.ok(!result.available.includes("btn_pc_playlist_play"), "hidden controls are not offered");
+  assert.deepEqual(result.target, { oid: "btn_does_not_exist" });
+  const labels = result.available.map((entry) => entry.label);
+  assert.ok(labels.includes("播放"), "the corrected list is by name, not by id");
+  assert.ok(labels.includes("first"));
+  assert.ok(!result.available.some((entry) => entry.ref.includes("btn_pc_playlist_play")),
+    "hidden controls are not offered");
+});
+
+test("a target can be found by role and name instead of an app id", async () => {
+  const session = fakeSession(inventory);
+  const byName = await dom.clickTarget(session, { name: "播放" }, { settleMs: 0 });
+  assert.equal(byName.ok, true);
+  assert.equal(byName.node.oid, "btn_pc_playall");
+  const byRoleAndName = await dom.clickTarget(session, { name: "search", role: "searchbox" }, { settleMs: 0 });
+  assert.equal(byRoleAndName.ok, true, "a role-scoped name reaches a control with no app id at all");
+  assert.equal(byRoleAndName.node.oid, "", "it was found generically, not through the app adapter");
+
+  const wrongRole = await dom.clickTarget(session, { name: "播放", role: "searchbox" }, { settleMs: 0 });
+  assert.equal(wrongRole.ok, false, "role must match too, not just the name");
+});
+test("a target can be found by the ref it was reported with", async () => {
+  const session = fakeSession(inventory);
+  const byRef = await dom.clickTarget(session, { ref: "app:btn_pc_playall" }, { settleMs: 0 });
+  assert.equal(byRef.ok, true);
+  assert.equal(byRef.node.label, "播放");
+});
+
+test("matcherFor handles a bare oid and a generic target the same way", () => {
+  const node = { oid: "btn_pc_playall", ref: "app:btn_pc_playall", role: "", label: "播放", source: "app", visible: true };
+  assert.equal(dom.matcherFor("btn_pc_playall")(node), true);
+  assert.equal(dom.matcherFor({ oid: "btn_pc_playall" })(node), true);
+  assert.equal(dom.matcherFor({ name: "播" })(node), true, "names match as a substring");
+  assert.equal(dom.matcherFor({ name: "暂停" })(node), false);
+  assert.equal(dom.matcherFor({} )(node), true, "an empty target matches everything");
 });
 
 test("repeated ids are addressed by index", async () => {
