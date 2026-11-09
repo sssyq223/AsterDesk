@@ -374,8 +374,14 @@
 .run-activity-indicator .working-indicator-label {
   min-width: 0;
   color: inherit;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  /* The runtime phase row is a fixed one-line band
+     (`--chat-transcript-line-height`) with `overflow: hidden`, so a wrapping
+     label paints a clipped second line. A subagent wait label carries every
+     agent's name and action, which is long: keep it on one line and let the
+     ellipsis mark the overflow instead. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .run-activity-indicator .working-elapsed {
