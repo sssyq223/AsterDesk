@@ -11,7 +11,7 @@ const { envFor, compileAsync, UNITS } = require("./native-cache");
 const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
 const routeProtocol = require("./route-protocol");
 
-const PLUGIN_VERSION = "0.5.3";
+const PLUGIN_VERSION = "0.5.4";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;
@@ -2337,6 +2337,8 @@ class ComputerUseRuntime {
     // returns an empty surface on every attempt, forever.
     let captureHealth = includeScreenshot ? assessScreenshot(image0, args, target, { foreground: captureForeground === true }) : null;
     let image = image0;
+    let captureRetried = false;
+    let captureSource = "driver";
     // Raising a window and capturing it in the same breath returns an empty
     // surface: PrintWindow copies what has been painted, and a window that just
     // came forward has not repainted yet. When the raise was ours, re-capture once
@@ -2345,13 +2347,30 @@ class ComputerUseRuntime {
     // reason. 网易云 showed exactly this: white on the raising call, real the next.
     if (includeScreenshot && captureForeground === true && captureHealth
       && captureHealth.verdict === "blank") {
+      captureRetried = true;
       await sleep(CAPTURE_SETTLE_MS);
       const retaken = await this._cua("get_window_state", payload,
         Math.min(RPC_TIMEOUT_MS, Math.max(1, captureContext.deadline - Date.now()))).catch(() => null);
       const retakenImage = retaken ? imageFromResult(retaken) : null;
       if (retakenImage) {
-        const recheck = assessScreenshot(retakenImage, args, target, { foreground: true, afterRaise: true });
+        const recheck = assessScreenshot(retakenImage, args, target, { foreground: true, retried: true });
         if (recheck && recheck.verdict !== "blank") { image = retakenImage; captureHealth = recheck; }
+        else if (recheck) captureHealth = recheck;
+      }
+    }
+    // Still blank? For a Chromium-family app the window bitmap is the wrong tool,
+    // not a broken one. Measured with 网易云 covered by a TOPMOST full-screen
+    // window: PrintWindow returned a 37KB pure-white surface and no amount of
+    // waiting helped (waiting is about paint, and a covered CEF window reports an
+    // empty surface regardless), while CDP answered the same moment with a real
+    // 833KB frame in 328ms. A window cannot be raised above a TOPMOST window
+    // either, so "raise it and try again" is not available as an answer here.
+    if (includeScreenshot && captureHealth && captureHealth.verdict === "blank") {
+      const viaChannel = await this._protocolScreenshot(target).catch(() => null);
+      if (viaChannel && viaChannel.image) {
+        image = viaChannel.image;
+        captureHealth = viaChannel.health;
+        captureSource = "cdp";
       }
     }
     const capturedAt = new Date().toISOString();
@@ -2387,6 +2406,7 @@ class ComputerUseRuntime {
     }
     structured = { ...structured, ...observationFields(remembered), _capture_target_match: captureTargetMatch,
       ...(treeStale ? { tree_stale: true } : {}), ...(imageStale ? { image_stale: true } : {}),
+      ...(captureSource === "cdp" ? { capture_source: "protocol" } : {}),
       ...(captureHealth && captureHealth.verdict !== "ok" ? { capture: captureHealth } : {}),
       ...(query ? { query, query_local: false, elements_complete: false, tree_markdown: compactElements(elements) } : {}) };
     if (userTouched) {
@@ -2398,6 +2418,13 @@ class ComputerUseRuntime {
     if (!includeTree) { delete structured.elements; delete structured.tree_markdown; }
     const size = image ? imageSize(image) : { width: 0, height: 0 };
     const meta = [`app=${target.app} snapshot_id=${remembered.snapshot_id || ""}`, observationText(remembered),
+      // The build id belongs in every observation: a stale plugin process answers
+      // flawlessly with the old behaviour, so "did my reload take" is otherwise
+      // unknowable from the outside -- and this file never hot reloads.
+      `cua=${PLUGIN_VERSION}`,
+      captureSource === "cdp" ? "via=protocol" : null,
+      captureForeground === true ? "raised=foreground" : null,
+      captureRetried ? "captures=2" : null,
       treeStale ? "tree_state=stale(earlier capture, not refreshed)" : null,
       imageStale ? "image_state=stale(earlier capture, not refreshed)" : null,
       captureNote(captureHealth),
@@ -3275,6 +3302,18 @@ class ComputerUseRuntime {
     } catch {
       return null;
     }
+  }
+
+  // A screenshot over the protocol channel. Only for Chromium-family targets with a
+  // reachable page; returns null for everything else so the caller keeps whatever
+  // the driver produced rather than branching on engine names at the call site.
+  async _protocolScreenshot(target) {
+    if (!routeProtocol.enabled()) return null;
+    const shot = await routeProtocol.capture(target).catch(() => null);
+    if (!shot || !shot.data) return null;
+    const health = assessScreenshot({ data: shot.data, mimeType: "image/png" }, { app: target.app }, target, {});
+    if (!health || health.verdict === "blank") return null;
+    return { image: shot.data, health: { ...health, source: "cdp" } };
   }
 
   beginControl() {

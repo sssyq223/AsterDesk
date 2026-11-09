@@ -142,5 +142,52 @@ async function perform(action, args, decision, { channel = cdp, controls = dom }
 
 module.exports = {
   plan, perform, enabled, exeOf, portFor, PROTOCOL_ACTIONS, DEFAULT_PORT,
-  PROBE_CACHE_MS, _resetPortCache,
+  PROBE_CACHE_MS, _resetPortCache, capture, capturePage,
 };
+
+// Screenshot without the window being visible.
+//
+// Measured while 网易云 sat under a TOPMOST full-screen window (3328x1067): the
+// driver's PrintWindow-based capture returns a 37KB pure-white surface, and
+// bring_to_front cannot help because it only reorders normal windows -- a TOPMOST
+// window is immune. CDP answers the same moment with a real 833KB frame in 328ms.
+//
+// The distinction inside CDP matters too: only the default surface capture works.
+// fromSurface:false (compositor path) returns blank for the same reason PrintWindow
+// does, so that option is never passed.
+async function capturePage(page, { channel = cdp } = {}) {
+  if (!page || !page.webSocketDebuggerUrl) return null;
+  let session = null;
+  try {
+    session = await channel.CdpSession.open(page.webSocketDebuggerUrl);
+    const result = await session.send("Page.captureScreenshot", { format: "png" });
+    if (!result || !result.data) return null;
+    return { data: result.data, source: "cdp", width: null, height: null };
+  } catch {
+    // A screenshot is an extra, never a reason for the action to fail.
+    return null;
+  } finally {
+    try { if (session) session.close(); } catch { /* already gone */ }
+  }
+}
+
+// Can this target be screenshotted over the protocol channel right now? Returns
+// null for everything that is not a reachable Chromium page, so the caller can
+// simply fall back to the driver without branching on engine names.
+async function capture(target, { env = process.env, channel = cdp } = {}) {
+  if (!enabled(env)) return null;
+  const exePath = exeOf(target);
+  if (!exePath) return null;
+  const info = classify(exePath);
+  if (!info.chromium) return null;
+  const { port } = await portFor(exePath, { env });
+  const list = await channel.pages(port).catch(() => null);
+  if (!list || !list.ok || !list.pages.length) return null;
+  const page = channel.choosePage(list.pages, {
+    title: target?.window_title || target?.title || "",
+    scheme: info.engine === "cef" ? String(list.pages[0].url).split(":")[0] : "",
+  });
+  if (!page) return null;
+  const shot = await capturePage(page, { channel });
+  return shot ? { ...shot, engine: info.engine, port } : null;
+}
