@@ -3701,11 +3701,11 @@ class ComputerUseRuntime {
     this._clearLeaseSweep();
     // Deliberately not lastInterrupt: the panel reads that as "已中断", and a
     // finished hand-over is not an interruption.
+    //
     // Only a real hand-over is recorded. Calling this again when nothing was held --
     // a second release in the same turn boundary -- would overwrite the record of
     // who held the desktop with a phantom "nobody had it", which is precisely the
     // question the panel is asking this field.
-    if (!held && !wasUp) return this.lastHandover;
     if (!held && !wasUp) return this.lastHandover;
     this.lastHandover = {
       at: new Date().toISOString(),
@@ -3717,6 +3717,23 @@ class ComputerUseRuntime {
     if (wasUp) {
       this._stopFrame();
       void this.drainOverlayTeardown();
+    }
+    // The driver owns the cursor overlay: a full-screen WS_EX_LAYERED window
+    // (Cua.AgentCursorOverlay, 5120x1600) that stays up for as long as the driver
+    // process lives. Taking our own frame down and leaving the driver running still
+    // leaves the screen looking controlled, and that is exactly what happened: the
+    // turn had ended, our banner was gone, and the overlay was still on screen
+    // because its owner was still alive.
+    //
+    // So ending a hand-over has to end everything that became visible because of it.
+    // The next turn starts a fresh driver -- start() re-spawns -- which costs one
+    // launch and is the only way to be certain the overlay is gone.
+    //
+    // This does not touch `status`. Ending a hand-over returns the desktop; it does
+    // not cancel the task. A lease that expires while the agent is still thinking
+    // must leave the runtime runnable, so only the driver process goes.
+    if (wasUp || held) {
+      this._killChild();
     }
     return this.lastHandover;
   }
