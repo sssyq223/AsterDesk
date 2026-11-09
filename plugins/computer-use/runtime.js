@@ -11,7 +11,7 @@ const { envFor, compileAsync, UNITS } = require("./native-cache");
 const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
 const routeProtocol = require("./route-protocol");
 
-const PLUGIN_VERSION = "0.5.5";
+const PLUGIN_VERSION = "0.5.6";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;
@@ -2423,10 +2423,22 @@ class ComputerUseRuntime {
     const origin = originFromBounds(structured.window_bounds) || originFromBounds(target.window_bounds) || originFromBounds(prev.window_bounds);
     const elements = includeTree ? (query ? filterElements(structured.elements || [], query) : structured.elements || []) : [];
     const indices = (structured.elements || []).filter(el => el && validElementIndex(el.element_index)).map(el => Number(el.element_index));
+    // When the frame came from the protocol channel, the driver's dimensions describe
+    // a different image than the one being handed to the agent. Storing them would
+    // make every later click convert through the wrong scale -- 1593x1128 of pixels
+    // interpreted as 1279x906 -- and point somewhere the agent never aimed at. The
+    // image that ships is the one whose size is authoritative.
+    const shipped = imageSize(image);
+    const useImageSize = captureSource === "cdp" && shipped.width > 0 && shipped.height > 0;
     const remembered = { ...target,
       window_bounds: structured.window_bounds || target.window_bounds || prev.window_bounds,
-      screenshot_width: structured.screenshot_width || imageSize(image).width || prev.screenshot_width,
-      screenshot_height: structured.screenshot_height || imageSize(image).height || prev.screenshot_height,
+      screenshot_width: useImageSize
+        ? shipped.width
+        : (structured.screenshot_width || shipped.width || prev.screenshot_width),
+      screenshot_height: useImageSize
+        ? shipped.height
+        : (structured.screenshot_height || shipped.height || prev.screenshot_height),
+      capture_source: captureSource,
       snapshot_id: keepSnapshot ? structured.snapshot_id : prev.snapshot_id,
       elements: includeTree ? localizeElements(elements, origin) : prev.elements || [],
       _ambiguousIndices: indices.filter((index, position) => indices.indexOf(index) !== position),
@@ -3401,13 +3413,43 @@ class ComputerUseRuntime {
   // A screenshot over the protocol channel. Only for Chromium-family targets with a
   // reachable page; returns null for everything else so the caller keeps whatever
   // the driver produced rather than branching on engine names at the call site.
+  //
+  // The driver never reports an executable path -- get_window_state returns
+  // app_name, pid and counts, nothing path-shaped -- so the channel needs the path
+  // supplied. Resolving it here, in the runtime that already owns the catalog
+  // lookup (resolveLaunchTarget / peekCatalog), keeps route-protocol a pure
+  // decision module: it still spawns nothing and reads no files of its own, which
+  // is what lets tests drive it from a fake install directory.
   async _protocolScreenshot(target) {
     if (!routeProtocol.enabled()) return null;
-    const shot = await routeProtocol.capture(target).catch(() => null);
+    // Reaching into another process's page is a larger privilege than copying its
+    // window bitmap, so it takes the same authorisation the raise takes: the blue
+    // frame is up, which means the user has handed the desktop over. Before that
+    // point the driver frame -- blank or not -- is the only thing we are entitled
+    // to look at, and the caller still gets its "blank" verdict.
+    if (!(Number(this._controlDepth) > 0)) return null;
+    const withPath = this._withExecutablePath(target);
+    const shot = await routeProtocol.capture(withPath).catch(() => null);
     if (!shot || !shot.data) return null;
     const health = assessScreenshot({ data: shot.data, mimeType: "image/png" }, { app: target.app }, target, {});
     if (!health || health.verdict === "blank") return null;
     return { image: shot.data, health: { ...health, source: "cdp" } };
+  }
+
+  // Fill in the executable path the observation record does not carry. Names are
+  // resolved through the same read-only catalog the launch path uses, so this adds
+  // no new lookup mechanism and no new I/O behaviour: peekCatalog never spawns and
+  // returns [] on a cold cache, in which case the target passes through unchanged
+  // and the channel declines as it always did.
+  _withExecutablePath(target) {
+    if (!target) return target;
+    const known = [target.executable_path, target.exe_path, target.process_path, target.path];
+    if (known.some((value) => typeof value === "string" && value.toLowerCase().endsWith(".exe"))) return target;
+    const name = target.app_name || target.process_name || target.app;
+    if (!name) return target;
+    const hit = this.resolveLaunchTarget(name);
+    if (!hit || !hit.path) return target;
+    return { ...target, executable_path: hit.path };
   }
 
   beginControl(owner) {

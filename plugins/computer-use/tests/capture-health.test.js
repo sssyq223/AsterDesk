@@ -150,6 +150,20 @@ function fixture(screenshotPng, options = {}) {
       if (name === "./powershell") return { resolvePowerShell: () => "powershell.exe" };
       if (name === "./overlay") return { ControlBanner: class {} };
       if (name === "./cua") return {};
+      // This fixture is about how the *driver's* frame is labelled. The protocol
+      // channel answers a different question, so it stays off unless a test asks
+      // for it -- and when it is asked for, it must obey the hand-over gate.
+      if (name === "./route-protocol") {
+        return {
+          enabled: () => options.protocol === true,
+          capture: async () => {
+            calls.push("protocol_capture");
+            return options.protocolFrame
+              ? { data: options.protocolFrame.toString("base64"), source: "cdp", width: null, height: null }
+              : null;
+          },
+        };
+      }
       if (name === "node:child_process") return { spawn() {}, spawnSync() { return { status: 0, stdout: "{}" }; } };
       // Sibling plugin modules live one level up from tests/.
       if (name.startsWith("./")) return require(path.join(__dirname, "..", name));
@@ -262,4 +276,24 @@ test("blank after a refused raise still advises raising again", async () => {
   const capture = result.structuredContent.capture;
   assert.equal(capture.reason, "window_occluded");
   assert.equal(capture.retry_helps, true);
+});
+
+// --- protocol channel authorisation ---------------------------------------
+// Reading another process's page is a larger privilege than copying its window
+// bitmap. Both are gated on the same signal: the blue frame being up means the
+// user handed the desktop over. A blank driver frame is not by itself permission.
+test("a blank frame does not open the protocol channel without the hand-over", async () => {
+  const { runtime, calls } = fixture(white, { controlDepth: 0, protocol: true, protocolFrame: ui });
+  const result = await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+  assert.ok(!calls.includes("protocol_capture"), "the page was read without permission");
+  assert.equal(result.structuredContent.capture.verdict, "blank");
+});
+
+test("a blank frame is replaced by the page once the desktop is handed over", async () => {
+  const { runtime, calls } = fixture(white, { controlDepth: 1, protocol: true, protocolFrame: ui });
+  const result = await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+  assert.ok(calls.includes("protocol_capture"), "the channel was available and not used");
+  assert.equal(result.structuredContent.capture, undefined, "a real frame carries no complaint");
+  assert.match(textOf(result), /via=protocol/);
+  assert.match(textOf(result), /cua=\d+\.\d+\.\d+/, "the build id must travel with the frame");
 });
