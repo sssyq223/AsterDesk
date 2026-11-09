@@ -25,7 +25,26 @@ const { spawnSync } = require("node:child_process");
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const CACHE_VERSION = 1;
 
+// Where the catalog file lives. The default is the user's app data dir, which is
+// correct for a plain process and wrong for a plugin: the host launches every
+// plugin as an Electron utilityProcess with a curated environment that does not
+// include LOCALAPPDATA (see pluginProcessEnv in the desktop main process). Inside
+// a plugin this therefore fell through to os.tmpdir(), a directory the catalog had
+// never been written to, so peekCatalog() returned [] for every app -- and every
+// lookup that depends on it (launch_app's name resolution, _resolveTarget's
+// catalog fallback, list_apps include_installed) quietly answered "no such app".
+//
+// The plugin owns a writable data dir and already uses it for its temp files, so
+// it points the catalog there instead. Same shape as native-cache.js's override:
+// a module-level setter, default unchanged.
+let cacheDirOverride = null;
+
+function setCacheDir(dir) {
+  cacheDirOverride = dir ? path.resolve(dir) : null;
+}
+
 function cacheFile() {
+  if (cacheDirOverride) return path.join(cacheDirOverride, "app-catalog.json");
   const base = process.env.LOCALAPPDATA || os.tmpdir();
   return path.join(base, "AsterDesk", "app-catalog.json");
 }
@@ -188,6 +207,7 @@ function matchCatalog(query, entries = []) {
 module.exports = {
   CACHE_VERSION,
   cacheFile,
+  setCacheDir,
   normText,
   exeStem,
   displayStem,

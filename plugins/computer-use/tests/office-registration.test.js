@@ -16,6 +16,7 @@ function fixture(call) {
     "./policy": { parseAllowlist: () => [] },
     "./tools": { OCU_TOOLS, STOP_TOOL, makeExecutors: () => ({ get_app_state: call }) },
     "./cua": {},
+    "./app-catalog": { setCacheDir: () => {} },
   };
   const pi = {
     plugin: { getSettings: async () => ({ autoStart: false }), getDataPath: async () => { throw new Error("no path in test"); } },

@@ -5,6 +5,7 @@ const { ComputerUseRuntime } = require("./runtime");
 const { parseAllowlist } = require("./policy");
 const { OCU_TOOLS, STOP_TOOL, makeExecutors } = require("./tools");
 const { runInstall, probe } = require("./cua");
+const { setCacheDir: setCatalogDir } = require("./app-catalog");
 
 const COMMAND_ID = "computer-use.open";
 const runtime = new ComputerUseRuntime();
@@ -78,6 +79,12 @@ async function onLoad() {
   try {
     const dataPath = await pi.plugin.getDataPath();
     runtime.setTempDir(path.join(dataPath, "ocu-tmp"));
+    // The catalog cannot live in the user's app data dir: a plugin process is
+    // launched with a curated environment that excludes LOCALAPPDATA, so its own
+    // cacheFile() fell back to the temp dir and every lookup saw an empty catalog.
+    // The plugin's data dir is writable and already holds its temp files, so the
+    // catalog goes here -- written by launch_app and read by everything else.
+    setCatalogDir(path.join(dataPath, "app-catalog"));
   } catch {
     /* plugin data path is optional during tests */
   }

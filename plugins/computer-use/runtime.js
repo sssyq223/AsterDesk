@@ -1942,7 +1942,14 @@ class ComputerUseRuntime {
 
   _catalog({ build = false } = {}) {
     const now = Date.now();
-    if (this._catalogCache && now - this._catalogAt < 60_000) return this._catalogCache;
+    // An empty result is not cached. It means "no catalog file yet", which is a
+    // state that changes the moment launch_app writes one -- and `[]` is truthy, so
+    // caching it hid a freshly built catalog for a full minute. The emptiness is
+    // also the failure mode that made every lookup answer "no such app" without
+    // saying why, so it is the last result worth pinning.
+    if (this._catalogCache && this._catalogCache.length && now - this._catalogAt < 60_000) {
+      return this._catalogCache;
+    }
     const entries = build ? loadCatalog() : peekCatalog();
     this._catalogCache = entries;
     this._catalogAt = now;
