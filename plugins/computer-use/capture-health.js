@@ -1,18 +1,8 @@
 "use strict";
 
-// A screenshot with no caption is worse than no screenshot.
-//
-// The driver captures CEF/Electron windows with PrintWindow, gets an empty
-// surface back, and (per its own diagnostics) "falls back to screen-region
-// BitBlt (may be occluded)". Either way the caller receives a normal-looking
-// image with no indication that nothing in it is trustworthy. An agent that
-// gets a blank PNG has to invent a reason, and the reason it invents -- "still
-// rendering, wait" -- is the one that costs minutes and never converges.
-//
-// So every screenshot we hand out gets a verdict attached: is it usable, why
-// not, and whether retrying could possibly help. The engine classification is
-// already available locally (chromium-app.classify), so "why is it blank" is a
-// lookup, not a guess.
+// Classify the pixels, not their cause. A nearly uniform image needs a warning
+// before an agent reasons from it. Engine names are context, not evidence of
+// occlusion, the capture backend, or an application's rendering failure.
 
 const zlib = require("node:zlib");
 const fs = require("node:fs");
@@ -147,12 +137,9 @@ function toBuffer(image) {
 // not. The question is how much of the frame is one colour -- not whether any
 // sample differs from another.
 //
-// "Any sample differs" is what let a frame reach the agent as a valid screenshot
-// while showing nothing. PrintWindow on a CEF window returns white with one small
-// painted corner left over (a thumbnail, a badge); one differing sample out of a
-// 12x12 grid marked the whole frame trustworthy. Measured over 100 captured
-// frames: real UI content tops out at 0.915 dominant share, while those
-// never-painted frames sit at 0.986-0.995 -- a wide, unambiguous gap.
+// A differing corner alone does not establish usable content. The existing
+// threshold comes from earlier capture samples, not a guarantee about every
+// application: genuinely empty pages can also trigger this conservative filter.
 function sample(frame) {
   const { width, height, pixels, bpp } = frame;
   const cols = Math.min(SAMPLE_GRID, width);
@@ -201,9 +188,7 @@ function inspectPng(buffer) {
   const frame = decodePng(buffer);
   if (!frame) return { decoded: false, width: 0, height: 0, blank: false, reason: null };
   const stats = sample(frame);
-  // Two ways a frame can carry no content: every sample is the same shade, or
-  // nearly every sample is, with a small painted corner left over. The second is
-  // what PrintWindow actually produces, and the old rule called it a screenshot.
+  // Flag both uniform frames and nearly uniform frames with a painted corner.
   const uniform = stats.spread <= UNIFORM_SPREAD;
   let reason = null;
   if (stats.allWhite) reason = "uniform_white";
@@ -259,7 +244,7 @@ function engineOf(candidates) {
   return { chromium: null, engine: null, exe: "" };
 }
 
-const COMPOSITED = "window_occluded";
+const COMPOSITED = "blank_capture";
 
 // The whole point: turn a nameless blank frame into one of a few named
 // situations that have different next moves. `retry_helps` is the field that
@@ -304,40 +289,35 @@ function assessCapture(image, options = {}) {
   if (!png.blank) {
     return { verdict: "ok", reason: null, trustworthy: true, retry_helps: false, width: png.width, height: png.height, spread: png.spread, ...base };
   }
-  // Blank. Why matters more than that it happened.
-  //
-  // Measured on 网易云 (CEF, 1061x752): unoccluded the driver returns a real
-  // 1567x1110 frame in ~650ms. With a *white* window over it, and again with a
-  // *red* one, the result was pure white both times -- so this is not a screen
-  // copy of the occluder, it is PrintWindow handing back an empty surface
-  // because the window is covered. That distinction decides the next move:
-  // raising the window fixes it, so retrying is worth it.
+  // Uniform pixels establish neither occlusion nor the driver's capture backend.
+  // This is a conservative image-quality heuristic, not a diagnosis: even a
+  // genuine empty page can look this way. Preserve foreground as an observed fact.
   if (options.foreground === true) {
     return {
       verdict: "blank",
       reason: "blank_while_foreground",
-      detail: "The window is already foreground and the frame is still empty, so re-capturing will not help.",
+      detail: "The foreground window produced a uniform frame; the cause is unverified.",
       trustworthy: false,
       retry_helps: false,
       next: "use_tree_or_protocol",
       png_reason: png.reason,
       width: png.width,
       height: png.height,
-      hint: "Foreground window captured blank. Act from the accessibility tree or the CDP port instead of pixels.",
+      hint: "Foreground window captured blank. Use the accessibility tree or inspect the capture backend; do not infer occlusion.",
       ...base,
     };
   }
   return {
     verdict: "blank",
-    reason: "window_occluded",
-    detail: "PrintWindow returns an empty surface when the window is covered; a white or red occluder both yield pure white, not the occluder's pixels.",
+    reason: "blank_capture",
+    detail: "The frame is uniform. Occlusion, backend failure, and genuinely empty content cannot be distinguished from these pixels alone.",
     trustworthy: false,
-    retry_helps: true,
-    next: "bring_to_front_then_retry",
+    retry_helps: false,
+    next: "use_tree_or_protocol",
     png_reason: png.reason,
     width: png.width,
     height: png.height,
-    hint: "The window was covered while it was captured. Raise it to the foreground and capture again -- an unoccluded capture of this same window works.",
+    hint: "Use the accessibility tree or inspect the capture backend; a foreground retry is not justified by a uniform frame alone.",
     ...base,
   };
 }
@@ -348,7 +328,7 @@ function captureNote(health) {
   if (!health || health.verdict === "ok") return null;
   if (health.verdict === "missing") return "capture=missing(no image returned) -- do not infer state from pixels";
   const engine = health.engine ? `(${health.engine})` : "";
-  const retry = health.retry_helps ? "a foreground retry may help" : "retrying will not help";
+  const retry = health.retry_helps ? "retry may help" : "avoid blind retries; cause unverified";
   return `capture=blank reason=${health.reason}${engine} -- image NOT trustworthy, ${retry}; next=${health.next}`;
 }
 

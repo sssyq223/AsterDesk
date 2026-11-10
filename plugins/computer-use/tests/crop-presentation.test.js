@@ -26,6 +26,7 @@ function fixture(cropResult, fixtureOptions = {}) {
       if (name === "./policy") return require("../policy");
       if (name === "./app-catalog") return require("../app-catalog");
       if (name === "./native-cache") return require("../native-cache");
+      if (name === "./window-capture") return { ...require("../window-capture"), captureWindow: async () => ({ ok: false, source: "wgc", error: "fixture_unavailable" }) };
       if (name === "./route-protocol") return require("../route-protocol");
       if (name === "electron") throw new Error("no Electron in test host");
       if (name === "node:child_process" && fixtureOptions.platform === "win32") return {
@@ -59,6 +60,19 @@ test("crop failure preserves full image with exact backend diagnostic", () => {
   assert.equal(output.images.length, 1);
   assert.equal(output.structuredContent.region_crop.code, "helper_timeout");
   assert.match(output.text, /helper_timeout/);
+});
+
+test("resized crop reports numerical mappings without confusing overview and source pixels", () => {
+  const f = fixture({ ok: true, image: { ...image(20, 25), region }, diagnostic: { code: "cropped", backend: "fixture" } });
+  const output = f.present(result, { observe: true, region });
+  assert.match(output.text, /detail attached=20x25; source_x=20\+detail_x\*40\/20; source_y=30\+detail_y\*50\/25/);
+  assert.match(output.text, /full overview attached=1280x805; source coordinates=1280x805/);
+  assert.match(output.text, /region_\* and clicks use source coordinates/);
+  assert.equal(output.structuredContent.region_crop.detail_mapping.source_width, 40);
+  assert.equal(output.structuredContent.region_crop.detail_mapping.attached_width, 20);
+  assert.equal(output.structuredContent.region_crop.overview_mapping.source_width, 1280);
+  assert.equal(output.structuredContent.region_crop.overview_mapping.attached_width, 1280);
+  assert.equal(output.structuredContent.action_result.goal, "unconfirmed");
 });
 test("invalid crop request is reported without invoking backend", () => {
   const f = fixture();

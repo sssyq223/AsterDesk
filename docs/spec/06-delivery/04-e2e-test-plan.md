@@ -23,6 +23,62 @@
 
 ## 1. Goals
 
+### E2E-CUA-WGC: Window capture without foreground activation
+
+- Overlay lifecycle unit tests must isolate subprocess creation and PowerShell
+  discovery. A stale/dead owner may create a mock child, never a real screen
+  border. Stop fixture timers/children and remove only owned test directories.
+  Ordinary regression runs must not show placeholder-caption overlays.
+- Task indicator: after first discovery/control, simulate a tool-free thinking
+  interval beyond the idle TTL with the same host session/turn. The frame stays
+  up while the input lease is released. Driver failure invalidates snapshots
+  without dropping the indicator. An unexpected banner exit can be recovered;
+  Escape, matching completion/abort and explicit stop must prevent recovery.
+  For native validation, use an isolated banner directory and hold 90 seconds
+  without app input, check heartbeat/process/window liveness, then dispatch the
+  matching completion and verify teardown. This is component validation, not a
+  model-driven host turn.
+
+- Interactive counterpart: use `get_app_state(activate=true)` on an authorized
+  background/minimized target; verify `activation.status=foreground`, then
+  click a current token, paste a distinct search string and confirm its value
+  and the resulting search page. Repeat normal observation under a cover with
+  activation omitted. Do not confuse native workflow evidence with an agent
+  end-to-end run through the installed/reloaded host.
+- Refused activation or session replacement must send no dependent clipboard
+  write/key batch. Driver session recovery clears token/pixel state and requires
+  observation before another input. On driver 0.37, token actions must not carry
+  rejected legacy index/snapshot arguments. Compile the control banner on both
+  installed PowerShell hosts, including the .NET 10 host.
+
+- With cua-driver 0.37's Markdown default, observe a CEF app and confirm the
+  returned structured snapshot contains actionable token-bound controls. An
+  explicit indexed action must not fail with `stale_tree` solely due to format.
+- Discover a named installed app with `list_apps(include_installed=true, query=...)`;
+  confirm unrelated catalog entries are absent. After plugin reload, observe
+  again before acting. Report foreground failure without switching to shell/CDP
+  scripts. Playback acceptance still requires advancing progress or playing state.
+
+- **Preconditions:** Windows 10 1903+ with an interactive desktop; local
+  PowerShell 5.1 and any installed PowerShell 7. Use only isolated fixture
+  windows, not a user's running app or agent instance.
+- **Steps:** Run `COMPUTER_USE_WGC_TEST=1 node --test
+  plugins/computer-use/tests/wgc-native.test.js`. Capture the fixture window
+  under an opaque differently colored occluder; repeat with wrong PID and with
+  the target minimized. Run `capture-health.test.js` and `window-capture.test.js`
+  for the public observe-to-input path, unavailable mapping, driver timeout,
+  helper termination and late results after session replacement.
+- **Expected:** Target pixels, unchanged foreground during capture, explicit
+  wrong-owner/minimized refusal, bounded helper lifetime, no stale cache update,
+  and no input when a WGC frame cannot map to the driver coordinate frame.
+  Uniform pixels must not be diagnosed as occlusion.
+- **Spec:** [Computer Use capture](../07-plugins/17-computer-use-capture.md).
+- **Acceptance:** Plugin capture correctness and input coordinate integrity.
+- **Milestone:** Post-MVP plugin maintenance.
+- **Status:** Isolated native and synthetic coverage implemented. Installed
+  plugin, real CEF/Office apps and real-driver pixel delivery remain separate
+  acceptance; do not infer those from the fixture.
+
 ### Behavior-profile and delegation prompt regression
 
 - Synthetic: `packages/agent-runtime/src/runtime.test.ts` checks parent Fast/Safe,
@@ -8414,6 +8470,7 @@ identify the platform validation still needed.
 
 | Acceptance | Scenarios |
 |---|---|
+| Plugin capture correctness / coordinate integrity | E2E-CUA-WGC |
 | A / C — Unicode stdio framing | E2E-RPC-unicode-separators |
 | C / G / Quality — Plugins navigation | E2E-NAV-plugins-button-goes-back |
 | C / D / Quality — Sidebar row states | E2E-LAYOUT-sidebar-row-states |

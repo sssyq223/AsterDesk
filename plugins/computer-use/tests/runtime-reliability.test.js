@@ -37,6 +37,7 @@ function fixture({ platform = "win32", actionResult, capture, native, clipboardF
       if (name === "./policy") return require("../policy");
       if (name === "./app-catalog") return require("../app-catalog");
       if (name === "./native-cache") return require("../native-cache");
+      if (name === "./window-capture") return { ...require("../window-capture"), captureWindow: async () => ({ ok: false, source: "wgc", error: "fixture_unavailable" }) };
       if (name === "./route-protocol") return require("../route-protocol");
       if (name === "electron") return { clipboard: { writeText() { calls.clipboard++; if (clipboardFails) throw new Error("clipboard unavailable"); } } };
       return require(name);
@@ -45,6 +46,7 @@ function fixture({ platform = "win32", actionResult, capture, native, clipboardF
   vm.runInNewContext(source, sandbox, { filename: runtimePath });
   const api = sandbox.module.exports;
   const runtime = new api.ComputerUseRuntime();
+  runtime._readTargetFocus = () => ({ ok: true, target_foreground: true });
   runtime.targets.set("notepad", { app: "notepad", pid: 42, window_id: 100 });
   runtime.ensureRunning = async () => { calls.starts++; };
   runtime.beginControl = () => { calls.banners++; };
@@ -70,6 +72,17 @@ function fixture({ platform = "win32", actionResult, capture, native, clipboardF
     wait: (predicate, args = {}) => runtime.callTool("get_app_state", { app: "notepad", include_screenshot: false,
       wait_for: predicate, wait_timeout_ms: 220, poll_interval_ms: 100, ...args }),
   };
+}
+
+for (const name of ["list_apps", "list_windows"]) {
+  test(`${name} raises the task indicator without classifying discovery as input`, async () => {
+    const f = fixture();
+    f.runtime._dispatch = async () => ({ content: [], structuredContent: {} });
+    const result = await f.call(name);
+    assert.equal(f.calls.banners, 1);
+    assert.equal(result.structuredContent.action_result.delivery, "not_sent");
+    assert.equal(f.calls.native.length, 0);
+  });
 }
 
 for (const actionResult of [
@@ -141,6 +154,35 @@ test("clipboard failure is structured and sends no paste", async () => {
   assert.equal(f.calls.native.length, 0);
   assert.doesNotMatch(JSON.stringify(result.structuredContent.action_result.evidence), /secret/);
   assert.equal(f.api.needsPasteFallback(result), false);
+});
+
+test("paste establishes foreground once before clipboard and native input", async () => {
+  const f = fixture();
+  let front = false;
+  f.runtime._readTargetFocus = () => ({ ok: true, target_foreground: front });
+  const cua = f.runtime._cua;
+  f.runtime._cua = async (name, args) => { if (name === "bring_to_front") front = true; return cua(name, args); };
+  await f.call("paste_text", { text: "search" });
+  assert.deepEqual(f.calls.cua.map(c => c.name), ["bring_to_front", "clipboard_write"]);
+  assert.equal(f.calls.native.length, 1);
+});
+
+test("unverified foreground sends neither clipboard write nor paste", async () => {
+  const f = fixture();
+  f.runtime._readTargetFocus = () => ({ ok: true, target_foreground: false });
+  const result = await f.call("paste_text", { text: "search" });
+  assert.equal(result.structuredContent.code, "foreground_unavailable");
+  assert.deepEqual(f.calls.cua.map(c => c.name), ["bring_to_front"]);
+  assert.equal(f.calls.native.length, 0);
+});
+
+test("session replacement during activation cannot deliver the pending paste", async () => {
+  const f = fixture();
+  f.runtime._readTargetFocus = () => ({ ok: true, target_foreground: false });
+  f.runtime._cua = async () => { f.runtime._sessionEpoch = (f.runtime._sessionEpoch || 0) + 1; return {}; };
+  const result = await f.call("paste_text", { text: "search" });
+  assert.equal(result.structuredContent.code, "session_changed");
+  assert.equal(f.calls.native.length, 0);
 });
 
 test("macOS paste uses exactly one command+v on error", async () => {
@@ -302,7 +344,9 @@ for (const [label, predicate, observation] of [
 ]) {
   test(`wait fails closed: ${label}`, async () => {
     const f = fixture({ capture: () => observation });
-    const result = await f.wait(predicate, { wait_timeout_ms: 10 });
+    // This case checks predicate diagnostics, not startup deadlines. Leave room
+    // for scheduling under the full suite so at least one observation can run.
+    const result = await f.wait(predicate, { wait_timeout_ms: 250 });
     assert.equal(result.structuredContent.wait.status, "timeout");
     assert.equal(result.structuredContent.action_result.goal, "unconfirmed");
     assert.equal(result.structuredContent.wait.evidence.length, 0);

@@ -26,11 +26,13 @@ $ErrorActionPreference = "Stop"
 $OutputEncoding = [Console]::OutputEncoding
 
 Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Windows.Forms
 $bannerReferences = if ($PSVersionTable.PSEdition -eq 'Core') {
-  # Add-Type replaces its default reference set when -ReferencedAssemblies is used.
-  # PowerShell 7's WinForms facade needs the already loaded WindowsDesktop dependency closure.
-  @([AppDomain]::CurrentDomain.GetAssemblies() | Where-Object { $_.Location } |
-    ForEach-Object { $_.Location } | Sort-Object -Unique)
+  # Use reference assemblies, not a mixture of loaded runtime implementations.
+  @((Get-ChildItem (Join-Path $PSHOME 'ref/*.dll')).FullName) +
+    @([System.Drawing.Bitmap].Assembly.Location) +
+    @((Get-ChildItem (Join-Path $PSHOME 'System.Windows.Forms*.dll')).FullName) +
+    @((Get-ChildItem (Join-Path $PSHOME 'System.Private.Windows.*.dll')).FullName)
 } else {
   @('System.Windows.Forms', 'System.Drawing')
 }
@@ -291,7 +293,7 @@ public static class OcuBanner {
   // signed-off blue (#2E7CF6), not a lighter cousin: it was #3EAAEA while ParseAccent
   // fell back to #2E7CF6, so the same code produced two visibly different blues
   // depending on whether OCU_BANNER_ACCENT happened to be set. One default, one look.
-  static Color _accent = Color.FromArgb(255, 46, 124, 246);
+  static Color _accent = Color.FromArgb(255, 26, 92, 224);
   static string _text = "";
   static RECT _primary;
   static Timer _tick;
@@ -436,7 +438,7 @@ public static class OcuBanner {
       }
     } catch {
     }
-    return Color.FromArgb(255, 46, 124, 246);
+    return Color.FromArgb(255, 26, 92, 224);
   }
 
   static List<RECT> Screens() {
@@ -590,6 +592,8 @@ public static class OcuBanner {
             row[i + 3] = 0;
           } else {
             if (alpha > 1f) alpha = 1f;
+            // Match the denser layered preview with one surface, not duplicate windows.
+            alpha = 1f - (1f - alpha) * (1f - alpha);
             row[i] = accent.B;
             row[i + 1] = accent.G;
             row[i + 2] = accent.R;
@@ -607,9 +611,7 @@ public static class OcuBanner {
   }
   // Which face the caption is drawn in, and at what weight.
   //
-  // The approved caption face is Bold at em 31/27: that is the set the frame shipped
-  // with before the Medium experiment, and the one that was signed off on screen --
-  // narrow and small enough to read as a caption rather than a banner.
+  // Keep the compact caption legible with a native bold face where available.
   //
   // Each candidate carries its own weight, because a family that ships one weight must
   // not be thickened into a face it does not have. IsStyleAvailable keeps a missing
@@ -811,19 +813,15 @@ public static class OcuBanner {
     bool chinese = NeedsChinese(text);
     FontStyle weight;
     FontFamily family = PickFamily(chinese, out weight);
-    // Bold, caption-sized: 1.5x the 20/17 chip, which read as too small on a 150% display.
-    // Everything scales together -- em, both paddings, both floors -- so the ratio between
-    // text and air stays the same and only the overall size changes.
-    float em = EnvFloat("OCU_BANNER_PILL_EM", chinese ? 30f : 26f);
+    // Interruption hint at twice the compact style's linear dimensions.
+    float em = EnvFloat("OCU_BANNER_PILL_EM", chinese ? 40f : 36f);
     GraphicsPath glyphs = new GraphicsPath(FillMode.Winding);
     glyphs.AddString(text, family, (int)weight, em, new PointF(0f, 0f), StringFormat.GenericTypographic);
     RectangleF bounds = glyphs.GetBounds();
-    // The padding, not the em, is what decides how tall the caption looks: 40x20 around a
-    // 31px face spends more than half the pill on air. Also tunable, for the same reason.
-    int padX = EnvInt("OCU_BANNER_PILL_PADX", 21);
-    int padY = EnvInt("OCU_BANNER_PILL_PADY", 14);
-    int w = Math.Max(EnvInt("OCU_BANNER_PILL_MINW", 90), (int)Math.Ceiling(bounds.Width) + padX * 2);
-    int h = Math.Max(EnvInt("OCU_BANNER_PILL_MINH", 42), (int)Math.Ceiling(bounds.Height) + padY * 2);
+    int padX = EnvInt("OCU_BANNER_PILL_PADX", 28);
+    int padY = EnvInt("OCU_BANNER_PILL_PADY", 20);
+    int w = Math.Max(EnvInt("OCU_BANNER_PILL_MINW", 180), (int)Math.Ceiling(bounds.Width) + padX * 2);
+    int h = Math.Max(EnvInt("OCU_BANNER_PILL_MINH", 84), (int)Math.Ceiling(bounds.Height) + padY * 2);
     float radius = h / 2f;
     // Room for the drop shadow. The shadow is its own layer under the body, not a wider
     // outline: that separation is what gives the pill thickness. An earlier version shrank
@@ -948,7 +946,7 @@ public static class OcuBanner {
     Application.SetCompatibleTextRenderingDefault(false);
 
     if (string.IsNullOrEmpty(text)) {
-      text = "AsterDesk 正在控制你的电脑 · 按 Esc 中断";
+      text = "Esc 中断";
     }
     _accent = ParseAccent();
     _text = text;
@@ -1168,6 +1166,6 @@ public static class OcuBanner {
 
 $text = $env:OCU_BANNER_TEXT
 if ([string]::IsNullOrWhiteSpace($text)) {
-  $text = "AsterDesk 正在控制你的电脑 · 按 Esc 中断"
+  $text = "Esc 中断"
 }
 [OcuBanner]::Run($text)

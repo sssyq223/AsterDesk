@@ -118,13 +118,14 @@ const OCU_TOOLS = [
   {
     name: "list_apps",
     description:
-      "List running desktop apps cua-driver can target. Default is running windows only (fast). Pass include_installed=true to also list installed-but-not-running apps.",
+      "Find desktop apps by query (name or path substring). Default is running windows only. To find an installed app, pass include_installed=true with query to avoid returning the entire catalog.",
     risk: "low",
     needsApp: false,
     schema: {
       type: "object",
       properties: {
         include_installed: { type: "boolean", description: "Include installed apps that are not running. Default false." },
+        query: stringParam("Filter app name, path or window title by case-insensitive substring. Use for a named target, especially with include_installed=true."),
       },
     },
   },
@@ -158,7 +159,7 @@ const OCU_TOOLS = [
   {
     name: "get_app_state",
     description:
-      "Observe one window, wait read-only for an AX predicate via wait_for, or request an exact native control value with read_value. Reading and waiting are separate. Image/tree versions are independent; snapshot_id alone is not image freshness. Refresh AX after an action or screenshot-only observation before element_index use.",
+      "Observe one window. For an interactive task, first pass activate=true to restore/activate and verify foreground before capturing; ordinary observations do not require foreground. Or wait read-only via wait_for / read_value. Image/tree versions are independent. Refresh AX after an action before element_index use.",
     risk: "high",
     needsApp: true,
     schema: {
@@ -166,9 +167,10 @@ const OCU_TOOLS = [
       properties: {
         app: stringParam("App name from list_apps / list_windows"),
         window_id: { type: "number", description: "HWND from list_windows. Optional if the app has one window." },
+        activate: { type: "boolean", description: "Default false. Use true on the first observation of an interactive task: restore/activate the target, verify foreground, then observe. Cannot combine with wait_for or read_value." },
         include_screenshot: { type: "boolean", description: "Default true. Set false to skip the grab (cheap AX reindex)." },
         include_tree: { type: "boolean", description: "Default true. Set false to skip the UIA walk (screenshot only)." },
-        query: stringParam("Case-insensitive filter for tree rows; indices stay stable"),
+        query: stringParam("Case-insensitive row filter; indices stay stable. Omits surrounding context: identical labels require screenshot or unfiltered-tree disambiguation."),
         refresh: { type: "boolean", description: "Bypass local query cache. Default false; wait_for always uses fresh observations." },
         read_value: {
           type: "object",
@@ -315,7 +317,7 @@ const OCU_TOOLS = [
   },
   {
     name: "press_key",
-    description: "Press one host-OS key/chord. Windows unmodified navigation keys use one guarded native delivery without refocusing the editor or moving its caret first. Escape distinguishes editor/dropdown/menu evidence (title-bar system menu is excluded as window chrome) and reports cancellation state separately from accepted input. Partial trees never prove absence. Menu retains its editor guard. macOS uses Command, not Menu. No uncertain replay. Paste chords do not set clipboard — use paste_text. delivery_mode=foreground answers the driver's background-unavailable escalation hint.",
+    description: "Press one host-OS key/chord once. Navigation preserves editor focus; Escape reports cancellation separately from delivery. Do not replay uncertain input. Use paste_text to set the clipboard and paste.",
     risk: "high",
     needsApp: true,
     schema: {

@@ -12,7 +12,7 @@ function fixture() {
   const children = [];
   const initializers = [];
   const sandbox = {
-    module: { exports: {} }, Buffer, console, setTimeout, clearTimeout,
+    module: { exports: {} }, Buffer, console, setTimeout, clearTimeout, setInterval, clearInterval,
     __dirname: path.dirname(sourcePath), process: { platform: "win32", env: {} },
     require(name) {
       if (name === "./powershell") return { resolvePowerShell: () => "powershell.exe" };
@@ -33,6 +33,7 @@ function fixture() {
       if (name === "./policy") return require("../policy");
       if (name === "./app-catalog") return require("../app-catalog");
       if (name === "./native-cache") return require("../native-cache");
+      if (name === "./window-capture") return { ...require("../window-capture"), captureWindow: async () => ({ ok: false, source: "wgc", error: "fixture_unavailable" }) };
       if (name === "./route-protocol") return require("../route-protocol");
       return require(name);
     },
@@ -65,6 +66,37 @@ test("old child stdout and stderr cannot reach a replacement session", async () 
   f.children[1].stdout.emit("data", "new response");
   assert.deepEqual(received, ["new response"]);
   assert.equal(f.runtime.stderrTail, "current");
+});
+
+test("driver exit during an active task invalidates input but keeps the task indicator", async () => {
+  const f = fixture();
+  const r = f.runtime;
+  r._controlDepth = 0;
+  r._leaseSeq = 0;
+  r.banner = { active: false, start() { this.active = true; }, stop() { this.active = false; } };
+  const starting = r.start();
+  f.initializers[0].resolve({});
+  await starting;
+  r.noteTurn({ sessionId: "s", turnId: "t" });
+  r.beginControl("get_app_state");
+  r.endControl();
+  r.targets.set("test", { snapshot_actionable: true });
+  try {
+    f.children[0].emit("exit", 1);
+    assert.equal(r.targets.size, 0);
+    assert.equal(r.status, "error");
+    assert.equal(r.banner.active, true);
+    assert.equal(r._lease, null);
+    r.banner.active = false;
+    r._checkLease();
+    assert.equal(r.banner.active, true, "indicator can recover while driver remains unavailable");
+    r.handleTurnEnded({ sessionId: "s", turnId: "t", reason: "completed" });
+    r._checkLease();
+    assert.equal(r.banner.active, false);
+    assert.equal(r._leaseTimer, null);
+  } finally {
+    r.stop("test cleanup", { source: "agent" });
+  }
 });
 
 test("stop during startup allows immediate restart and old startup cannot kill the replacement", async () => {
@@ -133,6 +165,66 @@ test("a second session_ended refusal is not retried again", async () => {
   const result = await f.runtime._cua("get_window_state", {});
   assert.deepEqual(requests, ["get_window_state", "start_session", "get_window_state"]);
   assert.equal(result.structuredContent.session_recovered, undefined);
+});
+
+test("structured tree schema compatibility retries only the refused read", async () => {
+  const f = fixture();
+  delete f.runtime._cua;
+  const requests = [];
+  f.runtime._rpcUnlocked = async (_method, params) => {
+    requests.push(params);
+    return params.arguments.tree_format
+      ? { isError: true, content: [{ type: "text", text: "unknown field tree_format" }] }
+      : { structuredContent: { snapshot_id: "s00000001", elements: [] } };
+  };
+  await f.runtime._cua("get_window_state", { pid: 42, window_id: 100 });
+  await f.runtime._cua("get_window_state", { pid: 42, window_id: 100 });
+  assert.equal(requests.length, 3);
+  assert.equal(requests[0].arguments.tree_format, "elements");
+  assert.equal(requests[1].arguments.tree_format, undefined);
+  assert.equal(requests[2].arguments.tree_format, undefined);
+});
+
+test("structured tree adapter does not replay timeout or mutate screenshot-only reads", async () => {
+  const f = fixture();
+  delete f.runtime._cua;
+  const requests = [];
+  f.runtime._rpcUnlocked = async (_method, params) => {
+    requests.push(params);
+    return { isError: true, content: [{ type: "text", text: "UIA timeout" }] };
+  };
+  await f.runtime._cua("get_window_state", { pid: 42, window_id: 100 });
+  await f.runtime._cua("get_window_state", { pid: 42, window_id: 100, include_accessibility_tree: false });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].arguments.tree_format, undefined);
+});
+
+test("recovered driver sessions clear pixel/tree state and do not replay input", async () => {
+  const f = fixture();
+  delete f.runtime._cua;
+  f.runtime.targets.set("music", { snapshot_id: "s00000001", _driverImage: { width: 1280, height: 900 } });
+  const names = [];
+  f.runtime._rpcUnlocked = async (_method, params) => {
+    names.push(params.name);
+    return params.name === "start_session" ? {} : { isError: true, structuredContent: { refusal: { code: "session_ended" } } };
+  };
+  const result = await f.runtime._cua("click", { pid: 42, window_id: 100, x: 10, y: 10 });
+  assert.equal(result.structuredContent.code, "observation_required");
+  assert.equal(result.structuredContent.delivery, "not_sent");
+  assert.deepEqual(names, ["click", "start_session"]);
+  assert.equal(f.runtime.targets.size, 0);
+});
+
+test("token addressed input omits plugin-only legacy index and snapshot arguments", async () => {
+  const f = fixture();
+  delete f.runtime._cua;
+  const sent = [];
+  f.runtime._rpcUnlocked = async (_method, params) => { sent.push(params); return {}; };
+  await f.runtime._cua("set_value", { pid: 42, window_id: 100, element_index: 29, snapshot_id: "s00000001", element_token: "s00000001:29", value: "search" });
+  assert.equal(sent[0].arguments.element_token, "s00000001:29");
+  assert.equal(sent[0].arguments.element_index, undefined);
+  assert.equal(sent[0].arguments.snapshot_id, undefined);
+  assert.equal(sent[0].arguments.value, "search");
 });
 
 test("session recovery never replays start_session itself or runs while stopped", async () => {

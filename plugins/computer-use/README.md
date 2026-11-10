@@ -42,6 +42,29 @@ Agent 按任务加载技能：用 `office-workflows` 规划和验收内容，用
 
 ## 测试与打包
 
+### Window capture development
+
+Begin interactive tasks with `get_app_state(activate=true)` to verify foreground
+before observing; later plain observations keep WGC independent of foreground.
+Paste preserves owned popups and prepares the driver foreground before native
+input when the focus probe establishes that another window is active. A driver
+session restart invalidates old coordinates/tokens and requires re-observation.
+Discovery supports `list_apps(query=...)` to avoid returning unrelated apps.
+
+Windows observations prefer WGC for the resolved HWND/PID, without raising the
+target. The existing driver remains the compatibility fallback and supplies
+UIA plus its input coordinate frame. CDP remains page-only. Uniform images are
+reported as `blank_capture`, not diagnosed as occlusion.
+
+If WGC and driver coordinate frames cannot be matched, the observation reports
+`pixel_coordinates_available: false`; use fresh `element_index` targets until a
+new observation verifies pixel mapping. See the
+[capture contract](../../docs/spec/07-plugins/17-computer-use-capture.md).
+
+Run the isolated native capture test with `COMPUTER_USE_WGC_TEST=1`:
+`node --test tests/wgc-native.test.js`. It creates and closes its own test windows,
+captures a covered target on both installed PowerShell hosts, and sends no input.
+
 ```powershell
 # 从插件目录运行；PI_SCRATCH_DIR 应指向本次会话的临时目录
 $env:TEMP = $env:PI_SCRATCH_DIR

@@ -1,0 +1,149 @@
+# Computer Use window capture
+
+Scope: the bundled `plugins/computer-use` plugin. This changes neither the
+host process architecture nor the plugin permission/target-denylist contract.
+
+## Interactive preparation
+
+For an interactive task, `get_app_state(activate=true)` resolves the permitted
+HWND/PID, preserves an already-active owned popup, otherwise asks the driver to
+restore/activate once, verifies foreground ownership, and then observes. The
+default remains false so covered-window observations do not raise the target.
+Activation cannot combine with read-only `wait_for` or `read_value`. A refused
+activation reports `foreground_unavailable` and does not continue to capture or
+input. Stop/session replacement during activation prevents dependent work.
+
+Windows paste checks foreground before modifying the clipboard. When a focus
+probe establishes that the target is not foreground, use the same verified
+driver preparation before the single native key batch. The key helper still
+rechecks foreground/focus immediately before sending. Owned popup focus is
+preserved. Failure is never an invitation to replay input blindly.
+
+The driver boundary sends `element_token` without the plugin's legacy
+`element_index` and `snapshot_id` aliases. On `session_ended`, a new driver
+session clears cached image/tree identities; a refused input is not replayed
+and returns `observation_required`. Read-only discovery/capture may recover.
+
+The Windows control banner compiles against PowerShell's reference assemblies
+plus the Windows Forms/Drawing dependency assemblies on Core; loaded runtime
+assemblies are not a substitute for that reference set on .NET 10.
+
+The control indicator uses an `Esc 中断` pill at twice the compact style's
+linear dimensions (40px CJK text, 28px horizontal and 20px vertical padding,
+minimum 180x84px body) and a saturated
+blue (#1A5CE0) screen-edge glow. The denser falloff is rendered into one surface
+per monitor, never by starting duplicate overlays. Physical Escape interruption,
+click-through behavior, no activation, and capture exclusion remain unchanged.
+
+The indicator starts on the first CUA discovery/control call, stays visible
+between calls and throughout model thinking, and releases on the matching host
+turn's completion/abort, a replacement turn, explicit stop or plugin unload.
+A known active turn never expires because of tool inactivity, even beyond the
+legacy 15-minute TTL (which applies only to unattributed callers). Driver exit
+invalidates input state but preserves the task indicator; the lifecycle sweep
+can restore an unexpectedly exited banner without sending app input. A consumed
+physical Escape prevents restoration. The native heartbeat remains a separate
+orphan-process guard, not an agent-idleness timer.
+
+## Short-task guidance and image presentation
+
+The skill prepares required deferred tools in groups of at most four exact
+names before interacting. It distinguishes duplicate labels using surrounding
+UI evidence, and stops when the user's requested condition is established.
+For playback-state-or-progress tasks, the requested track and artist together
+with the current player's Pause control in a fresh, non-loading observation
+are state evidence; a successful click or a search-result icon is not. Such
+tasks do not require additional progress measurement or ad-hoc shell APIs.
+
+When a region is requested, the overview can be downscaled independently of
+the detail image. Presentation reports both attached sizes and numerical
+mappings back to source screenshot coordinates in text and structured data.
+All region and click coordinates remain in the source coordinate system.
+This does not alter input delivery, snapshot validation or wait contracts.
+
+## Capture selection
+
+Windows screenshot observations first try Windows Graphics Capture (WGC) for
+the exact policy-checked HWND/PID. The helper validates ownership, visibility,
+minimization and physical window geometry. It does not activate the window,
+send input, capture the entire desktop or select another window of that process.
+WGC uses a free-threaded frame pool, one frame, and deterministic disposal of
+the frame, session, pool, device and textures. Frame wait is bounded to 1.5s;
+the owning JavaScript process bounds the whole helper to 5s (including startup
+and compilation), or the remaining observation deadline, whichever is shorter.
+Cancellation/session replacement kills the helper and rejects its late result.
+
+The helper is compiled from bundled C# with the selected PowerShell host;
+no SDK, package download or new native binary is required on the user's machine.
+The Win32 `CreateForWindow` path requires Windows 10 1903 or newer. Runtime
+unavailability is reported as a capture fallback, not a silent success.
+
+WGC success supplies the displayed image with `capture_source: "wgc"`.
+The driver still collects the UIA tree and its own coordinate frame, without
+raising the target. A driver error can degrade the tree while retaining the
+WGC image; it cannot make that image authorize unverified coordinates.
+The driver capture backend is opaque to this plugin: do not label it PrintWindow
+without implementation evidence. The existing standalone PrintWindow helper
+remains unchanged; it is not invoked by this WGC path.
+
+When WGC is unavailable, retain the existing driver fallback and hand-over-gated
+foreground behavior. `capture_fallback` names the WGC failure. CDP remains an
+optional page-only fallback for a blank driver frame. It does not replace a
+successful WGC window capture. A wrong owner, hidden/minimized target or a
+window that moves/resizes during capture is refused rather than silently
+activated or substituted.
+
+## Coordinates and evidence
+
+WGC content can omit invisible resize borders. Pad to the physical Win32
+window rectangle before downscaling to at most 1280 pixels on the longest edge.
+Reject unexpected size/bounds relationships rather than guess an offset.
+
+Map pixels to the driver's capture only when its returned window bounds match
+the WGC rectangle and its PNG dimensions are available. Otherwise return
+`pixel_coordinates_available: false`; pixel click/drag returns
+`capture_coordinate_mapping_unavailable` with `delivery: "not_sent"`.
+Fresh, independently validated UIA element tokens remain usable. A tree-only
+refresh revokes the previous mapping. A subsequent driver-attached image
+replaces the image source and mapping together.
+
+The existing uniform-image heuristic withholds suspicious images conservatively;
+it can also reject genuinely empty content. `blank_capture` means the cause is
+unknown; `blank_while_foreground` adds only the observed foreground fact.
+Neither establishes occlusion, PrintWindow failure, a broken GPU compositor,
+CDP visibility throttling, or whether retrying would succeed.
+
+WGC targets one HWND. Do not promise inclusion of independently owned menus,
+dialogs or every secondary window; enumerate and observe the intended HWND.
+Protected content, minimized windows, HDR fidelity and application-specific
+rendering require separate acceptance. CDP success proves only that the selected
+page target returned a frame, not complete native-window coverage.
+
+## Validation
+
+The driver adapter explicitly requests `tree_format: "elements"` for UIA reads.
+Driver 0.37 defaults to Markdown, which is presentation text, not an actionable
+structured snapshot. An explicit schema rejection of this optional field permits
+one read-only legacy retry; UIA timeouts and input actions are never replayed by
+this compatibility path. `list_apps.query` filters names, paths and titles before
+returning installed/running records; an omitted query preserves the full list.
+The skill uses this filter for named app discovery and requires fresh observation
+after plugin reload. A foreground failure must not be masked by an agent-written
+CDP script during plugin acceptance.
+
+`capture-health.test.js` covers observe-to-input routing, tree degradation,
+fallback, missing mapping and session replacement. `window-capture.test.js`
+covers subprocess termination, output bounds and native coordinate validation.
+`powershell-scripts.test.js` parses the wrapper and invokes an invalid HWND on
+both installed PowerShell hosts, exercising the actual C# compiler.
+
+With `COMPUTER_USE_WGC_TEST=1`, `wgc-native.test.js` creates its own green test
+window and magenta occluder. It verifies that both PowerShell hosts return the
+target pixels, preserve foreground during capture, and reject mismatched PID
+and minimization. This is isolated native evidence, not acceptance against the
+user's running CEF applications or installed AsterDesk plugin.
+
+References: [CreateForWindow](https://learn.microsoft.com/en-us/windows/win32/api/windows.graphics.capture.interop/nf-windows-graphics-capture-interop-igraphicscaptureiteminterop-createforwindow),
+[free-threaded frame pools](https://learn.microsoft.com/en-us/uwp/api/windows.graphics.capture.direct3d11captureframepool.createfreethreaded),
+[CDP page screenshots](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-captureScreenshot),
+[PrintWindow contract](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-printwindow).

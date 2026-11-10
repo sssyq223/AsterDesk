@@ -7,15 +7,24 @@ description: Control Windows desktop apps with cua-driver (screenshot + UI Autom
 
 Windows plugin wrapping `cua-driver` MCP. The plugin process owns the helper.
 
+## Short desktop tasks
+
+- Prepare the tools before opening the app. If ToolSearch is needed, search up to four exact tool names together (comma-separated), rather than discovering one tool on every turn. For search-and-play tasks, use one group for `plugin_cn_star_computer_use_list_apps, plugin_cn_star_computer_use_launch_app, plugin_cn_star_computer_use_get_app_state, plugin_cn_star_computer_use_click` and another for `plugin_cn_star_computer_use_paste_text, plugin_cn_star_computer_use_press_key`. Only call tools actually activated; driver hints can name internal tools such as `run_steps` that this plugin does not expose.
+- After `get_app_state(activate=true)` succeeds, inspect it and perform the next grounded action. Another focus check or screenshot is unnecessary unless the state changes or an error requires it.
+- A `query` result omits surrounding rows. Multiple identical labels are ambiguous: do not click the first match. Inspect the full screenshot and, if needed, a fresh unfiltered tree to distinguish a song row from a same-name MV, album, search suggestion, or current-player title. Verify the artist too.
+- Treat the user's completion condition literally. For "play this song, confirm playback state OR progress", a fresh post-action observation of the requested title/artist and the current player's Pause control is playback-state evidence, not merely a successful click. Report that evidence and stop; do not additionally demand progress measurements. A search-result Play icon, track title alone, loading/error indicator, or successful input delivery is insufficient. If the state remains ambiguous, take one focused fresh observation of the player, then report the remaining uncertainty instead of repeatedly guessing narrow crop coordinates.
+- If progress advancement is explicitly required, compare two fresh observations of the same player region and coordinate system. Read the attached image dimensions and crop mapping; do not estimate exact seconds from a rescaled progress bar. Do not write shell, WinRT, SMTC or CDP scripts to finish a plugin-only task, including its verification.
+- Record the first tool time and confirmation time once. Preserve failures in the report; separate tool execution time from time between calls. Do not insert long sleeps solely to produce a timing report.
+
 Prefer the PI-Desktop `Browser` tool for Chrome/Edge/web pages. Use these tools for native desktop apps.
 
 ## Tools
 
-- `list_apps` — running apps only (fast). Pass `include_installed=true` for installed-not-running apps.
+- `list_apps` — running apps only (fast). For a named target, pass `query` with its name or executable. If absent, repeat with `include_installed=true` and the same query; avoid an unfiltered installed catalog.
 - `list_windows` — pid / window_id / title. Use when an app has multiple windows.
 - `launch_app` — start an app that is not running.
 - `get_app_state` — tree and/or screenshot for one window. Required before `element_index`.
-  - First look: defaults (tree + screenshot). Meta includes `screenshot_width` / `screenshot_height`.
+  - First look for an interactive task: `activate=true` (verify foreground, then tree + screenshot). Use ordinary observations thereafter. Omit activation when testing occluded/background capture. Meta includes `screenshot_width` / `screenshot_height`.
   - Re-index when no actionable snapshot is available: `include_screenshot=false, refresh=true`. A fresh observation returned by `observe=true` can supply the next exact control when it explicitly reports `snapshot_actionable=true`.
   - Vision-only (canvas / custom-drawn): `include_tree=false`. This gets a new image but invalidates the old AX tree for actions.
   - If a UIA provider times out while a screenshot was requested, one read-only screenshot fallback may be returned with the tree error. Its image is usable for observation; old AX indices remain invalid. Main-window captures may omit owned dialogs: after Save/Go To/Show, check `list_windows` and the AX tree before deciding the command failed.
@@ -80,6 +89,8 @@ Use the actual current identifier, not this historical example. `name` means UIA
 
 Windows unmodified arrows, Home/End/PageUp/PageDown/Tab/Return and Shift+Tab choose guarded native delivery before the only input attempt, preserving the selected control/caret. Do not treat native transport acceptance as movement or confirmation. macOS paths remain separate.
 
+For a task that requires showing and focusing the app, request `delivery_mode="foreground"` on the focus click. A WGC screenshot observes the target without activating it; it is not focus evidence. After `Plugin unloaded` or a lost-session error, take a new `get_app_state` before any indexed or pixel action. If foreground preparation still fails, report the exact failure and stop the dependent input. Do not replace this plugin test with shell scripts, raw CDP, or a custom automation client; that does not validate the requested path.
+
 Escape classifies live editor/dropdown/menu evidence, including option search editors, and performs a bounded read-only post-check. Inspect `structuredContent.cancellation`: `still_present` means relevant evidence remains; `closed` requires a healthy complete after-tree with no relevant remaining editor/popup; partial absence or failed capture is `unverified`. `unverified` with `reason=resident_marker_persistent` means the remaining markers (e.g. a Feishu Bitable editor container) were already present across two ordinary observations, so they may be resident app chrome — confirm visually rather than assuming editing continues. Markers first seen during the action never get this downgrade. A disappearing popup may leave an underlying editor. No retry is automatic. If editing is not known to be over, do not right-click the text field expecting a record menu. Copy/Cut/Paste is an editing menu, not authorization to delete a record. `action_result.ui_change=changed|unchanged` with `tree_diff` evidence reflects a complete-tree signature comparison, not goal completion.
 
 For a resized full image, map local image x/y by `screenshot_width/attached_width` and `screenshot_height/attached_height`. For a cropped detail, first scale to its source region dimensions then add the region origin. Prefer supported keyboard navigation over repeatedly guessing adjacent column coordinates.
@@ -126,13 +137,20 @@ Two ladders:
 
 Pixel coordinates are window-local on `screenshot_width` × `screenshot_height` — not thumbnail or screen pixels. The plugin subtracts `window_bounds` for hit-testing. Named AX under a left-click point can produce `via=ax-from-pixel` only when the tree is still valid; Document/Pane/List/Table stay pixel. Pixel right-clicks preserve coordinates and the right button, never upgrade into left-button Invoke. `hit=none` is not evidence of click failure. Local `query` is only for finding controls in a valid cached tree; add `refresh=true` for live state.
 
+Windows observations prefer WGC and report `capture_source=wgc`. If
+`pixel_coordinates_available=false`, use fresh `element_index` targets: the
+driver's pixel coordinate frame could not be verified. Do not guess a scale or
+retry a blocked pixel click. `blank_capture` describes uniform pixels with an
+unverified cause; it does not prove occlusion or justify raising the window.
+WGC captures one HWND, so observe a separate native dialog by its own window ID.
+
 Windows Menu/overlay navigation uses one native key delivery, never background-send then replay on `unverifiable`. The helper validates PID, foreground/focus and owned popups, uses extended key flags, and reports SendInput counts. `transport_sent=true` means input accepted, NOT menu selection. Foreground/focus/modifier/partial failures are errors; do not replay. Menu refreshes an uncached, unfiltered editing guard: a healthy fresh partial tree with a visible cell-editor marker allows **one Escape only** (`cell_editing`), not Menu; a partial tree without that marker still blocks Menu. Failed/degraded/cached/foreign/hidden evidence cannot authorize the guard. Plain Escape can refresh editor evidence when the cached AX tree is invalid before choosing native delivery. No native input follows a detected stop/session change. Guard failures report `delivery=not_sent`; this is not permission to repeat blindly. An accepted Escape does not prove editing ended. Do not undo repeatedly to repair unknown table history; inspect the affected field first.
 
 Right-click now chooses foreground before its first and only attempt, avoiding the unsupported background right-click path. If it still fails, observe and resolve the target/focus issue rather than trying many coordinates. An occlusion error identifies obstruction by another window, not which window; do not blame the control banner without evidence. Incomplete AX still cannot authorize element-index clicks or prove text/value absence.
 
 If `get_app_state` reports a screenshot error after a restore attempt, tell the user the window is not usable. Do not OCR the frame or open it in Browser / local HTML.
 
-While a control tool is running, teal display text at **18% of the primary screen height** says 「AI 正在控制你的电脑进行作业，可以按 ESC 强行打断」. Physical Esc stops the runtime. Injected Esc from `press_key` does not.
+While control is active, a blue screen-edge glow and compact `Esc 中断` pill indicate control. Physical Esc stops the runtime. Injected Esc from `press_key` does not.
 
 Paste: use `paste_text`. Do not send Mac `Command+v` on Windows. `press_key` paste chords do **not** set the clipboard.
 

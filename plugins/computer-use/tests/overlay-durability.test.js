@@ -16,11 +16,61 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const vm = require("node:vm");
+const { EventEmitter } = require("node:events");
 
-const { ControlBanner, FILES, BANNER_TEXT } = require("../overlay");
+// Exercise the file channel and lifecycle with an inert process boundary.
+// Importing the production module directly made the two non-adoption tests
+// launch real desktop overlays with caption "x", without ever stopping them.
+const spawned = [];
+const banners = [];
+const directories = [];
+const overlayPath = path.resolve(__dirname, "..", "overlay.js");
+const sandbox = {
+  module: { exports: {} }, __dirname: path.dirname(overlayPath),
+  setTimeout, clearTimeout, setInterval, clearInterval,
+  process: { platform: "win32", env: {}, kill(pid, signal) {
+    if (Number(pid) === process.pid && signal === 0) return;
+    throw new Error("fixture process does not exist");
+  } },
+  require(name) {
+    if (name === "node:fs") return fs;
+    if (name === "node:path") return path;
+    if (name === "./powershell") return { resolvePowerShell: () => "fixture-powershell" };
+    if (name === "node:child_process") return { spawn(exe, args, options) {
+      const child = new EventEmitter();
+      child.pid = 50000 + spawned.length;
+      child.exitCode = null; child.signalCode = null;
+      child.stdin = new EventEmitter();
+      child.stdin.end = child.stdin.ref = () => {};
+      child.stdout = new EventEmitter(); child.stdout.setEncoding = () => {};
+      child.unref = () => {};
+      child.kill = () => { child.exitCode = 0; child.emit("exit", 0); };
+      spawned.push({ exe, args, options, child });
+      return child;
+    } };
+    throw new Error(`Unexpected dependency in isolated overlay test: ${name}`);
+  },
+};
+vm.runInNewContext(fs.readFileSync(overlayPath, "utf8"), sandbox, { filename: overlayPath });
+const { FILES, BANNER_TEXT } = sandbox.module.exports;
+class ControlBanner extends sandbox.module.exports.ControlBanner {
+  constructor() { super(); banners.push(this); }
+}
+test.beforeEach(() => { spawned.length = 0; });
+test.afterEach(() => { for (const banner of banners.splice(0)) banner.stop(); });
+test.after(() => {
+  for (const dir of directories) {
+    assert.equal(path.dirname(path.resolve(dir)), path.resolve(os.tmpdir()));
+    assert.ok(path.basename(dir).startsWith("ocu-frame-"));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "ocu-frame-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ocu-frame-"));
+  directories.push(dir);
+  return dir;
 }
 
 // A banner with no process behind it: everything these tests need is the file
@@ -101,6 +151,7 @@ test("an existing live frame is adopted instead of duplicated", () => {
   assert.equal(String(replacement._adoptedPid), String(process.pid));
   assert.equal(replacement.active, true, "an adopted frame counts as up");
   assert.equal(replacement._read(FILES.text), "new caption");
+  assert.equal(spawned.length, 0);
 });
 
 test("a stale heartbeat means no adoption: the old frame is presumed gone", () => {
@@ -114,6 +165,8 @@ test("a stale heartbeat means no adoption: the old frame is presumed gone", () =
   replacement.setDir(dir);
   replacement.start({ text: "x" });
   assert.equal(replacement._adoptedPid, undefined, "nothing to adopt");
+  assert.equal(spawned.length, 1);
+  assert.equal(replacement.child, spawned[0].child);
 });
 
 test("an owner pid that no longer exists is not adopted", () => {
@@ -127,6 +180,8 @@ test("an owner pid that no longer exists is not adopted", () => {
   replacement.setDir(dir);
   replacement.start({ text: "x" });
   assert.equal(replacement._adoptedPid, undefined);
+  assert.equal(spawned.length, 1);
+  assert.equal(replacement.child, spawned[0].child);
 });
 
 test("stopping an adopted frame is verifiable, not merely requested", async () => {
@@ -163,6 +218,6 @@ test("a stop marker from an earlier session does not stop the next one", () => {
 });
 
 test("the default caption still names the escape hatch", () => {
-  assert.match(BANNER_TEXT, /正在控制/);
+  assert.match(BANNER_TEXT, /中断/);
   assert.match(BANNER_TEXT, /Esc/);
 });

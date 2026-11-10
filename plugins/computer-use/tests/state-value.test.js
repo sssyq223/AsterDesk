@@ -10,6 +10,10 @@ const observation = () => ({ content: [{ type: "text", text: "fresh partial AX" 
   action_result: { delivery: "not_sent", goal: "unconfirmed" },
 } });
 const read = value => ({ status: "read", source: "uia_value_pattern", value, code: "read", match_count: 1, complete: true, target });
+
+test("read_value rejects activation before reaching the runtime", () => {
+  assert.match(validateReadValue(args.read_value, { ...args, activate: true }), /activate/);
+});
 function fixture(reader, result = observation()) {
   const calls = [];
   const runtime = { targets: new Map([["notepad", { ...target }]]), _sessionEpoch: 3,

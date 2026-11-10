@@ -48,12 +48,19 @@
     "agentTools": [
       {
         "name": "list_apps",
-        "description": "List running desktop apps cua-driver can target. Default is running windows only (fast). Pass include_installed=true to also list installed-but-not-running apps.",
+        "description": "Find desktop apps by query (name or path substring). Default is running windows only. To find an installed app, pass include_installed=true with query to avoid returning the entire catalog.",
         "risk": "low",
         "schema": {
           "type": "object",
           "properties": {
-            "include_installed": { "type": "boolean" }
+            "include_installed": {
+              "type": "boolean",
+              "description": "Include installed apps that are not running. Default false."
+            },
+            "query": {
+              "type": "string",
+              "description": "Filter app name, path or window title by case-insensitive substring. Use for a named target, especially with include_installed=true."
+            }
           }
         }
       },
@@ -64,8 +71,12 @@
         "schema": {
           "type": "object",
           "properties": {
-            "app": { "type": "string" },
-            "on_screen_only": { "type": "boolean" }
+            "app": {
+              "type": "string"
+            },
+            "on_screen_only": {
+              "type": "boolean"
+            }
           }
         }
       },
@@ -76,58 +87,165 @@
         "schema": {
           "type": "object",
           "properties": {
-            "name": { "type": "string" },
-            "path": { "type": "string" },
-            "launch_path": { "type": "string" }
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "launch_path": {
+              "type": "string"
+            }
           }
         }
       },
       {
         "name": "get_app_state",
-        "description": "Observe a window, wait for an AX predicate, or read an exact UIA control value with read_value. Independent image/tree versions; refresh AX before element_index reuse. read_value is read-only and cannot combine with wait_for.",
+        "description": "Observe one window. For an interactive task, first pass activate=true to restore/activate and verify foreground before capturing; ordinary observations do not require foreground. Or wait read-only via wait_for / read_value. Image/tree versions are independent. Refresh AX after an action before element_index use.",
         "risk": "high",
         "schema": {
           "type": "object",
           "properties": {
-            "app": { "type": "string" },
-            "window_id": { "type": "number" },
-            "include_screenshot": { "type": "boolean" },
-            "include_tree": { "type": "boolean" },
-            "query": { "type": "string" },
-            "refresh": { "type": "boolean" },
+            "app": {
+              "type": "string",
+              "description": "App name from list_apps / list_windows"
+            },
+            "window_id": {
+              "type": "number",
+              "description": "HWND from list_windows. Optional if the app has one window."
+            },
+            "activate": {
+              "type": "boolean",
+              "description": "Default false. Use true on the first observation of an interactive task: restore/activate the target, verify foreground, then observe. Cannot combine with wait_for or read_value."
+            },
+            "include_screenshot": {
+              "type": "boolean",
+              "description": "Default true. Set false to skip the grab (cheap AX reindex)."
+            },
+            "include_tree": {
+              "type": "boolean",
+              "description": "Default true. Set false to skip the UIA walk (screenshot only)."
+            },
+            "query": {
+              "type": "string",
+              "description": "Case-insensitive row filter; indices stay stable. Omits surrounding context: identical labels require screenshot or unfiltered-tree disambiguation."
+            },
+            "refresh": {
+              "type": "boolean",
+              "description": "Bypass local query cache. Default false; wait_for always uses fresh observations."
+            },
             "read_value": {
               "type": "object",
+              "description": "Optional Windows read-only UIA ValuePattern/TextPattern lookup. Specify an observed exact name or automation_id (and optional role). No focus/input/clipboard/OCR; ambiguous, missing, password or partial reads return unavailable. Cannot combine with wait_for.",
               "properties": {
-                "name": { "type": "string" },
-                "automation_id": { "type": "string" },
-                "role": { "type": "string" }
+                "name": {
+                  "type": "string",
+                  "description": "Exact UIA Name; do not use a truncated label."
+                },
+                "automation_id": {
+                  "type": "string",
+                  "description": "Exact UIA AutomationId of the target control."
+                },
+                "role": {
+                  "type": "string",
+                  "description": "Optional exact UIA control type, for example Edit."
+                }
               },
-              "anyOf": [{ "required": ["name"] }, { "required": ["automation_id"] }],
+              "anyOf": [
+                {
+                  "required": [
+                    "name"
+                  ]
+                },
+                {
+                  "required": [
+                    "automation_id"
+                  ]
+                }
+              ],
               "additionalProperties": false
             },
             "wait_for": {
               "type": "object",
+              "description": "Read-only AX condition. No OCR/canvas cell inference. Text is literal case-insensitive substring; name/role are exact case-insensitive matches. Values use explicit value/baseline. Missing or ambiguous value targets cannot match.",
               "properties": {
-                "kind": { "type": "string", "enum": ["text_present", "text_absent", "value_equals", "value_changed"] },
-                "text": { "type": "string" },
-                "name": { "type": "string" },
-                "role": { "type": "string" },
-                "value": { "type": "string" },
-                "baseline": { "type": "string" }
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "text_present",
+                    "text_absent",
+                    "value_equals",
+                    "value_changed"
+                  ]
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Nonempty text required for text_present/text_absent."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "Nonempty accessible name required for value_equals/value_changed."
+                },
+                "role": {
+                  "type": "string",
+                  "description": "Optional exact accessible role for value targets."
+                },
+                "value": {
+                  "type": "string",
+                  "description": "Required expected value for value_equals; empty string is allowed."
+                },
+                "baseline": {
+                  "type": "string",
+                  "description": "Required previous value for value_changed; empty string is allowed."
+                }
               },
-              "required": ["kind"],
+              "required": [
+                "kind"
+              ],
               "additionalProperties": false
             },
-            "wait_timeout_ms": { "type": "integer", "minimum": 0, "maximum": 30000 },
-            "poll_interval_ms": { "type": "integer", "minimum": 100, "maximum": 5000 },
-            "max_tree_depth": { "type": "integer", "minimum": 1 },
-            "max_tree_nodes": { "type": "integer", "minimum": 1 },
-            "region_x": { "type": "number" },
-            "region_y": { "type": "number" },
-            "region_width": { "type": "number" },
-            "region_height": { "type": "number" }
+            "wait_timeout_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 30000,
+              "description": "Condition wait deadline; default 10000 ms. Timeout is not success."
+            },
+            "poll_interval_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 5000,
+              "description": "Condition polling interval; default 500 ms. Intermediate polls omit screenshots."
+            },
+            "max_tree_depth": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Max UIA depth. Default 20."
+            },
+            "max_tree_nodes": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Max UIA nodes. Default 400."
+            },
+            "region_x": {
+              "type": "number",
+              "description": "Screenshot-relative crop X of the observe screenshot"
+            },
+            "region_y": {
+              "type": "number",
+              "description": "Screenshot-relative crop Y of the observe screenshot"
+            },
+            "region_width": {
+              "type": "number",
+              "description": "Screenshot-relative crop width"
+            },
+            "region_height": {
+              "type": "number",
+              "description": "Screenshot-relative crop height"
+            }
           },
-          "required": ["app"]
+          "required": [
+            "app"
+          ]
         }
       },
       {
@@ -137,21 +255,61 @@
         "schema": {
           "type": "object",
           "properties": {
-            "app": { "type": "string" },
-            "window_id": { "type": "number" },
-            "element_index": { "type": "string" },
-            "x": { "type": "number" },
-            "y": { "type": "number" },
-            "click_count": { "type": "integer", "minimum": 1, "maximum": 3, "description": "Presses per delivery: 1 = single, 2 = double-click. Default 1. Sent as one action, so count=2 is not the same as two click calls (which are two deliveries and can toggle twice)." },
-            "mouse_button": { "type": "string", "enum": ["left", "right", "middle"] },
-            "observe": { "type": "boolean" },
-            "delivery_mode": { "type": "string", "enum": ["background", "foreground"] },
-            "region_x": { "type": "number" },
-            "region_y": { "type": "number" },
-            "region_width": { "type": "number" },
-            "region_height": { "type": "number" }
+            "app": {
+              "type": "string"
+            },
+            "window_id": {
+              "type": "number"
+            },
+            "element_index": {
+              "type": "string"
+            },
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "click_count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3,
+              "description": "Presses per delivery: 1 = single, 2 = double-click. Default 1. Sent as one action, so count=2 is not the same as two click calls (which are two deliveries and can toggle twice)."
+            },
+            "mouse_button": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "middle"
+              ]
+            },
+            "observe": {
+              "type": "boolean"
+            },
+            "delivery_mode": {
+              "type": "string",
+              "enum": [
+                "background",
+                "foreground"
+              ]
+            },
+            "region_x": {
+              "type": "number"
+            },
+            "region_y": {
+              "type": "number"
+            },
+            "region_width": {
+              "type": "number"
+            },
+            "region_height": {
+              "type": "number"
+            }
           },
-          "required": ["app"]
+          "required": [
+            "app"
+          ]
         }
       },
       {
@@ -161,14 +319,30 @@
         "schema": {
           "type": "object",
           "properties": {
-            "app": { "type": "string" },
-            "window_id": { "type": "number" },
-            "element_index": { "type": "string" },
-            "action": { "type": "string" },
-            "value": { "type": "string" },
-            "observe": { "type": "boolean" }
+            "app": {
+              "type": "string"
+            },
+            "window_id": {
+              "type": "number"
+            },
+            "element_index": {
+              "type": "string"
+            },
+            "action": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            },
+            "observe": {
+              "type": "boolean"
+            }
           },
-          "required": ["app", "element_index", "action"]
+          "required": [
+            "app",
+            "element_index",
+            "action"
+          ]
         }
       },
       {
@@ -178,18 +352,41 @@
         "schema": {
           "type": "object",
           "properties": {
-            "app": { "type": "string" },
-            "window_id": { "type": "number" },
-            "element_index": { "type": "string" },
-            "direction": { "type": "string" },
-            "pages": { "type": "number" },
-            "observe": { "type": "boolean" },
-            "region_x": { "type": "number" },
-            "region_y": { "type": "number" },
-            "region_width": { "type": "number" },
-            "region_height": { "type": "number" }
+            "app": {
+              "type": "string"
+            },
+            "window_id": {
+              "type": "number"
+            },
+            "element_index": {
+              "type": "string"
+            },
+            "direction": {
+              "type": "string"
+            },
+            "pages": {
+              "type": "number"
+            },
+            "observe": {
+              "type": "boolean"
+            },
+            "region_x": {
+              "type": "number"
+            },
+            "region_y": {
+              "type": "number"
+            },
+            "region_width": {
+              "type": "number"
+            },
+            "region_height": {
+              "type": "number"
+            }
           },
-          "required": ["app", "direction"]
+          "required": [
+            "app",
+            "direction"
+          ]
         }
       },
       {
@@ -199,19 +396,47 @@
         "schema": {
           "type": "object",
           "properties": {
-            "app": { "type": "string" },
-            "window_id": { "type": "number" },
-            "from_x": { "type": "number" },
-            "from_y": { "type": "number" },
-            "to_x": { "type": "number" },
-            "to_y": { "type": "number" },
-            "observe": { "type": "boolean" },
-            "region_x": { "type": "number" },
-            "region_y": { "type": "number" },
-            "region_width": { "type": "number" },
-            "region_height": { "type": "number" }
+            "app": {
+              "type": "string"
+            },
+            "window_id": {
+              "type": "number"
+            },
+            "from_x": {
+              "type": "number"
+            },
+            "from_y": {
+              "type": "number"
+            },
+            "to_x": {
+              "type": "number"
+            },
+            "to_y": {
+              "type": "number"
+            },
+            "observe": {
+              "type": "boolean"
+            },
+            "region_x": {
+              "type": "number"
+            },
+            "region_y": {
+              "type": "number"
+            },
+            "region_width": {
+              "type": "number"
+            },
+            "region_height": {
+              "type": "number"
+            }
           },
-          "required": ["app", "from_x", "from_y", "to_x", "to_y"]
+          "required": [
+            "app",
+            "from_x",
+            "from_y",
+            "to_x",
+            "to_y"
+          ]
         }
       },
       {
@@ -221,39 +446,93 @@
         "schema": {
           "type": "object",
           "properties": {
-            "app": { "type": "string" },
-            "window_id": { "type": "number" },
-            "element_index": { "type": "string" },
-            "text": { "type": "string" },
-            "observe": { "type": "boolean" },
-            "delivery_mode": { "type": "string", "enum": ["background", "foreground"] },
-            "region_x": { "type": "number" },
-            "region_y": { "type": "number" },
-            "region_width": { "type": "number" },
-            "region_height": { "type": "number" }
+            "app": {
+              "type": "string"
+            },
+            "window_id": {
+              "type": "number"
+            },
+            "element_index": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "observe": {
+              "type": "boolean"
+            },
+            "delivery_mode": {
+              "type": "string",
+              "enum": [
+                "background",
+                "foreground"
+              ]
+            },
+            "region_x": {
+              "type": "number"
+            },
+            "region_y": {
+              "type": "number"
+            },
+            "region_width": {
+              "type": "number"
+            },
+            "region_height": {
+              "type": "number"
+            }
           },
-          "required": ["app", "text"]
+          "required": [
+            "app",
+            "text"
+          ]
         }
       },
       {
         "name": "press_key",
-        "description": "Press one host-OS chord. Windows navigation preserves focus via guarded native delivery. Escape handles editor/dropdown/menu evidence (title-bar system menu excluded as window chrome) and reports cancellation separately from transport; partial absence proves nothing. Menu remains guarded. No replay; paste_text sets clipboard. delivery_mode=foreground answers the driver's background-unavailable escalation hint.",
+        "description": "Press one host-OS key/chord once. Navigation preserves editor focus; Escape reports cancellation separately from delivery. Do not replay uncertain input. Use paste_text to set the clipboard and paste.",
         "risk": "high",
         "schema": {
           "type": "object",
           "properties": {
-            "app": { "type": "string" },
-            "window_id": { "type": "number" },
-            "element_index": { "type": "string" },
-            "key": { "type": "string" },
-            "observe": { "type": "boolean" },
-            "delivery_mode": { "type": "string", "enum": ["background", "foreground"] },
-            "region_x": { "type": "number" },
-            "region_y": { "type": "number" },
-            "region_width": { "type": "number" },
-            "region_height": { "type": "number" }
+            "app": {
+              "type": "string"
+            },
+            "window_id": {
+              "type": "number"
+            },
+            "element_index": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "observe": {
+              "type": "boolean"
+            },
+            "delivery_mode": {
+              "type": "string",
+              "enum": [
+                "background",
+                "foreground"
+              ]
+            },
+            "region_x": {
+              "type": "number"
+            },
+            "region_y": {
+              "type": "number"
+            },
+            "region_width": {
+              "type": "number"
+            },
+            "region_height": {
+              "type": "number"
+            }
           },
-          "required": ["app", "key"]
+          "required": [
+            "app",
+            "key"
+          ]
         }
       },
       {
@@ -263,17 +542,39 @@
         "schema": {
           "type": "object",
           "properties": {
-            "app": { "type": "string" },
-            "window_id": { "type": "number" },
-            "element_index": { "type": "string", "description": "Legacy compatibility only; select the destination before pasting." },
-            "text": { "type": "string" },
-            "observe": { "type": "boolean" },
-            "region_x": { "type": "number" },
-            "region_y": { "type": "number" },
-            "region_width": { "type": "number" },
-            "region_height": { "type": "number" }
+            "app": {
+              "type": "string"
+            },
+            "window_id": {
+              "type": "number"
+            },
+            "element_index": {
+              "type": "string",
+              "description": "Legacy compatibility only; select the destination before pasting."
+            },
+            "text": {
+              "type": "string"
+            },
+            "observe": {
+              "type": "boolean"
+            },
+            "region_x": {
+              "type": "number"
+            },
+            "region_y": {
+              "type": "number"
+            },
+            "region_width": {
+              "type": "number"
+            },
+            "region_height": {
+              "type": "number"
+            }
           },
-          "required": ["app", "text"]
+          "required": [
+            "app",
+            "text"
+          ]
         }
       },
       {
@@ -283,17 +584,39 @@
         "schema": {
           "type": "object",
           "properties": {
-            "app": { "type": "string" },
-            "window_id": { "type": "number" },
-            "element_index": { "type": "string" },
-            "value": { "type": "string" },
-            "observe": { "type": "boolean" },
-            "region_x": { "type": "number" },
-            "region_y": { "type": "number" },
-            "region_width": { "type": "number" },
-            "region_height": { "type": "number" }
+            "app": {
+              "type": "string"
+            },
+            "window_id": {
+              "type": "number"
+            },
+            "element_index": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            },
+            "observe": {
+              "type": "boolean"
+            },
+            "region_x": {
+              "type": "number"
+            },
+            "region_y": {
+              "type": "number"
+            },
+            "region_width": {
+              "type": "number"
+            },
+            "region_height": {
+              "type": "number"
+            }
           },
-          "required": ["app", "element_index", "value"]
+          "required": [
+            "app",
+            "element_index",
+            "value"
+          ]
         }
       },
       {

@@ -29,6 +29,7 @@ function fixture({ elements = [button], clickResult, stopAfterFront = false, rep
       if (name === "./policy") return require("../policy");
       if (name === "./app-catalog") return require("../app-catalog");
       if (name === "./native-cache") return require("../native-cache");
+      if (name === "./window-capture") return { ...require("../window-capture"), captureWindow: async () => ({ ok: false, source: "wgc", error: "fixture_unavailable" }) };
       if (name === "./route-protocol") return require("../route-protocol");
       return require(name);
     },

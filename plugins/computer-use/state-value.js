@@ -2,6 +2,7 @@
 
 function validateReadValue(selector, args) {
   if (selector === undefined) return null;
+  if (args.activate) return "read_value cannot combine with activate";
   if (args.wait_for !== undefined) return "read_value cannot combine with wait_for";
   if (!selector || typeof selector !== "object" || Array.isArray(selector)) return "read_value must be an object";
   if (Object.keys(selector).some(key => !["name", "automation_id", "role"].includes(key))) return "unknown read_value selector field";

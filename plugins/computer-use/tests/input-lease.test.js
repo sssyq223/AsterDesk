@@ -173,6 +173,42 @@ test("an action in flight is never expired, however long it runs", () => {
   assert.equal(runtime.stoppedByUser, false);
 });
 
+test("an attributed task stays blue beyond the idle TTL until its matching terminal event", () => {
+  const runtime = makeRuntime();
+  runtime.noteTurn({ sessionId: "session", turnId: "task" });
+  runtime.beginControl("list_apps");
+  runtime.endControl();
+  runtime._lastToolAt = Date.now() - LEASE_TTL_MS * 2;
+  runtime._checkLease();
+  assert.equal(runtime.banner.active, true);
+  assert.equal(runtime.lastHandover, null);
+  assert.equal(runtime._lease, null, "thinking does not hold a per-call input lease");
+  runtime.handleTurnEnded({ sessionId: "other", turnId: "task", reason: "completed" });
+  assert.equal(runtime.banner.active, true);
+  runtime.handleTurnEnded({ sessionId: "session", turnId: "task", reason: "completed" });
+  runtime._checkLease();
+  assert.equal(runtime.banner.active, false, "completion must not be undone by the sweep");
+  assert.equal(runtime._leaseTimer, null);
+});
+
+test("a lost banner is restored during thinking but an Escape marker prevents restoration", () => {
+  const runtime = makeRuntime();
+  runtime.noteTurn({ sessionId: "s", turnId: "t" });
+  runtime.beginControl("get_app_state");
+  runtime.endControl();
+  runtime.banner.active = false;
+  runtime._checkLease();
+  assert.equal(runtime.banner.active, true);
+  runtime.banner.active = false;
+  runtime.banner.takeEscape = () => "physical-escape";
+  runtime._checkLease();
+  assert.equal(runtime.stoppedByUser, true);
+  assert.equal(runtime.banner.active, false);
+  runtime._checkLease();
+  assert.equal(runtime.banner.active, false);
+  assert.equal(runtime._leaseTimer, null);
+});
+
 test("no frame means nothing to expire", () => {
   const runtime = makeRuntime();
   runtime.banner.active = false;

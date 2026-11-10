@@ -73,12 +73,7 @@ $uiaReference = [System.Windows.Automation.AutomationElement].Assembly.Location
 Add-Type -ReferencedAssemblies $uiaReference -TypeDefinition ([IO.File]::ReadAllText(${psQuote(byLabel["read-bootstrap"])}))
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-$bannerReferences = if ($PSVersionTable.PSEdition -eq 'Core') {
-  @([AppDomain]::CurrentDomain.GetAssemblies() | Where-Object { $_.Location } |
-    ForEach-Object { $_.Location } | Sort-Object -Unique)
-} else {
-  @('System.Windows.Forms', 'System.Drawing')
-}
+${sources["windows-banner.ps1"].slice(sources["windows-banner.ps1"].indexOf("$bannerReferences ="), sources["windows-banner.ps1"].indexOf("Add-Type -ReferencedAssemblies $bannerReferences"))}
 Add-Type -ReferencedAssemblies $bannerReferences -TypeDefinition ([IO.File]::ReadAllText(${psQuote(byLabel.banner)}))
 'compiled-only'
 `;
@@ -100,7 +95,6 @@ test("PowerShell compatibility guards and UIA bootstrap remain intact", () => {
   assert.match(reader, /Current\.IsPassword/);
   assert.match(reader, /\$maxNodes -gt 2000/);
   assert.match(reader, /\$deadlineMs -gt 5000/);
-  assert.match(sources["windows-banner.ps1"], /\[AppDomain\]::CurrentDomain\.GetAssemblies\(\)/);
 });
 
 test("all production scripts parse in each installed Windows PowerShell host", {
@@ -183,6 +177,10 @@ test("installed hosts preserve UTF-8 and stop at read-only or mocked boundaries"
     const capture = invoke("windows-capture.ps1", ["-ProcessId", invalidPid]);
     assert.equal(capture.status, 0, `${host.name} capture: ${capture.stderr}`);
     assert.equal(JSON.parse(capture.stdout).error, "no visible window");
+
+    const wgc = invoke("windows-wgc.ps1", ["-WindowId", "0", "-ProcessId", "1"]);
+    assert.equal(wgc.status, 0, `${host.name} WGC: ${wgc.stderr}`);
+    assert.equal(JSON.parse(wgc.stdout).error, "target_mismatch");
 
     const foreground = invoke("windows-foreground.ps1", ["-ProcessId", invalidPid]);
     assert.equal(foreground.status, 0, `${host.name} foreground: ${foreground.stderr}`);

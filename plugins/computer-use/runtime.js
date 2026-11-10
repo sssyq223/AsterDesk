@@ -10,12 +10,13 @@ const { resolvePowerShell } = require("./powershell");
 const { envFor, compileAsync, UNITS } = require("./native-cache");
 const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
 const routeProtocol = require("./route-protocol");
+const { captureWindow, driverMapping, driverPoint } = require("./window-capture");
 
 const PLUGIN_VERSION = "0.5.7";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;
-// Long enough for a just-raised window to paint before PrintWindow copies it.
+// Existing driver fallback's settle delay after an authorized foreground change.
 const CAPTURE_SETTLE_MS = 180;
 // Desktop input is a lease, not a flag. A flag can be left set by any path that
 // forgot to lower it, and nothing downstream can tell "still held" from "nobody
@@ -26,12 +27,9 @@ const CAPTURE_SETTLE_MS = 180;
 // reason}. Codex uses the same model (DesktopInputLease, plus the note that a
 // plugin should scope overlays to one host turn id).
 //
-// The TTL below is a safety net, not the mechanism. The host documents event
-// delivery as best-effort with no replay, so a plugin that was mid-load can miss
-// the one event that lowers the frame; without a net that miss would restore the
-// exact bug this replaced. It is far longer than any model pause on purpose: an
-// agent thinking for minutes is still holding the desktop, and dropping the frame
-// under it would be the flicker this signal exists to avoid.
+// The TTL is only a fallback for callers without host turn identity. Tool
+// inactivity cannot end a known task: the model may still be thinking. Known
+// tasks release on the host's terminal event, replacement, or an explicit stop.
 const LEASE_TTL_MS = 15 * 60_000;
 const LEASE_SWEEP_MS = 10_000;
 // How long teardown waits for the overlay process to be verifiably gone.
@@ -408,6 +406,7 @@ function normalizeActionResult(result, action) {
 // repeat itself. `delivery=not_sent` alone does not say whether the answer is
 // "dismiss the dialog", "re-observe" or "just try again".
 function nextStepFor(action, delivery, uiChange, s, readOnly) {
+  if (["foreground_unavailable", "foreground_mismatch", "observation_required"].includes(s.code)) return "observe";
   if (readOnly) return "continue";
   if (delivery === "not_sent") {
     if (s.code === "click_blocked") return "dismiss_blocker";
@@ -421,6 +420,8 @@ function nextStepFor(action, delivery, uiChange, s, readOnly) {
 }
 
 function validateStateArgs(args) {
+  if (args.activate !== undefined && typeof args.activate !== "boolean") return "activate must be a boolean";
+  if (args.activate && (args.wait_for !== undefined || args.read_value !== undefined)) return "activate cannot be combined with a read-only wait or read_value";
   if ([false, "false"].includes(args.include_screenshot) && [false, "false"].includes(args.include_tree)) return "include_screenshot and include_tree cannot both be false";
   if (args.refresh !== undefined && typeof args.refresh !== "boolean") return "refresh must be a boolean";
   for (const [key, min, max] of [["wait_timeout_ms", 0, 30000], ["poll_interval_ms", 100, 5000]]) {
@@ -1404,6 +1405,7 @@ class ComputerUseRuntime {
     // The host turn currently driving us, from the tool-call context. Ending this
     // turn is what lowers the frame; nothing else has to guess.
     this._turn = null;
+    this._handoverActive = false;
     this.lastHandover = null;
     this.info = { version: null, exe: null };
     this._starting = null;
@@ -1443,7 +1445,7 @@ class ComputerUseRuntime {
       const nextArgs = args && typeof args === "object" ? { ...args } : {};
       const action = CONTROL_TOOLS.has(name) && name !== "get_app_state";
       const waiting = name === "get_app_state" && nextArgs.wait_for !== undefined;
-      const controlling = CONTROL_TOOLS.has(name) && !waiting;
+      const controlling = (CONTROL_TOOLS.has(name) || name === "list_apps" || name === "list_windows") && !waiting;
       let began = false;
       let mapped;
       let operationEpoch;
@@ -1616,7 +1618,27 @@ class ComputerUseRuntime {
   }
 
   async _cua(name, args, timeout = RPC_TIMEOUT_MS) {
+    // The token already binds its snapshot and index. Recent drivers reject
+    // the plugin's legacy addressing fields instead of ignoring them.
+    if (args?.element_token) {
+      const { element_index, snapshot_id, ...driverArgs } = args;
+      args = driverArgs;
+    }
+    // Newer drivers default to markdown-only trees. The runtime needs the
+    // structured rows and their exact snapshot tokens, not parsed display text.
+    if (name === "get_window_state" && args?.include_accessibility_tree !== false && this._structuredTreeFormat !== false) {
+      args = { ...args, tree_format: "elements" };
+    }
     let result = await this._rpcUnlocked("tools/call", { name, arguments: args || {} }, timeout);
+    // Older drivers may reject the added optional field. Only an explicit
+    // schema refusal permits this read-only compatibility retry.
+    if (args?.tree_format && result?.isError && !structuredOf(result).snapshot_id
+      && /(?:unknown|unexpected|unrecognized|additional).{0,120}tree_format|tree_format.{0,120}(?:unknown|unexpected|unrecognized|not allowed)/is.test(textFromResult(result))) {
+      this._structuredTreeFormat = false;
+      const { tree_format, ...legacyArgs } = args;
+      args = legacyArgs;
+      result = await this._rpcUnlocked("tools/call", { name, arguments: args }, timeout);
+    }
     // The driver ends its MCP session after an idle period and refuses every
     // tool until start_session is called explicitly. The refused call was not
     // delivered (delivery=not_sent, retry_safe=true), so reopen once and retry;
@@ -1625,6 +1647,10 @@ class ComputerUseRuntime {
       this._invalidateTrees();
       this._nativeMenuContext = null;
       await this._rpcUnlocked("tools/call", { name: "start_session", arguments: {} }, timeout);
+      this.targets.clear();
+      if (["click", "drag", "scroll", "type_text", "set_value", "press_key", "hotkey"].includes(name)) {
+        return runtimeError("observation_required", "Driver session recovered; call get_app_state before input. The refused action was not replayed.", "not_sent");
+      }
       result = await this._rpcUnlocked("tools/call", { name, arguments: args || {} }, timeout);
       if (refusalCode(result) !== "session_ended") {
         result = { ...result, structuredContent: { ...structuredOf(result), session_recovered: true } };
@@ -1794,9 +1820,12 @@ class ComputerUseRuntime {
   }
 
   async _listApps(args) {
+    const query = normalize(String(args.query || "").trim());
+    const matches = app => !query || [app.name, app.launch_path, app.path, app.title]
+      .some(value => value && normalize(value).includes(query));
     if (args.include_installed === true || args.include_installed === "true") {
       const result = await this._cua("list_apps", {});
-      const apps = this._mergeInstalledCatalog(filterRecords(structuredOf(result).apps || [], this.settings));
+      const apps = this._mergeInstalledCatalog(filterRecords(structuredOf(result).apps || [], this.settings)).filter(matches);
       const lines = [`${apps.length} app(s) (installed+running)`];
       for (const app of apps) {
         lines.push(`- ${app.name} pid=${app.pid || 0} running=${app.running} ${app.launch_path || ""}`.trim());
@@ -1817,7 +1846,7 @@ class ComputerUseRuntime {
         });
       }
     }
-    const apps = [...seen.values()];
+    const apps = [...seen.values()].filter(matches);
     const lines = [`${apps.length} running app(s). Pass include_installed=true for installed-not-running.`];
     for (const app of apps) {
       lines.push(`- ${app.name} pid=${app.pid} window_id=${app.window_id} ${app.title || ""}`.trim());
@@ -2110,6 +2139,8 @@ class ComputerUseRuntime {
     const at = new Date().toISOString();
     if (image || tree) cached.observation_id = this._observationId = (this._observationId || 0) + 1;
     if (image) {
+      cached.capture_source = "driver";
+      cached._driverImage = null;
       cached.image_version = this._imageVersion = (this._imageVersion || 0) + 1;
       cached.image_captured_at = at;
       // Remembered so a later pixel click can leave image space before it is
@@ -2354,11 +2385,14 @@ class ComputerUseRuntime {
     revision = this._observationRevision || 0;
     const target = await this._resolveTarget(args.app, args.window_id, context);
     checkWait();
+    const activation = args.activate ? await this._activateTarget(target) : null;
+    checkWait();
+    if (activation?.isError) return activation;
     this._rememberTarget(args.app, target);
     this._menuContextFor(target);
     const prev = this.targets.get(normalize(args.app)) || {};
     const query = args.query != null && args.query !== "" ? String(args.query) : "";
-    const localQuery = Boolean(query && !args.refresh && !includeScreenshot && includeTree && prev.snapshot_actionable === true && Array.isArray(prev.elements));
+    const localQuery = Boolean(query && !args.activate && !args.refresh && !includeScreenshot && includeTree && prev.snapshot_actionable === true && Array.isArray(prev.elements));
     if (localQuery) {
       const elements = filterElements(prev.elements, query);
       this._observationRevision = (this._observationRevision || 0) + 1;
@@ -2374,7 +2408,18 @@ class ComputerUseRuntime {
     const payload = { pid: target.pid, window_id: target.window_id, include_screenshot: includeScreenshot,
       include_accessibility_tree: includeTree, max_depth: Number(args.max_tree_depth) || 20,
       max_elements: Number(args.max_tree_nodes) || 400, max_dimension: MAX_IMAGE_DIMENSION };
-    const captureForeground = await this._ensureCaptureForeground(target, includeScreenshot);
+    const nativeCapture = includeScreenshot && IS_WIN ? await captureWindow(target, {
+      spawn, powershell: resolvePowerShell({}), env: this._childEnv(), checkCurrent: checkWait,
+      timeoutMs: context ? Math.max(1, Math.min(5000, context.deadline - Date.now())) : 5000,
+    }) : null;
+    checkWait();
+    if (nativeCapture && ["target_mismatch", "window_minimized", "window_hidden", "capture_geometry_changed"].includes(nativeCapture.error)) {
+      return runtimeError(nativeCapture.error, "Window capture refused; refresh the target window before continuing.", "not_sent");
+    }
+    // Keep the driver's frame to establish its coordinate mapping for subsequent
+    // input. WGC supplies the displayed image; it never requires foreground.
+    const captureForeground = nativeCapture?.ok ? null : await this._ensureCaptureForeground(target, includeScreenshot);
+    checkWait();
     let result;
     let treeError = null;
     const captureContext = context || { active: true, deadline: Date.now() + RPC_TIMEOUT_MS + 10000 };
@@ -2385,7 +2430,7 @@ class ComputerUseRuntime {
     } catch (error) {
       checkWait();
       this._nativeMenuContext = null;
-      if (!includeTree || !includeScreenshot || !uiaCaptureTimeout(error)) throw error;
+      if (!nativeCapture?.ok && (!includeTree || !includeScreenshot || !uiaCaptureTimeout(error))) throw error;
       result = runtimeError(error.code || "capture_failed", error.message);
     }
     if (includeTree && includeScreenshot && uiaCaptureTimeout(result)) {
@@ -2397,7 +2442,7 @@ class ComputerUseRuntime {
       const fallbackContext = context || { active: true, deadline: Math.min(captureContext.deadline, Date.now() + 10000) };
       // One read-only fallback; never activate the owner or repeat the action.
       try {
-        result = await this._waitStep(() => this._cua("get_window_state",
+        result = nativeCapture?.ok ? { content: [], structuredContent: {} } : await this._waitStep(() => this._cua("get_window_state",
           { ...payload, include_accessibility_tree: false }, Math.max(1, fallbackContext.deadline - Date.now())), fallbackContext);
         checkWait();
       } catch (error) {
@@ -2412,6 +2457,11 @@ class ComputerUseRuntime {
       delete screenshotState.snapshot_id;
       result = { ...result, structuredContent: screenshotState };
     }
+    if (captureFailed(result) && nativeCapture?.ok) {
+      treeError = { ...structuredOf(result), message: textFromResult(result) };
+      result = { content: [], structuredContent: { tree_unavailable: true, tree_error: treeError,
+        tree_actionable: false, snapshot_actionable: false, elements_complete: false } };
+    }
     if (captureFailed(result)) {
       this._nativeMenuContext = null;
       return result ? { ...result, isError: true,
@@ -2419,7 +2469,7 @@ class ComputerUseRuntime {
         : runtimeError("capture_failed", "Empty window state");
     }
     let structured = structuredOf(result);
-    if (!treeError && !context && includeScreenshot && structured.screenshot_error) {
+    if (!nativeCapture?.ok && !treeError && !context && includeScreenshot && structured.screenshot_error) {
       // Same contract as every other raise: only while the session is handed over,
       // and only through the helper that reports whether the window actually landed.
       const raised = await this._ensureCaptureForeground(target, true);
@@ -2457,21 +2507,20 @@ class ComputerUseRuntime {
       && typeof structured.snapshot_id === "string" && Boolean(structured.snapshot_id);
     const keepSnapshot = freshTree || truncatedTree;
     if (includeTree && (!complete || !treeHasMenu(structured.elements || []))) this._nativeMenuContext = null;
-    const image0 = includeScreenshot ? imageFromResult(result) : null;
-    // A blank frame must arrive with an explanation attached. Without one the
-    // caller invents a reason, and the reason it invents ("still rendering,
-    // wait") is the one that never converges -- 网易云 is CEF, so PrintWindow
-    // returns an empty surface on every attempt, forever.
+    const driverImage = includeScreenshot ? imageFromResult(result) : null;
+    const image0 = nativeCapture?.ok ? nativeCapture.image : driverImage;
+    if (nativeCapture?.ok) {
+      structured = { ...structured };
+      if (structured.screenshot_error) structured.driver_capture_error = structured.screenshot_error;
+      for (const key of ["screenshot_error", "screenshot_png_b64", "screenshot_png_base64", "screenshot_base64", "screenshot"]) delete structured[key];
+    }
+    // Describe image quality without inferring a backend or occlusion from pixels.
     let captureHealth = includeScreenshot ? assessScreenshot(image0, args, target, { foreground: captureForeground === true }) : null;
     let image = image0;
     let captureRetried = false;
-    let captureSource = "driver";
-    // Raising a window and capturing it in the same breath returns an empty
-    // surface: PrintWindow copies what has been painted, and a window that just
-    // came forward has not repainted yet. When the raise was ours, re-capture once
-    // before saying anything -- a blank *right after a raise* is not a fact about
-    // the app, and reporting it as one sends the caller off to the tree for no
-    // reason. 网易云 showed exactly this: white on the raising call, real the next.
+    let captureSource = image ? (nativeCapture?.ok ? "wgc" : "driver") : prev.capture_source || "driver";
+    // Preserve the driver's existing single post-raise retry. WGC never raises
+    // the window and never enters this branch.
     if (includeScreenshot && captureForeground === true && captureHealth
       && captureHealth.verdict === "blank") {
       captureRetried = true;
@@ -2485,14 +2534,9 @@ class ComputerUseRuntime {
         else if (recheck) captureHealth = recheck;
       }
     }
-    // Still blank? For a Chromium-family app the window bitmap is the wrong tool,
-    // not a broken one. Measured with 网易云 covered by a TOPMOST full-screen
-    // window: PrintWindow returned a 37KB pure-white surface and no amount of
-    // waiting helped (waiting is about paint, and a covered CEF window reports an
-    // empty surface regardless), while CDP answered the same moment with a real
-    // 833KB frame in 328ms. A window cannot be raised above a TOPMOST window
-    // either, so "raise it and try again" is not available as an answer here.
-    if (includeScreenshot && captureHealth && captureHealth.verdict === "blank") {
+    // CDP remains a page-only fallback for an unhealthy driver frame. It does
+    // not replace a WGC window frame or prove why the driver frame was blank.
+    if (captureSource !== "wgc" && includeScreenshot && captureHealth && captureHealth.verdict === "blank") {
       const viaChannel = await this._protocolScreenshot(target).catch(() => null);
       if (viaChannel && viaChannel.image) {
         image = viaChannel.image;
@@ -2500,6 +2544,7 @@ class ComputerUseRuntime {
         captureSource = "cdp";
       }
     }
+    checkWait();
     const capturedAt = new Date().toISOString();
     const origin = originFromBounds(structured.window_bounds) || originFromBounds(target.window_bounds) || originFromBounds(prev.window_bounds);
     const elements = includeTree ? (query ? filterElements(structured.elements || [], query) : structured.elements || []) : [];
@@ -2510,9 +2555,11 @@ class ComputerUseRuntime {
     // interpreted as 1279x906 -- and point somewhere the agent never aimed at. The
     // image that ships is the one whose size is authoritative.
     const shipped = imageSize(image);
-    const useImageSize = captureSource === "cdp" && shipped.width > 0 && shipped.height > 0;
+    const useImageSize = captureSource !== "driver" && shipped.width > 0 && shipped.height > 0;
     const remembered = { ...target,
-      window_bounds: structured.window_bounds || target.window_bounds || prev.window_bounds,
+      window_bounds: nativeCapture?.ok ? nativeCapture.window_bounds : structured.window_bounds || target.window_bounds || prev.window_bounds,
+      _driverImage: nativeCapture?.ok && captureTargetMatch && captureHealth?.trustworthy !== false
+        ? driverMapping(nativeCapture, structured, driverImage) : null,
       screenshot_width: useImageSize
         ? shipped.width
         : (structured.screenshot_width || shipped.width || prev.screenshot_width),
@@ -2544,8 +2591,13 @@ class ComputerUseRuntime {
       this._noteIdleMarkers(args.app, remembered.elements, remembered.tree_version);
     }
     structured = { ...structured, ...observationFields(remembered), _capture_target_match: captureTargetMatch,
+      ...(activation ? { activation: activation.structuredContent.activation } : {}),
       ...(treeStale ? { tree_stale: true } : {}), ...(imageStale ? { image_stale: true } : {}),
       ...(captureSource === "cdp" ? { capture_source: "protocol" } : {}),
+      ...(captureSource === "wgc" ? { capture_source: "wgc", window_bounds: remembered.window_bounds,
+        screenshot_width: remembered.screenshot_width, screenshot_height: remembered.screenshot_height,
+        pixel_coordinates_available: Boolean(remembered._driverImage) } : {}),
+      ...(nativeCapture && !nativeCapture.ok ? { capture_fallback: { source: "wgc", reason: nativeCapture.error } } : {}),
       ...(captureHealth && captureHealth.verdict !== "ok" ? { capture: captureHealth } : {}),
       ...(query ? { query, query_local: false, elements_complete: false, tree_markdown: compactElements(elements) } : {}) };
     if (userTouched) {
@@ -2556,27 +2608,16 @@ class ComputerUseRuntime {
     if (includeTree && freshTree) structured.elements = elements;
     if (!includeTree) { delete structured.elements; delete structured.tree_markdown; }
     const size = image ? imageSize(image) : { width: 0, height: 0 };
-    // A frame the health check has already ruled untrustworthy is not attached.
-    //
-    // Attaching it was worse than attaching nothing: an empty white PNG looks like a
-    // valid screenshot, so the agent reasons about pixels that are not there and
-    // concludes the app, the plugin, or the screen itself is broken. Measured on
-    // 网易云: the driver's PrintWindow route returns pure white for CEF in every
-    // window state and with every flag, so that route has no frame to give at all --
-    // the next move is the CDP port or the accessibility tree, not another capture.
-    //
-    // Codex draws the line the same way: a minimised or invisible window is refused
-    // with "window is minimized; call activate_window" rather than answered with a
-    // frame. The verdict, reason and next step stay in structuredContent.capture and
-    // in the meta line, so withholding the image loses nothing but the false
-    // impression that there is one.
+    // Withhold frames rejected by the existing conservative quality heuristic.
+    // A blank verdict is not evidence that the window was occluded.
     const imageWithheld = Boolean(image && captureHealth && captureHealth.trustworthy === false);
     const meta = [`app=${target.app} snapshot_id=${remembered.snapshot_id || ""}`, observationText(remembered),
       // The build id belongs in every observation: a stale plugin process answers
       // flawlessly with the old behaviour, so "did my reload take" is otherwise
       // unknowable from the outside -- and this file never hot reloads.
       `cua=${PLUGIN_VERSION}`,
-      captureSource === "cdp" ? "via=protocol" : null,
+      captureSource === "cdp" ? "via=protocol" : captureSource === "wgc" ? "via=wgc" : null,
+      captureSource === "wgc" && !remembered._driverImage ? "pixels=unavailable(driver coordinate frame unverified; use element_index)" : null,
       captureForeground === true ? "raised=foreground" : null,
       captureRetried ? "captures=2" : null,
       treeStale ? "tree_state=stale(earlier capture, not refreshed)" : null,
@@ -2584,12 +2625,12 @@ class ComputerUseRuntime {
       captureNote(captureHealth),
       // Why the protocol channel did not answer. Without this the observation says
       // only "blank", which is equally consistent with "never tried".
-      this._protocolDecline && captureSource !== "cdp"
+      this._protocolDecline && captureSource === "driver"
         ? `protocol=declined(${this._protocolDecline.why}${this._protocolDecline.detail ? ": " + this._protocolDecline.detail : ""})`
         : null,
       structured.degraded ? `degraded=${structured.degraded_reason || true}` : null,
       includeTree ? `elements=${elements.length}` : "tree omitted", query ? `query=${query}` : null].filter(Boolean).join(" ");
-    const text = [meta, includeTree ? trimTreeText(compactElements(elements) || structured.tree_markdown) : null,
+    const text = [meta, activation ? "activation=foreground (verified before capture)" : null, includeTree ? trimTreeText(compactElements(elements) || structured.tree_markdown) : null,
       treeError ? `tree unavailable: ${treeError.message || JSON.stringify(treeError)}` : null,
       imageWithheld ? `screenshot withheld: ${captureHealth.reason} -- ${captureHealth.hint || captureHealth.detail || "not trustworthy"}` : null,
       includeScreenshot && !image ? `screenshot unavailable: ${structured.screenshot_error || "missing from driver result"}` : null].filter(Boolean).join("\n");
@@ -2692,8 +2733,11 @@ class ComputerUseRuntime {
     } else if (args.x != null && args.y != null) {
       const x = Number(args.x);
       const y = Number(args.y);
-      payload.x = x;
-      payload.y = y;
+      const point = driverPoint(cached, x, y);
+      if (!point) return runtimeError("capture_coordinate_mapping_unavailable",
+        "Pixel coordinates cannot be mapped to the driver's capture; use a fresh element_index.", "not_sent");
+      payload.x = point.x;
+      payload.y = point.y;
       // Pixel clicks stay allowed, but the cached tree is not trusted for the
       // hit test or the AX upgrade once a human has used the machine.
       const native = imageToNativePoint(cached, x, y);
@@ -2776,13 +2820,18 @@ class ComputerUseRuntime {
 
   async _drag(args, observe) {
     const target = await this._resolveTarget(args.app, args.window_id);
+    const cached = this.targets.get(normalize(args.app)) || {};
+    const from = driverPoint(cached, args.from_x, args.from_y);
+    const to = driverPoint(cached, args.to_x, args.to_y);
+    if (!from || !to) return runtimeError("capture_coordinate_mapping_unavailable",
+      "Drag coordinates cannot be mapped to the driver's capture; refresh the window state.", "not_sent");
     return this._cuaAction("drag", {
       pid: target.pid,
       window_id: target.window_id,
-      from_x: Number(args.from_x),
-      from_y: Number(args.from_y),
-      to_x: Number(args.to_x),
-      to_y: Number(args.to_y),
+      from_x: from.x,
+      from_y: from.y,
+      to_x: to.x,
+      to_y: to.y,
     }, observe);
   }
   async _typeText(args, observe) {
@@ -3110,6 +3159,14 @@ class ComputerUseRuntime {
       "Control session stopped or changed during paste preparation; no paste sent", "not_sent");
     const target = await this._resolveTarget(args.app, args.window_id);
     if (cancelled()) return cancellation();
+    // Preserve owned popup focus. Prepare foreground through the driver before
+    // the single native paste, rather than relying on a background helper to
+    // acquire foreground with SetForegroundWindow alone.
+    if (IS_WIN && this._readTargetFocus(target)?.target_foreground === false) {
+      const activation = await this._activateTarget(target);
+      if (cancelled()) return cancellation();
+      if (activation.isError) return activation;
+    }
     if (!args.pasteOnly) {
       const value = String(args.text ?? "");
       const clip = await this._cua("clipboard_write", { text: value }).catch(() => null);
@@ -3321,14 +3378,17 @@ class ComputerUseRuntime {
       this._nativeMenuContext = null;
       this._failAll(new Error(why));
       this.child = null;
-      // The driver dying ends the hand-over with it: drop the lease and take the
-      // frame down through the same verified path stop() uses, so a crash cannot
-      // leave the overlay standing with nobody accountable for it.
+      // A driver failure invalidates input state, not the host task. Keep its
+      // indicator and independent heartbeat up while the agent decides how to
+      // recover or report the error. Unattributed callers retain crash teardown.
       this._controlDepth = 0;
       this.releaseInputLease();
-      this._clearLeaseSweep();
-      this._stopFrame();
-      void this.drainOverlayTeardown();
+      if (!this._taskHandoverActive()) {
+        this._handoverActive = false;
+        this._clearLeaseSweep();
+        this._stopFrame();
+        void this.drainOverlayTeardown();
+      }
       if (this.status !== "stopped") {
         this.status = "error";
         this.lastError = why;
@@ -3432,6 +3492,7 @@ class ComputerUseRuntime {
   // interruption -- telling the model "the user pressed Esc" when nobody did would
   // make it report something false about the person it is working for.
   stop(reason, { source } = {}) {
+    this._handoverActive = false;
     this._controlDepth = 0;
     this._inflight = 0;
     this.releaseInputLease();
@@ -3554,18 +3615,39 @@ class ComputerUseRuntime {
     return result;
   }
 
-  // Pixels need the window on top; trees do not.
-  //
-  // Measured on 网易云: unoccluded the driver returns a real 1567x1110 frame in
-  // ~630ms. Covered by a white window, and again by a red one, it returned pure
-  // white both times -- PrintWindow hands back an empty surface for a covered CEF
-  // window, which is why "raise it and retry" is the useful instruction and
-  // "wait for it to render" is not.
-  //
-  // The blue frame is the hand-over signal: while it is up the user has given
-  // the desktop to the agent, so raising the target is the contract rather than
-  // an interruption. ESC still stops the session, and the human-input guard
-  // still fires, so this cannot fight the user for focus indefinitely.
+  // Compatibility path for driver capture only; WGC does not need activation.
+  _readTargetFocus(target) {
+    return readFocusState(this._childEnv(), target.window_id, target.pid);
+  }
+
+  async _activateTarget(target) {
+    const epoch = this._sessionEpoch || 0;
+    const current = () => !this.stoppedByUser && epoch === (this._sessionEpoch || 0);
+    if (!current()) return runtimeError("session_changed", "Control stopped or changed; no activation sent", "not_sent");
+    let focus = this._readTargetFocus(target);
+    let attempted = false;
+    let driver;
+    if (focus?.target_foreground !== true) {
+      attempted = true;
+      try { driver = await this._cua("bring_to_front", { pid: target.pid, window_id: target.window_id }); }
+      catch { /* Verify actual foreground below, without replaying input. */ }
+      if (!current()) return runtimeError("session_changed", "Control stopped or changed during activation; no input sent", "not_sent");
+      focus = this._readTargetFocus(target);
+    }
+    const s = structuredOf(driver);
+    const verified = focus?.target_foreground === true
+      || (!focus && !driver?.isError && Number(s.now_fg_hwnd) === Number(target.window_id));
+    const activation = { status: verified ? "foreground" : "unavailable", attempted,
+      target_hwnd: target.window_id, foreground_hwnd: focus?.foreground_hwnd ?? s.now_fg_hwnd ?? null };
+    if (!verified) {
+      const result = runtimeError("foreground_unavailable", "Target activation could not be verified; no input sent. Inspect the blocking window before continuing.", "not_sent");
+      result.structuredContent.activation = activation;
+      return result;
+    }
+    return { content: [], structuredContent: { activation } };
+  }
+
+  // Preserve the existing hand-over gate for any foreground change.
   async _ensureCaptureForeground(target, includeScreenshot) {
     if (!includeScreenshot) return null;
     if (this.stoppedByUser) return null;
@@ -3577,9 +3659,7 @@ class ComputerUseRuntime {
       const result = await this._cua("bring_to_front", { pid, window_id: windowId });
       const structured = structuredOf(result);
       if (structured.landed_on_target === false) return false;
-      // The capture follows immediately, and a just-raised window has not
-      // repainted yet: PrintWindow copies painted content, so a zero wait buys an
-      // empty surface and a "blank" verdict that is about timing, not the app.
+      // Retain the driver's existing settle delay without assuming its backend.
       await sleep(CAPTURE_SETTLE_MS);
       return true;
     } catch {
@@ -3720,6 +3800,7 @@ class ComputerUseRuntime {
   }
 
   beginControl(owner) {
+    this._handoverActive = true;
     this._controlDepth += 1;
     this._lastToolAt = Date.now();
     this.acquireInputLease(owner);
@@ -3736,11 +3817,8 @@ class ComputerUseRuntime {
     this._lastToolAt = Date.now();
     this._controlDepth = Math.max(0, this._controlDepth - 1);
     // The blue frame is a session-level signal, not a per-action flash. Stopping
-    // it 400ms after every action made it invisible once actions got fast (~150ms
-    // per click), so the overlay strobed instead of indicating control. It goes up
-    // on the first control action and stays until the runtime stops -- and since
-    // "stays" is what used to outlive the session, the lease sweep below is now
-    // what ends it.
+    // it after each action makes thinking and tool switches look like task
+    // completion. Only release the per-call input lease here, not the hand-over.
     if (this._controlDepth === 0) this.releaseInputLease();
   }
 
@@ -3777,10 +3855,8 @@ class ComputerUseRuntime {
     return { released: true, held_ms: Math.max(0, Date.now() - held.acquiredAt) };
   }
 
-  // The sweep exists for the one case no tool call can report: the hand-over is
-  // still standing but the agent stopped using it. Tool calls renew the clock, so
-  // an active session never expires; nothing in flight plus no call for LEASE_TTL_MS
-  // means the desktop is ours for no reason, and that is what gets taken back.
+  // Keep a known task's indicator alive even if the helper exits between calls.
+  // Only unattributed callers use the inactivity fallback.
   _armLeaseSweep() {
     if (this._leaseTimer || !this.banner || !this.banner.active) return;
     this._leaseTimer = setInterval(() => this._checkLease(), LEASE_SWEEP_MS);
@@ -3800,6 +3876,15 @@ class ComputerUseRuntime {
   }
 
   _checkLease() {
+    if (this._taskHandoverActive()) {
+      // Escape recorded by an adopted helper must also interrupt during thinking.
+      if (this.banner?.takeEscape?.()) {
+        this.stop("stopped by Esc", { source: "escape" });
+        return;
+      }
+      if (!this.banner?.active) this.ensureBanner(this._bannerText());
+      return;
+    }
     const frameUp = Boolean(this.banner && this.banner.active);
     if (!frameUp) {
       this._clearLeaseSweep();
@@ -3818,6 +3903,11 @@ class ComputerUseRuntime {
   }
 
   // ---- turn scope --------------------------------------------------------
+
+  _taskHandoverActive() {
+    return Boolean(this._handoverActive && this._turn?.sessionId && this._turn?.turnId
+      && !this.stoppedByUser && this.status !== "stopped");
+  }
 
   noteTurn(turn) {
     const sessionId = turn && turn.sessionId ? String(turn.sessionId) : null;
@@ -3875,6 +3965,7 @@ class ComputerUseRuntime {
   // separate decision owned by stop() and handleTurnEnded(); this only returns the
   // desktop.
   releaseHandover(reason) {
+    this._handoverActive = false;
     const idle = this.leaseIdleMs();
     const held = this._lease;
     const wasUp = Boolean(this.banner && this.banner.active);
@@ -3912,8 +4003,7 @@ class ComputerUseRuntime {
     // launch and is the only way to be certain the overlay is gone.
     //
     // This does not touch `status`. Ending a hand-over returns the desktop; it does
-    // not cancel the task. A lease that expires while the agent is still thinking
-    // must leave the runtime runnable, so only the driver process goes.
+    // not cancel the task. Only the driver process goes; a later task can start it.
     if (wasUp || held) {
       this._killChild();
     }
@@ -3921,7 +4011,7 @@ class ComputerUseRuntime {
   }
 
   ensureBanner(text) {
-    if (this.status !== "running") return;
+    if (this.status !== "running" && !this._taskHandoverActive()) return;
     this.banner.start({
       env: this._childEnv(),
       text,
@@ -4197,6 +4287,18 @@ function presentResult(result, opts = {}) {
       const size = imageSize(detail);
       diagnostics.region_crop.detail_mapping = { origin_x: used.x, origin_y: used.y,
         source_width: used.width, source_height: used.height, attached_width: size.width, attached_height: size.height };
+      if (size.width > 0 && size.height > 0) {
+        text += `\n[detail attached=${size.width}x${size.height}; source_x=${used.x}+detail_x*${used.width}/${size.width}; source_y=${used.y}+detail_y*${used.height}/${size.height}]`;
+      }
+    }
+    if (full) {
+      const original = imageSize(source);
+      const attached = imageSize(full);
+      if (original.width > 0 && original.height > 0 && attached.width > 0 && attached.height > 0) {
+        diagnostics.region_crop.overview_mapping = { source_width: original.width, source_height: original.height,
+          attached_width: attached.width, attached_height: attached.height };
+        text += `\n[full overview attached=${attached.width}x${attached.height}; source coordinates=${original.width}x${original.height}; source_x=overview_x*${original.width}/${attached.width}; source_y=overview_y*${original.height}/${attached.height}. region_* and clicks use source coordinates, not displayed overview pixels.]`;
+      }
     }
   } else {
     if (opts.region) {

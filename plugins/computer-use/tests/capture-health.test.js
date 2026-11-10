@@ -103,19 +103,19 @@ test("an unparseable payload is unknown, never blank", () => {
 });
 
 // --- verdicts --------------------------------------------------------------
-test("a blank frame on a composited engine says so, and says retrying is futile", () => {
+test("a blank frame on a composited engine does not prove occlusion", () => {
   const health = assessCapture(
     { type: "image", data: white.toString("base64") },
     { engine: { chromium: true, engine: "cef" } },
   );
   assert.equal(health.verdict, "blank");
-  assert.equal(health.reason, "window_occluded");
+  assert.equal(health.reason, "blank_capture");
   assert.equal(health.engine, "cef");
   assert.equal(health.trustworthy, false);
   // Measured: an unoccluded capture of the same window works, so raising it
   // and retrying is a real fix, not a hope.
-  assert.equal(health.retry_helps, true);
-  assert.equal(health.next, "bring_to_front_then_retry");
+  assert.equal(health.retry_helps, false);
+  assert.equal(health.next, "use_tree_or_protocol");
 });
 
 test("a blank frame on an already-foreground window stops recommending retries", () => {
@@ -128,14 +128,14 @@ test("a blank frame on an already-foreground window stops recommending retries",
   assert.equal(health.next, "use_tree_or_protocol");
 });
 
-test("a blank frame on an unknown engine still allows a foreground retry", () => {
+test("a blank frame on an unknown engine does not prescribe focus changes", () => {
   const health = assessCapture(
     { type: "image", data: white.toString("base64") },
     { engine: { chromium: null, engine: null } },
   );
-  assert.equal(health.reason, "window_occluded");
-  assert.equal(health.retry_helps, true);
-  assert.equal(health.next, "bring_to_front_then_retry");
+  assert.equal(health.reason, "blank_capture");
+  assert.equal(health.retry_helps, false);
+  assert.equal(health.next, "use_tree_or_protocol");
 });
 
 test("a missing image is named, not silently absent", () => {
@@ -157,10 +157,10 @@ test("the warning line names the reason and the next move", () => {
     { engine: { chromium: true, engine: "cef" } },
   ));
   assert.match(note, /capture=blank/);
-  assert.match(note, /reason=window_occluded/);
+  assert.match(note, /reason=blank_capture/);
   assert.match(note, /NOT trustworthy/);
-  assert.match(note, /foreground retry may help/);
-  assert.match(note, /bring_to_front_then_retry/);
+  assert.match(note, /cause unverified/);
+  assert.match(note, /use_tree_or_protocol/);
 });
 
 // --- runtime wiring --------------------------------------------------------
@@ -177,6 +177,10 @@ function fixture(screenshotPng, options = {}) {
       if (name === "./powershell") return { resolvePowerShell: () => "powershell.exe" };
       if (name === "./overlay") return { ControlBanner: class {} };
       if (name === "./cua") return {};
+      if (name === "./window-capture" && options.wgc) return {
+        ...require("../window-capture"),
+        captureWindow: async () => typeof options.wgc === "function" ? options.wgc() : options.wgc,
+      };
       // This fixture is about how the *driver's* frame is labelled. The protocol
       // channel answers a different question, so it stays off unless a test asks
       // for it -- and when it is asked for, it must obey the hand-over gate.
@@ -223,7 +227,7 @@ function fixture(screenshotPng, options = {}) {
     if (name === "get_window_state") {
       return {
         content: screenshotPng ? [{ type: "image", mimeType: "image/png", data: screenshotPng.toString("base64") }] : [],
-        structuredContent: { snapshot_id: "snap-1", elements: [button] },
+        structuredContent: { snapshot_id: "snap-1", elements: [button], ...options.driverState },
       };
     }
     if (name === "bring_to_front") {
@@ -245,6 +249,149 @@ function fixture(screenshotPng, options = {}) {
 
 const textOf = (result) => (result.content || []).filter((i) => i.type === "text").map((i) => i.text).join("\n");
 
+const wgcFrame = () => ({ ok: true, source: "wgc", image: { type: "image", mimeType: "image/png", data: ui.toString("base64") },
+  window_bounds: { x: 20, y: 30, width: 480, height: 360 }, width: 240, height: 180 });
+
+test("driver markdown default cannot silently disable actionable WGC trees", async () => {
+  const f = fixture(white, { wgc: wgcFrame() });
+  delete f.runtime._cua;
+  f.runtime._rpcUnlocked = async (_method, { arguments: args }) => ({
+    structuredContent: { pid: 42, window_id: 100, snapshot_id: "s00000001", elements_complete: true,
+      ...(args.tree_format === "elements" ? { elements: [{ ...button, element_token: "s00000001:1" }] }
+        : { tree_format: "markdown", tree_markdown: '- [1] Button "Play" [actions=[invoke]]' }) },
+  });
+  const result = await f.runtime._getAppState({ app: "cloudmusic.exe" });
+  assert.equal(result.structuredContent.snapshot_actionable, true);
+  assert.equal(f.runtime._elementFields("cloudmusic.exe", 1).element_token, "s00000001:1");
+});
+
+test("installed app discovery filters names and paths before publishing the catalog", async () => {
+  const f = fixture(null);
+  f.runtime._mergeInstalledCatalog = apps => apps;
+  f.runtime._cua = async () => ({ structuredContent: { apps: [
+    { name: "网易云音乐", launch_path: "D:\\Music\\cloudmusic.exe", running: false },
+    ...Array.from({ length: 322 }, (_, i) => ({ name: `Unrelated ${i}`, launch_path: `C:\\Apps\\${i}.exe`, running: false })),
+  ] } });
+  const result = await f.runtime._listApps({ include_installed: true, query: "网易云" });
+  assert.equal(result.structuredContent.apps.length, 1);
+  assert.equal(result.structuredContent.apps[0].name, "网易云音乐");
+  assert.ok(JSON.stringify(result).length < 1000);
+  assert.equal((await f.runtime._listApps({ include_installed: true, query: "cloudmusic.exe" })).structuredContent.apps.length, 1);
+  assert.equal((await f.runtime._listApps({ include_installed: true })).structuredContent.apps.length, 323);
+});
+
+test("WGC serves the observation without raising the covered window or trying CDP", async () => {
+  const f = fixture(white, { wgc: wgcFrame(), controlDepth: 1, protocol: true, protocolFrame: white });
+  const result = await f.runtime.callTool("get_app_state", { app: "cloudmusic.exe" }, {});
+  assert.equal(result.structuredContent.capture_source, "wgc");
+  assert.equal(result.content.find(i => i.type === "image").data, ui.toString("base64"));
+  assert.ok(!f.calls.includes("bring_to_front"));
+  assert.ok(!f.calls.includes("protocol_capture"));
+  assert.equal(f.runtime.targets.get("cloudmusic.exe").screenshot_width, 240);
+});
+
+test("explicit interactive observation activates before WGC and verifies foreground", async () => {
+  const order = [];
+  const f = fixture(white, { wgc: () => { order.push("wgc"); return wgcFrame(); } });
+  let front = false;
+  f.runtime._readTargetFocus = () => ({ ok: true, target_foreground: front });
+  const cua = f.runtime._cua;
+  f.runtime._cua = async (name, args) => {
+    if (name === "bring_to_front") { order.push("activate"); front = true; }
+    return cua(name, args);
+  };
+  const result = await f.runtime._getAppState({ app: "cloudmusic.exe", activate: true });
+  assert.equal(order.join(","), "activate,wgc");
+  assert.equal(result.structuredContent.activation.status, "foreground");
+});
+
+test("activation refusal stops before capture and is not reported as success", async () => {
+  const f = fixture(white, { wgc: wgcFrame() });
+  f.runtime._readTargetFocus = () => ({ ok: true, target_foreground: false, foreground_hwnd: 900 });
+  const result = await f.runtime._getAppState({ app: "cloudmusic.exe", activate: true });
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.code, "foreground_unavailable");
+  assert.equal(f.calls.filter(n => n === "bring_to_front").length, 1);
+  assert.ok(!f.calls.includes("get_window_state"));
+});
+
+test("activation preserves a verified target-owned popup without raising the owner", async () => {
+  const f = fixture(white, { wgc: wgcFrame() });
+  f.runtime._readTargetFocus = () => ({ ok: true, target_foreground: true, exact_target_foreground: false });
+  const result = await f.runtime._getAppState({ app: "cloudmusic.exe", activate: true });
+  assert.equal(result.structuredContent.activation.status, "foreground");
+  assert.ok(!f.calls.includes("bring_to_front"));
+});
+
+test("activation cannot be combined with a read-only wait", async () => {
+  const f = fixture(white);
+  const result = await f.runtime._getAppState({ app: "cloudmusic.exe", activate: true, wait_for: { kind: "text_present", text: "Play" } });
+  assert.equal(result.structuredContent.code, "validation_error");
+  assert.deepEqual(f.calls, []);
+});
+
+test("WGC cannot authorize a pixel click without a matching driver coordinate frame", async () => {
+  const f = fixture(white, { wgc: wgcFrame() });
+  await f.runtime.callTool("get_app_state", { app: "cloudmusic.exe" }, {});
+  const result = await f.runtime.callTool("click", { app: "cloudmusic.exe", x: 100, y: 80 }, {});
+  assert.equal(result.structuredContent.code, "capture_coordinate_mapping_unavailable");
+  assert.equal(result.structuredContent.delivery, "not_sent");
+  assert.ok(!f.calls.includes("click"));
+});
+
+test("a WGC result from a replaced session cannot populate the observation cache", async () => {
+  let runtime;
+  const f = fixture(white, { wgc: () => { runtime._sessionEpoch = 1; return wgcFrame(); } });
+  runtime = f.runtime;
+  await assert.rejects(runtime._getAppState({ app: "cloudmusic.exe" }), { code: "session_changed" });
+  assert.equal(runtime.targets.get("cloudmusic.exe").image_version, undefined);
+});
+
+test("WGC observation maps a subsequent pixel click into the driver's smaller frame", async () => {
+  const small = makePng(120, 90, () => [255, 255, 255]);
+  const shot = wgcFrame();
+  const f = fixture(small, { wgc: shot, driverState: { window_bounds: shot.window_bounds, screenshot_error: "blank" } });
+  const result = await f.runtime.callTool("get_app_state", { app: "cloudmusic.exe" }, {});
+  assert.equal(result.structuredContent.pixel_coordinates_available, true);
+  assert.equal(result.structuredContent.screenshot_error, undefined);
+  assert.equal(result.structuredContent.driver_capture_error, "blank");
+  let delivered;
+  f.runtime._cuaAction = async (name, payload) => { delivered = { name, payload }; return { content: [], structuredContent: { delivery: "sent" } }; };
+  await f.runtime.callTool("click", { app: "cloudmusic.exe", x: 100, y: 80 }, {});
+  assert.equal(delivered.name, "click");
+  assert.equal(delivered.payload.x, 50);
+  assert.equal(delivered.payload.y, 40);
+});
+
+test("tree-only refresh retains WGC image identity but revokes its driver mapping", async () => {
+  const shot = wgcFrame();
+  const f = fixture(white, { wgc: shot, driverState: { window_bounds: shot.window_bounds } });
+  await f.runtime._getAppState({ app: "cloudmusic.exe" });
+  assert.ok(f.runtime.targets.get("cloudmusic.exe")._driverImage);
+  await f.runtime._getAppState({ app: "cloudmusic.exe", include_screenshot: false });
+  const cached = f.runtime.targets.get("cloudmusic.exe");
+  assert.equal(cached.capture_source, "wgc");
+  assert.equal(cached._driverImage, null);
+});
+
+test("WGC preserves an image and reports unavailable tree on driver timeout", async () => {
+  const f = fixture(white, { wgc: wgcFrame() });
+  f.runtime._cua = async () => { throw Object.assign(new Error("UIA timed out"), { code: "timeout" }); };
+  const result = await f.runtime._getAppState({ app: "cloudmusic.exe" });
+  assert.equal(result.structuredContent.capture_source, "wgc");
+  assert.equal(result.structuredContent.tree_unavailable, true);
+  assert.equal(result.structuredContent.tree_actionable, false);
+  assert.equal(result.structuredContent.pixel_coordinates_available, false);
+  assert.equal(result.content.find(i => i.type === "image").data, ui.toString("base64"));
+});
+
+test("a minimized native target is refused without activation or another capture backend", async () => {
+  const f = fixture(white, { wgc: { ok: false, error: "window_minimized" }, controlDepth: 1 });
+  const result = await f.runtime._getAppState({ app: "cloudmusic.exe" });
+  assert.equal(result.structuredContent.code, "window_minimized");
+  assert.deepEqual(f.calls, []);
+});
+
 test("a blank observation surfaces the verdict in the structured payload", async () => {
   const { runtime } = fixture(white);
   const result = await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
@@ -252,8 +399,8 @@ test("a blank observation surfaces the verdict in the structured payload", async
   assert.ok(capture, "blank capture must be labelled");
   assert.equal(capture.verdict, "blank");
   assert.equal(capture.trustworthy, false);
-  assert.equal(capture.retry_helps, true);
-  assert.equal(capture.reason, "window_occluded");
+  assert.equal(capture.retry_helps, false);
+  assert.equal(capture.reason, "blank_capture");
   assert.equal(capture.png_reason, "uniform_white");
 });
 test("a blank observation also warns in the text channel", async () => {
@@ -319,12 +466,12 @@ test("blank after a successful raise is named as a foreground blank", async () =
   assert.equal(capture.next, "use_tree_or_protocol");
 });
 
-test("blank after a refused raise still advises raising again", async () => {
+test("blank after a refused raise does not prescribe another raise", async () => {
   const { runtime } = fixture(white, { controlDepth: 1, landedOnTarget: false });
   const result = await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
   const capture = result.structuredContent.capture;
-  assert.equal(capture.reason, "window_occluded");
-  assert.equal(capture.retry_helps, true);
+  assert.equal(capture.reason, "blank_capture");
+  assert.equal(capture.retry_helps, false);
 });
 
 // --- protocol channel authorisation ---------------------------------------
@@ -375,7 +522,7 @@ test("a blank frame is withheld instead of being handed back as an image", async
   const images = (result.content || []).filter((i) => i.type === "image");
   assert.equal(images.length, 0, "an untrustworthy frame must not be attached");
   // Withholding the pixels must not withhold the reason or the next step.
-  assert.match(textOf(result), /screenshot withheld: window_occluded/);
+  assert.match(textOf(result), /screenshot withheld: blank_capture/);
   assert.equal(result.structuredContent.capture.verdict, "blank");
   assert.equal(result.structuredContent.capture.trustworthy, false);
   // And the tree is still delivered -- the agent has something to act on.

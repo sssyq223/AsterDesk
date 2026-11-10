@@ -93,7 +93,8 @@ async function onLoad() {
   // reaches a terminal state. This is the signal that ends the hand-over: no
   // timer has to guess whether the agent is thinking or gone, and the blue frame
   // stops outliving the work that raised it. Delivery is documented as
-  // best-effort, which is why the runtime keeps a long safety net as well.
+  // best-effort; a replacement turn or explicit stop also releases the indicator.
+  // Tool inactivity alone never expires a known, still-active turn.
   registerTurnEndListener();
   // Compile the native helper assemblies in the background once the plugin is
   // live. Each keystroke otherwise pays ~263ms of C# compilation; after this it
