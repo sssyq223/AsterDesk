@@ -63,6 +63,8 @@ function ChoiceDialog({ titleId, onClose, onMove, children }: {
 type DraftAnswer = { values: string[]; customSelected: boolean; customText: string; skipped: boolean };
 type QuestionCardProps = {
   request: { requestId: string; questions: AskToolQuestion[] }; queued?: number; t: Translate;
+  /** Host-selected layout; option metadata does not override an inline surface. */
+  presentation?: "inline" | "comparison";
   onSubmit(answers: Array<string[] | null>): Promise<void>; onError(error: unknown): void; disabled?: boolean;
 };
 export type DecisionReceiptProps = {
@@ -100,7 +102,7 @@ export function QuestionCard(props: QuestionCardProps) {
   return <QuestionCardState key={JSON.stringify([props.request.requestId, props.request.questions])} {...props} />;
 }
 
-function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled = false, history, initiallyOpen = false }: QuestionCardStateProps) {
+function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled = false, history, initiallyOpen = false, presentation = "comparison" }: QuestionCardStateProps) {
   const [index, setIndex] = useState(0);
   const [drafts, setDrafts] = useState<DraftAnswer[]>(() => request.questions.map(() => ({
     values: [], customSelected: false, customText: "", skipped: false,
@@ -116,7 +118,7 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
   const current = request.questions[index];
   const currentDraft = drafts[index];
   const details = useMemo(() => normalizeChoiceDetails(current?.optionDetails, current?.options ?? []), [current]);
-  const rich = !!details?.length;
+  const rich = presentation === "comparison" && !!details?.length;
   // Historical values are read directly, never normalized into editable drafts.
   const recorded = history?.status !== "interrupted" ? history?.answers?.[index] ?? [] : [];
   const initialCandidate = history ? Math.max(0, current?.options.findIndex(option => recorded.includes(option)) ?? 0) : 0;

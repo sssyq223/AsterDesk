@@ -15178,6 +15178,14 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Header children are only the question and close. Previous/next flank the expanded candidate region, never form a top button strip; the optional position counter belongs in the footer. Image, description, facts and isolated source remain directly available without folds.
 - Assert no horizontal overflow in dialog, detail or footer. Long text reflows and scrolls. Every footer button is hit-testable after scrolling; short windows use a single dialog scroll surface and retain reachable description, custom input and submit controls.
 - Retain single/multi/custom drafts and candidate position through close/reopen, selection-free navigation/source opening, image failure/loading/read-only states, HTTPS/no-referrer/no collapsed prefetch, pending/error/retry, request replacement, focus trapping/restoration and reduced-motion behavior. Unit fixtures additionally enforce header/navigation structure and multi/custom draft retention.
+- Desktop scope regression: send the same question with `optionDetails` to an
+  ordinary project chat, an ordinary non-project chat and the personal assistant.
+  Ordinary chats show inline radio/checkbox choices with no stack, modal or image
+  request; the assistant keeps explicit stack-to-dialog comparison. Select and
+  submit each path and verify the original session/request ID and answers.
+  Plain questions and immutable historical decision receipts keep their existing
+  behavior. Coverage: `assistant-asktool.test.mjs` and the choice browser fixture.
+
 - Keep installed-release acceptance distinct from these isolated browser assertions; compare runtime screenshots and computed layout before claiming the reported runtime-specific cause is proven.
 
 

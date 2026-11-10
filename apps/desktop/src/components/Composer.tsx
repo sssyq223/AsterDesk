@@ -569,7 +569,7 @@ export function Composer({
           />
         ) : null}
         {pendingAsk ? (
-          <AskToolCard request={pendingAsk} queued={queuedAsks} />
+          <AskToolCard request={pendingAsk} queued={queuedAsks} presentation={assistant ? "comparison" : "inline"} />
         ) : null}
         {nativeReadOnly ? (
           <div className="composer-status" role="status">

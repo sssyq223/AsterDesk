@@ -23,7 +23,7 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       {option:'Plan B · Independent',description:'A flexible alternative with fewer check-ins. '+ 'Long demo detail for scrolling and comparison. '.repeat(10),imageUrl:'https://fixture.invalid/broken.png',facts:Array.from({length:6},(_,i)=>({label:'Detail '+(i+1),value:'Unverified demo information. '.repeat(5)}))}
     ]};
     const app=createRoot(document.getElementById('root')); let n=0,request,disabled=false,mode;
-    function render(){ app.render(<><QuestionCard request={request} disabled={disabled} t={t}
+    function render(){ app.render(<><QuestionCard request={request} disabled={disabled} t={t} presentation={mode==='inline'?'inline':'comparison'}
       onSubmit={async answers=>{window.answers.push(answers); if(mode==='pending')await new Promise((resolve,reject)=>{window.settle={resolve,reject}}); if(window.failNext){window.failNext=false;throw Error('Demo submission failed')}}}
       onError={error=>{window.submitErrors.push(error.message);render()}}/>{window.submitErrors.length>0&&<p role="alert">{window.submitErrors.at(-1)}</p>}</>); }
     window.renderCase=(value='single')=>{mode=value;window.answers=[];window.submitErrors=[];disabled=false;
@@ -114,6 +114,15 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       const before = images;
       await page.goto('file:///' + dir.replaceAll('\\', '/') + '/index.html');
       await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+      await page.locator('.asktool-stack-front').waitFor();
+      await page.evaluate(() => window.renderCase('inline'));
+      await page.getByRole('radio', { name: 'Plan A · Guided', exact: true }).waitFor();
+      assert.equal(await page.locator('dialog, img, .asktool-stack-front').count(), 0);
+      assert.equal(images, before, 'ordinary inline choices never load rich images');
+      await page.getByRole('radio', { name: 'Plan A · Guided', exact: true }).click();
+      await button('Submit answers').click();
+      assert.deepEqual(await answers(), [[['Plan A · Guided']]]);
+      await page.evaluate(() => window.renderCase('single'));
       await page.locator('.asktool-stack-front').waitFor();
       assert.equal(await page.locator('dialog, img, .asktool-choice-content').count(), 0);
       assert.equal(await page.locator('.asktool-stack-layer').count(), 2);

@@ -869,6 +869,15 @@ may be retained while exactly one workspace supplies the visible shell context.
   for the steering shortcut (`⌥+Enter` on macOS). The
   existing single Send/Stop slot and Host-owned follow-up list are retained.
 
+### Desktop pending question presentation
+
+Desktop pending questions use inline choices in ordinary conversations, both
+with and without a project. Only the personal-assistant presentation enables
+the stacked comparison dialog for rich option details. The Composer's durable
+assistant identity controls this choice; optional metadata and a missing project
+must not select assistant presentation. Selection and request resolution remain
+session-scoped, and the original question metadata is retained unchanged.
+
 ## 3A. Context checkpoint lifecycle
 
 - `turn_end` marks one completed model/tool turn and may be followed by another

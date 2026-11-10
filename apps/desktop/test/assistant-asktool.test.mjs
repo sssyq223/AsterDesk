@@ -106,7 +106,7 @@ function harness(activeSessionId = 'assistant') {
     composerMocks[`../features/chat/composer/${name}`] = { [name]: name };
   }
   const { Composer } = load('../src/components/Composer.tsx', composerMocks);
-  return { get, set, sent, render: (props = {}) => element(Composer, props), emit: event => events.handleAgentEvent({ sessionId: 'assistant', turnId: 'turn', ts: 1, event }) };
+  return { get, set, sent, render: (props = {}) => element(Composer, props), emit: (event, sessionId = 'assistant') => events.handleAgentEvent({ sessionId, turnId: 'turn', ts: 1, event }) };
 }
 const request = {
   requestId: 'choice', sessionId: 'assistant', toolCallId: 'ask-call',
@@ -157,4 +157,30 @@ test('background assistant requests stay session-scoped and tool completion remo
   h.emit({ type: 'tool_end', toolCallId: 'ask-call', result: { content: [] }, isError: false });
   assert.equal(asks.headAsk(h.get().pendingAsks, 'assistant'), undefined);
   assert.equal(h.sent.length, 0);
+});
+
+for (const projectPath of [undefined, 'D:/fixture-project']) {
+  test(`ordinary rich questions stay inline and resolve without a modal (project=${Boolean(projectPath)})`, async () => {
+    const h = harness('worker');
+    h.set({ sessions: h.get().sessions.map(session => session.id === 'worker' ? { ...session, projectPath } : session) });
+    const ordinaryRequest = { ...request, sessionId: 'worker' };
+    h.emit({ type: 'asktool_request', request: ordinaryRequest }, 'worker');
+    const tree = nodes(h.render());
+    assert.equal(tree.filter(n => n.props?.role === 'radio').length, 3);
+    assert.ok(!tree.some(n => n.props?.className === 'asktool-stack-front' || n.type === 'dialog' || n.type === 'img'));
+    assert.deepEqual(asks.headAsk(h.get().pendingAsks, 'worker').questions, request.questions, 'presentation does not rewrite stored metadata');
+    tree.find(n => n.props?.role === 'radio').props.onClick();
+    nodes(h.render()).find(n => n.props?.variant === 'primary').props.onClick();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(h.sent, [{ requestId: 'choice', sessionId: 'worker', answers: [['Plan A']] }]);
+    assert.equal(asks.headAsk(h.get().pendingAsks, 'worker'), undefined);
+  });
+}
+
+test('explicit ordinary presentation overrides assistant identity for the choice surface', () => {
+  const h = harness();
+  h.emit({ type: 'asktool_request', request });
+  const tree = nodes(h.render({ assistantPresentation: false }));
+  assert.equal(tree.filter(n => n.props?.role === 'radio').length, 3);
+  assert.ok(!tree.some(n => n.props?.className === 'asktool-stack-front'));
 });

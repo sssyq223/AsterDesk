@@ -20,6 +20,13 @@ Shared validation tests; runtime request/result roundtrip and unsafe-input rejec
 
 ## Presentation update: stacked preview and modal comparison
 
+Desktop scope correction (2026-11-10): the host explicitly selects inline choices
+for ordinary conversations, including non-project chats. Personal-assistant
+conversations may use the rich comparison presentation. Metadata alone must not
+promote a desktop question into the assistant layout. The shared renderer keeps
+its comparison default for existing remote callers and read-only decision
+receipts; the desktop Composer passes its established assistant presentation.
+
 Rich questions use a compact collapsed preview with decorative right-offset paper layers and candidate count. Opening the preview is explicit. A centered accessible dialog shows one candidate at a time with previous/next controls and position; long details may scroll internally, not stack all candidates vertically. Plain text questions keep their existing presentation.
 
 Navigation is separate from selection and submission. Closing with Escape or the close control dismisses the dialog, not the question; draft selections survive reopening for the same request. Custom answers, single/multiple selection and multi-question progression remain supported. The dialog must restore focus, contain keyboard focus, clean up background scroll locking and fit narrow viewports. Arrow shortcuts must not intercept editing controls. Decorative layers are not interactive. Reduced-motion preferences are respected.
