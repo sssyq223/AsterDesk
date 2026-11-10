@@ -688,6 +688,24 @@ function annotateHit(result, el, via) {
   return { ...result, content };
 }
 
+// The same line, when the page -- not the accessibility tree -- is what knows what
+// was under the point. Kept as a separate formatter because the two descriptions
+// carry different evidence: an AX element has an index the caller can reuse, a DOM
+// node has a tag and its own text but no index in the tree we published.
+//
+// The wording stops at "this is what is there". It does not suggest a gesture: on a
+// rendered page the same DOM shape can want one press or two, and that is the
+// caller's call to make from what it sees happen.
+function describeDomHit(found) {
+  if (!found || !found.hit) return "";
+  const h = found.hit;
+  const role = h.role ? ` ${h.role}` : "";
+  const text = String(h.text || "");
+  const label = text.length > 60 ? `${text.slice(0, 57)}...` : text;
+  const size = h.width > 0 && h.height > 0 ? ` ${h.width}x${h.height}` : "";
+  return `hit=${h.tag || "?"}${role}${size} "${label}" via=protocol`;
+}
+
 const EDIT_ROLES = new Set([
   "document",
   "edit",
@@ -2682,7 +2700,32 @@ class ComputerUseRuntime {
       routeReason: rightClick ? "right_click_foreground" : overlay ? "existing_overlay"
         : requested.routeReason || "default_delivery",
     });
-    return annotateHit(result, hit, via);
+    // The accessibility tree told us nothing about where the press landed, so ask
+    // the page. On a rendered window the tree is empty or partial, and a correct
+    // click describes itself as "hit=none (pixel)" -- which is why a live session
+    // read a landing that was on target as a landing that missed, and spent its
+    // turns nudging coordinates instead of trying a different gesture.
+    //
+    // Only when the tree came up empty: when an AX element did answer, that answer
+    // names something the caller can act on by index and is strictly more useful.
+    // Native targets never reach this: hitAt returns null without a Chromium host.
+    let hitDesc = null;
+    if (!hit && via === "pixel") {
+      const at = imageToNativePoint(cached, Number(args.x), Number(args.y));
+      if (at) {
+        const found = await routeProtocol.hitAt(target, at, {}).catch(() => null);
+        if (found) hitDesc = describeDomHit(found);
+      }
+    }
+    const annotated = annotateHit(result, hit, via);
+    if (!hitDesc) return annotated;
+    // Same line, same place, one source further down the ladder: the description
+    // the caller reads does not change shape depending on who answered.
+    const out = { ...annotated, content: (annotated.content || []).map((item) => ({ ...item })) };
+    const text = out.content.find((item) => item && item.type === "text");
+    if (text) text.text = `${String(text.text || "").replace(/hit=none \(pixel\)/, hitDesc)}`;
+    else out.content.unshift({ type: "text", text: hitDesc });
+    return out;
   }
 
   async _scroll(args, observe) {

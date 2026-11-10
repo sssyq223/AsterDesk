@@ -240,7 +240,91 @@ async function capture(target, { env = process.env, channel = cdp } = {}) {
   return shot ? { ...shot, engine: info.engine, port } : null;
 }
 
+// What sits under a point, asked of the page itself.
+//
+// The UIA hit test is the right instrument for a native control and the wrong one
+// for a rendered page: a CEF window reports an empty or partial tree, so a pixel
+// click that lands perfectly still describes itself as "hit=none (pixel)". The
+// caller then cannot tell "I aimed wrong" from "this control wants a different
+// gesture", and in a live session it guessed the first and kept nudging the point.
+//
+// Codex answers the same question from the same place -- it walks
+// ownerDocument.elementFromPoint() through shadow roots and reports hitTag plus
+// hitsTarget, because on a rendered page the page is the only thing that knows what
+// is on top. It stops there: the tag goes back and the model decides. This does the
+// same, and adds no gesture inference -- whether a row wants one press or two is
+// application behaviour listener inspection cannot reveal (measured on 网易云: the
+// row carries click only, and the two-press rule lives inside that handler).
+//
+// Returns null on any doubt, so a caller on another route keeps its own description.
+async function hitAt(target, point, { env = process.env, channel = cdp } = {}) {
+  const x = Number(point && point.x);
+  const y = Number(point && point.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if (!enabled(env)) return null;
+  const exePath = exeOf(target);
+  if (!exePath) return null;
+  const info = classify(exePath);
+  if (!info.chromium) return null;
+  const { port } = await portFor(exePath, { env });
+  const list = await channel.pages(port).catch(() => null);
+  if (!list || !list.ok || !list.pages.length) return null;
+  const page = channel.choosePage(list.pages, {
+    title: target?.window_title || target?.title || "",
+    scheme: info.engine === "cef" ? String(list.pages[0].url).split(":")[0] : "",
+  });
+  if (!page || !page.webSocketDebuggerUrl) return null;
+
+  let session = null;
+  try {
+    session = await channel.CdpSession.open(page.webSocketDebuggerUrl);
+    // The point arrives in native window pixels, which is what the driver clicks.
+    // elementFromPoint wants CSS pixels, and the two differ by the page's own pixel
+    // ratio -- measured on 网易云, window_bounds 1592x1128 against a 1062x752 CSS
+    // viewport at dpr 1.5. Asking the page for its ratio avoids hard-coding a scale
+    // that varies per display. Round-trip verified against the page: a CSS centre
+    // scaled by dpr and handed back through hitAt returns to within 0.4px, which is
+    // the rounding error of the native pixel itself.
+    const probe = await session.send("Runtime.evaluate", {
+      returnByValue: true,
+      expression: `(function(){
+        var dpr = window.devicePixelRatio || 1;
+        var cx = ${x} / dpr;
+        var cy = ${y} / dpr;
+        var el = document.elementFromPoint(cx, cy);
+        if (!el) return { dpr: dpr, css: { x: cx, y: cy }, hit: null };
+        var text = String(el.textContent || "").replace(/\\s+/g, " ").trim();
+        if (text.length > 80) text = text.slice(0, 77) + "...";
+        // className is not a string on SVG elements; it is an SVGAnimatedString, and
+        // String() on it yields "[object SVGAnimatedString]" -- which a caller would
+        // then read as the element's identity. Measured on 网易云's BackContainer.
+        var cls = el.className;
+        if (cls && typeof cls !== "string") cls = cls.baseVal || "";
+        return {
+          dpr: dpr,
+          css: { x: cx, y: cy },
+          hit: {
+            tag: el.tagName || null,
+            role: (el.getAttribute && (el.getAttribute("role") || el.getAttribute("aria-label"))) || null,
+            cls: String(cls || "").slice(0, 60),
+            text: text,
+            width: Math.round(el.getBoundingClientRect().width),
+            height: Math.round(el.getBoundingClientRect().height),
+          },
+        };
+      })()`,
+    });
+    const found = probe && probe.result ? probe.result.value : null;
+    if (!found) return null;
+    return { dpr: found.dpr, css: found.css, hit: found.hit };
+  } catch {
+    return null;
+  } finally {
+    try { if (session) session.close(); } catch {}
+  }
+}
+
 module.exports = {
   plan, perform, enabled, exeOf, portFor, PROTOCOL_ACTIONS, DEFAULT_PORT,
-  PROBE_CACHE_MS, _resetPortCache, capture, capturePage, scaleFor,
+  PROBE_CACHE_MS, _resetPortCache, capture, capturePage, scaleFor, hitAt,
 };

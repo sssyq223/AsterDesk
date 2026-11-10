@@ -164,6 +164,14 @@ function fixture(screenshotPng, options = {}) {
               ? { data: options.protocolFrame.toString("base64"), source: "cdp", width: null, height: null }
               : null;
           },
+          // Answers "what is under this point" the way the page does. Null models a
+          // non-Chromium target, where the question cannot be asked at all -- so the
+          // call is only recorded when an answer actually came back.
+          hitAt: async (target, point) => {
+            if (options.domHit === undefined || options.domHit === null) return null;
+            calls.push("protocol_hit");
+            return { dpr: 1.5, css: { x: point.x / 1.5, y: point.y / 1.5 }, hit: { ...options.domHit } };
+          },
         };
       }
       if (name === "node:child_process") return { spawn() {}, spawnSync() { return { status: 0, stdout: "{}" }; } };
@@ -349,4 +357,64 @@ test("a trustworthy frame is still attached", async () => {
   assert.equal(images.length, 1, "a real frame must reach the agent");
   assert.doesNotMatch(textOf(result), /screenshot withheld/);
   assert.equal(result.structuredContent.capture, undefined);
+});
+
+// ---- what the press landed on, when the tree cannot say ------------------
+// A rendered window reports an empty accessibility tree, so a pixel click that hit
+// its target exactly describes itself as "hit=none (pixel)". A live session read
+// that as a miss and kept nudging the coordinates; the press had been fine and the
+// control wanted a different gesture. The page knows the answer, so ask it.
+test("a pixel click the tree cannot describe asks the page what it hit", async () => {
+  const { runtime } = fixture(ui, {
+    protocol: true,
+    domHit: { tag: "DIV", cls: "td td-title", text: "如约而至 VIP 许嵩", width: 353, height: 64 },
+  });
+  runtime.targets.set("cloudmusic.exe", {
+    app: "cloudmusic.exe", pid: 42, window_id: 100,
+    elements: [], tree_actionable: false,
+    screenshot_width: 1279, screenshot_height: 906, native_width: 1592, native_height: 1128,
+    capture_source: "cdp",
+  });
+  const result = await runtime.callTool("click", { app: "cloudmusic.exe", x: 409, y: 376 }, {});
+
+  const text = textOf(result);
+  assert.match(text, /hit=DIV.*via=protocol/, "the page's answer must replace the pixel shrug");
+  assert.match(text, /如约而至/);
+  assert.doesNotMatch(text, /hit=none/);
+  // Attribution only. The plugin must not suggest a gesture: one press or two is
+  // application behaviour, and deciding it here would be deciding for the caller.
+  assert.doesNotMatch(text, /double|count=2|try again/i);
+});
+
+test("when the tree already named the target, the page is not asked", async () => {
+  const { runtime, calls } = fixture(ui, {
+    protocol: true,
+    domHit: { tag: "DIV", text: "should not be used", width: 10, height: 10 },
+  });
+  const el = { element_index: 7, role: "Button", label: "Play", frame: { x: 400, y: 370, w: 40, h: 30 } };
+  runtime.targets.set("cloudmusic.exe", {
+    app: "cloudmusic.exe", pid: 42, window_id: 100,
+    elements: [el], tree_actionable: true,
+    screenshot_width: 1279, screenshot_height: 906, native_width: 1592, native_height: 1128,
+    capture_source: "cdp",
+  });
+  const result = await runtime.callTool("click", { app: "cloudmusic.exe", x: 410, y: 380 }, {});
+
+  assert.match(textOf(result), /hit=\[\d+\]/, "an indexed AX element is strictly more useful");
+  assert.ok(!calls.includes("protocol_hit"), "the page was consulted without need");
+});
+
+test("a native target never reaches for the page", async () => {
+  const { runtime, calls } = fixture(ui, { protocol: true, domHit: null });
+  runtime.targets.set("cloudmusic.exe", {
+    app: "cloudmusic.exe", pid: 42, window_id: 100,
+    elements: [], tree_actionable: false,
+    screenshot_width: 1279, screenshot_height: 906, native_width: 1592, native_height: 1128,
+    capture_source: "driver",
+  });
+  const result = await runtime.callTool("click", { app: "cloudmusic.exe", x: 409, y: 376 }, {});
+
+  // hitAt returns null without a Chromium host, so the existing description stands.
+  assert.match(textOf(result), /hit=none \(pixel\)/);
+  assert.ok(!calls.includes("protocol_hit"));
 });
