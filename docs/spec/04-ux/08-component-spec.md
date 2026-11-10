@@ -2799,6 +2799,9 @@ reasoning-level control.
   until `agent_end` or `error`; the draft and runtime selectors stay editable
   and hold the latest next-turn choice. A manual-only checkpoint becomes idle
   on its matching `compaction_end`.
+- Theme changes update the composer surface in the same style update as the
+  page and text, without a separate background fade. Focus shadow and transform
+  transitions remain available as interaction feedback.
 - Auto-grow: textarea measures wrapped visual lines, starts at one visible
   line, expands through seven lines, then scrolls internally; deleting content
   shrinks it back to one line

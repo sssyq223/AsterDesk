@@ -15214,6 +15214,8 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Composer draft overflow (2026-11-10)
 
+- Theme-switch regression: run `apps/desktop/test/fixtures/composer-theme-browser-check.cjs` with `ASTERDESK_PLAYWRIGHT_PATH` pointing to Playwright. Toggle light/dark repeatedly with the editor focused and unfocused; its surface must match the target palette immediately and on the next animation frame, with no background-color transition. Focus shadow feedback remains independent.
+
 - Run `apps/desktop/test/fixtures/composer-overflow-browser-check.cjs` with `PI_SCRATCH_DIR` set to an isolated output directory and `ASTERDESK_PLAYWRIGHT_PATH` pointing to an installed Playwright package. The fixture uses the production auto-grow effects and composer stylesheet without opening a real user profile.
 - In light and dark themes, enter exactly seven lines plus editor padding, then a forty-line draft. Wheel up and down inside the editor and verify the final line is reachable; scrolling at its boundary must not move the outer conversation.
 - Narrow the editor without editing the draft and verify newly wrapped overflow remains scrollable. Replace the draft with a short line and verify the editor shrinks again.
