@@ -33,6 +33,7 @@ import { createRoot } from ${modulePath(require.resolve("react-dom/client"))};
 import { flushSync } from ${modulePath(require.resolve("react-dom"))};
 import { NativeTitleTooltipHost } from ${modulePath(join(root, "src/components/NativeTitleTooltipHost.tsx"))};
 import { installNativeTitleTooltips } from ${modulePath(join(root, "src/components/native-title-tooltips.ts"))};
+import { ConversationMinimap } from ${modulePath(join(root, "src/components/ConversationMinimap.tsx"))};
 import { Tooltip, TooltipButton, portalOverlay } from ${modulePath(join(root, "src/components/ui.tsx"))};
 import { ComposerStatus } from ${modulePath(join(root, "src/features/chat/composer/ComposerStatus.tsx"))};
 ` + String.raw`
@@ -153,6 +154,43 @@ const render = () => flushSync(() => root.render(<React.StrictMode><Fixture /></
  document.documentElement.querySelectorAll = original;
  enabled = false; render(); await wait(); check(queue.title === label && !queue.hasAttribute('data-ui-title'), 'host teardown restores native attributes');
  root.unmount();
+ // A retained rail must keep its buttons without measuring skipped panes.
+ const railHost = document.createElement('div'), scroller = document.createElement('div');
+ scroller.style.cssText = 'height:200px;width:500px;overflow:auto';
+ const content = document.createElement('div'); scroller.append(content);
+ const railMessages = Array.from({length:20}, (_, i) => ({id:'rail-'+i, role:i%2 ? 'assistant':'user', content:'Message '+i, createdAt:'2026-11-10T00:00:00Z'}));
+ for (const message of railMessages) {
+   const row = document.createElement('div'); row.dataset.minimapId=message.id;
+   row.style.height='80px'; row.textContent=message.content; content.append(row);
+ }
+ document.body.append(railHost, scroller);
+ const railRoot = createRoot(railHost), scrollRef = {current:scroller};
+ const realRaf=window.requestAnimationFrame, realCancel=window.cancelAnimationFrame;
+ let frameId=0; const frames=new Map();
+ window.requestAnimationFrame=fn=>{const id=++frameId;frames.set(id,fn);return id;};
+ window.cancelAnimationFrame=id=>frames.delete(id);
+ const flushRailFrames=async()=>{for(let i=0;i<3;i++){await wait(40);const pending=[...frames];frames.clear();for(const [,fn] of pending)fn(performance.now());}await wait(40);};
+ let geometryReads=0; const rect = scroller.getBoundingClientRect.bind(scroller);
+ scroller.getBoundingClientRect=()=>{geometryReads++;return rect();};
+ const renderRail = active => flushSync(()=>railRoot.render(<ConversationMinimap scrollRef={scrollRef} messages={railMessages} active={active}/>));
+ renderRail(true); await flushRailFrames();
+ const retainedMarker=railHost.querySelector('.minimap-marker');
+ check(!!retainedMarker && geometryReads>0, 'active rail measures real message positions');
+ renderRail(false); await wait(40); const beforeHidden=geometryReads;
+ content.style.paddingBottom='200px'; scroller.dispatchEvent(new Event('scroll')); window.dispatchEvent(new Event('resize'));
+ await flushRailFrames();
+ check(geometryReads===beforeHidden, 'inactive retained rail disconnects scroll and resize measurement');
+ check(railHost.querySelector('.minimap-marker')===retainedMarker, 'inactive rail retains marker DOM identity');
+ renderRail(true); await flushRailFrames();
+ check(geometryReads>beforeHidden && railHost.querySelector('.minimap-marker')===retainedMarker, 'reveal refreshes offsets without remounting markers');
+ let jumped; scroller.scrollTo = value => { jumped=value; };
+ railHost.querySelectorAll('.minimap-marker')[10].click();
+ check(jumped && Math.abs(jumped.top-776)<1, 'retained marker clicks preserve the existing 24px target inset');
+ renderRail(false); await wait(40); const beforeRapid=geometryReads;
+ renderRail(true); renderRail(false); await flushRailFrames();
+ check(geometryReads===beforeRapid, 'rapid re-hide cancels pending rail frames');
+ railRoot.unmount(); window.requestAnimationFrame=realRaf; window.cancelAnimationFrame=realCancel;
+ railHost.remove(); scroller.remove();
  // Exercise the adapter directly after React teardown: real computed styles,
  // bounded large batches, and microtask checkpoints rather than timing budgets.
  const fixture = document.createElement('section');
@@ -230,6 +268,26 @@ const render = () => flushSync(() => root.render(<React.StrictMode><Fixture /></
    for (const node of nameless) node.firstChild.append(document.createElement('span'));
    startTracking(); await flushMutations(); tracking = false;
    check(styleReads === 0 && writes.length === 0, 'nameless subtree mutations avoid both computed styles and unchanged fallback writes');
+
+   const retained = document.createElement('section');
+   retained.style.contentVisibility = 'hidden';
+   retained.setAttribute('aria-hidden', 'true');
+   retained.inert = true;
+   const retainedControls = makeControls();
+   retained.append(...retainedControls); fixture.append(retained);
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads === 0, 'hidden retained panes never force descendant computed styles on adoption');
+   for (const node of retainedControls) node.firstChild.textContent += ' streamed';
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads === 0, 'background streaming inside a hidden pane does not render its skipped subtree');
+   retained.style.contentVisibility = 'visible'; retained.removeAttribute('aria-hidden'); retained.inert = false;
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads >= 240 && retainedControls[0].getAttribute('aria-label') === 'Fallback 0' &&
+     !retainedControls[2].hasAttribute('aria-label'), 'revealing a retained pane restores fallback names and preserves visible names');
+   retained.setAttribute('aria-hidden', 'true'); retained.inert = true;
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads === 0, 'hiding a populated pane does not force style reads');
+   retained.remove(); await flushMutations();
 
    const contentCases = [
      ['visible nested text', '<span><span>Visible name</span></span>', false],

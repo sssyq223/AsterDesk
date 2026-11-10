@@ -98,7 +98,7 @@ export const ChatTranscript = memo(function ChatTranscript(
   const visibleMessages = useMemo(() => assistantVisibleMessages(props.messages, assistant), [assistant, props.messages]);
   return (
     <AssistantPresentationContext.Provider value={assistant}>
-    <ToolDetailSessionContext.Provider value={props.paneVisible === false ? undefined : props.sessionId}>
+    <ToolDetailSessionContext.Provider value={props.sessionId}>
     <TranscriptMenuProvider>
       <AssistantTimeProvider messages={visibleMessages} conversation={!assistant}>
         {assistant ? <TranscriptBody {...props} messages={visibleMessages} historyPageHead={props.messages[0]?.id} /> : <TranscriptBody {...props} />}
@@ -473,21 +473,17 @@ function TranscriptBody({
       ref={wrapRef}
       data-transcript-settling={veilCovering ? "true" : undefined}
     >
-      {/* The minimap measures row positions against a rendered scroller. A
-        * hidden pane has none, so measuring there would cache junk offsets and
-        * reuse them on reveal. It is out of flow and re-measures on mount, so
-        * leaving it out while hidden costs nothing. It also waits for the
-        * settle veil to lift: mounting it against still-moving rows would cache
-        * offsets the settled layout no longer matches. */}
-      {paneVisible && !veilCovering ? (
-        <ConversationMinimap
-          scrollRef={scrollRef}
-          messages={minimapMessages}
-          hasEarlier={hasEarlierHistory}
-          loadingEarlier={loadingOlder}
-          onRevealEarlier={revealEarlierHistory}
-        />
-      ) : null}
+      {/* Retain the rail alongside its pane. Recreating hundreds of markers on
+        * every reveal invalidates layout immediately after the scroll owner has
+        * measured it. Inactive rails disconnect observers and never read geometry. */}
+      <ConversationMinimap
+        active={paneVisible && !veilCovering}
+        scrollRef={scrollRef}
+        messages={minimapMessages}
+        hasEarlier={hasEarlierHistory}
+        loadingEarlier={loadingOlder}
+        onRevealEarlier={revealEarlierHistory}
+      />
       {paneVisible && !veilCovering ? (
         <SideAskMinimap sessionId={sessionId} scrollRef={scrollRef} />
       ) : null}

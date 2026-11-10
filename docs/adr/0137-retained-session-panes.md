@@ -46,7 +46,7 @@ Three visible costs followed:
    session id. A pane owns its transcript DOM, its scroll position, and its
    mounted-row window for its whole lifetime, so a switch is a visibility swap,
    not a rebuild.
-2. Retention is a **bounded LRU of 3 panes**: the visible one plus the two most
+2. Retention is a **bounded LRU of 4 panes**: the visible one plus the three most
    recently visited. `retainedSessionIds` holds that order in the store and
    eviction unmounts the oldest pane.
 3. An inactive pane stays mounted, hidden with `visibility: hidden` +
@@ -91,9 +91,30 @@ are untouched; panes are a renderer-side presentation bound, not a second cache.
 
 ## Consequences
 
-- Retained renderer memory grows by at most two extra mounted transcripts, each
-  itself bounded by ADR 0130's window. The ceiling is the pane budget times the
-  window, not the number of sessions visited.
+### November 2026 four-session rotation correction
+
+The former three-pane budget rebuilt one long transcript on every step through
+four working sessions. The budget is now four, still evicting the least recently
+visible pane on the fifth distinct selection. This deliberately trades one
+additional retained tree for avoiding that measured rebuild cycle.
+
+Tool-detail ownership is stable across pane visibility changes. Only open,
+truncated detail readers subscribe to whether their session is selected; hidden
+readers fence pending results and release full detail payloads. Closed tools and
+settled assistant rows no longer invalidate on another session's selection.
+Conversation minimap buttons also remain mounted with the pane. Hidden rails
+disconnect geometry observers/listeners and cancel frames; reveal refreshes
+offsets without rebuilding the marker tree or changing the click destination.
+The native-title adapter performs no descendant style reads inside inaccessible
+subtrees and re-evaluates fallback accessible names when they become visible.
+
+Validation must include repeated four-session rotation, typing after navigation,
+fifth-session eviction, and memory after collection. A short rotation stress test
+does not establish multi-hour runtime or model/tool execution stability.
+
+- At most three background transcripts stay mounted. This is a pane-count
+  ceiling, not a byte ceiling: a complete conversation group and a user-grown
+  reading range can still be large.
 - A revisit within the budget costs no Markdown parse, no Shiki tokenization, and
   no scroll correction — the frame the user left is the frame they return to.
 - Deleted: the `session-switching` opacity dim, the session-loading skeleton

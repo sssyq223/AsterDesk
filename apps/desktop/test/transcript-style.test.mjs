@@ -499,14 +499,14 @@ test("thread scroll reserves stable gutters before overflow appears", () => {
   );
 });
 
-test("conversation minimap stays centered below titlebar at high density", () => {
+test("conversation minimap stays centered in the pane independently of composer height", () => {
   assert.match(
     minimapSource,
     /"--minimap-marker-count": markers\.length/,
   );
   assert.match(
     stylesSource,
-    /\.minimap-rail \{[\s\S]*?top:\s*var\(--ds-toolbar-height\);[\s\S]*?bottom:\s*calc\(var\(--composer-dock-height, 200px\) \+ 16px\);[\s\S]*?justify-content:\s*center;/,
+    /\.minimap-rail \{[\s\S]*?top:\s*16px;[\s\S]*?bottom:\s*16px;[\s\S]*?justify-content:\s*center;/,
   );
   assert.match(stylesSource, /\.minimap-rail \{[\s\S]*?left:\s*max\(\s*0px,\s*calc\(\(100% - min\(100%, var\(--chat-content-max-width\)\)\) \/ 2\)/,
   );

@@ -150,7 +150,7 @@ Outer frame that positions Topbar, Sidebar, MainChat, and WorkPanel. Owns resize
   parallel; navigation generations ensure that only the newest selection can
   project session, workspace, messages, and work-panel context.
 - `ChatSurface` mounts one `SessionPane` per retained session, keyed by session
-  id and bounded to three panes (the visible one plus the two most recent). Each
+  id and bounded to four panes (the visible one plus the three most recent). Each
   pane owns its transcript DOM, scroll position, and mounted-row window for its
   lifetime, so a switch is a visibility swap rather than a rebuild. Inactive panes
   stay mounted but are hidden with `visibility: hidden` +
@@ -159,6 +159,12 @@ Outer frame that positions Topbar, Sidebar, MainChat, and WorkPanel. Owns resize
   Evicting a pane makes its session behave like a cold open on the next visit.
 - A pane renders the store's live `messages` while its session is the active one
   and its retained snapshot otherwise, so no pane can show another session's rows.
+  Closed tool rows retain a stable session owner during navigation. Only open
+  detail readers follow selection, cancel hidden-pane completions and release
+  full payloads. Minimap buttons remain mounted; inactive rails cancel frames,
+  disconnect geometry observers/listeners and remeasure on reveal. Native title
+  naming must not force computed styles inside hidden/inert subtrees; reveal
+  restores accessible-name fallbacks without replacing author-provided names.
   While a session is running, or still holds live rows the durable page has
   not caught up to, its renderer-owned live cache is the lower-water mark for
   revalidation: a durable `session.get` result may add newer completed rows
@@ -1484,10 +1490,10 @@ storage but compose into one assistant turn until the next user message.
   escalation as reaching the top. It is labeled and disabled while a page loads,
   never shows a message preview, and disappears once the whole history is loaded
   and mounted
-- Center the minimap stack inside the unobstructed vertical span below the
-  46px titlebar and above the docked composer. As marker count grows, compress
-  marker pitch and spacing so every marker remains inside that span rather
-  than entering the native window drag region
+- Center the minimap stack vertically in the conversation pane with equal
+  16px top/bottom insets. Composer height must not shift the stack upward.
+  As marker count grows, compress pitch and spacing to keep markers inside
+  the pane. Click targets retain their existing near-top scroll alignment.
 - Follow-scroll requests from stream events and content resize are coalesced to
   at most one pending animation frame. A new token cannot cancel and recreate
   already scheduled follow work.

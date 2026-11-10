@@ -2633,9 +2633,10 @@ identify the platform validation still needed.
   activation smoothly scrolls to the first contentful message in that response;
   the rail is absent when fewer than two eligible markers exist **or** when
   content does not overflow one viewport; the rail reappears once overflow
-  returns after a resize. Dense markers remain centered in the unobstructed
-  span between the 46px titlebar and docked composer, compress uniformly, and
-  remain interactive without entering the native window drag region. The
+  returns after a resize. Markers remain vertically centered in the conversation
+  pane with equal 16px top/bottom insets, independent of composer height. Dense
+  markers compress uniformly and remain inside the pane. Clicking a marker
+  retains the existing scroll target and smooth/reduced-motion behavior. The
   empty-home and docked composer use the same horizontal width envelope, and
   the composer does not shrink when the minimap appears.
 - **Specs linked**: `04-ux/08-component-spec.md`
@@ -4753,13 +4754,13 @@ identify the platform validation still needed.
 - **Preconditions**: At least five sessions with distinct transcripts, each
   longer than one viewport, so a scroll position and a final record identify each
   one unambiguously.
-- **Steps**: 1) Open sessions A, B, and C in that order, scrolling each one up a
+- **Steps**: 1) Open sessions A, B, C, and D in that order, scrolling each one up a
   measured amount. 2) Switch back to A, then B, and confirm each returns to its
-  own offset. 3) Open D and then E, so A and B fall outside the retained budget.
+  own offset. 3) Open C, D and then E, so A falls outside the retained budget.
   4) Return to A. 5) Return to E, then D, and confirm they are still warm. 6)
   Repeat the whole cycle once more and watch for a stuck progress track, an error
   toast, or a blank chat area.
-- **Expected**: Only the visible pane and the two most recently visited ones are
+- **Expected**: Only the visible pane and the three most recently visited ones are
   retained; visiting beyond that budget evicts the oldest pane. A warm return
   paints the retained frame and offset immediately. Returning to an evicted
   session behaves exactly like a cold open: the visible pane stays on its own
@@ -4769,6 +4770,19 @@ identify the platform validation still needed.
   dimmed at any point, hidden panes stay non-interactive and out of the
   accessibility tree, and repeated cycling neither leaks a growing number of
   mounted transcripts nor leaves a pane showing another session's rows.
+- **Four-session stress**: Use isolated copies of four large transcripts and
+  rotate them 100 times through the actual sidebar buttons, typing in the
+  composer after each selection. Check destination IDs, draft isolation, retained
+  pane/marker identity, bounded DOM count and post-collection heap over several
+  checkpoints. Closed tool rows must not fetch detail; switching away from an
+  open detail fences its late completion. Hidden minimaps must not measure on
+  resize/scroll, and rapid reveal/hide cancels pending frames. Revealed marker
+  clicks retain the existing 24px message inset. Record cold-read and warm-switch
+  times separately; this stress does not replace a three-to-four-hour live run.
+- **Automation**: `session-panes.test.mjs`, `tool-message-detail.test.mjs`,
+  `sidebar-session-selection.test.mjs`, and the Chromium retained-rail/hidden-title
+  checks in `native-title-tooltip.test.mjs`. Profile isolated Electron separately
+  for real transcript latency and heap measurements.
 - **Specs linked**: `04-ux/08-component-spec.md` §1.6 / §3.5 / §7,
   `04-ux/09-interaction-patterns.md` §5, ADR 0130, ADR 0137
 - **Acceptance**: C (switch sessions), Quality

@@ -306,7 +306,7 @@ may be retained while exactly one workspace supplies the visible shell context.
   the newest selection to project the visible workspace, transcript, run state,
   navigation history, and work-panel context.
 - The chat surface retains one pane per session, keyed by session id and bounded
-  to three (the visible pane plus the two most recent). Hidden panes stay mounted
+  to four (the visible pane plus the three most recent). Hidden panes stay mounted
   and inert — `visibility: hidden` plus `content-visibility: hidden`, never
   `display: none`, which would discard their scroll offset — and each pane keeps
   its own scroll position for its lifetime. Switching to a session that still has

@@ -349,14 +349,13 @@ export const AssistantTurn = memo(function AssistantTurn({
 }: AssistantTurnProps) {
   const assistant = useContext(AssistantPresentationContext);
   const paneSessionId = useContext(ToolDetailSessionContext);
-  const activeSessionId = useAppStore(state => state.activeSessionId);
-  const decisionSessionId = paneSessionId === null ? activeSessionId : paneSessionId;
+  const decisionSessionId = useAppStore(state => paneSessionId === null ? state.activeSessionId : paneSessionId);
   const { t } = useTranslation();
   const openTranscriptMenu = useTranscriptMenu();
   const { copyText, selectText } = useChatTextActions();
   const retryAssistantMessage = useAppStore((s) => s.retryAssistantMessage);
   const forkAssistantMessage = useAppStore((s) => s.forkAssistantMessage);
-  const forkPending = useAppStore((s) => Boolean(s.activeSessionId && s.pendingForkSessionIds[s.activeSessionId]));
+  const forkPending = useAppStore((s) => Boolean(decisionSessionId && s.pendingForkSessionIds[decisionSessionId]));
   const openSideAskPanel = useAppStore((s) => s.openSideAskPanel);
   const sideAskSelectionRef = useRef<string | undefined>(undefined);
   const assistantRowRef = useRef<HTMLDivElement | null>(null);
