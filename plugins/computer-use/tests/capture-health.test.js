@@ -191,6 +191,12 @@ function fixture(screenshotPng, options = {}) {
     if (name === "bring_to_front") {
       return { structuredContent: { landed_on_target: options.landedOnTarget ?? true } };
     }
+    // The driver is the source of a running process's executable path. The fixture
+    // answers it the way the real one does, so the channel is not declined for a
+    // reason the test never meant to exercise.
+    if (name === "debug_window_info") {
+      return { structuredContent: { exe_path: "C:\\fake\\cloudmusic.exe" } };
+    }
     return {};
   };
   return { runtime, calls };

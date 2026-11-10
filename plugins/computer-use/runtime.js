@@ -1942,14 +1942,15 @@ class ComputerUseRuntime {
 
   _catalog({ build = false } = {}) {
     const now = Date.now();
-    // An empty result is not cached. It means "no catalog file yet", which is a
-    // state that changes the moment launch_app writes one -- and `[]` is truthy, so
-    // caching it hid a freshly built catalog for a full minute. The emptiness is
-    // also the failure mode that made every lookup answer "no such app" without
-    // saying why, so it is the last result worth pinning.
     if (this._catalogCache && this._catalogCache.length && now - this._catalogAt < 60_000) {
       return this._catalogCache;
     }
+    // An empty result is not cached: `[]` is truthy, and pinning it would hide a
+    // catalog the launch path builds moments later. The contract that matters here
+    // is the other one -- a lookup must never start a scan. The comment below this
+    // function and its test in foreground-promotion.test.js exist precisely to keep
+    // the 25s registry walk off this path, so an empty peek stays empty and the
+    // caller decides.
     const entries = build ? loadCatalog() : peekCatalog();
     this._catalogCache = entries;
     this._catalogAt = now;
@@ -3470,27 +3471,6 @@ class ComputerUseRuntime {
   // A screenshot over the protocol channel. Only for Chromium-family targets with a
   // reachable page; returns null for everything else so the caller keeps whatever
   // the driver produced rather than branching on engine names at the call site.
-  //
-  // The driver never reports an executable path -- get_window_state returns
-  // app_name, pid and counts, nothing path-shaped -- so the channel needs the path
-  // supplied. Resolving it here, in the runtime that already owns the catalog
-  // lookup (resolveLaunchTarget / peekCatalog), keeps route-protocol a pure
-  // decision module: it still spawns nothing and reads no files of its own, which
-  // Has the user handed the desktop over? Two things mean yes and they are the same
-  // fact seen from different sides: a control call is on the stack (_controlDepth,
-  // which is what raises the frame), or the lease that backs it is held. The lease
-  // outlives a single call, so an observation arriving between two actions still
-  // counts as being inside the hand-over.
-  _handoverHeld() {
-    if (Number(this._controlDepth) > 0) return true;
-    if (!this._lease) return false;
-    if (Number(this._controlDepth) > 0) return true;
-    if (!this._lease) return false;
-    // An expired lease is not a hand-over, even if nothing has swept it yet.
-    return typeof this.leaseIdleMs === "function" && this.leaseIdleMs() < LEASE_TTL_MS;
-  }
-
-  // A screenshot over the protocol channel. Only for Chromium-family targets with a
   async _protocolScreenshot(target) {
     // Every way out of this function records why. An earlier version returned a bare
     // null and that cost a real-machine debugging round: the observation line said
@@ -3503,18 +3483,32 @@ class ComputerUseRuntime {
       return null;
     };
     if (!routeProtocol.enabled()) return decline("channel_disabled");
-    // Measured, and the reason this is not a tool-whitelist: get_app_state is an
-    // observation, but it is an observation of a window the user has just been
-    // asked to hand over, and it is the only call that has a frame to replace. On
-    // a real machine PrintWindow returns a pure-white surface for a CEF window that
-    // is fully visible on screen (screen avg=73 spread=255 vs PrintWindow
-    // avg=255 spread=0), so gating this on anything narrower than the hand-over
-    // leaves the app permanently white.
-    if (!this._handoverHeld()) return decline("no_handover", `depth=${this._controlDepth} lease=${this._lease ? "held" : "none"}`);
-    const withPath = this._withExecutablePath(target);
-    if (!withPath || !routeProtocol.exeOf(withPath)) {
-      return decline("no_executable_path", `app=${target && target.app}`);
+    // Reaching into another process's page is a larger privilege than copying its
+    // window bitmap, so it takes the same authorisation the raise takes: a control
+    // call is on the stack. Before that point the driver frame -- blank or not -- is
+    // the only thing we are entitled to look at, and the caller still gets its
+    // "blank" verdict.
+    //
+    // This is the same predicate _ensureCaptureForeground uses, which is the point:
+    // one question (is the desktop ours right now?) asked in one place, not a
+    // second, subtly different one invented for this function.
+    if (!(Number(this._controlDepth) > 0)) {
+      return decline("no_handover", `depth=${this._controlDepth}`);
     }
+    // The path is asked for, not guessed: the driver reports the executable for a
+    // pid on demand. Resolving it from a name would mean consulting the app catalog,
+    // which is a launch-time index of installed apps -- the wrong source for a window
+    // that is already on screen, and empty in a plugin process besides.
+    let exePath = "";
+    try {
+      exePath = await this._executablePathFor(target);
+    } catch {
+      exePath = "";
+    }
+    if (!exePath) {
+      return decline("no_executable_path", `app=${target && target.app} pid=${(target && target.pid) || "?"}`);
+    }
+    const withPath = { ...target, executable_path: exePath };
     let shot = null;
     try {
       shot = await routeProtocol.capture(withPath);
@@ -3528,20 +3522,29 @@ class ComputerUseRuntime {
     this._protocolDecline = null;
     return { image: shot.data, health: { ...health, source: "cdp" } };
   }
-  // Fill in the executable path the observation record does not carry. Names are
-  // resolved through the same read-only catalog the launch path uses, so this adds
-  // no new lookup mechanism and no new I/O behaviour: peekCatalog never spawns and
-  // returns [] on a cold cache, in which case the target passes through unchanged
-  // and the channel declines as it always did.
-  _withExecutablePath(target) {
-    if (!target) return target;
-    const known = [target.executable_path, target.exe_path, target.process_path, target.path];
-    if (known.some((value) => typeof value === "string" && value.toLowerCase().endsWith(".exe"))) return target;
-    const name = target.app_name || target.process_name || target.app;
-    if (!name) return target;
-    const hit = this.resolveLaunchTarget(name);
-    if (!hit || !hit.path) return target;
-    return { ...target, executable_path: hit.path };
+  // The executable path for a window that is already running. Asked of the driver,
+  // which owns the process: it reports this for a pid on demand. Resolving it from
+  // the app name instead means consulting the app catalog, and that catalog is a
+  // launch-time index of what is installed -- the wrong source for a process that is
+  // already on screen, and not even readable from a plugin process. The name lookup
+  // stays where it belongs, in launch_app.
+  async _executablePathFor(target) {
+    if (!target) return "";
+    const direct = [target.executable_path, target.exe_path, target.process_path]
+      .find((value) => typeof value === "string" && /[\\/]/.test(value));
+    if (direct) return direct;
+    const pid = Number(target.pid);
+    if (!Number.isFinite(pid) || pid <= 0) return "";
+    let info = null;
+    try {
+      info = await this._cua("debug_window_info", { pid });
+    } catch {
+      return "";
+    }
+    const record = structuredOf(info) || {};
+    const path = [record.exe_path, record.executable_path, record.process_path, record.exe, record.path]
+      .find((value) => typeof value === "string" && /[\\/]/.test(value));
+    return path || "";
   }
 
   beginControl(owner) {
