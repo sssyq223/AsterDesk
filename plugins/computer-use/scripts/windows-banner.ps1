@@ -678,6 +678,135 @@ public static class OcuBanner {
     return fallback;
   }
 
+  // The shadow colour. Not black: over a light page a neutral-black shadow is what reads as
+  // dirt. A shadow that leans the same way as the accent reads as depth instead.
+  static readonly Color PillShadowTint = Color.FromArgb(255, 9, 14, 26);
+
+  static GraphicsPath RoundedBody(float x, float y, float w, float h, float radius) {
+    GraphicsPath path = new GraphicsPath();
+    path.AddArc(x, y, radius * 2f, radius * 2f, 180f, 90f);
+    path.AddArc(x + w - radius * 2f, y, radius * 2f, radius * 2f, 270f, 90f);
+    path.AddArc(x + w - radius * 2f, y + h - radius * 2f, radius * 2f, radius * 2f, 0f, 90f);
+    path.AddArc(x, y + h - radius * 2f, radius * 2f, radius * 2f, 90f, 90f);
+    path.CloseFigure();
+    return path;
+  }
+
+  // One shadow component: the body shape filled flat, dropped, then blurred downward only.
+  //
+  // The vertical mask is the point. A blur spreads in four directions, so a 4px drop still
+  // leaves about half of that above the pill -- and grey above the top edge is precisely what
+  // reads as grime on a light page: the caption looks dusty rather than lifted. A real light
+  // source cannot cast a shadow upward, so the layer is cut at the spot where the body would
+  // sit and everything over it fades to nothing.
+  static void DrawPillShadow(Graphics g, int bmpW, int bmpH, float w, float h, float radius,
+    float margin, float drop, int blurRadius, int alpha) {
+    using (Bitmap layer = new Bitmap(bmpW, bmpH, PixelFormat.Format32bppArgb)) {
+      using (Graphics lg = Graphics.FromImage(layer)) {
+        lg.Clear(Color.Transparent);
+        lg.SmoothingMode = SmoothingMode.AntiAlias;
+        using (GraphicsPath shape = RoundedBody(margin, margin + drop, w, h, radius)) {
+          using (SolidBrush brush = new SolidBrush(Color.FromArgb(alpha, PillShadowTint))) {
+            lg.FillPath(brush, shape);
+          }
+        }
+      }
+      BlurAlpha(layer, blurRadius, 3);
+      // Cut where the body's top edge actually is: the shape was dropped before it was
+      // blurred, so the mask has to follow the drop.
+      MaskAbove(layer, margin + drop);
+      // The layer is built off-screen, so it has to be composited back by hand. Leaving this
+      // out is silent: the shape exists, the blur runs, the mask is correct, and the caption
+      // still renders with no shadow at all.
+      g.DrawImageUnscaled(layer, 0, 0);
+    }
+  }
+
+  // Fade the shadow layer out above the body's top edge. Three rows of ramp rather than a
+  // hard cut, because a step in the alpha is itself visible as a line on a flat background.
+  static void MaskAbove(Bitmap bmp, float stopY) {
+    int bw = bmp.Width;
+    int bh = bmp.Height;
+    int ramp = 3;
+    int from = (int)Math.Floor(stopY) - ramp;
+    BitmapData data = bmp.LockBits(new Rectangle(0, 0, bw, bh), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+    try {
+      byte[] buffer = new byte[data.Stride * bh];
+      Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
+      for (int y = 0; y < bh; y++) {
+        int weight = 255;
+        if (y < from) weight = 0;
+        else if (y < from + ramp) weight = (y - from) * 255 / ramp;
+        if (weight == 255) continue;
+        for (int x = 0; x < bw; x++) {
+          int at = y * data.Stride + x * 4 + 3;
+          buffer[at] = (byte)(buffer[at] * weight / 255);
+        }
+      }
+      Marshal.Copy(buffer, 0, data.Scan0, buffer.Length);
+    } finally {
+      bmp.UnlockBits(data);
+    }
+  }
+
+  // Separable box blur over the alpha channel only: the fill is one flat colour, so the RGB
+  // is already right wherever the alpha lands. Three passes approximate a Gaussian closely
+  // enough that no edge is visible. Out-of-range samples count as zero rather than being
+  // clamped, so the tail decays to nothing inside the bitmap instead of being cut off by
+  // its edge -- the hard line under the caption was exactly that clip.
+  static void BlurAlpha(Bitmap bmp, int blurRadius, int passes) {
+    if (blurRadius <= 0 || passes <= 0) return;
+    int bw = bmp.Width;
+    int bh = bmp.Height;
+    BitmapData data = bmp.LockBits(new Rectangle(0, 0, bw, bh), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+    try {
+      int stride = data.Stride;
+      byte[] buffer = new byte[stride * bh];
+      Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
+      byte[] alpha = new byte[bw * bh];
+      for (int y = 0; y < bh; y++) {
+        for (int x = 0; x < bw; x++) alpha[y * bw + x] = buffer[y * stride + x * 4 + 3];
+      }
+      byte[] scratch = new byte[bw * bh];
+      int span = blurRadius * 2 + 1;
+      for (int pass = 0; pass < passes; pass++) {
+        for (int y = 0; y < bh; y++) {
+          int rowBase = y * bw;
+          int sum = 0;
+          for (int i = -blurRadius; i <= blurRadius; i++) {
+            if (i >= 0 && i < bw) sum += alpha[rowBase + i];
+          }
+          for (int x = 0; x < bw; x++) {
+            scratch[rowBase + x] = (byte)(sum / span);
+            int add = x + blurRadius + 1;
+            int sub = x - blurRadius;
+            if (add < bw) sum += alpha[rowBase + add];
+            if (sub >= 0) sum -= alpha[rowBase + sub];
+          }
+        }
+        for (int x = 0; x < bw; x++) {
+          int sum = 0;
+          for (int i = -blurRadius; i <= blurRadius; i++) {
+            if (i >= 0 && i < bh) sum += scratch[i * bw + x];
+          }
+          for (int y = 0; y < bh; y++) {
+            alpha[y * bw + x] = (byte)(sum / span);
+            int add = y + blurRadius + 1;
+            int sub = y - blurRadius;
+            if (add < bh) sum += scratch[add * bw + x];
+            if (sub >= 0) sum -= scratch[sub * bw + x];
+          }
+        }
+      }
+      for (int y = 0; y < bh; y++) {
+        for (int x = 0; x < bw; x++) buffer[y * stride + x * 4 + 3] = alpha[y * bw + x];
+      }
+      Marshal.Copy(buffer, 0, data.Scan0, buffer.Length);
+    } finally {
+      bmp.UnlockBits(data);
+    }
+  }
+
   static Bitmap RenderPill(string text, Color accent) {
     bool chinese = NeedsChinese(text);
     FontStyle weight;
@@ -696,9 +825,13 @@ public static class OcuBanner {
     int w = Math.Max(EnvInt("OCU_BANNER_PILL_MINW", 90), (int)Math.Ceiling(bounds.Width) + padX * 2);
     int h = Math.Max(EnvInt("OCU_BANNER_PILL_MINH", 42), (int)Math.Ceiling(bounds.Height) + padY * 2);
     float radius = h / 2f;
-    // Tight margin on purpose: a wide margin was leaving a grey halo around the
-    // pill that read as a shadow cast onto the desktop.
-    float margin = 2f;
+    // Room for the drop shadow. The shadow is its own layer under the body, not a wider
+    // outline: that separation is what gives the pill thickness. An earlier version shrank
+    // this to 2 to kill a grey halo, which also removed every trace of the shadow and left
+    // the caption reading as a flat card. The halo was the shadow drawn too tight, not the
+    // shadow being wrong -- and PillShadowMargin is now sized so the blurred tail reaches
+    // zero inside the bitmap instead of stopping at its edge.
+    float margin = PillShadowMargin;
 
     Bitmap bmp = new Bitmap(w + (int)margin * 2, h + (int)margin * 2, PixelFormat.Format32bppArgb);
     using (Graphics g = Graphics.FromImage(bmp)) {
@@ -716,6 +849,26 @@ public static class OcuBanner {
       shell.CloseFigure();
 
       RectangleF shellBounds = shell.GetBounds();
+
+      // Two blurred masks, wide then tight, instead of a stack of coats.
+      //
+      // Coats were the first attempt because GDI+ has no blur brush. They band: every coat
+      // is a discrete alpha step, and fourteen of them over a smooth background read as a
+      // grey smear rather than a shadow. They also grow in every direction, so a 3px drop
+      // left as much grey above the pill as below it -- a shadow along the top edge is
+      // exactly what "dirty" looks like, and rings cannot be offset without smearing both
+      // sides at once.
+      //
+      // One radius cannot be both shadows either: a tight contact shadow says the object
+      // rests on the surface, a wide ambient one says it is above it. The wide one goes down
+      // first so the tight one sits inside it, and both are deliberately weak -- the caption
+      // has to stay the darkest thing on screen or the white text loses its contrast.
+      DrawPillShadow(g, bmp.Width, bmp.Height, w, h, radius, margin, 4f, 3, 72);
+      DrawPillShadow(g, bmp.Width, bmp.Height, w, h, radius, margin, 1f, 1, 58);
+
+      // Background and edge go on top of the shadow. Wide margin on purpose: the pill
+      // needs room for the shadow to fade into, and clipping it at the bitmap edge is
+      // what made the old 2px margin read as a hard grey outline.
       using (LinearGradientBrush fill = new LinearGradientBrush(
         shellBounds,
         Color.FromArgb(252, 13, 20, 30),
@@ -780,7 +933,7 @@ public static class OcuBanner {
           g.DrawImageUnscaled(halo, 0, 0);
         }
         Bitmap pill = RenderPill(text, accent);
-        g.DrawImageUnscaled(pill, (w - pill.Width) / 2, PillTopInset(pill.Height));
+        g.DrawImageUnscaled(pill, (w - pill.Width) / 2, PillBodyTop(pill.Height));
         pill.Dispose();
       }
       canvas.Save(path, ImageFormat.Png);
@@ -892,6 +1045,24 @@ public static class OcuBanner {
     return inset;
   }
 
+  // Shadow bleed around the pill body, in pixels. The bitmap is (body + margin * 2) tall,
+  // and the caption's top gap is measured against the body, so the two numbers have to
+  // agree -- otherwise changing the shadow silently moves the pill.
+  //
+  // The bleed the shadow needs on every side: a 4px drop plus three sigma of the widest
+  // blur (sigma ~3.5 for a 3px box radius over three passes). At 10 the tail was clipped
+  // by the bitmap edge, which showed up as a hard line under the caption on light
+  // backgrounds. Declared after PillTopInset only so the gap logic reads first.
+  const int PillShadowMargin = 14;
+
+  // The bitmap carries PillShadowMargin of transparent bleed on every side, so the body's
+  // top edge sits that far below the bitmap's top. Both the live window and the preview
+  // have to subtract it -- otherwise adding shadow room silently drags the caption down,
+  // which is exactly what happened when the margin went from 2 to 10.
+  static int PillBodyTop(int bitmapHeight) {
+    return PillTopInset(bitmapHeight - PillShadowMargin * 2) - PillShadowMargin;
+  }
+
   static void BuildPill() {
     DropPill();
     Bitmap pillBitmap = RenderPill(_text, _accent);
@@ -901,7 +1072,7 @@ public static class OcuBanner {
     // long tail rather than on its bright core; raising the pill last in the tick is what
     // keeps it readable there. The gap comes from the pill itself so a longer caption or
     // a bigger face does not creep back up onto the edge.
-    int py = _primary.Top + PillTopInset(pillBitmap.Height);
+    int py = _primary.Top + PillBodyTop(pillBitmap.Height);
     OcuSurface pill = new OcuSurface();
     if (pill.Create(new OcuLayerForm(px, py, pillBitmap.Width, pillBitmap.Height), pillBitmap)) {
       pill.Present(255);
