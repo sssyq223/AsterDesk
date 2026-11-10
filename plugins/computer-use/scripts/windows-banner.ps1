@@ -287,7 +287,11 @@ public static class OcuBanner {
   static HookProc _proc;
   static readonly List<OcuSurface> _surfaces = new List<OcuSurface>();
   static OcuSurface _pill;
-  static Color _accent = Color.FromArgb(255, 62, 170, 234);
+  // The colour the frame paints with before anything overrides it. This has to be the
+  // signed-off blue (#2E7CF6), not a lighter cousin: it was #3EAAEA while ParseAccent
+  // fell back to #2E7CF6, so the same code produced two visibly different blues
+  // depending on whether OCU_BANNER_ACCENT happened to be set. One default, one look.
+  static Color _accent = Color.FromArgb(255, 46, 124, 246);
   static string _text = "";
   static RECT _primary;
   static Timer _tick;
@@ -601,27 +605,61 @@ public static class OcuBanner {
     }
     return bmp;
   }
-  static FontFamily PickFamily(bool chinese) {
-    if (!chinese) {
-      string[] latin = new string[] {
-        "Segoe UI Variable Display", "Segoe UI Semibold", "Segoe UI"
+  // Which face the caption is drawn in, and at what weight.
+  //
+  // The list used to be consulted and then every entry drawn Bold. On this machine that
+  // resolved to Noto Sans SC Bold, whose strokes are heavy enough that the caption read
+  // as a solid block rather than text. Prefer an explicitly Medium face: it is a real
+  // weight rather than a synthesised thickening, it keeps counters open at caption size,
+  // and white on a near-black pill is already high contrast -- Bold adds ink, not
+  // legibility.
+  //
+  // Each candidate carries its own weight, because a family that ships one weight must
+  // not be thickened into a face it does not have. IsStyleAvailable keeps a missing
+  // weight from falling back to GDI synthesised bold.
+  static FontFamily PickFamily(bool chinese, out FontStyle weight) {
+    string[] familyNames;
+    FontStyle[] weights;
+    if (chinese) {
+      familyNames = new string[] {
+        "Microsoft YaHei UI",
+        "Microsoft YaHei",
+        "MiSans",
+        "HarmonyOS Sans SC",
+        "Noto Sans SC Medium",
+        "Source Han Sans SC",
+        "Noto Sans SC",
+        "Segoe UI"
       };
-      for (int i = 0; i < latin.Length; i++) {
-        try { return new FontFamily(latin[i]); } catch { }
+      weights = new FontStyle[] {
+        FontStyle.Regular, FontStyle.Regular, FontStyle.Regular, FontStyle.Regular,
+        FontStyle.Regular, FontStyle.Regular, FontStyle.Regular, FontStyle.Bold
+      };
+    } else {
+      familyNames = new string[] {
+        "Segoe UI Variable Display",
+        "Segoe UI Semibold",
+        "Segoe UI"
+      };
+      weights = new FontStyle[] {
+        FontStyle.Regular, FontStyle.Regular, FontStyle.Regular
+      };
+    }
+    for (int i = 0; i < familyNames.Length; i++) {
+      try {
+        FontFamily candidate = new FontFamily(familyNames[i]);
+        FontStyle wanted = weights[i];
+        if (!candidate.IsStyleAvailable(wanted)) wanted = FontStyle.Regular;
+        if (!candidate.IsStyleAvailable(wanted)) {
+          candidate.Dispose();
+          continue;
+        }
+        weight = wanted;
+        return candidate;
+      } catch {
       }
     }
-    string[] names = new string[] {
-      "HarmonyOS Sans SC",
-      "MiSans",
-      "Source Han Sans SC",
-      "Noto Sans SC",
-      "Microsoft YaHei UI",
-      "Microsoft YaHei",
-      "Segoe UI"
-    };
-    for (int i = 0; i < names.Length; i++) {
-      try { return new FontFamily(names[i]); } catch { }
-    }
+    weight = FontStyle.Regular;
     return FontFamily.GenericSansSerif;
   }
 
@@ -634,10 +672,13 @@ public static class OcuBanner {
 
   static Bitmap RenderPill(string text, Color accent) {
     bool chinese = NeedsChinese(text);
-    FontFamily family = PickFamily(chinese);
-    float em = chinese ? 31f : 27f;
+    FontStyle weight;
+    FontFamily family = PickFamily(chinese, out weight);
+    // A Medium face carries less ink than Bold at the same size, so the em goes up a
+    // little to hold legibility while keeping the lighter look.
+    float em = chinese ? 33f : 29f;
     GraphicsPath glyphs = new GraphicsPath(FillMode.Winding);
-    glyphs.AddString(text, family, (int)FontStyle.Bold, em, new PointF(0f, 0f), StringFormat.GenericTypographic);
+    glyphs.AddString(text, family, (int)weight, em, new PointF(0f, 0f), StringFormat.GenericTypographic);
     RectangleF bounds = glyphs.GetBounds();
     int padX = 40;
     int padY = 20;
@@ -674,12 +715,6 @@ public static class OcuBanner {
       using (Pen edge = new Pen(Color.FromArgb(150, accent), 1.4f)) {
         g.DrawPath(edge, shell);
       }
-      // A thin accent rail on the leading edge hints at live control.
-      using (Pen rail = new Pen(Color.FromArgb(215, accent), 3.2f)) {
-        rail.StartCap = LineCap.Round;
-        rail.EndCap = LineCap.Round;
-        g.DrawLine(rail, margin + 13f, margin + radius * 0.55f, margin + 13f, margin + h - radius * 0.55f);
-      }
       shell.Dispose();
 
       float tx = margin + padX - bounds.X;
@@ -704,7 +739,10 @@ public static class OcuBanner {
     RECT primary = screens[0];
     int fullW = primary.Right - primary.Left;
     int fullH = primary.Bottom - primary.Top;
-    int scaleMaxW = 1400;
+    // 1:1 wherever the display fits inside this bound. The canvas used to be scaled down
+    // while the pill was drawn unscaled, so the preview misreported the caption size and
+    // the gap between caption and band -- the two things it exists to judge.
+    int scaleMaxW = 2600;
     double scale = fullW > scaleMaxW ? (double)scaleMaxW / fullW : 1.0;
     int w = (int)Math.Round(fullW * scale);
     int h = (int)Math.Round(fullH * scale);
@@ -725,7 +763,7 @@ public static class OcuBanner {
           g.DrawImageUnscaled(halo, 0, 0);
         }
         Bitmap pill = RenderPill(text, accent);
-        g.DrawImageUnscaled(pill, (w - pill.Width) / 2, 4);
+        g.DrawImageUnscaled(pill, (w - pill.Width) / 2, PillTopInset(pill.Height));
         pill.Dispose();
       }
       canvas.Save(path, ImageFormat.Png);
@@ -814,11 +852,49 @@ public static class OcuBanner {
     Application.Run(_surfaces[0].Form);
   }
 
+  // How far the caption sits below the top of the primary screen.
+  //
+  // It used to be a flat 4px, which put the pill on the brightest part of the edge
+  // glow. Two topmost layered windows cannot overlap without one covering the other, so
+  // the caption fought the frame: whichever repainted last won, and the user saw the
+  // blue eat the pill on one breath and the pill ride over the blue on the next.
+  //
+  // The glow falls off over the same span RenderHalo uses, so the clearance is derived
+  // from that span instead of being a number that happens to fit one display. Past ~45%
+  // of the span the long tail is down to a few alpha steps, which is where the pill can
+  // sit without either surface needing to win.
+  static int PillTopInset(int pillHeight) {
+    int sw = _primary.Right - _primary.Left;
+    int sh = _primary.Bottom - _primary.Top;
+    int minSide = Math.Min(sw, sh);
+    float span = minSide * 0.15f;
+    if (span < 120f) span = 120f;
+    if (span > 300f) span = 300f;
+    // Where the glow has decayed to a couple of alpha steps.
+    int clear = (int)Math.Round(span * 0.45f);
+    if (clear < 24) clear = 24;
+    // Then up by the height of the pill itself. Expressed against the pill rather than as
+    // a fixed number so it holds when the caption gets longer or the font changes.
+    int inset = clear - pillHeight;
+    if (inset < 6) inset = 6;
+    // Tuning hook for previewing a different height without editing this file.
+    int forced;
+    if (int.TryParse(Environment.GetEnvironmentVariable("OCU_BANNER_PILL_INSET"), out forced) && forced >= 0) {
+      inset = forced;
+    }
+    return inset;
+  }
+
   static void BuildPill() {
     DropPill();
     Bitmap pillBitmap = RenderPill(_text, _accent);
     int px = _primary.Left + Math.Max(0, ((_primary.Right - _primary.Left) - pillBitmap.Width) / 2);
-    int py = _primary.Top + 4;
+    // Clear of the top glow rather than inside it. The edge halo reaches roughly a
+    // fifth of the short side inward (clamped to 120-300px), and at +4 the pill sat on
+    // top of that band -- so whichever surface repainted last decided whether the
+    // caption was readable. Sitting below the band removes the contest entirely: the
+    // pill is inside the frame, which is also where a hand-over caption belongs.
+    int py = _primary.Top + PillTopInset(pillBitmap.Height);
     OcuSurface pill = new OcuSurface();
     if (pill.Create(new OcuLayerForm(px, py, pillBitmap.Width, pillBitmap.Height), pillBitmap)) {
       pill.Present(255);
@@ -890,6 +966,16 @@ public static class OcuBanner {
       if (surface.Form == null || !surface.Form.IsHandleCreated) continue;
       surface.Present(haloAlpha);
     }
+    // Raise the frame first, then the caption. The pill used to re-assert topmost
+    // before the surfaces did, so the last call in each tick belonged to the glow and
+    // the caption was guaranteed to end up underneath it -- any blue over the pill's
+    // area then tinted it, and whether that showed depended on the breath. Ordering the
+    // caption last makes the stacking fixed instead of a race.
+    if (_surfaces.Count > 0 && _surfaces[0].Form != null && _surfaces[0].Form.IsHandleCreated
+        && ((elapsed % 500.0) < TICK_MS)) {
+      SetWindowPos(_surfaces[0].Form.Handle, HWND_TOPMOST, 0, 0, 0, 0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
     if (_pill != null && _pill.Form != null && _pill.Form.IsHandleCreated) {
       // The caption stays fully opaque: it has to be readable at a glance.
       _pill.Present(255);
@@ -897,11 +983,6 @@ public static class OcuBanner {
         SetWindowPos(_pill.Form.Handle, HWND_TOPMOST, 0, 0, 0, 0,
           SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
       }
-    }
-    if (_surfaces.Count > 0 && _surfaces[0].Form != null && _surfaces[0].Form.IsHandleCreated
-        && ((elapsed % 500.0) < TICK_MS)) {
-      SetWindowPos(_surfaces[0].Form.Handle, HWND_TOPMOST, 0, 0, 0, 0,
-        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
   }
 }
