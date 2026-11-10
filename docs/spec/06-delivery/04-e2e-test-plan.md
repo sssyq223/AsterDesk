@@ -15178,6 +15178,14 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Generic choice stack and modal comparison
 
+- Desktop scope regression: send the same question with `optionDetails` to an
+  ordinary project chat, an ordinary non-project chat and the personal assistant.
+  Ordinary chats show inline radio/checkbox choices with no stack, modal or image
+  request; the assistant keeps explicit stack-to-dialog comparison. Select and
+  submit each path and verify the original session/request ID and answers.
+  Plain questions and immutable historical decision receipts keep their existing
+  behavior. Coverage: `assistant-asktool.test.mjs` and the choice browser fixture.
+
 - Rich option questions default to a compact stack preview with right-offset decorative layers and count; text-only questions retain their existing controls. No external image requests occur while collapsed. Explicit opening authorizes automatic inline loading of the visible image, not hidden-candidate prefetch.
 - Open the centered dialog and navigate left/right between candidates. Navigation must not select or submit. Verify position/count and boundaries, long descriptions with internal scrolling, narrow screens and light/dark themes with real production CSS.
 - Select one or multiple candidates, close with Escape/close button, and reopen: selections survive; close is not skip or decline. Submit still requires an explicit action. Preserve custom answers, multi-question next/previous/skip and all-decline behavior.
@@ -15192,14 +15200,6 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Header children are only the question and close. Previous/next flank the expanded candidate region, never form a top button strip; the optional position counter belongs in the footer. Image, description, facts and isolated source remain directly available without folds.
 - Assert no horizontal overflow in dialog, detail or footer. Long text reflows and scrolls. Every footer button is hit-testable after scrolling; short windows use a single dialog scroll surface and retain reachable description, custom input and submit controls.
 - Retain single/multi/custom drafts and candidate position through close/reopen, selection-free navigation/source opening, image failure/loading/read-only states, HTTPS/no-referrer/no collapsed prefetch, pending/error/retry, request replacement, focus trapping/restoration and reduced-motion behavior. Unit fixtures additionally enforce header/navigation structure and multi/custom draft retention.
-- Desktop scope regression: send the same question with `optionDetails` to an
-  ordinary project chat, an ordinary non-project chat and the personal assistant.
-  Ordinary chats show inline radio/checkbox choices with no stack, modal or image
-  request; the assistant keeps explicit stack-to-dialog comparison. Select and
-  submit each path and verify the original session/request ID and answers.
-  Plain questions and immutable historical decision receipts keep their existing
-  behavior. Coverage: `assistant-asktool.test.mjs` and the choice browser fixture.
-
 - Keep installed-release acceptance distinct from these isolated browser assertions; compare runtime screenshots and computed layout before claiming the reported runtime-specific cause is proven.
 
 
@@ -15211,3 +15211,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 4. Force a bounded display preview of a result larger than 4096 characters. The generic receipt remains visible, no detail request occurs while collapsed, and opening fetches only that exact message. Loading, missing detail, retry and stale response after session/source switch must not expose partial/other-session answers.
 5. While collapsed, no external image request occurs. Opening and candidate navigation load only the current validated HTTPS image; source links remain independent and images can fail without losing original text/answers. History viewing never authorizes purchase or new work.
 6. Check light/dark, narrow/short viewport, focus return and side-navigation layout using production styles. Installed application, actual persisted-session reload/restart and real-model acceptance remain separate from synthetic tests.
+
+### Composer draft overflow (2026-11-10)
+
+- Run `apps/desktop/test/fixtures/composer-overflow-browser-check.cjs` with `PI_SCRATCH_DIR` set to an isolated output directory and `ASTERDESK_PLAYWRIGHT_PATH` pointing to an installed Playwright package. The fixture uses the production auto-grow effects and composer stylesheet without opening a real user profile.
+- In light and dark themes, enter exactly seven lines plus editor padding, then a forty-line draft. Wheel up and down inside the editor and verify the final line is reachable; scrolling at its boundary must not move the outer conversation.
+- Narrow the editor without editing the draft and verify newly wrapped overflow remains scrollable. Replace the draft with a short line and verify the editor shrinks again.
+- Actual CSS overflow owns scrollability; an estimated JavaScript height cap must not write `overflow-y: hidden` and clip content at the padding boundary.

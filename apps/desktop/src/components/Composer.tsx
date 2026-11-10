@@ -299,11 +299,9 @@ export function Composer({
 
   const textareaMetricsRef = useRef<{ lineHeight: number; verticalChrome: number } | null>(null);
   const appliedHeightRef = useRef<number | null>(null);
-  const appliedOverflowRef = useRef<string | null>(null);
   useLayoutEffect(() => {
     textareaMetricsRef.current = null;
     appliedHeightRef.current = null;
-    appliedOverflowRef.current = null;
   }, [variant, assistant]);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -339,15 +337,12 @@ export function Composer({
     }
     const minHeight = assistant ? Math.ceil(metrics.lineHeight + metrics.verticalChrome) : COMPOSER_MIN_HEIGHT_PX;
     const next = Math.max(minHeight, Math.min(content, maxHeight));
-    const overflowY = content > maxHeight ? "auto" : "hidden";
     if (appliedHeightRef.current !== next || el.style.height !== `${next}px`) {
       el.style.height = `${next}px`;
       appliedHeightRef.current = next;
     }
-    if (appliedOverflowRef.current !== overflowY) {
-      el.style.overflowY = overflowY;
-      appliedOverflowRef.current = overflowY;
-    }
+    // CSS owns overflow against the actual client box, including wrapping and
+    // font changes that do not change the draft and therefore do not run here.
   }, [value, variant, assistant]);
 
 

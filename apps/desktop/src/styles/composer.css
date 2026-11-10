@@ -447,7 +447,8 @@
   width: 100%;
   min-height: 3lh;
   max-height: 7lh;
-  overflow-y: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   resize: none;
   border: 0;
   outline: none;

@@ -2802,6 +2802,11 @@ reasoning-level control.
 - Auto-grow: textarea measures wrapped visual lines, starts at one visible
   line, expands through seven lines, then scrolls internally; deleting content
   shrinks it back to one line
+- The editor's native `overflow-y: auto` owns scrolling against its actual CSS
+  client box. The height measurer must not override it with `hidden` based on a
+  separate estimated cap: padding, font changes and width-only reflow can leave
+  text outside that box without changing the draft. Wheel scrolling stays in
+  the editor at its boundaries, and its final line remains reachable.
 - Resize writes are idempotent (D264): an unchanged height performs no DOM
   write, so `--composer-dock-height` is not republished and the document's
   style is not invalidated while typing inside one row. The `height: auto`
