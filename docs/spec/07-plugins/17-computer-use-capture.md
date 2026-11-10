@@ -19,6 +19,29 @@ driver preparation before the single native key batch. The key helper still
 rechecks foreground/focus immediately before sending. Owned popup focus is
 preserved. Failure is never an invitation to replay input blindly.
 
+For supported editing chords without an explicit element target, a verified
+foreground window uses the existing native key helper when delivery mode is
+omitted. Explicit foreground delivery prepares and verifies that same target
+before using the helper; explicit background delivery retains the driver route.
+This applies to ordinary editors as well as Office, without relying on a title
+or app-name heuristic. Preserve the current editor/owned popup focus and never
+search for an arbitrary Edit before these native keys. The helper rechecks
+HWND/PID/focus and held modifiers; a refusal or partial send is not retried.
+Escape/menu cancellation guards and unsupported chord handling remain intact.
+
+Installed-app discovery retains policy-filtered launch identities. A unique
+exact display-name match reuses its discovered path, while an explicit path
+takes precedence. Packaged `shell:AppsFolder` identities use the driver's
+`aumid` activation path to obtain a real process/window identity rather than a
+ShellExecute pid of zero. Returned windows bind to the original launch label.
+
+An element-addressed left double-click on a fresh Explorer ListItem exposing
+Invoke uses one default invocation, matching file/folder open semantics. The
+driver's posted count=2 sequence can otherwise only select the item. Other
+apps/roles, right/middle clicks, triple clicks and pure pixel clicks retain their
+gesture; stale tokens and unavailable elements still fail validation. No failed
+double-click is automatically replayed as an invocation.
+
 The driver boundary sends `element_token` without the plugin's legacy
 `element_index` and `snapshot_id` aliases. On `session_ended`, a new driver
 session clears cached image/tree identities; a refused input is not replayed

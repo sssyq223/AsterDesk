@@ -59,6 +59,21 @@ input when the focus probe establishes that another window is active. A driver
 session restart invalidates old coordinates/tokens and requires re-observation.
 Discovery supports `list_apps(query=...)` to avoid returning unrelated apps.
 
+Discovery also retains exact launch identities for localized packaged names;
+packaged launches use AUMID activation so subsequent observations can reuse the
+returned HWND/PID. Supported editing chords use the checked native helper on an
+already-foreground target (or with explicit foreground delivery), preserving
+editor and owned-dialog focus. Explicit background keys keep their driver route.
+An invokable Explorer file/folder list item's double-click uses one default
+invocation; other click gestures are unchanged.
+
+Run `node --test tests/desktop-routing.test.js` for discovery-to-launch,
+editing-flow, cancellation and Explorer routing regressions. With
+`COMPUTER_USE_NATIVE_EDIT_TEST=1`, `node --test tests/editing-native.test.js`
+creates only its own disposable editor and verifies Ctrl+S, Ctrl+A, Ctrl+End
+and Shift+Home through both installed PowerShell hosts. It neither opens nor
+saves the user's documents; real Notepad/Explorer acceptance remains separate.
+
 Windows observations prefer WGC for the resolved HWND/PID, without raising the
 target. The existing driver remains the compatibility fallback and supplies
 UIA plus its input coordinate frame. CDP remains page-only. Uniform images are

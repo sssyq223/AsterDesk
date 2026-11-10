@@ -1825,7 +1825,11 @@ class ComputerUseRuntime {
       .some(value => value && normalize(value).includes(query));
     if (args.include_installed === true || args.include_installed === "true") {
       const result = await this._cua("list_apps", {});
-      const apps = this._mergeInstalledCatalog(filterRecords(structuredOf(result).apps || [], this.settings)).filter(matches);
+      const installed = filterRecords(this._mergeInstalledCatalog(filterRecords(structuredOf(result).apps || [], this.settings)), this.settings);
+      // Keep the launch identities we actually exposed. The registry catalog
+      // does not contain all packaged/localized names from the driver list.
+      this._listedLaunchApps = installed;
+      const apps = installed.filter(matches);
       const lines = [`${apps.length} app(s) (installed+running)`];
       for (const app of apps) {
         lines.push(`- ${app.name} pid=${app.pid || 0} running=${app.running} ${app.launch_path || ""}`.trim());
@@ -1988,13 +1992,22 @@ class ComputerUseRuntime {
     else if (resolved) payload.launch_path = resolved.path;
     else if (args.name) payload.name = args.name;
     else return { isError: true, content: [{ type: "text", text: "name, path, or launch_path is required" }] };
+    const launchPath = payload.launch_path || payload.path || null;
+    const packaged = typeof launchPath === "string" && /^shell:appsfolder[\\/]([^\\/]+![^\\/]+)$/i.exec(launchPath);
+    // ShellExecute of a shell:AppsFolder path can return pid=0. The driver's
+    // activation-manager path returns the packaged process/window identity.
+    if (packaged) {
+      delete payload.launch_path;
+      delete payload.path;
+      payload.aumid = packaged[1];
+    }
     const debugLaunch = await this._launchWithDebugPort(payload.launch_path || payload.path || null, args.name || payload.name, Boolean(resolved));
     if (debugLaunch) return debugLaunch;
     const result = await this._cua("launch_app", payload);
     const structured = structuredOf(result);
     const pid = structured.pid;
     const windows = structured.windows || [];
-    const label = args.name || args.path || payload.path || String(pid);
+    const label = args.name || args.path || args.launch_path || payload.path || String(pid);
     if (pid && windows[0]) {
       this._rememberTarget(label, {
         app: label,
@@ -2011,7 +2024,7 @@ class ComputerUseRuntime {
       return {
         ...result,
         content: [...(Array.isArray(result?.content) ? result.content : []), { type: "text", text: note }],
-        structuredContent: { ...structured, launch: { resolved_path: payload.launch_path || null, catalog: Boolean(resolved), pid: pid ?? null, windows }, text },
+        structuredContent: { ...structured, launch: { resolved_path: launchPath, catalog: Boolean(resolved), pid: pid ?? null, windows }, text },
       };
     }
     return result;
@@ -2025,6 +2038,12 @@ class ComputerUseRuntime {
   resolveLaunchTarget(name, { build = false } = {}) {
     const query = String(name || "").trim();
     if (!query) return null;
+    const listed = filterRecords(this._listedLaunchApps || [], this.settings)
+      .filter(app => normalize(app.name) === normalize(query) && (app.launch_path || app.path));
+    const paths = [...new Set(listed.map(app => app.launch_path || app.path))];
+    if (paths.length === 1) return { path: paths[0], launch_name: listed[0].name, names: [listed[0].name] };
+    // A duplicate display name is not authority to choose one arbitrary app.
+    if (paths.length > 1) return null;
     try {
       const matches = matchCatalog(query, this._catalog({ build }));
       return matches.length ? matches[0] : null;
@@ -2758,13 +2777,24 @@ class ComputerUseRuntime {
       return { isError: true, content: [{ type: "text", text: "click needs element_index or x,y" }] };
     }
     if (args.click_count) payload.count = Number(args.click_count);
+    // Explorer file activation is Invoke, not two posted single clicks. The
+    // driver's count=2 branch bypasses Invoke and can merely select the file.
+    // Restrict this equivalence to an observed invokable Explorer list item;
+    // text selection, right clicks and other apps retain the requested count.
+    const explorerOpen = Number(args.click_count) === 2 && !rightClick
+      && (!args.mouse_button || String(args.mouse_button).toLowerCase() === "left")
+      && /^(?:.*[\\/])?explorer(?:\.exe)?$/i.test(String(target.process_name || target.executable_path || target.app_name || ""))
+      && /^listitem$/i.test(String(hit?.role || ""))
+      && hit?.actions?.some(action => String(action).toLowerCase() === "invoke")
+      && payload.element_token;
+    if (explorerOpen) payload.count = 1;
     if (args.mouse_button) payload.button = args.mouse_button;
     const overlay = clickTargetsOverlay(hit, cached.elements, args.mouse_button);
     const requested = callerDeliveryOpts(args);
     const result = await this._cuaAction("click", payload, observe, {
       overlay,
       foreground: rightClick || requested.foreground === true,
-      routeReason: rightClick ? "right_click_foreground" : overlay ? "existing_overlay"
+      routeReason: rightClick ? "right_click_foreground" : explorerOpen ? "explorer_item_invoke" : overlay ? "existing_overlay"
         : requested.routeReason || "default_delivery",
     });
     // The accessibility tree told us nothing about where the press landed, so ask
@@ -3102,6 +3132,28 @@ class ComputerUseRuntime {
       const result = await this._sendNativeNavigation(args, target, parsed, menuContext, true);
       this._nativeMenuContext = null;
       return result;
+    }
+
+    // The same bounded editing chords are valid outside Office. On XAML apps,
+    // the driver's foreground hotkey can still take its background accelerator
+    // lookup and reject Ctrl+S/Ctrl+End. Choose the native transport BEFORE the
+    // single attempt, keeping the current edit/popup focus rather than searching
+    // for an arbitrary Edit. Explicit background and indexed inputs stay exact.
+    const requestedForeground = callerDeliveryOpts(args).foreground === true;
+    const editingChord = IS_WIN && args.element_index == null && officeKeyChord(parsed);
+    if (editingChord && (requestedForeground || (args.delivery_mode == null
+      && this._readTargetFocus(target)?.target_foreground === true))) {
+      if (requestedForeground) {
+        const activation = await this._activateTarget(target);
+        if (activation.isError) return activation;
+      }
+      if (this.stoppedByUser || operationEpoch !== (this._sessionEpoch || 0)) {
+        return runtimeError(this.stoppedByUser ? "stopped_by_user" : "session_changed",
+          "Control session stopped or changed before editing key delivery; no key sent", "not_sent");
+      }
+      // The legacy Office flag selects the helper's editing-chord allowlist;
+      // target ownership/focus checks are identical for all applications.
+      return this._sendNativeNavigation(args, target, parsed, menuContext, true);
     }
 
 

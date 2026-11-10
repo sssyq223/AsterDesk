@@ -44,6 +44,18 @@
 
 ### E2E-CUA-WGC: Window capture without foreground activation
 
+- Desktop input follow-up: run `desktop-routing.test.js` for the public tool
+  sequence from installed-app discovery through packaged launch, editing keys
+  and close. Cover explicit background/indexed delivery, stop during activation,
+  failed native input without replay, and Explorer double-click versus other
+  gesture semantics. With `COMPUTER_USE_NATIVE_EDIT_TEST=1`, run
+  `editing-native.test.js` against both installed PowerShell hosts: its owned
+  editor must receive Ctrl+S exactly once, select all with Ctrl+A, reach the end
+  with Ctrl+End and select the last line with Shift+Home. This isolated native
+  test does not substitute for Notepad save/reopen acceptance in the installed
+  plugin. For that manual case use a new test file, verify changed content after
+  reopening, and record foreground/background delivery and every recovery.
+
 - Prompt loading: load the core skill through the real plugin skill registry;
   the catalog contains metadata only and ordinary media playback needs no
   table/game or detailed-wait body. Resolve every extension ID in the core

@@ -26,6 +26,9 @@ function fixture({ platform = "win32", elements = overlay, live = elements, nati
       if (name === "node:child_process") return {
         spawn() { throw new Error("Unexpected spawn"); },
         spawnSync(exe, args, opts) {
+          if (args.some(arg => String(arg).endsWith("windows-focus-state.ps1"))) {
+            return { status: 0, stdout: JSON.stringify({ ok: true, target_foreground: false }) };
+          }
           calls.native.push({ exe, args, opts });
           assert.ok(args.some((arg) => arg.endsWith("windows-send-key.ps1")), "no UIA focus helper");
           assert.equal(args[args.indexOf("-TargetPid") + 1], "42");
