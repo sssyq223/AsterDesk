@@ -3508,7 +3508,19 @@ class ComputerUseRuntime {
     if (!exePath) {
       return decline("no_executable_path", `app=${target && target.app} pid=${(target && target.pid) || "?"}`);
     }
-    const withPath = { ...target, executable_path: exePath };
+    // Ask for the frame in the space the driver will be handed coordinates in. The
+    // page is 1062x752 CSS at dpr 1.5 and the click space is 1279x906 physical, so an
+    // unscaled CDP frame (1593x1128) is a different grid -- substituting it moved
+    // every point by the ratio. Requesting window_bounds.width makes screenshot_width
+    // equal window_bounds.width by construction, and imageToNativePoint's existing
+    // scaling then has nothing left to correct.
+    const bounds = target && (target.window_bounds || target.bounds);
+    const wantWidth = bounds ? Number(bounds.width ?? bounds.w) : NaN;
+    const withPath = {
+      ...target,
+      executable_path: exePath,
+      target_width: Number.isFinite(wantWidth) && wantWidth > 0 ? Math.round(wantWidth) : 0,
+    };
     let shot = null;
     try {
       shot = await routeProtocol.capture(withPath);

@@ -155,15 +155,63 @@ module.exports = {
 // The distinction inside CDP matters too: only the default surface capture works.
 // fromSurface:false (compositor path) returns blank for the same reason PrintWindow
 // does, so that option is never passed.
-async function capturePage(page, { channel = cdp } = {}) {
+// The page reports its own size in CSS pixels; the driver clicks in physical pixels.
+// Those differ by the device pixel ratio, and a frame handed over at the wrong one
+// moves every point the model reads off it.
+//
+// Measured on a CEF window (1062x752 CSS, dpr 1.5), four trials, same model each time:
+//
+//   scale 1.0  -> 1593x1128   = css * dpr * scale
+//   scale 1.5  -> 2390x1692   = css * dpr * scale
+//   scale 2.0  -> 1500x1200   = css * dpr * scale
+//   scale 0.802888 -> 1279x906 (asked for, got exactly)
+//
+// So the output is clip.width * dpr * scale, and `scale` multiplies the ratio too --
+// it is not "output scale" the way it reads at first glance. To land on a requested
+// pixel size, solve for it rather than assume it.
+//
+// Exported for tests: this arithmetic is the whole content of the fix and it is worth
+// pinning without a browser.
+function scaleFor(targetWidth, cssWidth, dpr) {
+  const w = Number(cssWidth);
+  const ratio = Number(dpr);
+  if (!Number.isFinite(w) || w <= 0) return 1;
+  if (!Number.isFinite(ratio) || ratio <= 0) return 1;
+  const want = Number(targetWidth);
+  if (!Number.isFinite(want) || want <= 0) return 1;
+  return want / (w * ratio);
+}
+
+// Capture the page, optionally at a specific pixel width so the frame and the click
+// coordinates agree.
+async function capturePage(page, { channel = cdp, targetWidth = 0 } = {}) {
   if (!page || !page.webSocketDebuggerUrl) return null;
   let session = null;
   try {
     session = await channel.CdpSession.open(page.webSocketDebuggerUrl);
-    const result = await session.send("Page.captureScreenshot", { format: "png" });
+
+    let clip;
+    if (Number(targetWidth) > 0) {
+      // Both values come from the page, so a wrong guess here is impossible: no
+      // resolution is assumed, the viewport is read and the ratio is read.
+      const metrics = await session.send("Page.getLayoutMetrics", {});
+      const viewport = (metrics && (metrics.cssVisualViewport || metrics.visualViewport)) || {};
+      const cssWidth = Number(viewport.clientWidth) || 0;
+      const cssHeight = Number(viewport.clientHeight) || 0;
+      const ratio = await session.send("Runtime.evaluate", { expression: "devicePixelRatio", returnByValue: true });
+      const dpr = ratio && ratio.result ? Number(ratio.result.value) : 1;
+      const scale = scaleFor(targetWidth, cssWidth, dpr);
+      if (cssWidth > 0 && cssHeight > 0) {
+        clip = { x: 0, y: 0, width: cssWidth, height: cssHeight, scale };
+      }
+    }
+
+    const params = clip ? { format: "png", clip } : { format: "png" };
+    const result = await session.send("Page.captureScreenshot", params);
     if (!result || !result.data) return null;
     return { data: result.data, source: "cdp", width: null, height: null };
   } catch {
+    // A screenshot is an extra, never a reason for the action to fail.
     // A screenshot is an extra, never a reason for the action to fail.
     return null;
   } finally {
@@ -188,6 +236,11 @@ async function capture(target, { env = process.env, channel = cdp } = {}) {
     scheme: info.engine === "cef" ? String(list.pages[0].url).split(":")[0] : "",
   });
   if (!page) return null;
-  const shot = await capturePage(page, { channel });
+  const shot = await capturePage(page, { channel, targetWidth: target?.target_width || 0 });
   return shot ? { ...shot, engine: info.engine, port } : null;
 }
+
+module.exports = {
+  plan, perform, enabled, exeOf, portFor, PROTOCOL_ACTIONS, DEFAULT_PORT,
+  PROBE_CACHE_MS, _resetPortCache, capture, capturePage, scaleFor,
+};

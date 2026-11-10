@@ -232,3 +232,83 @@ test("a transport failure stays retryable so another route may try", async () =>
   const result = await route.perform("click", { element_name: "x" }, decision, { channel, controls });
   assert.equal(result.terminal, undefined);
 });
+
+// The frame a page produces is not in the grid the driver clicks in, and the two have
+// to be reconciled or every point read off the image is off by the ratio. The arithmetic
+// is pinned here because it was got wrong twice before it was measured: `scale`
+// multiplies on top of the device pixel ratio, so the value is solved for, not assumed.
+//
+// Measured on a CEF window (1062x752 CSS, dpr 1.5), one model for all four trials:
+//   scale 1.0      -> 1593x1128
+//   scale 1.5      -> 2390x1692
+//   scale 2.0      -> 1500x1200 (on a 500x400 clip)
+//   scale 0.802888 -> 1279x906  (the click space, got exactly)
+test("a frame can be asked for at the size the driver clicks in", () => {
+  // output = cssWidth * dpr * scale, so the scale that lands on a wanted width is
+  // want / (cssWidth * dpr).
+  assert.equal(route.scaleFor(1279, 1062, 1.5).toFixed(6), "0.802888");
+
+  // The two guesses that were made before measuring, kept as a guard: neither is 1.
+  assert.notEqual(route.scaleFor(1279, 1062, 1.5), 1 / 1.5, "1/dpr yields the CSS size");
+  assert.notEqual(route.scaleFor(1279, 1062, 1.5), 1279 / 1062, "want/css yields dpr times too much");
+
+  // No usable geometry means no rescaling: the page's own frame is then correct.
+  assert.equal(route.scaleFor(0, 1062, 1.5), 1);
+  assert.equal(route.scaleFor(1279, 0, 1.5), 1);
+  assert.equal(route.scaleFor(1279, 1062, 0), 1);
+  assert.equal(route.scaleFor(1279, NaN, 1.5), 1);
+});
+
+test("a capture asked for a width asks the page for it instead of assuming one", async () => {
+  const seen = [];
+  const views = {
+    "Page.getLayoutMetrics": { cssVisualViewport: { clientWidth: 1062, clientHeight: 752 } },
+    "Runtime.evaluate": { result: { value: 1.5 } },
+    "Page.captureScreenshot": { data: Buffer.from("x").toString("base64") },
+  };
+  const channel = {
+    CdpSession: {
+      open: async () => ({
+        send: async (method, params) => { seen.push({ method, params }); return views[method] || {}; },
+        close() {},
+      }),
+    },
+  };
+
+  const shot = await route.capturePage({ webSocketDebuggerUrl: "ws://127.0.0.1:9/x" }, {
+    channel,
+    targetWidth: 1279,
+  });
+  assert.ok(shot, "a frame is still returned");
+
+  const capture = seen.find((c) => c.method === "Page.captureScreenshot");
+  assert.ok(capture, "the screenshot was taken");
+  assert.ok(capture.params.clip, "asking for a size means sending a clip");
+  assert.equal(capture.params.clip.width, 1062, "the clip spans the page's own viewport");
+  assert.equal(capture.params.clip.scale.toFixed(6), "0.802888", "scaled to land on the wanted width");
+
+  // The size is read from the page, never configured: a different window is a different
+  // ratio, and a hard-coded one would be wrong on it.
+  assert.ok(seen.some((c) => c.method === "Runtime.evaluate"), "the pixel ratio is read, not assumed");
+});
+
+test("without a wanted width the page's natural frame is kept as-is", async () => {
+  const seen = [];
+  const channel = {
+    CdpSession: {
+      open: async () => ({
+        send: async (method, params) => {
+          seen.push({ method, params });
+          return { data: Buffer.from("x").toString("base64") };
+        },
+        close() {},
+      }),
+    },
+  };
+  const shot = await route.capturePage({ webSocketDebuggerUrl: "ws://127.0.0.1:9/x" }, { channel });
+  assert.ok(shot);
+  const capture = seen.find((c) => c.method === "Page.captureScreenshot");
+  assert.equal(capture.params.clip, undefined, "no requested size, no clip");
+  assert.equal(capture.params.format, "png");
+  assert.ok(!seen.some((c) => c.method === "Page.getLayoutMetrics"), "no geometry is fetched for nothing");
+});
