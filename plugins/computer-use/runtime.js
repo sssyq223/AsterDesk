@@ -1445,11 +1445,39 @@ class ComputerUseRuntime {
           predicate: { ...nextArgs.wait_for }, attempts: 0, elapsed_ms: Date.now() - waitStartedAt, reason: "startup_failed", evidence: [],
         };
       } finally {
-        this._inflight = Math.max(0, this._inflight - 1);
         this._lastToolAt = Date.now();
         if (action) this._invalidateTrees();
-        if (began) this.endControl();
+      }
+      // Normalise and observe while the hand-over is still held. The post-action
+      // observation is part of this control call, not something that happens after
+      // it, and the protocol channel is only reachable while a control call is on
+      // the stack (_protocolScreenshot declines with no_handover otherwise). Running
+      // it after endControl sent every click back to the driver's PrintWindow and
+      // reported capture=blank reason=window_occluded(cef) for an app that renders
+      // fine. Measured on 网易云 in a fresh session: all eight get_app_state calls,
+      // which keep the depth for their whole body, returned via=protocol with a
+      // correct frame, while the two post-click observations carried
+      // protocol=declined(no_handover: depth=0) and came back white.
+      try {
+        mapped = normalizeActionResult(mapped, name);
+        if (action) {
+          mapped = this._recordActionObservation(nextArgs.app || nextArgs.name, mapped);
+          if (observe && nextArgs.app && !this.stoppedByUser && operationEpoch === (this._sessionEpoch || 0)
+            && !structuredOf(mapped).cancellation?.post_observed) {
+            mapped = await this._observeAction(nextArgs, mapped);
+            if (nextArgs._treeBeforeSig) mapped = this._applyTreeDiff(nextArgs._treeBeforeSig, mapped);
+          }
+        }
+        this._rememberFrame(nextArgs.app || nextArgs.name, mapped);
+        return mapped;
+      } finally {
+        // The call is still in flight until the observation finishes: releasing the
+        // hand-over earlier would let a turn boundary that arrived mid-call tear the
+        // frame down between an action and the frame that proves what it did.
+        this._inflight = Math.max(0, this._inflight - 1);
+        this._lastToolAt = Date.now();
         this._endActivity(activity, mapped);
+        if (began) this.endControl();
         // A turn boundary that arrived mid-call is honoured now, when nothing else
         // is using the hand-over.
         if (this._inflight === 0 && this._pendingHandoverRelease) {
@@ -1458,17 +1486,6 @@ class ComputerUseRuntime {
           this.releaseHandover(pending);
         }
       }
-      mapped = normalizeActionResult(mapped, name);
-      if (action) {
-        mapped = this._recordActionObservation(nextArgs.app || nextArgs.name, mapped);
-        if (observe && nextArgs.app && !this.stoppedByUser && operationEpoch === (this._sessionEpoch || 0)
-          && !structuredOf(mapped).cancellation?.post_observed) {
-          mapped = await this._observeAction(nextArgs, mapped);
-          if (nextArgs._treeBeforeSig) mapped = this._applyTreeDiff(nextArgs._treeBeforeSig, mapped);
-        }
-      }
-      this._rememberFrame(nextArgs.app || nextArgs.name, mapped);
-      return mapped;
     };
     const pending = this.queue.then(run, run);
     this.queue = pending.catch(() => {});

@@ -425,6 +425,71 @@ test("releasing nothing does not erase who held the desktop", () => {
   assert.deepEqual(runtime.lastHandover, real, "a phantom release overwrote the real hand-over");
 });
 
+// ---- the hand-over must outlive the post-action observation ------------------
+// The protocol channel is only reachable while a control call is on the stack
+// (_protocolScreenshot declines with no_handover otherwise). A click that released
+// the hand-over before observing sent its own follow-up frame down the driver's
+// PrintWindow path and reported capture=blank reason=window_occluded(cef) for an
+// app that renders fine -- while get_app_state, which holds the hand-over for its
+// whole body, returned a correct frame from the same channel.
+//
+// beginControl/endControl are stubbed here the way the other suites stub them: the
+function stubbedDepth(overrides = {}) {
+  let depth = 0;
+  return makeRuntime({
+    beginControl() { depth += 1; this._controlDepth = depth; },
+    endControl() { depth -= 1; this._controlDepth = depth; },
+    // The real one starts the driver, and a spawned child keeps the test process
+    // alive after the assertions have already passed.
+    ensureRunning: async () => {},
+    ...overrides,
+  });
+}
+
+test("the post-action observation runs before the hand-over is released", async () => {
+  const order = [];
+  const runtime = stubbedDepth();
+  runtime._dispatch = async () => ({ content: [{ type: "text", text: "ok" }], structuredContent: { ok: true } });
+  runtime._recordActionObservation = () => ({ content: [{ type: "text", text: "ok" }], structuredContent: { ok: true } });
+  runtime._observeAction = async () => {
+    order.push(`observe depth=${runtime._controlDepth} inflight=${runtime._inflight}`);
+    return { content: [{ type: "text", text: "ok" }], structuredContent: { ok: true } };
+  };
+  runtime._rememberFrame = () => {};
+  runtime._treeSignatureFor = () => null;
+  runtime._endActivity = () => {};
+
+  await runtime.callTool("click", { app: "cloudmusic.exe" }, { observe: true });
+
+  assert.deepEqual(order, ["observe depth=1 inflight=1"], "the observation lost the hand-over");
+  assert.equal(runtime._controlDepth, 0, "the hand-over is still released afterwards");
+  assert.equal(runtime._inflight, 0, "the call is not left counted as in flight");
+});
+
+test("a turn boundary arriving mid-call waits for the observation to finish", async () => {
+  const runtime = stubbedDepth();
+  runtime.noteTurn({ sessionId: "s1", turnId: "t1" });
+  runtime._dispatch = async () => ({ content: [{ type: "text", text: "ok" }], structuredContent: { ok: true } });
+  runtime._recordActionObservation = () => ({ content: [{ type: "text", text: "ok" }], structuredContent: { ok: true } });
+  let overlayDuringObservation = null;
+  runtime._observeAction = async () => {
+    // The next turn starts while this call is still observing.
+    runtime.noteTurn({ sessionId: "s2", turnId: "t2" });
+    overlayDuringObservation = runtime.stoppedByUser ? "down" : "up";
+    return { content: [{ type: "text", text: "ok" }], structuredContent: { ok: true } };
+  };
+  runtime._rememberFrame = () => {};
+  runtime._treeSignatureFor = () => null;
+  runtime._endActivity = () => {};
+
+  await runtime.callTool("click", { app: "cloudmusic.exe" }, { observe: true });
+
+  // noteTurn defers the release while a call is in flight, so the observation is
+  // not cut short and the deferred release is honoured once it finishes.
+  assert.equal(overlayDuringObservation, "up", "the call was torn down mid-observation");
+  assert.equal(runtime._pendingHandoverRelease, null, "the deferred release was not honoured");
+});
+
 // ---- a turn boundary during an in-flight call -----------------------------
 test("a new turn does not tear the hand-over out from under a running call", () => {
   const runtime = makeRuntime();
