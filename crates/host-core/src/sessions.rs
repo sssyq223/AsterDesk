@@ -765,7 +765,8 @@ fn cap_record_block_value(value: &mut Value, budget: &mut usize) -> bool {
     truncated
 }
 
-/// Reserve space for file-change accounting before clipping display-only text.
+/// Reserve space for file-change accounting and delegation lifecycle before
+/// clipping display-only text. Status must not depend on expanding a report.
 /// Compact metadata has a fixed whitelist; hunks, content and arbitrary tool
 /// payloads still use the ordinary structural preview budget.
 fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
@@ -787,14 +788,36 @@ fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
         }
         Value::Object(out)
     }
+    fn delegation(value: &Value) -> Value {
+        let mut out = fields(value, &[
+            "delegationId", "agent", "modelId", "thinkingLevel", "status",
+            "startedAt", "completedAt", "turns", "toolCalls", "lastToolName",
+            "resumedFrom", "modelChangedFrom",
+        ]);
+        if let Some(error) = value.get("error").filter(|v| v.is_object()) {
+            out.insert("error".into(), Value::Object(fields(error, &["code", "message"])));
+        }
+        Value::Object(out)
+    }
     let Some(details) = value.get("details").filter(|v| v.is_object()) else {
         return preview_value(value, limit);
     };
-    if details.get("changeStats").is_none() && details.get("review").is_none()
+    let has_delegation = details.get("delegationId").is_some_and(Value::is_string)
+        || ["delegations", "stopped"].iter().any(|key| details.get(*key).is_some_and(Value::is_array));
+    if !has_delegation && details.get("changeStats").is_none() && details.get("review").is_none()
         && details.get("fileChanges").is_none() {
         return preview_value(value, limit);
     }
     let mut retained = change(details).as_object().unwrap().clone();
+    if has_delegation {
+        retained.extend(delegation(details).as_object().unwrap().clone());
+        for key in ["delegations", "stopped"] {
+            if let Some(entries) = details.get(key).and_then(Value::as_array) {
+                if entries.len() > 128 { return preview_value(value, limit); }
+                retained.insert(key.into(), Value::Array(entries.iter().map(delegation).collect()));
+            }
+        }
+    }
     if let Some(review) = details.get("review").filter(|v| v.is_object()) {
         // Preserve review identity, rollback and binary state for exactly the
         // same accounting as the live result. displayTruncated on the message
@@ -7339,6 +7362,50 @@ mod tests {
         assert_eq!(older.messages.iter().find(|m| m.id == "request").unwrap().content, "last write");
         assert!(older.messages.iter().any(|m| m.steering == Some(true)));
         assert!(older.messages.iter().any(|m| m.parent_tool_call_id.is_some()));
+    }
+
+    #[test]
+    fn tool_content_preview_preserves_delegation_lifecycle() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let report = "Long subagent report. ".repeat(3000);
+        for name in ["Task", "TaskWait", "TaskList", "TaskStop"] {
+            let summary = json!({"delegationId":"delegate-1", "agent":"explorer",
+                "status":"completed", "startedAt":1000, "completedAt":2000,
+                "modelId":"model", "thinkingLevel":"high", "turns":96, "toolCalls":108,
+                "report":report, "error":{"code":"TEST", "message":"Failure details"}});
+            let details = match name {
+                "Task" => summary.clone(),
+                "TaskStop" => json!({"stopped":[summary], "status":"completed"}),
+                _ => json!({"delegations":[summary], "status":"completed"}),
+            };
+            let result = json!({"content":[{"type":"text","text":report}], "details":details});
+            let mut messages = budget_messages(&[100_000]);
+            messages[1].tool_name = Some(name.into());
+            messages[1].tool_result = Some(result.clone());
+            replace_messages(&db, &session.id, &messages).unwrap();
+            for _ in 0..2 {
+                let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+                    folded_tool_details:true, tool_content_limit:Some(4096), ..ui_history_options()
+                }).unwrap().unwrap();
+                let tool = &page.messages[1];
+                assert!(tool.display_truncated);
+                let preview = tool.tool_result.as_ref().unwrap();
+                let item = match name {
+                    "Task" => &preview["details"],
+                    "TaskStop" => &preview["details"]["stopped"][0],
+                    _ => &preview["details"]["delegations"][0],
+                };
+                assert_eq!(item["status"], "completed", "{name} loses settlement on reload");
+                assert_eq!(item["delegationId"], "delegate-1");
+                assert_eq!(item["completedAt"], 2000);
+                assert_eq!(item["error"]["code"], "TEST");
+                assert!(item.get("report").is_none());
+                assert!(serde_json::to_vec(preview).unwrap().len() < 4600);
+            }
+            let detail = get_session_message(&db, &session.id, &messages[1].id).unwrap().unwrap();
+            assert_eq!(detail.tool_result, Some(result));
+        }
     }
 
     #[test]

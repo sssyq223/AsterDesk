@@ -15232,6 +15232,22 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated coverage: `performance-diagnostics.test.mjs`. A short smoke test is
   not proof of three-to-four-hour stability; capture a day of real use separately.
 
+### Subagent settlement in bounded history previews (2026-11-10)
+
+- Start three parallel children and receive their completed reports in separate
+  TaskWait results while the parent keeps working. Use reports larger than the
+  4096-byte tool preview. Switch away/back and reload the conversation: each
+  completed card and detail pane must stop spinning, freeze at its completedAt,
+  and the topology header must no longer report running children.
+- Cover Task terminal snapshots and TaskWait/TaskList/TaskStop rosters, including
+  running, failed and stopped outcomes. Preserve identity, timings and bounded
+  failure metadata without guessing completion from assistant prose.
+- Read the same isolated transcript with foldedToolDetails and toolContentLimit,
+  then fetch the exact message detail; summaries remain bounded, original report
+  contents remain lossless, and no display clipping is persisted to history.
+- Automated coverage: host `tool_content_preview_preserves_delegation_lifecycle`,
+  desktop `subagent-topology.test.mjs`, and runtime settled Task snapshot tests.
+
 ### Composer draft overflow (2026-11-10)
 
 - Theme-switch regression: run `apps/desktop/test/fixtures/composer-theme-browser-check.cjs` with `ASTERDESK_PLAYWRIGHT_PATH` pointing to Playwright. Toggle light/dark repeatedly with the editor focused and unfocused; its surface must match the target palette immediately and on the next animation frame, with no background-color transition. Focus shadow feedback remains independent.

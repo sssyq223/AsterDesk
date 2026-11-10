@@ -397,6 +397,12 @@ to later refresh and inference; the vendor picker does not collect them.
   The desktop uses `toolContentLimit: 4096` and `contentLimit: 65536`.
   The cap applies to canonical text/thinking blocks and structured tool
   arguments/results before UI projection, not just the top-level `content`.
+  Tool previews reserve a bounded projection of delegation identity, status,
+  start/end times, counters and failure fields before clipping report text.
+  This covers both the original Task summary and lifecycle `delegations[]` /
+  `stopped[]` rosters. Reloading a long report must not turn a settled child
+  back into a running topology card or restart its timer. Report bodies remain
+  subject to the display budget and are fetched through `session.getMessage`.
   `UiMessage.displayTruncated: true` identifies actual display clipping
   (including structured values); false is omitted and defaults to false on
   input. It is display-only, never written into transcript metadata or used in
