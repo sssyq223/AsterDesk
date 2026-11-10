@@ -13,9 +13,10 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const os = require("node:os");
 
 const SCRIPTS_DIR = path.join(__dirname, "scripts");
-const CACHE_DIR = path.join(__dirname, ".native-cache");
+let configuredCacheDir = null;
 const SCRIPT_TIMEOUT_MS = 30_000;
 
 // One entry per script whose C# is worth caching. `type` is the type the script
@@ -30,7 +31,11 @@ const UNITS = {
 };
 function cacheDir() {
   const override = process.env.OCU_NATIVE_CACHE;
-  return override ? String(override) : CACHE_DIR;
+  return override ? String(override) : configuredCacheDir || path.join(os.tmpdir(), "asterdesk-cua-native");
+}
+
+function setCacheDir(dir) {
+  configuredCacheDir = dir ? path.resolve(String(dir)) : null;
 }
 
 function sourceOf(scriptPath) {
@@ -153,5 +158,5 @@ function envFor(scriptPath) {
 }
 
 module.exports = {
-  UNITS, assemblyFor, isReady, compile, compileAsync, planFor, envFor, cacheDir, sourceOf, digestOf,
+  UNITS, assemblyFor, isReady, compile, compileAsync, planFor, envFor, cacheDir, setCacheDir, sourceOf, digestOf,
 };

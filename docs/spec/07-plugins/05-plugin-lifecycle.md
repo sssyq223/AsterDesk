@@ -145,6 +145,12 @@ On app startup:
 On hot reload:
 - Preserve plugin settings as much as possible
 - Panel in-memory state is not guaranteed to be preserved
+- Ignore generated native caches (`.native-cache`) and log files, alongside
+  dependency, VCS and build directories. Compare source content after debounce;
+  metadata-only events and identical rewrites do not reload the plugin.
+- Automatic source reload waits for pending plugin RPCs to settle and serializes
+  reloads for the same plugin. Explicit unload/stop remains immediate. Source
+  changes received during a pending reload are checked again afterwards.
 
 ## 7. Contribution-point register/unregister transaction
 

@@ -224,6 +224,28 @@ test("an action invalidates AX: pixel stays pixel, explicit index fails stale_tr
   assert.equal(f.calls.cua.length, before);
 });
 
+test("tree-only observations use compact model text while preserving full structured evidence", async () => {
+  const elements = Array.from({ length: 392 }, (_, i) => ({ ...button, element_index: i,
+    element_token: `fresh:${i}`, label: `Track ${i}`, internal_detail: "raw-metadata-".repeat(100) }));
+  const f = fixture({ capture: () => state(elements, { snapshot_id: "fresh" }) });
+  const raw = await f.snapshot();
+  const output = f.api.presentResult(raw, { observe: true, screenshotExpected: false });
+  assert.equal(Array.isArray(output.images), true);
+  assert.equal(output.images.length, 0);
+  // This is the host's text/images projection; a missing array falls through to
+  // JSON.stringify and used to send every structured element to the model twice.
+  const modelText = Array.isArray(output.images) ? output.text : JSON.stringify(output);
+  assert.ok(modelText.length < 17000);
+  assert.doesNotMatch(modelText, /raw-metadata/);
+  assert.match(modelText, /\[391\]/);
+  assert.equal(output.structuredContent.elements.length, 392);
+  assert.equal(f.runtime.targets.get("notepad").elements.length, 392);
+  const action = f.api.presentResult({ content: [{ type: "text", text: "sent" }],
+    structuredContent: { delivery: "sent" } }, { observe: false });
+  assert.equal(Array.isArray(action.images), true);
+  assert.equal(action.structuredContent.delivery, "sent");
+});
+
 test("local query only uses a valid tree; refresh replaces tokens and query+screenshot fetches tree", async () => {
   const f = fixture({ capture: (n, p) => state([{ ...button, element_token: `fresh-${n}:1` }], { snapshot_id: `fresh-${n}` }, p.include_screenshot) });
   const first = await f.snapshot();

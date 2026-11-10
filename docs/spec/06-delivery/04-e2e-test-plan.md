@@ -25,6 +25,13 @@
 
 ### E2E-CUA-WGC: Window capture without foreground activation
 
+- Tree-only observations retain the full tree for token validation and audit,
+  but expose only bounded compact text to the model through the text/images
+  envelope, with an empty image array. Replay a large tree and verify the host
+  does not serialize duplicate text or raw element records into model input.
+- Native helper compilation uses plugin data, not the watched source directory.
+  Preview the interruption pill at 1.5 times the original compact dimensions;
+  preserve Escape handling, task lifetime and the saturated blue screen border.
 - Overlay lifecycle unit tests must isolate subprocess creation and PowerShell
   discovery. A stale/dead owner may create a mock child, never a real screen
   border. Stop fixture timers/children and remove only owned test directories.
@@ -2774,6 +2781,13 @@ identify the platform validation still needed.
 
 #### E2E-022B: Development plugin hot reload
 
+- Isolated native watcher/child-process regression: rewrite identical content,
+  touch timestamps and generate `.native-cache` output; none reloads the plugin.
+  Hold a tool RPC open, edit actual source, and verify the call completes without
+  `Plugin unloaded` before exactly one reload installs the updated tool. Also
+  cover edits during reload and cancellation of deferred work on teardown.
+  Automated coverage: `plugin-watcher-behavior.test.mjs` and
+  `plugin-tool-invocations.test.mjs`; installed-host acceptance remains separate.
 - **Preconditions**: A plugin loaded from a local folder and enabled.
 - **Steps**: 1) Edit `main.js` to change a command title and save. 2) Save several files at once. 3) Introduce a syntax error and save. 4) Fix the error and save. 5) Add a new permission to `manifest.json` and save. 6) Open the development-plugin card's More actions menu and choose Reload. 7) Edit again and restart the app.
 - **Expected**: The single edit reloads the plugin without re-picking the folder and the command palette shows the new title; a save burst produces one reload, and writes under `dist/` or `node_modules/` produce none; the syntax error reports a reload failure without crashing the app, and the fixing save recovers the plugin; the added permission refuses automatic reload with `PERMISSION_DENIED`, while the explicit Reload action loads the registered folder, refreshes the permission ceiling, and reports success; a later edit uses the refreshed ceiling, and after a restart the folder is still watched.

@@ -7,7 +7,7 @@ const { ControlBanner, BANNER_TEXT } = require("./overlay");
 const { probe: probeCua, doctor: cuaDoctor, installPreview } = require("./cua");
 const { filterRecords, gateRecord, namesMatch, normalize } = require("./policy");
 const { resolvePowerShell } = require("./powershell");
-const { envFor, compileAsync, UNITS } = require("./native-cache");
+const { envFor, compileAsync, UNITS, setCacheDir: setNativeCacheDir } = require("./native-cache");
 const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
 const routeProtocol = require("./route-protocol");
 const { captureWindow, driverMapping, driverPoint } = require("./window-capture");
@@ -3195,6 +3195,7 @@ class ComputerUseRuntime {
     if (!dir) return;
     fs.mkdirSync(dir, { recursive: true });
     this.tempDir = dir;
+    setNativeCacheDir(path.join(dir, "native-cache"));
     // The frame needs a place to talk to whichever process is controlling. Same
     // directory the captures already use: it belongs to the plugin's data, so a
     // reload finds it and a session teardown can clear it.
@@ -4250,7 +4251,7 @@ function presentResult(result, opts = {}) {
       text = `${text}\n[region_* ignored: cropping applies to the post-action screenshot and requires observe=true]`;
     }
     return { ...publicMetadata, ok: !result.isError, ...(result.isError ? { isError: true, error: text } : {}), text,
-      content: [{ type: "text", text }], structuredContent: diagnostics };
+      content: [{ type: "text", text }], images: [], structuredContent: diagnostics };
   }
 
   let text = trimTreeText(rawText);
@@ -4345,6 +4346,9 @@ function presentResult(result, opts = {}) {
     ok: !result.isError,
     text,
     content: text ? [{ type: "text", text }] : [],
+    // The host uses the text/images envelope even for tree-only observations.
+    // Omitting images made it JSON-serialize the full tree and duplicate text.
+    images: [],
   };
   if (images.length) {
     payload.images = images.map((item) => ({

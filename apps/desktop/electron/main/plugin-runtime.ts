@@ -1344,6 +1344,7 @@ export class PluginRuntime {
     this.watcher = new DevPluginWatcher({
       ...watcherOptions,
       reload: (pluginId) => this.reloadDevPlugin(pluginId),
+      isBusy: (pluginId) => (this.loaded.get(pluginId)?.pending.size ?? 0) > 0,
       onProblem: (pluginId, message) => {
         this.services.audit?.({
           pluginId,

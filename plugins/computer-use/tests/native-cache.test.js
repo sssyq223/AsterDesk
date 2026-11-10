@@ -153,12 +153,19 @@ test("an unwritable cache directory degrades to inline rather than throwing", ()
   });
 });
 
-test("cacheDir defaults next to the plugin and honours the override", () => {
+test("cacheDir stays outside plugin source and honours data directory and explicit override", () => {
   const previous = process.env.OCU_NATIVE_CACHE;
   delete process.env.OCU_NATIVE_CACHE;
   try {
-    assert.equal(cache.cacheDir(), path.join(__dirname, "..", ".native-cache"));
+    cache.setCacheDir(null);
+    assert.equal(cache.cacheDir(), path.join(os.tmpdir(), "asterdesk-cua-native"));
+    const data = path.join(scratchDir("data"), "native-cache");
+    cache.setCacheDir(data);
+    assert.equal(cache.cacheDir(), data);
+    const relative = path.relative(path.join(__dirname, ".."), data);
+    assert.ok(path.isAbsolute(relative) || relative.startsWith(`..${path.sep}`));
   } finally {
+    cache.setCacheDir(null);
     if (previous !== undefined) process.env.OCU_NATIVE_CACHE = previous;
   }
   withCacheDir("C:\\custom-cache", () => assert.equal(cache.cacheDir(), "C:\\custom-cache"));

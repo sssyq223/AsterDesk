@@ -813,15 +813,15 @@ public static class OcuBanner {
     bool chinese = NeedsChinese(text);
     FontStyle weight;
     FontFamily family = PickFamily(chinese, out weight);
-    // Interruption hint at twice the compact style's linear dimensions.
-    float em = EnvFloat("OCU_BANNER_PILL_EM", chinese ? 40f : 36f);
+    // Interruption hint at 1.5 times the compact style's linear dimensions.
+    float em = EnvFloat("OCU_BANNER_PILL_EM", chinese ? 30f : 27f);
     GraphicsPath glyphs = new GraphicsPath(FillMode.Winding);
     glyphs.AddString(text, family, (int)weight, em, new PointF(0f, 0f), StringFormat.GenericTypographic);
     RectangleF bounds = glyphs.GetBounds();
-    int padX = EnvInt("OCU_BANNER_PILL_PADX", 28);
-    int padY = EnvInt("OCU_BANNER_PILL_PADY", 20);
-    int w = Math.Max(EnvInt("OCU_BANNER_PILL_MINW", 180), (int)Math.Ceiling(bounds.Width) + padX * 2);
-    int h = Math.Max(EnvInt("OCU_BANNER_PILL_MINH", 84), (int)Math.Ceiling(bounds.Height) + padY * 2);
+    int padX = EnvInt("OCU_BANNER_PILL_PADX", 21);
+    int padY = EnvInt("OCU_BANNER_PILL_PADY", 15);
+    int w = Math.Max(EnvInt("OCU_BANNER_PILL_MINW", 135), (int)Math.Ceiling(bounds.Width) + padX * 2);
+    int h = Math.Max(EnvInt("OCU_BANNER_PILL_MINH", 63), (int)Math.Ceiling(bounds.Height) + padY * 2);
     float radius = h / 2f;
     // Room for the drop shadow. The shadow is its own layer under the body, not a wider
     // outline: that separation is what gives the pill thickness. An earlier version shrank

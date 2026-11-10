@@ -28,9 +28,9 @@ The Windows control banner compiles against PowerShell's reference assemblies
 plus the Windows Forms/Drawing dependency assemblies on Core; loaded runtime
 assemblies are not a substitute for that reference set on .NET 10.
 
-The control indicator uses an `Esc 中断` pill at twice the compact style's
-linear dimensions (40px CJK text, 28px horizontal and 20px vertical padding,
-minimum 180x84px body) and a saturated
+The control indicator uses an `Esc 中断` pill at 1.5 times the compact style's
+linear dimensions (30px CJK text, 21px horizontal and 15px vertical padding,
+minimum 135x63px body) and a saturated
 blue (#1A5CE0) screen-edge glow. The denser falloff is rendered into one surface
 per monitor, never by starting duplicate overlays. Physical Escape interruption,
 click-through behavior, no activation, and capture exclusion remain unchanged.
@@ -46,6 +46,18 @@ physical Escape prevents restoration. The native heartbeat remains a separate
 orphan-process guard, not an agent-idleness timer.
 
 ## Short-task guidance and image presentation
+
+Every presented tool result includes a `text`/`images` envelope, including an
+empty image array for tree-only observations and actions. The host sends the
+bounded compact text to the model, while retaining full structured diagnostics
+and the original tree in details. It must not serialize repeated text and raw
+element records into the model message just because a screenshot was omitted.
+Runtime caches and token validation continue to use the full tree.
+
+Native helper compilation writes to `ocu-tmp/native-cache` in plugin data,
+never the watched source directory. Standalone use defaults to a system-temp
+cache; `OCU_NATIVE_CACHE` remains an explicit override. Cold compilation and
+cache cleanup must not trigger development-plugin reloads.
 
 The skill prepares required deferred tools in groups of at most four exact
 names before interacting. It distinguishes duplicate labels using surrounding
