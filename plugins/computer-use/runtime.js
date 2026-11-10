@@ -696,6 +696,21 @@ function annotateHit(result, el, via) {
 // The wording stops at "this is what is there". It does not suggest a gesture: on a
 // rendered page the same DOM shape can want one press or two, and that is the
 // caller's call to make from what it sees happen.
+
+// Identifies the window an executable path belongs to. app and pid alone are not enough:
+// a process can own several windows, and the path describes the process while everything
+// else here describes one window. window_id is included when known and omitted when not,
+// so a path learned for one window never answers for another.
+function executableKey(target) {
+  if (!target) return "";
+  const app = normalize(target.app || "");
+  const pid = Number(target.pid);
+  const windowId = Number(target.window_id);
+  if (!app && !(Number.isSafeInteger(pid) && pid > 0)) return "";
+  const parts = [app || "-", Number.isSafeInteger(pid) && pid > 0 ? String(pid) : "-"];
+  if (Number.isSafeInteger(windowId) && windowId > 0) parts.push(String(windowId));
+  return parts.join(":");
+}
 function describeDomHit(found) {
   if (!found || !found.hit) return "";
   const h = found.hit;
@@ -2710,10 +2725,20 @@ class ComputerUseRuntime {
     // names something the caller can act on by index and is strictly more useful.
     // Native targets never reach this: hitAt returns null without a Chromium host.
     let hitDesc = null;
-    if (!hit && via === "pixel") {
+    // Read the remembered path; never look one up here. A lookup is a driver round-trip
+    // inside a click that has already been delivered, and its failure would land on the
+    // click's own result -- turning "sent" into "unknown" over a question that has
+    // nothing to do with delivery. The capture that produced this observation already
+    // resolved the path once and recorded it; if nothing has, the page simply goes
+    // unasked and the existing description stands.
+    const delivered = structuredOf(result).delivery;
+    const knownPath = this._knownExecutable(cached);
+    if (!hit && via === "pixel" && delivered !== "not_sent" && knownPath) {
       const at = imageToNativePoint(cached, Number(args.x), Number(args.y));
       if (at) {
-        const found = await routeProtocol.hitAt(target, at, {}).catch(() => null);
+        const found = await routeProtocol
+          .hitAt({ ...cached, executable_path: knownPath }, at, {})
+          .catch(() => null);
         if (found) hitDesc = describeDomHit(found);
       }
     }
@@ -3603,6 +3628,12 @@ class ComputerUseRuntime {
       executable_path: exePath,
       target_width: Number.isFinite(wantWidth) && wantWidth > 0 ? Math.round(wantWidth) : 0,
     };
+    // Record the path beside the observation rather than inside it. The observation's
+    // shape is a contract that every capture test and several callers depend on, so it is
+    // not the place to park a fact about the process; but answering "what did my press
+    // land on" needs exactly this path, and must not spend a second driver round-trip to
+    // get it.
+    this._rememberExecutable(target, exePath);
     let shot = null;
     try {
       shot = await routeProtocol.capture(withPath);
@@ -3635,6 +3666,22 @@ class ComputerUseRuntime {
   // launch-time index of what is installed -- the wrong source for a process that is
   // already on screen, and not even readable from a plugin process. The name lookup
   // stays where it belongs, in launch_app.
+  // The executable for a window, remembered from the capture that resolved it. Kept beside
+  // the observation rather than in it: the observation's shape is a contract, and a path
+  // describes the running process rather than what was seen. Answering "what did my press
+  // land on" needs it, and must not spend a second driver round-trip to get it.
+  _rememberExecutable(target, exePath) {
+    const key = executableKey(target);
+    if (!key || !exePath) return;
+    if (!this._exePaths) this._exePaths = new Map();
+    this._exePaths.set(key, exePath);
+  }
+
+  _knownExecutable(target) {
+    const key = executableKey(target);
+    if (!key || !this._exePaths) return "";
+    return this._exePaths.get(key) || "";
+  }
   async _executablePathFor(target) {
     if (!target) return "";
     const direct = [target.executable_path, target.exe_path, target.process_path]

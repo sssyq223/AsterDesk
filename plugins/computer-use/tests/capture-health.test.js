@@ -183,6 +183,9 @@ function fixture(screenshotPng, options = {}) {
   vm.runInNewContext(source, sandbox, { filename: runtimePath });
   const runtime = new sandbox.module.exports.ComputerUseRuntime();
   runtime.targets.set("cloudmusic.exe", { app: "cloudmusic.exe", pid: 42, window_id: 100 });
+  // The protocol layer asks for the executable rather than reading it off the cached
+  // observation -- the target carries no such field, by design. Stub the same seam.
+  runtime._executablePathFor = async () => "C:\\fake\\cloudmusic.exe";
   runtime.ensureRunning = async () => {};
   runtime.beginControl = () => {};
   runtime.endControl = () => {};
@@ -205,6 +208,9 @@ function fixture(screenshotPng, options = {}) {
     if (name === "debug_window_info") {
       return { structuredContent: { exe_path: "C:\\fake\\cloudmusic.exe" } };
     }
+    // A click the driver refused before sending anything. Supplied per test, because it is
+    // the one shape where attribution must stay silent.
+    if (name === "click" && options.clickResult) return options.clickResult;
     return {};
   };
   return { runtime, calls };
@@ -375,6 +381,9 @@ test("a pixel click the tree cannot describe asks the page what it hit", async (
     screenshot_width: 1279, screenshot_height: 906, native_width: 1592, native_height: 1128,
     capture_source: "cdp",
   });
+  // The path is not on the observation; a capture records it beside one. Seed the same
+  // store the runtime fills, so this test exercises the real lookup.
+  runtime._rememberExecutable({ app: "cloudmusic.exe", pid: 42, window_id: 100 }, "C:\\fake\\cloudmusic.exe");
   const result = await runtime.callTool("click", { app: "cloudmusic.exe", x: 409, y: 376 }, {});
 
   const text = textOf(result);
@@ -398,6 +407,10 @@ test("when the tree already named the target, the page is not asked", async () =
     screenshot_width: 1279, screenshot_height: 906, native_width: 1592, native_height: 1128,
     capture_source: "cdp",
   });
+  // Seed the path a real capture would have recorded, so the "don't ask" rule is
+  // actually under test. Without it the branch is skipped for lack of a path, and
+  // always-asking would pass this test unnoticed.
+  runtime._rememberExecutable({ app: "cloudmusic.exe", pid: 42, window_id: 100 }, "C:\\fake\\cloudmusic.exe");
   const result = await runtime.callTool("click", { app: "cloudmusic.exe", x: 410, y: 380 }, {});
 
   assert.match(textOf(result), /hit=\[\d+\]/, "an indexed AX element is strictly more useful");
@@ -417,4 +430,30 @@ test("a native target never reaches for the page", async () => {
   // hitAt returns null without a Chromium host, so the existing description stands.
   assert.match(textOf(result), /hit=none \(pixel\)/);
   assert.ok(!calls.includes("protocol_hit"));
+});
+
+test("a press that was never sent is not described", async () => {
+  // "What did I just press" has no answer when nothing was pressed, and the question
+  // costs a driver round-trip whose failure would land on a click that already failed.
+  const { runtime, calls } = fixture(ui, {
+    protocol: true,
+    domHit: { tag: "DIV", text: "should not be used", width: 10, height: 10 },
+    clickResult: {
+      isError: true,
+      content: [{ type: "text", text: "foreground_unavailable: Windows did not activate exact target HWND 0x64; no mouse input was sent." }],
+      structuredContent: { code: "tool_invocation_failed", delivery: "not_sent", sent: 0 },
+    },
+  });
+  runtime.targets.set("cloudmusic.exe", {
+    app: "cloudmusic.exe", pid: 42, window_id: 100,
+    elements: [], tree_actionable: false,
+    screenshot_width: 1279, screenshot_height: 906, native_width: 1592, native_height: 1128,
+    capture_source: "cdp",
+  });
+  runtime._rememberExecutable({ app: "cloudmusic.exe", pid: 42, window_id: 100 }, "C:\\fake\\cloudmusic.exe");
+  const result = await runtime.callTool("click", { app: "cloudmusic.exe", x: 409, y: 376 }, {});
+
+  assert.equal(result.structuredContent.action_result.delivery, "not_sent");
+  assert.ok(!calls.includes("protocol_hit"), "the page was asked about a press that never happened");
+  assert.doesNotMatch(textOf(result), /via=protocol/);
 });
