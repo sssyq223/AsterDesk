@@ -61,11 +61,11 @@ test('main diagnostic IPC is opt-in, sender-guarded and rate-limited',async()=>{
     vm.runInNewContext(code,{exports,process:{pid:42,memoryUsage:()=>({heapUsed:2,rss:3})},performance:{now:()=>now},
       setInterval:fn=>{timer=fn;return {unref(){}}},clearInterval:()=>{timer=null},
       require:name=>{
-        if(name==='electron')return{app:{commandLine:{hasSwitch:()=>enabled},getAppPath:()=>'/release-20261110-test/resources/app.asar',getVersion:()=> 'test',getAppMetrics:()=>[],once:(_,fn)=>{quit=fn}},powerMonitor:{on:(k,f)=>power.set(k,f),removeListener:k=>power.delete(k)}};
+        if(name==='electron')return{app:{commandLine:{hasSwitch:()=>enabled},getAppPath:()=>enabled?String.raw`D:\releases\release-20261110-v0.16.9\resources\app.asar`:'/release-20261110-v0.16.9/resources/app.asar',getVersion:()=> 'test',getAppMetrics:()=>[],once:(_,fn)=>{quit=fn}},powerMonitor:{on:(k,f)=>power.set(k,f),removeListener:k=>power.delete(k)}};
         if(name==='node:crypto')return{randomUUID:()=> 'run'};
         if(name==='node:perf_hooks')return{monitorEventLoopDelay:()=>({enable(){},disable(){},reset(){},max:0,percentile:()=>0})};
         if(name==='@asterdesk/shared')return{IPC:{invoke:{performanceDiagnostics:'perf'}}};
-        if(name==='../performance-diagnostics')return{createPerformanceWriter:()=>async(source,rows)=>{writes.push({source,rows});return true}};
+        if(name==='../performance-diagnostics')return{createPerformanceWriter:(_dir,_run,build)=>{assert.equal(build,'20261110-v0.16.9');return async(source,rows)=>{writes.push({source,rows});return true}}};
         throw Error(name);
       }});
     exports.registerPerformanceDiagnostics({registrar:{handleWithEvent:(_,fn)=>{handler=fn},assertMainWindowSender:e=>{if(e!=='main')throw Error('denied')}},dataDir:'unused',getMainWindow:()=>null});

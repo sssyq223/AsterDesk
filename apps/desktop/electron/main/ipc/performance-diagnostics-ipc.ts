@@ -11,7 +11,7 @@ export function registerPerformanceDiagnostics({ registrar, dataDir, getMainWind
 }): void {
   const enabled = app.commandLine.hasSwitch("performance-diagnostics");
   const runId = randomUUID();
-  const build = app.getAppPath().match(/release-(\d{8}-[a-z0-9-]+)/i)?.[1] ?? app.getVersion();
+  const build = app.getAppPath().match(/[\\/]release-(\d{8}-[a-z0-9.-]+)[\\/]/i)?.[1] ?? app.getVersion();
   const write = createPerformanceWriter(dataDir, runId, build);
   let heartbeat = 0;
   let lastBatch = -Infinity;
