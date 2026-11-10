@@ -75,6 +75,30 @@ never bypasses host-core policy.
 
 ## 3. Common Tool Constraints
 
+### Model-facing guidance
+
+Shared search, editing, file-location and shell guidance is maintained in
+`packages/agent-runtime/src/tool-guidance.ts` for both root and delegated runs.
+Tool descriptions keep purpose and result semantics; parameter descriptions
+keep syntax, defaults and bounds. Common workflow/permission text is not copied
+into every file tool. Deferred-tool activation remains unchanged.
+
+Editing guidance follows the actual available tool set: Safe uses `Edit`, Fast
+uses `PatchEdit`, and Write-only delegates are not told to invoke an unavailable
+editor. Recompose this guidance on mode changes; Plan/Goal must not retain Agent
+editing or script-writing instructions. Error classification and the three-failure
+mutation limit retain their existing semantics.
+
+The active shell determines scratch-variable syntax (`$env:PI_SCRATCH_DIR`,
+`%PI_SCRATCH_DIR%`, or `$PI_SCRATCH_DIR`). Keep project/source deliverables in the
+workspace or user-specified destination, and temporary files in session scratch.
+Standalone chat reports/images and preview copies can use scratch; displaying a
+project artifact never requires moving its source out of the workspace. Honor
+an explicit user destination. These are guidance changes only: file permissions,
+schemas, tool execution, output budgets and artifact routing remain unchanged.
+
+### Execution requirements
+
 Every non-interactive execution tool must have:
 
 1. JSON schema / typebox parameter definition

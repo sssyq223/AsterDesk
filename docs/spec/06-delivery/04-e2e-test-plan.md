@@ -23,6 +23,25 @@
 
 ## 1. Goals
 
+### Built-in tool guidance by shell and mode
+
+- Instantiate the real agent runtime for Safe/Fast with PowerShell, cmd and
+  POSIX shells. Inspect the assembled prompt and exposed schemas without
+  contacting a provider. Each prompt has one shared search rule and only the
+  correct shell scratch variable. File destinations distinguish project/source
+  deliverables from temporary files and chat preview copies.
+- Transition Agent -> Plan -> Goal -> Agent. Safe editing names Edit, Fast
+  editing names PatchEdit; contract modes expose no editing tool or mutation
+  workflow. Repeated composition must not append duplicate guidance.
+- Restricted delegates receive guidance for their actual tools: Write-only
+  must not call an unavailable editor/Bash; read-only must not receive editing
+  instructions. Keep parameter bounds, line tags, stale-edit recovery, three
+  counted mutation failures, timeout normalization and host forwarding covered
+  by the existing runtime suite.
+- Automated: `packages/agent-runtime/src/runtime.test.ts`. Model adherence and
+  installed-app behavior remain separate acceptance; the fixture performs no
+  paid model requests or user-workspace mutations.
+
 ### E2E-CUA-WGC: Window capture without foreground activation
 
 - Prompt loading: load the core skill through the real plugin skill registry;

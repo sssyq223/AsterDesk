@@ -1,3 +1,11 @@
+import {
+  commandShellGuidance,
+  commandShellToolDescription,
+  fileLocationGuidance,
+  searchToolGuidance,
+  editingToolGuidance,
+} from "./tool-guidance.js";
+export { commandShellGuidance } from "./tool-guidance.js";
 import { normalizeChoiceDetails } from "@asterdesk/shared";
 import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
@@ -1581,57 +1589,6 @@ const MAX_TOOL_PROGRESS_CHARS = 64 * 1024;
 const TOOL_PROGRESS_TRUNCATION_MARKER =
   "\n\n[tool output progress truncated]\n\n";
 
-function shellScratchVariable(shell: CommandShellOption): string {
-  switch (shell.dialect) {
-    case "powershell":
-      return "$env:PI_SCRATCH_DIR";
-    case "cmd":
-      return "%PI_SCRATCH_DIR%";
-    case "posix":
-      return "$PI_SCRATCH_DIR";
-  }
-}
-
-function shellSyntaxGuidance(shell: CommandShellOption): string {
-  switch (shell.dialect) {
-    case "powershell":
-      return "Use native Windows PowerShell syntax and Windows paths such as `C:\\work\\file.txt` or `.\\file.txt`.";
-    case "cmd":
-      return "Use native cmd.exe syntax and Windows paths such as `C:\\work\\file.txt` or `.\\file.txt`.";
-    case "posix":
-      return "Use native POSIX shell syntax and forward-slash paths such as `/work/file.txt` or `./file.txt`.";
-  }
-}
-
-export function commandShellGuidance(
-  shell: CommandShellOption,
-  scratchDir?: string,
-): string {
-  const scratchVariable = shellScratchVariable(shell);
-  const scratch = scratchDir
-    ? `The session scratch directory is \`${scratchDir}\`; use ${scratchVariable} for it. It is the one location the user can click to open: any file you want them to see — a rendered image, a chart, a generated report — must be written there and referenced by its path, because files you write elsewhere cannot be opened from the transcript. Scratch files persist for the session.`
-    : `When PI_SCRATCH_DIR is available, use ${scratchVariable} as the session scratch directory. It is the one location the user can click to open, so write any file they should see there and reference it by path.`;
-  return [
-    `Shell commands run through ${shell.label} (${shell.id}). The protocol tool remains named Bash for compatibility, even when the active shell is PowerShell or cmd.`,
-    shellSyntaxGuidance(shell),
-    scratch,
-  ].join(" ");
-}
-
-function commandShellToolDescription(
-  shell: CommandShellOption,
-  scratchDir?: string,
-): string {
-  return [
-    `Run a non-interactive command through ${shell.label} in the workspace root.`,
-    "The protocol tool remains named Bash for compatibility; write commands for the active shell dialect.",
-    shellSyntaxGuidance(shell),
-    `The session scratch directory variable is ${shellScratchVariable(shell)}.`,
-    `An optional timeout from 1 to ${MAX_COMMAND_TIMEOUT_SECONDS} seconds may be supplied; without it, the command defaults to a 60-second timeout.`,
-    ...(scratchDir ? [`The session scratch directory is ${scratchDir}.`] : []),
-  ].join(" ");
-}
-
 /**
  * A canonical argument that an alias can stand in for. It has to be optional in
  * the schema — the alias satisfies it — so {@link requireAliasedParams} enforces
@@ -2336,28 +2293,16 @@ export class DesktopAgentRuntime {
       ...(this.behaviorMode === "fast"
         ? ["Follow the Collaboration tool-call cadence for visible updates; do not narrate hidden reasoning or repeat the tool log. Fast mode keeps tool choreography efficient, but it never makes the work silent."]
         : []),
-      // Search-tool steering. Read/Grep/Glob are host-bounded and scopeable;
-      // hand-rolled shell pipelines are not, and unbounded shell output is
-      // what exhausted context and forced repeated re-searching.
-      "Searching and reading: prefer the Read, Grep, and Glob tools over shell `cat`, `sed`, `head`, `grep`, or `find`. Read accepts only an existing regular text file, never a directory. If a file name is uncertain or a directory must be listed, use Glob instead of guessing a file name or calling Read on the directory; in Agent mode, activate it with ToolSearch for the current prompt when it is unavailable. Scope every search with the native parameters: Grep takes a file-or-directory `path` plus `include`, `outputMode`, and `headLimit`; Glob takes a directory `path` and `limit`; Read takes `offset` and `limit`, always reports `totalLines`, and paginates any supported text file however large; for files beyond the default window, use Grep to locate the target lines first, then Read the relevant range. Use `outputMode: \"filesWithMatches\"` or `\"count\"` when file contents are not needed, and use `include` to avoid scanning generated or vendor trees. These tools bound their own output; a shell pipeline does not, and one unscoped search over a whole workspace costs context you will need later. Workspace-relative paths are portable across macOS, Linux, and Windows; an explicit path outside the workspace and session scratch roots asks for permission unless the effective mode is Auto, so do not retry a denied path blindly. Grep uses the system's `rg` when it is installed and an in-process searcher otherwise — call Grep, do not shell out to `rg`. When a search genuinely needs Bash, use the active shell's syntax and a bounded command, and never assume POSIX utilities, `/`-based paths, or PowerShell commands on every platform. Do not re-run a search whose answer you already have.",
       // Observed leak: OpenAI-style models sometimes emit the internal
       // `multi_tool_use.parallel` wrapper as assistant text. AsterDesk has no
       // such tool, so the whole batch is silently lost as prose.
       "Call tools through the native tool-call interface only. Never write a tool call as text, and never emit a `multi_tool_use.parallel` / `{\"tool_uses\": [...]}` wrapper — there is no such tool here, and a call written as prose does not run. To run several tools at once, emit several real tool calls in one assistant message.",
-      "Editing workflow: use the built-in Edit or Write tool directly on the deliverable file whenever it is inside the advertised workspace. Use Edit for one small unique line-anchored change (path + tag + ops) and Write for a coherent whole-file rewrite. Do not invoke shell apply_patch, git apply, or patch commands; do not create or hand-edit unified-diff files in scratch or repeatedly repair their hunk headers. Treat an edit or shell patch failure as recoverable state: classify the error, perform the required fresh Read or use a complete reveal, regenerate the change, and retry with a corrected payload. A path may have three counted failures per prompt; stop after the third and report the exact mismatch instead of looping. Never issue concurrent Write/Edit calls for the same path. When a dedicated worktree is outside the advertised workspace, make one guarded, deterministic edit inside that worktree with Bash, then verify it with git diff or an equivalent check.",
-      "Scripted workflows: Bash and Write are general-purpose building blocks, not only command-line conveniences. When a task needs a capability that has no dedicated tool, write a small temporary Bash, Python, or Node script under $PI_SCRATCH_DIR, run it with Bash, inspect its bounded output, and iterate. Prefer a reproducible script over guessing or claiming a result from metadata alone. Keep intermediate files in scratch; move only requested deliverables into the workspace. When a script produces an image, use ViewImage to put that artifact into visual context before describing what it contains. For a video or other unsupported binary, compose the workflow yourself (for example, extract frames or convert it with a script, then call ViewImage) instead of waiting for a purpose-built tool.",
       // Work panel browser preview (D100): workspace HTML files render
       // in the embedded browser with live reload on file changes.
       `For user-visible HTML pages, call the BrowserPreview tool once after creating the page or making the first meaningful visual edit, using its workspace-relative path (e.g. \`index.html\` or \`demo/index.html\`) to show it in AsterDesk's built-in browser panel. Reuse that preview while iterating: it live-reloads as you edit, so no repeat call or manual refresh is needed. Skip generated, test-only, and non-visual HTML files. If BrowserPreview is not in the current tool list, load it first with ${TOOL_SEARCH_NAME}.`,
       // Shell dialect and scratch variable are selected by host-core.
       commandShellGuidance(this.commandShell, this.scratchDir),
-      // Session scratch directory (D114): temp files must not dirty
-      // the user's workspace or its git status.
-      ...(this.scratchDir
-        ? [
-            `Your scratch directory for this session is \`${this.scratchDir}\` (in Bash: $PI_SCRATCH_DIR). Write ALL temporary and intermediate files there using absolute paths — one-off scripts, downloaded data, drafts, experiment output — never into the workspace. Only write into the workspace when the file is a deliverable the user asked for. Scratch files persist across turns of this session and are cleaned up automatically when the session is deleted.`,
-          ]
-        : []),
+      fileLocationGuidance(this.scratchDir),
       // Plugin skills (D174): the catalog rides in the base prompt so a
       // path-scoped instruction reload never drops it, and it stays ahead of
       // the instruction chain so the user's own AGENTS.md keeps the last word.
@@ -2606,6 +2551,7 @@ export class DesktopAgentRuntime {
   }
 
   private composeSystemPrompt(): string {
+    const currentTools = new Set(this.activeTools().map(tool => tool.name));
     const projectPrompt = projectInstructionsPrompt(this.projectInstructions);
     const memoryPrompt = projectMemoryPrompt(this.projectMemory);
     const optionalToolsPrompt = this.optionalToolsPrompt();
@@ -2619,6 +2565,11 @@ export class DesktopAgentRuntime {
       this.mode,
       [
         this.baseSystemPrompt,
+        searchToolGuidance(new Set(this.toolCatalog.keys())) ?? "",
+        editingToolGuidance(currentTools) ?? "",
+        ...(currentTools.has("Bash") && currentTools.has("Write") ? [
+          "Scripted workflows: when no dedicated tool fits, write a small script in scratch, run it with Bash and inspect bounded output. Use ViewImage to inspect generated images before describing them.",
+        ] : []),
         ...(this.allowSubagents && this.subagents.length > 0
           ? [subagentToolsPrompt(), this.subagentModelSummary() ?? ""]
           : []),
@@ -3217,59 +3168,28 @@ export class DesktopAgentRuntime {
   }
 
   private buildToolDefinitions(behaviorMode: AgentBehaviorMode = this.behaviorMode): AgentTool[] {
-    // With a scratch dir provisioned, file tools accept absolute paths into
-    // it as a second root (D114); keep the wording in sync with host-core.
-    const scratchPathHint = this.scratchDir
-      ? " `path` is workspace-relative, or an absolute path inside the session scratch directory."
-      : "";
-    const externalPathHint =
-      " An explicit path outside the workspace and session scratch roots requires permission unless the effective mode is Auto.";
+    // Shared location/workflow rules live in tool-guidance; descriptions keep
+    // each tool's purpose and result contract alongside its parameter schema.
     const describe = (toolName: string): string => {
       switch (toolName) {
         case "BrowserPreview":
           return "Open a workspace HTML file in AsterDesk's built-in browser panel. `path` is workspace-relative (e.g. \"demo/index.html\"). The preview live-reloads on later edits to the file or its sibling assets, so call once per page.";
         case "Read":
-          return (
-            "Read a bounded window from an existing regular text file, never a directory. " +
-            "The result always includes `totalLines` so you know the file\'s scale upfront. " +
-            "`content` is line-numbered (`N:`) under a `[path#TAG]` header; `tag` is the whole-file 4-hex Edit anchor. " +
-            "`truncated` is true only when this window was cut short, not merely because the file continues. " +
-            "For files beyond the default window, use Grep to locate the target content first, then Read " +
-            "the relevant range with `offset` and `limit`. Activate and use Glob " +
-            "when a directory must be listed or the file name is uncertain." +
-            `${scratchPathHint}${externalPathHint}`
-          );
+          return "Read a window from an existing regular text file, never a directory. Returns totalLines, line-numbered content under [path#TAG], and the whole-file 4-hex tag for editing. `truncated` is true only when this window was cut short, not merely because the file continues.";
         case "ReadContext":
-          return (
-            "Read a structured, padded line range from a regular text file. " +
-            "Use it before editing a complete function or block: pass 1-based startLine/endLine " +
-            "and optional padding. The result uses the same whole-file tag as Read." +
-            `${scratchPathHint}${externalPathHint}`
-          );
+          return "Read a padded 1-based line range around a complete function/block. Returns structured lines and the same whole-file tag as Read.";
         case "Glob":
-          return (
-            "List files by glob pattern, newest first. Use `path` to scope the " +
-            "directory and `limit` to bound results; patterns use `/` as a " +
-            "portable separator." +
-            `${scratchPathHint}${externalPathHint}`
-          );
+          return "List matching files, newest first. Scope the directory with path; patterns use / as the portable separator.";
         case "Grep":
-          return (
-            "Search file contents with a Rust-compatible regex by default; set `literal: true` for an exact text search. `path` may name one file " +
-            "or a directory tree. Use `path` and " +
-            "`include` to narrow the scan, `headLimit` to bound results, and " +
-            'outputMode: "filesWithMatches" or "count" when content is unnecessary; ' +
-            "`path` accepts portable relative paths." +
-            `${scratchPathHint}${externalPathHint}`
-          );
+          return "Search one file or a directory tree with Rust-compatible regex, or literal=true for exact text. Scope with path/include and bound results with headLimit.";
         case "Write":
-          return `Create or overwrite a file. Deliverables go into the workspace; temporary/intermediate files go into the scratch directory.${scratchPathHint}${externalPathHint}`;
+          return "Create or overwrite a file with the complete supplied content. Follow the shared file-location policy.";
         case "Edit":
-          return `Replace, insert, or delete lines in an existing file. Names positions and supplies new content only — never old_string. Required: path, tag (4 hex from the latest Read/Grep/Write/Edit), ops. Ops: PUT N.=M: replace inclusive lines N–M; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M delete; REM delete the file; MV DEST rename after other ops. Body rows are + plus the final line text. Every PUT with body rows must include the trailing colon, for example PUT 48.=48:; PUT 48.=48 followed by + rows is invalid. A colonless PUT is only for a register paste such as PUT <1 @name. No -old or context rows. Ranges name only the lines being changed. Re-ground on the tag returned by every successful write. After one failed Edit, classify the error: Read the live file for a stale tag or unseen lines (or retry unchanged on a complete EDIT_LINES_UNSEEN reveal), but correct syntax or range errors directly; do not guess. Do not edit the same path concurrently.${scratchPathHint}${externalPathHint}`;
+          return `Replace, insert, or delete lines in an existing file. Names positions and supplies new content only — never old_string. Required: path, tag (4 hex from the latest Read/Grep/Write/Edit), ops. Ops: PUT N.=M: replace inclusive lines N–M; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M delete; REM delete the file; MV DEST rename after other ops. Body rows are + plus the final line text. Every PUT with body rows must include the trailing colon, for example PUT 48.=48:; PUT 48.=48 followed by + rows is invalid. A colonless PUT is only for a register paste such as PUT <1 @name. No -old or context rows. Ranges name only the lines being changed. Re-ground on the tag returned by every successful write. After one failed Edit, classify the error: Read the live file for a stale tag or unseen lines (or retry unchanged on a complete EDIT_LINES_UNSEEN reveal), but correct syntax or range errors directly; do not guess. Do not edit the same path concurrently.`;
         case "PatchEdit":
-          return `Apply one atomic structured edit to a file. Required: path, tag, and changes. Each change is replace (startLine/endLine/content), insert (afterLine/content), or delete (startLine/endLine). Content is plain final text; do not include PUT, CUT, diff headers, or line prefixes. Use one PatchEdit for a coherent function or block, then reread it. Host permissions, tag checks, path locks, and mutation failure limits still apply.${scratchPathHint}${externalPathHint}`;
+          return `Apply one atomic structured edit to a file. Required: path, tag, and changes. Each change is replace (startLine/endLine/content), insert (afterLine/content), or delete (startLine/endLine). Content is plain final text; do not include PUT, CUT, diff headers, or line prefixes. Use one PatchEdit for a coherent function or block, then reread it. Host permissions, tag checks, path locks, and mutation failure limits still apply.`;
         case "Bash":
-          return `${commandShellToolDescription(this.commandShell, this.scratchDir)} Use Edit or Write instead of apply_patch, git apply, or patch; do not retry a failed shell patch command repeatedly.`;
+          return commandShellToolDescription(this.commandShell);
         case ASK_TOOL_NAME:
           return "Ask the user one or more questions. Each question has selectable options and the desktop card always provides a custom user-input option; unanswered questions are returned as empty answers.";
         case IMAGE_GENERATION_TOOL_NAME:
@@ -3376,7 +3296,7 @@ export class DesktopAgentRuntime {
             Type.Literal("content"),
             Type.Literal("filesWithMatches"),
             Type.Literal("count"),
-          ]),
+          ], { description: "Default content; use filesWithMatches for paths only or count for per-file match totals." }),
         ),
         headLimit: Type.Optional(
           Type.Number({ minimum: 1, description: "Maximum matches or files; defaults to 200." }),
@@ -4683,28 +4603,12 @@ export class DesktopAgentRuntime {
       this.resolvedSubagentToolNames(definition),
     );
     const blocks: string[] = [this.behaviorPrompt(this.subagentBehaviorMode(definition))];
-    if (tools.has("Read") || tools.has("Grep") || tools.has("Glob")) {
-      blocks.push(
-        "Searching and reading: prefer Read, Grep, and Glob over shell text utilities. Read accepts only an existing regular text file, never a directory. If a file name is uncertain or a directory must be listed, use Glob when it is available; otherwise use a bounded available search or listing tool instead of guessing a file name or reading the directory. Scope every call — Grep takes a file-or-directory `path` plus `include`, `outputMode`, and `headLimit`; Glob takes a directory `path` and `limit`; Read takes `offset` and `limit` and always reports `totalLines`; use Grep to locate content in large files before reading a targeted range. Use `outputMode: \"filesWithMatches\"` or `\"count\"` when contents are not needed. Grep uses the system's `rg` when installed and an in-process searcher otherwise — call Grep rather than shelling out to `rg`. Your context is finite too: an unscoped search over the whole workspace costs the tokens you need to finish.",
-      );
-    }
-    if (tools.has("PatchEdit")) {
-      blocks.push(
-        "Editing: use PatchEdit for one coherent structured replacement, insertion, or deletion after Read/ReadContext. Treat a failed edit as stale content — reread the affected range, regenerate the change, and if it fails again report the exact mismatch instead of looping. Never write a file the task did not ask you to change; another agent may be working in the same tree.",
-      );
-    } else if (tools.has("Edit") || tools.has("Write")) {
-      blocks.push(
-        "Editing: use Edit for one small unique replacement and Write for a coherent whole-file rewrite. Treat a failed edit as stale content — Read the file once, regenerate the change, and if it fails again report the exact mismatch instead of looping. Never write a file the task did not ask you to change; another agent may be working in the same tree.",
-      );
-    }
-    if (tools.has("Bash")) {
-      blocks.push(commandShellGuidance(this.commandShell, this.scratchDir));
-    }
-    if (this.scratchDir && (tools.has("Bash") || tools.has("Write"))) {
-      blocks.push(
-        `Write temporary and intermediate files into the session scratch directory \`${this.scratchDir}\` (in Bash: $PI_SCRATCH_DIR) using absolute paths, never into the workspace.`,
-      );
-    }
+    const search = searchToolGuidance(tools);
+    if (search) blocks.push(search);
+    const editing = editingToolGuidance(tools);
+    if (editing) blocks.push(editing);
+    if (tools.has("Bash")) blocks.push(commandShellGuidance(this.commandShell, this.scratchDir));
+    if (search || editing || tools.has("Bash")) blocks.push(fileLocationGuidance(this.scratchDir));
     if (tools.has(SKILL_TOOL_NAME)) {
       const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
       if (skillsPrompt) blocks.push(skillsPrompt);
