@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.16.9",
+    date: "2026-11-10",
+    highlights: [
+      "긴 대화 로딩, 세션 전환, 메시지 입력 및 스크롤 동작을 개선했습니다.",
+      "Computer Use 0.5.8을 통합하여 데스크톱 캡처, 앱 실행 및 키보드 제어의 안정성을 높였습니다.",
+      "선택적 로컬 성능 진단을 추가하고 긴 보고서를 다시 불러올 때 하위 에이전트의 완료 상태를 유지하도록 수정했습니다.",
+    ],
+  },
+  {
     version: "0.16.8",
     date: "2026-10-30",
     highlights: [

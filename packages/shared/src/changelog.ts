@@ -29,6 +29,15 @@ export type ChangelogEntry = {
 
 const enEntries: ChangelogEntry[] = [
   {
+    version: "0.16.9",
+    date: "2026-11-10",
+    highlights: [
+      "Improve long-conversation loading, session switching, message input and scroll behavior.",
+      "Integrate Computer Use 0.5.8 with more reliable desktop capture, app launching and keyboard control.",
+      "Add opt-in local performance diagnostics and preserve completed subagent status when reloading long reports.",
+    ],
+  },
+  {
     version: "0.16.8",
     date: "2026-10-30",
     highlights: [
@@ -885,6 +894,15 @@ const enEntries: ChangelogEntry[] = [
 
 const zhCNEntries: ChangelogEntry[] = [
   {
+    version: "0.16.9",
+    date: "2026-11-10",
+    highlights: [
+      "优化长会话加载、会话切换、消息输入与滚动体验。",
+      "整合 Computer Use 0.5.8，改善桌面截图、应用启动和键盘控制的可靠性。",
+      "新增可选的本地性能诊断，修复重新加载长报告后子智能体仍显示运行中的问题。",
+    ],
+  },
+  {
     version: "0.16.8",
     date: "2026-10-30",
     highlights: [
@@ -1740,6 +1758,15 @@ const zhCNEntries: ChangelogEntry[] = [
 ];
 
 const zhTWEntries: ChangelogEntry[] = [
+  {
+    version: "0.16.9",
+    date: "2026-11-10",
+    highlights: [
+      "改善長對話載入、對話切換、訊息輸入與捲動體驗。",
+      "整合 Computer Use 0.5.8，改善桌面擷取、應用程式啟動和鍵盤控制的可靠性。",
+      "新增可選的本機效能診斷，修正重新載入長報告後子代理仍顯示執行中的問題。",
+    ],
+  },
   {
     version: "0.16.8",
     date: "2026-10-30",
