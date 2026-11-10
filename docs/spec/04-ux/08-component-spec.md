@@ -1477,6 +1477,9 @@ storage but compose into one assistant turn until the next user message.
   plaintext preview; multiple assistant fragments produced within one user
   turn are combined into one AI-response marker and preview; nearby markers
   magnify horizontally without reflowing the rail
+- Steering messages remain visible in the transcript but add no minimap marker
+  and do not split the current AI-response marker. Only ordinary user prompts
+  start a new pair of user/AI outline entries.
 - Click a minimap marker: smoothly scroll its message near the top of the
   transcript viewport
 - Scroll the transcript: update the active minimap marker against an anchor

@@ -2637,6 +2637,11 @@ identify the platform validation still needed.
   pane with equal 16px top/bottom insets, independent of composer height. Dense
   markers compress uniformly and remain inside the pane. Clicking a marker
   retains the existing scroll target and smooth/reduced-motion behavior. The
+  rail excludes steering prompts, including guidance before the first assistant
+  text; subsequent assistant fragments keep the original response marker. Test
+  a turn containing 35 guidance messages: its normal prompt and AI response
+  still occupy only two markers, while all guidance remains in the transcript.
+  A later ordinary prompt starts a new pair. The
   empty-home and docked composer use the same horizontal width envelope, and
   the composer does not shrink when the minimap appears.
 - **Specs linked**: `04-ux/08-component-spec.md`
