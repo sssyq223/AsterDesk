@@ -464,6 +464,10 @@
   cursor: text;
 }
 
+.composer-input::-webkit-scrollbar {
+  display: none;
+}
+
 /* Atomic inline attachment chip inside the editable draft. */
 .composer-chip {
   display: inline-flex;

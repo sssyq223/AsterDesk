@@ -2809,7 +2809,8 @@ reasoning-level control.
   client box. The height measurer must not override it with `hidden` based on a
   separate estimated cap: padding, font changes and width-only reflow can leave
   text outside that box without changing the draft. Wheel scrolling stays in
-  the editor at its boundaries, and its final line remains reachable.
+  the editor at its boundaries, and its final line remains reachable. The editor
+  scrollbar stays hidden, including while hovered, focused or scrolling.
 - Resize writes are idempotent (D264): an unchanged height performs no DOM
   write, so `--composer-dock-height` is not republished and the document's
   style is not invalidated while typing inside one row. The `height: auto`

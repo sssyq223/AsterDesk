@@ -15218,5 +15218,5 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 - Run `apps/desktop/test/fixtures/composer-overflow-browser-check.cjs` with `PI_SCRATCH_DIR` set to an isolated output directory and `ASTERDESK_PLAYWRIGHT_PATH` pointing to an installed Playwright package. The fixture uses the production auto-grow effects and composer stylesheet without opening a real user profile.
 - In light and dark themes, enter exactly seven lines plus editor padding, then a forty-line draft. Wheel up and down inside the editor and verify the final line is reachable; scrolling at its boundary must not move the outer conversation.
-- Narrow the editor without editing the draft and verify newly wrapped overflow remains scrollable. Replace the draft with a short line and verify the editor shrinks again.
+- Narrow the editor without editing the draft and verify newly wrapped overflow remains scrollable. Replace the draft with a short line and verify the editor shrinks again. The editor scrollbar remains hidden while hovered, focused or scrolling; keyboard caret navigation still reaches the end of a long draft.
 - Actual CSS overflow owns scrollability; an estimated JavaScript height cap must not write `overflow-y: hidden` and clip content at the padding boundary.
