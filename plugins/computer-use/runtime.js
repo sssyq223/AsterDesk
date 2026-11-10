@@ -12,7 +12,7 @@ const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-c
 const routeProtocol = require("./route-protocol");
 const { captureWindow, driverMapping, driverPoint } = require("./window-capture");
 
-const PLUGIN_VERSION = "0.5.7";
+const PLUGIN_VERSION = "0.5.8";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;

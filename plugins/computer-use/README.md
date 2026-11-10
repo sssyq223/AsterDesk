@@ -4,7 +4,22 @@ PI-Desktop 的 Windows 桌面控制插件，附带 Office 知识和应用操作�
 
 ## 安装
 
-导入 `dist/cn.star.computer-use-0.4.0.piplug`，彻底退出 PI（含托盘）后重新打开。
+Import `dist/cn.star.computer-use-0.5.8.piplug`, then fully quit AsterDesk
+(including the tray process) and reopen it. For a development plugin, reload
+the plugin and start a new conversation to load the updated skills.
+
+### 0.5.8
+
+- Preserve packaged-app launch identities and return the activated HWND/PID.
+- Deliver supported editing shortcuts through the checked native helper when
+  the target is foreground, preserving editor and owned-dialog focus.
+- Open invokable Explorer items through one default invocation on double-click.
+- Bound accessibility-tree output and simplify the model-facing tool guidance.
+- Keep the control indicator scoped to the task, with the capsule at 1.5x scale.
+
+Known follow-ups: localized names can miss windows in `list_windows`; a small
+tree budget can omit query matches before filtering. A development-plugin
+reload interrupted one acceptance run; its trigger still needs investigation.
 
 桌面控制需要本机 cua-driver。打开 **Computer Use: Open Panel** 检查状态；未安装时可在面板确认安装。
 
