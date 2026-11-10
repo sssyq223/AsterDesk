@@ -607,12 +607,9 @@ public static class OcuBanner {
   }
   // Which face the caption is drawn in, and at what weight.
   //
-  // The list used to be consulted and then every entry drawn Bold. On this machine that
-  // resolved to Noto Sans SC Bold, whose strokes are heavy enough that the caption read
-  // as a solid block rather than text. Prefer an explicitly Medium face: it is a real
-  // weight rather than a synthesised thickening, it keeps counters open at caption size,
-  // and white on a near-black pill is already high contrast -- Bold adds ink, not
-  // legibility.
+  // The approved caption face is Bold at em 31/27: that is the set the frame shipped
+  // with before the Medium experiment, and the one that was signed off on screen --
+  // narrow and small enough to read as a caption rather than a banner.
   //
   // Each candidate carries its own weight, because a family that ships one weight must
   // not be thickened into a face it does not have. IsStyleAvailable keeps a missing
@@ -622,18 +619,17 @@ public static class OcuBanner {
     FontStyle[] weights;
     if (chinese) {
       familyNames = new string[] {
-        "Microsoft YaHei UI",
-        "Microsoft YaHei",
-        "MiSans",
         "HarmonyOS Sans SC",
-        "Noto Sans SC Medium",
+        "MiSans",
         "Source Han Sans SC",
         "Noto Sans SC",
+        "Microsoft YaHei UI",
+        "Microsoft YaHei",
         "Segoe UI"
       };
       weights = new FontStyle[] {
-        FontStyle.Regular, FontStyle.Regular, FontStyle.Regular, FontStyle.Regular,
-        FontStyle.Regular, FontStyle.Regular, FontStyle.Regular, FontStyle.Bold
+        FontStyle.Bold, FontStyle.Bold, FontStyle.Bold, FontStyle.Bold,
+        FontStyle.Bold, FontStyle.Bold, FontStyle.Bold
       };
     } else {
       familyNames = new string[] {
@@ -669,21 +665,36 @@ public static class OcuBanner {
     }
     return false;
   }
+  // Tuning hooks for comparing a caption size on screen without editing this file.
+  static int EnvInt(string name, int fallback) {
+    int value;
+    if (int.TryParse(Environment.GetEnvironmentVariable(name), out value) && value >= 0) return value;
+    return fallback;
+  }
+
+  static float EnvFloat(string name, float fallback) {
+    float value;
+    if (float.TryParse(Environment.GetEnvironmentVariable(name), out value) && value > 0f) return value;
+    return fallback;
+  }
 
   static Bitmap RenderPill(string text, Color accent) {
     bool chinese = NeedsChinese(text);
     FontStyle weight;
     FontFamily family = PickFamily(chinese, out weight);
-    // A Medium face carries less ink than Bold at the same size, so the em goes up a
-    // little to hold legibility while keeping the lighter look.
-    float em = chinese ? 33f : 29f;
+    // Bold, caption-sized: 1.5x the 20/17 chip, which read as too small on a 150% display.
+    // Everything scales together -- em, both paddings, both floors -- so the ratio between
+    // text and air stays the same and only the overall size changes.
+    float em = EnvFloat("OCU_BANNER_PILL_EM", chinese ? 30f : 26f);
     GraphicsPath glyphs = new GraphicsPath(FillMode.Winding);
     glyphs.AddString(text, family, (int)weight, em, new PointF(0f, 0f), StringFormat.GenericTypographic);
     RectangleF bounds = glyphs.GetBounds();
-    int padX = 40;
-    int padY = 20;
-    int w = Math.Max(140, (int)Math.Ceiling(bounds.Width) + padX * 2);
-    int h = Math.Max(56, (int)Math.Ceiling(bounds.Height) + padY * 2);
+    // The padding, not the em, is what decides how tall the caption looks: 40x20 around a
+    // 31px face spends more than half the pill on air. Also tunable, for the same reason.
+    int padX = EnvInt("OCU_BANNER_PILL_PADX", 21);
+    int padY = EnvInt("OCU_BANNER_PILL_PADY", 14);
+    int w = Math.Max(EnvInt("OCU_BANNER_PILL_MINW", 90), (int)Math.Ceiling(bounds.Width) + padX * 2);
+    int h = Math.Max(EnvInt("OCU_BANNER_PILL_MINH", 42), (int)Math.Ceiling(bounds.Height) + padY * 2);
     float radius = h / 2f;
     // Tight margin on purpose: a wide margin was leaving a grey halo around the
     // pill that read as a shadow cast onto the desktop.
@@ -732,6 +743,12 @@ public static class OcuBanner {
       body.Dispose();
     }
     glyphs.Dispose();
+    // Exact caption size on stdout when asked: pixel-classifying a preview to find the
+    // pill is guesswork, and the two numbers that get compared are the width and height.
+    if (Environment.GetEnvironmentVariable("OCU_BANNER_DEBUG_PILL") == "1") {
+      Console.WriteLine("pill " + bmp.Width + "x" + bmp.Height + " em=" + em + " pad=" + padX + "x" + padY);
+      Console.Out.Flush();
+    }
     return bmp;
   }
 
@@ -852,32 +869,22 @@ public static class OcuBanner {
     Application.Run(_surfaces[0].Form);
   }
 
-  // How far the caption sits below the top of the primary screen.
+  // How far the caption sits below the top of the primary screen: one pill height.
   //
   // It used to be a flat 4px, which put the pill on the brightest part of the edge
-  // glow. Two topmost layered windows cannot overlap without one covering the other, so
-  // the caption fought the frame: whichever repainted last won, and the user saw the
-  // blue eat the pill on one breath and the pill ride over the blue on the next.
+  // glow -- and two topmost layered windows cannot overlap without one covering the
+  // other, so the caption fought the frame and the blue ate the pill on one breath.
+  // The tick now raises the caption last, which fixes the stacking; the number below is
+  // about composition, not about winning that race.
   //
-  // The glow falls off over the same span RenderHalo uses, so the clearance is derived
-  // from that span instead of being a number that happens to fit one display. Past ~45%
-  // of the span the long tail is down to a few alpha steps, which is where the pill can
-  // sit without either surface needing to win.
+  // One pill height of clear space is what makes the caption read as floating over the
+  // top edge instead of being pasted onto it, and expressing the gap against the pill
+  // rather than as a fixed pixel count keeps that composition when the caption grows a
+  // character or the face changes size.
   static int PillTopInset(int pillHeight) {
-    int sw = _primary.Right - _primary.Left;
-    int sh = _primary.Bottom - _primary.Top;
-    int minSide = Math.Min(sw, sh);
-    float span = minSide * 0.15f;
-    if (span < 120f) span = 120f;
-    if (span > 300f) span = 300f;
-    // Where the glow has decayed to a couple of alpha steps.
-    int clear = (int)Math.Round(span * 0.45f);
-    if (clear < 24) clear = 24;
-    // Then up by the height of the pill itself. Expressed against the pill rather than as
-    // a fixed number so it holds when the caption gets longer or the font changes.
-    int inset = clear - pillHeight;
+    int inset = pillHeight;
     if (inset < 6) inset = 6;
-    // Tuning hook for previewing a different height without editing this file.
+    // Tuning hook for previewing a different gap without editing this file.
     int forced;
     if (int.TryParse(Environment.GetEnvironmentVariable("OCU_BANNER_PILL_INSET"), out forced) && forced >= 0) {
       inset = forced;
@@ -889,11 +896,11 @@ public static class OcuBanner {
     DropPill();
     Bitmap pillBitmap = RenderPill(_text, _accent);
     int px = _primary.Left + Math.Max(0, ((_primary.Right - _primary.Left) - pillBitmap.Width) / 2);
-    // Clear of the top glow rather than inside it. The edge halo reaches roughly a
-    // fifth of the short side inward (clamped to 120-300px), and at +4 the pill sat on
-    // top of that band -- so whichever surface repainted last decided whether the
-    // caption was readable. Sitting below the band removes the contest entirely: the
-    // pill is inside the frame, which is also where a hand-over caption belongs.
+    // One pill height below the top edge. The edge halo reaches roughly a fifth of the
+    // short side inward (clamped to 120-300px), so the caption still lands on the glow's
+    // long tail rather than on its bright core; raising the pill last in the tick is what
+    // keeps it readable there. The gap comes from the pill itself so a longer caption or
+    // a bigger face does not creep back up onto the edge.
     int py = _primary.Top + PillTopInset(pillBitmap.Height);
     OcuSurface pill = new OcuSurface();
     if (pill.Create(new OcuLayerForm(px, py, pillBitmap.Width, pillBitmap.Height), pillBitmap)) {
