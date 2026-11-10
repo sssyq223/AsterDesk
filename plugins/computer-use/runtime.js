@@ -1820,7 +1820,7 @@ class ComputerUseRuntime {
   // every click fell back to pixels). Starting the exe ourselves is the only way
   // to add the flag. Anything that is not Chromium-family, already running, or
   // unresolvable to a concrete path falls straight through to the driver.
-  async _launchWithDebugPort(exePath, label) {
+  async _launchWithDebugPort(exePath, label, fromCatalog = false) {
     if (!exePath || !routeProtocol.enabled()) return null;
     const { debugArgs } = require("./chromium-app");
     const debug = debugArgs(exePath, routeProtocol.DEFAULT_PORT);
@@ -1876,7 +1876,13 @@ class ComputerUseRuntime {
         structuredContent: {
           pid,
           windows: mine,
-          launch: { resolved_path: exePath, catalog: false, pid, windows: mine, debug_port: debug.arg },
+          // Whether the path came from the installed-app catalog is a fact the
+          // caller knows and this function does not: launch_app resolved it from a
+          // name, while the restart path read it off a running process. Hardcoding
+          // false here made a catalog hit report itself as a miss, which is the
+          // same class of lie that made an unnamed blank frame cost a debugging
+          // round.
+          launch: { resolved_path: exePath, catalog: Boolean(fromCatalog), pid, windows: mine, debug_port: debug.arg },
         },
       };
     }
@@ -1895,7 +1901,7 @@ class ComputerUseRuntime {
     else if (resolved) payload.launch_path = resolved.path;
     else if (args.name) payload.name = args.name;
     else return { isError: true, content: [{ type: "text", text: "name, path, or launch_path is required" }] };
-    const debugLaunch = await this._launchWithDebugPort(payload.launch_path || payload.path || null, args.name || payload.name);
+    const debugLaunch = await this._launchWithDebugPort(payload.launch_path || payload.path || null, args.name || payload.name, Boolean(resolved));
     if (debugLaunch) return debugLaunch;
     const result = await this._cua("launch_app", payload);
     const structured = structuredOf(result);
