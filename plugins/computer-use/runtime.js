@@ -1452,6 +1452,14 @@ class ComputerUseRuntime {
       try {
         const validation = name === "get_app_state" && validateStateArgs(nextArgs);
         if (validation) return normalizeActionResult(runtimeError("validation_error", validation, "not_sent"), name);
+        // Escape arrives as a file now, so a press recorded by a frame this process
+        // did not start still stops this process's work. Checked before every control
+        // action: the press and the next action are the only ordering that is safe,
+        // because an action already in flight cannot be un-sent.
+        if (name !== "get_app_state" && this.banner && typeof this.banner.takeEscape === "function") {
+          const pressedAt = this.banner.takeEscape();
+          if (pressedAt && !this.stoppedByUser) this.stop("stopped by Esc", { source: "escape" });
+        }
         if (this.stoppedByUser) {
           const stopped = this._interruptedResult();
           if (waiting) stopped.structuredContent.wait = { status: "cancelled", predicate: { ...nextArgs.wait_for }, attempts: 0, elapsed_ms: 0, evidence: [] };
@@ -3130,6 +3138,10 @@ class ComputerUseRuntime {
     if (!dir) return;
     fs.mkdirSync(dir, { recursive: true });
     this.tempDir = dir;
+    // The frame needs a place to talk to whichever process is controlling. Same
+    // directory the captures already use: it belongs to the plugin's data, so a
+    // reload finds it and a session teardown can clear it.
+    if (this.banner && typeof this.banner.setDir === "function") this.banner.setDir(dir);
   }
 
   _childEnv() {

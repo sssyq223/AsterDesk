@@ -1,4 +1,4 @@
-﻿# Screen-edge control glow + top caption pill.
+# Screen-edge control glow + top caption pill.
 #
 # Shape: one layered, click-through, never-focused window per monitor. The
 # bitmap holds a soft rounded-rect halo that hugs the physical screen edge plus
@@ -301,6 +301,11 @@ public static class OcuBanner {
         // Ignore injected keys so our own input never cancels the session.
         if ((data.flags & LLKHF_INJECTED) == 0 && data.vkCode == VK_ESCAPE && !_signaled) {
           _signaled = true;
+          // Recorded the instant it happens. The action itself stops one call later,
+          // because the runtime has to read this marker -- but the write is now, so a
+          // press is never lost to a process that dies before it can say anything.
+          WriteMarker("banner-escape", DateTime.UtcNow.Ticks.ToString());
+          ShowStopped();
           DoExit();
           return new IntPtr(1);
         }
@@ -310,12 +315,107 @@ public static class OcuBanner {
   }
 
   static void DoExit() {
+    // Still on stdout, because a process that is watching gets the press sooner than
+    // any file poll. But the marker is the durable record: after a plugin reload this
+    // stdout belongs to a dead process, and the marker is all that is left.
     try {
       Console.WriteLine("esc");
       Console.Out.Flush();
     } catch {
     }
     Application.Exit();
+  }
+  // --- file channel -------------------------------------------------------
+  // Everything the frame needs to hear from the runtime is a file in one directory.
+  // That is what lets the frame outlive the process that raised it: a replacement
+  // process writes the same paths and the frame never notices a change of parent.
+  static string _dir = "";
+  static int _staleMs = 15000;
+  static string _lastText = "";
+  static DateTime _lastBeatUtc = DateTime.MinValue;
+
+  static void WriteMarker(string name, string body) {
+    if (_dir.Length == 0) return;
+    try { System.IO.File.WriteAllText(System.IO.Path.Combine(_dir, name), body); } catch { }
+  }
+
+  static string ReadText(string name) {
+    if (_dir.Length == 0) return "";
+    try {
+      string p = System.IO.Path.Combine(_dir, name);
+      if (!System.IO.File.Exists(p)) return "";
+      return System.IO.File.ReadAllText(p).Trim();
+    } catch { return ""; }
+  }
+
+  static long ReadTicks(string name) {
+    string raw = ReadText(name);
+    long v;
+    if (!long.TryParse(raw, out v)) return 0;
+    // The runtime writes Unix milliseconds. Feeding that straight to the DateTime
+    // constructor reads it as 100-nanosecond ticks instead, so a millisecond stamp
+    // resolved to a date near year 1 and every frame declared itself stale within a
+    // quarter of a second of starting. Convert explicitly.
+    return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(v).Ticks;
+  }
+
+  static void ShowStopped() {
+    try {
+      if (_surfaces.Count > 0) {
+        _text = "AsterDesk 已中断控制";
+        _accent = Color.FromArgb(255, 96, 84);
+        DropPill();
+        BuildPill();
+        _surfaces[0].Form.Refresh();
+      }
+    } catch { }
+  }
+
+  static void StartFileWatcher() {
+    System.Threading.Thread thread = new System.Threading.Thread(delegate() {
+      _lastText = _text;
+      DateTime started = DateTime.UtcNow;
+      for (;;) {
+        System.Threading.Thread.Sleep(250);
+        try {
+          // The runtime asked us to leave.
+          if (ReadText("banner-stop").Length > 0) {
+            try { Application.Exit(); } catch { }
+            return;
+          }
+          // The runtime is gone for good: no hand-over is in progress any more, and a
+          // frame that stayed up would be claiming otherwise.
+          long beat = ReadTicks("banner-heartbeat");
+          if (beat > 0) {
+            _lastBeatUtc = new DateTime(beat, DateTimeKind.Utc);
+            TimeSpan age = DateTime.UtcNow - _lastBeatUtc;
+            if (age.TotalMilliseconds > _staleMs) {
+              try { Application.Exit(); } catch { }
+              return;
+            }
+          } else if ((DateTime.UtcNow - started).TotalMilliseconds > _staleMs * 3) {
+            // No heartbeat was ever written. Before the file channel existed this
+            // frame would have lived until its parent died; now nothing proves a
+            // runtime is still there, so it leaves.
+            try { Application.Exit(); } catch { }
+            return;
+          }
+          // Caption changed by a replacement process.
+          string next = ReadText("banner-text");
+          if (next.Length > 0 && next != _lastText) {
+            _lastText = next;
+            _text = next;
+            try {
+              DropPill();
+              BuildPill();
+            } catch { }
+          }
+        } catch {
+        }
+      }
+    });
+    thread.IsBackground = true;
+    thread.Start();
   }
 
   static Color ParseAccent() {
@@ -644,6 +744,15 @@ public static class OcuBanner {
     }
     _accent = ParseAccent();
     _text = text;
+    // The directory, not the parent. Read before anything can paint, so the frame is
+    // anchored to a place a replacement process will also find.
+    string dir = Environment.GetEnvironmentVariable("OCU_BANNER_DIR");
+    if (!string.IsNullOrEmpty(dir)) _dir = dir;
+    string stale = Environment.GetEnvironmentVariable("OCU_BANNER_STALE_MS");
+    int parsedStale;
+    if (!string.IsNullOrEmpty(stale) && int.TryParse(stale, out parsedStale) && parsedStale > 0) {
+      _staleMs = parsedStale;
+    }
     List<RECT> screens = Screens();
     _primary = screens[0];
 
@@ -699,7 +808,9 @@ public static class OcuBanner {
     _proc = Hook;
     _hook = SetWindowsHookEx(WH_KEYBOARD_LL, _proc, GetModuleHandle(null), 0);
     _tick.Start();
+    _tick.Start();
     StartStdinWatcher(_surfaces[0].Form);
+    StartFileWatcher();
     Application.Run(_surfaces[0].Form);
   }
 
