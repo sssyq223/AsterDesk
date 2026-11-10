@@ -293,13 +293,18 @@
   color: var(--ds-text-muted);
 }
 
-/* A quiet sweep across only the collapsed, currently executing tool's text.
-   Background paint changes no layout or scroll geometry. Keep ordinary ink
-   when clipping is unsupported, reduced motion is requested, or details hide it. */
+/* A quiet sweep across the currently executing tool's text. The gradient has
+   to live on ONE painted box: `background-size` percentages resolve against
+   that box, so a per-span gradient gave the short action label and the long
+   command each their own pass instead of one continuous sweep. A collapsed
+   group already sweeps a single label span; a running row paints its whole
+   header once and shows that one gradient through both text spans. Background
+   paint changes no layout or scroll geometry. Keep ordinary ink when clipping
+   is unsupported, reduced motion is requested, or details hide it. */
 @supports (background-clip: text) {
   @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
     .thread-content .tool-activity-group.is-tool-running:not(.open) > .tool-activity-header > .tool-activity-label,
-    .thread-content .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header > :is(.tool-row-name, .tool-row-summary) {
+    .thread-content .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header {
       --tool-sweep-peak: color-mix(in srgb, var(--gray-0) 85%, var(--chat-tool-ink));
       background-image: linear-gradient(105deg,
         var(--chat-tool-ink) 0%, var(--chat-tool-ink) 39%,
@@ -308,12 +313,18 @@
       background-position: 100% 0;
       background-clip: text;
       -webkit-background-clip: text;
-      color: transparent;
       animation: tool-running-text-sweep 3.2s cubic-bezier(.35, 0, .3, 1) infinite;
     }
 
+    /* The gradient only reaches the glyphs whose own ink is transparent. The
+       icon, agent chip, caret and status keep their paint and stay legible. */
+    .thread-content .tool-activity-group.is-tool-running:not(.open) > .tool-activity-header > .tool-activity-label,
+    .thread-content .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header > :is(.tool-row-name, .tool-row-summary) {
+      color: transparent;
+    }
+
     /* Nested tool rows inside a folded group do not need their own paint loop. */
-    .thread-content .tool-activity-collapse[aria-hidden="true"] .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header > :is(.tool-row-name, .tool-row-summary) {
+    .thread-content .tool-activity-collapse[aria-hidden="true"] .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header {
       animation-play-state: paused;
     }
   }
