@@ -304,6 +304,22 @@ test("a blank frame is replaced by the page once the desktop is handed over", as
   assert.equal(result.structuredContent.capture, undefined, "a real frame carries no complaint");
   assert.match(textOf(result), /via=protocol/);
   assert.match(textOf(result), /cua=\d+\.\d+\.\d+/, "the build id must travel with the frame");
+  // The channel answering is not the same as the agent being able to see. These
+  // assertions were missing, and their absence is why a bare string could be pushed
+  // into content: the observation said via=protocol while every frame was dropped
+  // by the presentation layer on the way out.
+  const images = (result.content || []).filter((i) => i.type === "image");
+  assert.equal(images.length, 1, "the protocol frame must reach the agent as an image block");
+  assert.equal(images[0].mimeType, "image/png");
+  assert.ok(String(images[0].data || "").length > 0);
+  // And the click space follows the frame that ships, not the driver's own
+  // dimensions: 240x180 here, because that is what the agent is looking at.
+  // Kept on the remembered target because that is where click conversion reads
+  // it from -- presentResult later lifts the same numbers into the meta text.
+  const remembered = runtime.targets.get("cloudmusic.exe");
+  assert.equal(remembered.screenshot_width, 240);
+  assert.equal(remembered.screenshot_height, 180);
+  assert.equal(remembered.capture_source, "cdp");
 });
 
 // ---- an untrustworthy frame is not attached -------------------------------

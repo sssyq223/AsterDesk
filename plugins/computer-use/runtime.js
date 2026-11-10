@@ -3571,7 +3571,20 @@ class ComputerUseRuntime {
     if (!health) return decline("no_verdict");
     if (health.verdict === "blank") return decline("page_blank", `size=${shot.width}x${shot.height}`);
     this._protocolDecline = null;
-    return { image: shot.data, health: { ...health, source: "cdp" } };
+    // The frame has to travel as a content block, not as a bare base64 string.
+    //
+    // Returning shot.data directly put a string where every consumer expects
+    // { type: "image", mimeType, data }: presentResult looked for image blocks in
+    // content, found none, and appended "[screenshot not attached]" -- so the
+    // channel answered, the observation said via=protocol, and the agent still got
+    // no picture. A live session read that as "the screenshot is broken" and went
+    // off to capture the screen with its own script. imageSize() had the same
+    // trouble with a string (it reads .data), which silently disabled the
+    // coordinate fix below: shipped was always 0x0, so useImageSize stayed false
+    // and every click kept converting through the driver's dimensions instead of
+    // the frame the agent was actually looking at.
+    const image = { type: "image", mimeType: "image/png", data: String(shot.data) };
+    return { image, health: { ...health, source: "cdp" } };
   }
   // The executable path for a window that is already running. Asked of the driver,
   // which owns the process: it reports this for a pid on demand. Resolving it from
