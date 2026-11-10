@@ -552,7 +552,7 @@ describe("DesktopAgentRuntime configuration matching", () => {
 
     expect(prompt).toContain("do not create or hand-edit unified-diff files");
     expect(prompt).toContain("Do not invoke shell apply_patch, git apply, or patch commands");
-    expect(prompt).toContain("Never issue concurrent Write/Edit calls for the same path");
+    expect(prompt).toContain("Never issue concurrent mutations for the same path");
     expect(prompt).toContain("A path may have three counted failures per prompt");
 
     const edit = (runtime as any).agent.state.tools.find(
@@ -631,26 +631,16 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const prompt = (runtime as any).agent.state.systemPrompt as string;
 
     expect(prompt).toContain(
-      "prefer the Read, Grep, and Glob tools over shell",
+      "prefer available native file/search tools over shell",
     );
-    expect(prompt).toContain("`outputMode`");
-    expect(prompt).toContain("always reports `totalLines`");
+    expect(prompt).toContain("request filenames/counts when content is unnecessary");
+    expect(prompt).toContain("Use Glob to discover unknown filenames or list directories before Read");
+    expect(prompt).toContain("Activate tools listed on demand with ToolSearch");
+    expect(prompt).toContain("Native file tools accept workspace-relative paths");
     expect(prompt).toContain(
-      "paginates any supported text file however large",
+      "An explicit path outside these roots requires permission unless the effective mode is Auto",
     );
-    expect(prompt).toContain(
-      "Read accepts only an existing regular text file, never a directory",
-    );
-    expect(prompt).toContain(
-      "in Agent mode, activate it with ToolSearch for the current prompt",
-    );
-    expect(prompt).toContain("Grep takes a file-or-directory `path`");
-    expect(prompt).toContain("Grep uses the system's `rg` when it is installed");
-    expect(prompt).toContain("Workspace-relative paths are portable");
-    expect(prompt).toContain(
-      "an explicit path outside the workspace and session scratch roots asks for permission",
-    );
-    expect(prompt).toContain("Do not re-run a search whose answer you already have");
+    expect(prompt).toContain("do not repeat searches already answered");
     expect(prompt).toContain("Never write a tool call as text");
 
     await runtime.dispose();
@@ -1243,6 +1233,68 @@ describe("DesktopAgentRuntime configuration matching", () => {
     await runtime.dispose();
   });
 
+  it.each([
+    ["powershell", "$env:PI_SCRATCH_DIR", "windows-powershell"],
+    ["cmd", "%PI_SCRATCH_DIR%", "cmd"],
+    ["posix", "$PI_SCRATCH_DIR", "bash"],
+  ] as const)("keeps %s guidance consistent across profiles and mode transitions", async (dialect, variable, id) => {
+    for (const behaviorMode of ["safe", "fast"] as const) {
+      const runtime = createRuntime({
+        behaviorMode, scratchDir: "/fixture/scratch", allowSubagents: false,
+        commandShell: { id, label: dialect, dialect, available: true, isDefault: true },
+      });
+      const internal = runtime as unknown as { agent: Agent };
+      try {
+        for (const mode of ["agent", "plan", "goal", "agent"] as const) {
+          runtime.setMode(mode);
+          const { systemPrompt: prompt, tools } = internal.agent.state;
+          expect(prompt.split(variable)).toHaveLength(2);
+          for (const other of ["$env:PI_SCRATCH_DIR", "%PI_SCRATCH_DIR%", "$PI_SCRATCH_DIR"].filter(v => v !== variable)) {
+            expect(prompt).not.toContain(other);
+          }
+          expect(prompt).toContain("keep project/source deliverables in the workspace");
+          expect(prompt).toContain("create a scratch preview copy when needed");
+          expect(prompt).not.toContain("files you write elsewhere cannot be opened");
+          expect(prompt.split("Searching and reading:")).toHaveLength(2);
+          if (mode === "agent") {
+            const editor = behaviorMode === "fast" ? "PatchEdit" : "Edit";
+            expect(tools.some(tool => tool.name === editor)).toBe(true);
+            expect(prompt).toContain(`Use ${editor} for a grounded change`);
+            expect(prompt).not.toContain(`Use ${editor === "Edit" ? "PatchEdit" : "Edit"} for a grounded change`);
+            expect(prompt.split("Editing workflow:")).toHaveLength(2);
+          } else {
+            expect(prompt).not.toContain("Editing workflow:");
+            expect(prompt).not.toContain("Scripted workflows:");
+            expect(tools.some(tool => ["Edit", "PatchEdit", "Write"].includes(tool.name))).toBe(false);
+          }
+          const bash = tools.find(tool => tool.name === "Bash")!;
+          expect(bash.description).not.toMatch(/Use (Edit|PatchEdit|Write)/);
+          expect(bash.description.length).toBeLessThan(250);
+          expect(tools.find(tool => tool.name === "Read")!.description).toContain("totalLines");
+        }
+      } finally { await runtime.dispose(); }
+    }
+  });
+
+  it("gives restricted delegates guidance only for their actual editing and shell tools", async () => {
+    const runtime = createRuntime({ behaviorMode: "fast", scratchDir: "/fixture/scratch",
+      commandShell: { id: "windows-powershell", label: "PowerShell", dialect: "powershell", available: true, isDefault: true } });
+    const internal = runtime as unknown as { subagentGuidance(definition: SubagentDefinition): string[] };
+    try {
+      const writer: SubagentDefinition = { name: "writer", description: "Write a requested file", tools: ["Write"], prompt: "Write only the requested file", source: "user" };
+      const blocks = internal.subagentGuidance(writer);
+      const editing = blocks.find(block => block.startsWith("Editing workflow:"))!;
+      expect(editing).toContain("Use Write");
+      expect(editing).not.toMatch(/Use Edit|Use PatchEdit|Bash edit/);
+      expect(blocks.join("\n")).toContain("File locations:");
+      expect(blocks.join("\n")).not.toContain("$PI_SCRATCH_DIR");
+      const reader = internal.subagentGuidance({ ...writer, tools: ["Read", "Bash"] }).join("\n");
+      expect(reader).not.toContain("Editing workflow:");
+      expect(reader).toContain("$env:PI_SCRATCH_DIR");
+      expect(reader).toContain("never Read a directory or guess a path");
+    } finally { await runtime.dispose(); }
+  });
+
   it("sends the default Bash timeout and preserves explicit overrides", async () => {
     const host = {
       call: vi.fn().mockResolvedValue({ ok: true, content: "done" }),
@@ -1251,7 +1303,6 @@ describe("DesktopAgentRuntime configuration matching", () => {
     const bash = (runtime as any).agent.state.tools.find(
       (tool: any) => tool.name === "Bash",
     );
-    expect(bash.description).toContain("60-second timeout");
     expect((bash.parameters as any).properties.timeout.description).toContain(
       "defaults to 60 seconds",
     );
@@ -8121,12 +8172,10 @@ describe("DesktopAgentRuntime subagents", () => {
     const readOnly = ((runtime as any).subagentGuidance(explorer) as string[]).join(
       "\n\n",
     );
-    expect(readOnly).toContain("prefer Read, Grep, and Glob");
-    expect(readOnly).toContain(
-      "Read accepts only an existing regular text file, never a directory",
-    );
-    expect(readOnly).toContain("Grep takes a file-or-directory `path`");
-    expect(readOnly).not.toContain("use Edit for one small unique replacement");
+    expect(readOnly).toContain("prefer available native file/search tools");
+    expect(readOnly).toContain("Use Glob to discover unknown filenames or list directories before Read");
+    expect(readOnly).toContain("Use Grep to locate content before reading large files");
+    expect(readOnly).not.toContain("Editing workflow:");
     expect(readOnly).toContain("Use project rules.");
 
     const withShell = ((runtime as any).subagentGuidance(pinned) as string[]).join(

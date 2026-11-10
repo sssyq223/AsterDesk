@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync } from "node:fs";
 import { register } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { PluginToolInvocations } = await import("../electron/main/plugin-tool-invocations.ts");
@@ -73,7 +74,7 @@ const PLUGIN = `
   };
 `;
 
-async function fixture(t, onInvoke) {
+async function fixture(t, onInvoke, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), "pi-tool-invocations-"));
   const id = "demo.invocations";
   const permissions = ["agent.tool.register", "desktop.control", "session.read"];
@@ -98,13 +99,54 @@ async function fixture(t, onInvoke) {
       async invoke(input) { calls.push(input); return onInvoke(input); },
     },
     getSessionContext: async (sessionId) => ({ sessionId, messages: [], truncated: false }),
-  });
+    onPluginReloaded: options.onPluginReloaded,
+  }, { debounceMs: 20 });
   t.after(async () => { await runtime.unload(id); rmSync(dir, { recursive: true, force: true }); });
   await runtime.loadFromPath(dir, permissions);
   const tool = runtime.getTools().find((entry) => entry.name === "probe");
   assert.ok(tool);
-  return { id, runtime, tool, calls };
+  return { id, runtime, tool, calls, dir };
 }
+
+test("native file watching preserves in-flight plugin calls and reloads changed source afterwards", { timeout: 10000 }, async t => {
+  const entered = deferred();
+  const release = deferred();
+  const reloaded = deferred();
+  const reloads = [];
+  const { id, runtime, tool, dir } = await fixture(t, async input => {
+    if (input.operation === "session/get") { entered.resolve(); await release.promise; }
+    return {};
+  }, { onPluginReloaded: event => { reloads.push(event); reloaded.resolve(event); } });
+  t.after(() => release.resolve());
+  runtime.watchDevPlugin(id);
+  assert.equal(runtime.isWatchingDevPlugin(id), true);
+  const source = join(dir, "main.js");
+  utimesSync(source, new Date(), new Date());
+  writeFileSync(source, PLUGIN);
+  mkdirSync(join(dir, ".native-cache"));
+  writeFileSync(join(dir, ".native-cache", "helper.dll"), "generated cache");
+  await delay(150);
+  assert.equal(reloads.length, 0);
+
+  let settled = false;
+  const pending = tool.execute({}, { sessionId: "active" }).then(
+    value => { settled = true; return { value }; },
+    error => { settled = true; return { error }; },
+  );
+  await entered.promise;
+  writeFileSync(source, PLUGIN.replace("Probe invocation isolation", "Updated probe"));
+  await delay(150);
+  assert.equal(settled, false, "source edits must not unload a running tool");
+  assert.equal(reloads.length, 0);
+  release.resolve();
+  const result = await pending;
+  assert.equal(result.error, undefined);
+  assert.equal(result.value.context.sessionId, "active");
+  assert.equal((await reloaded.promise).ok, true);
+  assert.equal(runtime.getTools().find(entry => entry.name === "probe").description, "Updated probe");
+  await delay(100);
+  assert.equal(reloads.length, 1);
+});
 
 test("real plugin calls keep sender identity through concurrent out-of-order completion", { timeout: 5000 }, async (t) => {
   const enteredA = deferred();

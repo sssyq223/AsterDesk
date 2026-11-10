@@ -1,4 +1,6 @@
-import { watch as fsWatch } from "node:fs";
+import { watch as fsWatch, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
 
 /**
  * Debounce window for a source edit. Editors write several files in a burst
@@ -14,7 +16,7 @@ export const RELOAD_DEBOUNCE_MS = 300;
 export const MAX_WATCHED_PLUGINS = 16;
 
 /** Directories a plugin's own build output and tooling live in. */
-export const IGNORED_WATCH_DIRS = ["node_modules", ".git", "dist", "target"];
+export const IGNORED_WATCH_DIRS = ["node_modules", ".git", "dist", "target", ".native-cache"];
 
 export type WatchHandle = { close: () => void };
 
@@ -32,6 +34,8 @@ export type DevPluginWatcherDeps = {
   watch?: WatchFactory;
   debounceMs?: number;
   max?: number;
+  /** A running plugin RPC must settle before an automatic source reload. */
+  isBusy?: (pluginId: string) => boolean;
 };
 
 /**
@@ -44,7 +48,26 @@ export function isIgnoredWatchPath(relative: string): boolean {
   if (segments.some((segment) => IGNORED_WATCH_DIRS.includes(segment))) return true;
   const file = segments[segments.length - 1] ?? "";
   // Editor scratch files: JetBrains `___jb_tmp___`, vim `4913`, macOS metadata.
-  return file === ".DS_Store" || file.endsWith("~") || file.includes("___jb_");
+  return file === ".DS_Store" || file.endsWith("~") || file.includes("___jb_") || file.endsWith(".log");
+}
+
+/** Compare content, not filesystem notifications (which can be metadata-only). */
+function sourceDigest(dir: string): string {
+  const hash = createHash("sha256");
+  const visit = (relative: string) => {
+    for (const entry of readdirSync(join(dir, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const name = relative ? `${relative}/${entry.name}` : entry.name;
+      if (isIgnoredWatchPath(name)) continue;
+      // Do not traverse symlinks outside the approved development directory.
+      if (entry.isDirectory()) visit(name);
+      else if (entry.isFile()) {
+        hash.update(name).update("\0");
+        hash.update(createHash("sha256").update(readFileSync(join(dir, name))).digest());
+      }
+    }
+  };
+  visit("");
+  return hash.digest("hex");
 }
 
 /** Recursive where the platform allows it, flat where it does not. */
@@ -68,6 +91,8 @@ const defaultWatch: WatchFactory = (dir, onEvent) => {
 export class DevPluginWatcher {
   private watches = new Map<string, WatchHandle>();
   private timers = new Map<string, NodeJS.Timeout>();
+  private sources = new Map<string, { dir: string; digest: string }>();
+  private reloading = new Set<string>();
   private readonly watch: WatchFactory;
   private readonly debounceMs: number;
   private readonly max: number;
@@ -102,7 +127,9 @@ export class DevPluginWatcher {
       return;
     }
     try {
+      const digest = sourceDigest(dir);
       const handle = this.watch(dir, (relative) => this.onEvent(pluginId, relative));
+      this.sources.set(pluginId, { dir, digest });
       this.watches.set(pluginId, handle);
     } catch (error) {
       this.deps.onProblem?.(pluginId, `watch failed: ${(error as Error).message}`);
@@ -110,6 +137,7 @@ export class DevPluginWatcher {
   }
 
   remove(pluginId: string): void {
+    this.sources.delete(pluginId);
     const timer = this.timers.get(pluginId);
     if (timer) {
       clearTimeout(timer);
@@ -135,7 +163,25 @@ export class DevPluginWatcher {
     if (existing) clearTimeout(existing);
     const timer = setTimeout(() => {
       this.timers.delete(pluginId);
-      void this.deps.reload(pluginId);
+      const source = this.sources.get(pluginId);
+      if (!source || !this.watches.has(pluginId)) return;
+      if (this.deps.isBusy?.(pluginId) || this.reloading.has(pluginId)) {
+        this.onEvent(pluginId, relative);
+        return;
+      }
+      let digest: string;
+      try {
+        digest = sourceDigest(source.dir);
+      } catch (error) {
+        this.deps.onProblem?.(pluginId, `source scan failed: ${(error as Error).message}`);
+        return;
+      }
+      if (digest === source.digest) return;
+      source.digest = digest;
+      this.reloading.add(pluginId);
+      void this.deps.reload(pluginId).catch((error) => {
+        this.deps.onProblem?.(pluginId, `reload failed: ${(error as Error).message}`);
+      }).finally(() => this.reloading.delete(pluginId));
     }, this.debounceMs);
     // A pending reload must not hold the app open at quit.
     timer.unref?.();

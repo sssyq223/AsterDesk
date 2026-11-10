@@ -23,6 +23,108 @@
 
 ## 1. Goals
 
+### Built-in tool guidance by shell and mode
+
+- Instantiate the real agent runtime for Safe/Fast with PowerShell, cmd and
+  POSIX shells. Inspect the assembled prompt and exposed schemas without
+  contacting a provider. Each prompt has one shared search rule and only the
+  correct shell scratch variable. File destinations distinguish project/source
+  deliverables from temporary files and chat preview copies.
+- Transition Agent -> Plan -> Goal -> Agent. Safe editing names Edit, Fast
+  editing names PatchEdit; contract modes expose no editing tool or mutation
+  workflow. Repeated composition must not append duplicate guidance.
+- Restricted delegates receive guidance for their actual tools: Write-only
+  must not call an unavailable editor/Bash; read-only must not receive editing
+  instructions. Keep parameter bounds, line tags, stale-edit recovery, three
+  counted mutation failures, timeout normalization and host forwarding covered
+  by the existing runtime suite.
+- Automated: `packages/agent-runtime/src/runtime.test.ts`. Model adherence and
+  installed-app behavior remain separate acceptance; the fixture performs no
+  paid model requests or user-workspace mutations.
+
+### E2E-CUA-WGC: Window capture without foreground activation
+
+- Desktop input follow-up: run `desktop-routing.test.js` for the public tool
+  sequence from installed-app discovery through packaged launch, editing keys
+  and close. Cover explicit background/indexed delivery, stop during activation,
+  failed native input without replay, and Explorer double-click versus other
+  gesture semantics. With `COMPUTER_USE_NATIVE_EDIT_TEST=1`, run
+  `editing-native.test.js` against both installed PowerShell hosts: its owned
+  editor must receive Ctrl+S exactly once, select all with Ctrl+A, reach the end
+  with Ctrl+End and select the last line with Shift+Home. This isolated native
+  test does not substitute for Notepad save/reopen acceptance in the installed
+  plugin. For that manual case use a new test file, verify changed content after
+  reopening, and record foreground/background delivery and every recovery.
+
+- Prompt loading: load the core skill through the real plugin skill registry;
+  the catalog contains metadata only and ordinary media playback needs no
+  table/game or detailed-wait body. Resolve every extension ID in the core
+  document through `loadSkillBody`, preserve Office skills, and verify unloading
+  withdraws them. Manifest/runtime tool descriptions and schemas must match.
+  Static guidance checks do not prove model adherence: a manual search-and-play
+  run must still verify playback state, avoid fabricated waits and distinguish
+  failed goal effects from unproven delivery/mapping diagnoses.
+- Tree-only observations retain the full tree for token validation and audit,
+  but expose only bounded compact text to the model through the text/images
+  envelope, with an empty image array. Replay a large tree and verify the host
+  does not serialize duplicate text or raw element records into model input.
+- Native helper compilation uses plugin data, not the watched source directory.
+  Preview the interruption pill at 1.5 times the original compact dimensions;
+  preserve Escape handling, task lifetime and the saturated blue screen border.
+- Overlay lifecycle unit tests must isolate subprocess creation and PowerShell
+  discovery. A stale/dead owner may create a mock child, never a real screen
+  border. Stop fixture timers/children and remove only owned test directories.
+  Ordinary regression runs must not show placeholder-caption overlays.
+- Task indicator: after first discovery/control, simulate a tool-free thinking
+  interval beyond the idle TTL with the same host session/turn. The frame stays
+  up while the input lease is released. Driver failure invalidates snapshots
+  without dropping the indicator. An unexpected banner exit can be recovered;
+  Escape, matching completion/abort and explicit stop must prevent recovery.
+  For native validation, use an isolated banner directory and hold 90 seconds
+  without app input, check heartbeat/process/window liveness, then dispatch the
+  matching completion and verify teardown. This is component validation, not a
+  model-driven host turn.
+
+- Interactive counterpart: use `get_app_state(activate=true)` on an authorized
+  background/minimized target; verify `activation.status=foreground`, then
+  click a current token, paste a distinct search string and confirm its value
+  and the resulting search page. Repeat normal observation under a cover with
+  activation omitted. Do not confuse native workflow evidence with an agent
+  end-to-end run through the installed/reloaded host.
+- Refused activation or session replacement must send no dependent clipboard
+  write/key batch. Driver session recovery clears token/pixel state and requires
+  observation before another input. On driver 0.37, token actions must not carry
+  rejected legacy index/snapshot arguments. Compile the control banner on both
+  installed PowerShell hosts, including the .NET 10 host.
+
+- With cua-driver 0.37's Markdown default, observe a CEF app and confirm the
+  returned structured snapshot contains actionable token-bound controls. An
+  explicit indexed action must not fail with `stale_tree` solely due to format.
+- Discover a named installed app with `list_apps(include_installed=true, query=...)`;
+  confirm unrelated catalog entries are absent. After plugin reload, observe
+  again before acting. Report foreground failure without switching to shell/CDP
+  scripts. Playback acceptance still requires advancing progress or playing state.
+
+- **Preconditions:** Windows 10 1903+ with an interactive desktop; local
+  PowerShell 5.1 and any installed PowerShell 7. Use only isolated fixture
+  windows, not a user's running app or agent instance.
+- **Steps:** Run `COMPUTER_USE_WGC_TEST=1 node --test
+  plugins/computer-use/tests/wgc-native.test.js`. Capture the fixture window
+  under an opaque differently colored occluder; repeat with wrong PID and with
+  the target minimized. Run `capture-health.test.js` and `window-capture.test.js`
+  for the public observe-to-input path, unavailable mapping, driver timeout,
+  helper termination and late results after session replacement.
+- **Expected:** Target pixels, unchanged foreground during capture, explicit
+  wrong-owner/minimized refusal, bounded helper lifetime, no stale cache update,
+  and no input when a WGC frame cannot map to the driver coordinate frame.
+  Uniform pixels must not be diagnosed as occlusion.
+- **Spec:** [Computer Use capture](../07-plugins/17-computer-use-capture.md).
+- **Acceptance:** Plugin capture correctness and input coordinate integrity.
+- **Milestone:** Post-MVP plugin maintenance.
+- **Status:** Isolated native and synthetic coverage implemented. Installed
+  plugin, real CEF/Office apps and real-driver pixel delivery remain separate
+  acceptance; do not infer those from the fixture.
+
 ### Behavior-profile and delegation prompt regression
 
 - Synthetic: `packages/agent-runtime/src/runtime.test.ts` checks parent Fast/Safe,
@@ -2724,6 +2826,13 @@ identify the platform validation still needed.
 
 #### E2E-022B: Development plugin hot reload
 
+- Isolated native watcher/child-process regression: rewrite identical content,
+  touch timestamps and generate `.native-cache` output; none reloads the plugin.
+  Hold a tool RPC open, edit actual source, and verify the call completes without
+  `Plugin unloaded` before exactly one reload installs the updated tool. Also
+  cover edits during reload and cancellation of deferred work on teardown.
+  Automated coverage: `plugin-watcher-behavior.test.mjs` and
+  `plugin-tool-invocations.test.mjs`; installed-host acceptance remains separate.
 - **Preconditions**: A plugin loaded from a local folder and enabled.
 - **Steps**: 1) Edit `main.js` to change a command title and save. 2) Save several files at once. 3) Introduce a syntax error and save. 4) Fix the error and save. 5) Add a new permission to `manifest.json` and save. 6) Open the development-plugin card's More actions menu and choose Reload. 7) Edit again and restart the app.
 - **Expected**: The single edit reloads the plugin without re-picking the folder and the command palette shows the new title; a save burst produces one reload, and writes under `dist/` or `node_modules/` produce none; the syntax error reports a reload failure without crashing the app, and the fixing save recovers the plugin; the added permission refuses automatic reload with `PERMISSION_DENIED`, while the explicit Reload action loads the registered folder, refreshes the permission ceiling, and reports success; a later edit uses the refreshed ceiling, and after a restart the folder is still watched.
@@ -8433,6 +8542,7 @@ identify the platform validation still needed.
 
 | Acceptance | Scenarios |
 |---|---|
+| Plugin capture correctness / coordinate integrity | E2E-CUA-WGC |
 | A / C — Unicode stdio framing | E2E-RPC-unicode-separators |
 | C / G / Quality — Plugins navigation | E2E-NAV-plugins-button-goes-back |
 | C / D / Quality — Sidebar row states | E2E-LAYOUT-sidebar-row-states |
