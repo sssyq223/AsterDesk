@@ -142,7 +142,7 @@
             "element_index": { "type": "string" },
             "x": { "type": "number" },
             "y": { "type": "number" },
-            "click_count": { "type": "integer" },
+            "click_count": { "type": "integer", "minimum": 1, "maximum": 3, "description": "Presses per delivery: 1 = single, 2 = double-click. Default 1. Sent as one action, so count=2 is not the same as two click calls (which are two deliveries and can toggle twice)." },
             "mouse_button": { "type": "string", "enum": ["left", "right", "middle"] },
             "observe": { "type": "boolean" },
             "delivery_mode": { "type": "string", "enum": ["background", "foreground"] },

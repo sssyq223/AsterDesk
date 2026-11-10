@@ -218,7 +218,17 @@ const OCU_TOOLS = [
         element_index: stringParam("Element index from the latest get_app_state"),
         x: { type: "number", description: "Window-local screenshot X" },
         y: { type: "number", description: "Window-local screenshot Y" },
-        click_count: { type: "integer", description: "Click count. Default 1" },
+        // Discoverability, not behaviour. The driver has always accepted a count,
+        // but "Click count. Default 1" never told a caller that 2 is a double-click,
+        // so models kept clicking twice instead -- which is two deliveries, and the
+        // second can undo the first on a toggling control. One delivery that says
+        // count=2 is the only way to express a double-click safely.
+        click_count: {
+          type: "integer",
+          minimum: 1,
+          maximum: 3,
+          description: "Presses per delivery: 1 = single, 2 = double-click. Default 1. Sent as one action, so count=2 is not the same as two click calls (which are two deliveries and can toggle twice).",
+        },
         mouse_button: { type: "string", enum: ["left", "right", "middle"] },
         ...OBSERVE_PROP,
         ...DELIVERY_PROP,
