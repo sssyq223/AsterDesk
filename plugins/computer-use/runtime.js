@@ -3553,10 +3553,16 @@ class ComputerUseRuntime {
     } catch {
       return "";
     }
+    // The driver reports exe_path and nothing else. Verified against the installed
+    // 0.37.0 by calling debug_window_info on a live window: structuredContent carries
+    // exe_path (D:\<app>\cloudmusic.exe), exe_basename, pid and windows[], and no
+    // executable_path / process_path / exe / path at all. The earlier list of five
+    // names was a guess, and guessing here is what hides the case that matters: if
+    // the real field ever goes missing, that is a fact worth reporting, not something
+    // to paper over by trying near-miss spellings.
     const record = structuredOf(info) || {};
-    const path = [record.exe_path, record.executable_path, record.process_path, record.exe, record.path]
-      .find((value) => typeof value === "string" && /[\\/]/.test(value));
-    return path || "";
+    const value = record.exe_path;
+    return typeof value === "string" && /[\\/]/.test(value) ? value : "";
   }
 
   beginControl(owner) {
