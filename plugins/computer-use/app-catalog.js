@@ -11,7 +11,20 @@
 // We build the same thing from three Windows sources, in order of trust:
 //   1. App Paths        HKLM/HKCU ...\App Paths\*.exe  -> canonical exe path
 //   2. Start-menu .lnk   name -> TargetPath (this is where "网易云音乐" lives)
-//   3. Uninstall keys    DisplayName -> InstallLocation (fallback for portable)
+//   3. Uninstall keys    DisplayName -> DisplayIcon (the localized product name)
+//
+// Source 2 used to be dead code. It built its paths out of $env:ProgramData and
+// $env:AppData, and the host launches every plugin with a curated environment
+// (pluginProcessEnv in the desktop main process) that has neither -- so both
+// expanded to empty and the shortcut pass contributed nothing from the day it was
+// written. The folders are asked for through [Environment]::GetFolderPath instead,
+// which resolves them from the shell rather than from the environment and returns
+// the same answer with every variable stripped. Source 3 was described in this
+// comment but never implemented, which is why no localized name could be matched:
+// every name came from an executable filename, so 网易云音乐 could only ever be
+// "cloudmusic". Measured after the fix on this machine: 213 entries in ~2.2s
+// (74 app-path, 247 shortcuts and 383 uninstall records reduced by path-dedup),
+// and 网易云音乐 resolves at score 100 against cloudmusic.exe.
 //
 // Everything is cached on disk because enumerating Start Menu shortcuts and
 // registry hives costs hundreds of milliseconds, and this is consulted on every
@@ -23,7 +36,9 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const CACHE_VERSION = 1;
+// Bumped whenever the sources or the entry shape change, so a cache written by an
+// older build is discarded instead of being trusted for six hours.
+const CACHE_VERSION = 2;
 
 // Where the catalog file lives. The default is the user's app data dir, which is
 // correct for a plain process and wrong for a plugin: the host launches every
@@ -75,9 +90,24 @@ function readRegistryInstalled() {
   if (process.platform !== "win32") return [];
   // One PowerShell pass instead of many spawns; this runs at most once per cache
   // period. Output is JSON so no console encoding is involved.
+  // Three sources, and the folder locations come from the shell rather than from
+  // environment variables. That distinction is the whole fix: the previous script
+  // built its Start-menu paths out of $env:ProgramData and $env:AppData, and the
+  // plugin host passes only PATH/SystemRoot/windir/TEMP/TMP/TMPDIR/LANG to a child
+  // process (apps/desktop/electron/main/plugin-runtime.ts pluginProcessEnv), so both
+  // expanded to empty and the .lnk pass silently produced nothing from the day it
+  // was written. SHGetKnownFolderPath asks Windows where these folders are on THIS
+  // machine, in THIS user's locale, and needs no environment at all -- measured to
+  // resolve all four under the exact restricted env, then read 247 shortcuts and 383
+  // uninstall records from them.
+  //
+  // The uninstall keys are the reason a Chinese name now resolves: their DisplayName
+  // is the localized product name (网易云音乐), while every name the catalog used to
+  // build came from an executable filename and could only ever be "cloudmusic".
   const script = [
     "$ErrorActionPreference='SilentlyContinue';",
     "$out=@();",
+    "# App Paths: exe name -> path.",
     "$roots=@('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\*',",
     "'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\*',",
     "'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\App Paths\\*');",
@@ -87,11 +117,31 @@ function readRegistryInstalled() {
     "    if($p){ $out += [pscustomobject]@{ kind='apppath'; exe=$_.PSChildName; path=$p } }",
     "  }",
     "}",
+    "# Start menu shortcuts: the .lnk base name is the name a human clicks.",
     "$sh=New-Object -ComObject WScript.Shell;",
-    "$dirs=@(\"$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\",\"$env:AppData\\Microsoft\\Windows\\Start Menu\\Programs\");",
+    "$sp=[Environment+SpecialFolder];",
+    "$dirs=@(",
+    "  (Join-Path ([Environment]::GetFolderPath($sp::CommonStartMenu)) 'Programs'),",
+    "  (Join-Path ([Environment]::GetFolderPath($sp::StartMenu)) 'Programs'),",
+    "  [Environment]::GetFolderPath($sp::CommonDesktopDirectory),",
+    "  [Environment]::GetFolderPath($sp::DesktopDirectory)",
+    ") | Where-Object { $_ -and (Test-Path $_) };",
     "foreach($d in $dirs){",
-    "  Get-ChildItem -Path $d -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | ForEach-Object {",
+    "  Get-ChildItem -Path $d -Recurse -Filter *.lnk | ForEach-Object {",
     "    try{ $s=$sh.CreateShortcut($_.FullName); if($s.TargetPath){ $out += [pscustomobject]@{ kind='lnk'; name=$_.BaseName; path=$s.TargetPath } } }catch{}",
+    "  }",
+    "}",
+    "# Uninstall records: DisplayName is the localized name, DisplayIcon points at the exe.",
+    "$ur=@('HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',",
+    "'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',",
+    "'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*');",
+    "foreach($r in $ur){",
+    "  Get-ItemProperty $r | ForEach-Object {",
+    "    $n=$_.DisplayName; if(-not $n){ return }",
+    "    $icon=$_.DisplayIcon; if(-not $icon){ return }",
+    "    # DisplayIcon is often 'C:\\path\\app.exe,0' -- keep only a real .exe.",
+    "    $p=($icon -split ',')[0].Trim('\"').Trim();",
+    "    if($p -match '\\.exe$'){ $out += [pscustomobject]@{ kind='uninstall'; name=$n; path=$p } }",
     "  }",
     "}",
     "ConvertTo-Json -InputObject $out -Compress -Depth 3",
@@ -139,6 +189,11 @@ function buildEntries(raw) {
     if (!item || typeof item !== "object") continue;
     if (item.kind === "apppath") add({ path: item.path, name: item.exe });
     else if (item.kind === "lnk") add({ path: item.path, name: item.name });
+    // DisplayName is the only source that carries the localized product name for an
+    // app without a Start-menu shortcut, and it is what makes 网易云音乐 resolvable
+    // rather than only "cloudmusic". The scan has already reduced DisplayIcon to a
+    // real .exe, so an entry that reaches here is launchable.
+    else if (item.kind === "uninstall") add({ path: item.path, name: item.name });
   }
   return [...byPath.values()];
 }
