@@ -1,5 +1,34 @@
 # 09. Logging and Observability
 
+## Opt-in day-long performance diagnostics
+
+Launching with `--performance-diagnostics` enables a local recorder for that
+process lifetime. Removing the switch disables it on the next launch. It makes
+no provider request or remote upload and never modifies conversation state.
+
+- Main records boot identity/build, 15-second process CPU/memory samples,
+  event-loop delay, renderer report age, unresponsive/recovery and sleep/wake.
+- Renderer aggregates long tasks and input queue/frame latency; records selected
+  IPC starts/completions/pending ages, navigation/runtime state changes, send
+  attempts, first streamed output per model turn and tool lifecycle events.
+  Send attempts do not prove acceptance; IPC results and user-message persistence
+  events distinguish that. State is sampled once a second, so short intermediate
+  phases may be absent. No layout/style reads or continuous frame loop run.
+- Every 15 seconds, renderer samples heap estimates, retained/message counts and
+  mounted row/marker counts. Background throttling and sleep must be interpreted
+  using visibility/wake records, not automatically classified as UI freezes.
+- Only fixed numeric/boolean fields, enum tags and UUID correlation IDs survive
+  the main boundary. Drafts, message bodies, titles, paths, key values, tool
+  arguments/results, credentials and free-form error text are excluded.
+- `logs/performance-diagnostics.jsonl` rotates through `.1`, `.2`, `.3` at 8 MiB
+  each (32 MiB total). Writes are asynchronous and serialized, with at most eight
+  queued batches. Renderer holds at most 256 records, 128 tracked IPCs and one
+  outstanding diagnostic IPC; drops are counted, not retried indefinitely.
+- Without the switch no sampling work is installed. Reload/unmount removes
+  renderer timers, listeners, observers and pending frames. Exit flushing is best
+  effort; a hard crash may lose the last unflushed batch. Keep all rotated files
+  and note the symptom's local time. This diagnoses rather than fixes slowdowns.
+
 ## 1. Goals
 
 1. Diagnose failures quickly.

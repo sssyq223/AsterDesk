@@ -1,5 +1,15 @@
 # 01. IPC Protocol
 
+### Optional local performance recording
+
+`asterdesk/log/performanceDiagnostics` is main-window-only. With no payload it
+returns `{ enabled, runId }`. With an array of at most 64 records it returns a
+boolean acceptance result, and only accepts writes when the application was
+launched with `--performance-diagnostics`. Main sanitizes fixed fields, limits
+batch frequency and queues bounded asynchronous writes. It never forwards this
+data to host-core or external services. See logging-and-observability for
+retention, fields and interpretation. Existing callers are unchanged.
+
 ## 1. Goal
 
 Define a stable contract between the renderer and main.

@@ -15217,6 +15217,21 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 5. While collapsed, no external image request occurs. Opening and candidate navigation load only the current validated HTTPS image; source links remain independent and images can fail without losing original text/answers. History viewing never authorizes purchase or new work.
 6. Check light/dark, narrow/short viewport, focus return and side-navigation layout using production styles. Installed application, actual persisted-session reload/restart and real-model acceptance remain separate from synthetic tests.
 
+### Day-long local performance recorder (2026-11-10)
+
+- In an isolated profile, launch a packaged build with `--performance-diagnostics`;
+  verify main and renderer start/sample records, actual build identity and process
+  IDs. Trigger a bounded renderer stall and verify long-task/heartbeat evidence.
+  Exercise a session read and verify correlated RPC start/end without content.
+- Launch without the switch and verify recording is disabled and no performance
+  log is created. Reject non-main-window callers, invalid payloads and oversized
+  batches. Test disk failure and four-file rotation without touching real logs.
+- Verify hung transport keeps one diagnostic IPC pending, bounded queues and no
+  retries; unmount/reinstall cleans up timers/listeners/observers/frames. Normal
+  send/navigation results must not depend on diagnostic success.
+- Automated coverage: `performance-diagnostics.test.mjs`. A short smoke test is
+  not proof of three-to-four-hour stability; capture a day of real use separately.
+
 ### Composer draft overflow (2026-11-10)
 
 - Theme-switch regression: run `apps/desktop/test/fixtures/composer-theme-browser-check.cjs` with `ASTERDESK_PLAYWRIGHT_PATH` pointing to Playwright. Toggle light/dark repeatedly with the editor focused and unfocused; its surface must match the target palette immediately and on the next animation frame, with no background-color transition. Focus shadow feedback remains independent.
