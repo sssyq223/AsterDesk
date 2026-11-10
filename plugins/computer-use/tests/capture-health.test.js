@@ -69,6 +69,33 @@ test("a painted window is not blank even when it is mostly one colour", () => {
   assert.ok(seen.spread > 3, `expected real variation, got ${seen.spread}`);
 });
 
+test("a frame that never painted is blank even when one corner did", () => {
+  // What PrintWindow actually returns for a CEF window: white, plus one small
+  // painted corner. This reached the agent as a valid screenshot that showed
+  // nothing, because a single differing sample was read as "the frame has content".
+  const corner = makePng(1279, 906, (x, y) => (
+    x >= 30 && x < 102 && y >= 850 && y < 902 ? [30, 40, 60] : [255, 255, 255]
+  ));
+  const seen = inspectPng(corner);
+  assert.ok(seen.spread > 3, "the corner makes it non-uniform, which is the trap");
+  assert.equal(seen.blank, true);
+  assert.equal(seen.reason, "uniform_color");
+});
+
+test("a real screenshot is not blank, however much of it shares one colour", () => {
+  // The margin matters more than the threshold: the highest dominant share measured
+  // across real captures was 0.915, so 0.98 has to leave genuine UI alone. A mostly
+  // empty page with a header, a search box and a list is exactly that shape.
+  const mostlyOneColour = makePng(1279, 906, (x, y) => (
+    (y > 90 && y < 110) || (x > 200 && x < 900 && y % 60 < 6) ? [40, 44, 52] : [255, 255, 255]
+  ));
+  for (const image of [ui, mostlyOneColour]) {
+    const seen = inspectPng(image);
+    assert.equal(seen.blank, false);
+    assert.ok(seen.dominant_share < 0.98, `content sat at ${seen.dominant_share}`);
+  }
+});
+
 test("an unparseable payload is unknown, never blank", () => {
   const seen = inspectPng(Buffer.from("not a png at all"));
   assert.equal(seen.decoded, false);

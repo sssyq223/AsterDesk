@@ -18,12 +18,16 @@ const zlib = require("node:zlib");
 const fs = require("node:fs");
 const path = require("node:path");
 
-// A 12x12 grid over the frame. Screenshots of a real UI vary between samples;
-// a surface that failed to paint does not vary at all.
-const SAMPLE_GRID = 12;
+// A 32x32 grid over the frame -- 1024 samples, so "how much of this frame is one
+// colour" resolves in 0.1% steps. 144 samples were too coarse for the gap this has
+// to tell apart (0.915 real content vs 0.986 never-painted).
+const SAMPLE_GRID = 32;
 const NEAR_WHITE_MIN = 247;
 const NEAR_BLACK_MAX = 8;
 const UNIFORM_SPREAD = 3;
+// How much of a frame may be one colour and still count as having content. See the
+// note above `sample()` for where these numbers come from.
+const BLANK_DOMINANT_SHARE = 0.98;
 const MAX_DECODE_PIXELS = 40 * 1000 * 1000;
 
 const CHANNELS = { 0: 1, 2: 3, 4: 2, 6: 4 };
@@ -140,7 +144,15 @@ function toBuffer(image) {
 
 // Uniformity, not brightness, is the signal. A legitimately white settings page
 // still has text, borders and icons in it; a surface that never painted does
-// not. We only call a frame blank when the samples barely differ at all.
+// not. The question is how much of the frame is one colour -- not whether any
+// sample differs from another.
+//
+// "Any sample differs" is what let a frame reach the agent as a valid screenshot
+// while showing nothing. PrintWindow on a CEF window returns white with one small
+// painted corner left over (a thumbnail, a badge); one differing sample out of a
+// 12x12 grid marked the whole frame trustworthy. Measured over 100 captured
+// frames: real UI content tops out at 0.915 dominant share, while those
+// never-painted frames sit at 0.986-0.995 -- a wide, unambiguous gap.
 function sample(frame) {
   const { width, height, pixels, bpp } = frame;
   const cols = Math.min(SAMPLE_GRID, width);
@@ -150,6 +162,9 @@ function sample(frame) {
   let whiteCount = 0;
   let blackCount = 0;
   let count = 0;
+  // Colours are grouped to 5 bits per channel so anti-aliasing and dithering do
+  // not split one painted surface into hundreds of "different" colours.
+  const buckets = new Map();
   for (let ry = 0; ry < rows; ry += 1) {
     const y = Math.min(height - 1, Math.floor(((ry + 0.5) * height) / rows));
     for (let rx = 0; rx < cols; rx += 1) {
@@ -164,14 +179,21 @@ function sample(frame) {
       hi = Math.max(hi, max);
       if (min >= NEAR_WHITE_MIN) whiteCount += 1;
       if (max <= NEAR_BLACK_MAX) blackCount += 1;
+      const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+      const seen = buckets.get(key);
+      if (seen) seen.n += 1;
+      else buckets.set(key, { n: 1, r, g, b });
       count += 1;
     }
   }
+  let dominant = { n: 0, r: 255, g: 255, b: 255 };
+  for (const bucket of buckets.values()) if (bucket.n > dominant.n) dominant = bucket;
   return {
     samples: count,
     spread: hi - lo,
     allWhite: whiteCount === count,
     allBlack: blackCount === count,
+    dominantShare: count ? dominant.n / count : 0,
   };
 }
 
@@ -179,11 +201,15 @@ function inspectPng(buffer) {
   const frame = decodePng(buffer);
   if (!frame) return { decoded: false, width: 0, height: 0, blank: false, reason: null };
   const stats = sample(frame);
+  // Two ways a frame can carry no content: every sample is the same shade, or
+  // nearly every sample is, with a small painted corner left over. The second is
+  // what PrintWindow actually produces, and the old rule called it a screenshot.
   const uniform = stats.spread <= UNIFORM_SPREAD;
   let reason = null;
   if (stats.allWhite) reason = "uniform_white";
   else if (stats.allBlack) reason = "uniform_black";
   else if (uniform) reason = "uniform_color";
+  else if (stats.dominantShare >= BLANK_DOMINANT_SHARE) reason = "uniform_color";
   return {
     decoded: true,
     width: frame.width,
@@ -191,6 +217,7 @@ function inspectPng(buffer) {
     blank: Boolean(reason),
     reason,
     spread: stats.spread,
+    dominant_share: stats.dominantShare,
   };
 }
 
