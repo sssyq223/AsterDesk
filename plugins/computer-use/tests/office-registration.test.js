@@ -55,10 +55,19 @@ test("plugin entry retains upstream RPC error details and marks errors explicitl
 test("manifest retains available desktop and Office knowledge skills", () => {
   assert.deepEqual(manifest.contributes.skills, [
     "skills/computer-use.md", "skills/office-workflows.md", "skills/office-desktop.md",
+    "skills/computer-use-details.md", "skills/computer-use-custom-surfaces.md",
   ]);
   for (const skill of manifest.contributes.skills) {
     const content = fs.readFileSync(path.join(__dirname, "..", skill), "utf8");
     assert.ok(content.startsWith("---"), skill);
     assert.ok(content.includes(`name: ${path.basename(skill, ".md")}`), skill);
+  }
+});
+
+test("declared and registered tool descriptions and parameters stay identical", () => {
+  for (const tool of [...OCU_TOOLS, STOP_TOOL]) {
+    const declared = manifest.contributes.agentTools.find(entry => entry.name === tool.name);
+    assert.equal(declared.description, tool.description, tool.name);
+    assert.deepEqual(declared.schema, tool.schema, tool.name);
   }
 });

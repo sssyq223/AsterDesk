@@ -48,7 +48,7 @@
     "agentTools": [
       {
         "name": "list_apps",
-        "description": "Find desktop apps by query (name or path substring). Default is running windows only. To find an installed app, pass include_installed=true with query to avoid returning the entire catalog.",
+        "description": "Find running apps; include_installed also finds apps to launch. Use query for a named target.",
         "risk": "low",
         "schema": {
           "type": "object",
@@ -59,7 +59,7 @@
             },
             "query": {
               "type": "string",
-              "description": "Filter app name, path or window title by case-insensitive substring. Use for a named target, especially with include_installed=true."
+              "description": "Case-insensitive name, path or window-title substring."
             }
           }
         }
@@ -72,36 +72,41 @@
           "type": "object",
           "properties": {
             "app": {
-              "type": "string"
+              "type": "string",
+              "description": "Optional app name filter"
             },
             "on_screen_only": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Drop off-screen/minimized windows. Default false."
             }
           }
         }
       },
       {
         "name": "launch_app",
-        "description": "Launch an installed app without requiring it to already be running.",
+        "description": "Launch an installed app without requiring it to already be running. Prefer name from list_apps.",
         "risk": "high",
         "schema": {
           "type": "object",
           "properties": {
             "name": {
-              "type": "string"
+              "type": "string",
+              "description": "App display name"
             },
             "path": {
-              "type": "string"
+              "type": "string",
+              "description": "Full path to executable"
             },
             "launch_path": {
-              "type": "string"
+              "type": "string",
+              "description": "launch_path from list_apps"
             }
           }
         }
       },
       {
         "name": "get_app_state",
-        "description": "Observe one window. For an interactive task, first pass activate=true to restore/activate and verify foreground before capturing; ordinary observations do not require foreground. Or wait read-only via wait_for / read_value. Image/tree versions are independent. Refresh AX after an action before element_index use.",
+        "description": "Observe a window's screenshot and/or accessibility tree. Optional read-only condition wait or exact value lookup. Input requires current actionable evidence.",
         "risk": "high",
         "schema": {
           "type": "object",
@@ -116,7 +121,7 @@
             },
             "activate": {
               "type": "boolean",
-              "description": "Default false. Use true on the first observation of an interactive task: restore/activate the target, verify foreground, then observe. Cannot combine with wait_for or read_value."
+              "description": "Restore/activate and verify foreground before capture. Default false; use on the first interactive observation. Incompatible with wait_for/read_value."
             },
             "include_screenshot": {
               "type": "boolean",
@@ -128,7 +133,7 @@
             },
             "query": {
               "type": "string",
-              "description": "Case-insensitive row filter; indices stay stable. Omits surrounding context: identical labels require screenshot or unfiltered-tree disambiguation."
+              "description": "Case-insensitive row filter, stable indices. Omits context; disambiguate identical labels."
             },
             "refresh": {
               "type": "boolean",
@@ -136,7 +141,7 @@
             },
             "read_value": {
               "type": "object",
-              "description": "Optional Windows read-only UIA ValuePattern/TextPattern lookup. Specify an observed exact name or automation_id (and optional role). No focus/input/clipboard/OCR; ambiguous, missing, password or partial reads return unavailable. Cannot combine with wait_for.",
+              "description": "Exact UIA value by observed name or automation_id. No input/OCR; ambiguous, partial or protected reads are unavailable. Incompatible with wait_for.",
               "properties": {
                 "name": {
                   "type": "string",
@@ -167,7 +172,7 @@
             },
             "wait_for": {
               "type": "object",
-              "description": "Read-only AX condition. No OCR/canvas cell inference. Text is literal case-insensitive substring; name/role are exact case-insensitive matches. Values use explicit value/baseline. Missing or ambiguous value targets cannot match.",
+              "description": "Real AX condition, never a sleep. Text: literal case-insensitive substring; name/role: exact case-insensitive match. No OCR; incomplete trees cannot prove absence.",
               "properties": {
                 "kind": {
                   "type": "string",
@@ -228,19 +233,19 @@
             },
             "region_x": {
               "type": "number",
-              "description": "Screenshot-relative crop X of the observe screenshot"
+              "description": "Source-image crop X; requires observation and all four region fields."
             },
             "region_y": {
               "type": "number",
-              "description": "Screenshot-relative crop Y of the observe screenshot"
+              "description": "Source-image crop Y."
             },
             "region_width": {
               "type": "number",
-              "description": "Screenshot-relative crop width"
+              "description": "Source-image crop width."
             },
             "region_height": {
               "type": "number",
-              "description": "Screenshot-relative crop height"
+              "description": "Source-image crop height."
             }
           },
           "required": [
@@ -250,31 +255,35 @@
       },
       {
         "name": "click",
-        "description": "Click a fresh element_index or screenshot-local x,y once. Right-click chooses foreground before delivery and preserves the right button. No replay for unknown effects. Only valid left-click pixel hits upgrade to AX; returns structured delivery/UI-change/goal evidence.",
+        "description": "Click a current element_index or source-screenshot x,y once. Right-click uses foreground. Delivery is not goal completion; inspect the result before any retry.",
         "risk": "high",
         "schema": {
           "type": "object",
           "properties": {
             "app": {
-              "type": "string"
+              "type": "string",
+              "description": "App name from list_apps"
             },
             "window_id": {
               "type": "number"
             },
             "element_index": {
-              "type": "string"
+              "type": "string",
+              "description": "Element index from the latest get_app_state"
             },
             "x": {
-              "type": "number"
+              "type": "number",
+              "description": "Window-local screenshot X"
             },
             "y": {
-              "type": "number"
+              "type": "number",
+              "description": "Window-local screenshot Y"
             },
             "click_count": {
               "type": "integer",
               "minimum": 1,
               "maximum": 3,
-              "description": "Presses per delivery: 1 = single, 2 = double-click. Default 1. Sent as one action, so count=2 is not the same as two click calls (which are two deliveries and can toggle twice)."
+              "description": "Default 1. Use 2 for one double-click action, not two separate click calls."
             },
             "mouse_button": {
               "type": "string",
@@ -285,26 +294,32 @@
               ]
             },
             "observe": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Capture fresh state after this action. Default false; verify the goal from the result."
             },
             "delivery_mode": {
               "type": "string",
               "enum": [
                 "background",
                 "foreground"
-              ]
+              ],
+              "description": "Default background. foreground activates before one input attempt; never a retry loop."
             },
             "region_x": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop X; requires observation and all four region fields."
             },
             "region_y": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop Y."
             },
             "region_width": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop width."
             },
             "region_height": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop height."
             }
           },
           "required": [
@@ -314,28 +329,33 @@
       },
       {
         "name": "perform_secondary_action",
-        "description": "Run supported accessibility actions: Invoke, SetValue, or directional Scroll. Select, Toggle, Expand, Collapse, ScrollIntoView, SetFocus and unknown actions are rejected without input; they are never replaced with Invoke.",
+        "description": "Run Invoke, SetValue or directional Scroll on a current element. Other patterns are rejected without input, never substituted with Invoke.",
         "risk": "high",
         "schema": {
           "type": "object",
           "properties": {
             "app": {
-              "type": "string"
+              "type": "string",
+              "description": "App name from list_apps"
             },
             "window_id": {
               "type": "number"
             },
             "element_index": {
-              "type": "string"
+              "type": "string",
+              "description": "Element index from the latest get_app_state"
             },
             "action": {
-              "type": "string"
+              "type": "string",
+              "description": "Invoke, SetValue, ScrollUp, ScrollDown, ScrollLeft or ScrollRight; requires corresponding observed capability."
             },
             "value": {
-              "type": "string"
+              "type": "string",
+              "description": "Value when action is SetValue"
             },
             "observe": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Capture fresh state after this action. Default false; verify the goal from the result."
             }
           },
           "required": [
@@ -347,40 +367,49 @@
       },
       {
         "name": "scroll",
-        "description": "Scroll a window or element. Background by default.",
+        "description": "Scroll a window or current element; observe=true adds fresh state.",
         "risk": "high",
         "schema": {
           "type": "object",
           "properties": {
             "app": {
-              "type": "string"
+              "type": "string",
+              "description": "App name from list_apps"
             },
             "window_id": {
               "type": "number"
             },
             "element_index": {
-              "type": "string"
+              "type": "string",
+              "description": "Element index from the latest get_app_state"
             },
             "direction": {
-              "type": "string"
+              "type": "string",
+              "description": "up, down, left, or right"
             },
             "pages": {
-              "type": "number"
+              "type": "number",
+              "description": "Pages to scroll. Default 1"
             },
             "observe": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Capture fresh state after this action. Default false; verify the goal from the result."
             },
             "region_x": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop X; requires observation and all four region fields."
             },
             "region_y": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop Y."
             },
             "region_width": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop width."
             },
             "region_height": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop height."
             }
           },
           "required": [
@@ -391,13 +420,14 @@
       },
       {
         "name": "drag",
-        "description": "Drag between screenshot coordinates in an app window.",
+        "description": "Drag between screenshot coordinates in an app window. Background by default.",
         "risk": "high",
         "schema": {
           "type": "object",
           "properties": {
             "app": {
-              "type": "string"
+              "type": "string",
+              "description": "App name from list_apps"
             },
             "window_id": {
               "type": "number"
@@ -415,19 +445,24 @@
               "type": "number"
             },
             "observe": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Capture fresh state after this action. Default false; verify the goal from the result."
             },
             "region_x": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop X; requires observation and all four region fields."
             },
             "region_y": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop Y."
             },
             "region_width": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop width."
             },
             "region_height": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop height."
             }
           },
           "required": [
@@ -441,44 +476,53 @@
       },
       {
         "name": "type_text",
-        "description": "Type literal text into the target app (background). XAML/UWP fields need a Document/edit index; the plugin picks one from the last snapshot if omitted. Unverified results include a focus_state probe (GetGUIThreadInfo).",
+        "description": "Type literal text. XAML/UWP may select a Document/Edit from the current tree if no index is given. Prefer paste_text to preserve the focused caret.",
         "risk": "high",
         "schema": {
           "type": "object",
           "properties": {
             "app": {
-              "type": "string"
+              "type": "string",
+              "description": "App name from list_apps"
             },
             "window_id": {
               "type": "number"
             },
             "element_index": {
-              "type": "string"
+              "type": "string",
+              "description": "Optional element index from get_app_state"
             },
             "text": {
-              "type": "string"
+              "type": "string",
+              "description": "Literal text to type"
             },
             "observe": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Capture fresh state after this action. Default false; verify the goal from the result."
             },
             "delivery_mode": {
               "type": "string",
               "enum": [
                 "background",
                 "foreground"
-              ]
+              ],
+              "description": "Default background. foreground activates before one input attempt; never a retry loop."
             },
             "region_x": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop X; requires observation and all four region fields."
             },
             "region_y": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop Y."
             },
             "region_width": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop width."
             },
             "region_height": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop height."
             }
           },
           "required": [
@@ -489,44 +533,53 @@
       },
       {
         "name": "press_key",
-        "description": "Press one host-OS key/chord once. Navigation preserves editor focus; Escape reports cancellation separately from delivery. Do not replay uncertain input. Use paste_text to set the clipboard and paste.",
+        "description": "Send one key/chord preserving navigation focus. Escape delivery does not prove cancellation. Use paste_text for clipboard input.",
         "risk": "high",
         "schema": {
           "type": "object",
           "properties": {
             "app": {
-              "type": "string"
+              "type": "string",
+              "description": "App name from list_apps"
             },
             "window_id": {
               "type": "number"
             },
             "element_index": {
-              "type": "string"
+              "type": "string",
+              "description": "Optional element index from get_app_state"
             },
             "key": {
-              "type": "string"
+              "type": "string",
+              "description": "Key or + chord, e.g. Return, Escape, Control_L+s, Shift+End. Host-OS names."
             },
             "observe": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Capture fresh state after this action. Default false; verify the goal from the result."
             },
             "delivery_mode": {
               "type": "string",
               "enum": [
                 "background",
                 "foreground"
-              ]
+              ],
+              "description": "Default background. foreground activates before one input attempt; never a retry loop."
             },
             "region_x": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop X; requires observation and all four region fields."
             },
             "region_y": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop Y."
             },
             "region_width": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop width."
             },
             "region_height": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop height."
             }
           },
           "required": [
@@ -537,38 +590,45 @@
       },
       {
         "name": "paste_text",
-        "description": "Set clipboard and paste once into the currently focused target control. Windows Ctrl+V / macOS Command+v; no caret movement, no replay on partial or unknown delivery. Verify the outcome before another paste.",
+        "description": "Set clipboard and paste once into the focused control, preserving its caret. Select the destination first; do not replay unknown delivery.",
         "risk": "high",
         "schema": {
           "type": "object",
           "properties": {
             "app": {
-              "type": "string"
+              "type": "string",
+              "description": "App name from list_apps"
             },
             "window_id": {
               "type": "number"
             },
             "element_index": {
               "type": "string",
-              "description": "Legacy compatibility only; select the destination before pasting."
+              "description": "Legacy; does not retarget paste."
             },
             "text": {
-              "type": "string"
+              "type": "string",
+              "description": "Unicode text to place on the clipboard and paste"
             },
             "observe": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Capture fresh state after this action. Default false; verify the goal from the result."
             },
             "region_x": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop X; requires observation and all four region fields."
             },
             "region_y": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop Y."
             },
             "region_width": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop width."
             },
             "region_height": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop height."
             }
           },
           "required": [
@@ -585,31 +645,39 @@
           "type": "object",
           "properties": {
             "app": {
-              "type": "string"
+              "type": "string",
+              "description": "App name from list_apps"
             },
             "window_id": {
               "type": "number"
             },
             "element_index": {
-              "type": "string"
+              "type": "string",
+              "description": "Element index from the latest get_app_state"
             },
             "value": {
-              "type": "string"
+              "type": "string",
+              "description": "Replacement value"
             },
             "observe": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Capture fresh state after this action. Default false; verify the goal from the result."
             },
             "region_x": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop X; requires observation and all four region fields."
             },
             "region_y": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop Y."
             },
             "region_width": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop width."
             },
             "region_height": {
-              "type": "number"
+              "type": "number",
+              "description": "Source-image crop height."
             }
           },
           "required": [
@@ -632,7 +700,9 @@
     "skills": [
       "skills/computer-use.md",
       "skills/office-workflows.md",
-      "skills/office-desktop.md"
+      "skills/office-desktop.md",
+      "skills/computer-use-details.md",
+      "skills/computer-use-custom-surfaces.md"
     ],
     "settings": [
       {

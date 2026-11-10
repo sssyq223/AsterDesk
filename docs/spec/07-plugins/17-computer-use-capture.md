@@ -47,6 +47,20 @@ orphan-process guard, not an agent-idleness timer.
 
 ## Short-task guidance and image presentation
 
+The core `computer-use` skill contains the ordinary observe/action/verify loop,
+current-snapshot rules, completion evidence and safety/stop behavior. Detailed
+wait/value/crop/key diagnostics and custom table/game workflows are separately
+registered skills (`computer-use-details`, `computer-use-custom-surfaces`),
+loaded through `Skill` only when needed. Existing Office skills remain separate.
+Tool descriptions retain purpose, parameter semantics and critical limits;
+they do not repeat the full workflow. Manifest and runtime descriptions match.
+
+A partial tree may expose an explicitly returned, current token-bound control
+when `snapshot_actionable=true`; it cannot prove absence. An unchanged UI or
+`hit=none` cannot establish a delivery-backend or coordinate-mapping failure.
+Condition waits must use real UI conditions, never fabricated text as a timer.
+This changes guidance only, not tool signatures, defaults or runtime guards.
+
 Every presented tool result includes a `text`/`images` envelope, including an
 empty image array for tree-only observations and actions. The host sends the
 bounded compact text to the model, while retaining full structured diagnostics

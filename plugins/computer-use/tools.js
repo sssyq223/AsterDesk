@@ -59,7 +59,7 @@ function applyTreeDefaults(args) {
 const OBSERVE_PROP = {
   observe: {
     type: "boolean",
-    description: "If true, capture state after the single action. Default false. This is observation, not proof that the business goal succeeded.",
+    description: "Capture fresh state after this action. Default false; verify the goal from the result.",
   },
 };
 
@@ -68,10 +68,10 @@ const OBSERVE_PROP = {
 // changes (for example a game chat box at the bottom-left) instead of reading
 // a full screenshot. Detail coordinates are not window coordinates.
 const REGION_PROPS = {
-  region_x: { type: "number", description: "Screenshot-relative crop X of the observe screenshot" },
-  region_y: { type: "number", description: "Screenshot-relative crop Y of the observe screenshot" },
-  region_width: { type: "number", description: "Screenshot-relative crop width" },
-  region_height: { type: "number", description: "Screenshot-relative crop height" },
+  region_x: { type: "number", description: "Source-image crop X; requires observation and all four region fields." },
+  region_y: { type: "number", description: "Source-image crop Y." },
+  region_width: { type: "number", description: "Source-image crop width." },
+  region_height: { type: "number", description: "Source-image crop height." },
 };
 
 // Matches the driver's own escalation hint ("retry with delivery_mode:
@@ -81,7 +81,7 @@ const DELIVERY_PROP = {
   delivery_mode: {
     type: "string",
     enum: ["background", "foreground"],
-    description: "Default background. foreground brings the window to the front before the one delivery attempt; use when the driver reports background delivery unavailable.",
+    description: "Default background. foreground activates before one input attempt; never a retry loop.",
   },
 };
 
@@ -118,14 +118,14 @@ const OCU_TOOLS = [
   {
     name: "list_apps",
     description:
-      "Find desktop apps by query (name or path substring). Default is running windows only. To find an installed app, pass include_installed=true with query to avoid returning the entire catalog.",
+      "Find running apps; include_installed also finds apps to launch. Use query for a named target.",
     risk: "low",
     needsApp: false,
     schema: {
       type: "object",
       properties: {
         include_installed: { type: "boolean", description: "Include installed apps that are not running. Default false." },
-        query: stringParam("Filter app name, path or window title by case-insensitive substring. Use for a named target, especially with include_installed=true."),
+        query: stringParam("Case-insensitive name, path or window-title substring."),
       },
     },
   },
@@ -159,7 +159,7 @@ const OCU_TOOLS = [
   {
     name: "get_app_state",
     description:
-      "Observe one window. For an interactive task, first pass activate=true to restore/activate and verify foreground before capturing; ordinary observations do not require foreground. Or wait read-only via wait_for / read_value. Image/tree versions are independent. Refresh AX after an action before element_index use.",
+      "Observe a window's screenshot and/or accessibility tree. Optional read-only condition wait or exact value lookup. Input requires current actionable evidence.",
     risk: "high",
     needsApp: true,
     schema: {
@@ -167,14 +167,14 @@ const OCU_TOOLS = [
       properties: {
         app: stringParam("App name from list_apps / list_windows"),
         window_id: { type: "number", description: "HWND from list_windows. Optional if the app has one window." },
-        activate: { type: "boolean", description: "Default false. Use true on the first observation of an interactive task: restore/activate the target, verify foreground, then observe. Cannot combine with wait_for or read_value." },
+        activate: { type: "boolean", description: "Restore/activate and verify foreground before capture. Default false; use on the first interactive observation. Incompatible with wait_for/read_value." },
         include_screenshot: { type: "boolean", description: "Default true. Set false to skip the grab (cheap AX reindex)." },
         include_tree: { type: "boolean", description: "Default true. Set false to skip the UIA walk (screenshot only)." },
-        query: stringParam("Case-insensitive row filter; indices stay stable. Omits surrounding context: identical labels require screenshot or unfiltered-tree disambiguation."),
+        query: stringParam("Case-insensitive row filter, stable indices. Omits context; disambiguate identical labels."),
         refresh: { type: "boolean", description: "Bypass local query cache. Default false; wait_for always uses fresh observations." },
         read_value: {
           type: "object",
-          description: "Optional Windows read-only UIA ValuePattern/TextPattern lookup. Specify an observed exact name or automation_id (and optional role). No focus/input/clipboard/OCR; ambiguous, missing, password or partial reads return unavailable. Cannot combine with wait_for.",
+          description: "Exact UIA value by observed name or automation_id. No input/OCR; ambiguous, partial or protected reads are unavailable. Incompatible with wait_for.",
           properties: {
             name: stringParam("Exact UIA Name; do not use a truncated label."),
             automation_id: stringParam("Exact UIA AutomationId of the target control."),
@@ -185,7 +185,7 @@ const OCU_TOOLS = [
         },
         wait_for: {
           type: "object",
-          description: "Read-only AX condition. No OCR/canvas cell inference. Text is literal case-insensitive substring; name/role are exact case-insensitive matches. Values use explicit value/baseline. Missing or ambiguous value targets cannot match.",
+          description: "Real AX condition, never a sleep. Text: literal case-insensitive substring; name/role: exact case-insensitive match. No OCR; incomplete trees cannot prove absence.",
           properties: {
             kind: { type: "string", enum: ["text_present", "text_absent", "value_equals", "value_changed"] },
             text: stringParam("Nonempty text required for text_present/text_absent."),
@@ -209,7 +209,7 @@ const OCU_TOOLS = [
   {
     name: "click",
     description:
-      "Click a fresh element_index, or screenshot-local x,y. At most one action delivery; unknown effect is not retried. Right-click selects foreground before its only attempt; it is not a left-click AX invoke. Named left-click pixel hits are upgraded only with a valid current tree. Returns structured delivery/UI-change/goal evidence; generic clicks do not prove a business goal.",
+      "Click a current element_index or source-screenshot x,y once. Right-click uses foreground. Delivery is not goal completion; inspect the result before any retry.",
     risk: "high",
     needsApp: true,
     schema: {
@@ -229,7 +229,7 @@ const OCU_TOOLS = [
           type: "integer",
           minimum: 1,
           maximum: 3,
-          description: "Presses per delivery: 1 = single, 2 = double-click. Default 1. Sent as one action, so count=2 is not the same as two click calls (which are two deliveries and can toggle twice).",
+          description: "Default 1. Use 2 for one double-click action, not two separate click calls.",
         },
         mouse_button: { type: "string", enum: ["left", "right", "middle"] },
         ...OBSERVE_PROP,
@@ -241,7 +241,7 @@ const OCU_TOOLS = [
   },
   {
     name: "perform_secondary_action",
-    description: "Run supported accessibility actions: Invoke, SetValue, or directional Scroll. Select, Toggle, Expand, Collapse, ScrollIntoView, SetFocus and unknown actions are rejected without input; they are never replaced with Invoke.",
+    description: "Run Invoke, SetValue or directional Scroll on a current element. Other patterns are rejected without input, never substituted with Invoke.",
     risk: "high",
     needsApp: true,
     schema: {
@@ -250,7 +250,7 @@ const OCU_TOOLS = [
         app: stringParam("App name from list_apps"),
         window_id: { type: "number" },
         element_index: stringParam("Element index from the latest get_app_state"),
-        action: stringParam("Secondary action name from get_app_state"),
+        action: stringParam("Invoke, SetValue, ScrollUp, ScrollDown, ScrollLeft or ScrollRight; requires corresponding observed capability."),
         value: stringParam("Value when action is SetValue"),
         ...OBSERVE_PROP,
       },
@@ -259,7 +259,7 @@ const OCU_TOOLS = [
   },
   {
     name: "scroll",
-    description: "Scroll a window or element. Background by default. Result is verified/effect, not a screenshot.",
+    description: "Scroll a window or current element; observe=true adds fresh state.",
     risk: "high",
     needsApp: true,
     schema: {
@@ -298,7 +298,7 @@ const OCU_TOOLS = [
   },
   {
     name: "type_text",
-    description: "Type literal text into the target app (background). XAML/UWP fields need a Document/edit index; the plugin picks one from the last snapshot if omitted. Unverified results include a focus_state probe (GetGUIThreadInfo).",
+    description: "Type literal text. XAML/UWP may select a Document/Edit from the current tree if no index is given. Prefer paste_text to preserve the focused caret.",
     risk: "high",
     needsApp: true,
     schema: {
@@ -317,7 +317,7 @@ const OCU_TOOLS = [
   },
   {
     name: "press_key",
-    description: "Press one host-OS key/chord once. Navigation preserves editor focus; Escape reports cancellation separately from delivery. Do not replay uncertain input. Use paste_text to set the clipboard and paste.",
+    description: "Send one key/chord preserving navigation focus. Escape delivery does not prove cancellation. Use paste_text for clipboard input.",
     risk: "high",
     needsApp: true,
     schema: {
@@ -326,7 +326,7 @@ const OCU_TOOLS = [
         app: stringParam("App name from list_apps"),
         window_id: { type: "number" },
         element_index: stringParam("Optional element index from get_app_state"),
-        key: stringParam("Key or + separated chord"),
+        key: stringParam("Key or + chord, e.g. Return, Escape, Control_L+s, Shift+End. Host-OS names."),
         ...OBSERVE_PROP,
         ...DELIVERY_PROP,
         ...REGION_PROPS,
@@ -336,7 +336,7 @@ const OCU_TOOLS = [
   },
   {
     name: "paste_text",
-    description: "Set clipboard and paste once into the currently focused target control (Ctrl+V on Windows, Command+v on macOS). Does not move the caret. Partial/unknown delivery is never replayed; verify or wait before another paste.",
+    description: "Set clipboard and paste once into the focused control, preserving its caret. Select the destination first; do not replay unknown delivery.",
     risk: "high",
     needsApp: true,
     schema: {
@@ -344,7 +344,7 @@ const OCU_TOOLS = [
       properties: {
         app: stringParam("App name from list_apps"),
         window_id: { type: "number" },
-        element_index: stringParam("Legacy compatibility only; does not refocus the paste destination. Select the target control before pasting."),
+        element_index: stringParam("Legacy; does not retarget paste."),
         text: stringParam("Unicode text to place on the clipboard and paste"),
         ...OBSERVE_PROP,
         ...REGION_PROPS,

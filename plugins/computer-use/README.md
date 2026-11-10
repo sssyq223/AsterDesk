@@ -44,6 +44,14 @@ Agent 按任务加载技能：用 `office-workflows` 规划和验收内容，用
 
 ### Window capture development
 
+The core `computer-use` skill covers ordinary desktop tasks. Load
+`computer-use-details` through `Skill` for condition waits, exact UIA values
+and detailed crop/key/cancellation guidance; load `computer-use-custom-surfaces`
+for custom tables and games. Office/WPS keeps its existing separate skills.
+All are registered in the manifest, so references work without filesystem access.
+After updating the skills, reload the plugin and test in a new conversation:
+previously loaded skill text remains in an existing conversation's history.
+
 Begin interactive tasks with `get_app_state(activate=true)` to verify foreground
 before observing; later plain observations keep WGC independent of foreground.
 Paste preserves owned popups and prepares the driver foreground before native

@@ -25,6 +25,14 @@
 
 ### E2E-CUA-WGC: Window capture without foreground activation
 
+- Prompt loading: load the core skill through the real plugin skill registry;
+  the catalog contains metadata only and ordinary media playback needs no
+  table/game or detailed-wait body. Resolve every extension ID in the core
+  document through `loadSkillBody`, preserve Office skills, and verify unloading
+  withdraws them. Manifest/runtime tool descriptions and schemas must match.
+  Static guidance checks do not prove model adherence: a manual search-and-play
+  run must still verify playback state, avoid fabricated waits and distinguish
+  failed goal effects from unproven delivery/mapping diagnoses.
 - Tree-only observations retain the full tree for token validation and audit,
   but expose only bounded compact text to the model through the text/images
   envelope, with an empty image array. Replay a large tree and verify the host
