@@ -305,3 +305,32 @@ test("a blank frame is replaced by the page once the desktop is handed over", as
   assert.match(textOf(result), /via=protocol/);
   assert.match(textOf(result), /cua=\d+\.\d+\.\d+/, "the build id must travel with the frame");
 });
+
+// ---- an untrustworthy frame is not attached -------------------------------
+// A blank PNG looks like a valid screenshot. Attaching one is how an agent ends
+// up reasoning about white pixels and concluding the app is broken, which is what
+// happened in a live session: every post-click observation was white, so the agent
+// abandoned the plugin and went looking for the screen through PowerShell.
+test("a blank frame is withheld instead of being handed back as an image", async () => {
+  const { runtime } = fixture(white);
+  const result = await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+
+  const images = (result.content || []).filter((i) => i.type === "image");
+  assert.equal(images.length, 0, "an untrustworthy frame must not be attached");
+  // Withholding the pixels must not withhold the reason or the next step.
+  assert.match(textOf(result), /screenshot withheld: window_occluded/);
+  assert.equal(result.structuredContent.capture.verdict, "blank");
+  assert.equal(result.structuredContent.capture.trustworthy, false);
+  // And the tree is still delivered -- the agent has something to act on.
+  assert.ok(result.structuredContent.elements, "the tree survives a withheld frame");
+});
+
+test("a trustworthy frame is still attached", async () => {
+  const { runtime } = fixture(ui);
+  const result = await runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_screenshot: true, include_tree: true }, {});
+
+  const images = (result.content || []).filter((i) => i.type === "image");
+  assert.equal(images.length, 1, "a real frame must reach the agent");
+  assert.doesNotMatch(textOf(result), /screenshot withheld/);
+  assert.equal(result.structuredContent.capture, undefined);
+});

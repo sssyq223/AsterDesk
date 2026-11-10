@@ -2515,6 +2515,21 @@ class ComputerUseRuntime {
     if (includeTree && freshTree) structured.elements = elements;
     if (!includeTree) { delete structured.elements; delete structured.tree_markdown; }
     const size = image ? imageSize(image) : { width: 0, height: 0 };
+    // A frame the health check has already ruled untrustworthy is not attached.
+    //
+    // Attaching it was worse than attaching nothing: an empty white PNG looks like a
+    // valid screenshot, so the agent reasons about pixels that are not there and
+    // concludes the app, the plugin, or the screen itself is broken. Measured on
+    // 网易云: the driver's PrintWindow route returns pure white for CEF in every
+    // window state and with every flag, so that route has no frame to give at all --
+    // the next move is the CDP port or the accessibility tree, not another capture.
+    //
+    // Codex draws the line the same way: a minimised or invisible window is refused
+    // with "window is minimized; call activate_window" rather than answered with a
+    // frame. The verdict, reason and next step stay in structuredContent.capture and
+    // in the meta line, so withholding the image loses nothing but the false
+    // impression that there is one.
+    const imageWithheld = Boolean(image && captureHealth && captureHealth.trustworthy === false);
     const meta = [`app=${target.app} snapshot_id=${remembered.snapshot_id || ""}`, observationText(remembered),
       // The build id belongs in every observation: a stale plugin process answers
       // flawlessly with the old behaviour, so "did my reload take" is otherwise
@@ -2535,9 +2550,10 @@ class ComputerUseRuntime {
       includeTree ? `elements=${elements.length}` : "tree omitted", query ? `query=${query}` : null].filter(Boolean).join(" ");
     const text = [meta, includeTree ? trimTreeText(compactElements(elements) || structured.tree_markdown) : null,
       treeError ? `tree unavailable: ${treeError.message || JSON.stringify(treeError)}` : null,
+      imageWithheld ? `screenshot withheld: ${captureHealth.reason} -- ${captureHealth.hint || captureHealth.detail || "not trustworthy"}` : null,
       includeScreenshot && !image ? `screenshot unavailable: ${structured.screenshot_error || "missing from driver result"}` : null].filter(Boolean).join("\n");
     const content = [{ type: "text", text }];
-    if (image) content.push(image);
+    if (image && !imageWithheld) content.push(image);
     return { ...result, content, structuredContent: structured };
   }
 
