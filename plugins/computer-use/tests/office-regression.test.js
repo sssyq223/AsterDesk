@@ -39,6 +39,7 @@ function fixture({ app = "WINWORD", capture = () => state(), actionResult, onCua
       if (name === "./native-cache") return require("../native-cache");
       if (name === "./window-capture") return { ...require("../window-capture"), captureWindow: async () => ({ ok: false, source: "wgc", error: "fixture_unavailable" }) };
       if (name === "./route-protocol") return require("../route-protocol");
+      if (name === "./tree-query") return require("../tree-query");
       return require(name);
     },
   };
@@ -361,13 +362,15 @@ test("query cannot resolve duplicate indices by hiding one duplicate", async () 
   assert.throws(() => f.runtime._elementFields("WINWORD", 7), /ambiguous/);
 });
 
-test("cached query cannot widen its last authorization or revive stale tokens", async () => {
+test("cached queries expose only their displayed controls and cannot revive stale tokens", async () => {
   const f = fixture({ capture: n => state([filename, { ...filename, element_index: 22, element_token: "s000001:22", label: "Other" }]) });
   await f.snapshot({ query: "文件名", refresh: true });
+  assert.throws(() => f.runtime._elementFields("WINWORD", 22), { code: "stale_tree" });
   const hidden = await f.snapshot({ query: "Other" });
   assert.equal(hidden.structuredContent.query_local, true);
-  assert.equal(hidden.structuredContent.elements.length, 0);
-  assert.throws(() => f.runtime._elementFields("WINWORD", 22), { code: "stale_tree" });
+  assert.equal(hidden.structuredContent.elements.length, 1);
+  assert.equal(f.runtime._elementFields("WINWORD", 22).element_token, "s000001:22");
+  assert.throws(() => f.runtime._elementFields("WINWORD", 7), { code: "stale_tree" });
   await f.call("click", { x: 1, y: 1 });
   const refreshed = await f.snapshot({ query: "文件名" });
   assert.equal(refreshed.structuredContent.query_local, false);

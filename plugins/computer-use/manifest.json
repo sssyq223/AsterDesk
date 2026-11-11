@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "cn.star.computer-use",
   "name": "Computer Use",
-  "version": "0.5.8",
+  "version": "0.5.9",
   "description": "Windows desktop automation with Office knowledge and application workflows.",
   "author": "TheFlareStar",
   "license": "MPL-2.0",
@@ -229,7 +229,7 @@
             "max_tree_nodes": {
               "type": "integer",
               "minimum": 1,
-              "description": "Max UIA nodes. Default 400."
+              "description": "Max UIA nodes; with query, caps returned matches while scanning at least 400 nodes. Default 400."
             },
             "region_x": {
               "type": "number",

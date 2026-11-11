@@ -39,6 +39,7 @@ function fixture({ platform = "win32", actionResult, capture, native, clipboardF
       if (name === "./native-cache") return require("../native-cache");
       if (name === "./window-capture") return { ...require("../window-capture"), captureWindow: async () => ({ ok: false, source: "wgc", error: "fixture_unavailable" }) };
       if (name === "./route-protocol") return require("../route-protocol");
+      if (name === "./tree-query") return require("../tree-query");
       if (name === "electron") return { clipboard: { writeText() { calls.clipboard++; if (clipboardFails) throw new Error("clipboard unavailable"); } } };
       return require(name);
     },
@@ -263,6 +264,63 @@ test("local query only uses a valid tree; refresh replaces tokens and query+scre
   await f.call("click", { x: 150, y: 150 });
   const fresh = await f.snapshot({ query: "save" });
   assert.notEqual(fresh.structuredContent.query_local, true);
+});
+
+test("small query output budget still finds late file rows and keeps other cached matches", async () => {
+  const rows = Array.from({ length: 220 }, (_, i) => ({ ...button, element_index: i + 1,
+    element_token: `same-driver-id:${i + 1}`, label: i === 185 ? "CUA-测试.txt" : `row-${i}` }));
+  const f = fixture({ capture: (_n, p) => state(rows.slice(0, p.max_elements), { truncated: rows.length > p.max_elements }) });
+  const found = await f.snapshot({ query: "CUA-测试", max_tree_nodes: 60 });
+  assert.equal(found.structuredContent.elements[0]?.element_index, 186);
+  assert.equal(found.structuredContent.query_complete, true);
+  await f.call("click", { element_index: 186 });
+  assert.equal(f.calls.cua.find(c => c.name === "click").payload.element_token, "same-driver-id:186");
+  await f.snapshot({ query: "CUA-测试", max_tree_nodes: 60, refresh: true });
+  const second = await f.snapshot({ query: "row-219", max_tree_nodes: 60 });
+  assert.equal(second.structuredContent.query_local, true);
+  assert.equal(second.structuredContent.elements[0]?.element_index, 220);
+});
+
+test("partial query reports incomplete search and a larger budget refreshes cached misses", async () => {
+  const rows = Array.from({ length: 450 }, (_, i) => ({ ...button, element_index: i + 1,
+    label: i === 449 ? "late-file" : `row-${i}` }));
+  const f = fixture({ capture: (_n, p) => state(rows.slice(0, p.max_elements), {
+    truncated: rows.length > p.max_elements, truncation_reason: rows.length > p.max_elements ? "node_budget" : "",
+  }) });
+  const miss = await f.snapshot({ query: "late-file", max_tree_nodes: 60 });
+  assert.equal(miss.structuredContent.query_complete, false);
+  assert.match(miss.content[0].text, /search incomplete/i);
+  assert.match(miss.content[0].text, /max_tree_nodes/);
+  const found = await f.snapshot({ query: "late-file", max_tree_nodes: 600 });
+  assert.notEqual(found.structuredContent.query_local, true);
+  assert.equal(found.structuredContent.elements[0]?.element_index, 450);
+  assert.equal(found.structuredContent.query_complete, true);
+});
+
+test("query output limits and zero matches never fall back to unrelated driver markdown", async () => {
+  const f = fixture({ capture: () => state(Array.from({ length: 25 }, (_, i) => ({ ...button,
+    element_index: i + 1, label: `row-${i}` })), { tree_markdown: "UNRELATED DRIVER TREE" }) });
+  const found = await f.snapshot({ query: "row-", max_tree_nodes: 5 });
+  assert.equal(found.structuredContent.elements.length, 5);
+  assert.equal(found.structuredContent.query_match_count, 25);
+  assert.match(found.content[0].text, /20 matching rows omitted/);
+  const miss = await f.snapshot({ query: "missing", max_tree_nodes: 5 });
+  assert.equal(miss.structuredContent.query_complete, true);
+  assert.doesNotMatch(miss.content[0].text, /UNRELATED DRIVER TREE/);
+  assert.match(miss.content[0].text, /no matches/i);
+});
+
+test("a deeper query refreshes a depth-limited source without changing ordinary node budgets", async () => {
+  const f = fixture({ capture: (_n, p) => state(p.max_depth >= 25 ? [{ ...button, label: "deep-file" }] : [],
+    { truncated: p.max_depth < 25, truncation_reason: p.max_depth < 25 ? "depth_budget" : "" }) });
+  await f.snapshot({ max_tree_nodes: 60 });
+  assert.equal(f.calls.cua.at(-1).payload.max_elements, 60);
+  const miss = await f.snapshot({ query: "deep-file", max_tree_nodes: 60 });
+  assert.equal(miss.structuredContent.query_complete, false);
+  const found = await f.snapshot({ query: "deep-file", max_tree_nodes: 60, max_tree_depth: 30 });
+  assert.notEqual(found.structuredContent.query_local, true);
+  assert.equal(found.structuredContent.elements[0]?.label, "deep-file");
+  assert.equal(found.structuredContent.query_complete, true);
 });
 
 test("same snapshot id has independent image/tree versions and honest timestamps", async () => {

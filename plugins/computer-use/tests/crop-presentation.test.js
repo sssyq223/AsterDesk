@@ -28,6 +28,7 @@ function fixture(cropResult, fixtureOptions = {}) {
       if (name === "./native-cache") return require("../native-cache");
       if (name === "./window-capture") return { ...require("../window-capture"), captureWindow: async () => ({ ok: false, source: "wgc", error: "fixture_unavailable" }) };
       if (name === "./route-protocol") return require("../route-protocol");
+      if (name === "./tree-query") return require("../tree-query");
       if (name === "electron") throw new Error("no Electron in test host");
       if (name === "node:child_process" && fixtureOptions.platform === "win32") return {
         spawn() { throw new Error("unexpected spawn"); },
