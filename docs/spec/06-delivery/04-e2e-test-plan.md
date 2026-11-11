@@ -15361,6 +15361,22 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated coverage: `performance-diagnostics.test.mjs`. A short smoke test is
   not proof of three-to-four-hour stability; capture a day of real use separately.
 
+### Browser input preserves composer focus (2026-11-11)
+
+- Keep an unsent draft and caret in the composer while the same conversation's
+  browser fills an input, textarea or contenteditable; repeat with a retained
+  guest belonging to another conversation. Verify target text and input/change
+  events while the composer retains DOM focus, text and selection.
+- Chromium coverage: `browser-fill-focus-browser.test.mjs` executes production
+  fill declarations against real guest documents using an adapted debugger
+  bridge. It does not attach to the user's running app or claim native desktop
+  focus behavior from DOM-only evidence.
+- Host/Pane/CDP coverage: `browser-session-isolation.test.mjs` verifies visible
+  unfocused native input uses emulation, visible webviews use DOM clicks and
+  reject raw keyboard input, focused guests need no focus transfer, and losing
+  focus during preparation aborts dispatch. Foreign/deleted targets never fall
+  back to the current conversation.
+
 ### Folded browser operation labels (2026-11-11)
 
 - A running Browser screenshot with only `{ "action": "screenshot" }` shows

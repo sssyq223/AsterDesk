@@ -650,6 +650,16 @@ storage, target, and network-interception methods fail with
 `PERMISSION_DENIED`. Session identity for agent calls comes from the in-flight
 `plugins.execute` `sessionId`, not from plugin arguments (D333 / ADR 0170).
 
+Browser automation must preserve the user's keyboard focus, including when
+the agent's own page is visible beside the composer. `fill` writes directly
+to the resolved element and dispatches input/change without calling DOM focus.
+Foreground protocol input is allowed only when the owner window and guest
+already have user focus; visibility alone grants no focus capability. Owned
+native guests without focus use target-local emulation. Owned webviews without
+focus use supported synthetic DOM clicks and targeted fill, while raw keyboard
+input and bring-to-front fail with `BROWSER_INPUT_FOCUS_FAILED`. Never restore
+focus after an operation by stealing it back from a newer user selection.
+
 `getHistory` returns newest-first entries explicitly recorded by the host, with
 text and images interleaved in capture order. Content written through
 `writeText` and content supplied by the Composer's user-initiated `paste` event

@@ -269,7 +269,7 @@ export class BrowserCdp {
 
   private inputMode(wc: WebContents): "foreground" | "native-background" {
     if (!wc.isDestroyed() && this.isAttached(wc)) {
-      if (!this.canFocusInput || this.canFocusInput()) return "foreground";
+      if (wc.isFocused() && (!this.canFocusInput || this.canFocusInput())) return "foreground";
       if (this.canBackgroundInput?.()) return "native-background";
     }
     throw Object.assign(new Error("Browser input target is unavailable or unsupported"), { code: "BROWSER_INPUT_FOCUS_FAILED" });
@@ -286,46 +286,20 @@ export class BrowserCdp {
         await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false });
         this.focusEmulated = false;
       }
-      await this.focusInputTarget(wc);
+      this.assertInputFocus(wc);
     }
     if (this.inputMode(wc) !== mode) {
       throw Object.assign(new Error("Browser input target changed during preparation"), { code: "BROWSER_INPUT_FOCUS_FAILED" });
     }
     return mode;
   }
-  private async focusInputTarget(wc: WebContents): Promise<void> {
-    if (this.canFocusInput && !this.canFocusInput()) {
-      throw Object.assign(new Error("Background browser input is not safely supported; no foreground focus was changed"), {
-        code: "BROWSER_INPUT_FOCUS_FAILED",
-      });
-    }
-    // DOM focus alone does not transfer native focus from the embedder.
-    // Chromium may otherwise deliver insertText/key events to its composer.
-    if (wc.isDestroyed()) throw Object.assign(new Error("Browser input target was destroyed"), {
-      code: "BROWSER_INPUT_FOCUS_FAILED",
-    });
-    const host = wc.hostWebContents;
-    if (host?.isDestroyed()) throw Object.assign(new Error("Browser input owner was destroyed"), {
-      code: "BROWSER_INPUT_FOCUS_FAILED",
-    });
-    if (host) {
-      const focused = await host.executeJavaScript(`(() => {
-        const guest = Array.from(document.querySelectorAll('#work-panel-guest-host webview'))
-          .find(element => { try { return element.getWebContentsId() === ${wc.id}; } catch { return false; } });
-        if (!guest || guest.dataset.inputBlocked === 'true' || getComputedStyle(guest).visibility !== 'visible' || !guest.getBoundingClientRect().width) return false;
-        guest.focus();
-        return document.activeElement === guest;
-      })()`);
-      if (!focused) throw Object.assign(new Error("Browser input guest is not visible or focusable"), {
-        code: "BROWSER_INPUT_FOCUS_FAILED",
-      });
-    }
-    if (this.canFocusInput && !this.canFocusInput()) {
-      throw Object.assign(new Error("Browser input target is no longer active"), { code: "BROWSER_INPUT_FOCUS_FAILED" });
-    }
-    wc.focus();
-    if (wc.isDestroyed() || !wc.isFocused()) {
-      throw Object.assign(new Error("Browser input target could not acquire focus"), {
+  private assertInputFocus(wc: WebContents): void {
+    // Visibility is not consent to move keyboard focus. A user may be typing
+    // in the composer beside this page, in another session, or another app.
+    // Foreground input is allowed only while the guest already owns focus.
+    if (wc.isDestroyed() || !this.isAttached(wc) || !wc.isFocused() ||
+        wc.hostWebContents?.isDestroyed() || (this.canFocusInput && !this.canFocusInput())) {
+      throw Object.assign(new Error("Browser input target does not own foreground focus"), {
         code: "BROWSER_INPUT_FOCUS_FAILED",
       });
     }
@@ -343,7 +317,7 @@ export class BrowserCdp {
       if (this.inputMode(wc) !== mode) throw new Error("Browser input target changed before dispatch");
     }
     // Bringing a background page forward is not an input capability.
-    if (method === "Page.bringToFront") await this.focusInputTarget(wc);
+    if (method === "Page.bringToFront") this.assertInputFocus(wc);
     return wc.debugger.sendCommand(
       method,
       (params && typeof params === "object" ? params : {}) as Record<string, unknown>,
@@ -440,8 +414,7 @@ export class BrowserCdp {
     const backendNodeId = this.requireUid(uid);
     if (this.canBackgroundDomClick?.()) return this.backgroundDomClick(wc, uid, backendNodeId);
     // Background native input uses target-local emulation, never foregrounding.
-    const mode = await this.prepareInput(wc);
-    if (mode === "foreground") await this.send(wc, "Page.bringToFront");
+    await this.prepareInput(wc);
     await wc.debugger.sendCommand("DOM.scrollIntoViewIfNeeded", { backendNodeId });
     const model = (await wc.debugger.sendCommand("DOM.getBoxModel", { backendNodeId })) as {
       model?: { content?: number[] };
@@ -629,7 +602,8 @@ export class BrowserCdp {
     await wc.debugger.sendCommand("Runtime.callFunctionOn", {
       objectId,
       functionDeclaration: `function (value) {
-        this.focus();
+        // Set the target directly; DOM focus can cross the guest boundary and
+        // blur the user's composer even without a WebContents.focus call.
         if ("value" in this) {
           this.value = value;
           this.dispatchEvent(new Event("input", { bubbles: true }));
