@@ -51,6 +51,7 @@ import type {
   UiMessage,
 } from "@asterdesk/shared";
 import { reviewChangeFromMessage } from "../lib/workspace-review";
+import { getToolAction } from "../lib/tool-display";
 import { useAppStore } from "../stores/app-store";
 import { cx } from "./ui";
 import { IconCheck, IconChevronRight, IconSnapshot } from "./icons";
@@ -173,6 +174,11 @@ export const ReviewChangeCard = memo(function ReviewChangeCard({
   const [open, setOpen] = useState(false);
 
   if (!change) return null;
+
+  // Write already exposes the file contents and counts in its tool row.
+  // Keep the full diff/rollback card in the review panel, without repeating
+  // a second file disclosure in the main or delegated transcript.
+  if (!compact && getToolAction(message.toolName) === "write") return null;
 
   const statusLabel = t(`panel.review.status.${change.status}`);
   const baseLabel = t(open ? "chat.reviewChangeHide" : "chat.reviewChangeShow", {

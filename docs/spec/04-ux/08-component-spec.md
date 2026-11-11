@@ -3931,3 +3931,10 @@ calls do not print raw JSON or opaque process IDs in the summary. Expanded
 results preserve the process handle, real status, exit code, timestamps and log
 paths/tails. A completed tool call means that management operation returned;
 it does not imply the managed background command has exited or become ready.
+
+### Written-file transcript rows
+
+Write tool rows expose the written contents on expansion and retain line-change
+counts in their header. Do not append a second file-status/diff disclosure below
+them, including in delegated transcripts. The review panel retains its complete
+diff and rollback card; Edit/PatchEdit transcript diff cards remain available.
