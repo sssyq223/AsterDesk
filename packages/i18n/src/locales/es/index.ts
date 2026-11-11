@@ -213,6 +213,8 @@ export const es = {
     sessionMissing: "Esa sesión ya no existe",
   },
   "chat": {
+    processAction: {"start": "Proceso en segundo plano iniciado", "status": "Estado del proceso consultado", "logs": "Registros del proceso leídos", "stop": "Detención del proceso solicitada", "list": "Procesos en segundo plano listados"},
+    processActionRunning: {"start": "Iniciando proceso en segundo plano", "status": "Consultando estado del proceso", "logs": "Leyendo registros del proceso", "stop": "Deteniendo proceso", "list": "Listando procesos en segundo plano"},
     composerChanges: {
       incomplete: "Faltan algunos recuentos de líneas",
       external: "Fuera del espacio de trabajo",

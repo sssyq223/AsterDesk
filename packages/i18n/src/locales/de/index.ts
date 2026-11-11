@@ -213,6 +213,8 @@ export const de = {
     sessionMissing: "Diese Sitzung existiert nicht mehr",
   },
   "chat": {
+    processAction: {"start": "Hintergrundprozess gestartet", "status": "Prozessstatus abgefragt", "logs": "Prozessprotokolle gelesen", "stop": "Prozessstopp angefordert", "list": "Hintergrundprozesse aufgelistet"},
+    processActionRunning: {"start": "Hintergrundprozess wird gestartet", "status": "Prozessstatus wird abgefragt", "logs": "Prozessprotokolle werden gelesen", "stop": "Prozess wird gestoppt", "list": "Hintergrundprozesse werden aufgelistet"},
     composerChanges: {
       incomplete: "Einige Zeilenzahlen fehlen",
       external: "Außerhalb des Arbeitsbereichs",

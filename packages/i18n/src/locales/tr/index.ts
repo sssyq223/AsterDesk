@@ -222,6 +222,8 @@ export const tr = {
     sessionMissing: "Bu oturum artık mevcut değil",
   },
   chat: {
+    processAction: {"start": "Arka plan işlemi başlatıldı", "status": "İşlem durumu sorgulandı", "logs": "İşlem günlükleri okundu", "stop": "İşlemi durdurma istendi", "list": "Arka plan işlemleri listelendi"},
+    processActionRunning: {"start": "Arka plan işlemi başlatılıyor", "status": "İşlem durumu sorgulanıyor", "logs": "İşlem günlükleri okunuyor", "stop": "İşlem durduruluyor", "list": "Arka plan işlemleri listeleniyor"},
     composerChanges: {
       incomplete: "Bazı satır sayıları mevcut değil",
       external: "Çalışma alanı dışında",

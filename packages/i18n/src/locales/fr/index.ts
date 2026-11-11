@@ -213,6 +213,8 @@ export const fr = {
     sessionMissing: "Cette session n'existe plus",
   },
   "chat": {
+    processAction: {"start": "Processus en arrière-plan démarré", "status": "État du processus consulté", "logs": "Journaux du processus lus", "stop": "Arrêt du processus demandé", "list": "Processus en arrière-plan listés"},
+    processActionRunning: {"start": "Démarrage du processus en arrière-plan", "status": "Consultation de l’état du processus", "logs": "Lecture des journaux du processus", "stop": "Arrêt du processus", "list": "Liste des processus en arrière-plan"},
     composerChanges: {
       incomplete: "Certains nombres de lignes sont indisponibles",
       external: "Hors de l’espace de travail",

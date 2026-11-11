@@ -222,6 +222,8 @@ export const ko = {
     sessionMissing: "해당 세션이 더 이상 존재하지 않습니다",
   },
   chat: {
+    processAction: {"start": "백그라운드 프로세스 시작됨", "status": "프로세스 상태 조회됨", "logs": "프로세스 로그 읽음", "stop": "프로세스 중지 요청됨", "list": "백그라운드 프로세스 목록 조회됨"},
+    processActionRunning: {"start": "백그라운드 프로세스 시작 중", "status": "프로세스 상태 조회 중", "logs": "프로세스 로그 읽는 중", "stop": "프로세스 중지 중", "list": "백그라운드 프로세스 목록 조회 중"},
     composerChanges: {
       incomplete: "일부 줄 수를 확인할 수 없음",
       external: "작업 영역 외부",
