@@ -8366,6 +8366,62 @@ describe("DesktopAgentRuntime subagents", () => {
     },
   );
 
+  it.each([false, true])("settles the original Task row with replaced result details (missing start: %s)", async (missingStart) => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ subagents: [explorer], onEvent, turnId: "original-turn" });
+    subagentRuns.deferred = true;
+    const args = { agent: "explorer", task: "Find it." };
+    const handle = (runtime as any).handleAgentEvent.bind(runtime);
+    try {
+      if (!missingStart) {
+        await handle({ type: "tool_execution_start", toolName: "Task", toolCallId: "task-rewritten", args });
+      }
+      const started = await taskTool(runtime).execute("task-rewritten", args);
+      // Tool-result extensions can replace details after execute has launched
+      // the child. That presentation result must not own settlement identity.
+      await handle({ type: "tool_execution_end", toolName: "Task", toolCallId: "task-rewritten",
+        result: { content: started.content, details: { display: "Started" } }, isError: false });
+      subagentRuns.resolveRun!({ agentName: "explorer", status: "completed", report: "Done", turns: 1, toolCalls: 0 });
+      await vi.waitFor(() => expect(onEvent.mock.calls.some(([envelope]) =>
+        envelope.event.type === "message_end" && envelope.event.message.id === "task-rewritten" &&
+        envelope.event.message.toolResult?.details?.status === "completed",
+      )).toBe(true));
+      const snapshots = onEvent.mock.calls.map(([envelope]) => envelope).filter(envelope =>
+        envelope.event.type === "message_end" && envelope.event.message.id === "task-rewritten");
+      expect(snapshots).toHaveLength(1);
+      expect(snapshots[0]).toMatchObject({ turnId: "original-turn", event: { message: {
+        toolName: "Task", toolArgs: args, toolStatus: "success",
+        toolResult: { details: { delegationId: started.details.delegationId, status: "completed", completedAt: expect.any(Number) } },
+      } } });
+    } finally {
+      await runtime.dispose();
+      subagentRuns.deferred = false;
+    }
+  });
+
+  it("publishes settlement from the launch record without tool event bookkeeping", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ subagents: [explorer], onEvent, turnId: "original-turn" });
+    subagentRuns.deferred = true;
+    try {
+      const args = { agent: "explorer", task: "Find it." };
+      const started = await taskTool(runtime).execute("task-owned", args);
+      subagentRuns.resolveRun!({ agentName: "explorer", status: "completed", report: "Done", turns: 1, toolCalls: 0 });
+      await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({
+        turnId: "original-turn",
+        event: expect.objectContaining({ type: "message_end", message: expect.objectContaining({
+          id: "task-owned", toolArgs: args,
+          toolResult: expect.objectContaining({ details: expect.objectContaining({
+            delegationId: started.details.delegationId, status: "completed", completedAt: expect.any(Number),
+          }) }),
+        }) }),
+      })));
+    } finally {
+      await runtime.dispose();
+      subagentRuns.deferred = false;
+    }
+  });
+
   it("converges through TaskWait with reports and statuses", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.calls.length = 0;

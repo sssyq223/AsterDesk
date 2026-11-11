@@ -10548,6 +10548,9 @@ This test plan spec is accepted when:
   delegate while the parent turn remains live. 4) Switch sessions and return,
   then reload history after the turn finishes. 5) Repeat with failed and stopped
   delegates, and with a delegate finishing before its Task result arrives.
+  6) Repeat with a result extension replacing the launch details, and with
+  missing tool-start bookkeeping. Also exercise direct launch/settlement
+  without tool events: the retained Task identity must still publish completion.
 - **Expected**: The settled node stops spinning immediately, its status is
   completed (green) or the actual failure/stop outcome, and its elapsed time
   stops increasing. The sibling remains running; the aggregate reads one of

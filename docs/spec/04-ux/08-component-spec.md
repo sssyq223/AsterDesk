@@ -2372,6 +2372,10 @@ in place:
   parent remain active. A completed delegate is green and stops spinning.
   Terminal Task state takes precedence over older lifecycle polling snapshots
   that still say `running`; the same outcome survives transcript reload.
+  The runtime retains the owning Task row at launch, independently of tool
+  result extensions and start-event bookkeeping. Launch tool-end refines its
+  timing/usage; a fast completion is published after that initial receipt so
+  the receipt cannot overwrite the terminal state.
 - A topology group stays live — open once, ticking elapsed, labelled working —
   while any of *its* delegates is still running, even when the parent has
   already moved on to a later processing group in the same turn. Elapsed time

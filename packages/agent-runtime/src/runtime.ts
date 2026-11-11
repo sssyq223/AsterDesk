@@ -645,7 +645,7 @@ export type DelegationStatus =
  */
 export type DelegationRecord = {
   delegationId: string;
-  /** Original Task transcript snapshot, available after its immediate result. */
+  /** Task identity retained at launch, refined with tool-end timing and usage. */
   taskMessage?: UiMessage;
   taskTurnId?: string;
   agentName: string;
@@ -5111,10 +5111,10 @@ export class DesktopAgentRuntime {
           isRecord(params) && typeof params.description === "string"
             ? params.description.trim()
             : "";
-        return {
+        const launchResult = {
           content: [
             {
-              type: "text",
+              type: "text" as const,
               text: `Delegation ${delegationId} started: the ${definition.name} subagent is working in the background${label ? ` (${label})` : ""}. Continue your own independent work, then call TaskWait with this delegationId to converge, or TaskStop to stop it.`,
             },
           ],
@@ -5128,6 +5128,18 @@ export class DesktopAgentRuntime {
             ...(resumedChain ? { resumedFrom: resume } : {}),
           },
         };
+        // Own the Task row before result extensions or event delivery can
+        // replace its presentation payload. Settlement must not need to
+        // rediscover this identity from tool_execution_end.details.
+        record.taskMessage = taskMessageSnapshot({
+          toolCallId,
+          toolName: SUBAGENT_TOOL_NAME,
+          args: params,
+          startedAt: this.activeToolCalls.get(toolCallId)?.startedAt ?? startedAt,
+          endedAt: Date.now(),
+          result: launchResult,
+        });
+        return launchResult;
       },
     };
   }
@@ -5185,6 +5197,9 @@ export class DesktopAgentRuntime {
 
   private publishDelegationSettlement(record: DelegationRecord): void {
     if (!record.taskMessage) return;
+    // A fast child can finish before the launch call's tool_end. Publish
+    // after that event, so its initial running receipt cannot win the race.
+    if (this.activeToolCalls.has(record.taskMessage.id)) return;
     const original = record.taskMessage.toolResult;
     const details = isRecord(original) && isRecord(original.details) ? original.details : undefined;
     if (record.status === "running" && details?.modelId === record.modelId && details?.thinkingLevel === record.thinkingLevel) return;
@@ -9133,22 +9148,24 @@ export class DesktopAgentRuntime {
             isError: event.isError,
             ...(toolUsage ? { toolUsage } : {}),
           }, undefined, endedAt);
-          if (activeTool?.toolName === SUBAGENT_TOOL_NAME && isRecord(event.result)) {
-            const details = event.result.details;
-            const record = isRecord(details) && typeof details.delegationId === "string"
-              ? this.delegations.get(details.delegationId)
-              : undefined;
-            if (record) {
-              record.taskMessage = taskMessageSnapshot({
-                ...activeTool,
-                toolCallId: event.toolCallId,
-                result: event.result,
-                endedAt,
-                ...(toolUsage ? { toolUsage } : {}),
-              });
-              // A fast delegate may settle before its Task tool_end arrives.
-              this.publishDelegationSettlement(record);
-            }
+          const delegation = event.toolName === SUBAGENT_TOOL_NAME
+            ? [...this.delegations.values()].find(
+                (record) => record.taskMessage?.id === event.toolCallId,
+              )
+            : undefined;
+          if (delegation?.taskMessage) {
+            const launch = delegation.taskMessage;
+            delegation.taskMessage = taskMessageSnapshot({
+              toolName: SUBAGENT_TOOL_NAME,
+              args: launch.toolArgs,
+              startedAt: activeTool?.startedAt ?? Date.parse(launch.createdAt),
+              toolCallId: event.toolCallId,
+              result: launch.toolResult,
+              endedAt,
+              ...(toolUsage ? { toolUsage } : {}),
+            });
+            // A fast delegate may settle before its Task tool_end arrives.
+            this.publishDelegationSettlement(delegation);
           }
         }
         break;
