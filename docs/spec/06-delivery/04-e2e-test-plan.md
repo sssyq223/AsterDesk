@@ -15500,3 +15500,27 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - In light and dark themes, enter exactly seven lines plus editor padding, then a forty-line draft. Wheel up and down inside the editor and verify the final line is reachable; scrolling at its boundary must not move the outer conversation.
 - Narrow the editor without editing the draft and verify newly wrapped overflow remains scrollable. Replace the draft with a short line and verify the editor shrinks again. The editor scrollbar remains hidden while hovered, focused or scrolling; keyboard caret navigation still reaches the end of a long draft.
 - Actual CSS overflow owns scrollability; an estimated JavaScript height cap must not write `overflow-y: hidden` and clip content at the padding boundary.
+
+
+### Shared draft/sent image preview (2026-11-11)
+
+- Render an assistant `![Generated](C:/Users/test/.asterdesk/scratch/session/generated.png)`
+  outside the current workspace. Verify the complete path reaches the host image
+  bridge, the returned PNG renders inline, and click opens the same preview.
+  Cover backslashes, spaces, file URLs and reference definitions in path tests;
+  host guard tests must continue rejecting out-of-root paths and non-image files.
+
+- Open the same image from draft attachments and a sent message in light and
+  dark themes. Both entry points must use the same modal size, dark viewing
+  surface, filename/header, navigation and image fitting.
+- Right-click the image: Copy and Download use the themed menu background,
+  readable text and identical hover/keyboard-focus spacing. No dark viewer
+  hover rule may override a light-theme menu. Menu actions must not dismiss
+  the preview or leak into transcript context menus.
+- Verify previous/next buttons and arrow keys, bounded pan, Ctrl+wheel zoom,
+  Ctrl/Cmd+C, download, Escape and outside-click dismissal. Closing restores
+  the thumbnail focus for sent images or the original draft focus/caret.
+- Image-load failure exposes retry. Switching images resets pan/zoom; missing
+  draft attachments or session changes still dismiss their preview without
+  changing the draft. Run the isolated shared-image-preview browser fixture
+  without touching the live app profile.

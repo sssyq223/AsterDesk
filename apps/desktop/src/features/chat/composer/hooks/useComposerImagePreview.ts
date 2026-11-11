@@ -4,9 +4,8 @@ import { useAppStore } from "../../../../stores/app-store";
 import { isImageReference } from "../image-attachments";
 import type { ComposerFileReference } from "../model";
 
-export type ComposerImageSource =
-  | { status: "ready"; src: string }
-  | { status: "loading" | "error"; src?: never };
+import type { ImagePreviewSource } from "../../../../components/ImagePreviewDialog";
+export type ComposerImageSource = ImagePreviewSource;
 
 type PreviewRequest = {
   id: string;

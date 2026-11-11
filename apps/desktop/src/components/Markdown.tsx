@@ -40,6 +40,7 @@ import {
 } from "./icons";
 import { TooltipButton } from "./ui";
 import { ContextMenu, useContextMenu } from "./ContextMenu";
+import { ImageLightbox } from "./ImageLightbox";
 import { api } from "../lib/api";
 import { openHttpUrl } from "../lib/open-http-url";
 import {
@@ -693,6 +694,7 @@ function MarkdownImage({
   const openFileRef = useOpenChatFileRef();
   const fileTitle = usePreviewTitle("file");
   const urlTitle = usePreviewTitle("url");
+  const [previewOpen, setPreviewOpen] = useState(false);
   const source = typeof src === "string" ? src : "";
   const isRemote = /^https?:/i.test(source);
   const decoded = safeDecodeUri(source);
@@ -701,7 +703,9 @@ function MarkdownImage({
     !isRemote && /^attachments\/[0-9a-f]{64}$/i.test(decoded.replace(/\\/g, "/"))
       ? decoded.replace(/\\/g, "/")
       : null;
-  const localRef = rel ?? attachmentRef;
+  // Absolute scratch paths are authorized by the host, not workspace-only
+  // resolution. Never pass the internal transport scheme to a browser <img>.
+  const localRef = decodeLocalFileHref(source) ?? rel ?? attachmentRef;
   // Always run the hook before any branch so hook order stays stable when a
   // streaming src flips between remote and local. Remote images pass null.
   const dataUrl = useReferencedImageDataUrl(isRemote ? null : localRef);
@@ -719,14 +723,25 @@ function MarkdownImage({
   }
   if (dataUrl) {
     return (
-      <img
-        {...rest}
-        src={dataUrl}
-        alt={alt ?? ""}
-        className="chat-image-local"
-        title={rel ? fileTitle : source}
-        onClick={localRef ? () => openFileRef(localRef, baseDir) : undefined}
-      />
+      <>
+        <img
+          {...rest}
+          src={dataUrl}
+          alt={alt ?? ""}
+          className="chat-image-local"
+          title={alt || localRef || source}
+          role="button"
+          tabIndex={0}
+          onClick={(event) => { event.currentTarget.focus(); setPreviewOpen(true); }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              setPreviewOpen(true);
+            }
+          }}
+        />
+        {previewOpen ? <ImageLightbox name={alt || localRef?.split(/[\\/]/).pop()} dataUrl={dataUrl} onClose={() => setPreviewOpen(false)} /> : null}
+      </>
     );
   }
   if (localRef) {
@@ -835,6 +850,7 @@ const sanitizeSchema = {
   protocols: {
     ...defaultSchema.protocols,
     href: [...(defaultSchema.protocols?.href ?? []), LOCAL_FILE_HREF_SCHEME],
+    src: [...(defaultSchema.protocols?.src ?? []), LOCAL_FILE_HREF_SCHEME],
   },
   attributes: {
     ...defaultSchema.attributes,

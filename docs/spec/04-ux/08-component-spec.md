@@ -3123,6 +3123,19 @@ Anatomy:
   reachable in a narrow chat pane. Thumbnails have an independent
   remove button shown on hover/focus (always visible for touch input). No
   separate explanatory vision-status row is rendered.
+  Draft attachments and sent/inline images use the same `ImagePreviewDialog`
+  and stylesheet. Window dimensions, dark viewing surface, header, gallery
+  navigation, pan/zoom, copy/download menu and keyboard controls are shared.
+  The menu is portaled inside the modal top layer and retains application-theme
+  colors, hover/focus states and spacing; viewer control styles never apply to
+  menu items. Clipboard shortcuts work from either entry point. Each caller
+  retains its own source loading and focus/caret restoration.
+  Assistant Markdown images also preserve absolute Windows scratch paths through
+  the Markdown sanitizer using the internal file scheme, then decode them only
+  for the bounded host image-read bridge. The host still enforces allowed roots,
+  realpath containment, image types and size limits. Loaded inline images open
+  the shared preview by click or Enter/Space; unavailable images retain a file
+  fallback. Ordinary file links are not automatically converted into images.
   Clicking an image or pressing Enter/Space opens a modal image preview, without
   sending the draft or changing the work-panel tabs. Inside the dark viewport,
   the image is horizontally and vertically centered, keeps its aspect ratio,

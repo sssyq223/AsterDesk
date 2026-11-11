@@ -10,8 +10,6 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
-import { useBlockingOverlay } from "../../../lib/blocking-overlay";
 import { useTranslation } from "react-i18next";
 import type {
   MessageAttachment,
@@ -32,11 +30,6 @@ import { messageThinking as thinkingText } from "../../../lib/assistant-turns";
 import { useReferencedImageDataUrl } from "../../../lib/use-referenced-image-data-url";
 import { useVerifiedChatText } from "../../../hooks/use-verified-chat-text";
 import { isHtmlFilePath } from "../../../lib/chat-links";
-import {
-  copyImageBlobToClipboard,
-  copyImageElementToClipboard,
-  downloadImageDataUrl,
-} from "../../../lib/copy-image-to-clipboard";
 import type { SourcePositionProps } from "../../../lib/markdown-source";
 import {
   getToolAction,
@@ -47,7 +40,8 @@ import { calculateTokenRate } from "../../../lib/context-usage";
 import { modelDisplayName } from "../../../lib/composer-models";
 import { useAppStore } from "../../../stores/app-store";
 import { Markdown, useCopy } from "../../../components/Markdown";
-import { ContextMenu, useContextMenu } from "../../../components/ContextMenu";
+import { ImageLightbox, type ImageLightboxItem } from "../../../components/ImageLightbox";
+export { ImageLightbox, type ImageLightboxItem } from "../../../components/ImageLightbox";
 import {
   IconArchive,
   IconAudio,
@@ -55,13 +49,11 @@ import {
   IconBrowser,
   IconBranch,
   IconCheck,
-  IconChevronLeft,
   IconChevronDown,
   IconChevronRight,
   IconCircleAlert,
   IconCode,
   IconCopy,
-  IconDownload,
   IconExternal,
   IconFileText,
   IconFolder,
@@ -74,7 +66,6 @@ import {
   IconCommandTerminal,
   IconVideo,
   IconWrench,
-  IconX,
 } from "../../../components/icons";
 import { Tooltip, TooltipButton } from "../../../components/ui";
 
@@ -674,11 +665,6 @@ function fitMessageThumbnail(width: number, height: number): { width: number; he
   };
 }
 
-export type ImageLightboxItem = {
-  name: string;
-  dataUrl: string;
-};
-
 export function collectImageGallery(
   galleryId: string,
   fallback: ImageLightboxItem,
@@ -696,203 +682,6 @@ export function collectImageGallery(
       }];
     });
   return items.length ? items : [fallback];
-}
-
-export function ImageLightbox({
-  name,
-  dataUrl,
-  images,
-  initialIndex = 0,
-  onClose,
-}: {
-  name?: string;
-  dataUrl?: string;
-  images?: readonly ImageLightboxItem[];
-  initialIndex?: number;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const { contextMenu, openContextMenu, closeContextMenu } = useContextMenu();
-  const showToast = useAppStore((state) => state.showToast);
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const imageRef = useRef<HTMLImageElement>(null);
-  const entries = images?.length
-    ? images
-    : [{ name: name || "", dataUrl: dataUrl || "" }];
-  const [activeIndex, setActiveIndex] = useState(() =>
-    Math.min(Math.max(initialIndex, 0), Math.max(entries.length - 1, 0)),
-  );
-  const active = entries[Math.min(activeIndex, entries.length - 1)] || entries[0];
-  const activeName = active?.name || name || "";
-  const activeDataUrl = active?.dataUrl || dataUrl || "";
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [viewport, setViewport] = useState({ width: 0, height: 0 });
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
-  useBlockingOverlay();
-  useEffect(() => {
-    const image = imageRef.current;
-    if (!image) return;
-    let current = true;
-    setStatus("loading");
-    setSize(null);
-    void image.decode().then(
-      () => {
-        if (!current) return;
-        if (image.naturalWidth > 0 && image.naturalHeight > 0) {
-          setSize({ width: image.naturalWidth, height: image.naturalHeight });
-          setStatus("ready");
-        } else {
-          setStatus("error");
-        }
-      },
-      () => { if (current) setStatus("error"); },
-    );
-    return () => { current = false; };
-  }, [activeDataUrl]);
-  useLayoutEffect(() => {
-    const previous = document.activeElement;
-    const dialog = dialogRef.current!;
-    dialog.showModal();
-    return () => {
-      dialog.close();
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
-    };
-  }, []);
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const onOutsidePointerDown = (event: PointerEvent) => {
-      const rect = dialog.getBoundingClientRect();
-      if (
-        event.clientX < rect.left || event.clientX > rect.right ||
-        event.clientY < rect.top || event.clientY > rect.bottom
-      ) {
-        onClose();
-      }
-    };
-    window.addEventListener("pointerdown", onOutsidePointerDown, true);
-    return () => window.removeEventListener("pointerdown", onOutsidePointerDown, true);
-  }, [onClose]);
-  useLayoutEffect(() => {
-    const element = viewportRef.current;
-    if (!element) return;
-    const resize = () => setViewport({ width: element.clientWidth, height: element.clientHeight });
-    resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  const fit = size && viewport.width > 0 && viewport.height > 0
-    ? Math.min(1, viewport.width / size.width, viewport.height / size.height)
-    : 1;
-  const imageStyle = size
-    ? { width: size.width * fit, height: size.height * fit }
-    : undefined;
-  const copyImage = useCallback(async () => {
-    try {
-      const image = imageRef.current;
-      if (image?.complete && image.naturalWidth > 0 && image.naturalHeight > 0) {
-        try {
-          await copyImageElementToClipboard(image);
-          showToast(t("chat.copied"), { variant: "success" });
-          return;
-        } catch {
-          // A cross-origin preview may taint the canvas. Keep the original
-          // blob path as a fallback for previews that can still be fetched.
-        }
-      }
-      const response = await fetch(activeDataUrl);
-      if (!response.ok) throw new Error(`Image preview request failed: ${response.status}`);
-      await copyImageBlobToClipboard(await response.blob());
-      showToast(t("chat.copied"), { variant: "success" });
-    } catch {
-      showToast(t("chat.copyFailed"), { variant: "error" });
-    }
-  }, [activeDataUrl, showToast, t]);
-  const move = useCallback((direction: number) => {
-    setActiveIndex((current) =>
-      Math.min(Math.max(current + direction, 0), entries.length - 1),
-    );
-  }, [entries.length]);
-  return createPortal(
-    <>
-    <dialog ref={dialogRef} className="image-lightbox" role="dialog" aria-modal="true" aria-label={activeName}
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") {
-          event.preventDefault();
-          void copyImage();
-          return;
-        }
-        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-          event.preventDefault();
-          move(event.key === "ArrowLeft" ? -1 : 1);
-        }
-      }}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        openContextMenu(event, {
-          label: t("chat.imagePreview.title"),
-          items: [{
-            id: "copy-image",
-            label: t("chat.copy"),
-            icon: <IconCopy size={14} />,
-            onSelect: () => { void copyImage(); },
-          }, {
-            id: "download-image",
-            label: t("chat.imagePreview.download"),
-            icon: <IconDownload size={14} />,
-            disabled: status !== "ready" || !activeDataUrl,
-            onSelect: () => { downloadImageDataUrl(activeDataUrl, activeName); },
-          }],
-        });
-      }}
-      onClick={(event) => { event.stopPropagation(); if (event.target === event.currentTarget) onClose(); }}>
-      <div className="image-lightbox-panel">
-        <div className="image-lightbox-toolbar">
-          <span className="image-lightbox-name">{activeName}</span>
-          <div className="image-lightbox-actions">
-            {entries.length > 1 ? (
-              <span className="image-lightbox-position" role="status">
-                {t("chat.imagePreview.position", { current: activeIndex + 1, total: entries.length })}
-              </span>
-            ) : null}
-            <button type="button" autoFocus className="image-lightbox-close" onClick={onClose} aria-label={t("common.close")} title={t("common.close")}><IconX size={20} /></button>
-          </div>
-        </div>
-        <div className="image-lightbox-viewport" ref={viewportRef} aria-busy={status === "loading"}>
-          {status !== "ready" ? <div className="image-lightbox-status" role="status">{t(status === "error" ? "chat.imagePreview.error" : "common.loading")}</div> : null}
-          {entries.length > 1 ? <div className="image-lightbox-navigation" role="group" aria-label={t("chat.imagePreview.title")}>
-            <button
-              type="button"
-              className="image-lightbox-nav image-lightbox-nav-side image-lightbox-nav-previous"
-              disabled={activeIndex === 0}
-              onClick={() => move(-1)}
-              aria-label={t("chat.imagePreview.previous")}
-              title={t("chat.imagePreview.previous")}
-            ><IconChevronLeft size={18} /></button>
-            <button
-              type="button"
-              className="image-lightbox-nav image-lightbox-nav-side image-lightbox-nav-next"
-              disabled={activeIndex === entries.length - 1}
-              onClick={() => move(1)}
-              aria-label={t("chat.imagePreview.next")}
-              title={t("chat.imagePreview.next")}
-            ><IconChevronRight size={18} /></button>
-          </div> : null}
-          <img ref={imageRef} key={activeDataUrl} className="image-lightbox-image" src={activeDataUrl} alt={activeName} draggable={false}
-            onLoad={(event) => { setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight }); setStatus("ready"); }}
-            onError={() => setStatus("error")}
-            style={imageStyle} />
-        </div>
-      </div>
-    </dialog>
-      <ContextMenu state={contextMenu} onClose={closeContextMenu} portalTarget={dialogRef.current} />
-    </>, document.body,
-  );
 }
 
 /** Plain user text: @paths become composer-like chips; URLs stay text links. */

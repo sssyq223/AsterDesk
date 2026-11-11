@@ -1,3 +1,4 @@
+import { loadStyles } from "./helpers/styles.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -51,10 +52,11 @@ test("small image lightbox retains download/close and composer previews", async 
   const shared = await source("../src/features/chat/transcript/shared.tsx");
   const status = await source("../src/features/chat/composer/ComposerStatus.tsx");
   const composer = await source("../src/components/Composer.tsx");
-  const styles = await source("../src/styles/messages.css");
-  assert.match(shared, /className="image-lightbox" role="dialog"/);
-  assert.match(shared, /downloadImageDataUrl\(activeDataUrl, activeName\)/);
-  assert.match(shared, /className="image-lightbox-close" onClick=\{onClose\}/);
+  const styles = await loadStyles();
+  const preview = await source("../src/components/ImagePreviewDialog.tsx");
+  assert.match(shared, /<ImageLightbox/);
+  assert.match(preview, /downloadImageDataUrl\(src, reference\.name\)/);
+  assert.match(preview, /onClick=\{onClose\}/);
   assert.doesNotMatch(status, /<ComposerImagePreview/);
   assert.equal((composer.match(/<ComposerImageAttachments\b/g) ?? []).length, 1);
   assert.match(styles, /\.message-attachment-image\.is-loading\s*\{[^}]*width: 148px;[^}]*height: 108px;/);

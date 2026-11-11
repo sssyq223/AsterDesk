@@ -245,6 +245,10 @@ function rawLinkDestination(node: MdastNode, source?: string): string | null {
   }
   if (end <= start || end > source.length) return null;
   const span = source.slice(start, end);
+  if (node.type === "definition") {
+    return span.replace(/^\s*\[[^\]]+\]:\s*/, "")
+      .replace(/\s+(?:"[^"]*"|'[^']*'|\([^()]*\))\s*$/, "").trim();
+  }
   const open = span.indexOf("](");
   if (open < 0) return null;
   const body = span.slice(open + 2);
@@ -503,7 +507,7 @@ const SKIP_MDAST = new Set([
 /**
  * Turn bare file/URL tokens in markdown phrasing into link nodes so the
  * existing markdown Anchor handler can preview them. Skips fenced code,
- * inline code, and existing links/images — except that an existing link whose
+ * inline code, and existing links/images — except that a link/image whose
  * destination names a real disk path is pointed at the internal file scheme,
  * the only shape that survives the URL transform and the sanitizer.
  */
@@ -522,7 +526,9 @@ export function linkifyMdastTree(
     const next: MdastNode[] = [];
     for (const child of node.children) {
       if (!child || typeof child.type !== "string") continue;
-      if (child.type === "link") encodeLocalLinkNode(child, source);
+      if (child.type === "link" || child.type === "image" || child.type === "definition") {
+        encodeLocalLinkNode(child, source);
+      }
       // Inline code that holds nothing but a path is a file reference, not
       // code: assistants wrap paths in backticks to keep them intact, and the
       // reader still expects to open them. The code node is wrapped rather than
