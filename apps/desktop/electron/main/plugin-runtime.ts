@@ -1344,7 +1344,14 @@ export class PluginRuntime {
     this.watcher = new DevPluginWatcher({
       ...watcherOptions,
       reload: (pluginId) => this.reloadDevPlugin(pluginId),
-      isBusy: (pluginId) => (this.loaded.get(pluginId)?.pending.size ?? 0) > 0,
+      isBusy: (pluginId) => {
+        const loaded = this.loaded.get(pluginId);
+        return Boolean(loaded && (loaded.pending.size > 0 || this.toolInvocations.isBusy(loaded)));
+      },
+      onChange: (pluginId, sourcePath) => {
+        this.services.audit?.({ pluginId, api: "plugin.watch.changed", ok: true,
+          trigger: "source_changed", sourcePath, ts: Date.now() });
+      },
       onProblem: (pluginId, message) => {
         this.services.audit?.({
           pluginId,
@@ -1646,6 +1653,12 @@ export class PluginRuntime {
    * half (spec 07 §5).
    */
   broadcastEvent(event: string, args: unknown[] = []): void {
+    if (event === "session:turnEnded") {
+      const payload = args[0] as { sessionId?: unknown; turnId?: unknown } | undefined;
+      if (typeof payload?.sessionId === "string" && typeof payload?.turnId === "string") {
+        this.toolInvocations.endTurn(payload.sessionId, payload.turnId);
+      }
+    }
     for (const loaded of this.loaded.values()) {
       try {
         loaded.child?.postMessage({ t: "event", event, args });

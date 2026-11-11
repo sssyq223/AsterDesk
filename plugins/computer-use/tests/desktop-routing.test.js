@@ -8,7 +8,7 @@ const vm = require("node:vm");
 const runtimePath = path.join(__dirname, "..", "runtime.js");
 const packagedPath = "shell:appsFolder\\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App";
 
-function fixture({ foreground = true, nativeCode, afterActivation } = {}) {
+function fixture({ foreground = true, nativeCode, afterActivation, windows = [] } = {}) {
   const calls = { driver: [], native: [], refocus: 0 };
   const sandbox = {
     module: { exports: {} }, Buffer, console, setTimeout, clearTimeout, setInterval, clearInterval,
@@ -50,6 +50,7 @@ function fixture({ foreground = true, nativeCode, afterActivation } = {}) {
   runtime._rpcUnlocked = async (method, params) => {
     assert.equal(method, "tools/call");
     calls.driver.push({ name: params.name, args: params.arguments });
+    if (params.name === "list_windows") return { structuredContent: { windows } };
     if (params.name === "list_apps") return { structuredContent: { apps: [
       { name: "Windows 记事本", launch_path: packagedPath, running: false, pid: 0 },
     ] } };
@@ -78,6 +79,35 @@ test("explicit packaged launch_path uses activation identity rather than ShellEx
   const f = fixture();
   await f.call("launch_app", { launch_path: packagedPath });
   assert.equal(f.calls.driver[0].args.aumid, "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App");
+});
+
+test("localized launch alias lists the live editor and its owned dialog", async () => {
+  const windows = [
+    { pid: 42, window_id: 100, app_name: "Notepad.exe" },
+    { pid: 42, window_id: 101, app_name: "Notepad.exe", title: "Save As" },
+    { pid: 73, window_id: 200, app_name: "Other.exe" },
+  ];
+  const f = fixture({ windows });
+  await f.call("list_apps", { include_installed: true });
+  await f.call("launch_app", { name: "Windows 记事本" });
+  const result = await f.call("list_windows", { app: "Windows 记事本" });
+  assert.deepEqual(Array.from(result.structuredContent.windows, w => w.window_id), [100, 101]);
+  windows.splice(0, 2, { pid: 42, window_id: 100, app_name: "Other.exe" });
+  assert.equal((await f.call("list_windows", { app: "Windows 记事本" })).structuredContent.windows.length, 0,
+    "a reused PID/HWND with a different executable must not inherit the alias");
+});
+
+test("window discovery and target resolution share catalog aliases without scanning", async () => {
+  const f = fixture({ windows: [{ pid: 73, window_id: 200, app_name: "cloudmusic.exe" }] });
+  f.runtime._catalog = ({ build } = {}) => {
+    assert.notEqual(build, true);
+    return [{ path: "C:\\Music\\cloudmusic.exe", exe: "cloudmusic.exe", names: ["网易云音乐"] }];
+  };
+  const listed = await f.call("list_windows", { app: "网易云音乐" });
+  assert.equal(listed.structuredContent.windows[0]?.window_id, 200);
+  assert.equal((await f.runtime._resolveTarget("网易云音乐")).window_id, 200);
+  f.runtime.settings = { allowlist: "notepad" };
+  assert.equal((await f.call("list_windows", { app: "网易云音乐" })).structuredContent.windows.length, 0);
 });
 
 test("an explicit desktop path wins over a discovered name and keeps its launch form", async () => {

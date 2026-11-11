@@ -35,6 +35,12 @@ takes precedence. Packaged `shell:AppsFolder` identities use the driver's
 `aumid` activation path to obtain a real process/window identity rather than a
 ShellExecute pid of zero. Returned windows bind to the original launch label.
 
+Window discovery and target resolution share the same alias matcher. A cached
+launch label is associated with live process windows only when its HWND, PID
+and executable identity still match a fresh permitted enumeration. This includes
+owned dialogs without relying on their localized titles. Catalog fallback is
+read-only; discovery never starts a registry scan or bypasses the current policy.
+
 An element-addressed left double-click on a fresh Explorer ListItem exposing
 Invoke uses one default invocation, matching file/folder open semantics. The
 driver's posted count=2 sequence can otherwise only select the item. Other
@@ -89,7 +95,28 @@ empty image array for tree-only observations and actions. The host sends the
 bounded compact text to the model, while retaining full structured diagnostics
 and the original tree in details. It must not serialize repeated text and raw
 element records into the model message just because a screenshot was omitted.
-Runtime caches and token validation continue to use the full tree.
+The runtime retains the full source tree; token input remains limited to the
+rows displayed by the latest observation or query.
+
+Queries separate traversal from presentation: capture at least 400 nodes (or
+the larger requested `max_tree_nodes`), then limit matching rows to the requested
+budget. Non-query observations keep their existing capture limits. Preserve the
+full captured source for subsequent local filters, but authorize token input
+only against the most recently displayed rows. Input, target replacement and
+untrusted observations still revoke snapshot reuse. An increased node/depth
+budget refreshes an incomplete cached search. `query_complete` describes source
+coverage, `query_match_count` counts captured matches, and
+`query_output_truncated` distinguishes omitted matching rows from an incomplete
+traversal. Incomplete searches include a text warning and a suggestion to expand
+the node/depth budget with `refresh=true`; zero hits cannot prove absence.
+Empty query results never fall back to an unrelated unfiltered Markdown tree.
+
+Automatic development-plugin reload waits for all participating host turns and
+pending RPCs to finish, including the gaps between tool calls. Matching turn-end
+events and session cancellation release the hold; old terminal events cannot
+release a newer turn. Explicit reload/unload and process disposal retain their
+immediate semantics. This protection belongs to the desktop host, not the CUA
+plugin package; installing the plugin alone cannot enable it on an older host.
 
 Native helper compilation writes to `ocu-tmp/native-cache` in plugin data,
 never the watched source directory. Standalone use defaults to a system-temp

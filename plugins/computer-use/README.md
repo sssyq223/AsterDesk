@@ -4,9 +4,25 @@ PI-Desktop 的 Windows 桌面控制插件，附带 Office 知识和应用操作�
 
 ## 安装
 
-Import `dist/cn.star.computer-use-0.5.8.piplug`, then fully quit AsterDesk
+Import `dist/cn.star.computer-use-0.5.9.piplug`, then fully quit AsterDesk
 (including the tray process) and reopen it. For a development plugin, reload
 the plugin and start a new conversation to load the updated skills.
+
+### 0.5.9
+
+- Share application alias matching between window discovery and target resolution.
+  A live launched process also exposes its owned dialogs through the launch label.
+- Search at least 400 UIA nodes for queries, even with a small result budget.
+  Keep the captured source tree for subsequent filters; only the latest displayed
+  rows remain actionable. Report incomplete searches and how to expand them.
+- The accompanying desktop-host change defers automatic source reloads until
+  participating turns and pending calls finish, including model thinking gaps.
+  Explicit reload/unload remains immediate. Source-triggered reloads record the
+  triggering watcher path for diagnosis.
+
+The reload fix requires the updated AsterDesk host and a host restart; reloading
+only this plugin cannot update the host watcher. Cross-application acceptance
+in the running app remains separate from the isolated regression suite.
 
 ### 0.5.8
 
@@ -17,9 +33,9 @@ the plugin and start a new conversation to load the updated skills.
 - Bound accessibility-tree output and simplify the model-facing tool guidance.
 - Keep the control indicator scoped to the task, with the capsule at 1.5x scale.
 
-Known follow-ups: localized names can miss windows in `list_windows`; a small
-tree budget can omit query matches before filtering. A development-plugin
-reload interrupted one acceptance run; its trigger still needs investigation.
+The discovery and query follow-ups found during 0.5.8 acceptance are addressed
+in 0.5.9. The old development-reload log did not record its source path, so the
+exact file event that triggered that historical reload cannot be reconstructed.
 
 桌面控制需要本机 cua-driver。打开 **Computer Use: Open Panel** 检查状态；未安装时可在面板确认安装。
 

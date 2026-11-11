@@ -23,6 +23,8 @@ const invocationError = (message: string) => Object.assign(new Error(message), {
 /** Correlate tool RPCs without letting parallel sessions share ambient state. */
 export class PluginToolInvocations {
   private readonly active = new Map<string, ActiveInvocation>();
+  // Tool completion is not turn completion: model thinking still owns the plugin.
+  private readonly turns = new Map<object, Map<string, string>>();
   private readonly context = new AsyncLocalStorage<ActiveInvocation | undefined>();
 
   begin(
@@ -43,6 +45,11 @@ export class PluginToolInvocations {
     };
     const abort = () => this.cancel(invocation, input.signal?.reason ?? invocationError("Tool execution aborted"));
     this.active.set(invocation.id, invocation);
+    if (input.sessionId && input.turnId && !input.signal?.aborted) {
+      const sessions = this.turns.get(owner) ?? new Map<string, string>();
+      sessions.set(input.sessionId, input.turnId);
+      this.turns.set(owner, sessions);
+    }
     if (input.signal?.aborted) abort();
     else input.signal?.addEventListener("abort", abort, { once: true });
     return invocation;
@@ -89,15 +96,32 @@ export class PluginToolInvocations {
   }
 
   cancelSession(sessionId: string, reason: string): void {
+    for (const [owner, sessions] of this.turns) {
+      sessions.delete(sessionId);
+      if (!sessions.size) this.turns.delete(owner);
+    }
     for (const invocation of this.active.values()) {
       if (invocation.sessionId === sessionId) this.cancel(invocation, invocationError(reason));
     }
   }
 
   cancelOwner(owner: object, reason: string): void {
+    this.turns.delete(owner);
     for (const invocation of this.active.values()) {
       if (invocation.owner === owner) this.cancel(invocation, invocationError(reason));
     }
+  }
+
+  endTurn(sessionId: string, turnId: string): void {
+    if (!sessionId || !turnId) return;
+    for (const [owner, sessions] of this.turns) {
+      if (sessions.get(sessionId) === turnId) sessions.delete(sessionId);
+      if (!sessions.size) this.turns.delete(owner);
+    }
+  }
+
+  isBusy(owner: object): boolean {
+    return this.turns.has(owner) || [...this.active.values()].some(invocation => invocation.owner === owner);
   }
 
   private assertActive(owner: object, invocation: ActiveInvocation): void {

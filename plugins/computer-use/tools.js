@@ -200,7 +200,7 @@ const OCU_TOOLS = [
         wait_timeout_ms: { type: "integer", minimum: 0, maximum: 30000, description: "Condition wait deadline; default 10000 ms. Timeout is not success." },
         poll_interval_ms: { type: "integer", minimum: 100, maximum: 5000, description: "Condition polling interval; default 500 ms. Intermediate polls omit screenshots." },
         max_tree_depth: { type: "integer", minimum: 1, description: "Max UIA depth. Default 20." },
-        max_tree_nodes: { type: "integer", minimum: 1, description: "Max UIA nodes. Default 400." },
+        max_tree_nodes: { type: "integer", minimum: 1, description: "Max UIA nodes; with query, caps returned matches while scanning at least 400 nodes. Default 400." },
         ...REGION_PROPS,
       },
       required: ["app"],

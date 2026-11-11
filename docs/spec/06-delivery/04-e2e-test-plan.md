@@ -44,6 +44,25 @@
 
 ### E2E-CUA-WGC: Window capture without foreground activation
 
+- Discovery/query follow-up: launch a localized packaged app, list windows by
+  its launch label, and find the editor plus owned save dialog. Reused HWND/PID
+  with another executable must not inherit that alias; policy changes still
+  filter results. With a query budget of 60, find a file after row 185, operate
+  its returned token, and query a different row without losing the source tree.
+  A target beyond the capture limit must report incomplete search, then become
+  visible after an explicit larger budget. Verify bounded matching-row output,
+  empty-query presentation, and invalidation after input. Covered by
+  `desktop-routing.test.js`, `runtime-reliability.test.js`, and
+  `office-regression.test.js` through the public runtime tools.
+- Host reload follow-up: run `plugin-tool-invocations.test.mjs` with a real
+  plugin child and controlled watcher clock. Edit source between completed tool
+  calls in an active turn: no unload during thinking, and the next call succeeds.
+  Overlapping sessions and stale terminal events retain the correct holds;
+  completion/cancellation releases them and reloads changed source once. Keep
+  existing native file-watch tests for pending RPCs, metadata/cache exclusions,
+  and explicit unload. Check `plugin.watch.changed` audit attribution. Manual
+  acceptance requires the rebuilt/restarted desktop host, not plugin-only reload.
+
 - Desktop input follow-up: run `desktop-routing.test.js` for the public tool
   sequence from installed-app discovery through packaged launch, editing keys
   and close. Cover explicit background/indexed delivery, stop during activation,

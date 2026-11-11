@@ -34,8 +34,10 @@ export type DevPluginWatcherDeps = {
   watch?: WatchFactory;
   debounceMs?: number;
   max?: number;
-  /** A running plugin RPC must settle before an automatic source reload. */
+  /** Active turns and plugin RPCs must settle before an automatic source reload. */
   isBusy?: (pluginId: string) => boolean;
+  /** The source event that led to a content-changing automatic reload. */
+  onChange?: (pluginId: string, relative: string) => void;
 };
 
 /**
@@ -179,6 +181,7 @@ export class DevPluginWatcher {
       if (digest === source.digest) return;
       source.digest = digest;
       this.reloading.add(pluginId);
+      this.deps.onChange?.(pluginId, relative);
       void this.deps.reload(pluginId).catch((error) => {
         this.deps.onProblem?.(pluginId, `reload failed: ${(error as Error).message}`);
       }).finally(() => this.reloading.delete(pluginId));

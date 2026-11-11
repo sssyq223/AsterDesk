@@ -11,8 +11,9 @@ const { envFor, compileAsync, UNITS, setCacheDir: setNativeCacheDir } = require(
 const { loadCatalog, peekCatalog, matchCatalog, displayStem } = require("./app-catalog");
 const routeProtocol = require("./route-protocol");
 const { captureWindow, driverMapping, driverPoint } = require("./window-capture");
+const { filterElements, queryBudget, queryView } = require("./tree-query");
 
-const PLUGIN_VERSION = "0.5.8";
+const PLUGIN_VERSION = "0.5.9";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;
@@ -561,17 +562,6 @@ function mergeTreeCache(prev, incoming, opts = {}) {
     snapshot_id: opts.snapshotId,
     kept: false,
   };
-}
-
-function filterElements(elements, query) {
-  if (!Array.isArray(elements)) return [];
-  const q = String(query || "").trim().toLowerCase();
-  if (!q) return elements;
-  return elements.filter((el) => {
-    if (!el) return false;
-    const blob = `${el.role || ""} ${el.label || ""} ${el.value || ""} ${el.name || ""}`.toLowerCase();
-    return blob.includes(q);
-  });
 }
 
 const AX_CLICK_ROLES = new Set([
@@ -1893,7 +1883,7 @@ class ComputerUseRuntime {
 
   async _listWindows(args) {
     let windows = await this._listWindowsRaw();
-    if (args.app) windows = windows.filter((item) => namesMatch(args.app, item));
+    if (args.app) windows = this._matchingWindows(args.app, windows);
     if (args.on_screen_only === true || args.on_screen_only === "true") {
       windows = windows.filter((item) => item.is_on_screen !== false && item.minimized !== true);
     }
@@ -1903,6 +1893,27 @@ class ComputerUseRuntime {
       lines.push(`- ${win.app_name} pid=${win.pid} window_id=${win.window_id} "${win.title || ""}"${tag}`);
     }
     return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: { windows } };
+  }
+
+  // Discovery and action resolution must interpret an app label identically.
+  // Only use a cached PID after its HWND and executable identity still agree.
+  _matchingWindows(app, windows) {
+    const direct = windows.filter(item => namesMatch(app, item));
+    const cached = this.targets.get(normalize(app));
+    const identity = record => normalize(record.executable_path || record.process_name || record.app_name);
+    const anchor = cached && identity(cached) && windows.find(item =>
+      Number(item.pid) === Number(cached.pid) && Number(item.window_id) === Number(cached.window_id)
+      && identity(item) === identity(cached));
+    if (anchor) return windows.filter(item => direct.includes(item) || Number(item.pid) === Number(anchor.pid));
+    if (direct.length) return direct;
+    const hint = this.resolveLaunchTarget(app);
+    if (!hint || /^shell:/i.test(hint.path)) return [];
+    const stem = normalize(displayStem(hint.path));
+    const exe = normalize(hint.exe);
+    return windows.filter(item => {
+      const hay = normalize(`${item.app_name || ""} ${item.exe || ""} ${item.name || ""}`);
+      return (stem && hay.includes(stem)) || (exe && hay.includes(exe));
+    });
   }
 
   // The driver launches executables without arguments, so a Chromium-family app
@@ -2093,21 +2104,7 @@ class ComputerUseRuntime {
     }
     const windows = await this._listWindowsRaw();
     checkResolution();
-    let matches = windows.filter((item) => namesMatch(app, item));
-    // Nothing matched by title. The app may be running under an exe name the
-    // agent never saw, so consult the catalog for the launch identity and retry
-    // against process names before giving up.
-    if (!matches.length) {
-      const hint = this.resolveLaunchTarget(app);
-      if (hint) {
-        const stem = normalize(displayStem(hint.path));
-        const exe = normalize(hint.exe);
-        matches = windows.filter((item) => {
-          const hay = normalize(`${item.app_name || ""} ${item.exe || ""} ${item.name || ""}`);
-          return (stem && hay.includes(stem)) || (exe && hay.includes(exe));
-        });
-      }
-    }
+    const matches = this._matchingWindows(app, windows);
     const picked = windowId ? matches.find((item) => Number(item.window_id) === Number(windowId)) : pickWindow(matches);
     if (!picked) {
       const hint = this.resolveLaunchTarget(app);
@@ -2411,14 +2408,19 @@ class ComputerUseRuntime {
     this._menuContextFor(target);
     const prev = this.targets.get(normalize(args.app)) || {};
     const query = args.query != null && args.query !== "" ? String(args.query) : "";
-    const localQuery = Boolean(query && !args.activate && !args.refresh && !includeScreenshot && includeTree && prev.snapshot_actionable === true && Array.isArray(prev.elements));
+    const budget = queryBudget(args);
+    const source = prev._querySource;
+    const localQuery = Boolean(query && !args.activate && !args.refresh && !includeScreenshot && includeTree
+      && prev.snapshot_actionable === true && source
+      && (source.complete || (source.maxNodes >= budget.scanNodes && source.maxDepth >= budget.scanDepth)));
     if (localQuery) {
-      const elements = filterElements(prev.elements, query);
+      const view = queryView(source, query, budget.limit);
+      const elements = view.elements;
       this._observationRevision = (this._observationRevision || 0) + 1;
       this._rememberTarget(args.app, { ...prev, elements, tree_actionable: false });
       const filtered = this.targets.get(normalize(args.app));
-      return { content: [{ type: "text", text: `${observationText(filtered)} snapshot_id=${prev.snapshot_id} query=${query} (local) screenshot omitted\n${trimTreeText(compactElements(elements))}` }],
-        structuredContent: { ...observationFields(filtered), snapshot_id: prev.snapshot_id, elements, elements_complete: false, query, query_local: true } };
+      return { content: [{ type: "text", text: `${observationText(filtered)} snapshot_id=${prev.snapshot_id} query=${query} (local) screenshot omitted\n${view.summary}\n${trimTreeText(compactElements(elements))}` }],
+        structuredContent: { ...observationFields(filtered), ...view.fields, snapshot_id: prev.snapshot_id, elements, elements_complete: false, query, query_local: true } };
     }
     // Every actual query refresh requests a full tree, then filters locally. A
     // new screenshot must never inherit actionable tokens from an older tree.
@@ -2426,7 +2428,7 @@ class ComputerUseRuntime {
     revision = this._observationRevision || 0;
     const payload = { pid: target.pid, window_id: target.window_id, include_screenshot: includeScreenshot,
       include_accessibility_tree: includeTree, max_depth: Number(args.max_tree_depth) || 20,
-      max_elements: Number(args.max_tree_nodes) || 400, max_dimension: MAX_IMAGE_DIMENSION };
+      max_elements: query ? budget.scanNodes : Number(args.max_tree_nodes) || 400, max_dimension: MAX_IMAGE_DIMENSION };
     const nativeCapture = includeScreenshot && IS_WIN ? await captureWindow(target, {
       spawn, powershell: resolvePowerShell({}), env: this._childEnv(), checkCurrent: checkWait,
       timeoutMs: context ? Math.max(1, Math.min(5000, context.deadline - Date.now())) : 5000,
@@ -2566,7 +2568,10 @@ class ComputerUseRuntime {
     checkWait();
     const capturedAt = new Date().toISOString();
     const origin = originFromBounds(structured.window_bounds) || originFromBounds(target.window_bounds) || originFromBounds(prev.window_bounds);
-    const elements = includeTree ? (query ? filterElements(structured.elements || [], query) : structured.elements || []) : [];
+    const querySource = { elements: structured.elements || [], complete,
+      maxNodes: payload.max_elements, maxDepth: payload.max_depth };
+    const view = query && includeTree ? queryView(querySource, query, budget.limit) : null;
+    const elements = includeTree ? (view ? view.elements : structured.elements || []) : [];
     const indices = (structured.elements || []).filter(el => el && validElementIndex(el.element_index)).map(el => Number(el.element_index));
     // When the frame came from the protocol channel, the driver's dimensions describe
     // a different image than the one being handed to the agent. Storing them would
@@ -2588,6 +2593,9 @@ class ComputerUseRuntime {
       capture_source: captureSource,
       snapshot_id: keepSnapshot ? structured.snapshot_id : prev.snapshot_id,
       elements: includeTree ? localizeElements(elements, origin) : prev.elements || [],
+      _querySource: includeTree
+        ? (keepSnapshot ? { ...querySource, elements: localizeElements(querySource.elements, origin) } : null)
+        : prev._querySource,
       _ambiguousIndices: indices.filter((index, position) => indices.indexOf(index) !== position),
       observation_id: this._observationId = (this._observationId || 0) + 1,
       image_version: image ? (this._imageVersion = (this._imageVersion || 0) + 1) : prev.image_version ?? 0,
@@ -2618,7 +2626,7 @@ class ComputerUseRuntime {
         pixel_coordinates_available: Boolean(remembered._driverImage) } : {}),
       ...(nativeCapture && !nativeCapture.ok ? { capture_fallback: { source: "wgc", reason: nativeCapture.error } } : {}),
       ...(captureHealth && captureHealth.verdict !== "ok" ? { capture: captureHealth } : {}),
-      ...(query ? { query, query_local: false, elements_complete: false, tree_markdown: compactElements(elements) } : {}) };
+      ...(query ? { query, query_local: false, ...view?.fields, elements_complete: false, tree_markdown: compactElements(elements) } : {}) };
     if (userTouched) {
       structured.user_input_detected = true;
       // A fresh tree re-arms the indices; the guard resumes on the next action.
@@ -2649,7 +2657,8 @@ class ComputerUseRuntime {
         : null,
       structured.degraded ? `degraded=${structured.degraded_reason || true}` : null,
       includeTree ? `elements=${elements.length}` : "tree omitted", query ? `query=${query}` : null].filter(Boolean).join(" ");
-    const text = [meta, activation ? "activation=foreground (verified before capture)" : null, includeTree ? trimTreeText(compactElements(elements) || structured.tree_markdown) : null,
+    const text = [meta, activation ? "activation=foreground (verified before capture)" : null, view?.summary,
+      includeTree ? trimTreeText(query ? compactElements(elements) : compactElements(elements) || structured.tree_markdown) : null,
       treeError ? `tree unavailable: ${treeError.message || JSON.stringify(treeError)}` : null,
       imageWithheld ? `screenshot withheld: ${captureHealth.reason} -- ${captureHealth.hint || captureHealth.detail || "not trustworthy"}` : null,
       includeScreenshot && !image ? `screenshot unavailable: ${structured.screenshot_error || "missing from driver result"}` : null].filter(Boolean).join("\n");

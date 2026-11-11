@@ -100,13 +100,85 @@ async function fixture(t, onInvoke, options = {}) {
     },
     getSessionContext: async (sessionId) => ({ sessionId, messages: [], truncated: false }),
     onPluginReloaded: options.onPluginReloaded,
-  }, { debounceMs: 20 });
+    audit: options.audit,
+  }, { debounceMs: 20, ...options.watcherOptions });
   t.after(async () => { await runtime.unload(id); rmSync(dir, { recursive: true, force: true }); });
   await runtime.loadFromPath(dir, permissions);
   const tool = runtime.getTools().find((entry) => entry.name === "probe");
   assert.ok(tool);
   return { id, runtime, tool, calls, dir };
 }
+
+test("automatic reload waits through thinking gaps until every participating turn ends", { timeout: 10000 }, async t => {
+  let edited;
+  const audit = [];
+  const reloaded = deferred();
+  const { id, runtime, tool, dir } = await fixture(t, async () => ({}), {
+    watcherOptions: { watch: (_dir, listener) => { edited = listener; return { close() {} }; } },
+    onPluginReloaded: event => reloaded.resolve(event),
+    audit: event => audit.push(event),
+  });
+  runtime.watchDevPlugin(id);
+  await tool.execute({}, { sessionId: "a", turnId: "a1" });
+  await tool.execute({}, { sessionId: "b", turnId: "b1" });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    writeFileSync(join(dir, "main.js"), PLUGIN.replace("Probe invocation isolation", "After turn"));
+    edited("main.js");
+    t.mock.timers.tick(100);
+    assert.equal(runtime.listLoaded()[0].disposing, false, "model thinking is still part of the turn");
+    await tool.execute({}, { sessionId: "a", turnId: "a2" });
+    runtime.broadcastEvent("session:turnEnded", [{ sessionId: "a", turnId: "a1", reason: "completed" }]);
+    runtime.broadcastEvent("session:turnEnded", [{ sessionId: "b", reason: "completed" }]);
+    t.mock.timers.tick(100);
+    assert.equal(runtime.listLoaded()[0].disposing, false, "old or missing turn IDs cannot release a new turn");
+    runtime.broadcastEvent("session:turnEnded", [{ sessionId: "a", turnId: "a2", reason: "completed" }]);
+    t.mock.timers.tick(100);
+    assert.equal(runtime.listLoaded()[0].disposing, false, "another session still holds the plugin");
+    runtime.cancelSessionTools("b", "Stopped by user");
+    t.mock.timers.tick(100);
+  } finally {
+    t.mock.timers.reset();
+  }
+  assert.equal((await reloaded.promise).ok, true);
+  const changes = audit.filter(event => event.api === "plugin.watch.changed");
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].sourcePath, "main.js");
+  assert.equal(changes[0].trigger, "source_changed");
+  assert.equal(runtime.getTools().find(entry => entry.name === "probe").description, "After turn");
+});
+
+test("explicit reload replaces a plugin held by a thinking turn", { timeout: 5000 }, async t => {
+  const { runtime, tool, dir } = await fixture(t, async () => ({}));
+  await tool.execute({}, { sessionId: "active", turnId: "thinking" });
+  writeFileSync(join(dir, "main.js"), PLUGIN.replace("Probe invocation isolation", "Manual replacement"));
+  await runtime.loadFromPath(dir, ["agent.tool.register", "desktop.control", "session.read"]);
+  const replacement = runtime.getTools().find(entry => entry.name === "probe");
+  assert.equal(replacement.description, "Manual replacement");
+  assert.equal((await replacement.execute({}, { sessionId: "active", turnId: "thinking" })).sessionId, "active");
+});
+
+test("turn holds survive individual tool completion but not terminal events or owner disposal", () => {
+  const registry = new PluginToolInvocations();
+  const owner = {};
+  const old = registry.begin(owner, { pluginId: "p", sessionId: "s", turnId: "old", toolName: "probe" });
+  registry.finish(old);
+  assert.equal(registry.isBusy(owner), true);
+  const next = registry.begin(owner, { pluginId: "p", sessionId: "s", turnId: "new", toolName: "probe" });
+  registry.finish(next);
+  registry.endTurn("s", "old");
+  assert.equal(registry.isBusy(owner), true);
+  registry.endTurn("s", "new");
+  assert.equal(registry.isBusy(owner), false);
+  const pending = registry.begin(owner, { pluginId: "p", sessionId: "s", turnId: "last", toolName: "probe" });
+  registry.endTurn("s", "last");
+  assert.equal(registry.isBusy(owner), true, "late RPC still prevents automatic unload");
+  registry.finish(pending);
+  assert.equal(registry.isBusy(owner), false);
+  registry.finish(registry.begin(owner, { pluginId: "p", sessionId: "s", turnId: "dispose", toolName: "probe" }));
+  registry.cancelOwner(owner, "unload");
+  assert.equal(registry.isBusy(owner), false);
+});
 
 test("native file watching preserves in-flight plugin calls and reloads changed source afterwards", { timeout: 10000 }, async t => {
   const entered = deferred();
