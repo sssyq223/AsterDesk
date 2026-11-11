@@ -875,6 +875,17 @@ normal elapsed time and step count rather than an execution-failure label. This
 preserves the unfinished content and viewport instead of collapsing the
 transcript back to the turn's earlier user request.
 
+Desktop turn clocks have a one-pixel theme-border divider spanning the prose
+column. It sits at the bottom of the existing clock slot, leaving breathing
+room below the elapsed label. The divider-to-first-content line-box gap equals
+the original elapsed-label-to-body line-box gap: the 8px row gap plus half
+the unused height in the centered 34px clock slot, clamped at zero. With 14px
+text and 1.75 line height this is 12.75px; it follows the font size rather than
+adding an estimated optical adjustment. Pre-response waiting, the first visible
+tool and prose share that first-line position; tool-header vertical centering
+must not add another inset. Later tool rows keep their ordinary spacing.
+Hidden clocks and individual tool headers do not add duplicate dividers.
+
 `thinkingDisplayMode` defaults to `detailed`. In `compact`, reasoning text and
 excerpts are absent, active reasoning has a status indicator, and completed
 thinking rows disappear. Tools and intermediate text remain accessible; a

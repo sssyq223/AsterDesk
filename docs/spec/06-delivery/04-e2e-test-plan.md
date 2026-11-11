@@ -15342,6 +15342,25 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated coverage: `performance-diagnostics.test.mjs`. A short smoke test is
   not proof of three-to-four-hour stability; capture a day of real use separately.
 
+### Desktop elapsed divider (2026-11-10)
+
+- In light and dark themes, check the pre-response clock, active process and
+  settled/collapsed process. A subtle one-pixel rule spans the prose column,
+  sits at the bottom of the clock slot, and preserves the original elapsed
+  label-to-body line-box gap before the first content line.
+- Measure first prose, first tool label and waiting-model label offsets from
+  the rule in both themes and at narrow widths. All must equal the measured
+  elapsed-label-to-body gap in the reference layout without a rule (12.75px
+  at 14px text / 24.5px line height); transitions between these three
+  states keep the clock and first-line position fixed. Cover empty/hidden
+  thinking steps before the first tool and the collapsed final answer.
+- Expand the process and verify its existing control still works. Individual
+  tool headers and hidden timing headers must not introduce duplicate rules.
+- Run `test/fixtures/turn-divider-browser-check.cjs` from the desktop package
+  with `ASTERDESK_PLAYWRIGHT_PATH` pointing to Playwright after a desktop build.
+  It overlays current source styles on built tokens and compares actual line
+  boxes across five first-output paths, two themes, widths and font sizes.
+
 ### Subagent settlement in bounded history previews (2026-11-10)
 
 - Start three parallel children and receive their completed reports in separate

@@ -9,6 +9,12 @@
   --chat-transcript-line-height: calc(
     var(--text-base) * var(--chat-reading-leading)
   );
+  /* Preserve the original elapsed-label-to-body line-box gap: the ordinary
+   * row gap plus the lower half of the centered clock's unused height. */
+  --turn-first-content-gap: calc(
+    var(--chat-transcript-row-gap, 8px) +
+    max(0px, (var(--turn-process-header-height, 34px) - var(--chat-transcript-line-height)) / 2)
+  );
   /* Execution rows use the same vertical distance as one readable prose line. */
   --chat-transcript-gap: calc(
     var(--text-base) * var(--chat-reading-leading)
@@ -386,6 +392,46 @@
   font-size: var(--text-base);
   font-weight: var(--font-weight-normal);
   opacity: 1;
+}
+
+/* All first-output paths preserve the original elapsed-to-body spacing.
+ * The divider itself stays inside the fixed header; its following margin
+ * also works when a collapsed process is followed by a sibling answer. */
+.thread-content .turn-process > .tool-activity-header {
+  margin-bottom: calc(var(--turn-first-content-gap) - var(--chat-transcript-row-gap, 8px));
+}
+
+.thread-content .transcript-runtime-status:not([data-docked-prompt="true"]) {
+  --transcript-body-gap: var(--turn-first-content-gap);
+}
+
+.thread-content .turn-process:has(> .tool-activity-header) > .turn-process-runtime-phase,
+.thread-content .turn-process:has(> .tool-activity-header) > .turn-process-body > .turn-process-runtime-phase:first-child {
+  margin-top: 0;
+}
+
+/* An ordinary tool header normally has a taller click target. At the first
+ * output position its text must share the prose/wait line box, without an
+ * extra vertical centering inset. Later tool rows keep their usual geometry. */
+.thread-content .turn-process:has(> .tool-activity-header) > .turn-process-body
+  > .turn-process-step:nth-child(1 of :not([hidden]):not(:empty))
+  > .tool-activity-group > .tool-activity-header {
+  height: var(--chat-transcript-line-height);
+  min-height: var(--chat-transcript-line-height);
+  padding-block: 0;
+}
+
+.thread-content :is(
+  .turn-process > .tool-activity-header,
+  .transcript-runtime-timing
+)::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--ds-border-default);
+  pointer-events: none;
 }
 
 /* Thinking uses the same transcript ink as ordinary tool rows. The muted token
