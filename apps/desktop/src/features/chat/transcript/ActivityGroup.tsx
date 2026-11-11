@@ -151,6 +151,20 @@ function toolBatchActions(items: readonly ActivityItem[]): ToolAction[] {
   }
   return actions;
 }
+function activityToolLabel(message: ActivityItem["message"], running: boolean, t: Translate): string {
+  const memory = memoryToolDisplay(message, t);
+  if (memory) return memory.label;
+  const browser = getBrowserToolAction(message.toolName, message.toolArgs);
+  if (browser) return t(`chat.${running ? "browserActionRunning" : "browserAction"}.${browser}`);
+  const action = getToolAction(message.toolName);
+  return t(running ? TOOL_RUNNING_KEYS[action] : TOOL_ACTION_KEYS[action]);
+}
+
+function toolBatchLabels(items: readonly ActivityItem[], running: boolean, t: Translate): string[] {
+  return [...new Set(items.flatMap((item) => item.kind === "tool"
+    ? [activityToolLabel(item.message, running, t)] : []))];
+}
+
 function waitingSubagentActionLabel(
   agent: AgentActivityAgent,
   t: Translate,
@@ -458,17 +472,15 @@ export const ActivityGroup = memo(function ActivityGroup({
     );
   } else if (live && lastItem?.kind === "tool") {
     label = [
-      t(TOOL_RUNNING_KEYS[getToolAction(lastItem.message.toolName)]),
+      activityToolLabel(lastItem.message, true, t),
       liveOperationDetail,
     ].filter(Boolean).join(" · ");
   } else if (live && lastItem?.kind === "thinking") {
     label = thinkingLiveDetail;
   } else if (!onlyThinking && !hasSubagentTopology) {
-    const actionKeys = batchActions.map((action) =>
-      live ? TOOL_RUNNING_KEYS[action] : TOOL_ACTION_KEYS[action],
-    );
-    label = actionKeys.length
-      ? actionKeys.map((key) => t(key)).join("、")
+    const actionLabels = toolBatchLabels(renderedItems, live, t);
+    label = actionLabels.length
+      ? actionLabels.join("、")
       : t(live ? "chat.toolBatchRunning" : "chat.toolBatchCompleted");
   } else {
     label = onlyThinking
@@ -480,8 +492,7 @@ export const ActivityGroup = memo(function ActivityGroup({
     if (live && currentMemory) {
       label = [currentMemory.label, currentMemory.summary].filter(Boolean).join(" · ");
     } else if (!live && renderedItems.some((item) => item.kind === "tool" && memoryToolDisplay(item.message, t))) {
-      label = [...new Set(renderedItems.flatMap((item) => item.kind === "tool"
-        ? [memoryToolDisplay(item.message, t)?.label ?? t(TOOL_ACTION_KEYS[getToolAction(item.message.toolName)])] : []))].join("、");
+      label = toolBatchLabels(renderedItems, false, t).join("、");
     }
   }
   // While a batch is live, the collapsed header is a live ticker: show the
@@ -489,7 +500,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   // the compact completed-action summary.
   const headerLabel = !live && !open && !hasSubagentTopology && !onlyThinking && batchActions.length > 0
     && !renderedItems.some((item) => item.kind === "tool" && memoryToolDisplay(item.message, t))
-    ? batchActions.map((action) => t(TOOL_ACTION_KEYS[action])).join("、")
+    ? toolBatchLabels(renderedItems, false, t).join("、")
     : label;
   // While a batch is live, use the latest concrete tool action icon. This keeps
   // Read/File and Bash/Terminal icons stable even when the group has mixed rows.

@@ -851,6 +851,13 @@ reading surface of the workstation.
 
 ### Turn process and thinking display
 
+Folded browser activity uses the same localized operation names as individual
+tool rows, including running and completed screenshot, navigation, snapshot,
+click, fill, script, console and protocol operations. A recognized browser call
+without a target has no argument suffix; it must not fall back to raw action
+JSON. Mixed completed batches retain distinct browser operations in first-seen
+order. Raw arguments and scripts remain available in expanded details.
+
 Activity-group headers remain live while folded, but their tool/detail subtree
 is not mounted until the first expansion. After a collapse's 180ms transition,
 React Activity hides the retained detail layout and releases its effects and

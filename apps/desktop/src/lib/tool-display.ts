@@ -444,6 +444,10 @@ export function getToolSummaryValue(
 
 export function getToolSummary(toolName: string | undefined, args: unknown) {
   const action = getToolAction(toolName);
+  // A recognized browser action is already named by the row label. With no
+  // target (for example a screenshot), leave its suffix empty rather than
+  // falling back to raw arguments. Parse string envelopes the same way.
+  if (getBrowserToolAction(toolName, args)) return getBrowserToolTarget(args);
   if (args && typeof args === "object") {
     const record = args as Record<string, unknown>;
     const key = getToolSummaryKey(toolName, args);

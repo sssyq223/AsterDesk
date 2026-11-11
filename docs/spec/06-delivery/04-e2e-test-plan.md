@@ -15361,6 +15361,19 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated coverage: `performance-diagnostics.test.mjs`. A short smoke test is
   not proof of three-to-four-hour stability; capture a day of real use separately.
 
+### Folded browser operation labels (2026-11-11)
+
+- A running Browser screenshot with only `{ "action": "screenshot" }` shows
+  the localized screenshot action in the folded group, with no JSON suffix;
+  completion uses the matching completed label both folded and expanded.
+- Cover navigation, page structure, click, fill, evaluate, console and protocol
+  calls with object/string arguments and namespaced tool names. Preserve useful
+  targets; scripts and raw arguments stay in expanded details.
+- Mix screenshot, click, shell and memory operations: completed labels retain
+  distinct operations in order without reducing browser actions to "fetched".
+- Automated coverage: `browser-activity-labels.test.mjs`, existing tool-display
+  and memory-tool-display tests.
+
 ### Desktop elapsed divider (2026-11-10)
 
 - In light and dark themes, check the pre-response clock, active process and
