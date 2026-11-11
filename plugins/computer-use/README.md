@@ -4,9 +4,24 @@ PI-Desktop 的 Windows 桌面控制插件，附带 Office 知识和应用操作�
 
 ## 安装
 
-Import `dist/cn.star.computer-use-0.5.9.piplug`, then fully quit AsterDesk
+Import `dist/cn.star.computer-use-0.5.10.piplug`, then fully quit AsterDesk
 (including the tray process) and reopen it. For a development plugin, reload
 the plugin and start a new conversation to load the updated skills.
+
+### 0.5.10
+
+- Clear the Escape marker when control ends or the plugin stops/unloads, even
+  if the helper has already exited. Remove shutdown/heartbeat/owner markers
+  after verified teardown; a timeout keeps the shutdown request for the helper.
+- Ignore orphaned markers left by older versions before first discovery. A
+  pending press from a recently owned frame still survives process replacement.
+- Reject late Escape stdout from an old helper and prevent old teardown from
+  deleting a replacement frame's markers. Disk cleanup does not reset an actual
+  in-process emergency-stop latch or permit queued calls to resume.
+- Interrupted results consistently report `retry_safe=false` and `next_step=stop`.
+
+These fixes require only a plugin reload. The host update described for 0.5.9
+is still required for automatic-reload protection during model thinking.
 
 ### 0.5.9
 

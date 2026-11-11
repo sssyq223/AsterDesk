@@ -55,6 +55,7 @@ class ControlBanner {
     this._dir = null;
     this._heartbeat = null;
     this._consumedEscape = "";
+    this._generation = 0;
   }
 
   get active() {
@@ -154,6 +155,7 @@ class ControlBanner {
       this._onEsc = onEsc;
       return;
     }
+    this._generation++;
 
     // A frame started by a process that has since been replaced. This is the case the
     // whole file channel exists for, and the one a plain "do I hold a child" check
@@ -235,6 +237,7 @@ class ControlBanner {
     if (child.stdout) {
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (chunk) => {
+        if (this.child !== child) return;
         this.buf += chunk;
         for (;;) {
           const i = this.buf.indexOf("\n");
@@ -290,15 +293,32 @@ class ControlBanner {
   takeEscape() {
     const marker = this._read(FILES.escape);
     if (!marker || marker === this._consumedEscape) return 0;
+    if (!this.active) {
+      // An unhandled press survives a process replacement only while its frame
+      // has a recent owner record. A cold task must not consume orphaned files.
+      const owner = this._read(FILES.owner);
+      const beat = Number(this._read(FILES.heartbeat));
+      const age = Date.now() - beat;
+      if (!owner || !Number.isFinite(beat) || beat <= 0 || age < 0 || age >= DEFAULT_STALE_MS) {
+        this.clearEscape();
+        return 0;
+      }
+    }
     this._consumedEscape = marker;
     const at = Number(marker);
     return Number.isFinite(at) ? at : Date.now();
   }
 
+  clearEscape() {
+    this._consumedEscape = this._read(FILES.escape) || this._consumedEscape;
+    this._remove(FILES.escape);
+  }
+
   /** Ask the frame to leave. Safe to call with no frame up. */
   stop() {
     const child = this.child;
-    const adopted = this._adoptedPid;
+    const adopted = this._adoptedPid || (!child ? this._read(FILES.owner) : null);
+    this._generation++;
     this.child = null;
     this._adoptedPid = null;
     this._stopHeartbeat();
@@ -306,6 +326,8 @@ class ControlBanner {
     // for the case where this process spawned it; an adopted frame has no handle here
     // at all, and the marker is the only way to reach it.
     this._write(FILES.stop, String(Date.now()));
+    this.clearEscape();
+    this._remove(FILES.heartbeat);
     this._remove(FILES.owner);
     if (child) {
       try {
@@ -328,6 +350,19 @@ class ControlBanner {
   }
 
   drain(timeoutMs = 2000) {
+    const generation = this._generation;
+    return this._drain(timeoutMs).then(result => {
+      // Keep the shutdown request on timeout. A late teardown must never clear
+      // the files of a replacement frame that started while we were waiting.
+      if (result.drained && !this.active && generation === this._generation) {
+        this.clearEscape();
+        for (const name of [FILES.stop, FILES.heartbeat, FILES.owner]) this._remove(name);
+      }
+      return result;
+    });
+  }
+
+  _drain(timeoutMs) {
     const child = this._exiting;
     const adoptedPid = this._exitingPid;
     this._exiting = null;

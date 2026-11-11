@@ -44,6 +44,15 @@
 
 ### E2E-CUA-WGC: Window capture without foreground activation
 
+- Escape-marker follow-up: seed a four-hour-old orphaned marker before the first
+  `list_apps`; discovery must succeed. Record a current press, verify the next
+  call is blocked without dispatch, then finish the turn and verify the marker
+  is gone while queued calls remain stopped. Cover late helper stdout, delayed
+  teardown versus a replacement frame, fresh cross-process press recovery and
+  matched/mismatched terminal events after helper exit. Run
+  `overlay-durability.test.js` and `input-lease.test.js` with inert native process
+  boundaries; they must never start a real overlay or send desktop input.
+
 - Discovery/query follow-up: launch a localized packaged app, list windows by
   its launch label, and find the editor plus owned save dialog. Reused HWND/PID
   with another executable must not inherit that alias; policy changes still

@@ -74,6 +74,18 @@ can restore an unexpectedly exited banner without sending app input. A consumed
 physical Escape prevents restoration. The native heartbeat remains a separate
 orphan-process guard, not an agent-idleness timer.
 
+Escape files are scoped to the control lifetime, not persistent user intent.
+Matching turn completion, explicit stop and plugin unload clear the Escape
+marker even if the helper has already exited. Verified teardown also removes
+shutdown, heartbeat and owner files; timeout retains the shutdown request.
+An old teardown cannot clear a newer frame's files, and late stdout from an old
+helper cannot interrupt its replacement. Before first discovery, an orphaned
+Escape marker without an active frame or recent owner/heartbeat is discarded.
+A recent unhandled press survives process replacement. Clearing disk markers
+never resets an in-process emergency-stop latch: queued calls remain blocked
+until explicit restart, and interrupted results report `retry_safe=false` with
+`next_step=stop` consistently.
+
 ## Short-task guidance and image presentation
 
 The core `computer-use` skill contains the ordinary observe/action/verify loop,

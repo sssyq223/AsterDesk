@@ -13,7 +13,7 @@ const routeProtocol = require("./route-protocol");
 const { captureWindow, driverMapping, driverPoint } = require("./window-capture");
 const { filterElements, queryBudget, queryView } = require("./tree-query");
 
-const PLUGIN_VERSION = "0.5.9";
+const PLUGIN_VERSION = "0.5.10";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;
@@ -398,7 +398,8 @@ function normalizeActionResult(result, action) {
   }
   return { ...result, structuredContent: { ...s, action_result: {
     schema_version: 1, action, delivery, ui_change: uiChange,
-    goal: matched ? "confirmed" : "unconfirmed", retry_safe: readOnly || delivery === "not_sent", evidence,
+    goal: matched ? "confirmed" : "unconfirmed",
+    retry_safe: s.do_not_retry !== true && s.retry_safe !== false && s.code !== "stopped_by_user" && (readOnly || delivery === "not_sent"), evidence,
     next_step: nextStepFor(action, delivery, uiChange, s, readOnly),
   } } };
 }
@@ -407,6 +408,7 @@ function normalizeActionResult(result, action) {
 // repeat itself. `delivery=not_sent` alone does not say whether the answer is
 // "dismiss the dialog", "re-observe" or "just try again".
 function nextStepFor(action, delivery, uiChange, s, readOnly) {
+  if (s.do_not_retry === true || s.code === "stopped_by_user") return "stop";
   if (["foreground_unavailable", "foreground_mismatch", "observation_required"].includes(s.code)) return "observe";
   if (readOnly) return "continue";
   if (delivery === "not_sent") {
@@ -4034,6 +4036,9 @@ class ComputerUseRuntime {
     this._controlDepth = 0;
     this.releaseInputLease();
     this._clearLeaseSweep();
+    // The helper may already have exited after Esc. Clear its durable signal
+    // even when no visible frame or input lease remains to tear down.
+    this.banner?.clearEscape?.();
     // Deliberately not lastInterrupt: the panel reads that as "已中断", and a
     // finished hand-over is not an interruption.
     //
