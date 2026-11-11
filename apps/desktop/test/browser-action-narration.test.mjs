@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   getBrowserElementLabel,
   getBrowserToolSite,
+  getBrowserToolTarget,
   humanizeBrowserElementLabel,
 } from "../src/lib/tool-display.ts";
 
@@ -42,6 +43,25 @@ test("a result without a label stays empty instead of inventing one", () => {
   assert.equal(getBrowserElementLabel({ ok: true }), "");
   assert.equal(getBrowserElementLabel(null), "");
   assert.equal(getBrowserElementLabel("nope"), "");
+});
+
+test("browser click results use the pointer's pre-action label through result envelopes", () => {
+  const payload = {action:"click",uid:"e11_25",pointer:{label:'button "生成内部开工通知单"',x:110,y:174},
+    labels:{},tree:'- e12_25 button "另一个按钮"'};
+  for (const result of [payload, {details:payload}, {result:payload},
+    {content:[{type:"text",text:JSON.stringify(payload)}]},
+    {content:[{type:"text",text:JSON.stringify({details:payload})}]}, JSON.stringify(payload)]) {
+    assert.equal(getBrowserElementLabel(result), "“生成内部开工通知单”按钮");
+  }
+  assert.equal(getBrowserElementLabel({uid:"e11_25",labels:{e11_25:'button "后续快照"'},pointer:{x:110,y:174}}), "");
+});
+
+test("opaque element IDs stay in details rather than browser row targets", () => {
+  for (const action of ["click","fill"]) {
+    assert.equal(getBrowserToolTarget({action,uid:"e11_25"}), "");
+    assert.equal(getBrowserToolTarget(JSON.stringify({action,uid:"e11_25"})), "");
+    assert.equal(getBrowserToolTarget({action,uid:"e11_25",url:"https://example.test/work"}), "https://example.test/work");
+  }
 });
 
 test("the site is resolved from the args or the resulting page", () => {

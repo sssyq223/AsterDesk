@@ -169,9 +169,16 @@ export function getBrowserElementLabel(result: unknown): string {
   for (const candidate of candidates) {
     const record = recordFromUnknown(candidate);
     if (!record) continue;
-    const label = record.label;
-    if (typeof label === "string" && label.trim()) {
-      return humanizeBrowserElementLabel(label);
+    for (const payload of [record, recordFromUnknown(record.details), recordFromUnknown(record.result)]) {
+      if (!payload) continue;
+      // Browser.click returns its pre-action target in pointer.label. The
+      // subsequent snapshot may describe a different page; never infer the
+      // clicked name from its regenerated IDs or labels map.
+      for (const label of [payload.label, recordFromUnknown(payload.pointer)?.label]) {
+        if (typeof label === "string" && label.trim()) {
+          return humanizeBrowserElementLabel(label);
+        }
+      }
     }
   }
   return "";
@@ -204,15 +211,13 @@ export function getBrowserToolTarget(args: unknown): string {
   const record = recordFromUnknown(args);
   if (!record) return "";
   const action = typeof record.action === "string" ? record.action : "";
-  // `url`/`path` name the page, `uid` names an element on it. Prefer the page so
-  // a row always states which site it is on, even for a click.
+  // Name the page when available. An opaque uid is only useful to the tool;
+  // without a human label, the row's action alone is the meaningful summary.
   for (const key of ["url", "path"]) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) return compact(value, 180);
     if (key === "url" && typeof value === "string") return "当前页面";
   }
-  const uid = record.uid;
-  if (typeof uid === "string" && uid.trim()) return compact(uid, 60);
   for (const key of ["method"]) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) return compact(value, 180);

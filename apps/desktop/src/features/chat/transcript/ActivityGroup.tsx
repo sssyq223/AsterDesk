@@ -43,6 +43,7 @@ import {
 import {
   formatToolDuration,
   getBrowserToolAction,
+  getBrowserElementLabel,
   getBrowserToolFavicon,
   getToolAction,
   getToolSummary,
@@ -121,6 +122,10 @@ export function activityItemDetail(item: ActivityItem): string {
   }
   if (lifecycleKindOf(item.message)) {
     return delegationRosterSummary(delegationRoster(item.message));
+  }
+  if (getBrowserToolAction(item.message.toolName, item.message.toolArgs)) {
+    return getBrowserElementLabel(item.message.toolResult) ||
+      getToolSummary(item.message.toolName, item.message.toolArgs);
   }
   return getToolAction(item.message.toolName) === "run"
     ? getToolSummaryValue(item.message.toolName, item.message.toolArgs)

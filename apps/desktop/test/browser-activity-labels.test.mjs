@@ -5,10 +5,11 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 import { zhCN } from "../../../packages/i18n/src/locales/zh-CN/index.ts";
-import { getBrowserToolAction, getToolAction, getToolSummary } from "../src/lib/tool-display.ts";
+import { getBrowserToolAction, getBrowserElementLabel, getToolAction, getToolSummary } from "../src/lib/tool-display.ts";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { memoryToolDisplay } = await import("../src/lib/memory-tool-display.ts");
+const { lifecycleKindOf } = await import("../src/lib/subagent-topology.ts");
 
 // Exercise the actual collapsed-group label selectors without mounting the
 // transcript's store, timers or native tool services. Keep translation real.
@@ -20,12 +21,12 @@ function declarations(file, names) {
     (ts.isVariableStatement(node) && node.declarationList.declarations.some(d => names.includes(d.name.getText(ast))))
   ).map(node => node.getText(ast)).join("\n");
 }
-const selectors = declarations("../src/features/chat/transcript/ActivityGroup.tsx", ["activityToolLabel", "toolBatchLabels"]);
+const selectors = declarations("../src/features/chat/transcript/ActivityGroup.tsx", ["activityToolLabel", "toolBatchLabels", "activityItemDetail"]);
 const keys = declarations("../src/features/chat/transcript/shared.tsx", ["TOOL_RUNNING_KEYS", "TOOL_ACTION_KEYS"]);
 const code = ts.transpileModule(keys + "\n" + selectors, {
   compilerOptions: {module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
 }).outputText;
-const context = vm.createContext({ exports:{}, getBrowserToolAction, getToolAction, memoryToolDisplay });
+const context = vm.createContext({ exports:{}, getBrowserToolAction, getBrowserElementLabel, getToolAction, getToolSummary, memoryToolDisplay, lifecycleKindOf });
 vm.runInContext(code, context);
 const t = (key, options = {}) => {
   const value = key.split(".").reduce((value, part) => value?.[part], zhCN) ?? key;
@@ -65,8 +66,15 @@ test("completed mixed batches retain distinct browser actions in first-seen orde
 
 test("browser targets stay useful while scripts stay in expanded details", () => {
   assert.equal(getToolSummary("Browser", {action:"navigate",url:"https://example.test"}),"https://example.test");
-  assert.equal(getToolSummary("Browser", JSON.stringify({action:"click",uid:"e12"})),"e12");
+  assert.equal(getToolSummary("Browser", JSON.stringify({action:"click",uid:"e12"})),"");
   assert.equal(getToolSummary("Browser", {action:"evaluate",expression:"document.title"}),"当前页面");
   assert.equal(getToolSummary("Bash", {command:"echo ok"}),"echo ok");
   assert.match(getToolSummary("Fetch", {action:"screenshot"}), /screenshot/);
+});
+
+test("folded browser details omit IDs while pending and prefer the reported button name", () => {
+  const row = message("click", "running", {toolArgs:{action:"click",uid:"e11_25"}});
+  assert.equal(context.activityItemDetail({kind:"tool",message:row}), "");
+  const completed = {...row,toolStatus:"success",toolResult:{details:{pointer:{label:'button "生成通知单"'}}}};
+  assert.equal(context.activityItemDetail({kind:"tool",message:completed}), "“生成通知单”按钮");
 });

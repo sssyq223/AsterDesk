@@ -857,6 +857,10 @@ click, fill, script, console and protocol operations. A recognized browser call
 without a target has no argument suffix; it must not fall back to raw action
 JSON. Mixed completed batches retain distinct browser operations in first-seen
 order. Raw arguments and scripts remain available in expanded details.
+Opaque browser element IDs are never a collapsed-row target. Use the result's
+pre-action element label, including `pointer.label` for clicks, in both the
+activity preview and individual tool row. Without a label, show the action and
+available page context only; never infer a clicked name from a later snapshot.
 
 Activity-group headers remain live while folded, but their tool/detail subtree
 is not mounted until the first expansion. After a collapse's 180ms transition,

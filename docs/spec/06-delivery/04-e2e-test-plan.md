@@ -15373,6 +15373,11 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   distinct operations in order without reducing browser actions to "fetched".
 - Automated coverage: `browser-activity-labels.test.mjs`, existing tool-display
   and memory-tool-display tests.
+- Click/fill with only an opaque uid must not expose that uid while pending.
+  A click result with `pointer.label` must display the control's readable name
+  through direct, details and text envelopes; ignore regenerated post-action
+  snapshot IDs when determining what was clicked. Verify both the group preview
+  and tool-row label selector with `browser-action-narration.test.mjs`.
 
 ### Desktop elapsed divider (2026-11-10)
 
