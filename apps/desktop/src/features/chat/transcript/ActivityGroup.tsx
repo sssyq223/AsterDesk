@@ -43,6 +43,7 @@ import {
 import {
   formatToolDuration,
   getBrowserToolAction,
+  getSessionTaskAction,
   getBrowserElementLabel,
   getBrowserToolFavicon,
   getToolAction,
@@ -159,6 +160,8 @@ function toolBatchActions(items: readonly ActivityItem[]): ToolAction[] {
 function activityToolLabel(message: ActivityItem["message"], running: boolean, t: Translate): string {
   const memory = memoryToolDisplay(message, t);
   if (memory) return memory.label;
+  const sessionAction = getSessionTaskAction(message.toolName, message.toolArgs);
+  if (sessionAction) return t(`chat.${running ? "sessionTaskActionRunning" : "sessionTaskAction"}.${sessionAction}`);
   const browser = getBrowserToolAction(message.toolName, message.toolArgs);
   if (browser) return t(`chat.${running ? "browserActionRunning" : "browserAction"}.${browser}`);
   const action = getToolAction(message.toolName);

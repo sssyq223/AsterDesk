@@ -90,6 +90,32 @@ function recordFromUnknown(value: unknown): Record<string, unknown> | null {
   }
 }
 
+const SESSION_TASK_ACTIONS = ["models", "spawn", "send", "status", "list", "result", "wait", "supervise", "accept", "cancel"] as const;
+export type SessionTaskAction = typeof SESSION_TASK_ACTIONS[number];
+
+/** Session orchestration is one tool whose action determines its readable label. */
+export function getSessionTaskAction(toolName: string | undefined, args: unknown): SessionTaskAction | null {
+  const name = bareToolName(toolName);
+  if (name !== "sessiontask" && name !== "pluginpisessionorchestratorsessiontask") return null;
+  const action = recordFromUnknown(args)?.action;
+  return typeof action === "string" && (SESSION_TASK_ACTIONS as readonly string[]).includes(action)
+    ? action as SessionTaskAction : null;
+}
+
+function sessionTaskSummary(action: SessionTaskAction, args: unknown): string {
+  const record = recordFromUnknown(args);
+  if (!record) return "";
+  const keys = action === "spawn" ? ["title", "task"]
+    : action === "send" || action === "supervise" ? ["message"]
+      : action === "accept" ? ["note"] : [];
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return compact(value, 120);
+  }
+  // Model/provider keys, session IDs and raw argument envelopes belong in details.
+  return "";
+}
+
 /** Browser calls carry their meaning in `args.action`, not in a path/query. */
 export function getBrowserToolAction(
   toolName: string | undefined,
@@ -449,6 +475,8 @@ export function getToolSummaryValue(
 
 export function getToolSummary(toolName: string | undefined, args: unknown) {
   const action = getToolAction(toolName);
+  const sessionAction = getSessionTaskAction(toolName, args);
+  if (sessionAction) return sessionTaskSummary(sessionAction, args);
   // A recognized browser action is already named by the row label. With no
   // target (for example a screenshot), leave its suffix empty rather than
   // falling back to raw arguments. Parse string envelopes the same way.

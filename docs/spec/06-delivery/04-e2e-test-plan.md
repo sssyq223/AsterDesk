@@ -15377,6 +15377,20 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   focus during preparation aborts dispatch. Foreign/deleted targets never fall
   back to the current conversation.
 
+### SessionTask operation labels (2026-11-11)
+
+- Replay `SessionTask {action: "models"}`: both the activity header and tool row
+  show a localized available-model lookup, with no JSON suffix.
+- Replay `spawn` with a provider-qualified model key and task title: show the
+  localized worker-start action and bounded title, never the model UUID or raw
+  envelope. Completion means the spawn call settled, not that the worker ended.
+- Exercise all ten supported actions, object/string arguments, namespaced
+  names, running/settled labels and all shipped locales. Completed groups retain
+  distinct actions in first-seen order; waits do not imply task completion.
+- IDs-only calls have no suffix; original arguments remain available through
+  expanded details. Unrelated tools retain existing classification and display.
+- Automated selectors and summaries: `session-task-display.test.mjs`.
+
 ### Folded browser operation labels (2026-11-11)
 
 - A running Browser screenshot with only `{ "action": "screenshot" }` shows

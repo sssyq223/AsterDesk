@@ -23,6 +23,7 @@ import {
   formatToolDuration,
   getToolAction,
   getBrowserToolAction,
+  getSessionTaskAction,
   getBrowserToolResultSummary,
   getBrowserElementLabel,
   getBrowserToolFavicon,
@@ -189,7 +190,10 @@ export const ToolRow = memo(function ToolRow({
     collapseDisclosure();
   }, [collapseDisclosure, onUserInteraction]);
   const memoryDisplay = memoryToolDisplay(message, t);
-  const actionLabel = memoryDisplay?.label ?? (browserAction
+  const sessionAction = getSessionTaskAction(message.toolName, message.toolArgs);
+  const actionLabel = memoryDisplay?.label ?? (sessionAction
+    ? t(`chat.${status === "running" ? "sessionTaskActionRunning" : "sessionTaskAction"}.${sessionAction}`)
+    : browserAction
     ? t(
         status === "running"
           ? `chat.browserActionRunning.${browserAction}`

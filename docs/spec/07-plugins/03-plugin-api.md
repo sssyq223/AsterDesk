@@ -8,6 +8,21 @@ in private plugin settings, and refreshes an active theme without selecting a
 new theme or reloading the renderer. It never accepts stylesheet text, URLs,
 selectors, images, fonts, or arbitrary property names.
 
+## SessionTask transcript labels
+
+Desktop recognizes the session-orchestrator plugin's `SessionTask` actions in
+both standalone tool rows and collapsed activity groups. `models`, `spawn`,
+`send`, `status`, `list`, `result`, `wait`, `supervise`, `accept`, and `cancel`
+use localized operation labels for running and settled calls. A settled spawn
+label describes starting a worker, not completing the worker's task; a settled
+wait describes ending the wait, not task success.
+
+The collapsed suffix uses a bounded task title (or task brief), sent message,
+or review note where applicable. Model/provider keys, session/message IDs,
+flags, and raw argument objects stay in expanded details. Object and serialized
+arguments have the same presentation. This is display-only: it does not alter
+arguments, receipts, execution status, or native `Task` topology classification.
+
 ## 1. Design principles
 
 1. Small and stable
