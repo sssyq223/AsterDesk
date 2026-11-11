@@ -67,6 +67,7 @@ pub struct AppState {
     /// Session-scoped Read/Edit snapshot store (ADR 0087). Interior mutex so
     /// tool execution does not hold the AppState lock.
     pub hashline: crate::tools::HashlineStore,
+    pub processes: crate::tools::process::ProcessRegistry,
 }
 
 impl AppState {
@@ -138,6 +139,7 @@ impl AppState {
             pending_permissions: HashMap::new(),
             pending_bash_aborts: HashMap::new(),
             hashline: crate::tools::HashlineStore::new(),
+            processes: crate::tools::process::ProcessRegistry::default(),
         })
     }
 
@@ -279,6 +281,7 @@ impl AppState {
 
     pub fn shutdown(&mut self) {
         self.shutting_down = true;
+        self.processes.shutdown();
         for sender in self.active_bash_cancellations.values() {
             let _ = sender.send(true);
         }

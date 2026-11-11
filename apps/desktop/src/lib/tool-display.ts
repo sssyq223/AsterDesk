@@ -116,6 +116,14 @@ function sessionTaskSummary(action: SessionTaskAction, args: unknown): string {
   return "";
 }
 
+/** Only the builtin managed-process tool owns these lifecycle labels. */
+export function getProcessToolAction(toolName: string | undefined, args: unknown): "start" | "status" | "logs" | "stop" | "list" | null {
+  if (bareToolName(toolName) !== "process") return null;
+  const action = recordFromUnknown(args)?.action;
+  return typeof action === "string" && ["start", "status", "logs", "stop", "list"].includes(action)
+    ? action as "start" | "status" | "logs" | "stop" | "list" : null;
+}
+
 /** Browser calls carry their meaning in `args.action`, not in a path/query. */
 export function getBrowserToolAction(
   toolName: string | undefined,
@@ -482,6 +490,10 @@ export function getToolSummaryValue(
 
 export function getToolSummary(toolName: string | undefined, args: unknown) {
   const action = getToolAction(toolName);
+  if (getProcessToolAction(toolName, args)) {
+    const command = recordFromUnknown(args)?.command;
+    return typeof command === "string" ? compact(command, 180) : "";
+  }
   const sessionAction = getSessionTaskAction(toolName, args);
   if (sessionAction) return sessionTaskSummary(sessionAction, args);
   // A recognized browser action is already named by the row label. With no

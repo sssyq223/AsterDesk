@@ -645,3 +645,39 @@ Naming:
 - command allowlist / denylist
 - dry-run mode
 - apply patches after preview
+
+
+### Managed background commands: Process
+
+`Process` is an Agent-mode builtin, with the same high-risk permission gate as
+Bash. Its arguments are `action` (start/status/logs/stop/list), optional `command`
+(required by start), `processId` (required by status/logs/stop), and `maxBytes`
+(optional logs tail limit, 1..65536, default 16384 per stream). Host permission and
+session ownership remain authoritative; model-supplied risk cannot downgrade it.
+
+- Start uses the persisted session workspace and configured shell with the same
+  expected shell ID/dialect checks as Bash, including revalidation after approval.
+  Run a foreground command; do not detach it using shell backgrounding or WMI.
+- Return an opaque processId, supervised runner pid, status, timestamps, workspace,
+  shell ID and stdoutPath/stderrPath under session scratch. `lifetime=host` and
+  `readiness=not_checked` distinguish a successful launch from service readiness.
+- The host retains the process tree across RPC completion, AI turn completion,
+  turn cancellation and session switching. Process.stop or host shutdown kills
+  the tree. Natural command exit also cleans up remaining descendants.
+- A start cancelled before handoff must not leave an owned process alive. After
+  handoff the launch cancellation registration is removed. Stop is idempotent;
+  bounded waiting may return stopping instead of falsely reporting stopped.
+- Only the owning session can inspect/log/stop a process. IDs from other sessions
+  or past host lifetimes return PROCESS_NOT_FOUND; arbitrary OS PID operations
+  are unsupported. List returns only that session's retained registry entries.
+- Limits: 4 active per session, 16 per host, 64 retained registry records. Only
+  terminal records may be evicted. Each output stream retains a 64 KiB memory
+  tail and a wrapping 1 MiB disk log; tail reads and output collection are bounded.
+  stdout/stderr paths remain in scratch after registry eviction until ordinary
+  scratch/session cleanup. This is not a persistent service or restart policy.
+- Bash remains a one-shot tool. Its model-facing description explicitly states
+  descendant cleanup at completion/timeout/abort and directs persistent workloads
+  to Process in Agent mode. Hidden windows and output redirection do not detach
+  a command from Bash ownership.
+
+See [managed-background-process-tool](../../adr/managed-background-process-tool.md).

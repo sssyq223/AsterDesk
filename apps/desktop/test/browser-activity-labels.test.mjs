@@ -5,7 +5,7 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 import { zhCN } from "../../../packages/i18n/src/locales/zh-CN/index.ts";
-import { getBrowserToolAction, getBrowserToolTitle, getBrowserElementLabel, getSessionTaskAction, getToolAction, getToolSummary } from "../src/lib/tool-display.ts";
+import { getBrowserToolAction, getBrowserToolTitle, getBrowserElementLabel, getSessionTaskAction, getProcessToolAction, getToolAction, getToolSummary } from "../src/lib/tool-display.ts";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { memoryToolDisplay } = await import("../src/lib/memory-tool-display.ts");
@@ -26,7 +26,7 @@ const keys = declarations("../src/features/chat/transcript/shared.tsx", ["TOOL_R
 const code = ts.transpileModule(keys + "\n" + selectors, {
   compilerOptions: {module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
 }).outputText;
-const context = vm.createContext({ exports:{}, getBrowserToolAction, getBrowserToolTitle, getBrowserElementLabel, getSessionTaskAction, getToolAction, getToolSummary, memoryToolDisplay, lifecycleKindOf });
+const context = vm.createContext({ exports:{}, getBrowserToolAction, getBrowserToolTitle, getBrowserElementLabel, getSessionTaskAction, getProcessToolAction, getToolAction, getToolSummary, memoryToolDisplay, lifecycleKindOf });
 vm.runInContext(code, context);
 const t = (key, options = {}) => {
   const value = key.split(".").reduce((value, part) => value?.[part], zhCN) ?? key;
@@ -120,4 +120,15 @@ test("bundled Browser accepts a purpose without changing the executed operation"
   assert.equal(JSON.stringify(calls),JSON.stringify([{expression:"document.title"}]));
   assert.equal(result.page.title,"Contract workbench");
   assert.equal(result.result.value,23);
+});
+
+
+test("managed process calls use lifecycle labels rather than raw JSON or IDs", () => {
+  for (const action of ["start","status","logs","stop","list"]) {
+    const row={id:action,role:"tool",toolName:"Process",toolArgs:{action,processId:"opaque"},toolStatus:"running"};
+    assert.equal(context.activityToolLabel(row,true,t),zhCN.chat.processActionRunning[action]);
+    assert.equal(context.activityToolLabel(row,false,t),zhCN.chat.processAction[action]);
+    assert.equal(getToolSummary(row.toolName,row.toolArgs),"");
+  }
+  assert.equal(getToolSummary("Process",{action:"start",command:"npm run dev"}),"npm run dev");
 });

@@ -25,6 +25,7 @@ import {
   getBrowserToolAction,
   getBrowserToolTitle,
   getSessionTaskAction,
+  getProcessToolAction,
   getBrowserToolResultSummary,
   getBrowserElementLabel,
   getBrowserToolFavicon,
@@ -193,7 +194,9 @@ export const ToolRow = memo(function ToolRow({
   const memoryDisplay = memoryToolDisplay(message, t);
   const sessionAction = getSessionTaskAction(message.toolName, message.toolArgs);
   const browserTitle = getBrowserToolTitle(message.toolName, message.toolArgs);
-  const actionLabel = memoryDisplay?.label ?? (browserTitle || (sessionAction
+  const processAction = getProcessToolAction(message.toolName, message.toolArgs);
+  const processLabel = processAction ? t(`chat.${status === "running" ? "processActionRunning" : "processAction"}.${processAction}`) : "";
+  const actionLabel = memoryDisplay?.label ?? (browserTitle || processLabel || (sessionAction
     ? t(`chat.${status === "running" ? "sessionTaskActionRunning" : "sessionTaskAction"}.${sessionAction}`)
     : browserAction
     ? t(

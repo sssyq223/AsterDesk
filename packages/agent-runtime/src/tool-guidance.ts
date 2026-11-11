@@ -22,7 +22,7 @@ export function commandShellGuidance(shell: CommandShellOption, scratchDir?: str
 }
 
 export function commandShellToolDescription(shell: CommandShellOption): string {
-  return `Run a non-interactive ${shell.label} command in the workspace root. Use ${shell.dialect} syntax; the tool name Bash does not select the shell.`;
+  return `Run a non-interactive ${shell.label} command in the workspace root. Use ${shell.dialect} syntax; the tool name Bash does not select the shell. This is a one-shot command: completion, timeout and abort clean up owned descendants. For a persistent server or watcher use Process start with a foreground command; Start-Process, hidden windows and redirected output do not detach ownership. Process runs until explicit stop, command exit or app/host exit.`;
 }
 
 /** Location policy is independent of shell availability (e.g. Write-only delegates). */

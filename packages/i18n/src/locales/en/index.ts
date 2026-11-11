@@ -548,6 +548,8 @@ export const en = {
       accept: "Recording task review",
       cancel: "Requesting task cancellation",
     },
+    processAction: { start: "Started background process", status: "Checked background process", logs: "Read process logs", stop: "Requested process stop", list: "Listed background processes" },
+    processActionRunning: { start: "Starting background process", status: "Checking background process", logs: "Reading process logs", stop: "Stopping background process", list: "Listing background processes" },
     browserAction: {
       navigate: "Opened page",
       snapshot: "Read page structure",

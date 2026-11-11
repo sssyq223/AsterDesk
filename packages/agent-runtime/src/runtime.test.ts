@@ -11546,3 +11546,39 @@ describe("confirmed context display pipeline", () => {
     } finally { await runtime.dispose(); }
   });
 });
+
+
+describe("Process builtin lifecycle", () => {
+  it("exposes a managed background tool only in Agent mode and documents Bash cleanup", async () => {
+    const agent=createRuntime(); const plan=createRuntime({mode:"plan"});
+    try {
+      const tools=(agent as any).agent.state.tools;
+      const process=tools.find((tool:any)=>tool.name==="Process");
+      expect(process).toBeDefined();
+      expect(process.parameters.properties.action.anyOf.map((s:any)=>s.const)).toEqual(["start","status","logs","stop","list"]);
+      expect(process.description).toContain("does not mean service readiness");
+      expect(tools.find((tool:any)=>tool.name==="Bash").description).toContain("clean up owned descendants");
+      expect((plan as any).agent.state.tools.some((tool:any)=>tool.name==="Process")).toBe(false);
+    } finally { await agent.dispose(); await plan.dispose(); }
+  });
+
+  it("pins the launch shell and stops forwarding turn abort after launch acknowledgement", async () => {
+    const host={call:vi.fn().mockResolvedValue({ok:true,content:{processId:"owned",status:"running",readiness:"not_checked"}})};
+    const runtime=createRuntime({host});
+    try {
+      const process=(runtime as any).agent.state.tools.find((tool:any)=>tool.name==="Process");
+      const abort=new AbortController();
+      const result=await process.execute("launch",{action:"start",command:"server"},abort.signal);
+      expect(host.call).toHaveBeenCalledWith("tools.execute",expect.objectContaining({toolName:"Process",
+        expectedCommandShellId:commandShell.id,expectedCommandShellDialect:commandShell.dialect,
+        args:{action:"start",command:"server"}}));
+      expect(result.details.processId).toBe("owned");
+      abort.abort();
+      expect(host.call.mock.calls.some(([method])=>method==="tools.abort")).toBe(false);
+      host.call.mockClear();
+      await process.execute("status",{action:"status",processId:"owned"});
+      const params=host.call.mock.calls.find(([method])=>method==="tools.execute")?.[1];
+      expect(params).not.toHaveProperty("expectedCommandShellId");
+    } finally { await runtime.dispose(); }
+  });
+});

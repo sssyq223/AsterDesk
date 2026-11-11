@@ -917,6 +917,7 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   "ReadContext",
   "Write",
   "Bash",
+  "Process",
   "memory_search",
   "memory_recall",
   "memory_get",
@@ -3190,6 +3191,8 @@ export class DesktopAgentRuntime {
           return `Apply one atomic structured edit to a file. Required: path, tag, and changes. Each change is replace (startLine/endLine/content), insert (afterLine/content), or delete (startLine/endLine). Content is plain final text; do not include PUT, CUT, diff headers, or line prefixes. Use one PatchEdit for a coherent function or block, then reread it. Host permissions, tag checks, path locks, and mutation failure limits still apply.`;
         case "Bash":
           return commandShellToolDescription(this.commandShell);
+        case "Process":
+          return `Manage this session's background commands using start, status, logs, stop or list. Start returns immediately and runs command with ${this.commandShell.label} (${this.commandShell.dialect}); use the same shell syntax as Bash. Run the server/watcher in the foreground: do not use Start-Process, &, nohup or WMI to detach it. The host owns it until Process stop, command exit or app/host exit; turn completion, Stop on the AI turn and session switching do not stop accepted processes. Use the returned processId (not an OS PID). Start/running does not mean service readiness: check logs and independently verify the endpoint. Logs are bounded tails; disk logs wrap at 1 MiB per stream. This is not an OS service and does not survive app restart.`;
         case ASK_TOOL_NAME:
           return "Ask the user one or more questions. Each question has selectable options and the desktop card always provides a custom user-input option; unanswered questions are returned as empty answers.";
         case IMAGE_GENERATION_TOOL_NAME:
@@ -3357,6 +3360,12 @@ export class DesktopAgentRuntime {
           },
         ),
       },
+      Process: {
+        action: Type.Union(["start", "status", "logs", "stop", "list"].map(value => Type.Literal(value))),
+        command: Type.Optional(Type.String({ description: "Foreground server/watcher command, required for start." })),
+        processId: Type.Optional(Type.String({ description: "Opaque Process ID from start/list, required for status/logs/stop." })),
+        maxBytes: Type.Optional(Type.Integer({ minimum: 1, maximum: 65536, description: "Maximum tail bytes per log stream; default 16384." })),
+      },
       Bash: {
         command: Type.String(),
         timeout: Type.Optional(
@@ -3483,6 +3492,7 @@ export class DesktopAgentRuntime {
         const hostToolName = hostCall.toolName;
         const hostParams = hostCall.args;
         const isBash = hostToolName === "Bash";
+        const isShellStart = isBash || (hostToolName === "Process" && isRecord(hostParams) && hostParams.action === "start");
         const timeoutMs = isBash ? commandTimeoutMs(params) : undefined;
         let progress = "";
         let progressDirty = false;
@@ -3528,7 +3538,7 @@ export class DesktopAgentRuntime {
             })
           : undefined;
         const abort = () => {
-          if (!isBash || abortRequested || settled) return;
+          if (!isShellStart || abortRequested || settled) return;
           abortRequested = true;
           abortPromise = this.host
             .call("tools.abort", {
@@ -3588,7 +3598,7 @@ export class DesktopAgentRuntime {
               toolName: hostToolName,
               args: hostParams,
               mode: this.mode,
-              ...(isBash
+              ...(isShellStart
                 ? {
                     expectedCommandShellId: this.commandShell.id,
                     expectedCommandShellDialect: this.commandShell.dialect,
@@ -4032,6 +4042,7 @@ export class DesktopAgentRuntime {
             "Read",
             ...(behaviorMode === "fast" ? ["ReadContext"] : []),
             "Bash",
+            "Process",
             behaviorMode === "fast" ? "PatchEdit" : "Edit",
             "Write",
             "Glob",

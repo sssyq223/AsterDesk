@@ -542,6 +542,8 @@ export const zhCN = {
       accept: "正在记录任务验收",
       cancel: "正在请求停止任务",
     },
+    processAction: { start: "已启动后台进程", status: "已查询后台进程", logs: "已读取进程日志", stop: "已请求停止后台进程", list: "已列出后台进程" },
+    processActionRunning: { start: "正在启动后台进程", status: "正在查询后台进程", logs: "正在读取进程日志", stop: "正在停止后台进程", list: "正在列出后台进程" },
     browserAction: {
       navigate: "已打开页面",
       snapshot: "已读取页面结构",

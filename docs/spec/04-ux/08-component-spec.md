@@ -3921,3 +3921,13 @@ inset. Keep 12px between a group header and its list, 20px before the next group
 and 8px between tiles. Subagents must not override that shared tile gap.
 Preserve existing row padding, typography, truncation, focus rings and controls;
 these spacing rules do not apply to other settings panels.
+
+
+### Managed Process tool rows
+
+Process calls use localized start/status/logs/stop/list labels in the individual
+row and activity group. A start may summarize the foreground command; lifecycle
+calls do not print raw JSON or opaque process IDs in the summary. Expanded
+results preserve the process handle, real status, exit code, timestamps and log
+paths/tails. A completed tool call means that management operation returned;
+it does not imply the managed background command has exited or become ready.

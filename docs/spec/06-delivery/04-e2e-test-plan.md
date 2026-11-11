@@ -15546,3 +15546,26 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   and browser-action-narration.test.mjs cover legacy fallbacks. Live packaged
   acceptance remains pending; no user browser interaction is required by these
   isolated checks.
+
+
+### Managed Process lifecycle (2026-11-11)
+
+- Start an isolated foreground listener using Process. Wait for a real readiness
+  marker and connect to its ephemeral port after the launch RPC has returned.
+  Start reports not_checked readiness; a running PID alone is not readiness.
+- Cancel the completed launch tool or finish/switch the AI turn: the listener
+  remains available. Process.stop closes its owned tree and is idempotent.
+  Closing the isolated host's stdin also cleans up an active listener.
+- Reject a foreign session's processId, durable Plan/Goal execution, a stale shell
+  dialect, and a start cancelled before approval/admission. No arbitrary PID stop.
+- Flood logs beyond the limits: retain a 64 KiB memory tail and no more than 1 MiB
+  disk per stream; maxBytes bounds the returned tail. Background commands do not
+  hold a normal tool admission slot after launch or emit unbounded UI output.
+- Runtime exposes Process in Agent mode, forwards expected shell identity on
+  start, and removes the abort listener after launch acknowledgement. Bash
+  description documents cleanup. Tool rows use localized lifecycle labels.
+- Automated: tools::process::tests, rpc::process_tests, process_host integration
+  test (Windows production hidden runner), runtime.test.ts Process builtin
+  lifecycle, and browser-activity-labels.test.mjs managed process labels.
+- Packaged desktop verification is deferred; do not stop a user's running app or
+  touch their database to perform these isolated tests.
