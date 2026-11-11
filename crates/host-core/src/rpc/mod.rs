@@ -2359,11 +2359,13 @@ async fn handle_request(
             Ok(json!({ "session": session }))
         }
         "session.delete" => {
+            let started = std::time::Instant::now();
             let id = params
                 .get("id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
             let st = state.lock().await;
+            let lock_wait_ms = started.elapsed().as_millis() as u64;
             if crate::assistant_identity::is_assistant(&st.db, id)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
             {
@@ -2371,9 +2373,17 @@ async fn handle_request(
             }
             let ok = sessions::delete_session(&st.db, id)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            let cleanup_started = std::time::Instant::now();
             if ok {
                 drop_session_side_data(&st, id);
             }
+            tracing::info!(
+                session_id = id,
+                lock_wait_ms,
+                side_cleanup_ms = cleanup_started.elapsed().as_millis() as u64,
+                total_ms = started.elapsed().as_millis() as u64,
+                "session delete rpc timing"
+            );
             Ok(json!({ "ok": ok }))
         }
         "session.rename" => {

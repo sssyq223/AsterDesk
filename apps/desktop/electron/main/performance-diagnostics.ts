@@ -27,7 +27,7 @@ export function sanitizePerformanceRecord(value: unknown): Record<string, unknow
   if (["keydown", "pointerdown", "click"].includes(row.inputKind as string)) clean.inputKind = row.inputKind;
   if (["Browser", "Tab", "GPU", "Utility", "other"].includes(row.processType as string)) clean.processType = row.processType;
   // Only fixed IPC operation paths, never renderer-provided channel-like text.
-  if (typeof row.operation === "string" && /^asterdesk\/(session\/(get|list)|agent\/(prompt|steer|stop|queue\/push)|composer\/pasteFiles)$/.test(row.operation)) clean.operation = row.operation;
+  if (typeof row.operation === "string" && /^asterdesk\/(session\/(get|list|delete)|agent\/(prompt|steer|stop|queue\/push)|composer\/pasteFiles)$/.test(row.operation)) clean.operation = row.operation;
   return clean;
 }
 

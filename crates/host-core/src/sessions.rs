@@ -2224,16 +2224,24 @@ pub fn configure_session_with_thinking(
 }
 
 pub fn delete_session(db: &Database, id: &str) -> Result<bool> {
+    let started = std::time::Instant::now();
     let n = db
         .conn()
         .prepare_cached("DELETE FROM sessions WHERE id = ?1")?
         .execute(params![id])?;
+    let database_ms = started.elapsed().as_millis() as u64;
     if n > 0 {
         // Here rather than in the RPC handler so every deletion path (UI,
         // failed scheduled-run cleanup) also drops the transcript files.
         invalidate_transcript_layout(id);
         transcripts::remove_session_files(db.data_dir(), id);
     }
+    tracing::info!(
+        session_id = id,
+        database_ms,
+        transcript_cleanup_ms = (started.elapsed().as_millis() as u64).saturating_sub(database_ms),
+        "session delete storage timing"
+    );
     Ok(n > 0)
 }
 

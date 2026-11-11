@@ -123,6 +123,8 @@ export type AppState = {
   healthOk: boolean;
   settings?: AppSettings;
   sessions: SessionSummary[];
+  /** Hide pending deletions; retain successful tombstones against stale list replies. */
+  sessionDeletionStates: import("../lib/session-deletion").SessionDeletionStates;
   /** Renderer-owned conversation presentation metadata. */
   sessionMeta: Record<string, SessionMeta>;
   sessionView: SessionView;

@@ -15377,6 +15377,21 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   focus during preparation aborts dispatch. Foreign/deleted targets never fall
   back to the current conversation.
 
+### Responsive session deletion (2026-11-11)
+
+- Hold the delete RPC unresolved: the confirmed sidebar/archive row disappears
+  immediately, but its pins, drafts and transcript remain available for rollback.
+  A duplicate request for the same ID must not call the backend twice.
+- Reject deletion after another session is opened and the list refreshes: restore
+  only the deleted row, retain its metadata, and preserve the newer active view.
+- Resolve deletion: clean only that session, persist preferences, and navigate
+  without an additional list RPC. A stale list response cannot resurrect the row.
+- Observe `asterdesk/session/delete` diagnostics with positional session IDs;
+  main logs separate host/browser/outbox/runtime duration, and host logs split
+  database/transcript cleanup and lock-wait/side-file cleanup. No contents logged.
+- Automated coverage: `session-delete-latency.test.mjs`,
+  `performance-diagnostics.test.mjs`, and host transcript deletion tests.
+
 ### SessionTask operation labels (2026-11-11)
 
 - Replay `SessionTask {action: "models"}`: both the activity header and tool row

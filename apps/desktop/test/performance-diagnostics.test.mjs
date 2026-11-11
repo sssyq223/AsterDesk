@@ -11,6 +11,7 @@ register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const { sanitizePerformanceRecord, createPerformanceWriter } = await import('../electron/main/performance-diagnostics.ts');
 
 test('performance logs only accept fixed fields and enum values', () => {
+  assert.equal(sanitizePerformanceRecord({event:'rpc-end',operation:'asterdesk/session/delete',durationMs:2300}).operation,'asterdesk/session/delete');
   const clean = sanitizePerformanceRecord({ event:'sample', heapBytes:123, sessionId:'12345678-1234-1234-1234-123456789abc',
     phase:'waiting-model', content:'secret', args:{token:'secret'}, error:'secret', operation:'asterdesk/secret',
     lastRole:'secret', inputKind:'secret', durationMs:Infinity, rendererId:'secret' });
@@ -52,6 +53,16 @@ function fixture(sendOverride) {
     tick:async(ms)=>{now+=ms;for(const x of [...intervals.values()])if(x.ms===ms)x.fn();await new Promise(setImmediate)},
     longTask:()=>observe({getEntries:()=>[{duration:400}]}),enter:()=>listeners.get('keydown')(new KeyboardEvent())};
 }
+
+test('delete RPC timing accepts positional session IDs without capturing message content',async()=>{
+  const f=fixture();
+  const id='12345678-1234-1234-1234-123456789abc';
+  const finish=f.exports.beginPerformanceRpc('asterdesk/session/delete',id);
+  assert.equal(typeof finish,'function');
+  await f.tick(5000);finish(true);await f.tick(5000);
+  const row=f.sent.flat().find(row=>row.event==='rpc-end'&&row.operation==='asterdesk/session/delete');
+  assert.equal(row.sessionId,id);assert.equal(row.durationMs,5000);assert.equal(row.ok,true);f.stop();
+});
 
 test('main diagnostic IPC is opt-in, sender-guarded and rate-limited',async()=>{
   const code=ts.transpileModule(readFileSync(new URL('../electron/main/ipc/performance-diagnostics-ipc.ts',import.meta.url),'utf8'),

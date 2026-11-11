@@ -1,4 +1,5 @@
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
+import { visibleAfterSessionDeletion } from "../../lib/session-deletion";
 import { hasContextEstimate } from "../../lib/context-usage-snapshot";
 import {
   boundTranscriptToConversationPage,
@@ -260,7 +261,7 @@ export function createSessionSlice({
       }
       return {
         sessionMeta,
-        sessions: decorateSessions(result.sessions, sessionMeta),
+        sessions: decorateSessions(visibleAfterSessionDeletion(result.sessions, state.sessionDeletionStates), sessionMeta),
       };
     });
     if (importedSideAskMeta) persistCurrentSidebar();

@@ -2,7 +2,7 @@ import type { AgentEventEnvelope } from "@asterdesk/shared";
 
 type Sample = Record<string, string | number | boolean | undefined>;
 type Sink = (sample: Sample) => void;
-const OPERATIONS = new Set(["asterdesk/session/get", "asterdesk/session/list", "asterdesk/agent/prompt", "asterdesk/agent/steer", "asterdesk/agent/stop", "asterdesk/agent/queue/push", "asterdesk/composer/pasteFiles"]);
+const OPERATIONS = new Set(["asterdesk/session/get", "asterdesk/session/list", "asterdesk/session/delete", "asterdesk/agent/prompt", "asterdesk/agent/steer", "asterdesk/agent/stop", "asterdesk/agent/queue/push", "asterdesk/composer/pasteFiles"]);
 let sink: Sink | undefined;
 let nextId = 0;
 const pending = new Map<number, { operation: string; started: number; sessionId?: string }>();
@@ -28,7 +28,7 @@ export function beginPerformanceRpc(operation: string, input?: unknown): ((ok: b
   const id = ++nextId;
   const started = performance.now();
   const value = input && typeof input === "object" ? input as Record<string, unknown> : {};
-  const candidate = value.sessionId ?? value.id;
+  const candidate = typeof input === "string" ? input : value.sessionId ?? value.id;
   const sessionId = typeof candidate === "string" && /^[a-f0-9-]{36}$/i.test(candidate) ? candidate : undefined;
   pending.set(id, { operation, started, sessionId });
   owner({ event: "rpc-start", operation, id, sessionId });

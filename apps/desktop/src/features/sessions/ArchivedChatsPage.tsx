@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { SessionSummary } from "@asterdesk/shared";
 import { IconFolder, IconSearch } from "../../components/icons";
 import { useAppStore } from "../../stores/app-store";
+import { visibleAfterSessionDeletion } from "../../lib/session-deletion";
 import { normalizeProjectPath, sessionArchived } from "../../lib/sidebar-session-groups";
 
 type ArchivedGroup = {
@@ -31,7 +32,9 @@ function formatArchivedAt(value: string | undefined, locale: string): string {
 
 export function ArchivedChatsPage() {
   const { t, i18n } = useTranslation();
-  const sessions = useAppStore((state) => state.sessions);
+  const allSessions = useAppStore((state) => state.sessions);
+  const sessionDeletionStates = useAppStore((state) => state.sessionDeletionStates);
+  const sessions = useMemo(() => visibleAfterSessionDeletion(allSessions, sessionDeletionStates), [allSessions, sessionDeletionStates]);
   const sessionMeta = useAppStore((state) => state.sessionMeta);
   const restoreSession = useAppStore((state) => state.restoreSession);
   const selectSession = useAppStore((state) => state.selectSession);
