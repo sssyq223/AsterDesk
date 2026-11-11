@@ -78,7 +78,7 @@ const ACTIVITY_VERBS = {
   get_app_state: "\u89c2\u5bdf",
 };
 
-const CAPTION_TAIL = " \u00b7 \u6309 Esc \u4e2d\u65ad";
+const CAPTION_TAIL = " \u00b7 Esc \u4e2d\u65ad";
 const CAPTION_INTERRUPTED = "\u5df2\u4e2d\u65ad \u00b7 \u8bf7\u5728\u9762\u677f\u91cd\u65b0\u542f\u52a8";
 const CAPTION_ERROR = "\u51fa\u9519 \u00b7 \u67e5\u770b\u9762\u677f";
 // One line, never wider than this: a long caption would cover the screen it is
@@ -4167,10 +4167,10 @@ class ComputerUseRuntime {
   // neutral caption instead of disappearing, so the frame never reads as idle.
   _bannerText() {
     const feed = this._feed();
-    if (feed.current) return clipText(`AsterDesk \u6b63\u5728${feed.current.label}${CAPTION_TAIL}`, 40);
+    if (feed.current) return `AsterDesk \u6b63\u5728${feed.current.label}${CAPTION_TAIL}`;
     if (this.stoppedByUser) return `AsterDesk ${CAPTION_INTERRUPTED}`;
     const latest = feed.steps[0];
-    if (latest && !latest.ok && !this._controlDepth) return `AsterDesk ${CAPTION_ERROR}`;
+    if (latest && !latest.ok && !this._controlDepth) return `AsterDesk ${CAPTION_ERROR}${CAPTION_TAIL}`;
     return BANNER_TEXT;
   }
 

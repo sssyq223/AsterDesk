@@ -10,6 +10,10 @@ the plugin and start a new conversation to load the updated skills.
 
 ### 0.5.10
 
+- Keep one capsule window at fixed bounds throughout control. Update its pixels
+  in place, retain the right-hand Escape hint, and restore the full control
+  message between operations. Long status text is ellipsized within its slot.
+  Preserve solid CJK glyph contours when rebuilding truncated text.
 - Restore live capsule captions by using the same caption filename in Node and
   the native reader, and render updates on the Windows Forms UI thread.
 - Show errors only for a failed latest activity. Successful window closure is

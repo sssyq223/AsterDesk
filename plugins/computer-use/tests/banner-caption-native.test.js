@@ -29,6 +29,10 @@ public static class CaptionFixture {
       var start = type.GetMethod("StartFileWatcher", flags);
       start.Invoke(null, new object[] { anchor });
       int seen = 0;
+      System.IntPtr pillHandle = System.IntPtr.Zero;
+      System.Drawing.Rectangle pillBounds = System.Drawing.Rectangle.Empty;
+      System.IntPtr dib = System.IntPtr.Zero;
+      uint previousPixels = 0;
       string previous = "fixture initial";
       var deadline = System.DateTime.UtcNow.AddSeconds(10);
       System.Exception failure = null;
@@ -42,6 +46,24 @@ public static class CaptionFixture {
           if (surface == null) throw new System.Exception("updated caption has no rendered pill");
           var form = (System.Windows.Forms.Form)surface.GetType().GetField("Form").GetValue(surface);
           if (!form.IsHandleCreated || form.InvokeRequired) throw new System.Exception("pill is not owned by the UI thread");
+          if (seen == 0) { pillHandle = form.Handle; pillBounds = form.Bounds; }
+          else if (form.Handle != pillHandle || form.Bounds != pillBounds)
+            throw new System.Exception("caption replaced or resized the persistent pill");
+          var instanceFlags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+          var currentDib = (System.IntPtr)surface.GetType().GetField("_hBmp", instanceFlags).GetValue(surface);
+          if (seen == 0) dib = currentDib;
+          else if (dib != currentDib) throw new System.Exception("caption replaced the persistent DIB");
+          var bits = (System.IntPtr)surface.GetType().GetField("_bits", instanceFlags).GetValue(surface);
+          byte[] pixels = new byte[form.Width * form.Height * 4];
+          System.Runtime.InteropServices.Marshal.Copy(bits, pixels, 0, pixels.Length);
+          uint hash = 2166136261;
+          foreach (byte pixel in pixels) hash = unchecked((hash ^ pixel) * 16777619);
+          if (seen > 0 && hash == previousPixels) throw new System.Exception("caption did not update rendered pixels");
+          previousPixels = hash;
+          if (seen == 0) {
+            form.HandleDestroyed += delegate { if (seen < 3) failure = new System.Exception("pill destroyed during control"); };
+            form.VisibleChanged += delegate { if (seen < 3 && !form.Visible) failure = new System.Exception("pill hidden during control"); };
+          }
           previous = text;
           System.Console.WriteLine("caption:" + text);
           if (++seen == 3) System.Windows.Forms.Application.ExitThread();
@@ -68,7 +90,7 @@ for (const host of windowsPowerShellHosts) {
     fs.writeFileSync(script, "\ufeff" + compileOnly.replace(/\r?\n"@\s*$/, `\n${fixture}\n"@\n`) + "[CaptionFixture]::Run()\n");
     const banner = new ControlBanner();
     banner.setDir(dir);
-    const captions = ["AsterDesk 正在打开 记事本 · Esc 中断", "AsterDesk 正在输入 测试文字 · Esc 中断", "Esc 中断"];
+    const captions = ["AsterDesk 正在打开 记事本 · Esc 中断", "AsterDesk 正在输入 一段很长很长的测试文字 · Esc 中断", "AsterDesk 正在控制你的电脑 · Esc 中断"];
     const child = spawn(host.executable, ["-NoProfile", "-NonInteractive", "-STA", "-File", script], {
       windowsHide: true, env: { ...process.env, OCU_BANNER_DIR: dir }, stdio: ["pipe", "pipe", "pipe"],
     });

@@ -111,6 +111,13 @@ test("the caption returns to neutral once the action settles", () => {
   const entry = runtime._beginActivity("click", { app: "Notepad" }, false);
   runtime._endActivity(entry, { isError: false, structuredContent: { ok: true } });
   assert.equal(runtime.banner.text, BANNER_TEXT);
+  assert.match(runtime.banner.text, /AsterDesk 正在控制你的电脑 · Esc 中断$/);
+});
+
+test("long activity labels preserve the full interruption hint", () => {
+  const runtime = makeRuntime();
+  runtime._beginActivity("type_text", { text: "long text ".repeat(10) }, false);
+  assert.ok(runtime.banner.text.endsWith(" · Esc 中断"));
 });
 
 test("a stop is announced on the pill instead of a silent exit", () => {

@@ -57,7 +57,7 @@ The Windows control banner compiles against PowerShell's reference assemblies
 plus the Windows Forms/Drawing dependency assemblies on Core; loaded runtime
 assemblies are not a substitute for that reference set on .NET 10.
 
-The control indicator uses an `Esc 中断` pill at 1.5 times the compact style's
+The control indicator uses a persistent status pill at 1.5 times the compact style's
 linear dimensions (30px CJK text, 21px horizontal and 15px vertical padding,
 minimum 135x63px body) and a saturated
 blue (#1A5CE0) screen-edge glow. The denser falloff is rendered into one surface
@@ -66,8 +66,14 @@ click-through behavior, no activation, and capture exclusion remain unchanged.
 
 The caption file is `banner-text.txt` on both sides of the Node/native boundary.
 Native polling dispatches caption rendering onto the Windows Forms UI thread.
-Active calls display their operation/object; settled successful calls return to
-the neutral Escape hint. Only the latest failed activity displays the error hint,
+The capsule keeps the same HWND, position, dimensions and DIB throughout control.
+Caption updates replace pixels in place, without hiding or recreating its window.
+The default status is `AsterDesk 正在控制你的电脑`; active calls replace that
+status with their operation/object. The separately anchored `· Esc 中断` hint
+stays visible on the right. Long status text is ellipsized inside its fixed slot.
+Glyph paths retain winding fill after resets so overlapping CJK strokes remain
+solid instead of cutting holes into each other.
+Settled successful calls return to the default status. Only the latest failed activity displays the error hint,
 while older failures remain in the panel timeline. A result code alone is not a
 failure: a verified `target_window_closed` outcome must not show an error.
 

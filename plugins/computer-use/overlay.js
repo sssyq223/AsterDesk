@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { resolvePowerShell } = require("./powershell");
 
-const BANNER_TEXT = "Esc 中断";
+const BANNER_TEXT = "AsterDesk 正在控制你的电脑 · Esc 中断";
 
 // The frame outlives the process that raised it.
 //

@@ -81,6 +81,7 @@ public class OcuSurface {
   IntPtr _memDc;
   IntPtr _hBmp;
   IntPtr _oldBmp;
+  IntPtr _bits;
   int _width;
   int _height;
   bool _ok;
@@ -102,10 +103,20 @@ public class OcuSurface {
     bi.bmiHeader.biPlanes = 1;
     bi.bmiHeader.biBitCount = 32;
     bi.bmiHeader.biCompression = 0;
-    IntPtr bits;
-    _hBmp = OcuBanner.CreateDIBSection(_memDc, ref bi, 0, out bits, IntPtr.Zero, 0);
-    if (_hBmp == IntPtr.Zero || bits == IntPtr.Zero) return false;
+    _hBmp = OcuBanner.CreateDIBSection(_memDc, ref bi, 0, out _bits, IntPtr.Zero, 0);
+    if (_hBmp == IntPtr.Zero || _bits == IntPtr.Zero) return false;
+    WritePixels(bitmap);
+    _oldBmp = OcuBanner.SelectObject(_memDc, _hBmp);
+    // Keep the overlay out of captures unless explicitly enabled for visual QA.
+    bool showInCapture = "1".Equals(Environment.GetEnvironmentVariable("OCU_BANNER_SHOW_IN_CAPTURE"));
+    if (!showInCapture) {
+      try { OcuBanner.SetWindowDisplayAffinity(form.Handle, OcuBanner.WDA_EXCLUDEFROMCAPTURE); } catch { }
+    }
+    _ok = true;
+    return true;
+  }
 
+  void WritePixels(Bitmap bitmap) {
     BitmapData data = bitmap.LockBits(new Rectangle(0, 0, _width, _height),
       ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
     byte[] row = new byte[_width * 4];
@@ -128,22 +139,19 @@ public class OcuSurface {
           row[i + 1] = (byte)((row[i + 1] * a + 127) / 255);
           row[i + 2] = (byte)((row[i + 2] * a + 127) / 255);
         }
-        IntPtr dst = new IntPtr(bits.ToInt64() + (long)y * _width * 4);
+        IntPtr dst = new IntPtr(_bits.ToInt64() + (long)y * _width * 4);
         Marshal.Copy(row, 0, dst, _width * 4);
       }
     } finally {
       bitmap.UnlockBits(data);
     }
-    _oldBmp = OcuBanner.SelectObject(_memDc, _hBmp);
-    // Keep the overlay out of any screenshot we take of the desktop, so the
-    // agent never sees its own glow. OCU_BANNER_SHOW_IN_CAPTURE=1 disables it
-    // purely for offline visual QA.
-    bool showInCapture = "1".Equals(Environment.GetEnvironmentVariable("OCU_BANNER_SHOW_IN_CAPTURE"));
-    if (!showInCapture) {
-      try { OcuBanner.SetWindowDisplayAffinity(form.Handle, OcuBanner.WDA_EXCLUDEFROMCAPTURE); } catch { }
-    }
-    _ok = true;
-    return true;
+  }
+
+  public void UpdatePixels(Bitmap bitmap) {
+    if (!_ok || bitmap.Width != _width || bitmap.Height != _height)
+      throw new InvalidOperationException("Persistent surface dimensions must not change");
+    WritePixels(bitmap);
+    Present(255);
   }
 
   public void Present(int alpha) {
@@ -174,6 +182,7 @@ public class OcuSurface {
     if (_memDc != IntPtr.Zero) OcuBanner.DeleteDC(_memDc);
     if (_screenDc != IntPtr.Zero) OcuBanner.ReleaseDC(IntPtr.Zero, _screenDc);
     _hBmp = IntPtr.Zero;
+    _bits = IntPtr.Zero;
     _memDc = IntPtr.Zero;
     _screenDc = IntPtr.Zero;
     _ok = false;
@@ -370,7 +379,6 @@ public static class OcuBanner {
       if (_surfaces.Count > 0) {
         _text = "AsterDesk 已中断控制";
         _accent = Color.FromArgb(255, 96, 84);
-        DropPill();
         BuildPill();
         _surfaces[0].Form.Refresh();
       }
@@ -814,18 +822,42 @@ public static class OcuBanner {
   }
 
   static Bitmap RenderPill(string text, Color accent) {
-    bool chinese = NeedsChinese(text);
+    bool chinese = true;
     FontStyle weight;
     FontFamily family = PickFamily(chinese, out weight);
     // Interruption hint at 1.5 times the compact style's linear dimensions.
     float em = EnvFloat("OCU_BANNER_PILL_EM", chinese ? 30f : 27f);
+    const string hint = "· Esc 中断";
+    const string baseline = "AsterDesk 正在控制你的电脑";
+    // Reserve a stable status slot and a separately anchored interruption hint.
+    // Long activity text is ellipsized, never allowed to resize the live window.
+    string status = text ?? baseline;
+    int hintStart = status.LastIndexOf("·", StringComparison.Ordinal);
+    if (hintStart >= 0 && status.Substring(hintStart).Contains("Esc")) status = status.Substring(0, hintStart).TrimEnd();
+    if (status == "Esc 中断" || status.Length == 0) status = baseline;
     GraphicsPath glyphs = new GraphicsPath(FillMode.Winding);
-    glyphs.AddString(text, family, (int)weight, em, new PointF(0f, 0f), StringFormat.GenericTypographic);
+    glyphs.AddString(baseline, family, (int)weight, em, PointF.Empty, StringFormat.GenericTypographic);
+    RectangleF baselineBounds = glyphs.GetBounds();
+    float statusWidth = (float)Math.Ceiling(baselineBounds.Width);
+    GraphicsPath hintGlyphs = new GraphicsPath(FillMode.Winding);
+    hintGlyphs.AddString(hint, family, (int)weight, em, PointF.Empty, StringFormat.GenericTypographic);
+    RectangleF hintBounds = hintGlyphs.GetBounds();
+    string clipped = status;
+    for (;;) {
+      glyphs.Reset();
+      // Reset restores Alternate filling; overlapping CJK stroke contours then
+      // punch holes in each other. Restore winding before adding glyph outlines.
+      glyphs.FillMode = FillMode.Winding;
+      glyphs.AddString(clipped == status ? status : clipped + "…", family, (int)weight, em, PointF.Empty, StringFormat.GenericTypographic);
+      if (glyphs.GetBounds().Width <= statusWidth || clipped.Length == 0) break;
+      clipped = clipped.Substring(0, clipped.Length - 1);
+      if (clipped.Length > 0 && char.IsHighSurrogate(clipped[clipped.Length - 1])) clipped = clipped.Substring(0, clipped.Length - 1);
+    }
     RectangleF bounds = glyphs.GetBounds();
     int padX = EnvInt("OCU_BANNER_PILL_PADX", 21);
     int padY = EnvInt("OCU_BANNER_PILL_PADY", 15);
-    int w = Math.Max(EnvInt("OCU_BANNER_PILL_MINW", 135), (int)Math.Ceiling(bounds.Width) + padX * 2);
-    int h = Math.Max(EnvInt("OCU_BANNER_PILL_MINH", 63), (int)Math.Ceiling(bounds.Height) + padY * 2);
+    int w = Math.Max(EnvInt("OCU_BANNER_PILL_MINW", 135), (int)Math.Ceiling(statusWidth + em * 0.5f + hintBounds.Width) + padX * 2);
+    int h = Math.Max(EnvInt("OCU_BANNER_PILL_MINH", 63), (int)Math.Ceiling(Math.Max(baselineBounds.Height, hintBounds.Height)) + padY * 2);
     float radius = h / 2f;
     // Room for the drop shadow. The shadow is its own layer under the body, not a wider
     // outline: that separation is what gives the pill thickness. An earlier version shrank
@@ -892,12 +924,19 @@ public static class OcuBanner {
       Matrix body = new Matrix();
       body.Translate(tx, ty);
       glyphs.Transform(body);
+      using (Matrix hintPosition = new Matrix()) {
+        hintPosition.Translate(margin + w - padX - hintBounds.Width - hintBounds.X,
+          margin + (h - hintBounds.Height) / 2f - hintBounds.Y);
+        hintGlyphs.Transform(hintPosition);
+      }
       using (SolidBrush textBrush = new SolidBrush(Color.FromArgb(255, 255, 255, 255))) {
         g.FillPath(textBrush, glyphs);
+        g.FillPath(textBrush, hintGlyphs);
       }
       body.Dispose();
     }
     glyphs.Dispose();
+    hintGlyphs.Dispose();
     // Exact caption size on stdout when asked: pixel-classifying a preview to find the
     // pill is guesswork, and the two numbers that get compared are the width and height.
     if (Environment.GetEnvironmentVariable("OCU_BANNER_DEBUG_PILL") == "1") {
@@ -950,7 +989,7 @@ public static class OcuBanner {
     Application.SetCompatibleTextRenderingDefault(false);
 
     if (string.IsNullOrEmpty(text)) {
-      text = "Esc 中断";
+      text = "AsterDesk 正在控制你的电脑 · Esc 中断";
     }
     _accent = ParseAccent();
     _text = text;
@@ -1066,8 +1105,12 @@ public static class OcuBanner {
   }
 
   static void BuildPill() {
-    DropPill();
     Bitmap pillBitmap = RenderPill(_text, _accent);
+    if (_pill != null) {
+      try { _pill.UpdatePixels(pillBitmap); }
+      finally { pillBitmap.Dispose(); }
+      return;
+    }
     int px = _primary.Left + Math.Max(0, ((_primary.Right - _primary.Left) - pillBitmap.Width) / 2);
     // One pill height below the top edge. The edge halo reaches roughly a fifth of the
     // short side inward (clamped to 120-300px), so the caption still lands on the glow's
@@ -1170,6 +1213,6 @@ public static class OcuBanner {
 
 $text = $env:OCU_BANNER_TEXT
 if ([string]::IsNullOrWhiteSpace($text)) {
-  $text = "Esc 中断"
+  $text = "AsterDesk 正在控制你的电脑 · Esc 中断"
 }
 [OcuBanner]::Run($text)

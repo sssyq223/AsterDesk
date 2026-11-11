@@ -48,7 +48,9 @@
   `banner-caption-native.test.js` on each installed PowerShell host. The real
   Node writer must update the native pill through opening, typing and neutral
   captions without restarting the helper. Verify the rendered pill belongs to
-  the UI thread. The fixture shows only its own captions, installs no keyboard
+  the UI thread and retains the same HWND, bounds and visibility through all
+  caption changes, including long text and the default control message.
+  The fixture shows only its own captions, installs no keyboard
   hook and sends no app input. `activity-timeline.test.js` covers successful
   window closure, explicit failures and recovery without erasing error history.
 
