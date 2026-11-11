@@ -3932,6 +3932,12 @@ results preserve the process handle, real status, exit code, timestamps and log
 paths/tails. A completed tool call means that management operation returned;
 it does not imply the managed background command has exited or become ready.
 
+### Tooltip sizing at window edges
+
+Shared tooltips size to their content before position clamping, with a viewport
+maximum width. Short labels beside the right edge remain on one line; long
+labels and paths can still wrap within the viewport.
+
 ### Written-file transcript rows
 
 Write tool rows expose the written contents on expansion and retain line-change
