@@ -1511,8 +1511,8 @@ class ComputerUseRuntime {
         // frame down between an action and the frame that proves what it did.
         this._inflight = Math.max(0, this._inflight - 1);
         this._lastToolAt = Date.now();
-        this._endActivity(activity, mapped);
         if (began) this.endControl();
+        this._endActivity(activity, mapped);
         // A turn boundary that arrived mid-call is honoured now, when nothing else
         // is using the hand-over.
         if (this._inflight === 0 && this._pendingHandoverRelease) {
@@ -4142,8 +4142,11 @@ class ComputerUseRuntime {
     entry.done = true;
     const feed = this._feed();
     const structured = result && typeof result === "object" ? structuredOf(result) : {};
-    const problem = structured?.error?.code || structured?.code
-      || (result && result.isError ? "error" : null);
+    // A code can describe a successful outcome (e.g. target_window_closed).
+    // Share the result failure predicate instead of treating every code as an error.
+    const problem = captureFailed(result)
+      ? structured?.error?.code || structured?.error_code || structured?.code || "error"
+      : null;
     const step = {
       id: entry.id,
       name: entry.name,
@@ -4166,8 +4169,8 @@ class ComputerUseRuntime {
     const feed = this._feed();
     if (feed.current) return clipText(`AsterDesk \u6b63\u5728${feed.current.label}${CAPTION_TAIL}`, 40);
     if (this.stoppedByUser) return `AsterDesk ${CAPTION_INTERRUPTED}`;
-    const failed = feed.steps.find((step) => !step.ok);
-    if (failed && !this._controlDepth) return `AsterDesk ${CAPTION_ERROR}`;
+    const latest = feed.steps[0];
+    if (latest && !latest.ok && !this._controlDepth) return `AsterDesk ${CAPTION_ERROR}`;
     return BANNER_TEXT;
   }
 

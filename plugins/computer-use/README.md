@@ -10,6 +10,10 @@ the plugin and start a new conversation to load the updated skills.
 
 ### 0.5.10
 
+- Restore live capsule captions by using the same caption filename in Node and
+  the native reader, and render updates on the Windows Forms UI thread.
+- Show errors only for a failed latest activity. Successful window closure is
+  informational; recovery clears the capsule error while preserving panel history.
 - Clear the Escape marker when control ends or the plugin stops/unloads, even
   if the helper has already exited. Remove shutdown/heartbeat/owner markers
   after verified teardown; a timeout keeps the shutdown request for the helper.

@@ -377,7 +377,7 @@ public static class OcuBanner {
     } catch { }
   }
 
-  static void StartFileWatcher() {
+  static void StartFileWatcher(Form anchor) {
     System.Threading.Thread thread = new System.Threading.Thread(delegate() {
       _lastText = _text;
       DateTime started = DateTime.UtcNow;
@@ -407,13 +407,17 @@ public static class OcuBanner {
             return;
           }
           // Caption changed by a replacement process.
-          string next = ReadText("banner-text");
+          string next = ReadText("banner-text.txt");
           if (next.Length > 0 && next != _lastText) {
-            _lastText = next;
-            _text = next;
+            // Layered windows belong to the message-loop thread. Rebuilding on
+            // this polling thread can silently fail or leave an unpumped pill.
             try {
-              DropPill();
-              BuildPill();
+              anchor.BeginInvoke((MethodInvoker)delegate {
+                if (_signaled || anchor.IsDisposed || next == _text) return;
+                _text = next;
+                BuildPill();
+              });
+              _lastText = next;
             } catch { }
           }
         } catch {
@@ -1016,7 +1020,7 @@ public static class OcuBanner {
     _tick.Start();
     _tick.Start();
     StartStdinWatcher(_surfaces[0].Form);
-    StartFileWatcher();
+    StartFileWatcher(_surfaces[0].Form);
     Application.Run(_surfaces[0].Form);
   }
 

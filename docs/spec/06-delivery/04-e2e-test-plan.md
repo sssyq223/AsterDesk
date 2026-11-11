@@ -44,6 +44,14 @@
 
 ### E2E-CUA-WGC: Window capture without foreground activation
 
+- Caption follow-up: with `COMPUTER_USE_BANNER_TEST=1`, run
+  `banner-caption-native.test.js` on each installed PowerShell host. The real
+  Node writer must update the native pill through opening, typing and neutral
+  captions without restarting the helper. Verify the rendered pill belongs to
+  the UI thread. The fixture shows only its own captions, installs no keyboard
+  hook and sends no app input. `activity-timeline.test.js` covers successful
+  window closure, explicit failures and recovery without erasing error history.
+
 - Escape-marker follow-up: seed a four-hour-old orphaned marker before the first
   `list_apps`; discovery must succeed. Record a current press, verify the next
   call is blocked without dispatch, then finish the turn and verify the marker

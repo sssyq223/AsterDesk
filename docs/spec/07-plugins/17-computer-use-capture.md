@@ -64,6 +64,13 @@ blue (#1A5CE0) screen-edge glow. The denser falloff is rendered into one surface
 per monitor, never by starting duplicate overlays. Physical Escape interruption,
 click-through behavior, no activation, and capture exclusion remain unchanged.
 
+The caption file is `banner-text.txt` on both sides of the Node/native boundary.
+Native polling dispatches caption rendering onto the Windows Forms UI thread.
+Active calls display their operation/object; settled successful calls return to
+the neutral Escape hint. Only the latest failed activity displays the error hint,
+while older failures remain in the panel timeline. A result code alone is not a
+failure: a verified `target_window_closed` outcome must not show an error.
+
 The indicator starts on the first CUA discovery/control call, stays visible
 between calls and throughout model thinking, and releases on the matching host
 turn's completion/abort, a replacement turn, explicit stop or plugin unload.

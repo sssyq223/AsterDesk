@@ -126,6 +126,51 @@ test("a failed step turns the caption into an error", () => {
   assert.match(runtime._bannerText(), /出错/);
 });
 
+test("a successful closed-window result is not a failed activity", () => {
+  const runtime = makeRuntime();
+  const entry = runtime._beginActivity("click", { app: "Notepad" }, false);
+  runtime._endActivity(entry, { isError: false, structuredContent: {
+    ok: true, code: "target_window_closed", warning: { code: "capture_failed" },
+  } });
+  assert.equal(runtime.snapshot().activity.steps[0].ok, true);
+  assert.equal(runtime.banner.text, BANNER_TEXT);
+});
+
+test("successful recovery clears the pill error but preserves the failed timeline step", () => {
+  const runtime = makeRuntime();
+  runtime._endActivity(runtime._beginActivity("click", {}, false), { isError: true });
+  assert.match(runtime.banner.text, /出错/);
+  runtime._endActivity(runtime._beginActivity("get_app_state", {}, false), { isError: false });
+  assert.equal(runtime.banner.text, BANNER_TEXT);
+  assert.equal(runtime.snapshot().activity.steps[1].ok, false);
+});
+
+test("an explicit failure without a code is still shown", () => {
+  const runtime = makeRuntime();
+  runtime._endActivity(runtime._beginActivity("click", {}, false), { structuredContent: { ok: false } });
+  assert.match(runtime.banner.text, /出错/);
+});
+
+test("a public control call displays failure after releasing its input lease", async () => {
+  const runtime = makeRuntime();
+  runtime.ensureRunning = async () => {};
+  runtime._dispatch = async () => ({ isError: true, structuredContent: { code: "element_not_found" } });
+  runtime._invalidateTrees = () => {};
+  runtime._rememberFrame = () => {};
+  runtime._recordActionObservation = (_app, result) => result;
+  try {
+    await runtime.callTool("click", { app: "Notepad", element_index: 3 });
+    assert.equal(runtime._controlDepth, 0);
+    assert.match(runtime.banner.text, /出错/);
+    runtime._dispatch = async () => ({ isError: false });
+    await runtime.callTool("get_app_state", { app: "Notepad" });
+    assert.equal(runtime.banner.text, BANNER_TEXT);
+    assert.equal(runtime.snapshot().activity.steps[1].ok, false);
+  } finally {
+    runtime._clearLeaseSweep();
+  }
+});
+
 test("compactSnapshot drops the screenshot data URL", () => {
   const runtime = makeRuntime({
     lastFrame: {
