@@ -851,6 +851,14 @@ reading surface of the workstation.
 
 ### Turn process and thinking display
 
+Activity-group headers remain live while folded, but their tool/detail subtree
+is not mounted until the first expansion. After a collapse's 180ms transition,
+React Activity hides the retained detail layout and releases its effects and
+subscriptions; incoming detail props are held until reopening. Reopening uses
+the latest messages and preserves nested disclosure choices. This applies to
+delegation topology groups as well as ordinary tool groups, without changing
+the stored transcript or the ten-conversation-group paging contract.
+
 Compact mode projects each assistant-turn entry into one process disclosure
 containing reasoning, tools and intermediate assistant text in transcript
 order. Its trailing answer streams outside the disclosure. Later activity

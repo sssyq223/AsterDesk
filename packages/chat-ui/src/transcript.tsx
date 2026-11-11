@@ -1,4 +1,4 @@
-import type { ReactNode, Ref, ComponentPropsWithRef } from "react";
+import { Activity, memo, useEffect, useState, type ReactNode, type Ref, type ComponentPropsWithRef } from "react";
 export { SharedChatView } from "./shared-chat-view.js";
 export { QuestionCard, DecisionReceipt, type DecisionReceiptProps } from "./question-card.js";
 export { Button } from "./button.js";
@@ -10,13 +10,45 @@ export function MessageFrame({ rowProps, bubbleProps, showBubble = true, content
 }) {
  return <div {...rowProps}><div className="message-col">{before}{showBubble ? <div className="message-line"><div className="message-bubble" {...bubbleProps}>{content}</div></div> : null}{actions}</div></div>;
 }
+
+const RetainedActivityChildren = memo(function RetainedActivityChildren({ children }: {
+  visible: boolean; children: ReactNode;
+}) { return children; }, (previous, next) =>
+  (!previous.visible && !next.visible) ||
+  (previous.visible === next.visible && previous.children === next.children));
+
+/** A collapsed header must not mount every tool in a long-running turn.
+ * After first use, Activity preserves disclosure state but releases effects and
+ * hides layout. Keep children visible for the existing 180ms closing transition,
+ * then freeze their props until reopened; the header still receives live status.
+ */
+function ActivityDetails({ open, children }: { open: boolean; children: ReactNode }) {
+  const [mounted, setMounted] = useState(open);
+  const [closing, setClosing] = useState(open);
+  if (open && !mounted) setMounted(true);
+  const visible = open || closing;
+  useEffect(() => {
+    if (open) { setClosing(true); return; }
+    if (!closing) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setClosing(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setClosing(false), 180);
+    return () => window.clearTimeout(timer);
+  }, [open, closing]);
+  return mounted ? <Activity mode={visible ? "visible" : "hidden"}>
+    <RetainedActivityChildren visible={visible}>{children}</RetainedActivityChildren>
+  </Activity> : null;
+}
+
 export function ActivityGroupView({ className, open, titleRef, detailsId, onToggle, thinking, header, children }: {
  className: string; open: boolean; titleRef?: Ref<HTMLButtonElement>; detailsId: string; onToggle(): void;
  thinking?: ReactNode; header: ReactNode; children: ReactNode;
 }) {
  return <div className={className}>{thinking ? <div className="tool-activity-thinking-inline" role="status">{thinking}</div> : <>
    <button ref={titleRef} className="tool-activity-header" aria-expanded={open} aria-controls={detailsId} onClick={onToggle}>{header}</button>
-   <div className="tool-activity-collapse" aria-hidden={!open} inert={!open}><div className="tool-activity-collapse-inner"><div className="tool-activity-body" id={detailsId}>{children}</div></div></div>
+   <div className="tool-activity-collapse" aria-hidden={!open} inert={!open}><div className="tool-activity-collapse-inner"><div className="tool-activity-body" id={detailsId}><ActivityDetails open={open}>{children}</ActivityDetails></div></div></div>
  </>}</div>;
 }
 export function PermissionCardView({ permission, risk, queued = 0, t, workspace, prompt, details, countdown, actions }: {

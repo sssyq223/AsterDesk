@@ -15361,6 +15361,25 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   It overlays current source styles on built tokens and compares actual line
   boxes across five first-output paths, two themes, widths and font sizes.
 
+### Long-running folded activity groups (2026-11-11)
+
+- Seed several hundred closed activity groups: no inner tool rows or detail
+  subscriptions mount until an explicit expansion/search reveal. The live
+  header continues to receive status and step-count updates.
+- Expand one group, make a nested disclosure choice, then collapse it. The
+  existing closing motion completes before hidden details leave layout and
+  release subscriptions. Stream more detail updates while hidden: they must
+  not render the retained subtree. Reopen and verify both latest content and
+  the previous nested choice; a rapid reversal must cancel delayed hiding.
+- Automated Chromium coverage: `activity-disclosure-retention.test.mjs`.
+- For a sustained-use investigation, preserve diagnostic logs and replay a
+  copied session with four retained panes, parent tools, parallel child output,
+  steering messages and repeated topology expansion. Compare the same replay
+  before/after using painted-message and disclosure latency plus DOM counts.
+  Do not send real prompts or modify the user's live database for this test.
+  Short replay improvements do not establish three-hour stability; the ongoing
+  diagnostics remain the source for long-running validation.
+
 ### Subagent settlement in bounded history previews (2026-11-10)
 
 - Start three parallel children and receive their completed reports in separate
