@@ -122,8 +122,8 @@ test("composer hydrates from the shared cache and persists across unmount and hi
   assert.match(composer, /persistDraft\(previousKey\)/);
   assert.match(composer, /flushScheduledHomeDraftAdopt\(draftKey\)/);
   assert.match(composer, /const nextDraft = readComposerDraft\(draftKey\)/);
-  assert.match(composer, /const nextValue = nextDraft\?\.text \?\? ""/);
-  assert.match(composer, /const nextReferences = nextDraft\?\.fileReferences\.map/);
+  assert.match(composer, /const restoredText = nextDraft\?\.text \?\? ""/);
+  assert.match(composer, /const restoredReferences = nextDraft\?\.fileReferences\.map/);
   assert.match(draftHook, /valueRef\.current = nextValue;[\s\S]*fileReferencesRef\.current = nextReferences;[\s\S]*draftKeyRef\.current = draftKey;[\s\S]*setValue\(nextValue\);[\s\S]*setFileReferences\(nextReferences\)/);
   assert.doesNotMatch(composer, /new Map<string, ComposerDraftSnapshot>\(\)/);
   assert.doesNotMatch(composer, /draftCacheRef/);

@@ -3850,6 +3850,17 @@ Sidebar footer                                        Popover (360px max)
     use the 13px compact token while primary sidebar actions remain at 14px
 
 
+### Composer draft ownership during session switches
+
+Switch the editor DOM, draft owner, text and attachment references together in
+the layout phase, before focus or input can observe the destination session.
+Capture the departing owner's live DOM first, including unfinished native IME
+text. A composition belongs to its original owner and must not block painting
+the destination. Within the same session, preserve native IME editing normally.
+Deleting or typing immediately after switching must affect only the destination
+draft. Preserve independent home drafts, home-to-session adoption, attachment
+chips, and owner-scoped late send-failure restoration.
+
 ### Native deletion beside composer file chips
 
 Deleting text before an inline file reference must not add a blank line or move

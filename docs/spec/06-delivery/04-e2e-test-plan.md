@@ -15396,6 +15396,20 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated coverage: host `tool_content_preview_preserves_delegation_lifecycle`,
   desktop `subagent-topology.test.mjs`, and runtime settled Task snapshot tests.
 
+### Composer draft switch isolation (2026-11-11)
+
+- Run `apps/desktop/test/composer-draft-switch-browser.test.mjs` in Chromium
+  using an isolated profile and stubbed host API. It exercises the production
+  draft hook, editor and cache without modifying live conversations.
+- Seed A with an unsent draft. Switch to empty B and delete at the layout/focus
+  boundary before passive effects. B must never expose A's text; returning to
+  A must restore the original draft. The pre-fix test exposed A in B and saved
+  the deletion to A. This controls the race deterministically rather than
+  claiming to reproduce a particular user's physical keystroke timing.
+- Repeat with unfinished native composition, window refocus, attachment chips,
+  twelve rapid round trips, native input in B, late send-failure restoration,
+  home draft adoption and unmount. Same-owner composition must remain intact.
+
 ### Composer draft overflow (2026-11-10)
 
 - Theme-switch regression: run `apps/desktop/test/fixtures/composer-theme-browser-check.cjs` with `ASTERDESK_PLAYWRIGHT_PATH` pointing to Playwright. Toggle light/dark repeatedly with the editor focused and unfocused; its surface must match the target palette immediately and on the next animation frame, with no background-color transition. Focus shadow feedback remains independent.
