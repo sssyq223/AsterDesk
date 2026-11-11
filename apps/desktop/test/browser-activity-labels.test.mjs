@@ -5,7 +5,7 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 import { zhCN } from "../../../packages/i18n/src/locales/zh-CN/index.ts";
-import { getBrowserToolAction, getBrowserElementLabel, getSessionTaskAction, getToolAction, getToolSummary } from "../src/lib/tool-display.ts";
+import { getBrowserToolAction, getBrowserToolTitle, getBrowserElementLabel, getSessionTaskAction, getToolAction, getToolSummary } from "../src/lib/tool-display.ts";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { memoryToolDisplay } = await import("../src/lib/memory-tool-display.ts");
@@ -26,7 +26,7 @@ const keys = declarations("../src/features/chat/transcript/shared.tsx", ["TOOL_R
 const code = ts.transpileModule(keys + "\n" + selectors, {
   compilerOptions: {module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
 }).outputText;
-const context = vm.createContext({ exports:{}, getBrowserToolAction, getBrowserElementLabel, getSessionTaskAction, getToolAction, getToolSummary, memoryToolDisplay, lifecycleKindOf });
+const context = vm.createContext({ exports:{}, getBrowserToolAction, getBrowserToolTitle, getBrowserElementLabel, getSessionTaskAction, getToolAction, getToolSummary, memoryToolDisplay, lifecycleKindOf });
 vm.runInContext(code, context);
 const t = (key, options = {}) => {
   const value = key.split(".").reduce((value, part) => value?.[part], zhCN) ?? key;
@@ -77,4 +77,47 @@ test("folded browser details omit IDs while pending and prefer the reported butt
   assert.equal(context.activityItemDetail({kind:"tool",message:row}), "");
   const completed = {...row,toolStatus:"success",toolResult:{details:{pointer:{label:'button "生成通知单"'}}}};
   assert.equal(context.activityItemDetail({kind:"tool",message:completed}), "“生成通知单”按钮");
+});
+
+
+test("browser purpose titles replace live narration without claiming completion", () => {
+  const row = message("evaluate", "running", {toolArgs:{action:"evaluate",title:"检查合同筛选",expression:"document.title"}});
+  for (const status of ["running", "success", "error", "denied"]) {
+    const current = {...row,toolStatus:status};
+    assert.equal(context.activityToolLabel(current,status === "running",t), "检查合同筛选");
+    assert.equal(context.activityItemDetail({kind:"tool",message:current}), "");
+  }
+  // A completed group remains compact rather than joining every step title.
+  assert.deepEqual(Array.from(context.toolBatchLabels([{kind:"tool",message:row}],false,t)), ["已执行页面脚本"]);
+});
+
+test("browser purpose titles support replay envelopes and safe fallback", () => {
+  for (const args of [{action:"click",title:"  打开\n账号菜单  "}, JSON.stringify({action:"click",title:"打开账号菜单"})]) {
+    assert.equal(getBrowserToolTitle("plugin_pi_browser_Browser", args), (typeof args === "string" ? "打开账号菜单" : "打开 账号菜单"));
+  }
+  for (const title of [undefined, null, 42, {}, " \n "]) {
+    const row = message("screenshot","running",{toolArgs:{action:"screenshot",title}});
+    assert.equal(getBrowserToolTitle(row.toolName,row.toolArgs), "");
+    assert.equal(context.activityToolLabel(row,true,t), "正在截取页面");
+  }
+  assert.equal(getBrowserToolTitle("Fetch",{action:"evaluate",title:"Not a browser"}), "");
+  assert.ok(getBrowserToolTitle("Browser",{action:"evaluate",title:"x".repeat(500)}).length <= 120);
+});
+
+test("bundled Browser accepts a purpose without changing the executed operation", async () => {
+  const pluginSource = readFileSync(new URL("../resources/plugins/pi.browser/main.js", import.meta.url), "utf8");
+  let tool;
+  const calls = [];
+  const sandbox = vm.createContext({pi:{
+    agent:{registerTool:async value => {tool = value;}},
+    browser:{evaluate:async args => {calls.push(args);return {value:23};}, getState:async () => ({title:"Contract workbench",url:"https://example.test"})},
+  }});
+  vm.runInContext(pluginSource.replaceAll("export async function", "async function"),sandbox);
+  await vm.runInContext("onLoad()",sandbox);
+  assert.equal(tool.schema.properties.title.type,"string");
+  assert.equal(tool.schema.required.includes("title"),false); // Old clients remain valid.
+  const result = await tool.execute({action:"evaluate",title:"检查合同筛选",expression:"document.title"});
+  assert.equal(JSON.stringify(calls),JSON.stringify([{expression:"document.title"}]));
+  assert.equal(result.page.title,"Contract workbench");
+  assert.equal(result.result.value,23);
 });

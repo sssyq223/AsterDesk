@@ -129,6 +129,13 @@ export function getBrowserToolAction(
     : null;
 }
 
+/** Agent-authored purpose, never the page title or a claimed tool outcome. */
+export function getBrowserToolTitle(toolName: string | undefined, args: unknown): string {
+  if (!getBrowserToolAction(toolName, args)) return "";
+  const title = recordFromUnknown(args)?.title;
+  return typeof title === "string" ? compact(title.replace(/[\u0000-\u001f\u007f]/g, " "), 120) : "";
+}
+
 const AX_ROLE_NAMES: Record<string, string> = {
   button: "按钮",
   link: "链接",

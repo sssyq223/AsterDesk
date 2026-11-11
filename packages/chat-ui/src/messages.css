@@ -3243,6 +3243,14 @@
   color: var(--ds-text-primary);
 }
 
+.tool-row-name.has-purpose {
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tool-row-header:hover .tool-row-name {
   color: var(--ds-text-primary);
 }

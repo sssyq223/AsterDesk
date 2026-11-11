@@ -23,6 +23,7 @@ import {
   formatToolDuration,
   getToolAction,
   getBrowserToolAction,
+  getBrowserToolTitle,
   getSessionTaskAction,
   getBrowserToolResultSummary,
   getBrowserElementLabel,
@@ -191,7 +192,8 @@ export const ToolRow = memo(function ToolRow({
   }, [collapseDisclosure, onUserInteraction]);
   const memoryDisplay = memoryToolDisplay(message, t);
   const sessionAction = getSessionTaskAction(message.toolName, message.toolArgs);
-  const actionLabel = memoryDisplay?.label ?? (sessionAction
+  const browserTitle = getBrowserToolTitle(message.toolName, message.toolArgs);
+  const actionLabel = memoryDisplay?.label ?? (browserTitle || (sessionAction
     ? t(`chat.${status === "running" ? "sessionTaskActionRunning" : "sessionTaskAction"}.${sessionAction}`)
     : browserAction
     ? t(
@@ -205,7 +207,7 @@ export const ToolRow = memo(function ToolRow({
           : status === "running"
             ? TOOL_RUNNING_KEYS[action]
             : TOOL_ACTION_KEYS[action],
-      ));
+      )));
   const rawName = getToolDisplayName(message.toolName) || t("chat.tool");
   // Delegation descriptions are prose, not compact command previews.
   const argSummary = action === "delegate"
@@ -304,7 +306,7 @@ export const ToolRow = memo(function ToolRow({
       ? `${browserTarget} · ${browserSite}`
       : browserTarget
     : browserSite;
-  const summary = memoryDisplay ? memoryDisplay.summary : lifecycle
+  const summary = browserTitle ? "" : memoryDisplay ? memoryDisplay.summary : lifecycle
     ? rosterSummary
     : browserAction
       ? browserSummary ||
@@ -468,7 +470,7 @@ export const ToolRow = memo(function ToolRow({
             aria-controls={hasDetails ? detailsId : undefined}
             aria-describedby={runHead && (chips.length > 0 || statusLabel) ? `${detailsId}-outcome` : undefined}
             disabled={!hasDetails}
-            title={summary || rawName}
+            title={browserTitle || summary || rawName}
             onClick={() => hasDetails && toggleRow()}
           >
             <span
@@ -481,7 +483,7 @@ export const ToolRow = memo(function ToolRow({
               />)}
             </span>
             <span
-              className={`tool-row-name ${status === "running" && action !== "run" ? "running" : ""}`}
+              className={`tool-row-name${browserTitle ? " has-purpose" : ""} ${status === "running" && action !== "run" ? "running" : ""}`}
             >
               {lifecycle
                 ? t(

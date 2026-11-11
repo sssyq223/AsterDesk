@@ -43,6 +43,7 @@ import {
 import {
   formatToolDuration,
   getBrowserToolAction,
+  getBrowserToolTitle,
   getSessionTaskAction,
   getBrowserElementLabel,
   getBrowserToolFavicon,
@@ -125,6 +126,7 @@ export function activityItemDetail(item: ActivityItem): string {
     return delegationRosterSummary(delegationRoster(item.message));
   }
   if (getBrowserToolAction(item.message.toolName, item.message.toolArgs)) {
+    if (getBrowserToolTitle(item.message.toolName, item.message.toolArgs)) return "";
     return getBrowserElementLabel(item.message.toolResult) ||
       getToolSummary(item.message.toolName, item.message.toolArgs);
   }
@@ -157,20 +159,21 @@ function toolBatchActions(items: readonly ActivityItem[]): ToolAction[] {
   }
   return actions;
 }
-function activityToolLabel(message: ActivityItem["message"], running: boolean, t: Translate): string {
+function activityToolLabel(message: ActivityItem["message"], running: boolean, t: Translate, showPurpose = true): string {
   const memory = memoryToolDisplay(message, t);
   if (memory) return memory.label;
   const sessionAction = getSessionTaskAction(message.toolName, message.toolArgs);
   if (sessionAction) return t(`chat.${running ? "sessionTaskActionRunning" : "sessionTaskAction"}.${sessionAction}`);
   const browser = getBrowserToolAction(message.toolName, message.toolArgs);
-  if (browser) return t(`chat.${running ? "browserActionRunning" : "browserAction"}.${browser}`);
+  if (browser) return (showPurpose && getBrowserToolTitle(message.toolName, message.toolArgs)) ||
+    t(`chat.${running ? "browserActionRunning" : "browserAction"}.${browser}`);
   const action = getToolAction(message.toolName);
   return t(running ? TOOL_RUNNING_KEYS[action] : TOOL_ACTION_KEYS[action]);
 }
 
 function toolBatchLabels(items: readonly ActivityItem[], running: boolean, t: Translate): string[] {
   return [...new Set(items.flatMap((item) => item.kind === "tool"
-    ? [activityToolLabel(item.message, running, t)] : []))];
+    ? [activityToolLabel(item.message, running, t, false)] : []))];
 }
 
 function waitingSubagentActionLabel(

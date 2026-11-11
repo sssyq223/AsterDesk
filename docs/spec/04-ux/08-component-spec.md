@@ -2190,6 +2190,19 @@ twice.
 | Error | Past-tense action + compact danger status; details remain collapsed by default and open only on user request. A `run` row is in this state whenever its command exited non-zero, whatever the call reported (D227) | Error note first, then arguments |
 | Denied | Muted `Denied` status | Permission result when available |
 
+Browser tool rows may carry an agent-authored `title` describing the intended
+operation in the user's language. Render it as plain text (single line, at most
+120 characters) in both the individual row and the live collapsed-group label.
+Do not append page titles, URLs, element IDs or script fragments to this purpose
+label; those remain in expanded details. Preserve the purpose on success, error
+and denial, with outcome indicators driven by actual tool state. A title must
+not turn a requested check into a claim that verification passed. Missing,
+blank or invalid titles retain the existing action/target fallback. Completed
+multi-operation groups keep their compact action-category summary. The bundled
+Browser schema accepts an optional title for compatibility and instructs the
+model to provide it without credentials or private input values; execution and
+permission routing ignore this presentation field.
+
 ### 9.6 Interactions
 
 - Click the row: expand/collapse the result blocks. Tool-call details are

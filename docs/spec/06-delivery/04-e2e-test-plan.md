@@ -15527,3 +15527,22 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   draft attachments or session changes still dismiss their preview without
   changing the draft. Run the isolated shared-image-preview browser fixture
   without touching the live app profile.
+
+
+### Browser operation purpose titles (2026-11-11)
+
+- Issue Browser click, evaluate and screenshot calls with titles describing
+  opening an account menu, checking contract filters and saving a screenshot.
+  The live collapsed header and individual rows show the purpose, without a
+  repeated page title, URL, JSON payload or script. Long titles ellipsize without
+  displacing disclosure and status controls.
+- Complete, fail and deny calls: keep the original purpose and the real outcome
+  indicator; never automatically rewrite a verification intent as success.
+- Expand a row and inspect page metadata and original arguments. Reload history:
+  the title survives through toolArgs. Old rows and invalid/missing titles retain
+  action/target labels. Completed groups keep compact action summaries.
+- Automated: browser-activity-labels.test.mjs executes the production label
+  selectors and bundled plugin with a host stub; tool-display-browser.test.mjs
+  and browser-action-narration.test.mjs cover legacy fallbacks. Live packaged
+  acceptance remains pending; no user browser interaction is required by these
+  isolated checks.
