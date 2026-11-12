@@ -355,7 +355,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
 
 test("real disclosure hook keeps manual choices across completion and search reopens it", async () => {
   const source = await read("../src/features/chat/transcript/shared.tsx");
-  const hook = source.match(/export function useAutomaticDisclosure\([\s\S]*?return \{ open, toggle, collapse, claim, titleRef \};\n\}/)[0];
+  const hook = source.match(/export function useAutomaticDisclosure\([\s\S]*?return \{ open, toggle, collapse, claim, titleRef \};\r?\n\}/)[0];
   const compiled = ts.transpile(hook.replace("export ", ""));
   const slots = []; let cursor = 0; let effects = [];
   const state = (initial) => {

@@ -1710,3 +1710,13 @@ This does not prevent state changes — it makes them instant.
     the expanded sidebar yields at the threshold and returns when the panel
     closes, and divider cancellation restores the prior panel width
     (ADR 0033 / ADR 0151 / ADR 0238)
+
+
+### Sent user image thumbnails (2026-11-12)
+
+Image attachments appear above and outside the user text bubble, aligned to its
+right edge. Each thumbnail reserves a 120 by 120 CSS-pixel square before loading;
+images fill that square with cover cropping, without distortion. Multiple images
+wrap within the message column. Image-only messages do not render an empty text
+bubble. Opening a thumbnail uses the shared gallery with the original image and
+aspect ratio. Message copy still includes its image after this layout separation.

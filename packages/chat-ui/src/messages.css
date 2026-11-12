@@ -3927,6 +3927,35 @@
   max-height: 160px;
   object-fit: contain;
 }
+/* Sent user images sit outside the text plate. Reserve the same square before
+   loading so portrait/panorama images never resize the message on decode. */
+.message-attachments.message-user-images {
+  max-width: 100%;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+}
+.message-user-images:has(+ .message-line) {
+  margin-bottom: 4px;
+}
+.message-attachment-image.message-attachment-square,
+.message-attachment-image-slot.message-attachment-square {
+  flex: 0 0 auto;
+  width: 120px;
+  height: 120px;
+  max-width: 100%;
+  max-height: none;
+  padding: 0;
+  border-radius: var(--radius-md);
+}
+.message-attachment-square img {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
+  border-radius: inherit;
+}
 /* Body portal + native top layer: never inherit transcript clipping/thumbnail sizing. */
 /* Change marker: shared tool/thinking/prose rhythm used by the timing turn. */
 /* Match the PI transcript rhythm: assistant rows have a 6px inset, adjacent

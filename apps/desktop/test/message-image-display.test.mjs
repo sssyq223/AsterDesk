@@ -49,7 +49,7 @@ test("renderer hook loads referenced image data URLs with a scoped bounded cache
 test("user image thumbnails open a downloadable lightbox instead of the work panel", () => {
   assert.match(transcript, /function MessageAttachmentImage\(/);
   assert.match(transcript, /useReferencedImageDataUrl\(attachment\.ref, attachment\.mimeType\)/);
-  assert.match(transcript, /className="message-attachment-image-slot"/);
+  assert.match(transcript, /className="message-attachment-image-slot message-attachment-square"/);
   assert.match(transcript, /aria-busy="true"/);
   assert.match(transcript, /className="message-attachment-image"/);
   assert.match(transcript, /<ImageLightbox/);
@@ -107,13 +107,4 @@ test("one preview stylesheet sizes the modal and scopes controls away from menu 
   assert.match(css, /\.image-preview \.image-preview-button:hover:not\(:disabled\)/);
   assert.doesNotMatch(css, /\.image-preview button/);
   assert.doesNotMatch(await read("../../../packages/chat-ui/src/messages.css"), /image-lightbox/);
-});
-
-test("message image refs reserve the final thumbnail box while loading", async () => {
-  const css = await loadStyles();
-  assert.match(css, /\.message-attachment-image-slot\s*\{[^}]*width: 148px;[^}]*height: 108px;/);
-  assert.match(css, /\.message-attachment-image\.is-loading\s*\{[^}]*width: 148px;[^}]*height: 108px;/);
-  assert.match(css, /\.message-attachment-image img\s*\{[^}]*width: auto;[^}]*height: auto;/);
-  assert.match(css, /max-width: 160px;[^}]*max-height: 160px/);
-  assert.match(await readTranscriptSource(), /fitMessageThumbnail\(intrinsicSize\.width, intrinsicSize\.height\)/);
 });

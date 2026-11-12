@@ -15596,3 +15596,17 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   lifecycle, and browser-activity-labels.test.mjs managed process labels.
 - Packaged desktop verification is deferred; do not stop a user's running app or
   touch their database to perform these isolated tests.
+
+
+### Sent user image layout (2026-11-12)
+
+- Send portrait, panoramic and square images with text: all thumbnails are square,
+  right aligned above the bubble, and wrap in a narrow chat pane.
+- Send an image without text: no empty colored bubble appears. An unresolved image
+  reserves the same dimensions as a loaded one, avoiding a decode-time layout jump.
+- Open images in the shared gallery and copy the message: retain original image
+  proportions and clipboard behavior. Text selection still targets the text bubble.
+- Automated: user-image-layout.test.mjs renders the production MessageRow and CSS
+  in an isolated headless browser in both themes; image-send-handoff.test.mjs,
+  message-image-display.test.mjs and chat-context-menu-surface.test.mjs cover image
+  cache handoff and existing preview/menu behavior. No live user profile is used.
