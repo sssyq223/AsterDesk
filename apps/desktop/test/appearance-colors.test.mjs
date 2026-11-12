@@ -38,9 +38,9 @@ test('three independently scoped colors apply, survive serialization, and reset 
   applyAppearanceColors(root,{});
   // The agent accent is not user-scoped: it always resolves, so a surface that
   // says "an agent is driving" never falls back to an unrelated colour.
-  assert.deepEqual([...vars.keys()].sort(),['--agent-accent-strong','--ds-text-link']);
-  assert.equal(vars.get('--agent-accent-strong'),'#1A5CE0');
+  assert.deepEqual([...vars.keys()],['--ds-text-link']);
   assert.equal(vars.get('--ds-text-link'),'#5186d8');
+  assert.equal(attrs.size,0);
   assert.equal(attrs.size,0);
 });
 test('settings expose independent menus and a HEX text input, never a native palette', () => {

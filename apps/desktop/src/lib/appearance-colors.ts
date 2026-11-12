@@ -103,9 +103,9 @@ export function applyAppearanceColors(root: HTMLElement, settings?: Pick<AppSett
     if (value) root.style.setProperty(variable, value);
     else root.style.removeProperty(variable);
   }
-  // One accent drives both hand-over surfaces: the browser AI tab reads it from
-  // CSS, and the computer-use frame gets the same value through its environment.
-  const accent = resolveAgentAccent(colors?.userMessageColor);
-  root.style.setProperty("--ds-text-link", accent.link);
-  root.style.setProperty("--agent-accent-strong", accent.strong);
+  // The browser AI tab reads `--ds-text-link`, which was only ever a CSS fallback,
+  // so writing it here is what makes that tab follow the appearance preset. The
+  // hand-over frame takes the same family from `currentAgentAccent` in main, which
+  // is why there is no matching custom property to set alongside it.
+  root.style.setProperty("--ds-text-link", resolveAgentAccent(colors?.userMessageColor).link);
 }

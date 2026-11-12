@@ -41,7 +41,7 @@ test('resolved dark themes clear every override without discarding saved choices
   // A dark theme drops the three saved bubble overrides but not the agent
   // accent: the browser AI tab and the hand-over frame are status surfaces, and
   // a missing accent there would read as "no agent" rather than "no override".
-  assert.deepEqual([...vars.keys()].sort(),['--agent-accent-strong','--ds-text-link']);
+  assert.deepEqual([...vars.keys()],['--ds-text-link']);
   assert.equal(vars.get('--ds-text-link'),'#5186d8');
   assert.equal(attrs.size,0);
   applyAppearanceColors(root,{...settings,userMessageColor:'#123456'});
