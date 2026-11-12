@@ -4070,6 +4070,16 @@
   margin-block: 0;
 }
 
+/* The disclosure header is a SIBLING of the collapse track, so the body's own
+   6px row gap never spanned the header-to-first-row distance: real layout read
+   0px there while every row below read 6px, which made the first tool of a
+   batch collide with the summary line above it. Re-add that single rhythm
+   inside the clipped track so a shut group still measures 0 — the track is
+   0fr and the inner clips, so the padding cannot leak into the collapsed box. */
+.turn-process-step > .tool-activity-group:not(.has-subagents).open > .tool-activity-collapse > .tool-activity-collapse-inner {
+  padding-top: 6px;
+}
+
 .turn-process-body[hidden],
 .turn-process-step[hidden] {
   display: none;
