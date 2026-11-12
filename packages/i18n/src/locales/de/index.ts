@@ -16,6 +16,8 @@ export const de = {
     "loading": "Laden…"
   },
   "window": {
+    pinned: "Fenster im Vordergrund angeheftet",
+    unpinned: "Fenster nicht mehr angeheftet",
     "minimize": "Minimieren",
     "maximize": "Maximieren",
     "restore": "Wiederherstellen",
@@ -906,6 +908,7 @@ sklm: {
       "window": "Fenster"
     },
     "shortcutAction": {
+      toggleAlwaysOnTop: "Immer im Vordergrund umschalten",
       "navigateBack": "Zurück",
       "navigateForward": "Vorwärts",
       "newTask": "Neue Aufgabe",

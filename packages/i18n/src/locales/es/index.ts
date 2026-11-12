@@ -16,6 +16,8 @@ export const es = {
     "loading": "Cargando…"
   },
   "window": {
+    pinned: "Ventana fijada encima",
+    unpinned: "Ventana desfijada",
     "minimize": "Minimizar",
     "maximize": "Maximizar",
     "restore": "Restaurar",
@@ -906,6 +908,7 @@ sklm: {
       "window": "Ventana"
     },
     "shortcutAction": {
+      toggleAlwaysOnTop: "Alternar siempre visible",
       "navigateBack": "Retroceder",
       "navigateForward": "Avanzar",
       "newTask": "Nueva tarea",

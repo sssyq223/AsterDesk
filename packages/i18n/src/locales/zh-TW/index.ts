@@ -16,6 +16,8 @@ export const zhTW = {
     loading: "正在載入…",
   },
   window: {
+    pinned: "視窗已置頂",
+    unpinned: "已取消視窗置頂",
     minimize: "最小化",
     maximize: "最大化",
     restore: "還原",
@@ -904,6 +906,7 @@ sklm: {
       window: "視窗",
     },
     shortcutAction: {
+      toggleAlwaysOnTop: "切換視窗置頂",
       navigateBack: "後退",
       navigateForward: "前進",
       newTask: "新建任務",

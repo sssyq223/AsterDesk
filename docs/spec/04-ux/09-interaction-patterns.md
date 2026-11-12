@@ -16,6 +16,7 @@
 | `Cmd/Ctrl + N` | New chat/session | Global |
 | `Cmd/Ctrl + O` | Open project | Global |
 | `Alt + Shift + W` | Show or hide the window (toggle) | OS-global (D439); hides to the tray, never quits |
+| `Cmd/Ctrl + Alt + T` | Toggle main-window always-on-top | App renderer focused, including composer; customizable; repeated keydown ignored |
 | `Cmd/Ctrl + ,` | Open settings | Global |
 | `Cmd/Ctrl + B` | Toggle sidebar | Global |
 | `Cmd/Ctrl + J` | Toggle work panel | Global; active session |
@@ -25,6 +26,11 @@
 | `Cmd/Ctrl + K` | Open command palette | Global |
 
 ### 1.2 Conversation context shortcuts
+
+Window pinning has no titlebar button. A toast confirms pinned/unpinned state;
+it does not move focus, interrupt tasks, or change visibility. It lasts for the
+current window lifetime and resets on application restart. macOS temporary
+window-recovery pinning must not clear an explicit user pin.
 
 | Shortcut | Action | Context |
 |---|---|---|

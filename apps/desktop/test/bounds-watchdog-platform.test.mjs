@@ -47,7 +47,7 @@ test("the bounds watchdog turns itself off outside macOS", () => {
   // And it has to run before the watchdog can touch the window layer, which is
   // what Mutter answers by raising the window.
   assert.ok(
-    guard < body.indexOf("setAlwaysOnTop(false)"),
+    guard < body.indexOf("setAlwaysOnTop(isMainWindowPinned(window))"),
     "the platform guard must precede the always-on-top reset",
   );
   assert.ok(

@@ -19,6 +19,7 @@ import {
   type WorkPanelReservationState,
 } from "../work-panel-window";
 import type { IpcRegistrar } from "./types";
+import { toggleMainWindowPinned } from "../window-topmost";
 
 export type WindowIpcDependencies = {
   registrar: IpcRegistrar;
@@ -133,9 +134,15 @@ export function registerWindowIpc({
       throw new Error("unsupported window control action");
     }
     const mainWindow = getMainWindow();
-    if (!mainWindow || mainWindow.isDestroyed()) return { maximized: false };
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      if (input.action === "toggleAlwaysOnTop") throw new Error("main window unavailable");
+      return { maximized: false, alwaysOnTop: false };
+    }
     switch (input.action as WindowControlAction) {
       case "getState":
+        break;
+      case "toggleAlwaysOnTop":
+        toggleMainWindowPinned(mainWindow);
         break;
       case "minimize":
         mainWindow.minimize();
@@ -150,6 +157,7 @@ export function registerWindowIpc({
     }
     return {
       maximized: !mainWindow.isDestroyed() && mainWindow.isMaximized(),
+      alwaysOnTop: !mainWindow.isDestroyed() && mainWindow.isAlwaysOnTop(),
     };
   });
 

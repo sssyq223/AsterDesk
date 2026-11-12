@@ -17,6 +17,8 @@ export const ko = {
     loading: "불러오는 중…",
   },
   window: {
+    pinned: "창을 맨 위에 고정했습니다",
+    unpinned: "창 고정을 해제했습니다",
     minimize: "최소화",
     maximize: "최대화",
     restore: "복원",
@@ -914,6 +916,7 @@ sklm: {
       window: "창",
     },
     shortcutAction: {
+      toggleAlwaysOnTop: "항상 위에 표시 전환",
       navigateBack: "뒤로 이동",
       navigateForward: "앞으로 이동",
       newTask: "새 작업",

@@ -16,6 +16,8 @@ export const zhCN = {
     loading: "正在加载…",
   },
   window: {
+    pinned: "窗口已置顶",
+    unpinned: "已取消窗口置顶",
     minimize: "最小化",
     maximize: "最大化",
     restore: "还原",
@@ -905,6 +907,7 @@ sklm: {
       window: "窗口",
     },
     shortcutAction: {
+      toggleAlwaysOnTop: "切换窗口置顶",
       navigateBack: "后退",
       navigateForward: "前进",
       newTask: "新建任务",

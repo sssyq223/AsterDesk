@@ -831,6 +831,10 @@ export function useAppShellRuntime() {
         void api.executeCommand(pluginShortcut.setting.command!);
         return;
       }
+      if (e.repeat && shortcut.id === "toggleAlwaysOnTop") {
+        e.preventDefault();
+        return;
+      }
       if (
         e.repeat &&
         (shortcut.id === "navigateBack" || shortcut.id === "navigateForward")
@@ -877,6 +881,11 @@ export function useAppShellRuntime() {
             // the user is looking at, or bring it back. The window's own close
             // button stays the only path into the close behaviour.
             void api.nativeMenuAction("toggleMainWindow");
+            break;
+          case "toggleAlwaysOnTop":
+            void api.windowControl("toggleAlwaysOnTop").then((state) => {
+              showToast(t(state.alwaysOnTop ? "window.pinned" : "window.unpinned"));
+            }).catch((error) => showToast(String(error), { variant: "error" }));
             break;
           case "resetZoom":
           case "zoomIn":

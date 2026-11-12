@@ -1445,7 +1445,7 @@ export const api = {
       { theme, color },
     ),
   windowControl: (action: WindowControlAction) =>
-    invoke<{ maximized: boolean }>(IPC.invoke.windowControl, { action }),
+    invoke<{ maximized: boolean; alwaysOnTop: boolean }>(IPC.invoke.windowControl, { action }),
   getCloseBehavior: () =>
     invoke<{ behavior: CloseBehavior; supported: boolean }>(
       IPC.invoke.closeBehaviorGet,

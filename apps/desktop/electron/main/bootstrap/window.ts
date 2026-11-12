@@ -36,6 +36,7 @@ import {
   type WorkPanelReservationState,
 } from "../work-panel-window";
 import { readWindowState, writeWindowState } from "../window-preferences";
+import { isMainWindowPinned } from "../window-topmost";
 import { suppressLinuxFramelessSystemMenu } from "../frameless-system-menu";
 
 function windowsIconPath(): string | undefined {
@@ -772,7 +773,7 @@ export async function createWindow({
       if (window.isMinimized()) window.restore();
       window.setMinimumSize(windowMinWidth, windowMinHeight);
       // Prefer normal layer so CG helpers and Stage Manager stay stable.
-      window.setAlwaysOnTop(false);
+      window.setAlwaysOnTop(isMainWindowPinned(window));
       window.show();
       window.focus();
       window.moveTop();
@@ -981,7 +982,7 @@ export async function createWindow({
     }
     if (Date.now() > pinUntil) {
       try {
-        window.setAlwaysOnTop(false);
+        window.setAlwaysOnTop(isMainWindowPinned(window));
       } catch {
         // ignore
       }

@@ -41,6 +41,7 @@ export type NativeMenuAction = (typeof NATIVE_MENU_ACTIONS)[number];
 
 export const WINDOW_CONTROL_ACTIONS = [
   "getState",
+  "toggleAlwaysOnTop",
   "minimize",
   "toggleMaximize",
   "close",

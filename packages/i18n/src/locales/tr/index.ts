@@ -17,6 +17,8 @@ export const tr = {
     loading: "Yükleniyor…",
   },
   window: {
+    pinned: "Pencere üste sabitlendi",
+    unpinned: "Pencere sabitlemesi kaldırıldı",
     minimize: "Simge durumuna küçült",
     maximize: "Büyüt",
     restore: "Geri yükle",
@@ -914,6 +916,7 @@ sklm: {
       window: "Pencere",
     },
     shortcutAction: {
+      toggleAlwaysOnTop: "Her zaman üstte durumunu değiştir",
       navigateBack: "Geri git",
       navigateForward: "İleri git",
       newTask: "Yeni görev",

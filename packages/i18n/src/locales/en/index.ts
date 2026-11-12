@@ -15,6 +15,8 @@ export const en = {
     loading: "Loading…",
   },
   window: {
+    pinned: "Window pinned on top",
+    unpinned: "Window pin removed",
     minimize: "Minimize",
     maximize: "Maximize",
     restore: "Restore",
@@ -914,6 +916,7 @@ sklm: {
       window: "Window",
     },
     shortcutAction: {
+      toggleAlwaysOnTop: "Toggle always on top",
       navigateBack: "Go back",
       navigateForward: "Go forward",
       newTask: "New task",

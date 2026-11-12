@@ -15492,6 +15492,18 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   Short replay improvements do not establish three-hour stability; the ongoing
   diagnostics remain the source for long-running validation.
 
+### Main-window pin shortcut (2026-11-12)
+
+- With the main chat/composer focused, press Ctrl+Alt+T (Cmd+Option+T on
+  macOS). The window stays above other windows and a localized toast confirms
+  it; pressing again cancels pinning. Holding the key must not toggle repeatedly.
+- The keyboard settings list the action and permit rebinding or disabling it.
+  No titlebar button is added. Input drafts, running tasks and focus are intact.
+- Restarting starts unpinned. macOS bounds recovery preserves an explicit pin;
+  a temporary recovery pin remains removable using the shortcut.
+- Automated: `window-topmost.test.mjs`, `bounds-watchdog-platform.test.mjs`.
+  Native OS layering and real-key acceptance require packaged-app verification.
+
 ### Subagent settlement in bounded history previews (2026-11-10)
 
 - Collapsed header copy: one completed Task shows one localized subagent

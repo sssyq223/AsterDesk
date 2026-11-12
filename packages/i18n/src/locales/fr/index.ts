@@ -16,6 +16,8 @@ export const fr = {
     "loading": "Chargement…"
   },
   "window": {
+    pinned: "Fenêtre épinglée au premier plan",
+    unpinned: "Fenêtre désépinglée",
     "minimize": "Réduire",
     "maximize": "Agrandir",
     "restore": "Restaurer",
@@ -906,6 +908,7 @@ sklm: {
       "window": "Fenêtre"
     },
     "shortcutAction": {
+      toggleAlwaysOnTop: "Basculer toujours au-dessus",
       "navigateBack": "Revenir en arrière",
       "navigateForward": "Avancer",
       "newTask": "Nouvelle tâche",
