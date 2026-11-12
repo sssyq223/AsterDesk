@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "recovery_tests.rs"]
+mod recovery_tests;
+
 fn session(db: &Database, title: &str) -> String {
     sessions::create_session_with_options(
         db,
@@ -178,10 +181,13 @@ fn turn_bound_result_and_callback_are_durable_and_exactly_once() {
         parent
     );
     assert_eq!(get(&db, &message.id).unwrap().unwrap().status, "completed");
-    assert_eq!(
-        get(&db, &receipt.id).unwrap().unwrap().status,
-        "interrupted"
-    );
+    assert_eq!(get(&db, &receipt.id).unwrap().unwrap().status, "queued");
+    assert_eq!(repository::pending_callbacks(&db, Some(&parent)).unwrap()[0].id, receipt.id);
+    drop(db);
+    let db = Database::open(&path).unwrap();
+    assert_eq!(repository::pending_callbacks(&db, Some(&parent)).unwrap().len(), 1);
+    assert_eq!(repository::pending_callbacks(&db, Some(&parent)).unwrap()[0].id, receipt.id);
+    assert_eq!(turn_count(&db, &parent), 0);
 }
 
 #[test]

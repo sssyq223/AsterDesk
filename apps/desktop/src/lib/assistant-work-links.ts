@@ -37,5 +37,8 @@ export function assistantWorkTitle(link: AssistantWorkLink, summaryTitle?: strin
 export function assistantWorkState(summary: SessionCollaborationSummary | undefined, id: string) {
   const receipt = summary?.result?.messageId === id ? summary.result : summary?.recentExchanges.find(row => row.messageId === id);
   if (receipt?.status === "running" && summary?.activity?.state === "retrying" && summary.activity.messageId === id) return "retrying";
-  return receipt?.status === "completed" && receipt.taskOutcome?.state === "paused" ? "paused" : receipt?.status ?? "unknown";
+  // Transport completion only means the worker returned. This projection has no
+  // receipt-bound acceptance/review outcome; prose and current session state are not evidence.
+  if (receipt?.status === "completed") return receipt.taskOutcome?.state === "paused" ? "paused" : "returned";
+  return receipt?.status ?? "unknown";
 }

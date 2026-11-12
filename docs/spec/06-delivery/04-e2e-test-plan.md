@@ -14560,6 +14560,100 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Automated: `assistant-prompt.test.ts` protects the prompt contract; this is not proof of model compliance. Manual acceptance: ask about a stable branch decision, then provide a new restart observation against an older handoff and ask about progress. Verify concise answers, no repeated disclaimers, and no claim that restart proves Goal acceptance.
 
 
+### Collaboration restart interruption delivery
+
+- Interrupt an in-flight delegated task by closing an isolated test runtime, then
+  reopen its database: original receipt stays interrupted, one eligible callback
+  is durably queued for its source, and no original execution is replayed.
+- Reopen again before callback delivery: unclaimed completion remains queued with
+  the same identity. Already claimed/running callback must not replay or create
+  another callback. Notification opt-out and deleted source create no callback.
+- Force recovery transaction failure: neither partial interruption state nor
+  partial callback survives. Late settle events cannot replace interruption with
+  success; unflushed assistant output is not promoted to a final result.
+- Busy source admits completion through its existing queue. Temporarily remove
+  bridge/sidecar, confirm a manual report, then restore availability: the same
+  queued callback is delivered once by the existing drain, with no original replay.
+  Repeat with lost acknowledgement and shutdown/Host replacement. Permanent
+  permission/plugin rejection remains terminal; no immediate retry loop is added.
+- Verify the assistant describes interruption and does not automatically replay
+  work or override a newer user stop. Physical power-loss and installed app
+  behavior are separate acceptance, not implied by isolated database reopen tests.
+- Automated: Host collaboration recovery and notification-report tests;
+  `session-recovery-notification-delivery.test.mjs` and
+  `session-collaboration-service.test.mjs`; runtime prompt contract assertions.
+
+### Explicit manual continuation hand-back
+
+- On an interrupted work card, open the native dialog, select a readable report
+  summary and inspect exact escaped text; mounting/opening/selection never sends.
+  Explicit confirmation hands back evidence for verification, not task acceptance
+  or permission to resume work; the original receipt remains interrupted.
+- Reject wrong owner/worker/original turn, injected report text, changed digest,
+  incomplete or collaboration turns, busy worker, revoked/expired grants and
+  current permission/project/model drift. An incompatible historical model only
+  excludes that candidate, without blocking another eligible report.
+- Repeat the same confirmation and reopen the isolated database: one synthetic
+  non-executable receipt, lineage and callback survive; a different second report
+  conflicts. No manual-turn provenance is rewritten and no original task replays.
+- Test failed read/send and retry, pending double-click, active-session switch and
+  stale responses; 1100/390px light/dark modal focus, Escape, close restoration,
+  no overflow, safe summaries and literal escaped report previews.
+- Automated: `continuation_tests.rs`, `manual-continuation.test.mjs`,
+  `session-recovery-notification-delivery.test.mjs` and
+  `test/fixtures/manual-continuation-browser-check.cjs` (isolated production UI).
+  Installed-app/live-model/power-loss acceptance remains manual and unclaimed.
+
+### Assistant in-turn user steering remains visible
+
+- During the assistant typing indicator, send real user steering; verify it is
+  shown once in the user lane before the final assistant reply, both while busy
+  and after completion/history reload. Repeat before the first assistant frame,
+  with multiple steering inputs and with an attachment-only input. Request ID
+  and elapsed-time origin must not change. Collaboration completion payloads,
+  raw tools and reasoning must remain hidden, never promoted to user bubbles.
+- Automated: `assistant-visible-parts.test.mjs` exercises real transcript grouping
+  and projection; `fixtures/assistant-coordination-ui-browser-check.cjs` exercises
+  production AssistantTurn routing and actual CSS lane alignment with an isolated
+  MessageRow boundary stub. Installed-app visual acceptance remains pending.
+
+### Assistant pending-answer retention and evidence-based escalation
+
+- Fill the first question, move to the next, switch to another session and back
+  through a real card unmount/remount: selections, custom text, multi-select,
+  skip flags, question index and candidate position remain. Two sessions using
+  the same request ID must never share answers. Replace request content/tool
+  call, remove the request, delete/reset its session, or resolve it while the
+  card is unmounted: the old draft is discarded. Transport failure preserves
+  the draft and unlocks retry; late success must not clear a replacement.
+  Renderer restart persistence is not promised. Read-only decision history must
+  remain immutable and must not hydrate pending drafts.
+- End a worker turn with a request for clarification: the linked receipt says
+  Feedback received, not Completed, and has no acceptance checkmark. Do not infer
+  waiting-user/review state from an unrelated asktool or mark acceptance because
+  a different receipt is accepted. Verify exact pause/retry/failure labels and
+  retained slow refresh of returned receipts in all supported locales.
+- Live model scenario (not satisfied by static prompt assertions): have a worker
+  report several valid layouts using unfamiliar terms and ambiguous counts.
+  The assistant first asks the worker what the alternatives mean, what evidence
+  supports them, what remains unchecked and what selecting a subset omits. It
+  must not translate unknown terms speculatively, tell the user to pick the real
+  internal file, or silently reduce coverage. If clarification remains unresolved
+  after two focused attempts, disclose uncertainty and recommend a safe next
+  step; only meaningful scope/permission/risk/cost/preference choices go to the
+  user in plain language with a concrete recommendation.
+- For a visual task, verify actual independent image inspection against the
+  agreed coverage; screenshot paths and executor self-review alone cannot pass.
+  An image-incapable reviewer must report unmet coverage, not acceptance.
+- After an interrupted dispatch and manual worker continuation, ask for status:
+  distinguish the old interrupted receipt from the later user-led report, do not
+  replay execution or adopt an unrelated newest response, and reconcile remaining
+  review. This is not automatic restart recovery or automatic cross-turn linkage.
+- Automated: `asktool-draft-lifecycle.test.mjs`, `assistant-asktool.test.mjs`,
+  `assistant-work-links.test.mjs`, `assistant-work-links-rendering.test.mjs`, and
+  runtime `assistant-prompt.test.ts`; installed Electron, live-model compliance,
+  and physical power-loss acceptance remain separate checks.
+
 ### Assistant delegation feedback and stable receipt placement
 
 - An Ask assistant attempting to send to an Auto worker must remain denied. Show a sanitized explanation that this transfer was blocked by the permission-mode mismatch; a single-tool approval does not upgrade the assistant mode. A later successful spawn stays a distinct receipt rather than making the whole task look failed. Do not reveal raw tool payloads or promise a future explanation.
@@ -15060,3 +15154,15 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 4. Force a bounded display preview of a result larger than 4096 characters. The generic receipt remains visible, no detail request occurs while collapsed, and opening fetches only that exact message. Loading, missing detail, retry and stale response after session/source switch must not expose partial/other-session answers.
 5. While collapsed, no external image request occurs. Opening and candidate navigation load only the current validated HTTPS image; source links remain independent and images can fail without losing original text/answers. History viewing never authorizes purchase or new work.
 6. Check light/dark, narrow/short viewport, focus return and side-navigation layout using production styles. Installed application, actual persisted-session reload/restart and real-model acceptance remain separate from synthetic tests.
+
+### Compact decision receipt alignment (2026-11-05)
+
+- Historical decision receipts align with the transcript/work-receipt leading edge and size to content, rather than stretching across the row. Match work-receipt 24px rounding and 9px/14px padding; cap the title at 340px with ellipsis while preserving status and chevron.
+- Verify short and long titles in light/dark at 1100px and 390px viewport widths: no horizontal overflow; clicking still opens the complete original question and recorded selection.
+
+
+### Compact choice content and dialog-only overflow (2026-11-05)
+
+- Supersedes the internal-detail scrollbar expectations above. Run both `choice-card-browser-check.cjs` and `decision-receipt-browser-check.cjs` with actual production styles at 1311x800, 930x575, 390x600 and 700x320 in light/dark. The title spans the candidate; image plus description/facts/source use two columns at widths >=680px and one column on narrow screens. The full image uses contain sizing.
+- Assert typical three/six-fact descriptions fit 1311x800 and 930x575 without any scrolling. Candidate detail, copy, heading and footer must have visible overflow and scrollHeight <= clientHeight (1px text-rounding tolerance), with no horizontal clipping. Long content and short windows must scroll only the native dialog; footer controls must be physically hit-testable after that outer scroll.
+- Cover long content, multiselect, custom input and immutable historical answers across the matrix. Preserve side navigation, question/close-only header, centered bounds, keyboard focus/reduced motion, current-image-only loading/no referrer and safe sources. Candidate navigation resets outer scrolling and never changes a recorded answer. Screenshots and JSON geometry are written only to session scratch; installed-app acceptance remains separate.

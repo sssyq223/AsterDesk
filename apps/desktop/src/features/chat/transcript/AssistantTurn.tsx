@@ -667,6 +667,8 @@ export const AssistantTurn = memo(function AssistantTurn({
                 <AssistantTimeMarker messageId={part.message.id} />
                 <DecisionHistory sessionId={decisionSessionId} source={part.message} />
               </Fragment>
+            ) : part.message.role === "user" ? (
+              <MessageRow key={part.message.id} message={part.message} isRunning={isActive} />
             ) : (
               <Fragment key={part.message.id}><AssistantTimeMarker messageId={part.message.id} /><div className="assistant-chat-bubble">
                 <StreamingAssistantMessage message={part.message} isActive={isActive} />

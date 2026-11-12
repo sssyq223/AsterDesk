@@ -61,8 +61,17 @@ function ChoiceDialog({ titleId, onClose, onMove, children }: {
 }
 
 type DraftAnswer = { values: string[]; customSelected: boolean; customText: string; skipped: boolean };
+/** Ephemeral interaction state. Hosts may retain it for the exact pending request only. */
+export type QuestionCardDraft = {
+  index: number;
+  drafts: DraftAnswer[];
+  positions: Record<number, number>;
+};
 type QuestionCardProps = {
   request: { requestId: string; questions: AskToolQuestion[] }; queued?: number; t: Translate;
+  /** Controlled together; omitted by standalone cards and immutable history. */
+  draft?: QuestionCardDraft;
+  onDraftChange?: (update: (previous: QuestionCardDraft) => QuestionCardDraft) => void;
   onSubmit(answers: Array<string[] | null>): Promise<void>; onError(error: unknown): void; disabled?: boolean;
 };
 export type DecisionReceiptProps = {
@@ -100,17 +109,24 @@ export function QuestionCard(props: QuestionCardProps) {
   return <QuestionCardState key={JSON.stringify([props.request.requestId, props.request.questions])} {...props} />;
 }
 
-function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled = false, history, initiallyOpen = false }: QuestionCardStateProps) {
-  const [index, setIndex] = useState(0);
-  const [drafts, setDrafts] = useState<DraftAnswer[]>(() => request.questions.map(() => ({
-    values: [], customSelected: false, customText: "", skipped: false,
-  })));
+function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled = false, history, initiallyOpen = false, draft, onDraftChange }: QuestionCardStateProps) {
+  const [localDraft, setLocalDraft] = useState<QuestionCardDraft>(() => ({
+    index: 0, positions: {}, drafts: request.questions.map(() => ({
+      values: [], customSelected: false, customText: "", skipped: false,
+    })),
+  }));
+  const { index, drafts, positions } = !history && draft ? draft : localDraft;
+  const changeDraft = !history && onDraftChange ? onDraftChange : setLocalDraft;
+  const setIndex = (index: number) => changeDraft(previous => ({ ...previous, index }));
+  const setDrafts = (update: DraftAnswer[] | ((previous: DraftAnswer[]) => DraftAnswer[])) =>
+    changeDraft(previous => ({ ...previous, drafts: typeof update === "function" ? update(previous.drafts) : update }));
+  const setPositions = (update: (previous: Record<number, number>) => Record<number, number>) =>
+    changeDraft(previous => ({ ...previous, positions: update(previous.positions) }));
   const [resolving, setResolving] = useState(false);
   const submitting = useRef(false);
   const alive = useRef(true);
   useLayoutEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const [open, setOpen] = useState(Boolean(history && initiallyOpen));
-  const [positions, setPositions] = useState<Record<number, number>>({});
   const [images, setImages] = useState<Record<string, ImageState>>({});
   const titleId = useId();
   const current = request.questions[index];
@@ -122,7 +138,23 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
   const initialCandidate = history ? Math.max(0, current?.options.findIndex(option => recorded.includes(option)) ?? 0) : 0;
   const candidate = positions[index] ?? initialCandidate;
   const detailRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { if (detailRef.current) detailRef.current.scrollTop = 0; }, [index, candidate]);
+  const previousPosition = useRef({ index, candidate });
+  useLayoutEffect(() => {
+    const changed = previousPosition.current.index !== index || previousPosition.current.candidate !== candidate;
+    previousPosition.current = { index, candidate };
+    const dialog = detailRef.current?.closest("dialog");
+    if (!dialog) return;
+    dialog.scrollTop = 0;
+    // Navigation can move a focused footer below the viewport. Repair only that
+    // hidden focus; initial opening still belongs to the dialog's close button.
+    const active = document.activeElement;
+    if (!changed || !active || !dialog.contains(active)) return;
+    const bounds = dialog.getBoundingClientRect(), focus = active.getBoundingClientRect();
+    if (focus.bottom <= Math.max(0, bounds.top) || focus.top >= Math.min(window.innerHeight, bounds.bottom) ||
+      focus.right <= Math.max(0, bounds.left) || focus.left >= Math.min(window.innerWidth, bounds.right)) {
+      detailRef.current?.querySelector<HTMLElement>("h3")?.focus({ preventScroll: true });
+    }
+  }, [index, candidate]);
   const locked = !!history || resolving || disabled;
   const browsingLocked = !history && locked;
   const statuses = useMemo(() => history ? request.questions.map((_, questionIndex) =>
@@ -248,14 +280,16 @@ function QuestionCardState({ request, queued = 0, t, onSubmit, onError, disabled
     <div className="asktool-candidate-nav">
       <button type="button" aria-label={t("askTool.previousCandidate")} disabled={browsingLocked || candidate === 0} onClick={() => move(-1)}>←</button>
       <div className="asktool-candidate-detail" ref={detailRef} tabIndex={0} role="region" aria-label={option}>
-        <h3>{option}</h3>
+        <h3 tabIndex={-1}>{option}</h3>
         {history && recorded.includes(option) && <span className="asktool-recorded-badge">{t("askTool.recordedAnswer", { defaultValue: "Recorded answer" })}</span>}
-        <div className="asktool-choice-content">
+        <div className={`asktool-choice-content${detail?.imageUrl ? " asktool-choice-content-with-image" : ""}`}>
           {detail?.imageUrl && <ChoiceImage key={imageKey} url={detail.imageUrl} label={option} state={images[imageKey]} t={t}
             onState={state => setImages(previous => ({ ...previous, [imageKey]: state }))} />}
-          {detail?.description && <p>{detail.description}</p>}
-          {detail?.facts?.length ? <dl>{detail.facts.map((fact, i) => <div key={i}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl> : null}
-          {detail?.sourceUrl && <a href={detail.sourceUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{t("askTool.viewSource")} <span aria-hidden="true">↗</span></a>}
+          <div className="asktool-choice-copy">
+            {detail?.description && <p>{detail.description}</p>}
+            {detail?.facts?.length ? <dl>{detail.facts.map((fact, i) => <div key={i}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl> : null}
+            {detail?.sourceUrl && <a href={detail.sourceUrl} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{t("askTool.viewSource")} <span aria-hidden="true">↗</span></a>}
+          </div>
         </div>
       </div>
       <button type="button" aria-label={t("askTool.nextCandidate")} disabled={browsingLocked || candidate >= current.options.length - 1} onClick={() => move(1)}>→</button>

@@ -1257,6 +1257,7 @@ const { bootHostStatus, runtimeArch, bootBackends } = runtimeLifecycle;
 function registerIpc() {
   return registerIpcHandlers({
     assistantController,
+    drainSessionCollaboration: sessionCollaboration.drain,
     traySessions: applicationLifecycle!.traySessions,
     ipcMain,
     getMainWindow: () => mainWindow,

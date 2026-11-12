@@ -21,6 +21,7 @@ import { registerProviderIpc } from "./provider-ipc";
 import { registerPullsIpc } from "./pulls-ipc";
 import { registerScheduledIpc } from "./scheduled-ipc";
 import { registerSessionIpc } from "./session-ipc";
+import { registerManualContinuationIpc } from "./manual-continuation-ipc";
 import { registerSettingsIpc } from "./settings-ipc";
 import { registerSkillsIpc } from "./skills-ipc";
 import { registerAgentImportIpc } from "./agent-import-ipc";
@@ -50,6 +51,7 @@ export type RegisterIpcDependencies = {
    * unchanged. Null until the router is wired (and in tests).
    */
   getBackendRouter?: () => BackendRouter | null;
+  drainSessionCollaboration: () => Promise<void>;
   getNotificationViewingSessionId: () => string | null;
   setNotificationViewingSessionId: (sessionId: string | null) => void;
   activeUserSubagentDocuments: (...args: any[]) => Promise<any>;
@@ -258,6 +260,11 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
     setViewingSessionId: setNotificationViewingSessionId,
     sendToRenderer,
     refreshTaskbarBadge,
+  });
+  registerManualContinuationIpc({
+    registrar, getHost, getViewingSessionId: getNotificationViewingSessionId,
+    drain: dependencies.drainSessionCollaboration,
+    onChanged: () => sendToRenderer(IPC.event.sessionsChanged, { reason: "session.collaboration" }),
   });
   registerSessionIpc({
     registrar,

@@ -1,3 +1,21 @@
+/** Desktop-only hand-back. Expected owner is a stale-view guard, not source authority. */
+export type ManualContinuationRequest = {
+  expectedSourceSessionId: string;
+  workerSessionId: string;
+  originalMessageId: string;
+  originalTurnId: string | null;
+};
+export type ManualContinuationCandidate = {
+  reportTurnId: string;
+  reportMessageId: string;
+  reportDigest: string;
+  /** Bounded exact plain text; never render as HTML or Markdown. */
+  report: string;
+};
+export type ManualContinuationCandidates = { candidates: ManualContinuationCandidate[]; alreadySent: boolean };
+export type ManualContinuationConfirmation = ManualContinuationRequest & Omit<ManualContinuationCandidate, "report"> & { confirmation: true };
+export type ManualContinuationResult = { message: SessionCollaborationMessage; callback: SessionCollaborationMessage; replayed: boolean };
+
 /** Host-owned provenance and delivery projections for durable session collaboration. */
 export type SessionMessageKind = "task" | "message" | "completion";
 export type SessionTaskOutcome = { state: "paused"; evidenceMessageId: string; note: string; recordedAt: string; recordedBySessionId: string };
