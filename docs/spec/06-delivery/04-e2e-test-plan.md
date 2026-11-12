@@ -15516,6 +15516,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Subagent settlement in bounded history previews (2026-11-10)
 
+- Fold a running delegation group: its header retains live elapsed time. Check
+  one child and a mixed completed/running group; time is a wall-clock span, not
+  summed durations. On settlement, retain the existing final fraction and time.
+  Automated header rendering: `subagent-header-summary.test.mjs`.
 - In Chinese, dispatch `fixer` and verify the preview, card, detail header and
   waiting indicator say the same `presetFixerName` as Settings. Repeat for the
   other four builtins, a custom name, and a repeated-name lifecycle roster.

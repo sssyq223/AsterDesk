@@ -7,7 +7,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { createServer } from "vite";
 
-test("subagent headers state the outcome once, with one settled fraction and elapsed time", async () => {
+test("subagent headers state the outcome once, with one settled fraction and elapsed time", async (context) => {
   const server = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)), configFile: false,
     server: { middlewareMode: true, hmr: false, ws: false },
@@ -21,11 +21,15 @@ test("subagent headers state the outcome once, with one settled fraction and ela
     const { default: catalog } = await server.ssrLoadModule("../../packages/i18n/src/locales/zh-CN/index.ts");
     const i18n = createInstance();
     await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: catalog } } });
+    const now = Date.now();
+    context.mock.method(Date, "now", () => now);
+    const runningStartedAt = now - 323000;
     for (const [statuses, label] of [
       [["completed"], "子智能体已完成"],
       [["completed", "completed"], "子智能体已完成"],
       [["completed", "failed"], "子智能体已结束，但存在问题"],
       [["stopped"], "子智能体已结束，但存在警告"],
+      [["running"], "子智能体正在工作"],
       [["completed", "running"], "子智能体正在工作"],
     ]) {
       const items = statuses.map((status, index) => ({ kind: "tool", message: {
@@ -33,7 +37,9 @@ test("subagent headers state the outcome once, with one settled fraction and ela
         toolStatus: "success", toolCallId: `task-${index}`,
         createdAt: "2026-11-12T00:00:00.000Z", toolDurationMs: 323000,
         toolArgs: { agent: "explorer", description: "Inspect a file" },
-        toolResult: { details: { delegationId: `task-${index}`, status } },
+        toolResult: { details: { delegationId: `task-${index}`, status,
+          ...(statuses.includes("running") ? { startedAt: runningStartedAt } : {}),
+        } },
       } }));
       const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n },
         createElement(ActivityGroup, { items, isActive: false })));
@@ -48,6 +54,8 @@ test("subagent headers state the outcome once, with one settled fraction and ela
         assert.equal((text.match(/已完成|已结束/g) ?? []).length, 1, text);
       } else {
         assert.doesNotMatch(text, /已完成|已结束/);
+        assert.ok(text.includes("子智能体正在工作·5m 23s"), text);
+        assert.doesNotMatch(text, /\d+\/\d+/, "live header does not imply settlement");
       }
     }
     const render = (component, props) => renderToStaticMarkup(

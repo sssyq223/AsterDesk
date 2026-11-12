@@ -677,10 +677,12 @@ export const ActivityGroup = memo(function ActivityGroup({
             {live && lastItem?.kind === "thinking" ? (
               <span className="tool-activity-label running"><ThinkingPreview source={headerLabel} /></span>
             ) : <SharedChatView kind="activity" label={headerLabel} running={live} />}
-            {hasSubagentTopology && !live ? (
+            {hasSubagentTopology ? (
               <span className="subagent-activity-metrics">
-                <span className="transcript-meta-separator" aria-hidden>·</span>
-                {subagentSummary.finished}/{subagentSummary.total}
+                {!live ? <>
+                  <span className="transcript-meta-separator" aria-hidden>·</span>
+                  {subagentSummary.finished}/{subagentSummary.total}
+                </> : null}
                 <span className="transcript-meta-separator" aria-hidden>·</span>
                 {elapsed}
               </span>

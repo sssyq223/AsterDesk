@@ -2385,6 +2385,9 @@ in place:
   append another agent-count label or repeat the completion wording. Failure
   and warning outcomes remain explicit; the settled fraction includes all
   terminal outcomes, not only successful tasks.
+- While delegates are running, the same header shows live elapsed time even
+  when collapsed, without a settled fraction. It uses the group's earliest
+  delegation start and the existing one-second ticker, not summed child times.
 - Builtin delegation handles use the same localized display names as Settings
   in tool previews, topology cards, detail headers, and waiting indicators.
   Task arguments and persisted handles remain unchanged; custom names and task
