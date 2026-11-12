@@ -611,6 +611,8 @@ export const de = {
     "turnStopped": "Gestoppt",
     "turnDurationSeconds": "{{seconds}} s",
     "turnDurationMinutes": "{{minutes}} min {{seconds}} s",
+    "turnDurationHours": "{{hours}} Std {{minutes}} min {{seconds}} s",
+    "turnDurationDays": "{{days}} T {{hours}} Std {{minutes}} min {{seconds}} s",
     "thinkingFor": "Nachdenken · {{time}}",
     "thoughtFor": "Nachgedacht für {{time}}",
     "waitingForModel": "Warten auf Modell",

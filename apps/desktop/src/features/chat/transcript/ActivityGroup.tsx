@@ -1,3 +1,4 @@
+import { formatElapsedDuration } from "../../../lib/elapsed-duration";
 import { Fingerprint } from "lucide-react";
 import { ActivityGroupView } from "@asterdesk/chat-ui/transcript";
 import { SharedChatView } from "../../../lib/shared-chat-view";
@@ -245,10 +246,7 @@ export function runActivityLabel(
       // Mirror `chat.turnElapsed` so the checkpoint reads like every other
       // elapsed line instead of introducing a third phrasing.
       return t("chat.compactingContextElapsed", {
-        time: t(seconds < 60 ? "chat.turnDurationSeconds" : "chat.turnDurationMinutes", {
-          seconds: seconds < 60 ? seconds : seconds % 60,
-          minutes: Math.floor(seconds / 60),
-        }),
+        time: formatElapsedDuration(seconds, t),
       });
     }
     case "recovering":

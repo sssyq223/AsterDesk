@@ -1,3 +1,4 @@
+import { formatElapsedDuration } from "../lib/elapsed-duration";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -18,10 +19,7 @@ function elapsedLabel(startedAt: string | undefined, now: number, t: TFunction):
   if (!Number.isFinite(start)) return "";
   const seconds = Math.max(0, Math.floor((now - start) / 1000));
   return t("chat.turnElapsed", {
-    time: t(seconds < 60 ? "chat.turnDurationSeconds" : "chat.turnDurationMinutes", {
-      minutes: Math.floor(seconds / 60),
-      seconds: seconds % 60,
-    }),
+    time: formatElapsedDuration(seconds, t),
   });
 }
 

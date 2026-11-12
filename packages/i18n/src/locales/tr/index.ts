@@ -620,6 +620,8 @@ export const tr = {
     turnStopped: "Durduruldu",
     turnDurationSeconds: "{{seconds}} sn",
     turnDurationMinutes: "{{minutes}} dk {{seconds}} sn",
+    turnDurationHours: "{{hours}} sa {{minutes}} dk {{seconds}} sn",
+    turnDurationDays: "{{days}} g {{hours}} sa {{minutes}} dk {{seconds}} sn",
     thinkingFor: "Düşünülüyor · {{time}}",
     thoughtFor: "{{time}} düşünüldü",
     waitingForModel: "Model bekleniyor",

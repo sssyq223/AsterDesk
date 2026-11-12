@@ -619,6 +619,8 @@ export const en = {
     turnStopped: "Stopped",
     turnDurationSeconds: "{{seconds}}s",
     turnDurationMinutes: "{{minutes}}m {{seconds}}s",
+    turnDurationHours: "{{hours}}h {{minutes}}m {{seconds}}s",
+    turnDurationDays: "{{days}}d {{hours}}h {{minutes}}m {{seconds}}s",
     thinkingFor: "Thinking · {{time}}",
     thoughtFor: "Thought for {{time}}",
     waitingForModel: "Waiting for model",

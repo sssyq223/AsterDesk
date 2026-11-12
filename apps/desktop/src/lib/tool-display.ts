@@ -533,11 +533,13 @@ export function getToolSummary(toolName: string | undefined, args: unknown) {
 
 export function formatToolDuration(totalSeconds: number) {
   const seconds = totalSeconds > 0 ? Math.max(1, Math.ceil(totalSeconds)) : 0;
-  const hours = Math.floor(seconds / 3_600);
+  const days = Math.floor(seconds / 86_400);
+  const hours = Math.floor((seconds % 86_400) / 3_600);
   const minutes = Math.floor((seconds % 3_600) / 60);
   const remainingSeconds = seconds % 60;
   const parts: string[] = [];
 
+  if (days > 0) parts.push(`${days}d`);
   if (hours > 0) parts.push(`${hours}h`);
   if (minutes > 0) parts.push(`${minutes}m`);
   if (remainingSeconds > 0) parts.push(`${remainingSeconds}s`);

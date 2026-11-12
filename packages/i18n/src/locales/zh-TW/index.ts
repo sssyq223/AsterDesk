@@ -615,6 +615,8 @@ export const zhTW = {
     turnStopped: "已停止",
     turnDurationSeconds: "{{seconds}}秒",
     turnDurationMinutes: "{{minutes}}分{{seconds}}秒",
+    turnDurationHours: "{{hours}}小時{{minutes}}分{{seconds}}秒",
+    turnDurationDays: "{{days}}天{{hours}}小時{{minutes}}分{{seconds}}秒",
     thinkingFor: "思考中 · {{time}}",
     thoughtFor: "已思考 {{time}}",
     waitingForModel: "等待模型響應",

@@ -15610,3 +15610,11 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   in an isolated headless browser in both themes; image-send-handoff.test.mjs,
   message-image-display.test.mjs and chat-context-menu-surface.test.mjs cover image
   cache handoff and existing preview/menu behavior. No live user profile is used.
+
+
+### Long elapsed labels (2026-11-12)
+
+- Verify second/minute/hour/day boundaries, including 92m 58s displaying as
+  1h 32m 58s and 90061 seconds as 1d 1h 1m 1s in the active locale.
+- Automated: elapsed-duration.test.mjs checks localized boundaries and renders
+  the production turn header; tool-display.test.mjs checks compact day rollover.

@@ -121,4 +121,6 @@ test("formats processing time in the compact transcript style", () => {
   assert.equal(formatToolDuration(3_600), "1h");
   assert.equal(formatToolDuration(3_665), "1h 1m 5s");
   assert.equal(formatToolDuration(5_400), "1h 30m");
+  assert.equal(formatToolDuration(86_400), "1d");
+  assert.equal(formatToolDuration(90_061), "1d 1h 1m 1s");
 });

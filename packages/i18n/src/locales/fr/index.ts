@@ -611,6 +611,8 @@ export const fr = {
     "turnStopped": "Arrêté",
     "turnDurationSeconds": "{{seconds}} s",
     "turnDurationMinutes": "{{minutes}} min {{seconds}} s",
+    "turnDurationHours": "{{hours}} h {{minutes}} min {{seconds}} s",
+    "turnDurationDays": "{{days}} j {{hours}} h {{minutes}} min {{seconds}} s",
     "thinkingFor": "Réflexion · {{time}}",
     "thoughtFor": "Pensé pendant {{time}}",
     "waitingForModel": "En attente du modèle",

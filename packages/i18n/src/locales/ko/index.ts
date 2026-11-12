@@ -620,6 +620,8 @@ export const ko = {
     turnStopped: "중지됨",
     turnDurationSeconds: "{{seconds}}초",
     turnDurationMinutes: "{{minutes}}분 {{seconds}}초",
+    turnDurationHours: "{{hours}}시간 {{minutes}}분 {{seconds}}초",
+    turnDurationDays: "{{days}}일 {{hours}}시간 {{minutes}}분 {{seconds}}초",
     thinkingFor: "생각 중 · {{time}}",
     thoughtFor: "{{time}} 동안 생각함",
     waitingForModel: "모델 대기 중",

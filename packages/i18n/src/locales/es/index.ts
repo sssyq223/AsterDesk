@@ -611,6 +611,8 @@ export const es = {
     "turnStopped": "Detenido",
     "turnDurationSeconds": "{{seconds}} s",
     "turnDurationMinutes": "{{minutes}} min {{seconds}} s",
+    "turnDurationHours": "{{hours}} h {{minutes}} min {{seconds}} s",
+    "turnDurationDays": "{{days}} d {{hours}} h {{minutes}} min {{seconds}} s",
     "thinkingFor": "Pensando · {{time}}",
     "thoughtFor": "Pensado durante {{time}}",
     "waitingForModel": "Esperando modelo",
