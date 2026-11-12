@@ -15492,6 +15492,16 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   Short replay improvements do not establish three-hour stability; the ongoing
   diagnostics remain the source for long-running validation.
 
+### Subagent editor responsive layout (2026-11-12)
+
+- Open an existing builtin customization with a long prompt. On wide windows,
+  configuration is on the left and instructions on the right, with independent
+  scrolling and fixed header/actions. On narrow windows, all fields and the
+  prompt remain reachable in one scrollable column without horizontal overflow.
+- Verify light/dark themes and a short viewport; editing tools, model settings,
+  prompt and save/cancel retains existing behavior. Other editors keep their
+  original width. Browser layout coverage: `subagent-editor-layout.test.mjs`.
+
 ### Main-window pin shortcut (2026-11-12)
 
 - With the main chat/composer focused, press Ctrl+Alt+T (Cmd+Option+T on

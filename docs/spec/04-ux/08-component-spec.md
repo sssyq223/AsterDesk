@@ -2393,6 +2393,12 @@ in place:
 - Chinese lifecycle counts use the localized subagent noun. A returned TaskWait
   says that this wait ended, not that all delegates completed: a bounded wait
   may return with agents still running. The roster retains the actual outcome.
+- The subagent editor is up to 1040px wide. At viewport widths of 900px or
+  greater, configuration occupies the left column and the prompt editor the
+  larger right column. Configuration and long prompt text scroll independently;
+  header and save/cancel actions remain visible. Smaller windows use one
+  scrollable form with a vertically resizable prompt. Other extension editors
+  retain their existing widths. Model and reasoning controls remain paired.
 - A delegate's terminal Task snapshot updates its topology node, settled count,
   elapsed time, and open detail dock immediately, even while siblings or the
   parent remain active. A completed delegate is green and stops spinning.
