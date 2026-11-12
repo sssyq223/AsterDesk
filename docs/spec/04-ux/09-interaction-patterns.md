@@ -1214,10 +1214,17 @@ Work-panel and application-window resizing are implemented in MVP:
   inside the existing client area without crossing its 450px minimum instead of
   changing width before the first motion frame. While `sidebar-out` still
   occupies flex space, the shared budget continues to count the sidebar.
-- Reopening a sidebar the layout collapsed spends work-panel width first: the
-  panel keeps its width while MainChat stays at or above 450px, and otherwise
-  the reopen targets 460px. Closing the panel restores only a sidebar the
-  layout collapsed; a manual collapse stays collapsed.
+- With a visible docked work panel, manually collapsing the sidebar preserves
+  the measured MainChat width and gives the freed space to the work panel.
+  Reopening spends work-panel width first to preserve that same chat width;
+  at the automatic-collapse threshold it targets 460px to avoid oscillation.
+  During the sidebar animation, MainChat keeps its width and flex assigns the
+  remaining pixels to the panel, including its browser surface. The panel's
+  entrance animation must not restart when this temporary allocation ends.
+  If the panel cannot give up the full sidebar width, its compact minimum and
+  the MainChat floor still apply. With no docked panel, sidebar toggling keeps
+  the ordinary chat expansion behavior. Closing the panel restores only a
+  sidebar the layout collapsed; a manual collapse stays collapsed.
 - No panel action requests a positive native reservation: the preferred panel
   width is renderer-local, the native seam stays at zero, and native window
   edges resize only the fixed app window. Background-session artifacts never

@@ -5,6 +5,22 @@
 
 /* ---------- Work panel (review / browser / files / plugin views) ---------- */
 
+/* Sidebar toggles transfer space to the right dock. One animation owns the
+   sidebar width; flex distributes its freed pixels without rewrapping chat.
+   Override animation values, not animation-name: restoring the latter would
+   replay the panel's entrance after the sidebar transition finishes. */
+.app-shell.sidebar-space-transfer > .main-pane {
+  flex: 0 0 var(--sidebar-transfer-main-width);
+}
+.app-shell.sidebar-space-transfer > .work-panel {
+  flex: 1 1 0 !important;
+  width: 0 !important;
+}
+.app-shell.sidebar-space-transfer > .work-panel[data-guest-backend="webview"] .work-panel-main {
+  width: 100%;
+  min-width: 0;
+}
+
 /* Session navigation restores an already chosen layout. Only explicit panel
    toggles animate: never rewrap a long transcript through intermediate widths. */
 .app-shell.session-width-instant .main-pane {

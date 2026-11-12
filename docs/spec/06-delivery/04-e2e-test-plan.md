@@ -10947,6 +10947,13 @@ This test plan spec is accepted when:
   7. Drag the handle wide, double-click it, and confirm the width returns to the
      default 275px. Repeat after a minimum-width drag and on a squeezed window
      where the live cap is the binding bound.
+  8. With a docked browser open and MainChat at 510px, manually collapse the
+     sidebar, then reopen it. Sample intermediate animation frames and the
+     first frame after animation cleanup: chat must stay at 510px while the
+     panel receives/returns the sidebar's width. Its browser viewport must
+     track the dock; the panel must not replay its entrance. Repeat with the
+     panel closed (chat should expand normally), and at the 450px floor
+     (reopen may use the 460px hysteresis target).
 - **Expected**: The handle is discoverable on direct hover/focus without a
   full-height white/accent rail when the sidebar body is hovered, has no native
   window drag or text-selection side effect, and remains anchored to the press

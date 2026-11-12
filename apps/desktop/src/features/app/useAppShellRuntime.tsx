@@ -28,6 +28,7 @@ import { commitWorkPanelPresentation } from "../../lib/work-panel-presentation";
 import {
   MAIN_PANE_MIN_WIDTH,
   workPanelWidthForSidebarReopen,
+  workPanelWidthForSidebarToggle,
 } from "../../lib/work-panel-resize";
 import { browserPluginTab } from "../../lib/work-panel-tabs";
 import { useAppStore } from "../../stores/app-store";
@@ -83,6 +84,7 @@ export function useAppShellRuntime() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(() => loadSidebarWidth());
+  const [sidebarTransferMainWidth, setSidebarTransferMainWidth] = useState<number | null>(null);
   const { sidebarEntering, sidebarExiting, handleSidebarAnimationEnd } = useSidebarTransition(
     sidebarCollapsed,
     ready && page !== "settings",
@@ -140,10 +142,30 @@ export function useAppShellRuntime() {
     setSidebarWidth(nextWidth);
     saveSidebarWidth(nextWidth);
   }, []);
+  const transferSidebarSpace = useCallback((collapsed: boolean, nextSidebarWidth: number) => {
+    setSidebarTransferMainWidth(null);
+    if (!workPanelOpenRef.current || workPanelMaximizedRef.current) return false;
+    const shell = appShellRef.current;
+    const main = shell?.querySelector<HTMLElement>(":scope > .main-pane");
+    const panel = shell?.querySelector<HTMLElement>(":scope > .work-panel");
+    if (!shell || !main || !panel || panel.dataset.exiting === "true") return false;
+    const mainWidth = main.getBoundingClientRect().width;
+    const nextPanelWidth = workPanelWidthForSidebarToggle({
+      containerWidth: shell.clientWidth, sidebarWidth: nextSidebarWidth, mainWidth, collapsed,
+    });
+    const remainingMain = shell.clientWidth - (collapsed ? 0 : nextSidebarWidth) - nextPanelWidth;
+    // During the sidebar's own animation, flex gives the work panel the exact
+    // remaining pixels each frame. Do not run a second, independently timed
+    // width animation or temporarily widen and rewrap the transcript.
+    if (Math.abs(remainingMain - mainWidth) < 1) setSidebarTransferMainWidth(mainWidth);
+    useAppStore.getState().setWorkPanelWidth(nextPanelWidth);
+    return true;
+  }, []);
   const handleSidebarResizeCollapse = useCallback(() => {
+    transferSidebarSpace(true, sidebarWidthRef.current);
     autoCollapsedSidebarRef.current = false;
     setSidebarCollapsed(true);
-  }, []);
+  }, [transferSidebarSpace]);
   // Reopening prefers the right column: the work panel gives up width first so
   // MainChat keeps the width it already had, and only a would-be breach of the
   // 450px floor falls back to the 460px reopen target. The column comes back at
@@ -151,7 +173,7 @@ export function useAppShellRuntime() {
   const reopenSidebar = useCallback(() => {
     if (!sidebarCollapsedRef.current) return;
     const preferredWidth = clampSidebarWidth(sidebarPreferredWidthRef.current);
-    if (workPanelOpenRef.current && !workPanelMaximizedRef.current) {
+    if (!transferSidebarSpace(false, preferredWidth) && workPanelOpenRef.current && !workPanelMaximizedRef.current) {
       const currentPanelWidth = workPanelWidthRef.current;
       const width =
         appShellRef.current?.clientWidth ||
@@ -167,7 +189,7 @@ export function useAppShellRuntime() {
     autoCollapsedSidebarRef.current = false;
     setSidebarWidth(preferredWidth);
     setSidebarCollapsed(false);
-  }, []);
+  }, [transferSidebarSpace]);
   useTraySessions({ setSearchOpen, reopenSidebar });
 
   // Stable identity: the keydown and native-menu handlers register once and
@@ -176,14 +198,15 @@ export function useAppShellRuntime() {
   const toggleSidebar = useCallback(() => {
     autoCollapsedSidebarRef.current = false;
     if (sidebarCollapsedRef.current) reopenSidebar();
-    else setSidebarCollapsed(true);
-  }, [reopenSidebar]);
+    else handleSidebarResizeCollapse();
+  }, [reopenSidebar, handleSidebarResizeCollapse]);
 
   // The layout, not the user, yields the sidebar when the panel would push
   // MainChat under its floor. The record is remembered only until the panel
   // closes.
   const autoCollapseSidebar = useCallback(() => {
     if (sidebarCollapsedRef.current) return;
+    setSidebarTransferMainWidth(null);
     autoCollapsedSidebarRef.current = true;
     setSidebarCollapsed(true);
   }, []);
@@ -990,6 +1013,7 @@ export function useAppShellRuntime() {
     setSidebarCollapsed,
     sidebarEntering,
     sidebarExiting,
+    sidebarTransferMainWidth,
     sidebarWidth,
     sidebarWidthMax,
     handleSidebarWidthChange,

@@ -168,6 +168,23 @@ export function workPanelWidthForSidebarReopen({
   );
 }
 
+/** Spend sidebar toggle space on the work panel, preserving measured chat width. */
+export function workPanelWidthForSidebarToggle({
+  containerWidth, sidebarWidth, mainWidth, collapsed,
+}: {
+  containerWidth: number;
+  sidebarWidth: number;
+  mainWidth: number;
+  collapsed: boolean;
+}): number {
+  // Leave the reopen hysteresis above the automatic-collapse threshold.
+  const chat = !collapsed && mainWidth <= MAIN_PANE_MIN_WIDTH
+    ? MAIN_PANE_REOPEN_TARGET_WIDTH : Math.max(MAIN_PANE_MIN_WIDTH, mainWidth);
+  return Math.max(WORK_PANEL_COMPACT_MIN_WIDTH, Math.round(
+    containerWidth - (collapsed ? 0 : sidebarWidth) - chat,
+  ));
+}
+
 export function clampWorkPanelChatWidth(width: number) {
   return Math.max(
     WORK_PANEL_CHAT_MIN_WIDTH,
