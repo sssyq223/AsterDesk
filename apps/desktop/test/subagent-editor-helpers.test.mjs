@@ -99,14 +99,12 @@ test("preset bodies mirror the runtime markdown frontmatter bodies", () => {
   // code-reviewer
   assert.match(bodies[1], /Review only what the task names/);
   // test-runner
-  assert.match(bodies[2], /Run the command the task names/);
+  assert.match(bodies[2], /Run the requested test or build command/);
   // fixer
   assert.match(bodies[3], /fast, focused implementation specialist/);
-  // ui-designer (the extraction stops at the body's first escaped backtick,
-  // so only the leading bullets are visible here; the BrowserPreview grant is
-  // asserted by the tools test above)
-  assert.match(bodies[4], /UI designer/);
-  assert.match(bodies[4], /design contract/);
+  // UI work follows the existing project and the actually available tools.
+  assert.match(bodies[4], /existing stack, components/);
+  assert.match(bodies[4], /opening it is not visual or/);
 });
 
 test("the removed turn cap leaves no trace in the editor or the presets", () => {

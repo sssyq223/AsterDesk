@@ -4672,7 +4672,7 @@ export class DesktopAgentRuntime {
     if (search) blocks.push(search);
     const editing = editingToolGuidance(tools);
     if (editing) blocks.push(editing);
-    if (tools.has("Bash")) blocks.push(commandShellGuidance(this.commandShell, this.scratchDir));
+    if (tools.has("Bash")) blocks.push(commandShellGuidance(this.commandShell, this.scratchDir, tools));
     if (search || editing || tools.has("Bash")) blocks.push(fileLocationGuidance(this.scratchDir));
     if (tools.has(SKILL_TOOL_NAME)) {
       const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
@@ -5108,7 +5108,12 @@ export class DesktopAgentRuntime {
           ...(modelChangedFrom ? { modelChangedFrom } : {}),
         };
         this.delegations.set(delegationId, record);
-        const scopedTools = this.scopeDelegateTools(tools, definition);
+        const availableToolNames = new Set(declaredToolNames);
+        const scopedTools = this.scopeDelegateTools(tools, definition).map((tool) =>
+          tool.name === "Bash"
+            ? { ...tool, description: commandShellToolDescription(this.commandShell, availableToolNames) }
+            : tool,
+        );
         new SubagentRun({
           definition,
           sessionId: this.sessionId,

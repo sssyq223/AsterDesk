@@ -7848,6 +7848,30 @@ describe("DesktopAgentRuntime subagents", () => {
     await disabled.dispose();
   });
 
+  it.each([false, true])("matches delegate shell instructions to resolved Process availability: inherit=%s", async (inheritTools) => {
+    const definition: SubagentDefinition = {
+      ...explorer, name: "shell-worker", tools: inheritTools ? [] : ["Read", "Bash"], inheritTools,
+    };
+    const runtime = createRuntime({ subagents: [definition] });
+    try {
+      subagentRuns.calls.length = 0;
+      subagentRuns.deferred = false;
+      await taskTool(runtime).execute("shell-guide", { agent: "shell-worker", task: "Inspect output." });
+      const child = subagentRuns.calls[0];
+      const names = child.tools.map((tool: { name: string }) => tool.name);
+      const bash = child.tools.find((tool: { name: string }) => tool.name === "Bash");
+      expect(names).toContain("Bash");
+      expect(names.includes("Process")).toBe(inheritTools);
+      expect(child.systemPrompt.includes("use Process start")).toBe(inheritTools);
+      expect(bash.description.includes("Use Process")).toBe(inheritTools);
+      expect(child.systemPrompt).toContain("Tool availability is not permission");
+      if (!inheritTools) {
+        expect(child.systemPrompt).toContain("No Process tool is available");
+        expect(bash.description).toContain("this delegate has no Process tool");
+      }
+    } finally { await runtime.dispose(); }
+  });
+
   it("offers Task as a core Agent-mode tool that advertises every definition", async () => {
     const runtime = createRuntime({ subagents: [explorer, pinned] });
     const tool = taskTool(runtime);
@@ -7908,7 +7932,7 @@ describe("DesktopAgentRuntime subagents", () => {
     expect(names).not.toContain("asktool");
     expect(subagentRuns.calls[0].systemPrompt).toContain("Skill");
     expect(subagentRuns.calls[0].systemPrompt).toContain("demo.hello/release-notes");
-    expect(subagentRuns.calls[0].systemPrompt).toContain("You may change files");
+    expect(subagentRuns.calls[0].systemPrompt).toContain("Tool availability is not permission");
     expect(taskTool(runtime).description).toContain("(tools: inherit)");
 
     await runtime.dispose();

@@ -15681,3 +15681,21 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   session-delete-message.test.mjs checks IPC guards; host-core
   received_messages_support_human_edit_and_delete_without_rewriting_delivery
   checks real ledger, revision, deletion and database reopen behavior.
+
+### Scoped subagent prompts and tool guidance (2026-11-12)
+
+- Compare every built-in editor preset against the runtime catalog: description,
+  prompt and tool list agree. User-authored overrides still take precedence.
+- Spawn a Bash-only delegate and one inheriting Process. Inspect the actual child
+  prompt and Bash description: only the latter recommends Process; the former
+  returns persistent-service prerequisites to the parent. Parent steering remains.
+- Both receive role/task authorization boundaries, evidence and verification
+  reporting guidance, with project instructions last. Bash availability alone
+  must not authorize investigative source edits.
+- Exercise test-runner startup correction versus a genuine failed test, and UI
+  inspection with and without browser/image-reading tools. Confirm preserved
+  scope, truthful skipped/unverified checks and unfinished-work reporting.
+  Live-model behavior is a separate acceptance check, not implied by unit tests.
+- Automated: subagent-definitions.test.ts (preset parity and overrides),
+  subagent.test.ts (framing), tool-guidance.test.ts (tool availability), and
+  runtime.test.ts subagent cases (resolved child prompt/tool descriptions).

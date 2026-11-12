@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import type { CommandShellOption } from "@asterdesk/shared";
+import { commandShellGuidance, commandShellToolDescription } from "./tool-guidance.js";
+
+describe("shell guidance follows the delegate's actual tools", () => {
+  const shell: CommandShellOption = {
+    id: "windows-powershell", label: "Windows PowerShell", dialect: "powershell",
+    available: true, isDefault: true,
+  };
+  it("keeps the parent Process guidance", () => {
+    expect(commandShellGuidance(shell)).toContain("use Process start");
+    expect(commandShellToolDescription(shell)).toContain("Use Process");
+  });
+  it.each([false, true])("matches resolved Process availability: %s", (hasProcess) => {
+    const tools = new Set(hasProcess ? ["Bash", "Process"] : ["Bash"]);
+    const prompt = commandShellGuidance(shell, "C:/scratch", tools);
+    const description = commandShellToolDescription(shell, tools);
+    expect(prompt).toContain("$env:PI_SCRATCH_DIR for the session scratch directory (C:/scratch)");
+    expect(prompt).toContain("Bash completion, timeout and abort clean up owned descendants");
+    expect(prompt).toContain("A running taskId is not completion");
+    expect(prompt).not.toContain("handle the user input");
+    if (hasProcess) {
+      expect(prompt).toContain("use Process start");
+      expect(description).toContain("Use Process");
+    } else {
+      expect(prompt).not.toContain("use Process start");
+      expect(description).not.toContain("Use Process");
+      expect(prompt).toContain("report that prerequisite to the main agent");
+      expect(prompt).toContain("do not attempt WMI");
+    }
+  });
+});

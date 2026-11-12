@@ -33,7 +33,6 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
   addUsage,
   cumulativeDelta,
-  subagentCanMutate,
   subagentToolsLabel,
   type AgentEventEnvelope,
   type MessageUsage,
@@ -174,12 +173,10 @@ export function composeSubagentSystemPrompt(options: {
       : subagentToolsLabel(definition);
   const framing = [
     `You are the \"${definition.name}\" subagent inside AsterDesk, working on one task delegated by the main agent.`,
-    `You cannot see the user, ask questions, or delegate further. Finish the task with the tools you have: ${toolList}.`,
-    subagentCanMutate(definition, resolved)
-      ? "You may change files, but only the ones the task is about; leave everything else untouched."
-      : "You have no tools that change files or run commands, so never report an edit you could not have made.",
-    "Your final message is the report the main agent receives when you finish. Make it self-contained: what you did, what you found with exact paths and line numbers, and anything you could not finish.",
-    "Keep the report tight. Report findings, not narration, and never pad it with a summary of your own process.",
+    `You cannot ask the user or delegate further. Available tools: ${toolList}.`,
+    "Tool availability is not permission to change files. Follow the role and delegated scope: investigation and review do not authorize source edits; test/build artifacts and authorized scratch files are allowed when needed. Implementation tasks may change only the scoped files; preserve unrelated work.",
+    "If missing information, permissions or tools block progress, return the useful findings and the exact blocker to the main agent; do not broaden the task or bypass restrictions.",
+    "Return a concise, self-contained report: outcome, supporting paths/line numbers or artifact paths, checks actually run and their results, and unfinished work. Separate observed facts from hypotheses; say when a check was skipped or unavailable. Use only sections that help, without process narration or a mandatory template.",
   ].join("\n");
   return [framing, definition.prompt, ...(options.guidance ?? [])]
     .filter((block) => block.trim().length > 0)
