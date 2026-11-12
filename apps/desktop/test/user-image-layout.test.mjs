@@ -54,12 +54,12 @@ test('real user rows render square images above their own text bubble and wrap i
           check(gallery.getBoundingClientRect().bottom < bubble.getBoundingClientRect().top,'images precede text');
           check(Math.abs(gallery.getBoundingClientRect().right-bubble.getBoundingClientRect().right)<1,'right alignment');
           const tiles=[...gallery.querySelectorAll('.message-attachment-square')];
-          for(const tile of tiles){const r=tile.getBoundingClientRect(),image=tile.querySelector('img');check(Math.abs(r.width-120)<1&&Math.abs(r.height-120)<1,'square thumbnail');check(image.naturalWidth>0,'image decoded');check(getComputedStyle(image).objectFit==='cover','crop without distortion');check(r.left>=row.getBoundingClientRect().left&&r.right<=row.getBoundingClientRect().right,'no horizontal overflow');}
+          for(const tile of tiles){const r=tile.getBoundingClientRect(),image=tile.querySelector('img');check(Math.abs(r.width-96)<1&&Math.abs(r.height-96)<1,'square thumbnail');check(image.naturalWidth>0,'image decoded');check(getComputedStyle(image).objectFit==='cover','crop without distortion');check(r.left>=row.getBoundingClientRect().left&&r.right<=row.getBoundingClientRect().right,'no horizontal overflow');check(getComputedStyle(tile).boxShadow!=='none','resting hairline on a sent image');}
           if(id==='narrow')check(tiles[2].getBoundingClientRect().top>tiles[0].getBoundingClientRect().top,'narrow pane wraps');
           else check(tiles.every(t=>t.getBoundingClientRect().top===tiles[0].getBoundingClientRect().top),'wide row stays inline');
         }
         const loading=document.querySelector('[data-message-id="loading"] .message-attachment-square').getBoundingClientRect();
-        check(loading.width===120&&loading.height===120,'loading reserves same square');
+        check(loading.width===96&&loading.height===96,'loading reserves same square');
       }
       document.documentElement.dataset.theme='light';document.getElementById('result').textContent='passed';
     }catch(e){document.getElementById('result').textContent=e.message}};</script></body></html>`;
