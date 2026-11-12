@@ -2380,6 +2380,11 @@ in place:
   transparent while streaming — no whole-turn tile wrapping thinking, tools, or
   answer fragments (D323). The card keeps 16px inset from its
   tile edge so the graph and any leftover rows do not sit on the border.
+- A collapsed delegation header names the subagents and their aggregate outcome
+  once, followed by the settled/total fraction and elapsed time. It does not
+  append another agent-count label or repeat the completion wording. Failure
+  and warning outcomes remain explicit; the settled fraction includes all
+  terminal outcomes, not only successful tasks.
 - A delegate's terminal Task snapshot updates its topology node, settled count,
   elapsed time, and open detail dock immediately, even while siblings or the
   parent remain active. A completed delegate is green and stops spinning.

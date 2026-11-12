@@ -15494,6 +15494,13 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Subagent settlement in bounded history previews (2026-11-10)
 
+- Collapsed header copy: one completed Task shows one localized subagent
+  outcome, `1/1`, and elapsed time; two completed Tasks show `2/2`. Do not
+  concatenate another agent-count label or repeat the completed wording.
+  Failed/stopped tasks retain the issue/warning outcome, and a running sibling
+  keeps the aggregate working label. Automated rendering coverage:
+  `apps/desktop/test/subagent-header-summary.test.mjs`.
+
 - Start three parallel children and receive their completed reports in separate
   TaskWait results while the parent keeps working. Use reports larger than the
   4096-byte tool preview. Switch away/back and reload the conversation: each

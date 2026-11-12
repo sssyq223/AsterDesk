@@ -671,12 +671,8 @@ export const ActivityGroup = memo(function ActivityGroup({
             ) : <SharedChatView kind="activity" label={headerLabel} running={live} />}
             {hasSubagentTopology && !live ? (
               <span className="subagent-activity-metrics">
-                {t("chat.subagentCount", { count: subagentSummary.total })}
                 <span className="transcript-meta-separator" aria-hidden>·</span>
-                {t("chat.subagentFinishedCount", {
-                  finished: subagentSummary.finished,
-                  total: subagentSummary.total,
-                })}
+                {subagentSummary.finished}/{subagentSummary.total}
                 <span className="transcript-meta-separator" aria-hidden>·</span>
                 {elapsed}
               </span>
