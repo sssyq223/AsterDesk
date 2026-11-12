@@ -36,7 +36,7 @@ import {
   type WorkPanelReservationState,
 } from "../work-panel-window";
 import { readWindowState, writeWindowState } from "../window-preferences";
-import { isMainWindowPinned } from "../window-topmost";
+import { applyMainWindowPinned } from "../window-topmost";
 import { suppressLinuxFramelessSystemMenu } from "../frameless-system-menu";
 
 function windowsIconPath(): string | undefined {
@@ -772,8 +772,10 @@ export async function createWindow({
     try {
       if (window.isMinimized()) window.restore();
       window.setMinimumSize(windowMinWidth, windowMinHeight);
-      // Prefer normal layer so CG helpers and Stage Manager stay stable.
-      window.setAlwaysOnTop(isMainWindowPinned(window));
+      // Prefer normal layer so CG helpers and Stage Manager stay stable. An
+      // explicit user pin is re-applied at its proper level instead of being
+      // flattened to a bare `false`.
+      applyMainWindowPinned(window);
       window.show();
       window.focus();
       window.moveTop();
@@ -982,7 +984,7 @@ export async function createWindow({
     }
     if (Date.now() > pinUntil) {
       try {
-        window.setAlwaysOnTop(isMainWindowPinned(window));
+        applyMainWindowPinned(window);
       } catch {
         // ignore
       }
