@@ -29,6 +29,7 @@ function fail(error) {
 }
 
 const TURN_ENDED_EVENT = "session:turnEnded";
+const APPEARANCE_CHANGED_EVENT = "appearance:changed";
 
 // `pi` is injected by the plugin host and absent in unit tests; a missing API is a
 // no-op, never a throw.
@@ -63,6 +64,31 @@ function unregisterTurnEndListener() {
   if (!events || typeof events.off !== "function") return;
   events.off(TURN_ENDED_EVENT, onTurnEnded);
 }
+
+// The hand-over frame is the host's agent accent, so it follows the user's
+// appearance preset the same way the browser AI tab does. The env copy covers
+// the value at plugin start; this listener covers every change after that.
+function onAppearanceChanged(payload) {
+  try {
+    runtime.setAgentAccent(payload && payload.agentAccent);
+  } catch {
+    /* a theme must never take the plugin process down */
+  }
+}
+
+function registerAppearanceListener() {
+  const events = pluginEvents();
+  if (!events) return false;
+  events.on(APPEARANCE_CHANGED_EVENT, onAppearanceChanged);
+  return true;
+}
+
+function unregisterAppearanceListener() {
+  const events = pluginEvents();
+  if (!events || typeof events.off !== "function") return;
+  events.off(APPEARANCE_CHANGED_EVENT, onAppearanceChanged);
+}
+
 async function panelState(options = {}) {
   const settings = await loadSettings();
   const snap = options.compact ? runtime.compactSnapshot() : runtime.snapshot();
@@ -96,6 +122,7 @@ async function onLoad() {
   // best-effort; a replacement turn or explicit stop also releases the indicator.
   // Tool inactivity alone never expires a known, still-active turn.
   registerTurnEndListener();
+  registerAppearanceListener();
   // Compile the native helper assemblies in the background once the plugin is
   // live. Each keystroke otherwise pays ~263ms of C# compilation; after this it
   // loads a cached DLL instead. Detached, silent, never on the action path.
@@ -136,6 +163,7 @@ async function onLoad() {
 
 async function onUnload() {
   unregisterTurnEndListener();
+  unregisterAppearanceListener();
   runtime.stop("plugin unload");
   await pi.commands.unregister(COMMAND_ID);
   for (const tool of ALL_TOOLS) {

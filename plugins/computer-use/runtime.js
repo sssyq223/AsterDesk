@@ -1406,6 +1406,12 @@ class ComputerUseRuntime {
     this._nativeMenuContext = null;
     this._bannerHideTimer = null;
     this.settings = {};
+    // The hand-over frame is the host's "an agent is driving" accent, the same
+    // family as the browser AI tab, so it follows the user's appearance instead
+    // of pinning one colour. The host delivers it twice: in this process's env
+    // (the value at spawn) and then live over `appearance:changed`. Both land
+    // here so nothing else has to know which one happened first.
+    this.agentAccent = String(process.env.PI_AGENT_ACCENT_STRONG || "").trim() || null;
     this._imageVersion = 0;
     this._treeVersion = 0;
     this._observationId = 0;
@@ -3272,7 +3278,17 @@ class ComputerUseRuntime {
       env.TEMP = this.tempDir;
       env.TMPDIR = this.tempDir;
     }
+    // The frame reads its colour from here, so a themed app never leaves a
+    // hard-coded blue frame on screen. Unset means "use the frame's own
+    // default", which is what an older host that sends no accent expects.
+    if (this.agentAccent) env.OCU_BANNER_ACCENT = this.agentAccent;
     return env;
+  }
+
+  /** Adopt the host's accent; the next frame spawn picks it up. */
+  setAgentAccent(accent) {
+    const strong = accent && typeof accent.strong === "string" ? accent.strong.trim() : "";
+    this.agentAccent = strong || null;
   }
 
   binaryPath() {

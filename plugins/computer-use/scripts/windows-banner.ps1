@@ -298,10 +298,10 @@ public static class OcuBanner {
   static HookProc _proc;
   static readonly List<OcuSurface> _surfaces = new List<OcuSurface>();
   static OcuSurface _pill;
-  // The colour the frame paints with before anything overrides it. This has to be the
-  // signed-off blue (#2E7CF6), not a lighter cousin: it was #3EAAEA while ParseAccent
-  // fell back to #2E7CF6, so the same code produced two visibly different blues
-  // depending on whether OCU_BANNER_ACCENT happened to be set. One default, one look.
+  // The colour the frame paints when nothing overrides it. A themed app supplies
+  // its own accent through OCU_BANNER_ACCENT (the same family as its browser AI
+  // tab); this constant is only the last resort, so it stays the hand-over blue
+  // this frame has always shipped with.
   static Color _accent = Color.FromArgb(255, 26, 92, 224);
   static string _text = "";
   static RECT _primary;
