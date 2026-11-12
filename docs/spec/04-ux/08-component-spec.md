@@ -3938,6 +3938,14 @@ Shared tooltips size to their content before position clamping, with a viewport
 maximum width. Short labels beside the right edge remain on one line; long
 labels and paths can still wrap within the viewport.
 
+### Assistant entry pending status
+
+The assistant entry's status wrapper owns the trailing 4px inset and vertical
+centering for both status dots and pending-confirmation capsules. The capsule
+itself remains in the wrapper's flow, so it cannot overlap the assistant label.
+Pending questions and permissions take priority over the running indicator;
+the independent unread-report count remains visible alongside the status.
+
 ### Written-file transcript rows
 
 Write tool rows expose the written contents on expansion and retain line-change
