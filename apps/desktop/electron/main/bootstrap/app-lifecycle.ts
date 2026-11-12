@@ -27,6 +27,7 @@ import type { PluginRuntime } from "../plugin-runtime";
 import type { PluginViewHost } from "../plugin-view-host";
 import type { HostProcess } from "../host-process";
 import { syncPluginDisplayLocale } from "../plugin-display-locale";
+import { currentAgentAccent, setAgentAccentSource } from "../agent-accent";
 import type { PluginAppearance } from "../../shared/plugin-panel-chrome";
 
 export type ApplicationLifecycleState = {
@@ -41,6 +42,8 @@ export type ApplicationAppearanceState = {
   pluginPanelTheme: "light" | "dark";
   appThemePreference: string;
   broadcastAppearanceSignature: string;
+  /** Raw AppSettings.userMessageColor, which owns the agent accent family. */
+  userMessageColor: string | undefined;
 };
 
 export type ApplicationLifecycleDependencies = {
@@ -534,6 +537,7 @@ export function createApplicationLifecycle({
     theme?: unknown;
     keybindings?: unknown;
     developerMode?: unknown;
+    userMessageColor?: unknown;
   } | null) {
     const locale =
       typeof settings?.language === "string" &&
@@ -554,6 +558,12 @@ export function createApplicationLifecycle({
         // a language change into an unhandled rejection.
         .catch(() => {});
     }
+    // The agent accent family follows the user-message colour, so cache it here
+    // and let the appearance broadcast carry it to plugin panels and processes.
+    const userMessageColor =
+      typeof settings?.userMessageColor === "string" ? settings.userMessageColor : undefined;
+    appearanceState.userMessageColor = userMessageColor;
+    setAgentAccentSource(userMessageColor);
     applyAppThemePreference(settings?.theme);
     // Persisted keybindings can still carry the retired window ids (D438); the
     // main process is the only reader when the window never opens, so it folds
@@ -600,7 +610,13 @@ export function createApplicationLifecycle({
         base = "system";
       }
     }
-    return { theme: appearanceState.appThemePreference, base, locale: appearanceState.updaterLocale, pluginTheme };
+    return {
+      theme: appearanceState.appThemePreference,
+      base,
+      locale: appearanceState.updaterLocale,
+      pluginTheme,
+      agentAccent: currentAgentAccent(),
+    };
   }
 
   /**

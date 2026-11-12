@@ -1360,6 +1360,7 @@
 }
 
 /* Distinguish the AI-connected target from the user-selected browser tab. */
+/* Distinguish the AI-connected target from the user-selected browser tab. */
 .work-panel-tab.is-agent-connected {
   box-shadow: inset 0 -2px 0 var(--ds-text-link, #5186d8);
 }

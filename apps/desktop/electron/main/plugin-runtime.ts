@@ -12,6 +12,7 @@ import type { Stats } from "node:fs";
 import { open as openFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { currentAgentAccent } from "./agent-accent";
 import {
   busTopicAllowed,
   isDeniedFsPath,
@@ -1171,12 +1172,21 @@ function resolveWindowBackground(
 /**
  * Minimal environment for a plugin process: the host's own env may carry
  * provider keys and shell secrets, and plugins have no business seeing them.
+ *
+ * `PI_AGENT_ACCENT_*` is the one addition, and it is not a passthrough: those two
+ * values are computed here from the user's appearance preset, so a plugin drawing
+ * its own chrome can match the app without reading anything it should not have.
+ * They also arrive live over `appearance:changed`; this copy is what a plugin
+ * that starts after the last broadcast sees.
  */
 function pluginProcessEnv(pluginId: string): Record<string, string> {
   const env: Record<string, string> = {
     PI_PLUGIN_ID: pluginId,
     NODE_ENV: process.env.NODE_ENV ?? "production",
   };
+  const accent = currentAgentAccent();
+  env.PI_AGENT_ACCENT_STRONG = accent.strong;
+  env.PI_AGENT_ACCENT_LINK = accent.link;
   for (const key of ["PATH", "SystemRoot", "windir", "TEMP", "TMP", "TMPDIR", "LANG"]) {
     const value = process.env[key];
     if (value) env[key] = value;

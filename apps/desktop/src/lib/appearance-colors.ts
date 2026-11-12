@@ -8,14 +8,53 @@ const PRESET_INKS: Record<keyof typeof APPEARANCE_PRESETS, string> = {
   blue: "#274766", green: "#34543E", yellow: "#6B4F2A", pink: "#684354",
   orange: "#6B4933", purple: "#48376C", black: "#FFFFFF",
 };
-export type AppearanceTarget = "userMessageColor" | "sessionMessageColor" | "sidebarColor";
-export const APPEARANCE_TARGETS: AppearanceTarget[] = ["userMessageColor", "sessionMessageColor", "sidebarColor"];
-export function normalizeHex(value: string): string | null {
-  const hex = value.trim();
-  return /^#[0-9a-f]{6}$/i.test(hex) ? hex.toUpperCase() : null;
+/**
+ * Accents for "an agent is driving this right now": the computer-use hand-over
+ * frame and the AI-connected browser tab. They are not bubble tints — they carry
+ * status weight — so each preset gets the same two OKLCh slots with the hue
+ * rotated to that preset's ink, which keeps the weight identical across themes
+ * while the family changes. The blue row is the shipped pair, kept byte-exact so
+ * the default look does not drift.
+ *
+ * `strong` is the computer-use frame, `link` is the browser tab badge. The 1.0x
+ * lightness step between them is deliberate: it is what makes the two readable
+ * as one family without becoming the same colour.
+ */
+const AGENT_ACCENTS: Record<keyof typeof APPEARANCE_PRESETS, { strong: string; link: string }> = {
+  blue: { strong: "#1A5CE0", link: "#5186d8" },
+  green: { strong: "#007E43", link: "#319E5E" },
+  yellow: { strong: "#8F5D01", link: "#B67700" },
+  pink: { strong: "#B90C79", link: "#C26091" },
+  orange: { strong: "#A14F01", link: "#C56C28" },
+  purple: { strong: "#7A3FD1", link: "#9073CE" },
+  // Black is the neutral preset: it carries no hue, so the accent stays blue
+  // rather than inventing a tint the user never chose.
+  black: { strong: "#1A5CE0", link: "#5186d8" },
+};
+const DEFAULT_AGENT_ACCENT = AGENT_ACCENTS.blue;
+export function resolveAgentAccent(value: string | undefined): { strong: string; link: string } {
+  if (value && Object.hasOwn(AGENT_ACCENTS, value)) {
+    return AGENT_ACCENTS[value as keyof typeof AGENT_ACCENTS];
+  }
+  // A custom colour carries no preset hue, so there is nothing to rotate to.
+  return DEFAULT_AGENT_ACCENT;
+}
+export const APPEARANCE_TARGETS = [
+  "userMessageColor", "sessionMessageColor", "sidebarColor",
+] as const;
+export type AppearanceTarget = (typeof APPEARANCE_TARGETS)[number];
+/**
+ * A colour the app can paint: a complete six-digit HEX, or nothing. Partial
+ * input is rejected rather than guessed at, because a half-typed value would
+ * repaint the whole surface on every keystroke.
+ */
+export function normalizeHex(value: string | undefined): string | null {
+  if (!value) return null;
+  const raw = value.trim().replace(/^#/, "");
+  return /^[0-9a-fA-F]{6}$/.test(raw) ? `#${raw.toUpperCase()}` : null;
 }
 export function resolveAppearanceColor(value: string | undefined): string | null {
-  if (!value || value === "default") return null;
+  if (!value) return null;
   return Object.hasOwn(APPEARANCE_PRESETS, value)
     ? APPEARANCE_PRESETS[value as keyof typeof APPEARANCE_PRESETS]
     : normalizeHex(value);
@@ -64,4 +103,9 @@ export function applyAppearanceColors(root: HTMLElement, settings?: Pick<AppSett
     if (value) root.style.setProperty(variable, value);
     else root.style.removeProperty(variable);
   }
+  // One accent drives both hand-over surfaces: the browser AI tab reads it from
+  // CSS, and the computer-use frame gets the same value through its environment.
+  const accent = resolveAgentAccent(colors?.userMessageColor);
+  root.style.setProperty("--ds-text-link", accent.link);
+  root.style.setProperty("--agent-accent-strong", accent.strong);
 }

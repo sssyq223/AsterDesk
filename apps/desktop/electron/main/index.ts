@@ -604,6 +604,7 @@ let pluginPanelTheme: PluginPanelTheme = nativeTheme.shouldUseDarkColors
 let appThemePreference: string = "system";
 /** Last appearance broadcast to plugin panels; avoids redundant pushes. */
 let broadcastAppearanceSignature = "";
+let userMessageColor: string | undefined;
 
 const updater = new AppUpdaterController({
   logger,
@@ -879,6 +880,12 @@ const applicationAppearanceState: ApplicationAppearanceState = {
   },
   set broadcastAppearanceSignature(value) {
     broadcastAppearanceSignature = value;
+  },
+  get userMessageColor() {
+    return userMessageColor;
+  },
+  set userMessageColor(value) {
+    userMessageColor = value;
   },
 };
 
