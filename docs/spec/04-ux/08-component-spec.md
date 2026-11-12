@@ -3938,6 +3938,14 @@ Shared tooltips size to their content before position clamping, with a viewport
 maximum width. Short labels beside the right edge remain on one line; long
 labels and paths can still wrap within the viewport.
 
+### Tool summaries across context checkpoints
+
+Ordinary tool-group summaries inside a turn use the readable prose line height
+at every position, with no vertical padding. The process column's existing gap
+separates them even when a folded compaction splits a batch. Do not reserve an
+extra tall header around each summary. Keep checkpoint chronology, disclosure
+behavior, the elapsed-time header and subagent topology dimensions unchanged.
+
 ### Assistant entry pending status
 
 The assistant entry's status wrapper owns the trailing 4px inset and vertical

@@ -410,12 +410,12 @@
   margin-top: 0;
 }
 
-/* An ordinary tool header normally has a taller click target. At the first
- * output position its text must share the prose/wait line box, without an
- * extra vertical centering inset. Later tool rows keep their usual geometry. */
-.thread-content .turn-process:has(> .tool-activity-header) > .turn-process-body
-  > .turn-process-step:nth-child(1 of :not([hidden]):not(:empty))
-  > .tool-activity-group > .tool-activity-header {
+/* Ordinary process summaries share the prose/wait line box at every position.
+ * Compaction can split one tool batch into adjacent summaries: retaining the
+ * 34px header on later groups adds centering space around both text lines.
+ * The process gap alone owns their spacing; clocks and topology stay separate. */
+.thread-content .turn-process > .turn-process-body
+  > .turn-process-step > .tool-activity-group:not(.has-subagents) > .tool-activity-header {
   height: var(--chat-transcript-line-height);
   min-height: var(--chat-transcript-line-height);
   padding-block: 0;
