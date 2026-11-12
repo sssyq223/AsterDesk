@@ -148,14 +148,6 @@
   font-weight: var(--font-weight-normal);
 }
 
-/* Edit/write rows keep their +/− counts on the same readable scale as the
-   surrounding tool label instead of inheriting the compact diff scale. */
-.thread-content .tool-row-diff-counts.diff-counts {
-  font-family: var(--font-sans);
-  font-size: var(--text-base);
-  line-height: var(--chat-reading-leading);
-}
-
 /* Tool action labels share the muted ink and baseline of their path/summary. */
 .thread-content .tool-row-name {
   font-weight: var(--font-weight-normal);
@@ -199,11 +191,17 @@
   font-size: var(--text-md);
 }
 
-/* Collapsed result metadata is a compact badge, not another prose line.
-   Keep paths, expanded tool output and inline code at their readable scale. */
-.thread-content .tool-row-head.is-result .tool-chip {
+/* Right-side tool metadata shares the compact line-range badge scale.
+   Keep this inside tool headers: prose, turn totals and detail rows retain
+   their existing typography. */
+.thread-content .tool-row-head :is(.tool-chip, .tool-row-state,
+  .tool-row-status, .tool-row-diff-counts.diff-counts) {
+  font-family: var(--font-sans);
   font-size: var(--text-sm);
   line-height: var(--leading-normal);
+}
+
+.thread-content .tool-row-head .tool-chip {
   padding: 0 4px;
 }
 

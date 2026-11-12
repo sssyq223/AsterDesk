@@ -15618,3 +15618,12 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   1h 32m 58s and 90061 seconds as 1d 1h 1m 1s in the active locale.
 - Automated: elapsed-duration.test.mjs checks localized boundaries and renders
   the production turn header; tool-display.test.mjs checks compact day rollover.
+
+
+### Tool header numeric scale (2026-11-12)
+
+- Compare exit codes, duration and edit counts against a read line-range badge.
+  All use the same computed font size in light/dark themes and at enlarged scale.
+- Keep action labels, expanded tool output and aggregate turn metrics unchanged.
+  Isolated Edge verification of production CSS: metadata 12px at scale 1 and
+  18px at scale 1.5; labels/details/turn totals remain 14px and 21px respectively.

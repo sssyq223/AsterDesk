@@ -1728,3 +1728,11 @@ Turn, compaction and Goal elapsed labels decompose duration into days, hours,
 minutes and seconds. Hours start at 3600 seconds and days at 86400 seconds;
 retain lower units, including zero, without changing clock or rounding ownership.
 Compact tool/subagent durations likewise carry hours into days.
+
+
+### Tool header metadata typography (2026-11-12)
+
+Within tool headers only, exit-code/result badges, duration/status text and
+addition/deletion counts use the line-range badge scale (`--text-sm`) and normal
+leading. Tool action/path labels, expanded details and aggregate turn metrics
+retain their existing sizes. Metadata continues to respect font scaling.
