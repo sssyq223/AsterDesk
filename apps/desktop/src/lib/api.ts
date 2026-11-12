@@ -4,6 +4,10 @@ import type {
   SidebarPreferencesLoad,
   SidebarPreferencesPatch,
   ActivationScope,
+  ManualContinuationRequest,
+  ManualContinuationConfirmation,
+  ManualContinuationCandidates,
+  ManualContinuationResult,
   AgentCapabilityMove,
   AgentCapabilityQuery,
   AgentEventEnvelope,
@@ -647,6 +651,10 @@ export const api = {
     invoke<{ message: UiMessage | null }>(IPC.invoke.sessionGetMessage, { id: sessionId, messageId }),
   getSessionCollaboration: (sessionId: string, messageId?: string) =>
     invoke<SessionCollaborationSummary>(IPC.invoke.sessionCollaboration, { sessionId, ...(messageId ? { messageId } : {}) }),
+  getManualContinuationCandidates: (input: ManualContinuationRequest) =>
+    invoke<ManualContinuationCandidates>(IPC.invoke.manualContinuationCandidates, input),
+  confirmManualContinuation: (input: ManualContinuationConfirmation) =>
+    invoke<ManualContinuationResult>(IPC.invoke.manualContinuationConfirm, input),
   deleteSession: (id: string) => invoke(IPC.invoke.sessionDelete, id),
   getSessionScratchPath: (sessionId: string) =>
     invoke<{ path: string }>(IPC.invoke.sessionGetScratchPath, { sessionId }),

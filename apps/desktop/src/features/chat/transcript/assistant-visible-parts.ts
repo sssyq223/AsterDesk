@@ -43,7 +43,11 @@ export function assistantVisibleParts(parts: readonly AssistantTurnPart[]): Assi
   const seenDecisionCalls = new Set<string>();
   const visible: AssistantVisiblePart[] = [];
   for (const part of parts) {
-    if (part.kind === "message" && part.message.role === "assistant" && part.message.content?.trim()) {
+    if (part.kind === "message" && part.message.role === "user" && part.message.steering && !part.message.sessionMessage) {
+      // Real user guidance belongs to this turn, not to hidden collaboration activity.
+      // Preserve attachment-only input as well as text; MessageRow owns its presentation.
+      visible.push({ kind: "message", message: part.message });
+    } else if (part.kind === "message" && part.message.role === "assistant" && part.message.content?.trim()) {
       visible.push({ kind: "message", message: part.message });
     } else if (part.kind === "activity") {
       for (const item of part.items) {

@@ -146,17 +146,11 @@ export function createInteractionSlice({
     resolveAsk: async (sessionId, resolution: AskToolResolution) => {
       const ask = headAsk(get().pendingAsks, sessionId);
       if (!ask || ask.requestId !== resolution.requestId) return;
-      try {
-        await api.resolveAskTool(resolution);
-      } finally {
-        set((state) => ({
-          pendingAsks: removeAsk(
-            state.pendingAsks,
-            sessionId,
-            resolution.requestId,
-          ),
-        }));
-      }
+      // A transport failure is retryable: retain both the pending request and its draft.
+      await api.resolveAskTool(resolution);
+      set((state) => headAsk(state.pendingAsks, sessionId) === ask ? ({
+        pendingAsks: removeAsk(state.pendingAsks, sessionId, resolution.requestId),
+      }) : {}); // A late completion cannot remove a replacement with a reused ID.
     },
 
     resolvePlan: async (resolution: PlanResolveRequest) => {

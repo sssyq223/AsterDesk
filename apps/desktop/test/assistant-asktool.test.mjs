@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const shared = await import('@asterdesk/shared');
 const asks = await import('../src/lib/pending-asks.ts');
+const { createAskDraftStore } = await import('../src/stores/ask-draft-store.ts');
 const { createEventsSlice } = await import('../src/stores/slices/events-slice.ts');
 
 // Exercise production Composer, AskToolCard, QuestionCard and interaction reducer;
@@ -39,7 +40,9 @@ function harness(activeSessionId = 'assistant') {
   };
   const sent = [];
   const get = () => state;
-  const set = update => { state = { ...state, ...(typeof update === 'function' ? update(state) : update) }; };
+  const listeners = new Set();
+  const set = update => { state = { ...state, ...(typeof update === 'function' ? update(state) : update) }; for (const listener of listeners) listener(); };
+  const useAppStore = Object.assign(selector => selector(state), { getState: get, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); } });
   const interaction = load('../src/stores/slices/interaction-slice.ts', {
     i18next: { t: key => key }, '../../lib/api': { api: { resolveAskTool: async resolution => { sent.push(resolution); } } },
     '../../lib/pending-asks': asks, '../../lib/pending-permissions': {},
@@ -72,7 +75,9 @@ function harness(activeSessionId = 'assistant') {
   const mocks = {
     react, 'react/jsx-runtime': { jsx: element, jsxs: element }, '@asterdesk/shared': shared,
     'react-i18next': { useTranslation: () => ({ t: key => key }) },
-    '../stores/app-store': { useAppStore: selector => selector(state) },
+    '../stores/app-store': { useAppStore },
+    '../stores/ask-draft-store': { createAskDraftStore },
+    zustand: { useStore: (store, selector) => selector(store.getState()) },
   };
   const { SharedChatView } = load('../../../packages/chat-ui/src/shared-chat-view.tsx', mocks);
   const { QuestionCard } = load('../../../packages/chat-ui/src/question-card.tsx', {

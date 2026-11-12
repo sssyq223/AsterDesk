@@ -56,3 +56,10 @@ This integration covers the desktop assistant presentation; ordinary Agent and r
 A settled decision receipt is a **content-width pill**, not a full-bleed card. It shares one geometry contract with the work/delegation receipt it sits beside: `border-radius: var(--radius-2xl)`, `9px 14px` padding, `var(--text-base)`, `9px` gap, `1px solid var(--ds-border-subtle)`, `var(--ds-bg-primary)` surface, and a `340px` cap on the title before ellipsis. Both rows derive their width from content, so the left edge is flush with the prose column and the right edge stops at the text.
 
 A `width: 100%` receipt is a defect: it makes a one-line acknowledgement paint across the whole transcript band and visually outweigh the prose it refers to. The live pending question in the Composer keeps its own full-width docked surface — that is a different object answering a different need, so the two must not be conflated when restyling either one.
+
+
+## Compact comparison with one scroll surface (2026-11-05)
+
+This supersedes the internal-detail scrolling/action-dock guidance above for both live questions and read-only receipts. The candidate title spans the reading surface; at viewport widths of at least 680px the contained image and description/facts/source occupy two stable columns. Narrower viewports stack them. Compact semantic-token spacing and a 200px image-height limit preserve the entire image with `object-fit: contain`, never crop it.
+
+The native dialog sizes to its content, remains centered and viewport-bounded, and alone scrolls when content is genuinely long or the viewport is short. Header, candidate detail and footer have natural heights and visible overflow, not independent scrollbars or fixed-height clipping. Side arrows stay beside the candidate and navigation resets the dialog's scroll position. Ordinary three/six-fact fixtures fit without scrolling at 1311x800 and 930x575; long content remains fully available through outer scrolling. Header-only question/close, immutable history, source isolation and current-candidate-only image privacy are unchanged.

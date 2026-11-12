@@ -9,6 +9,7 @@ use crate::{
     db::{ms_to_ts, now_ms, Database},
     sessions,
 };
+mod continuation;
 mod permissions;
 mod projections;
 mod provenance;
@@ -241,6 +242,8 @@ fn spawn_record(db: &Database, input: &Value, saved_hops: Option<i64>, task_proj
 pub fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
     match method {
         method if method.starts_with("session.collaboration.taskGrant.") => task_grants::handle(db, method, input),
+        "session.collaboration.continuation.candidates" => continuation::handle(db, input, false),
+        "session.collaboration.continuation.confirm" => continuation::handle(db, input, true),
         "session.collaboration.spawn" => spawn(db, input),
         "session.collaboration.send" => {
             let target = string(input, "sessionId", 256)?;

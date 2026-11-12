@@ -31,6 +31,8 @@
 
 
 .assistant-conversation .assistant-chat-replies { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; width: 100%; min-width: 0; }
+/* In-turn user guidance uses the same right-aligned lane as top-level user input. */
+.assistant-conversation .assistant-chat-replies > .message-row.user { align-self: stretch; }
 .assistant-conversation .assistant-chat-bubble .assistant-turn-fragment { margin: 0; padding: 0; background: transparent; width: auto; max-width: 100%; }
 .assistant-conversation .assistant-chat-typing { flex: none; min-width: 52px; max-width: none; white-space: nowrap; color: var(--ds-text-muted); letter-spacing: 3px; padding: 8px 16px; }
 
