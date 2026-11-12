@@ -9,6 +9,7 @@ export { commandShellGuidance } from "./tool-guidance.js";
 import { normalizeChoiceDetails } from "@asterdesk/shared";
 import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
+import { PendingCommands } from "./pending-commands.js";
 import { actualContextTokens, checkpointDisplayUsage, clearPreCompactionUsage, checkpointUsageEntries, type ContextUsageDisplay } from "./compaction-usage.js";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -2195,6 +2196,23 @@ export class DesktopAgentRuntime {
   private acceptingSteering = false;
   private steeringContinuation = false;
   private steeringWaitAbort?: AbortController;
+  private steeringToolWaits = new Set<AbortController>();
+  private pendingCommands = new PendingCommands();
+
+  private toolSteeringWait(signal?: AbortSignal) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    this.steeringToolWaits.add(controller);
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted || this.pendingSteering.size) controller.abort();
+    return {
+      signal: controller.signal,
+      dispose: () => {
+        signal?.removeEventListener("abort", abort);
+        this.steeringToolWaits.delete(controller);
+      },
+    };
+  }
   private pendingSteering = new Map<AgentMessage, string>();
   private pendingOverflow = false;
   private overflowRecoveryAttempted = false;
@@ -3367,7 +3385,9 @@ export class DesktopAgentRuntime {
         maxBytes: Type.Optional(Type.Integer({ minimum: 1, maximum: 65536, description: "Maximum tail bytes per log stream; default 16384." })),
       },
       Bash: {
-        command: Type.String(),
+        command: Type.Optional(Type.String({ description: "Command to execute; required unless inspecting an existing task." })),
+        action: Type.Optional(Type.Union(["wait", "status", "stop"].map(value => Type.Literal(value)), { description: "Inspect a task returned when a running command yielded to a user message. Omit to start a command." })),
+        taskId: Type.Optional(Type.String({ description: "Task ID returned by Bash; required with action. Do not rerun the original command." })),
         timeout: Type.Optional(
           Type.Number({
             minimum: MIN_COMMAND_TIMEOUT_SECONDS,
@@ -3492,7 +3512,19 @@ export class DesktopAgentRuntime {
         const hostToolName = hostCall.toolName;
         const hostParams = hostCall.args;
         const isBash = hostToolName === "Bash";
-        const isShellStart = isBash || (hostToolName === "Process" && isRecord(hostParams) && hostParams.action === "start");
+        const managedBash = isBash && !this.delegateToolCalls.has(toolCallId);
+        const commandAction = isRecord(params) ? params.action : undefined;
+        if (isBash) {
+          if (commandAction !== undefined) {
+            if (!managedBash || !["wait", "status", "stop"].includes(String(commandAction)) ||
+                !isRecord(params) || typeof params.taskId !== "string" || params.command !== undefined) {
+              throw new Error("Bash task inspection requires action wait/status/stop and taskId, without command");
+            }
+          } else if (!isRecord(params) || typeof params.command !== "string" || !params.command.trim()) {
+            throw new Error("Bash command is required to start a command");
+          }
+        }
+        const isShellStart = (isBash && !managedBash) || (hostToolName === "Process" && isRecord(hostParams) && hostParams.action === "start");
         const timeoutMs = isBash ? commandTimeoutMs(params) : undefined;
         let progress = "";
         let progressDirty = false;
@@ -3585,7 +3617,7 @@ export class DesktopAgentRuntime {
         let executionError: unknown;
         let executionFailed = false;
         try {
-          result = await this.host.call<{
+          const executeHost = () => this.host.call<{
               ok: boolean;
               content: unknown;
               isError?: boolean;
@@ -3598,7 +3630,7 @@ export class DesktopAgentRuntime {
               toolName: hostToolName,
               args: hostParams,
               mode: this.mode,
-              ...(isShellStart
+              ...(isShellStart || isBash
                 ? {
                     expectedCommandShellId: this.commandShell.id,
                     expectedCommandShellDialect: this.commandShell.dialect,
@@ -3628,6 +3660,23 @@ export class DesktopAgentRuntime {
                 ? { permissionScope: this.delegatePermissionScopes.get(toolCallId) }
                 : {}),
             });
+          if (managedBash) {
+            const wait = this.toolSteeringWait(signal);
+            try {
+              result = commandAction !== undefined
+                ? await this.pendingCommands.inspect(String((params as Record<string, unknown>).taskId), commandAction as "wait" | "status" | "stop", wait.signal)
+                : await this.pendingCommands.start(randomUUID(), executeHost,
+                    () => this.host.call("tools.abort", { sessionId: this.sessionId, toolCallId }),
+                    signal, wait.signal, () => cleanup(true), String((params as Record<string, unknown>).command));
+              if (progress && isRecord(result.content) && result.content.taskId) {
+                result = { ...result, content: { ...result.content, output: progress } };
+              }
+            } finally {
+              wait.dispose();
+            }
+          } else {
+            result = await executeHost();
+          }
         } catch (error) {
           executionFailed = true;
           executionError = error;
@@ -3639,7 +3688,10 @@ export class DesktopAgentRuntime {
         if (abortError) throw abortError;
         if (executionFailed) throw executionError;
         if (!result) throw new Error("tool execution returned no result");
-        const recordParams = isRecord(params) ? params : undefined;
+        const outcomeCommand = managedBash && commandAction !== undefined && isRecord(params)
+          ? this.pendingCommands.takeOutcomeCommand(String(params.taskId)) : undefined;
+        const recordParams = outcomeCommand !== undefined
+          ? { command: outcomeCommand } : isRecord(params) ? params : undefined;
         const failedToolExecution = !result.ok && result.denied !== true;
         const failedEditPath =
           (toolName === "Edit" || toolName === "PatchEdit") &&
@@ -3689,7 +3741,7 @@ export class DesktopAgentRuntime {
         // The guard counts consecutive failures. A write that landed is
         // progress, so it clears that path's history instead of leaving one
         // stale strike to terminate the next unrelated failure.
-        if (!failureKey && result.ok) {
+        if (!failureKey && result.ok && !(isRecord(result.content) && result.content.taskId && result.content.status === "running")) {
           const succeededKey =
             PATH_MUTATING_TOOLS.has(toolName) && typeof recordParams?.path === "string"
               ? mutationFailureKey(recordParams.path)
@@ -3779,7 +3831,9 @@ export class DesktopAgentRuntime {
         // canonical argument names only (D273).
         execute: async (toolCallId, rawParams, signal, onUpdate) => {
           const params = normalizeToolParams(toolName, rawParams);
-          requireAliasedParams(toolName, params);
+          if (!(toolName === "Bash" && isRecord(params) && params.action !== undefined)) {
+            requireAliasedParams(toolName, params);
+          }
           return PATH_MUTATING_TOOLS.has(toolName)
             ? this.writeLocks.run(
                 isRecord(params) ? String(params.path ?? "") : "",
@@ -5286,6 +5340,7 @@ export class DesktopAgentRuntime {
     this.turnHadError = true;
     this.acceptingSteering = false;
     this.retainPendingSteering();
+    this.pendingCommands.abortAll();
     this.abortRunningDelegations();
     this.delegationWaitTargets = undefined;
     this.clearAgentActivity();
@@ -5541,7 +5596,7 @@ export class DesktopAgentRuntime {
       name: SUBAGENT_WAIT_TOOL_NAME,
       label: "Task Wait",
       description:
-        "Wait for one or more subagents started by Task and return their reports. `delegationIds` defaults to every running subagent; use mode \"any\" with `minCompleted` to converge as soon as the first (or first N) finish. Settled delegations return immediately, so re-reading a report by id is cheap. A wait timeout is not a failure: unfinished delegates keep working and the runtime delivers their reports when they finish.",
+        "Wait for one or more subagents started by Task and return their reports. `delegationIds` defaults to every running subagent; use mode \"any\" with `minCompleted` to converge as soon as the first (or first N) finish. Settled delegations return immediately, so re-reading a report by id is cheap. New user input releases this wait without stopping delegates. A wait timeout is not a failure: unfinished delegates keep working and the runtime delivers their reports when they finish.",
       parameters: Type.Object({
         delegationIds: Type.Optional(
           Type.Array(
@@ -5609,14 +5664,16 @@ export class DesktopAgentRuntime {
         const deadline = Date.now() + timeoutSeconds * 1000;
         this.beginDelegationWait(targets);
         let timedOut = false;
+        const wait = this.toolSteeringWait(signal);
         try {
           timedOut = await this.waitForDelegations(
             targets,
             targetCompleted,
             deadline,
-            signal,
+            wait.signal,
           );
         } finally {
+          wait.dispose();
           this.endDelegationWait();
         }
         // A settled report included in this bounded result reached the parent;
@@ -5638,7 +5695,10 @@ export class DesktopAgentRuntime {
               ? formatDelegationHeartbeat(record)
               : (record.result?.report ?? `(${record.status} without a report)`),
         }));
-        const note = timedOut
+        const interrupted = wait.signal.aborted && !signal?.aborted && this.pendingSteering.size > 0;
+        const note = interrupted
+          ? "User input arrived. Handle it now; unfinished delegates are still running. This is not a timeout or failure. Use TaskWait again when their results are needed."
+          : timedOut
           ? `Still running after ${timeoutSeconds}s: ${results.filter((r) => r.status !== "running").length}/${targets.length} finished. This is not a failure — unfinished delegates keep working and the runtime will deliver their reports when they finish. Call TaskStop only to cancel.\n${targets
               .filter((record) => record.status === "running")
               .map(formatDelegationHeartbeat)
@@ -5670,7 +5730,8 @@ export class DesktopAgentRuntime {
             },
           ],
           details: {
-            status: timedOut ? "timeout" : "completed",
+            status: interrupted ? "interrupted" : timedOut ? "timeout" : "completed",
+            ...(interrupted ? { reason: "user_message" } : {}),
             ...(unknownIds.length ? { unknownIds } : {}),
             delegations: results,
           },
@@ -5693,6 +5754,7 @@ export class DesktopAgentRuntime {
     const settledCount = () =>
       targets.filter((record) => record.status !== "running").length;
     if (settledCount() >= targetCompleted) return Promise.resolve(false);
+    if (signal?.aborted) return Promise.resolve(true);
     return new Promise<boolean>((resolve) => {
       let done = false;
       const finish = (timedOut: boolean) => {
@@ -9841,6 +9903,7 @@ export class DesktopAgentRuntime {
     if (this.currentAssistant) this.currentAssistantHasSteeringAfter = true;
     this.steeringReceipts.set(message.id, expectedTurnId);
     this.steeringWaitAbort?.abort();
+    for (const wait of this.steeringToolWaits) wait.abort();
     // Main persists this echo through the same outbox as assistant messages.
     this.emit({ type: "message_start", message });
     this.emit({
@@ -9920,6 +9983,7 @@ export class DesktopAgentRuntime {
     this.abortRunningDelegations();
     this.turnSubagentUsage = undefined;
     this.agent.abort();
+    this.pendingCommands.abortAll();
     this.providerRetryAbort?.abort();
     this.cancelProviderRetryWait();
     this.steeringWaitAbort?.abort();
@@ -9931,6 +9995,7 @@ export class DesktopAgentRuntime {
     // SDK abort is a signal, not a completion. Do not acknowledge until the
     // enclosing run has unwound; a slow/non-cooperative tool may delay this.
     await this.activeRun?.catch(() => undefined);
+    await this.pendingCommands.settle();
   }
 
   getStatus(): AgentStatus {
@@ -9995,6 +10060,8 @@ export class DesktopAgentRuntime {
     this.hostCloseUnsubscribe?.();
     this.hostCloseUnsubscribe = undefined;
     this.agent.abort();
+    this.pendingCommands.abortAll();
+    for (const wait of this.steeringToolWaits) wait.abort();
     this.providerRetryAbort?.abort();
     this.cleanupActiveToolProgress();
     this.cancelBackgroundCompaction();

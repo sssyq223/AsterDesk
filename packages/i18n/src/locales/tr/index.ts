@@ -222,6 +222,9 @@ export const tr = {
     sessionMissing: "Bu oturum artık mevcut değil",
   },
   chat: {
+    toolWaitYielded: "Komut beklemesi bırakıldı",
+    bashTaskAction: {"wait": "Komut sonucu okundu", "status": "Komut durumu sorgulandı", "stop": "Komutun durdurulması istendi"},
+    bashTaskActionRunning: {"wait": "Komut sonucu bekleniyor", "status": "Komut durumu sorgulanıyor", "stop": "Komut durduruluyor"},
     processAction: {"start": "Arka plan işlemi başlatıldı", "status": "İşlem durumu sorgulandı", "logs": "İşlem günlükleri okundu", "stop": "İşlemi durdurma istendi", "list": "Arka plan işlemleri listelendi"},
     processActionRunning: {"start": "Arka plan işlemi başlatılıyor", "status": "İşlem durumu sorgulanıyor", "logs": "İşlem günlükleri okunuyor", "stop": "İşlem durduruluyor", "list": "Arka plan işlemleri listeleniyor"},
     composerChanges: {

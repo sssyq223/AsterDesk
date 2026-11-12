@@ -213,6 +213,9 @@ export const es = {
     sessionMissing: "Esa sesión ya no existe",
   },
   "chat": {
+    toolWaitYielded: "Espera del comando cedida",
+    bashTaskAction: {"wait": "Resultado del comando leído", "status": "Estado del comando consultado", "stop": "Parada del comando solicitada"},
+    bashTaskActionRunning: {"wait": "Esperando el resultado del comando", "status": "Consultando el estado del comando", "stop": "Deteniendo el comando"},
     processAction: {"start": "Proceso en segundo plano iniciado", "status": "Estado del proceso consultado", "logs": "Registros del proceso leídos", "stop": "Detención del proceso solicitada", "list": "Procesos en segundo plano listados"},
     processActionRunning: {"start": "Iniciando proceso en segundo plano", "status": "Consultando estado del proceso", "logs": "Leyendo registros del proceso", "stop": "Deteniendo proceso", "list": "Listando procesos en segundo plano"},
     composerChanges: {

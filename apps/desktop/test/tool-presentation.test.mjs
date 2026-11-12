@@ -28,6 +28,13 @@ function envelope(details) {
 const roles = (blocks) => blocks.map((block) => block.role);
 const byRole = (blocks, role) => blocks.find((block) => block.role === role);
 
+test("yielding a Bash wait never claims command success or leaves a historical spinner", () => {
+  for (const status of ["running", "stopping"]) {
+    assert.equal(runOutcome({ toolName: "Bash", toolStatus: "success", toolResult: envelope({ taskId: "task", status }) }), "yielded");
+  }
+  assert.equal(runOutcome({ toolName: "Bash", toolStatus: "success", toolResult: envelope({ exitCode: 0 }) }), "ok");
+});
+
 test("unwraps the pi-ai envelope exactly once", () => {
   const details = { path: "a.ts", content: "line\n", root: "workspace" };
   assert.deepEqual(toolResultPayload({ toolResult: envelope(details) }), details);

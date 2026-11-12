@@ -4,12 +4,22 @@ import {
   formatToolValue,
   formatToolDuration,
   getToolAction,
+  getBashTaskAction,
   getToolDisplayName,
   getToolSummary,
   getToolSummaryKey,
   getToolSummaryValue,
   isDelegationStartTool,
 } from "../src/lib/tool-display.ts";
+
+test("Bash task controls have actions without opaque argument summaries", () => {
+  for (const action of ["wait", "status", "stop"]) {
+    assert.equal(getBashTaskAction("Bash", { action, taskId: "opaque" }), action);
+    assert.equal(getToolSummary("Bash", { action, taskId: "opaque" }), "");
+  }
+  assert.equal(getBashTaskAction("plugin_example_Bash", { action: "stop" }), null);
+  assert.equal(getToolSummary("Bash", { command: "echo hi" }), "echo hi");
+});
 
 test("maps built-in tools to concise Codex-style actions", () => {
   assert.equal(getToolAction("Read"), "read");

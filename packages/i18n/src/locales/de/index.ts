@@ -213,6 +213,9 @@ export const de = {
     sessionMissing: "Diese Sitzung existiert nicht mehr",
   },
   "chat": {
+    toolWaitYielded: "Befehlswartephase freigegeben",
+    bashTaskAction: {"wait": "Befehlsergebnis gelesen", "status": "Befehlsstatus abgefragt", "stop": "Befehlsstopp angefordert"},
+    bashTaskActionRunning: {"wait": "Warten auf Befehlsergebnis", "status": "Befehlsstatus wird abgefragt", "stop": "Befehl wird gestoppt"},
     processAction: {"start": "Hintergrundprozess gestartet", "status": "Prozessstatus abgefragt", "logs": "Prozessprotokolle gelesen", "stop": "Prozessstopp angefordert", "list": "Hintergrundprozesse aufgelistet"},
     processActionRunning: {"start": "Hintergrundprozess wird gestartet", "status": "Prozessstatus wird abgefragt", "logs": "Prozessprotokolle werden gelesen", "stop": "Prozess wird gestoppt", "list": "Hintergrundprozesse werden aufgelistet"},
     composerChanges: {

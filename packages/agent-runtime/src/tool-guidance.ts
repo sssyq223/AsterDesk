@@ -17,12 +17,14 @@ export function commandShellGuidance(shell: CommandShellOption, scratchDir?: str
   return [
     `Shell commands run through ${shell.label} (${shell.id}); the tool is named Bash for compatibility.`,
     syntax,
+    "Bash completion, timeout and abort clean up owned descendants. For a persistent server or watcher use Process start with a foreground command; Start-Process, hidden windows and redirected output do not detach ownership. Process runs until explicit stop, command exit or app/host exit.",
+    "Any foreground Bash command can yield its wait when user input arrives, even if it was expected to be quick. A returned running taskId is not completion: handle the user input, then use Bash action wait/status/stop with taskId; never relaunch the command to collect its output. Wait polls are bounded to 10 seconds and also yield to new input.",
     `Use ${shellScratchVariable(shell)} for the session scratch directory${scratchDir ? ` (${scratchDir})` : " when available"}.`,
   ].join(" ");
 }
 
 export function commandShellToolDescription(shell: CommandShellOption): string {
-  return `Run a non-interactive ${shell.label} command in the workspace root. Use ${shell.dialect} syntax; the tool name Bash does not select the shell. This is a one-shot command: completion, timeout and abort clean up owned descendants. For a persistent server or watcher use Process start with a foreground command; Start-Process, hidden windows and redirected output do not detach ownership. Process runs until explicit stop, command exit or app/host exit.`;
+  return `Run a non-interactive ${shell.label} command in the workspace root using ${shell.dialect} syntax. A running taskId can be queried with action wait/status/stop. Use Process for persistent servers.`;
 }
 
 /** Location policy is independent of shell availability (e.g. Write-only delegates). */

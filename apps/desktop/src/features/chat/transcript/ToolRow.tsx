@@ -26,6 +26,7 @@ import {
   getBrowserToolTitle,
   getSessionTaskAction,
   getProcessToolAction,
+  getBashTaskAction,
   getBrowserToolResultSummary,
   getBrowserElementLabel,
   getBrowserToolFavicon,
@@ -195,8 +196,11 @@ export const ToolRow = memo(function ToolRow({
   const sessionAction = getSessionTaskAction(message.toolName, message.toolArgs);
   const browserTitle = getBrowserToolTitle(message.toolName, message.toolArgs);
   const processAction = getProcessToolAction(message.toolName, message.toolArgs);
+  const bashTaskAction = getBashTaskAction(message.toolName, message.toolArgs);
+  const bashTaskLabel = run === "yielded" ? t("chat.toolWaitYielded") : bashTaskAction
+    ? t(`chat.${status === "running" ? "bashTaskActionRunning" : "bashTaskAction"}.${bashTaskAction}`) : "";
   const processLabel = processAction ? t(`chat.${status === "running" ? "processActionRunning" : "processAction"}.${processAction}`) : "";
-  const actionLabel = memoryDisplay?.label ?? (browserTitle || processLabel || (sessionAction
+  const actionLabel = memoryDisplay?.label ?? (browserTitle || processLabel || bashTaskLabel || (sessionAction
     ? t(`chat.${status === "running" ? "sessionTaskActionRunning" : "sessionTaskAction"}.${sessionAction}`)
     : browserAction
     ? t(

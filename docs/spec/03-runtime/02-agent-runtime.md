@@ -66,7 +66,7 @@ separate cancellation path.
 
 `steer` validates the current turn identity before changing any state, then
 queues user input through pi-agent-core's native steering queue in `all` mode.
-The current provider request and any started tool batch finish first; all
+The current provider request and any started tool batch return first; all
 accepted input is included at the next model-request boundary within the same
 durable turn. A live provider request is not rewritten or aborted. Main owns
 attachment validation and transcript persistence as for ordinary prompts.
@@ -78,6 +78,20 @@ continues once pi has released the run, with the same turn identity and without
 a second public `agent_start`. Existing context/provider recovery takes
 precedence over that continuation. Steering also wakes a parent that is idle
 waiting for background delegates; it does not cancel those delegates.
+
+Root Bash and explicit TaskWait release their waits on accepted steering,
+including input admitted just before a wait is registered. TaskWait returns
+`status: interrupted` / `reason: user_message` with actual child statuses;
+children continue running. Bash returns a running `taskId` without cancelling
+or relaunching the command. `Bash({action: wait|status|stop, taskId})` collects,
+queries or stops that same runtime-owned task. Re-waits are bounded to ten
+seconds and also wake on steering. Original host timeout and permission checks
+remain authoritative. Up to 32 records are retained; only settled records can
+be evicted. Handles are scoped to this runtime, do not survive replacement, and
+are not OS PIDs. Unknown handles must not trigger automatic re-execution.
+Explicit Stop, fatal parent failure and disposal cancel remaining foreground
+commands; normal turn completion does not. Process remains the separate
+host-lifetime service facility. Other tools/provider requests are unchanged.
 
 Abort, graceful stop, fatal errors and terminal settlement close admission.
 Accepted but unconsumed input remains transcript/context history and is removed

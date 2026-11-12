@@ -116,6 +116,13 @@ function sessionTaskSummary(action: SessionTaskAction, args: unknown): string {
   return "";
 }
 
+/** Only builtin Bash owns foreground task handles. */
+export function getBashTaskAction(toolName: string | undefined, args: unknown): "wait" | "status" | "stop" | null {
+  if (bareToolName(toolName) !== "bash") return null;
+  const action = recordFromUnknown(args)?.action;
+  return action === "wait" || action === "status" || action === "stop" ? action : null;
+}
+
 /** Only the builtin managed-process tool owns these lifecycle labels. */
 export function getProcessToolAction(toolName: string | undefined, args: unknown): "start" | "status" | "logs" | "stop" | "list" | null {
   if (bareToolName(toolName) !== "process") return null;
@@ -490,6 +497,7 @@ export function getToolSummaryValue(
 
 export function getToolSummary(toolName: string | undefined, args: unknown) {
   const action = getToolAction(toolName);
+  if (getBashTaskAction(toolName, args)) return "";
   if (getProcessToolAction(toolName, args)) {
     const command = recordFromUnknown(args)?.command;
     return typeof command === "string" ? compact(command, 180) : "";

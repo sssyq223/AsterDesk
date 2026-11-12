@@ -23,6 +23,26 @@
 
 ## 1. Goals
 
+### Steering during foreground commands and explicit subagent waits
+
+- Start a foreground Bash command that unexpectedly remains active. Submit two
+  immediate messages. The real SDK's next request must include both in order
+  before command completion; no second command launch or command abort occurs.
+- Collect final output using Bash wait and the returned taskId. Confirm a
+  bounded re-wait, another input while re-waiting, host timeout, stop error,
+  unknown/cross-runtime ID and runtime shutdown do not report false success.
+- Invoke explicit TaskWait with a running child, then steer. The wait returns
+  interrupted, the child continues, and its final report is returned later.
+  Repeat with input arriving before the wait registers.
+- Completed wait rows show yielded rather than a success claim or stale
+  spinner; opaque task control arguments are not compact-row summaries.
+- Automated: `pending-commands.test.ts`, `runtime.test.ts`, desktop
+  `tool-display.test.mjs` and `tool-presentation.test.mjs`. Windows Host boundary:
+  set `ASTERDESK_TEST_HOST_BINARY` to the candidate host binary and run
+  `steering-host.integration.test.ts`; it launches an isolated Host/data directory,
+  verifies real PowerShell survival/output/targeted stop, then closes only that
+  Host. Installed-app manual testing and a real model endpoint are separate.
+
 ### Built-in tool guidance by shell and mode
 
 - Instantiate the real agent runtime for Safe/Fast with PowerShell, cmd and

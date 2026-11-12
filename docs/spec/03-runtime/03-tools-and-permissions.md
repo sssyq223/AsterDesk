@@ -45,6 +45,16 @@ Let the agent get things done, but stay under control by default.
 
 > Names may be fine-tuned during implementation, but semantics stay consistent.
 
+Bash starts a command with `command` and optional `timeout` as before. Any root
+command, regardless of expected duration, can yield its wait to immediate user
+input and return a running `taskId`. This is not command completion. The
+additive `action: wait|status|stop` plus `taskId` controls that existing task;
+it must not include `command`. Wait lasts at most ten seconds or until new
+input, stop acknowledges actual settlement or returns stopping after a bounded
+wait, and status returns immediately. The original host timeout, permission,
+shell and owned-tree cleanup contracts remain in force. Child agents retain
+their existing foreground command lifetime. No arbitrary PID control is exposed.
+
 ### 2.1 Deferred ancillary tools (D185, ADR 0048)
 
 Following pi's coding-agent default, the first Agent request activates only

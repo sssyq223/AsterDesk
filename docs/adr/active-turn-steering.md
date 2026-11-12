@@ -19,7 +19,9 @@ optimistic input and restores rejected drafts. The agent IPC handler reuses
 attachment validation against the running model and workspace; the sidecar
 rechecks the target after asynchronous preparation and calls `Agent.steer`.
 
-Steering keeps the active configuration and durable turn. Started tools finish
+Steering keeps the active configuration and durable turn. As amended by
+`interruptible-tool-waits.md`, root Bash and explicit TaskWait release their
+wait on input without stopping the underlying work. Other started tools finish
 before the next model request consumes input. The runtime handles admission
 at its closing boundary and while awaiting delegates. Stop closes admission
 and retains accepted input as history without independently replaying it.

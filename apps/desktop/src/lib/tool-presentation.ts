@@ -486,10 +486,11 @@ function safeJson(value: unknown): string {
  */
 export function runOutcome(
   message: ToolPresentationMessage,
-): "running" | "denied" | "failed" | "ok" | "unknown" {
+): "running" | "yielded" | "denied" | "failed" | "ok" | "unknown" {
   if (message.toolStatus === "running") return "running";
   if (message.toolStatus === "denied") return "denied";
   const details = asRecord(toolResultPayload(message));
+  if (typeof details?.taskId === "string" && (details.status === "running" || details.status === "stopping")) return "yielded";
   if (details && "exitCode" in details) {
     return numberAt(details, "exitCode") === 0 ? "ok" : "failed";
   }

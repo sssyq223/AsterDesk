@@ -2118,6 +2118,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     expect(names).toEqual([
       "Read",
       "Bash",
+      "Process",
       "Edit",
       "Write",
       "GenerateImage",
@@ -8659,7 +8660,38 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
-  it("immediate steering does not cancel running Task delegates or their wait", async () => {
+  it("immediate steering releases explicit TaskWait while the delegate keeps running", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const internal = runtime as any;
+    subagentRuns.deferred = true;
+    try {
+      const started = await taskTool(runtime).execute("task-wake", { agent: "explorer", task: "wait" });
+      const id = (started.details as any).delegationId;
+      internal.turnId = "parent-turn";
+      internal.acceptingSteering = true;
+      internal.agent.state.isStreaming = true;
+      const waitTool = internal.agent.state.tools.find((tool: any) => tool.name === "TaskWait");
+      const pending = waitTool.execute("wait-wake", { delegationIds: [id], timeoutSeconds: 600 });
+      runtime.steer({ text: "answer now" }, "parent-turn", {
+        id: "wake-user", role: "user", content: "answer now", status: "complete", createdAt: new Date().toISOString(),
+      });
+      const result = await pending;
+      expect(result.details).toMatchObject({ status: "interrupted", reason: "user_message", delegations: [{ delegationId: id, status: "running" }] });
+      expect(internal.delegations.get(id).status).toBe("running");
+      expect(internal.agent.state.messages.some((m: any) => m.role === "toolResult" && m.isError)).toBe(false);
+      // Input can also precede entry into the next wait in the same batch.
+      await expect(waitTool.execute("wait-again", { delegationIds: [id] })).resolves.toMatchObject({ details: { status: "interrupted" } });
+      internal.pendingSteering.clear();
+      subagentRuns.resolveRun?.({ agentName: "explorer", status: "completed", report: "finished later", turns: 1, toolCalls: 0 });
+      await expect(waitTool.execute("wait-final", { delegationIds: [id] })).resolves.toMatchObject({ details: { status: "completed", delegations: [{ report: "finished later" }] } });
+    } finally {
+      subagentRuns.deferred = false;
+      internal.agent.state.isStreaming = false;
+      await runtime.dispose();
+    }
+  });
+
+  it("immediate steering does not cancel running Task delegates or provider retries", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     const internal = runtime as any;
     subagentRuns.deferred = true;
@@ -11557,7 +11589,7 @@ describe("Process builtin lifecycle", () => {
       expect(process).toBeDefined();
       expect(process.parameters.properties.action.anyOf.map((s:any)=>s.const)).toEqual(["start","status","logs","stop","list"]);
       expect(process.description).toContain("does not mean service readiness");
-      expect(tools.find((tool:any)=>tool.name==="Bash").description).toContain("clean up owned descendants");
+      expect((agent as any).agent.state.systemPrompt).toContain("clean up owned descendants");
       expect((plan as any).agent.state.tools.some((tool:any)=>tool.name==="Process")).toBe(false);
     } finally { await agent.dispose(); await plan.dispose(); }
   });
@@ -11580,5 +11612,92 @@ describe("Process builtin lifecycle", () => {
       const params=host.call.mock.calls.find(([method])=>method==="tools.execute")?.[1];
       expect(params).not.toHaveProperty("expectedCommandShellId");
     } finally { await runtime.dispose(); }
+  });
+});
+
+
+describe("Bash steering wait integration", () => {
+  it("returns a task handle on steering and retrieves the original host result without launching twice", async () => {
+    let finish!: (value: unknown) => void;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const work = new Promise(resolve => { finish = resolve; });
+    const host = { call: vi.fn((method: string) => {
+      if (method === "tools.execute") { entered(); return work; }
+      return Promise.resolve({ ok: true });
+    }) };
+    const runtime = createRuntime({ host });
+    const internal = runtime as any;
+    internal.turnId = "parent-turn";
+    internal.acceptingSteering = true;
+    internal.agent.state.isStreaming = true;
+    const bash = internal.agent.state.tools.find((tool: any) => tool.name === "Bash");
+    try {
+      const result = bash.execute("long-command", { command: "long running command", timeout: 1800 });
+      await started;
+      runtime.steer({ text: "answer first" }, "parent-turn", {
+        id: "user-wake", role: "user", content: "answer first", status: "complete", createdAt: new Date().toISOString(),
+      });
+      const yielded = await result;
+      expect(yielded).toMatchObject({ isError: false, details: { status: "running", taskId: expect.any(String) } });
+      const taskId = yielded.details.taskId;
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.abort")).toHaveLength(0);
+      internal.pendingSteering.clear();
+      const pending = bash.execute("wait-command", { action: "wait", taskId });
+      finish({ ok: true, content: { stdout: "completed later", exitCode: 0 } });
+      expect(await pending).toMatchObject({ isError: false, details: { stdout: "completed later", exitCode: 0 } });
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.execute")).toHaveLength(1);
+    } finally {
+      internal.agent.state.isStreaming = false;
+      finish({ ok: true, content: "cleanup" });
+      await runtime.dispose();
+    }
+  });
+});
+
+
+describe("steering consumption through the real agent loop", () => {
+  it("consumes two user messages while the original Bash RPC is still pending", async () => {
+    let finish!: (value: unknown) => void;
+    let entered!: () => void;
+    const enteredHost = new Promise<void>(resolve => { entered = resolve; });
+    const work = new Promise(resolve => { finish = resolve; });
+    const host = { call: vi.fn((method: string) => {
+      if (method === "tools.execute") { entered(); return work; }
+      return Promise.resolve({ ok: true });
+    }) };
+    const runtime = createRuntime({ host });
+    const agent = (runtime as any).agent;
+    const requests: any[] = [];
+    agent.streamFunction = (_model: unknown, context: any) => {
+      requests.push(structuredClone(context.messages));
+      const stream = createAssistantMessageEventStream();
+      const first = requests.length === 1;
+      const answer = assistantMessage({
+        content: first ? [{ type: "toolCall", id: "pending-bash", name: "Bash", arguments: { command: "test command", timeout: 1800 } }] : [{ type: "text", text: "I have received your messages." }],
+        stopReason: first ? "toolUse" : "stop",
+      });
+      queueMicrotask(() => stream.push({ type: "done", reason: first ? "toolUse" : "stop", message: answer as AssistantMessage }));
+      return stream;
+    };
+    try {
+      const run = runtime.prompt("initial", "user-initial", "steer-turn");
+      await enteredHost;
+      for (const text of ["first", "second"]) {
+        runtime.steer({ text }, "steer-turn", { id: text, role: "user", content: text, status: "complete", createdAt: new Date().toISOString() });
+      }
+      await run; // Crucially, finish() has NOT been called.
+      expect(requests).toHaveLength(2);
+      expect(requests[1].filter((m: any) => m.role === "user").slice(-2).map((m: any) => m.content)).toEqual(["first", "second"]);
+      const result = requests[1].find((m: any) => m.role === "toolResult" && m.toolCallId === "pending-bash");
+      expect(JSON.stringify(result.content)).toContain("running");
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.abort")).toHaveLength(0);
+      const bash = agent.state.tools.find((tool: any) => tool.name === "Bash");
+      finish({ ok: true, content: { stdout: "finished afterwards", exitCode: 0 } });
+      await expect(bash.execute("collect", { action: "wait", taskId: JSON.parse(result.content[0].text).taskId })).resolves.toMatchObject({ details: { stdout: "finished afterwards" } });
+    } finally {
+      finish({ ok: true, content: "cleanup" });
+      await runtime.dispose();
+    }
   });
 });

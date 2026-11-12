@@ -215,6 +215,9 @@ export const zhTW = {
     sessionMissing: "該對話已不存在",
   },
   chat: {
+    toolWaitYielded: "已讓出命令等待",
+    bashTaskAction: {"wait": "已讀取命令結果", "status": "已查詢命令狀態", "stop": "已請求停止命令"},
+    bashTaskActionRunning: {"wait": "正在等待命令結果", "status": "正在查詢命令狀態", "stop": "正在停止命令"},
     processAction: {"start": "已啟動背景程序", "status": "已查詢背景程序", "logs": "已讀取程序日誌", "stop": "已請求停止背景程序", "list": "已列出背景程序"},
     processActionRunning: {"start": "正在啟動背景程序", "status": "正在查詢背景程序", "logs": "正在讀取程序日誌", "stop": "正在停止背景程序", "list": "正在列出背景程序"},
     composerChanges: {

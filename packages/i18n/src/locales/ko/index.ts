@@ -222,6 +222,9 @@ export const ko = {
     sessionMissing: "해당 세션이 더 이상 존재하지 않습니다",
   },
   chat: {
+    toolWaitYielded: "명령 대기를 양보함",
+    bashTaskAction: {"wait": "명령 결과 확인함", "status": "명령 상태 확인함", "stop": "명령 중지 요청함"},
+    bashTaskActionRunning: {"wait": "명령 결과 기다리는 중", "status": "명령 상태 확인 중", "stop": "명령 중지 중"},
     processAction: {"start": "백그라운드 프로세스 시작됨", "status": "프로세스 상태 조회됨", "logs": "프로세스 로그 읽음", "stop": "프로세스 중지 요청됨", "list": "백그라운드 프로세스 목록 조회됨"},
     processActionRunning: {"start": "백그라운드 프로세스 시작 중", "status": "프로세스 상태 조회 중", "logs": "프로세스 로그 읽는 중", "stop": "프로세스 중지 중", "list": "백그라운드 프로세스 목록 조회 중"},
     composerChanges: {
