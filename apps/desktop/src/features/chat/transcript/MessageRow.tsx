@@ -56,14 +56,15 @@ export const MessageRow = memo(function MessageRow({
   const conversationBreak = useConversationMessageSpacing(message.id);
   const isSessionMessage = Boolean(message.sessionMessage);
   const displayContent = sessionMessageDisplayText(message.content || "", message.sessionMessage, (key) => t(key));
-  const editableUserMessage = isUser && !isSessionMessage;
+  const editableUserMessage = isUser;
   const deletion = useMessageDeleteConfirmation(message, isRunning || Boolean(assistant) || !editableUserMessage);
   const workspaceRoot = useAppStore((s) => s.workspace?.path);
   const openFileRef = useOpenChatFileRef();
-  // Slash prompts are stored expanded; editing works on the typed form so the
-  // resent turn re-expands the template (D123).
+  // Human edits resend as a fresh human turn. Keep the original collaboration
+  // receipt in its archived revision, and edit readable completion reports.
+  // Slash prompts still edit their typed form for template re-expansion (D123).
   const editSeed =
-    (editableUserMessage && message.command) || (message.content || "");
+    isSessionMessage ? displayContent : (editableUserMessage && message.command) || (message.content || "");
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(editSeed);
   const [editAttachments, setEditAttachments] = useState(message.attachments ?? []);

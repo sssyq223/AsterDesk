@@ -2708,9 +2708,8 @@ pub fn delete_message(db: &Database, session_id: &str, message_id: &str) -> Resu
             end += 1;
         }
     }
-    if messages[index..end].iter().any(|message| message.session_message.is_some()) {
-        return Err(anyhow!("PERMISSION_DENIED: collaboration messages cannot be deleted"));
-    }
+    // Removing a received row from this transcript does not revoke or rewrite
+    // the host's delivery ledger. Surviving provenance remains immutable.
     let deleted_count = end - index;
     messages.drain(index..end);
     replace_messages(db, session_id, &messages)?;
@@ -2873,14 +2872,8 @@ pub fn truncate_from(
         },
     };
     let discarded = &messages[cut..];
-    if discarded
-        .first()
-        .is_some_and(|message| message.session_message.is_some())
-    {
-        return Err(anyhow!(
-            "PERMISSION_DENIED: session messages cannot be edited or regenerated"
-        ));
-    }
+    // Edit-resend archives the original receipt and starts a fresh human turn;
+    // it never changes the delivery's content, origin, status or callback.
     let kept = &messages[..cut];
 
     let aborted_turn_id = abort_running_turn(db, session_id)?;

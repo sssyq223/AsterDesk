@@ -15627,3 +15627,19 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Keep action labels, expanded tool output and aggregate turn metrics unchanged.
   Isolated Edge verification of production CSS: metadata 12px at scale 1 and
   18px at scale 1.5; labels/details/turn totals remain 14px and 21px respectively.
+
+
+### Human controls for received collaboration messages (2026-11-12)
+
+- Settled task/message/completion rows expose Edit/Delete in the toolbar and
+  context menu. Running sessions remain disabled; deletion requires confirmation.
+- Edit a completion report: start from readable content, resend as human input,
+  then select the old revision and recover its original attribution and content.
+- Delete the received round, reopen its database and verify later user rounds
+  survive. Source history and the delivery ledger remain unchanged. Rewriting
+  text under the original agent provenance must still fail.
+- Automated: session-message-presentation.test.mjs renders the production rows;
+  message-delete-dialog.test.mjs exercises edit submission and confirmation;
+  session-delete-message.test.mjs checks IPC guards; host-core
+  received_messages_support_human_edit_and_delete_without_rewriting_delivery
+  checks real ledger, revision, deletion and database reopen behavior.

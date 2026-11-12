@@ -14,7 +14,7 @@ function available(state: State, target: Target) {
     && !target.sessionId.startsWith("native-pi:")
     && !state.sessions.find(session => session.id === target.sessionId)?.readOnlyReason
     && state.messages.some(message => message.id === target.messageId
-      && message.role === target.role && !message.sessionMessage);
+      && message.role === target.role);
 }
 
 export function useMessageDeleteConfirmation(message: UiMessage, blocked: boolean) {

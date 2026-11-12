@@ -609,6 +609,12 @@ may be retained while exactly one workspace supplies the visible shell context.
 
 ### Message deletion confirmation
 
+- Received cross-session task, message and completion rows expose the same
+  edit/delete controls and context menu as human prompts. Editing resends a new
+  human prompt and archives the original attributed branch for revision browsing;
+  completion reports start with their readable text, not their transport JSON.
+  Deletion removes the received round locally, without revoking delivery or
+  changing the source session. Running and read-only guards still apply.
 - Both the message action button and its context-menu Delete item open the same
   application-owned modal, titled "Delete message", with localized Confirm and
   Cancel buttons. Opening, Cancel, Escape, and backdrop dismissal never delete.
