@@ -14,6 +14,8 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { subagentDisplayName } from "../../../lib/subagent-display";
+import { getToolSummaryKey } from "../../../lib/tool-display";
 import type {
   AgentActivity,
   AgentActivityAgent,
@@ -118,14 +120,19 @@ function aggregateThinkingItems(items: readonly ActivityItem[]): ActivityItem[] 
   return aggregated;
 }
 
-export function activityItemDetail(item: ActivityItem): string {
+export function activityItemDetail(item: ActivityItem, t?: Translate): string {
   if (item.kind === "hostedSearch") return item.round.query ?? "";
   if (item.kind === "thinking") {
     // Latest thought line, so a collapsed header reads like a live ticker.
     return latestThinkingPreviewLine(thinkingText(item.message));
   }
   if (lifecycleKindOf(item.message)) {
-    return delegationRosterSummary(delegationRoster(item.message));
+    return delegationRosterSummary(delegationRoster(item.message),
+      t ? (name) => subagentDisplayName(name, t) : undefined);
+  }
+  if (t && getToolAction(item.message.toolName) === "delegate" &&
+      getToolSummaryKey(item.message.toolName, item.message.toolArgs) === "agent") {
+    return subagentDisplayName(getToolSummaryValue(item.message.toolName, item.message.toolArgs), t);
   }
   if (getBrowserToolAction(item.message.toolName, item.message.toolArgs)) {
     if (getBrowserToolTitle(item.message.toolName, item.message.toolArgs)) return "";
@@ -199,7 +206,7 @@ function waitingSubagentsLabel(
   const agents = activity.agents ?? [];
   if (agents.length === 1) {
     const action = waitingSubagentActionLabel(agents[0], t);
-    const named = t("chat.waitingForSubagentNamed", { name: agents[0].name });
+    const named = t("chat.waitingForSubagentNamed", { name: subagentDisplayName(agents[0].name, t) });
     return action ? `${named} · ${action}` : named;
   }
   const base = t("chat.waitingForSubagents", { count: activity.subagentCount });
@@ -207,7 +214,8 @@ function waitingSubagentsLabel(
   const details = agents
     .map((agent) => {
       const action = waitingSubagentActionLabel(agent, t);
-      return action ? `${agent.name} ${action}` : agent.name;
+      const name = subagentDisplayName(agent.name, t);
+      return action ? `${name} ${action}` : name;
     })
     .join(", ");
   return `${base} · ${details}`;
@@ -468,7 +476,7 @@ export const ActivityGroup = memo(function ActivityGroup({
   const hasMixedToolActions = batchActions.length > 1;
   const liveOperationDetail =
     live && lastItem && (lastItem.kind === "thinking" || lastItem.kind === "tool")
-      ? activityItemDetail(lastItem)
+      ? activityItemDetail(lastItem, t)
       : "";
   let label: string;
   if (hasSubagentTopology) {

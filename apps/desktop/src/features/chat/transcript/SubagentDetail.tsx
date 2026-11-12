@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { subagentDisplayName } from "../../../lib/subagent-display";
 import type { UiMessage } from "@asterdesk/shared";
 import { formatToolDuration } from "../../../lib/tool-display";
 import { useToolMessageDetail } from "../../../hooks/use-tool-message-detail";
@@ -153,7 +154,7 @@ export function SubagentDetail({
   const sessionId = useContext(ToolDetailSessionContext);
   const detail = useToolMessageDetail(sessionId ?? undefined, preview, true);
   const message = detail.message;
-  const agentName = delegateAgentName(message, delegate);
+  const agentName = subagentDisplayName(delegateAgentName(message, delegate), t);
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);
   const modelLabel = delegateModelLabel(message, providers, providerModels, t, delegate);

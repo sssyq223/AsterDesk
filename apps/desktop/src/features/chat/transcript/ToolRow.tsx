@@ -13,6 +13,8 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { subagentDisplayName } from "../../../lib/subagent-display";
+import { getToolSummaryKey } from "../../../lib/tool-display";
 import type { UiMessage } from "@asterdesk/shared";
 import { useOpenPreviewTarget } from "../../../hooks/use-preview-target";
 import { useToolMessageDetail } from "../../../hooks/use-tool-message-detail";
@@ -218,7 +220,9 @@ export const ToolRow = memo(function ToolRow({
   const rawName = getToolDisplayName(message.toolName) || t("chat.tool");
   // Delegation descriptions are prose, not compact command previews.
   const argSummary = action === "delegate"
-    ? getToolSummaryValue(message.toolName, message.toolArgs)
+    ? getToolSummaryKey(message.toolName, message.toolArgs) === "agent"
+      ? subagentDisplayName(getToolSummaryValue(message.toolName, message.toolArgs), t)
+      : getToolSummaryValue(message.toolName, message.toolArgs)
     : getToolSummary(message.toolName, message.toolArgs);
   const previewTarget = PREVIEWABLE_ACTIONS.has(action)
     ? getToolPreviewTarget(message.toolArgs, root)
@@ -247,11 +251,11 @@ export const ToolRow = memo(function ToolRow({
   // called with, and its badge rolls up their statuses (D268).
   const lifecycle = action === "delegate" ? lifecycleKindOf(message) : null;
   const roster = lifecycle ? delegationRoster(message) : [];
-  const rosterSummary = lifecycle ? delegationRosterSummary(roster) : "";
+  const rosterSummary = lifecycle ? delegationRosterSummary(roster, (name) => subagentDisplayName(name, t)) : "";
   const rosterOutcome = lifecycle ? delegationRosterOutcome(roster) : null;
   const agentName =
     action === "delegate" && !lifecycle
-      ? delegateAgentName(message, delegate)
+      ? subagentDisplayName(delegateAgentName(message, delegate), t)
       : "";
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);

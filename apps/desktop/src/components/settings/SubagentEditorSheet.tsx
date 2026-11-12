@@ -1,3 +1,5 @@
+import { subagentPresetCopyKey } from "../../lib/subagent-display";
+export { SUBAGENT_PRESET_COPY, subagentPresetCopyKey } from "../../lib/subagent-display";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -109,29 +111,6 @@ Anything you must not do.
 
 /** A "blank" starter so users who ignore the preset chips are not stuck. */
 export const BLANK_SUBAGENT_PRESET_ID = "" as const;
-
-/**
- * Catalog keys for each built-in preset. Hyphenated ids (`code-reviewer`)
- * cannot be turned into keys by capitalizing the first letter — the hyphen
- * stays in the middle of the key, which is not in the catalog.
- */
-export const SUBAGENT_PRESET_COPY = {
-  explorer: { name: "presetExplorerName", desc: "presetExplorerDesc" },
-  "code-reviewer": { name: "presetReviewerName", desc: "presetReviewerDesc" },
-  "test-runner": { name: "presetTestRunnerName", desc: "presetTestRunnerDesc" },
-  fixer: { name: "presetFixerName", desc: "presetFixerDesc" },
-  "ui-designer": { name: "presetUiDesignerName", desc: "presetUiDesignerDesc" },
-} as const satisfies Record<SubagentPreset["id"], { name: string; desc: string }>;
-
-/** Full i18n path for a preset chip, or null when `id` is blank / unknown. */
-export function subagentPresetCopyKey(
-  id: string,
-  kind: "name" | "desc",
-): string | null {
-  if (!Object.hasOwn(SUBAGENT_PRESET_COPY, id)) return null;
-  const entry = SUBAGENT_PRESET_COPY[id as keyof typeof SUBAGENT_PRESET_COPY];
-  return `extensions.subagents.${entry[kind]}`;
-}
 
 export function emptySubagentDraft(): SubagentDraft {
   return {

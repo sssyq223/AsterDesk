@@ -15506,6 +15506,15 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Subagent settlement in bounded history previews (2026-11-10)
 
+- In Chinese, dispatch `fixer` and verify the preview, card, detail header and
+  waiting indicator say the same `presetFixerName` as Settings. Repeat for the
+  other four builtins, a custom name, and a repeated-name lifecycle roster.
+  Tool arguments retain their original handles and task prose is unchanged.
+  Automated rendering: `subagent-header-summary.test.mjs`.
+- A returned TaskWait for `fixer` renders the localized count and role name,
+  with wording that only ends this wait. A still-running roster must not be
+  relabeled completed; waiting without a roster also uses the localized noun.
+
 - Collapsed header copy: one completed Task shows one localized subagent
   outcome, `1/1`, and elapsed time; two completed Tasks show `2/2`. Do not
   concatenate another agent-count label or repeat the completed wording.

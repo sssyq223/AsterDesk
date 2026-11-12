@@ -15,7 +15,9 @@ test("subagent headers state the outcome once, with one settled fraction and ela
     optimizeDeps: { noDiscovery: true, include: [] },
   });
   try {
-    const { ActivityGroup } = await server.ssrLoadModule("/src/features/chat/transcript/ActivityGroup.tsx");
+    const { ActivityGroup, RunActivityIndicator, activityItemDetail } = await server.ssrLoadModule("/src/features/chat/transcript/ActivityGroup.tsx");
+    const { ToolRow } = await server.ssrLoadModule("/src/features/chat/transcript/ToolRow.tsx");
+    const { SubagentDetail } = await server.ssrLoadModule("/src/features/chat/transcript/SubagentDetail.tsx");
     const { default: catalog } = await server.ssrLoadModule("../../packages/i18n/src/locales/zh-CN/index.ts");
     const i18n = createInstance();
     await i18n.init({ lng: "zh-CN", resources: { "zh-CN": { translation: catalog } } });
@@ -48,6 +50,55 @@ test("subagent headers state the outcome once, with one settled fraction and ela
         assert.doesNotMatch(text, /已完成|已结束/);
       }
     }
+    const render = (component, props) => renderToStaticMarkup(
+      createElement(I18nextProvider, { i18n }, createElement(component, props)));
+    for (const [handle, name] of [
+      ["fixer", "修复者"], ["explorer", "探索者"],
+      ["code-reviewer", "代码审查员"], ["test-runner", "测试执行者"],
+      ["ui-designer", "UI 设计师"], ["my-fixer", "my-fixer"],
+    ]) {
+      const message = { id: "task-name", role: "tool", content: "", toolName: "Task",
+        toolStatus: "running", createdAt: "2026-11-12T00:00:00.000Z",
+        toolArgs: { agent: handle } };
+      assert.equal(activityItemDetail({ kind: "tool", message }, i18n.t.bind(i18n)), name);
+      for (const variant of ["default", "topology"]) {
+        const html = render(ToolRow, { message, variant });
+        assert.ok(html.includes(name), `${handle}: ${variant}`);
+        assert.ok(!html.includes(`>${handle}</` ) || handle === name, html);
+      }
+      assert.ok(render(SubagentDetail, { message }).includes(name), `detail: ${handle}`);
+      assert.ok(render(RunActivityIndicator, { activity: {
+        phase: "waiting-subagents", since: Date.now(), subagentCount: 1,
+        agents: [{ name: handle, lastPhase: "waiting-model" }],
+      } }).includes(`正在等待 ${name}`));
+      // Descriptions are prose even when identical to a builtin handle.
+      assert.equal(activityItemDetail({ kind: "tool", message: {
+        ...message, toolArgs: { agent: handle, description: "fixer" },
+      } }, i18n.t.bind(i18n)), "fixer");
+      assert.equal(message.toolArgs.agent, handle, "presentation never rewrites stored handles");
+    }
+    const roster = { id: "wait", role: "tool", content: "", toolName: "TaskWait", toolStatus: "success",
+      createdAt: "2026-11-12T00:00:00.000Z", toolResult: { details: { delegations: [
+        { delegationId: "one", agent: "fixer", status: "completed" },
+        { delegationId: "two", agent: "fixer", status: "completed" },
+      ] } } };
+    assert.ok(render(ToolRow, { message: roster }).includes("修复者 ×2"));
+    assert.equal(activityItemDetail({ kind: "tool", message: roster }, i18n.t.bind(i18n)), "修复者 ×2");
+    for (const status of ["completed", "running"]) {
+      const wait = { ...roster, toolResult: { details: { delegations: [
+        { delegationId: "one", agent: "fixer", status },
+      ] } } };
+      const html = render(ToolRow, { message: wait });
+      assert.ok(html.includes("本次等待结束"));
+      assert.ok(html.includes("1 个子智能体"));
+      assert.ok(html.includes("修复者"));
+      assert.doesNotMatch(html, /Subagent|>fixer</);
+      assert.doesNotMatch(html, /已等待子智能体/);
+      if (status === "running") assert.doesNotMatch(html, /已完成/);
+    }
+    assert.ok(render(RunActivityIndicator, { activity: {
+      phase: "waiting-subagents", since: Date.now(), subagentCount: 2,
+    } }).includes("正在等待 2 个子智能体"));
   } finally {
     await server.close();
   }

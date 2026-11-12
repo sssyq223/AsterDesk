@@ -2385,6 +2385,14 @@ in place:
   append another agent-count label or repeat the completion wording. Failure
   and warning outcomes remain explicit; the settled fraction includes all
   terminal outcomes, not only successful tasks.
+- Builtin delegation handles use the same localized display names as Settings
+  in tool previews, topology cards, detail headers, and waiting indicators.
+  Task arguments and persisted handles remain unchanged; custom names and task
+  descriptions are not translated. Lifecycle summaries localize names after
+  counting by their original handle.
+- Chinese lifecycle counts use the localized subagent noun. A returned TaskWait
+  says that this wait ended, not that all delegates completed: a bounded wait
+  may return with agents still running. The roster retains the actual outcome.
 - A delegate's terminal Task snapshot updates its topology node, settled count,
   elapsed time, and open detail dock immediately, even while siblings or the
   parent remain active. A completed delegate is green and stops spinning.
