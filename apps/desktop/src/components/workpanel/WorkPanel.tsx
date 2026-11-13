@@ -18,8 +18,7 @@ import {
   workPanelTabReorderShouldArm,
 } from "../../lib/work-panel-tab-reorder";
 import {
-  readScrollPadding,
-  tabScrollPosition,
+  observeActiveTabScroll,
 } from "../../lib/work-panel-tab-scroll";
 import {
   isKnownWorkPanelTab,
@@ -392,25 +391,10 @@ export function WorkPanel({
     const strip = tabStripRef.current;
     const tab = tabButtonRefs.current[activeTabId]?.parentElement;
     if (!strip || !tab) return;
-    // Keep the close button inside the strip's own scrollport. Measuring with a
-    // rect difference matters: `tab.offsetLeft` is relative to the positioned
-    // `.work-panel` ancestor, not to this unpositioned strip, so the old maths
-    // was off by the resize handle and header inset and left the last tab
-    // clipped. `scrollIntoView` is still wrong here - it can scroll the whole
-    // shell when the dock is narrow.
-    const stripRect = strip.getBoundingClientRect();
-    const tabRect = tab.getBoundingClientRect();
-    const { insetStart, insetEnd } = readScrollPadding(getComputedStyle(strip));
-    const next = tabScrollPosition({
-      tabLeft: tabRect.left - stripRect.left + strip.scrollLeft,
-      tabWidth: tabRect.width,
-      scrollLeft: strip.scrollLeft,
-      clientWidth: strip.clientWidth,
-      scrollWidth: strip.scrollWidth,
-      insetStart,
-      insetEnd,
-    });
-    if (next !== null) strip.scrollLeft = next;
+    // Observe after layout instead of forcing another document-wide layout in
+    // the session-switch commit. Initial observation also handles a new active
+    // tab of the same size; disconnect fences callbacks from a departed tab.
+    return observeActiveTabScroll(strip, tab);
   }, [activeTabId, tabOrderKey]);
 
   const finishTabReorder = useCallback(

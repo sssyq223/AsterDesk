@@ -30,7 +30,7 @@ import React, { useState, useLayoutEffect } from ${modulePath(require.resolve("r
 import { createRoot } from ${modulePath(require.resolve("react-dom/client"))};
 import { flushSync } from ${modulePath(require.resolve("react-dom"))};
 import { useComposerDraft } from ${modulePath(join(root, "src/features/chat/composer/hooks/useComposerDraft.ts"))};
-import { readEditorValue } from ${modulePath(join(root, "src/features/chat/composer/editor.ts"))};
+import { readEditorValue, paintEditorValue, setEditorCaret } from ${modulePath(join(root, "src/features/chat/composer/editor.ts"))};
 import { writeComposerDraft, readComposerDraft, resetComposerDraftCache, HOME_DRAFT_KEY, scheduleHomeDraftAdopt } from ${modulePath(join(root, "src/lib/composer-draft-cache.ts"))};
 ` + String.raw`
 const checks = [];
@@ -119,6 +119,15 @@ const text = () => readEditorValue(document.querySelector('.composer-input'));
   switchTo('a'); await wait();
   flushSync(() => app.unmount());
   check(readComposerDraft('a').text === 'A native composition draft', 'unmount persists the correct owner');
+  const empty = document.createElement('div'); empty.contentEditable = 'true'; document.body.append(empty);
+  paintEditorValue(empty, '', new Map(), noop, noop, noop);
+  empty.focus(); setEditorCaret(empty, 0);
+  const textNode = empty.firstChild, caretRange = window.getSelection().getRangeAt(0);
+  paintEditorValue(empty, '', new Map(), noop, noop, noop); setEditorCaret(empty, 0);
+  check(empty.firstChild === textNode && window.getSelection().getRangeAt(0) === caretRange, 'empty-to-empty draft restores preserve the DOM node and native caret');
+  paintEditorValue(empty, 'new text', new Map(), noop, noop, noop); setEditorCaret(empty, 8);
+  check(readEditorValue(empty) === 'new text' && window.getSelection().anchorOffset === 8, 'changed drafts still replace content and restore the requested caret');
+  empty.remove();
   document.getElementById('results').textContent = JSON.stringify({checks,reproduction});
 })().catch(error => {document.getElementById('results').textContent = JSON.stringify({error:String(error),checks,observed});});
 `);
@@ -143,7 +152,7 @@ const text = () => readEditorValue(document.querySelector('.composer-input'));
     assert.ok(raw, "browser regression results missing");
     const result = JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&amp;", "&").replaceAll("&gt;", ">").replaceAll("&lt;", "<"));
     assert.equal(result.error, undefined, JSON.stringify(result));
-    assert.equal(result.checks.length, 16);
+    assert.equal(result.checks.length, 18);
   } finally {
     assert.ok(resolve(dir).startsWith(scratch + sep));
     rmSync(dir, {recursive:true,force:true,maxRetries:10,retryDelay:200});

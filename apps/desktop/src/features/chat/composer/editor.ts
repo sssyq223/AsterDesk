@@ -248,8 +248,12 @@ export function setEditorCaret(el: HTMLElement, index: number): void {
     point.node.nodeType === Node.TEXT_NODE
       ? (point.node.nodeValue ?? "").length
       : point.node.childNodes.length;
+  const offset = Math.min(point.offset, maxOffset);
+  // Restoring an unchanged draft must not invalidate selection/style again.
+  if (selection.rangeCount === 1 && selection.isCollapsed &&
+      selection.anchorNode === point.node && selection.anchorOffset === offset) return;
   const range = document.createRange();
-  range.setStart(point.node, Math.min(point.offset, maxOffset));
+  range.setStart(point.node, offset);
   range.collapse(true);
   selection.removeAllRanges();
   selection.addRange(range);
@@ -367,6 +371,10 @@ export function paintEditorValue(
   onRemove: (token: string) => void,
   onExpandText: (token: string) => void,
 ): void {
+  // The shared composer often switches between two empty drafts. Preserve its
+  // text node (and native selection) when there are no chips to rebind.
+  if (referenceByToken.size === 0 && el.childNodes.length === 1 &&
+      el.firstChild?.nodeType === Node.TEXT_NODE && el.firstChild.nodeValue === value) return;
   el.replaceChildren();
   let textBuffer = "";
   const flush = () => {

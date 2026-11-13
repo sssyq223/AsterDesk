@@ -319,6 +319,18 @@
 - Emulate reduced motion and forced colors in Chromium. Both must retain static
   readable text with no gradient animation. Hidden nested tool rows pause their
   paint loop. These checks require no provider request or user session.
+- With an isolated copy of a long session, keep the real embedded workbench open
+  and run an authorized, output-free 60-second command. Switch away and back
+  repeatedly while its collapsed tool row is running. Capture renderer traces
+  with the window visible, fixed dimensions and the same workbench page for both
+  builds. Compare layout count/time and long callbacks separately from ordinary
+  animation style/paint work; hidden-window traces are not visual acceptance.
+  Reopening an unchanged retained pane must not rescan all title controls or
+  replace an identical empty composer selection. A hidden control whose title
+  changes must regain its updated accessible name on reveal. Active tabs must
+  remain visible in an overflowing strip without scrolling the outer shell.
+  Regression coverage: `native-title-tooltip.test.mjs`,
+  `composer-draft-switch-browser.test.mjs`, `work-panel-tab-scroll.test.mjs`.
 
 ### E2E-TRANSCRIPT-pending-page-submission-owner
 

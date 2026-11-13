@@ -16,6 +16,9 @@ export function installNativeTitleTooltips(
   const titles = new Map<HTMLElement, string>();
   const generatedNames = new WeakMap<HTMLElement, string>();
   const ownTitleWrites = new WeakMap<HTMLElement, number>();
+  // Hidden panes already hide their accessible subtree. Keep valid names
+  // across a visibility swap; only changed content needs work on reveal.
+  const deferredNames = new Set<HTMLElement>();
   let observing = false;
   let active: NativeTitleTarget | null = null;
   let lastTarget: Element | null = null;
@@ -101,6 +104,7 @@ export function installNativeTitleTooltips(
   };
 
   const restore = (node: HTMLElement) => {
+    deferredNames.delete(node);
     const title = titles.get(node);
     if (title !== undefined && title !== "" && node.getAttribute("title") === "") {
       node.setAttribute("title", title);
@@ -118,6 +122,11 @@ export function installNativeTitleTooltips(
     const namePlans = new Map<HTMLElement, string | null>();
     const labels = new Map<Element, string | null>();
     const planName = (node: HTMLElement, title: string | null) => {
+      if (title && node.isConnected && node.closest(INACCESSIBLE)) {
+        deferredNames.add(node);
+        return;
+      }
+      deferredNames.delete(node);
       const name = computeName(node, title, labels);
       namePlans.set(node, name);
       const label = node.getAttribute("aria-label");
@@ -205,9 +214,12 @@ export function installNativeTitleTooltips(
           if (count) ownTitleWrites.set(record.target, count - 1);
           else if (eligible(record.target)) changed.add(record.target);
         } else {
-          // Visibility changes do not change titles. Refresh only this subtree,
-          // including icon-only controls whose fallback was released while hidden.
-          collect(record.target, `[${TITLE_DATA}]`, (child) => names.add(child));
+          // An ancestor visibility swap does not change a control's name. Do
+          // not scan/read styles for every control in a retained transcript.
+          // Adopted or edited hidden controls still need their first fresh name.
+          for (const child of deferredNames) {
+            if (record.target.contains(child) && !child.closest(INACCESSIBLE)) names.add(child);
+          }
         }
       } else if (record.type === "childList") {
         record.addedNodes.forEach((node) => collect(node, "[title]", (child) => {

@@ -165,6 +165,11 @@ Outer frame that positions Topbar, Sidebar, MainChat, and WorkPanel. Owns resize
   disconnect geometry observers/listeners and remeasure on reveal. Native title
   naming must not force computed styles inside hidden/inert subtrees; reveal
   restores accessible-name fallbacks without replacing author-provided names.
+  Unchanged controls reuse those names across hide/reveal; only controls adopted
+  or edited while hidden need deferred name computation. Switching identical
+  plain-text composer drafts preserves the text node and an already-correct
+  caret. Work-panel active-tab scrolling measures in ResizeObserver delivery,
+  after layout, and skips geometry reads when the strip does not overflow.
   While a session is running, or still holds live rows the durable page has
   not caught up to, its renderer-owned live cache is the lower-water mark for
   revalidation: a durable `session.get` result may add newer completed rows

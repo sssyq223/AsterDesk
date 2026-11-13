@@ -287,6 +287,17 @@ const render = () => flushSync(() => root.render(<React.StrictMode><Fixture /></
    retained.setAttribute('aria-hidden', 'true'); retained.inert = true;
    startTracking(); await flushMutations(); tracking = false;
    check(styleReads === 0, 'hiding a populated pane does not force style reads');
+   retained.removeAttribute('aria-hidden'); retained.inert = false;
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads === 0 && writes.length === 0, 'unchanged retained controls reveal without repeated naming reads or writes');
+   retained.setAttribute('aria-hidden', 'true'); retained.inert = true;
+   await flushMutations();
+   retainedControls[0].title = 'Changed while hidden';
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads === 0, 'a hidden title change defers its style reads');
+   retained.removeAttribute('aria-hidden'); retained.inert = false;
+   startTracking(); await flushMutations(); tracking = false;
+   check(styleReads > 0 && styleReads < 5 && retainedControls[0].getAttribute('aria-label') === 'Changed while hidden', 'reveal refreshes only the changed hidden control');
    retained.remove(); await flushMutations();
 
    const contentCases = [

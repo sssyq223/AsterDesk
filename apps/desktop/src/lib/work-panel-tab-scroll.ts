@@ -89,3 +89,29 @@ export function readScrollPadding(
     insetEnd: parse(style.scrollPaddingInlineEnd),
   };
 }
+
+/** Measure only after layout, including the initial reveal of an active tab. */
+export function observeActiveTabScroll(strip: HTMLElement, tab: HTMLElement): () => void {
+  let disposed = false;
+  const observer = new ResizeObserver(() => {
+    if (disposed || strip.scrollWidth <= strip.clientWidth) return;
+    // Rect differences stay in the strip's coordinate space. offsetLeft can
+    // refer to the positioned dock instead, and scrollIntoView moves the shell.
+    const stripRect = strip.getBoundingClientRect();
+    const tabRect = tab.getBoundingClientRect();
+    const { insetStart, insetEnd } = readScrollPadding(getComputedStyle(strip));
+    const next = tabScrollPosition({
+      tabLeft: tabRect.left - stripRect.left + strip.scrollLeft,
+      tabWidth: tabRect.width,
+      scrollLeft: strip.scrollLeft,
+      clientWidth: strip.clientWidth,
+      scrollWidth: strip.scrollWidth,
+      insetStart,
+      insetEnd,
+    });
+    if (next !== null) strip.scrollLeft = next;
+  });
+  observer.observe(strip);
+  observer.observe(tab);
+  return () => { disposed = true; observer.disconnect(); };
+}
