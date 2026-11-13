@@ -1872,6 +1872,10 @@ Single message render — either user (plaintext) or assistant (markdown streami
 - Tool activity: tool-name classification selects a semantic 15px icon;
   `fork`, `fork_agent`, `fork_task`, and `fork_session` use the GitFork branch
   icon instead of the generic tool glyph.
+- SessionTask icons follow the action: Hourglass for wait, Network for spawn,
+  Send for cross-session messages, and ClipboardCheck for acceptance. Live
+  and completed headers and expanded tool rows share the mapping, retaining
+  the standard 15px scaled box, inherited color, and 1.75 stroke width.
 
 ### 8.4 States
 

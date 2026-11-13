@@ -5,7 +5,7 @@ import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 import { catalogs } from "../../../packages/i18n/src/index.ts";
-import { getBrowserToolAction, getSessionTaskAction, getToolAction, getToolSummary } from "../src/lib/tool-display.ts";
+import { getBashTaskAction, getBrowserToolAction, getBrowserToolTitle, getProcessToolAction, getSessionTaskAction, getToolAction, getToolSummary } from "../src/lib/tool-display.ts";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
 const { memoryToolDisplay } = await import("../src/lib/memory-tool-display.ts");
@@ -30,9 +30,9 @@ function declarations(file, names) {
   return found.join("\n");
 }
 const groupCode = declarations("../src/features/chat/transcript/ActivityGroup.tsx", ["activityToolLabel", "toolBatchLabels", "activityItemDetail"]);
-const rowCode = declarations("../src/features/chat/transcript/ToolRow.tsx", ["sessionAction", "actionLabel"]);
+const rowCode = declarations("../src/features/chat/transcript/ToolRow.tsx", ["sessionAction", "browserTitle", "processAction", "bashTaskAction", "bashTaskLabel", "processLabel", "actionLabel"]);
 function run(code, values = {}) {
-  const context = vm.createContext({ exports:{}, getBrowserToolAction, getSessionTaskAction, getToolAction, getToolSummary, memoryToolDisplay, lifecycleKindOf, ...values });
+  const context = vm.createContext({ exports:{}, run:undefined, getBashTaskAction, getBrowserToolAction, getBrowserToolTitle, getProcessToolAction, getSessionTaskAction, getToolAction, getToolSummary, memoryToolDisplay, lifecycleKindOf, ...values });
   vm.runInContext(ts.transpileModule(code, {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText, context);
   return context;
 }

@@ -33,6 +33,7 @@ import type { SourcePositionProps } from "../../../lib/markdown-source";
 import {
   getToolAction,
   type BrowserToolAction,
+  type SessionTaskAction,
   type ToolAction,
 } from "../../../lib/tool-display";
 import { calculateTokenRate } from "../../../lib/context-usage";
@@ -48,6 +49,10 @@ import {
   IconBrowser,
   IconBranch,
   IconCheck,
+  IconClipboardCheck,
+  IconHourglass,
+  IconNetwork,
+  IconSend,
   IconChevronDown,
   IconChevronRight,
   IconCircleAlert,
@@ -372,16 +377,24 @@ function BrowserSiteIcon({ favicon }: { favicon?: string }) {
 
 export function ToolActionIcon({
   action,
+  sessionAction,
   browserAction,
   favicon,
 }: {
   action: ToolAction;
+  sessionAction?: SessionTaskAction | null;
   /** Browser calls are classified as fetch for summaries, but deserve the
    * browser glyph so the transcript makes the operation source obvious. */
   browserAction?: BrowserToolAction | null;
   favicon?: string;
 }) {
   const props = { size: 15, "aria-hidden": true };
+  switch (sessionAction) {
+    case "wait": return <IconHourglass {...props} />;
+    case "spawn": return <IconNetwork {...props} />;
+    case "send": return <IconSend {...props} />;
+    case "accept": return <IconClipboardCheck {...props} />;
+  }
   if (browserAction) return <BrowserSiteIcon favicon={favicon} />;
   switch (action) {
     case "read":

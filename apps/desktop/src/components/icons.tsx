@@ -23,6 +23,7 @@ import {
   CircleCheck,
   CircleHelp,
   ClipboardPaste,
+  ClipboardCheck,
   Clock,
   CloudDownload,
   Code2,
@@ -44,6 +45,7 @@ import {
   GitFork,
   GitPullRequestArrow,
   Image,
+  Hourglass,
   Info,
   Keyboard,
   KeyRound,
@@ -59,6 +61,7 @@ import {
   Moon,
   MoreHorizontal,
   Music,
+  Network,
   Palette,
   PanelLeft,
   PanelRight,
@@ -76,6 +79,7 @@ import {
   RefreshCw,
   RotateCw,
   Search,
+  Send,
   Server,
   Settings,
   Smartphone,
@@ -153,6 +157,10 @@ export const IconPlay = icon(Play);
 export const IconBookOpen = icon(BookOpen);
 /** Paste-from-clipboard actions (MCP config import). */
 export const IconClipboard = icon(ClipboardPaste);
+export const IconClipboardCheck = icon(ClipboardCheck);
+export const IconHourglass = icon(Hourglass);
+export const IconNetwork = icon(Network);
+export const IconSend = icon(Send);
 export const IconArchive = icon(Archive);
 export const IconArchiveRestore = icon(ArchiveRestore);
 /** Context rollover: retained content compressed between the context bounds. */

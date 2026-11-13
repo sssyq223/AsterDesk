@@ -489,6 +489,7 @@ export const ToolRow = memo(function ToolRow({
             >
               {memoryDisplay ? <Fingerprint size={15} aria-hidden /> : (<ToolActionIcon
                 action={action}
+                sessionAction={sessionAction}
                 browserAction={browserAction}
                 favicon={browserFavicon}
               />)}
