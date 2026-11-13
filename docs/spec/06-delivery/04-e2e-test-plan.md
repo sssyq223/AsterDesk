@@ -15856,6 +15856,22 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   Live application drag verification is separate and must not close user tasks.
 
 
+#### E2E-UI-subagent-timeline-alignment
+
+- In the delegate detail timeline, check Read, Bash and thinking rows at
+  100%, 125% and 150% font scale in both themes. Timeline markers, title icons,
+  text and command duration share a vertical center. Expanding details must
+  leave the marker at the heading, with details below it.
+
+#### E2E-UI-subagent-card-outer-spacing
+
+- Render prose, an ordinary tool summary, a delegation card, and more prose.
+  Compare the card's outside spacing with the prose-to-tool reference: the
+  solid card edge must retain the half-leading normally supplied by text.
+- Repeat with the delegation collapsed and expanded, light and dark themes,
+  and different transcript font sizes. Ordinary row spacing, card padding,
+  disclosure behavior, and topology layout must remain unchanged.
+
 #### E2E-PERFORMANCE-session-switch-browser-phases
 
 - Launch an isolated built desktop with `--performance-diagnostics`, an isolated

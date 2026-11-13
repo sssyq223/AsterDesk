@@ -419,6 +419,13 @@
   padding-block: 0;
 }
 
+/* A solid card edge lacks the half-leading surrounding a plain text row.
+ * Restore that space outside the tile so its prose-facing gaps follow the
+ * same rhythm as prose next to an ordinary tool summary, at every font size. */
+.thread-content .tool-activity-group.has-subagents {
+  margin-block: max(0px, calc((var(--chat-transcript-line-height) - var(--text-base)) / 2));
+}
+
 .thread-content :is(
   .turn-process > .tool-activity-header,
   .transcript-runtime-timing

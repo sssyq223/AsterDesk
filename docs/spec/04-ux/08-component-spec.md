@@ -2386,13 +2386,21 @@ in place:
   answer fragments (D323). The card keeps 16px inset from its
   tile edge so the graph and any leftover rows do not sit on the border.
 - A collapsed delegation header names the subagents and their aggregate outcome
-  once, followed by the settled/total fraction and elapsed time. It does not
+  once, followed by the settled/total fraction and elapsed time. The card's
+  outside block margins compensate for one half of the transcript text's
+  leading, in addition to the shared row gap, so the solid tile has the same
+  prose-facing spacing rhythm as an ordinary tool summary at every font size.
+  It does not
   append another agent-count label or repeat the completion wording. Failure
   and warning outcomes remain explicit; the settled fraction includes all
   terminal outcomes, not only successful tasks.
 - While delegates are running, the same header shows live elapsed time even
   when collapsed, without a settled fraction. It uses the group's earliest
   delegation start and the existing one-second ticker, not summed child times.
+- In the delegate detail timeline, each tool/thinking marker shares the
+  heading's grid track and vertical center with its icon and text. Expanded
+  details occupy subsequent tracks; command duration aligns to the same
+  heading center. Marker placement must not depend on a fixed top offset.
 - Builtin delegation handles use the same localized display names as Settings
   in tool previews, topology cards, detail headers, and waiting indicators.
   Task arguments and persisted handles remain unchanged; custom names and task

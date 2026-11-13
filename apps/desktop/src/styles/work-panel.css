@@ -874,6 +874,28 @@
   background: var(--ds-accent);
 }
 
+/* Share the first grid track with the actual heading instead of positioning
+   the timeline dot at a fixed offset. Expanded details occupy later tracks. */
+.subagent-detail > .subagent-run .subagent-run-rows.is-panel-flow > div > .tool-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.subagent-detail > .subagent-run .subagent-run-rows.is-panel-flow > div > .tool-row::before {
+  position: relative;
+  top: auto;
+  grid-area: 1 / 1;
+  align-self: center;
+}
+
+.subagent-detail > .subagent-run .subagent-run-rows.is-panel-flow > div > .tool-row > :is(.tool-row-head, .tool-row-header) {
+  grid-area: 1 / 1;
+}
+
+.subagent-detail .tool-row-head.is-run {
+  align-items: center;
+}
+
 /* Shared per-tool empty state used by Files and plugin fallback surfaces. */
 .work-tab-empty {
   display: flex;
