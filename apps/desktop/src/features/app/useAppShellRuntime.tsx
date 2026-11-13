@@ -1,5 +1,4 @@
 import { applyAppearanceColors } from "../../lib/appearance-colors";
-import { usePerformanceDiagnostics } from "../../hooks/use-performance-diagnostics";
 import {
   type AppMenuCommand,
   isActiveInProject,
@@ -48,7 +47,6 @@ const MODIFIER_ONLY_KEYS = new Set([
 const PLUGIN_THEME_STYLE_ID = "pi-plugin-theme";
 
 export function useAppShellRuntime() {
-  usePerformanceDiagnostics();
   const { t } = useTranslation();
   const platform = window.piDesktop?.platform ?? "darwin";
   const bootstrap = useAppStore((s) => s.bootstrap);

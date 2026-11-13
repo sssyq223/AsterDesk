@@ -1,14 +1,12 @@
 # 01. IPC Protocol
 
-### Optional local performance recording
+### Optional local displacement recording
 
-`asterdesk/log/performanceDiagnostics` is main-window-only. With no payload it
-returns `{ enabled, runId }`. With an array of at most 64 records it returns a
-boolean acceptance result, and only accepts writes when the application was
-launched with `--performance-diagnostics`. Main sanitizes fixed fields, limits
-batch frequency and queues bounded asynchronous writes. It never forwards this
-data to host-core or external services. See logging-and-observability for
-retention, fields and interpretation. Existing callers are unchanged.
+`asterdesk/log/scrollDiagnostics` returns `{ enabled }` with no payload. It accepts
+bounded geometry batches only when launched with `--scroll-diagnostics`, returning
+boolean acceptance. Main allowlists geometry, fixed event tags and UUID session /
+message identifiers, bounds queued writes, and never forwards records externally.
+The old `asterdesk/log/performanceDiagnostics` internal endpoint is retired.
 
 ## 1. Goal
 

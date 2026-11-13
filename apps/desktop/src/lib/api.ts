@@ -1,4 +1,3 @@
-import { beginPerformanceRpc, recordPerformanceAgentEvent } from "./performance-diagnostics";
 import type {
   SidebarPersistenceState,
   SidebarPreferencesLoad,
@@ -328,24 +327,17 @@ async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
   if (!window.piDesktop?.invoke) {
     throw new Error("piDesktop preload bridge unavailable");
   }
-  const finish = beginPerformanceRpc(channel, args[0]);
-  try {
-    const result = await window.piDesktop.invoke<T>(channel, ...args);
-    if (!result.ok) {
-      const error = new Error(result.error.message) as Error & {
-        code?: string;
-        details?: unknown;
-      };
-      error.code = result.error.code;
-      error.details = result.error.details;
-      throw error;
-    }
-    finish?.(true);
-    return result.data;
-  } catch (error) {
-    finish?.(false);
+  const result = await window.piDesktop.invoke<T>(channel, ...args);
+  if (!result.ok) {
+    const error = new Error(result.error.message) as Error & {
+      code?: string;
+      details?: unknown;
+    };
+    error.code = result.error.code;
+    error.details = result.error.details;
     throw error;
   }
+  return result.data;
 }
 
 function normalizeSession(session: SessionSummary): SessionSummary {
@@ -1381,9 +1373,8 @@ export const api = {
   executeCommand: (commandId: string) =>
     invoke(IPC.invoke.commandPaletteExecute, commandId),
   openLogs: () => invoke(IPC.invoke.logOpenFolder),
+  scrollDiagnostics: () => invoke<{ enabled: boolean }>(IPC.invoke.scrollDiagnostics),
   recordScrollDiagnostics: (batch: unknown) => invoke(IPC.invoke.scrollDiagnostics, batch),
-  performanceDiagnostics: () => invoke<{ enabled: boolean; runId: string }>(IPC.invoke.performanceDiagnostics),
-  recordPerformanceDiagnostics: (batch: unknown) => invoke<boolean>(IPC.invoke.performanceDiagnostics, batch),
   /** Toggles the devtools console; rejects unless developer mode is on. */
   toggleDevTools: (open?: boolean) =>
     invoke<{ open: boolean }>(IPC.invoke.devtoolsToggle, { open }),
@@ -1541,7 +1532,6 @@ export const api = {
   onAgentEvent: (listener: (event: AgentEventEnvelope) => void) => {
     if (!window.piDesktop?.on) return () => undefined;
     return window.piDesktop.on(IPC.event.agentMessage, (payload) => {
-      recordPerformanceAgentEvent(payload as AgentEventEnvelope);
       listener(payload as AgentEventEnvelope);
     });
   },

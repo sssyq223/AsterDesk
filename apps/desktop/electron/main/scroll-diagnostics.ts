@@ -1,8 +1,9 @@
 import { mkdir, appendFile, stat, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-const EVENTS = new Set(["start", "end", "frame", "scroll", "input", "resize", "write-bottom", "load-older", "restore-history", "reveal-pane", "submitted-placement"]);
+const EVENTS = new Set(["start", "end", "frame", "scroll", "input", "resize", "mutation", "write-bottom", "load-older", "restore-history", "reveal-pane", "submitted-placement"]);
 const NUMBERS = ["ms", "top", "height", "viewport", "width", "body", "inset", "count"] as const;
+const OPTIONAL_NUMBERS = ["runway", "viewportTop", "contentTop", "anchor", "anchorTop", "anchorDocumentTop", "anchorHeight", "gap", "dropped"] as const;
 const FLAGS = ["loading", "more", "running", "older"] as const;
 
 /** Copy only bounded geometry. Never serialize arbitrary renderer objects. */
@@ -27,9 +28,22 @@ export function sanitizeScrollDiagnostics(value: unknown): object | null {
       if (typeof row[key] !== "boolean") return null;
       clean[key] = row[key];
     }
+    for (const key of OPTIONAL_NUMBERS) {
+      if (row[key] === undefined) continue;
+      const number = row[key];
+      if (typeof number !== "number" || !Number.isFinite(number) || Math.abs(number) > 1e9) return null;
+      clean[key] = number;
+    }
+    for (const key of ["input", "focused", "anchorPresent"]) {
+      if (row[key] === undefined) continue;
+      if (typeof row[key] !== "boolean") return null;
+      clean[key] = row[key];
+    }
+    if (typeof row.messageId === "string" && /^[a-f0-9-]{36}$/i.test(row.messageId)) clean.messageId = row.messageId;
     samples.push(clean);
   }
-  return { version: 1, capture: input.capture, startedAt: input.startedAt, samples };
+  const sessionId = typeof input.sessionId === "string" && /^[a-f0-9-]{36}$/i.test(input.sessionId) ? input.sessionId : undefined;
+  return { version: 2, capture: input.capture, sessionId, startedAt: input.startedAt, samples };
 }
 
 export function createScrollDiagnosticWriter(dataDir: string) {

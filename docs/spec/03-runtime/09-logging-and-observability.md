@@ -1,33 +1,29 @@
 # 09. Logging and Observability
 
-## Opt-in day-long performance diagnostics
+## Opt-in transcript displacement diagnostics
 
-Launching with `--performance-diagnostics` enables a local recorder for that
-process lifetime. Removing the switch disables it on the next launch. It makes
-no provider request or remote upload and never modifies conversation state.
+Launch with `--scroll-diagnostics` to capture the visible conversation throughout
+streaming and navigation. The retired `--performance-diagnostics` switch has no
+effect: CPU/memory sampling, RPC timers, long-task observers and browser probes
+are removed. Existing diagnostic files are not deleted.
 
-- Main records boot identity/build, 15-second process CPU/memory samples,
-  event-loop delay, renderer report age, unresponsive/recovery and sleep/wake.
-- Renderer aggregates long tasks and input queue/frame latency; records selected
-  IPC starts/completions/pending ages, navigation/runtime state changes, send
-  attempts, first streamed output per model turn and tool lifecycle events.
-  Send attempts do not prove acceptance; IPC results and user-message persistence
-  events distinguish that. State is sampled once a second, so short intermediate
-  phases may be absent. No layout/style reads or continuous frame loop run.
-- Every 15 seconds, renderer samples heap estimates, retained/message counts and
-  mounted row/marker counts. Background throttling and sleep must be interpreted
-  using visibility/wake records, not automatically classified as UI freezes.
-- Only fixed numeric/boolean fields, enum tags and UUID correlation IDs survive
-  the main boundary. Drafts, message bodies, titles, paths, key values, tool
-  arguments/results, credentials and free-form error text are excluded.
-- `logs/performance-diagnostics.jsonl` rotates through `.1`, `.2`, `.3` at 8 MiB
-  each (32 MiB total). Writes are asynchronous and serialized, with at most eight
-  queued batches. Renderer holds at most 256 records, 128 tracked IPCs and one
-  outstanding diagnostic IPC; drops are counted, not retried indefinitely.
-- Without the switch no sampling work is installed. Reload/unmount removes
-  renderer timers, listeners, observers and pending frames. Exit flushing is best
-  effort; a hard crash may lose the last unflushed batch. Keep all rotated files
-  and note the symptom's local time. This diagnoses rather than fixes slowdowns.
+DOM mutations, resizes, scrolling, user input and window reveal schedule a
+coalesced 180 ms frame burst. Idle/hidden panes have no geometry frame loop.
+Records contain scroll offset, viewport/content height and position, bottom
+padding/gap, a stable message anchor's viewport/document position and height,
+input proximity, focus, loading/running flags and UUID session/message IDs.
+Anchor replacement increments a serial; never compare different serials as a
+single displaced message. No message text, paths, URLs or tool data are logged.
+This separates scrolling from layout shifts; it does not automatically diagnose
+the cause or alter scrolling behavior. A short frame burst may miss shifts that
+leave no DOM/resize/scroll signal; diagnostics themselves add geometry reads.
+
+Main allowlists fields and bounds writes. `logs/scroll-diagnostics.jsonl` rotates
+at 2 MiB with one `.1` backup (4 MiB total). Renderer buffers at most 80 samples
+and sends at most one batch concurrently, counting dropped samples if blocked.
+Flush occurs once a second and on disposal; exit/crash flushing is best effort.
+Removing the launch flag disables recording. Keep both log files and report the
+local time of a visible jump. Nothing is uploaded.
 
 ## 1. Goals
 
@@ -249,30 +245,3 @@ Session transcripts are user data and are not deleted by log rotation.
    broken pipe.
 6. Host restart, permission failure, shell timeout, and process abort remain
    diagnosable from stable lifecycle records and error codes.
-
-
-## 11. Opt-in local session-switch diagnostics
-
-With `--performance-diagnostics`, the existing bounded local performance log
-also records switch phases for ten seconds after session selection. Numeric
-trace IDs connect cached/detail store commits, transcript DOM commits, two-frame
-paint opportunities, renderer long tasks, guest snapshot/presentation changes,
-load lifecycle events and a read-only guest frame probe. A paint opportunity is
-not proof that guest pixels were composited. RPC elapsed time includes renderer
-callback scheduling and must not be described as database time.
-
-The probe records only numeric navigation time origin, load completion, frame
-latency and a bounded ten-second guest long-task sample. A missing probe end can
-mean a stalled or hidden guest; it is not proof of a navigation failure. An
-unchanged navigation time origin plus no load events distinguishes retained-page
-reveal from reload. The first probe installs the observer, so it cannot report
-long tasks that occurred before installation. Each guest has at most one pending
-probe and one successful probe per switch. Late replies retain their original
-switch identity. Renderer frame callbacks are cancelled on superseding selection
-and recorder disposal; phase volume is bounded to 120 records per switch.
-
-Normal launches do not run these probes. Fields are allowlisted again in Main;
-URLs, titles, DOM text, scripts, credentials, command output and error messages
-are excluded. This extends the opt-in recorder, not the retired normal timing
-stream in ADR 0212. Short CPU profiles are separate, explicitly run diagnostic
-artifacts; no continuous CPU profiling is enabled in normal use.

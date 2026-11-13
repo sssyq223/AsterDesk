@@ -1,4 +1,3 @@
-import { beginSessionSwitch, recordSwitchStage, recordSwitchFrames } from "../../lib/performance-diagnostics";
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
 import { visibleAfterSessionDeletion } from "../../lib/session-deletion";
 import { hasContextEstimate } from "../../lib/context-usage-snapshot";
@@ -376,7 +375,6 @@ export function createSessionSlice({
     },
 
     selectSession: async (id, opts) => {
-      const switchTrace = beginSessionSwitch(id);
       const intent = opts?.navigationIntent ?? runtime.beginNavigationIntent();
       const selection = runtime.beginSessionSelection(id, intent);
       const stateAtStart = get();
@@ -451,13 +449,6 @@ export function createSessionSlice({
           },
         paintAheadSource?: UiMessage[],
       ) => {
-        const commitStarted = performance.now();
-        const recordCommit = () => {
-          recordSwitchStage(switchTrace, revalidating ? "cache-commit" : "detail-commit", {
-            durationMs: performance.now() - commitStarted, messages: messages.length,
-          });
-          recordSwitchFrames(switchTrace, revalidating ? "cache-frame" : "detail-frame");
-        };
         const record = opts?.record !== false;
         const commit = (state: AppState) => {
           // An optimistic prompt can precede running/status publication. Never
@@ -495,7 +486,6 @@ export function createSessionSlice({
         };
         if (!record) {
           set(commit);
-          recordCommit();
           return;
         }
         set((state) => {
@@ -509,7 +499,6 @@ export function createSessionSlice({
             navIndex: nextStack.length - 1,
           };
         });
-        recordCommit();
       };
 
       const alignWorkspace = async (projectPath?: string | null) => {
@@ -541,7 +530,6 @@ export function createSessionSlice({
       try {
         if (!runtime.navigationIntentIsCurrent(intent)) return;
         const summary = get().sessions.find((session) => session.id === id);
-        recordSwitchStage(switchTrace, "detail-request");
         const detailPromise = runtime.loadSessionDetail(id, {
           conversationLimit: TRANSCRIPT_CONVERSATION_PAGE_SIZE,
           contentLimit: 64 * 1024,
@@ -582,7 +570,6 @@ export function createSessionSlice({
           );
         } else {
           detail = await detailPromise;
-          recordSwitchStage(switchTrace, "detail-received");
           if (!runtime.navigationIntentIsCurrent(intent)) return;
           if (!contextSource && detail.session?.id === id) {
             const loaded = detail.session;
@@ -641,13 +628,10 @@ export function createSessionSlice({
 
         if (!detail) {
           detail = await detailPromise;
-          recordSwitchStage(switchTrace, "detail-received");
         }
         if (!runtime.navigationIntentIsCurrent(intent) || detail.superseded) {
-          recordSwitchStage(switchTrace, "superseded");
           return;
         }
-        const prepareStarted = performance.now();
         if (opts?.assistantReportIds?.length && !detail.session) {
           throw new Error(i18n.t("notifications.actionFailed"));
         }
@@ -685,7 +669,6 @@ export function createSessionSlice({
         // Publish the checkpoint before ending the loading phase. Otherwise a
         // ready transcript can briefly be mistaken for an uncompacted session.
         rememberSessionCompactions(id, detail.session);
-        recordSwitchStage(switchTrace, "detail-prepared", { durationMs: performance.now() - prepareStarted });
         commitSelection(selectedMessages, false, historyWindow);
         if (
           currentState.runningSessions[id] !== true &&

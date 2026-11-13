@@ -4921,8 +4921,8 @@ identify the platform validation still needed.
   not replace it. History, ten-group pagination, retained scroll positions and
   file-opening ownership remain unchanged. Normal entry installs no scroll
   diagnostic sampler. Explicitly enable
-  `sessionStorage.setItem("asterdesk.debug.scrollDiagnostics", "1")`, re-enter,
-  and verify a bounded geometry-only capture; remove the key to disable it.
+  the `--scroll-diagnostics` launch flag, re-enter, and verify a bounded
+  geometry-only capture; remove the flag on the next launch to disable it.
   Batch tooltip naming avoids per-control read/write layout churn and retains
   hidden-content/author-ARIA semantics. Captured file opens fence late results.
 - **Automation**: `scroll-diagnostics.test.mjs`,
@@ -15498,20 +15498,20 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 5. While collapsed, no external image request occurs. Opening and candidate navigation load only the current validated HTTPS image; source links remain independent and images can fail without losing original text/answers. History viewing never authorizes purchase or new work.
 6. Check light/dark, narrow/short viewport, focus return and side-navigation layout using production styles. Installed application, actual persisted-session reload/restart and real-model acceptance remain separate from synthetic tests.
 
-### Day-long local performance recorder (2026-11-10)
+### Transcript displacement recorder (2026-11-13)
 
-- In an isolated profile, launch a packaged build with `--performance-diagnostics`;
-  verify main and renderer start/sample records, actual build identity and process
-  IDs. Trigger a bounded renderer stall and verify long-task/heartbeat evidence.
-  Exercise a session read and verify correlated RPC start/end without content.
-- Launch without the switch and verify recording is disabled and no performance
-  log is created. Reject non-main-window callers, invalid payloads and oversized
-  batches. Test disk failure and four-file rotation without touching real logs.
-- Verify hung transport keeps one diagnostic IPC pending, bounded queues and no
-  retries; unmount/reinstall cleans up timers/listeners/observers/frames. Normal
-  send/navigation results must not depend on diagnostic success.
-- Automated coverage: `performance-diagnostics.test.mjs`. A short smoke test is
-  not proof of three-to-four-hour stability; capture a day of real use separately.
+- In an isolated profile with `--scroll-diagnostics`, stream a prose-only reply
+  longer than the viewport. Capture navigation and shifts occurring more than
+  six seconds after entry. Compare anchor viewport/document coordinates, scroll
+  offset, padding and input flags; recording must not change these properties.
+- Simulate an up/down layout shift and a scroll jump separately in real Chromium.
+  Verify both directions and their distinct document/scroll evidence are logged.
+- Hidden panes do not sample; stable idle panes stop frame work. A blocked sink
+  cannot grow memory or pending IPCs. Cleanup cancels observers/listeners/frames.
+- Check allowlist redaction, malformed payload rejection, disk errors and rotation.
+  No flag means no recorder; the retired performance flag creates no samples or
+  guest probes. Preserve existing user logs. Automated coverage:
+  `scroll-diagnostics.test.mjs`, `e2e-transcript-displacement.mjs`.
 
 ### Browser input preserves composer focus (2026-11-11)
 
@@ -15542,7 +15542,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   main logs separate host/browser/outbox/runtime duration, and host logs split
   database/transcript cleanup and lock-wait/side-file cleanup. No contents logged.
 - Automated coverage: `session-delete-latency.test.mjs`,
-  `performance-diagnostics.test.mjs`, and host transcript deletion tests.
+  and host transcript deletion tests.
 
 ### SessionTask operation labels (2026-11-11)
 
@@ -15907,20 +15907,8 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   and different transcript font sizes. Ordinary row spacing, card padding,
   disclosure behavior, and topology layout must remain unchanged.
 
-#### E2E-PERFORMANCE-session-switch-browser-phases
+#### Retired performance switch diagnostics
 
-- Launch an isolated built desktop with `--performance-diagnostics`, an isolated
-  Chromium profile and session copies; do not use live queues, secrets or tasks.
-- Compare five round trips with the target dock closed, displaying a script-free
-  local page, and displaying the target site. State whether the site is logged
-  in; a login page is not evidence about the full application workload.
-- Capture bounded CPU profiles separately. Correlate per-switch cache/detail
-  commit, transcript commit/frame, guest presentation/probe and load events.
-  Distinguish cold first render from warm selection, and retained reveal from
-  navigation; report both if they differ. Do not equate two animation frames
-  with verified browser pixel presentation or RPC time with host database time.
-- Confirm logging disabled means no probes; a hung probe cannot multiply pending
-  requests; superseded callbacks keep their origin; stop removes pending frames;
-  arbitrary page fields never pass the Main log sanitizer.
-- Automated checks: `performance-diagnostics.test.mjs` and
-  `browser-switch-diagnostics.test.mjs`.
+The CPU/memory/RPC/guest-probe recorder was removed on 2026-11-13. Use the
+transcript displacement scenario above for text jumps; browser profiling remains
+an explicit isolated investigation, not an always-running product feature.
