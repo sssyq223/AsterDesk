@@ -60,6 +60,7 @@ test("actual transcript components: opt-in disclosure, completed reasoning, sett
     const { ThinkingPreview, latestThinkingPreviewLine } = await server.ssrLoadModule("/src/features/chat/transcript/ThinkingPreview.tsx");
     const { ThinkingDisplayModeRow } = await server.ssrLoadModule("/src/components/settings/ThinkingDisplayModeRow.tsx");
     const { AssistantTurn } = await server.ssrLoadModule("/src/features/chat/transcript/AssistantTurn.tsx");
+    const { TranscriptSearchContext } = await server.ssrLoadModule("/src/lib/transcript-search-context.ts");
     const { buildTranscriptEntries } = await server.ssrLoadModule("/src/lib/assistant-turns.ts");
     const { validateSettingsWrite } = await server.ssrLoadModule("/src/lib/api.ts");
     const i18n = createInstance();
@@ -138,7 +139,12 @@ test("actual transcript components: opt-in disclosure, completed reasoning, sett
           { ...tool.message, createdAt: message.createdAt },
           { id: "answer", role: "assistant", content: "FINAL_ANSWER", status: "done", createdAt: message.createdAt },
         ]).entries;
-        const html = render(h(AssistantTurn, { entry: entries[1], isActive: true }));
+        // Collapsed groups intentionally do not mount their detail payloads.
+        // Reveal this thought via the real navigation context before asserting
+        // that its persistent row lives inside the tool group's body.
+        const html = render(h(TranscriptSearchContext.Provider, {
+          value: showThinking ? { messageId: message.id, requestId: 1 } : null,
+        }, h(AssistantTurn, { entry: entries[1], isActive: true })));
         assert.match(html, /FINAL_ANSWER/);
         assert.match(html, /tool-activity/);
         // Reasoning never becomes a block beside the prose. With the toggle on it

@@ -48,7 +48,6 @@ import {
   turnProcessStepCount,
 } from "../../../lib/turn-process";
 import { useAppStore } from "../../../stores/app-store";
-import { Markdown } from "../../../components/Markdown";
 import { ChatTimestamp } from "../../../components/ChatTimestamp";
 import { IconBranch, IconChat, IconClose, IconContextCompaction, IconReview } from "../../../components/icons";
 import { portalOverlay, TooltipButton } from "../../../components/ui";
@@ -67,7 +66,7 @@ import {
 } from "./TranscriptMenu";
 import { TurnProcess } from "./TurnProcess";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
-import { StreamingRevealContext, useStreamingText } from "../../../lib/streaming-text";
+import { StreamingAssistantMessage } from "./StreamingAssistantMessage";
 
 type AssistantTurnProps = {
   entry: AssistantTurnEntry;
@@ -157,39 +156,6 @@ function assistantTurnPropsEqual(
   });
 }
 
-const StreamingAssistantMessage = memo(function StreamingAssistantMessage({
-  message,
-  isActive,
-}: {
-  message: UiMessage;
-  isActive: boolean;
-}) {
-  const animate = useContext(StreamingRevealContext) === message.id;
-  const displayed = useStreamingText(
-    message.content || "",
-    isActive && message.status === "streaming",
-    animate,
-  );
-  const revealing =
-    animate && ((isActive && message.status === "streaming") ||
-    displayed !== (message.content || ""));
-  return (
-    <div className="message-line assistant-turn-line" key={message.id}>
-      <div
-        className={`message-bubble assistant-turn-fragment${
-          animate && isActive && message.status === "streaming" ? " streaming" : ""
-        }`}
-        data-message-id={message.id}
-      >
-        {displayed ? (
-          <div className={`prose-chat${revealing ? " prose-chat-streaming" : ""}`}>
-            <Markdown source={displayed} animateStreaming={revealing} />
-          </div>
-        ) : null}
-      </div>
-    </div>
-  );
-});
 
 export function compactionMarksEqual(
   previous: ContextCompactionMark,

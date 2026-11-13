@@ -15867,12 +15867,22 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   `sessions/task_snapshot.rs`; presentation/outbox coverage remains in the
   desktop subagent topology and settlement persistence tests.
 
-#### E2E-UI-subagent-timeline-alignment
+#### E2E-UI-subagent-continuous-conversation
 
-- In the delegate detail timeline, check Read, Bash and thinking rows at
-  100%, 125% and 150% font scale in both themes. Timeline markers, title icons,
-  text and command duration share a vertical center. Expanding details must
-  leave the marker at the heading, with details below it.
+- Launch a delegate, let it finish, then resume it with a second brief. Open
+  either entry: both show first brief, first replies, second brief and second
+  replies in order, with each brief as an ordinary right-aligned user bubble.
+  An unrelated delegate must not appear in this history.
+- Prose uses ordinary Markdown, adjacent tools fold into one disclosure, and
+  tool details load on demand. No separate timeline rail or duplicate report.
+- Toggle Show thinking: on retains expandable thought rows; off shows only the
+  live latest-line preview and removes settled thoughts from the display.
+  Reloading or toggling must not change the persisted reasoning.
+- Check both themes and font scales at 100%, 125% and 150%; the dock remains
+  the single scroll owner and tool expansion preserves the reading position.
+- Automated projection and server-rendered component coverage:
+  `subagent-conversation.test.mjs`, `subagent-conversation-render.test.mjs`.
+  Live desktop visual acceptance remains manual.
 
 #### E2E-UI-session-task-icons
 

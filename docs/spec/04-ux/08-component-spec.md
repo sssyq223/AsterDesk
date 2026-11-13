@@ -2334,25 +2334,30 @@ in place:
 │ [bot] code-reviewer         [Completed]  32s │
 │       claude-sonnet-4-5                      │
 │                                              │
-│ TASK                                         │
-│ ┌──────────────────────────────────────────┐ │
-│ │ Review the changes in src/stores for …   │ │
-│ │                               Show more  │ │
-│ └──────────────────────────────────────────┘ │
+│              [Review the changes in stores…] │
 │                                              │
-│ ACTIVITY                            3 steps  │
-│ ● Thinking …                                 │
-│ ● Read store.ts                              │
+│ [file] Read files                         [›] │
+│ The state update is correct.                 │
+│                                              │
+│                    [Now verify the tests…]   │
+│ [terminal] Ran commands                   [›] │
+│ All requested checks passed.                 │
 └──────────────────────────────────────────────┘
 ```
 
 - The dock renders a sticky identity header with the delegate name and model
   on the left and the status capsule plus elapsed time trailing on the same
-  row, followed by the Task call's `task` argument as a selectable inset
-  grouped card and the live process timeline.
-- Reports and counters remain omitted from this surface. The live thinking,
-  tool, and answer process is shown on the dock timeline. The topology card
-  remains a compact summary in the transcript and does not gain height when
+  row, followed by a continuous conversation using the ordinary transcript
+  typography, user bubbles, Markdown answers and folded tool groups.
+- Each launch/resume brief is a right-aligned user bubble followed by that
+  run's replies. All entry cards in one resume chain open the same latest
+  conversation; unrelated delegates remain separate. Task bubbles are a
+  presentation projection, not additional persisted or model-input messages.
+- The shared Show thinking setting controls reasoning: on, expandable thought
+  rows; off, a live latest-line preview only, with no settled thought block.
+  Changing the setting never deletes reasoning from stored history.
+- Reports are not duplicated below the conversation. The topology card remains
+  a compact summary in the parent transcript and does not gain height when
   the dock opens.
 - The selected task is re-found from the session's live/retained messages, so
   the header status and elapsed time stay current while the delegate runs.
@@ -2406,10 +2411,10 @@ in place:
 - While delegates are running, the same header shows live elapsed time even
   when collapsed, without a settled fraction. It uses the group's earliest
   delegation start and the existing one-second ticker, not summed child times.
-- In the delegate detail timeline, each tool/thinking marker shares the
-  heading's grid track and vertical center with its icon and text. Expanded
-  details occupy subsequent tracks; command duration aligns to the same
-  heading center. Marker placement must not depend on a fixed top offset.
+- Delegate details reuse the ordinary activity disclosure and assistant
+  message renderer. There is no separate timeline rail, marker alignment or
+  prose style. The dock owns scrolling; expanding tools retains their ordinary
+  lazy detail loading and disclosure anchoring.
 - Builtin delegation handles use the same localized display names as Settings
   in tool previews, topology cards, detail headers, and waiting indicators.
   Task arguments and persisted handles remain unchanged; custom names and task

@@ -1,8 +1,8 @@
+import { SubagentTranscript } from "./SubagentTranscript";
 import { Fingerprint } from "lucide-react";
 import { ToolRowView } from "@asterdesk/chat-ui/transcript";
 import { memoryToolDisplay } from "../../../lib/memory-tool-display";
 import {
-  Fragment,
   memo,
   useCallback,
   useContext,
@@ -48,7 +48,6 @@ import {
 import {
   subagentRunsEqual,
   type SubagentRun,
-  type SubagentRunItem,
 } from "../../../lib/assistant-turns";
 import {
   delegationIsCreating,
@@ -61,8 +60,6 @@ import {
   type SubagentTiming,
 } from "../../../lib/subagent-topology";
 import { useAppStore } from "../../../stores/app-store";
-import { Markdown } from "../../../components/Markdown";
-import { ReviewChangeCard } from "../../../components/ReviewChangeCard";
 import { changeLineCountsFromMessage, reviewChangeFromMessage } from "../../../lib/workspace-review";
 import { ToolChips, ToolDetailBlocks } from "../../../components/ToolDetails";
 import {
@@ -76,14 +73,12 @@ import {
 import { TooltipButton } from "../../../components/ui";
 import { DisclosureAnchorContext } from "../../../lib/disclosure-anchor-context";
 import {
-  AssistantErrorMessage,
   DisclosureCollapseRail,
   ImageLightbox,
   type ImageLightboxItem,
   LIFECYCLE_LABEL_KEYS,
   LIFECYCLE_RUNNING_KEYS,
   PREVIEWABLE_ACTIONS,
-  ThinkingRow,
   ToolActionIcon,
   TOOL_ACTION_KEYS,
   TOOL_RUNNING_KEYS,
@@ -640,6 +635,7 @@ export const ToolRow = memo(function ToolRow({
       {inlineOpen && delegate ? (
         <SubagentRunRows
           run={delegate}
+          isActive={outcome === "running"}
           agentName={agentName}
           onCollapse={collapseRow}
         />
@@ -710,18 +706,20 @@ export const SubagentRunRows = memo(function SubagentRunRows({
   onCollapse,
   scrollable = true,
   variant = "inline",
+  isActive,
 }: {
   run: SubagentRun;
+  isActive: boolean;
   agentName: string;
   onCollapse?: () => void;
   /** Side-panel mode lets the parent panel own the only scrollbar. */
   scrollable?: boolean;
-  /** Dock headings are section labels; inline headings name the delegate. */
+  /** Dock headings label the region for accessibility; inline headings name the delegate. */
   variant?: "inline" | "dock";
 }) {
   const { t } = useTranslation();
   const headingId = useId();
-  if (run.items.length === 0) return null;
+  if (run.items.length === 0 && !run.tasks?.length) return null;
   const dock = variant === "dock";
   return (
     <div className={dock ? "subagent-run is-dock" : "subagent-run"}>
@@ -732,7 +730,7 @@ export const SubagentRunRows = memo(function SubagentRunRows({
         />
       ) : null}
       <div
-        className={dock ? "subagent-run-heading is-dock" : "subagent-run-heading"}
+        className={dock ? "sr-only" : "subagent-run-heading"}
         id={headingId}
       >
         {dock ? null : <IconBot size={13} aria-hidden />}
@@ -749,7 +747,8 @@ export const SubagentRunRows = memo(function SubagentRunRows({
       </div>
       <SubagentRunFollow
         headingId={headingId}
-        items={run.items}
+        run={run}
+        isActive={isActive}
         scrollable={scrollable}
       />
     </div>
@@ -763,14 +762,17 @@ export const SubagentRunRows = memo(function SubagentRunRows({
  */
 function SubagentRunFollow({
   headingId,
-  items,
+  run,
   scrollable = true,
+  isActive,
 }: {
   headingId: string;
-  items: SubagentRunItem[];
+  isActive: boolean;
+  run: SubagentRun;
   scrollable?: boolean;
 }) {
   const { t } = useTranslation();
+  const parentDisclosureAnchor = useContext(DisclosureAnchorContext);
   const {
     scrollRef,
     contentRef,
@@ -784,10 +786,10 @@ function SubagentRunFollow({
   useLayoutEffect(() => {
     if (!scrollable) return;
     scheduleFollowScroll();
-  }, [items, scheduleFollowScroll, scrollable]);
+  }, [run, scheduleFollowScroll, scrollable]);
 
   return (
-    <DisclosureAnchorContext.Provider value={disclosureAnchorNotifier}>
+    <DisclosureAnchorContext.Provider value={scrollable ? disclosureAnchorNotifier : parentDisclosureAnchor}>
       <div className="subagent-run-follow">
         {/* The rows scroll inside the run rather than growing the transcript
           * (D271). Follow sticks to the latest output while pinned (D302).
@@ -803,47 +805,7 @@ function SubagentRunFollow({
           onScroll={scrollable ? handleScroll : undefined}
         >
           <div ref={contentRef}>
-            {items.map((item) =>
-              item.kind === "tool" ? (
-                <Fragment key={item.message.id}>
-                  <ToolRow message={item.message} />
-                  <ReviewChangeCard message={item.message} />
-                </Fragment>
-              ) : item.kind === "thinking" ? (
-                <ThinkingRow
-                  key={`thinking-${item.message.id}`}
-                  message={item.message}
-                  // Providers may keep one delegate snapshot streaming while
-                  // its answer text has already started. Thinking is live only
-                  // while that same snapshot still has no answer text.
-                  streaming={
-                    item.message.status === "streaming" &&
-                    !item.message.content.trim()
-                  }
-                  // Live reasoning prints as it arrives, then folds back into
-                  // its completed label, matching the turn-level block.
-                  autoOpen={
-                    item.message.status === "streaming" &&
-                    !item.message.content.trim()
-                  }
-                />
-              ) : (
-                <div
-                  className="subagent-answer"
-                  data-message-id={item.message.id}
-                  key={`answer-${item.message.id}`}
-                >
-                  {item.message.content ? (
-                    <div className="prose-chat">
-                      <Markdown source={item.message.content} />
-                    </div>
-                  ) : null}
-                  {item.message.error ? (
-                    <AssistantErrorMessage message={item.message} />
-                  ) : null}
-                </div>
-              ),
-            )}
+            <SubagentTranscript run={run} isActive={isActive} />
           </div>
         </div>
         {scrollable && showJump ? (
