@@ -15948,3 +15948,12 @@ an explicit isolated investigation, not an always-running product feature.
 - Automated: process_host.rs (production Windows runner), tools::process and
   rpc::process_tests, desktop process-completion-delivery.test.mjs, runtime
   Process builtin lifecycle and tool-guidance tests. No user profile is used.
+
+### Image-viewing tool labels and icon
+
+- Render running and completed ViewImage calls as standalone rows, collapsed
+  activity groups and embedded subagent groups. Verify localized viewing labels
+  and the stacked-images glyph replace the generic tool wording and wrench.
+- Preserve path summaries and image-only / metadata result presentation.
+  Coverage: tool-image-label.test.mjs (production React rendering),
+  tool-display.test.mjs and tool-presentation.test.mjs.

@@ -234,6 +234,8 @@ export const en = {
     sessionMissing: "That session no longer exists",
   },
   chat: {
+    toolViewedImage: "Viewed image",
+    toolViewingImage: "Viewing image",
     composerChanges: {
       incomplete: "Some line counts unavailable",
       external: "External",

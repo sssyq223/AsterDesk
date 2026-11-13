@@ -33,6 +33,16 @@ test("maps built-in tools to concise Codex-style actions", () => {
   assert.equal(getToolAction("functions.fork_agent"), "fork");
 });
 
+test("image viewing has its own action and retains the path summary", () => {
+  for (const name of ["ViewImage", "view_image", "functions.view_image"]) {
+    assert.equal(getToolAction(name), "view-image");
+    assert.equal(getToolSummary(name, { path: "C:/images/scene.png" }), "C:/images/scene.png");
+    assert.equal(getToolSummaryKey(name, { path: "C:/images/scene.png" }), "path");
+  }
+  assert.equal(getToolAction("imagegen"), "use");
+  assert.equal(getToolAction("Read"), "read");
+});
+
 test("maps fast-mode tools to their real actions", () => {
   assert.equal(getToolAction("ReadContext"), "read");
   assert.equal(getToolAction("PatchEdit"), "edit");

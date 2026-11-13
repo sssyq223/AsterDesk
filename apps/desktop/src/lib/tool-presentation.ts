@@ -770,6 +770,7 @@ export function buildToolPresentation(
         (block) => block.role === "error" || block.role === "notice",
       ) ||
       action === "use" ||
+      action === "view-image" ||
       action === "fork" ||
       action === "fetch");
   if (!wantArgs) return blocks;

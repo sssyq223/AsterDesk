@@ -227,6 +227,8 @@ export const es = {
     sessionMissing: "Esa sesión ya no existe",
   },
   "chat": {
+    toolViewedImage: "Imagen vista",
+    toolViewingImage: "Viendo imagen",
     toolWaitYielded: "Espera del comando cedida",
     bashTaskAction: {"wait": "Resultado del comando leído", "status": "Estado del comando consultado", "stop": "Parada del comando solicitada"},
     bashTaskActionRunning: {"wait": "Esperando el resultado del comando", "status": "Consultando el estado del comando", "stop": "Deteniendo el comando"},

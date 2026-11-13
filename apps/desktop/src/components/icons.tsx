@@ -45,6 +45,7 @@ import {
   GitFork,
   GitPullRequestArrow,
   Image,
+  Images,
   Hourglass,
   Info,
   Keyboard,
@@ -273,6 +274,7 @@ export const IconUndo2 = icon(Undo2);
 export const IconCloudDown = icon(CloudDownload);
 export const IconDownload = icon(Download);
 export const IconImage = icon(Image);
+export const IconImages = icon(Images);
 export const IconCamera = icon(Camera);
 /* Composer attachment chips: one glyph per file family. */
 export const IconSheet = icon(FileSpreadsheet);

@@ -63,6 +63,7 @@ import {
   IconFolder,
   IconGlobe,
   IconImage,
+  IconImages,
   IconPencil,
   IconSearch,
   IconSheet,
@@ -319,6 +320,7 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
 
 export const TOOL_ACTION_KEYS: Record<ToolAction, string> = {
   read: "chat.toolRead",
+  "view-image": "chat.toolViewedImage",
   list: "chat.toolListed",
   search: "chat.toolSearched",
   write: "chat.toolWrote",
@@ -349,6 +351,7 @@ export const LIFECYCLE_RUNNING_KEYS: Record<"wait" | "list" | "stop", string> = 
 
 export const TOOL_RUNNING_KEYS: Record<ToolAction, string> = {
   read: "chat.toolReading",
+  "view-image": "chat.toolViewingImage",
   list: "chat.toolListing",
   search: "chat.toolSearching",
   write: "chat.toolWriting",
@@ -399,6 +402,8 @@ export function ToolActionIcon({
   switch (action) {
     case "read":
       return <IconFileText {...props} />;
+    case "view-image":
+      return <IconImages {...props} />;
     case "list":
       return <IconFolder {...props} />;
     case "search":

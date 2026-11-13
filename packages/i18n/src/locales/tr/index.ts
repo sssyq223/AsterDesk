@@ -236,6 +236,8 @@ export const tr = {
     sessionMissing: "Bu oturum artık mevcut değil",
   },
   chat: {
+    toolViewedImage: "Görsel görüntülendi",
+    toolViewingImage: "Görsel görüntüleniyor",
     toolWaitYielded: "Komut beklemesi bırakıldı",
     bashTaskAction: {"wait": "Komut sonucu okundu", "status": "Komut durumu sorgulandı", "stop": "Komutun durdurulması istendi"},
     bashTaskActionRunning: {"wait": "Komut sonucu bekleniyor", "status": "Komut durumu sorgulanıyor", "stop": "Komut durduruluyor"},

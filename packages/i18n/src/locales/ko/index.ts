@@ -236,6 +236,8 @@ export const ko = {
     sessionMissing: "해당 세션이 더 이상 존재하지 않습니다",
   },
   chat: {
+    toolViewedImage: "이미지 확인 완료",
+    toolViewingImage: "이미지 확인 중",
     toolWaitYielded: "명령 대기를 양보함",
     bashTaskAction: {"wait": "명령 결과 확인함", "status": "명령 상태 확인함", "stop": "명령 중지 요청함"},
     bashTaskActionRunning: {"wait": "명령 결과 기다리는 중", "status": "명령 상태 확인 중", "stop": "명령 중지 중"},

@@ -1,5 +1,6 @@
 export type ToolAction =
   | "read"
+  | "view-image"
   | "list"
   | "search"
   | "write"
@@ -22,6 +23,7 @@ export type BrowserToolAction =
 
 const SUMMARY_KEYS: Record<ToolAction, string[]> = {
   read: ["path", "file_path", "filePath"],
+  "view-image": ["path", "file_path", "filePath"],
   list: ["path", "pattern", "glob"],
   search: ["query", "pattern", "path"],
   write: ["path", "file_path", "filePath"],
@@ -408,6 +410,7 @@ export function getToolAction(toolName?: string): ToolAction {
   // Fast-mode tool names are intentionally explicit: ReadContext is still a
   // read, while PatchEdit is an edit even though neither name is a plain
   // provider tool alias.
+  if (matches(["viewimage"])) return "view-image";
   if (normalized === "readcontext") return "read";
   if (normalized === "patchedit") return "edit";
   if (normalized === "read") return "read";

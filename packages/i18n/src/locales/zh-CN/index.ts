@@ -229,6 +229,8 @@ export const zhCN = {
     sessionMissing: "该会话已不存在",
   },
   chat: {
+    toolViewedImage: "已查看图片",
+    toolViewingImage: "正在查看图片",
     composerChanges: {
       incomplete: "部分行数未记录",
       external: "工作区外",

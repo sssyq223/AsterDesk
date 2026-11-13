@@ -747,6 +747,12 @@ may be retained while exactly one workspace supplies the visible shell context.
   forced-colors modes keep static readable text. Model waiting and thinking
   states do not inherit the tool animation.
 
+- Image-viewing tools (`ViewImage` / `view_image`) use a dedicated viewing action
+  and the stacked-images glyph at the ordinary tool-row size and stroke weight.
+  Running and completed labels distinguish "Viewing image" from "Viewed image";
+  standalone rows, collapsed summaries and subagent activity reuse this mapping.
+  File-path summaries, metadata and image-preview behavior remain unchanged.
+
 - An active turn keeps the lower transcript surface clear. Streamed assistant
   and tool rows remain inline with the transcript; no generic understanding,
   working, or checking card is rendered underneath them. A compact runtime
