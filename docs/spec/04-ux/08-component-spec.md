@@ -931,6 +931,11 @@ reasoning or changes model thinking configuration. See
 | Idle (after stream) | Auto-scroll unlocked; user can scroll freely |
 | Message-scoped review snapshot | Each successful workspace Write/Edit tool row is followed by one compact InlineReviewCard carrying that message's added/modified/deleted status and explicit addition/deletion totals. It renders as a single flat list row on the tool-row rhythm — disclosure caret, Git-style status letter (`A`/`M`/`D`), path, addition/deletion counts — with no card border, status rail, icon plate, or status pill; hover fill is the only row chrome, and a rolled-back change is struck through. Its hunks sit behind an expandable disclosure: every review card (inline and in the Review tab) is collapsed by default, and the user expands it on demand. The card remains after a Git commit, never becomes a bottom/global entry, and offers hash-guarded rollback without leaking into another session's transcript. |
 
+The compact live file-change summary above the composer shares one typography
+source for the file count and addition/deletion totals: the label's text-base
+size, normal weight, line height and numeric style. Addition/deletion colors
+retain their semantic green/red values.
+
 ### 4.5 Accessibility
 
 - `role="log"` for transcript container

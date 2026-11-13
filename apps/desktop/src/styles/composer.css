@@ -85,14 +85,16 @@
   flex: 0 0 auto;
   align-items: baseline;
   gap: 8px;
-}
-.composer-changes-summary.is-compact .composer-changes-label {
-  display: inline;
-  color: var(--ds-text-secondary);
+  /* Label and sibling totals inherit one typography source. */
   font-size: var(--text-base);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-normal);
   line-height: var(--leading-body);
+}
+.composer-changes-summary.is-compact .composer-changes-label {
+  display: inline;
+  color: var(--ds-text-secondary);
+  font: inherit;
 }
 .composer-changes-summary.is-compact .composer-changes-totals {
   display: inline-flex;

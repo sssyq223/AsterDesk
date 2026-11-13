@@ -15873,6 +15873,7 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   100%, 125% and 150% font scale in both themes. Timeline markers, title icons,
   text and command duration share a vertical center. Expanding details must
   leave the marker at the heading, with details below it.
+
 #### E2E-UI-session-task-icons
 
 - For SessionTask wait, spawn, send and accept, verify the Hourglass, Network,
@@ -15880,6 +15881,12 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   tool rows. Check both plain and plugin-qualified tool names; labels and
   disclosure behavior remain unchanged. Unknown actions retain the fallback.
 
+#### E2E-UI-composer-change-count-typography
+
+- Compare the file-count label with addition/deletion totals in the compact
+  composer summary. Computed font family, size, weight, line height and numeric
+  settings must match at 100%, 125% and 150% scale in both themes. Totals retain
+  their distinct success/error colors; tool-row counters remain unchanged.
 
 #### E2E-UI-subagent-card-outer-spacing
 
