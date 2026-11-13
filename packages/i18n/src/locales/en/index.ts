@@ -234,6 +234,8 @@ export const en = {
     sessionMissing: "That session no longer exists",
   },
   chat: {
+    expandMessage: "Expand",
+    collapseMessage: "Collapse",
     toolViewedImage: "Viewed image",
     toolViewingImage: "Viewing image",
     composerChanges: {

@@ -227,6 +227,8 @@ export const fr = {
     sessionMissing: "Cette session n'existe plus",
   },
   "chat": {
+    expandMessage: "Développer",
+    collapseMessage: "Réduire",
     toolViewedImage: "Image consultée",
     toolViewingImage: "Consultation de l’image",
     toolWaitYielded: "Attente de la commande suspendue",

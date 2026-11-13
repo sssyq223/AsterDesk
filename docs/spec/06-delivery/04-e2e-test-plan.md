@@ -15957,3 +15957,16 @@ an explicit isolated investigation, not an always-running product feature.
 - Preserve path summaries and image-only / metadata result presentation.
   Coverage: tool-image-label.test.mjs (production React rendering),
   tool-display.test.mjs and tool-presentation.test.mjs.
+
+### Long message bubble disclosure
+
+- In isolated Chromium, render real MessageRow instances and production styles
+  for human prompts and received Agent messages. More than eight visual lines
+  default to a clipped preview; exactly eight lines and short messages have no
+  toggle. Expand and Collapse change only the presentation and notify the
+  existing disclosure anchor owner.
+- Verify full-text Copy and Edit while collapsed, narrow-width soft wrapping,
+  wider-window removal of an unnecessary toggle, and font-scaled line limits.
+  Ordinary assistant replies remain fully visible and attachment layout is
+  unchanged. Coverage: message-text-collapse.test.mjs,
+  session-message-presentation.test.mjs and user-image-layout.test.mjs.

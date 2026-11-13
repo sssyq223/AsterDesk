@@ -1846,6 +1846,30 @@
   line-height: inherit;
 }
 
+.message-text-preview:not(.is-expanded) {
+  max-height: 8lh;
+  overflow: clip;
+}
+.message-text-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.message-text-toggle:hover { text-decoration: underline; }
+.message-text-toggle:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+  border-radius: var(--radius-xs);
+}
+
 .message-row.session-message .message-col {
   align-items: flex-end;
 }

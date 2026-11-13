@@ -236,6 +236,8 @@ export const tr = {
     sessionMissing: "Bu oturum artık mevcut değil",
   },
   chat: {
+    expandMessage: "Genişlet",
+    collapseMessage: "Daralt",
     toolViewedImage: "Görsel görüntülendi",
     toolViewingImage: "Görsel görüntüleniyor",
     toolWaitYielded: "Komut beklemesi bırakıldı",

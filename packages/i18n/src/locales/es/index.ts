@@ -227,6 +227,8 @@ export const es = {
     sessionMissing: "Esa sesión ya no existe",
   },
   "chat": {
+    expandMessage: "Expandir",
+    collapseMessage: "Contraer",
     toolViewedImage: "Imagen vista",
     toolViewingImage: "Viendo imagen",
     toolWaitYielded: "Espera del comando cedida",

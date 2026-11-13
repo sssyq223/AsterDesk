@@ -229,6 +229,8 @@ export const zhTW = {
     sessionMissing: "該對話已不存在",
   },
   chat: {
+    expandMessage: "展開",
+    collapseMessage: "收起",
     toolViewedImage: "已檢視圖片",
     toolViewingImage: "正在檢視圖片",
     toolWaitYielded: "已讓出命令等待",

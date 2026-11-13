@@ -236,6 +236,8 @@ export const ko = {
     sessionMissing: "해당 세션이 더 이상 존재하지 않습니다",
   },
   chat: {
+    expandMessage: "펼치기",
+    collapseMessage: "접기",
     toolViewedImage: "이미지 확인 완료",
     toolViewingImage: "이미지 확인 중",
     toolWaitYielded: "명령 대기를 양보함",

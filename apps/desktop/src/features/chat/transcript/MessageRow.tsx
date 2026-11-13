@@ -1,4 +1,5 @@
 import { AssistantTimeMarker, useConversationMessageSpacing } from "./AssistantTimeMarker";
+import { CollapsibleMessageText } from "./CollapsibleMessageText";
 import { AssistantPresentationContext } from "../../../lib/assistant-presentation";
 import { MessageFrame } from "@asterdesk/chat-ui/transcript";
 import {
@@ -245,7 +246,7 @@ export const MessageRow = memo(function MessageRow({
                   </div>
                 ) : null}
                 {message.content ? (
-                  <div className="message-user-text selectable">
+                  <CollapsibleMessageText key={`${message.id}:${activeRevision}`}>
                     {editableUserMessage && message.command ? (
                       // Slash invocations show the typed form as a chip; the
                       // expanded template body lives in `content` (hover reveals
@@ -261,7 +262,7 @@ export const MessageRow = memo(function MessageRow({
                     ) : (
                       <LinkifiedText text={displayContent} attachments={message.attachments} />
                     )}
-                  </div>
+                  </CollapsibleMessageText>
                 ) : null}
               </>
             ) : (

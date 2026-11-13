@@ -753,6 +753,15 @@ may be retained while exactly one workspace supplies the visible shell context.
   standalone rows, collapsed summaries and subagent activity reuse this mapping.
   File-path summaries, metadata and image-preview behavior remain unchanged.
 
+- User-message bubbles, including received cross-session Agent messages and
+  subagent task prompts rendered through MessageRow, default to eight visual
+  text lines. Only overflowing text shows localized Expand / Collapse controls.
+  Re-measure wrapping after width or font-size changes. Expansion is local UI
+  state; canonical content, full-text copying and editing remain unchanged.
+  Image/file attachments stay outside the text clipping region. Ordinary
+  assistant prose is not collapsed. Manual toggles use the existing disclosure
+  scroll owner so automatic following does not override the reader's action.
+
 - An active turn keeps the lower transcript surface clear. Streamed assistant
   and tool rows remain inline with the transcript; no generic understanding,
   working, or checking card is rendered underneath them. A compact runtime

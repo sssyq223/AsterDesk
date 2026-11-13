@@ -227,6 +227,8 @@ export const de = {
     sessionMissing: "Diese Sitzung existiert nicht mehr",
   },
   "chat": {
+    expandMessage: "Aufklappen",
+    collapseMessage: "Zuklappen",
     toolViewedImage: "Bild angesehen",
     toolViewingImage: "Bild wird angesehen",
     toolWaitYielded: "Befehlswartephase freigegeben",
