@@ -3226,7 +3226,7 @@ export class DesktopAgentRuntime {
         case "Bash":
           return commandShellToolDescription(this.commandShell);
         case "Process":
-          return `Manage this session's background commands using start, status, logs, stop or list. Start returns immediately and runs command with ${this.commandShell.label} (${this.commandShell.dialect}); use the same shell syntax as Bash. Run the server/watcher in the foreground: do not use Start-Process, &, nohup or WMI to detach it. The host owns it until Process stop, command exit or app/host exit; turn completion, Stop on the AI turn and session switching do not stop accepted processes. Use the returned processId (not an OS PID). Start/running does not mean service readiness: check logs and independently verify the endpoint. Logs are bounded tails; disk logs wrap at 1 MiB per stream. This is not an OS service and does not survive app restart.`;
+          return `Manage this session's background commands using start, status, logs, stop or list. Use purpose task (default) for finite work: completion automatically queues a follow-up in this session, waking it when idle or after its current turn. Use purpose service for persistent servers/watchers: their exit never wakes the AI. Explicit stop and host shutdown do not enqueue follow-ups. Start returns immediately and runs command with ${this.commandShell.label} (${this.commandShell.dialect}); use the same shell syntax as Bash. Run the server/watcher in the foreground: do not use Start-Process, &, nohup or WMI to detach it. The host owns it until Process stop, command exit or app/host exit; turn completion, Stop on the AI turn and session switching do not stop accepted processes. Use the returned processId (not an OS PID). Start/running does not mean service readiness: check logs and independently verify the endpoint. Logs are bounded tails; disk logs wrap at 1 MiB per stream. This is not an OS service and does not survive app restart.`;
         case ASK_TOOL_NAME:
           return "Ask the user one or more questions. Each question has selectable options and the desktop card always provides a custom user-input option; unanswered questions are returned as empty answers.";
         case IMAGE_GENERATION_TOOL_NAME:
@@ -3398,7 +3398,8 @@ export class DesktopAgentRuntime {
       },
       Process: {
         action: Type.Union(["start", "status", "logs", "stop", "list"].map(value => Type.Literal(value))),
-        command: Type.Optional(Type.String({ description: "Foreground server/watcher command, required for start." })),
+        command: Type.Optional(Type.String({ description: "Foreground command, required for start." })),
+        purpose: Type.Optional(Type.Union([Type.Literal("task"), Type.Literal("service")], { description: "task (default): finite work with automatic completion follow-up. service: persistent server/watcher without automatic follow-up." })),
         processId: Type.Optional(Type.String({ description: "Opaque Process ID from start/list, required for status/logs/stop." })),
         maxBytes: Type.Optional(Type.Integer({ minimum: 1, maximum: 65536, description: "Maximum tail bytes per log stream; default 16384." })),
       },

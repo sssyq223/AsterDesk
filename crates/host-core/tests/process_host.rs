@@ -107,6 +107,63 @@ async fn process_host_listener_survives_rpc_completion_and_dies_on_explicit_stop
         json!({"id":session,"mode":"agent","permissionMode":"auto"}),
     )
     .await;
+    // Real hidden runner -> terminal outbox -> scoped acknowledgement. Neither
+    // app profile nor a running user's host is touched by this isolated test.
+    for (purpose, exit) in [("task", 0), ("task", 9), ("service", 0)] {
+        let started = rpc.process(session, &format!("finite-{purpose}-{exit}"),
+            json!({"action":"start","purpose":purpose,"command":format!("Write-Output DONE; exit {exit}")})).await;
+        assert_eq!(started["ok"], true, "{started}");
+        let id = started["content"]["processId"].clone();
+        tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let status = rpc
+                    .process(
+                        session,
+                        "inspect-finite",
+                        json!({"action":"status","processId":id}),
+                    )
+                    .await;
+                if ["exited", "failed"]
+                    .contains(&status["content"]["status"].as_str().unwrap_or_default())
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let pending = rpc.call("process.pendingCompletions", json!({})).await;
+        if purpose == "service" {
+            assert_eq!(pending["completions"], json!([]));
+        } else {
+            assert_eq!(pending["completions"].as_array().unwrap().len(), 1);
+            assert_eq!(pending["completions"][0]["sessionId"], session);
+            assert_eq!(pending["completions"][0]["process"]["exitCode"], exit);
+            let wrong = rpc
+                .call(
+                    "process.ackCompletion",
+                    json!({"sessionId":"other","processId":id}),
+                )
+                .await;
+            assert_eq!(wrong["acknowledged"], false);
+            assert_eq!(
+                pending,
+                rpc.call("process.pendingCompletions", json!({})).await
+            );
+            let ack = rpc
+                .call(
+                    "process.ackCompletion",
+                    json!({"sessionId":session,"processId":id}),
+                )
+                .await;
+            assert_eq!(ack["acknowledged"], true);
+            assert_eq!(
+                rpc.call("process.pendingCompletions", json!({})).await["completions"],
+                json!([])
+            );
+        }
+    }
     let (id, port) = rpc.start_listener(session, "start-1").await;
     rpc.call(
         "tools.abort",
@@ -120,6 +177,10 @@ async fn process_host_listener_survives_rpc_completion_and_dies_on_explicit_stop
         .process(session, "stop", json!({"action":"stop","processId":id}))
         .await;
     assert_eq!(stopped["content"]["status"], "stopped");
+    assert_eq!(
+        rpc.call("process.pendingCompletions", json!({})).await["completions"],
+        json!([])
+    );
     assert!(tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
         .is_err());

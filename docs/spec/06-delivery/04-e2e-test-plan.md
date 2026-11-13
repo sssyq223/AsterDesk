@@ -15912,3 +15912,20 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 The CPU/memory/RPC/guest-probe recorder was removed on 2026-11-13. Use the
 transcript displacement scenario above for text jumps; browser profiling remains
 an explicit isolated investigation, not an always-running product feature.
+
+### Finite background process completion
+
+- In an isolated host profile, launch finite Process tasks with default/task
+  purpose and both zero/nonzero exits. Verify pending completion records are
+  retained across reads, scoped acknowledgements clear them, and replaying the
+  same launch does not relaunch or create another notice.
+- Run a service with explicit service purpose and stop a task explicitly;
+  neither should produce follow-up work. Host shutdown must suppress notices.
+- Feed completions through the desktop delivery adapter and real Agent Host:
+  idle sessions start once; busy sessions queue behind prior user input and
+  start after turn completion. Permissions remain unchanged. Test queue-full,
+  bridge-unavailable and acknowledgement failures, deleted sessions and stale
+  host generations without dropping or duplicating admitted work.
+- Automated: process_host.rs (production Windows runner), tools::process and
+  rpc::process_tests, desktop process-completion-delivery.test.mjs, runtime
+  Process builtin lifecycle and tool-guidance tests. No user profile is used.

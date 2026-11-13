@@ -46,3 +46,15 @@ cover durable mode, shell mismatch, pre-start cancellation, and removal of launc
 cancellation ownership. A Windows binary integration test exercises the actual
 hidden runner and verifies listener survival after RPC/turn cancellation, explicit
 stop and host EOF cleanup. No production session or application is terminated.
+
+## Finite-task completion follow-up (2026-11-13)
+
+Returning from Process.start previously ended supervision from the model's
+perspective: a finite test could finish without another model turn. Add explicit
+`purpose` selection, default task, with service opt-out for persistent servers.
+The Rust registry retains completion notices until the desktop adapter admits
+them through the existing Agent Host queue, then acknowledges them. Polling the
+bounded host outbox avoids a notification-before-bridge race and retains failed
+admissions. This reuses queue serialization, permissions and busy/idle behavior
+instead of adding a second agent execution loop. Records remain host-lifetime;
+full-app crash recovery is outside this process tool's contract.
