@@ -545,7 +545,7 @@
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 16px;
+  gap: 8px;
 }
 
 /* Sticky identity so the sheet keeps the agent in view while the process scrolls. */
@@ -557,7 +557,7 @@
   flex-direction: row;
   align-items: center;
   gap: 10px;
-  padding: 16px 16px 12px;
+  padding: 16px 16px 6px;
   background: var(--ds-bg-dock);
 }
 
@@ -739,6 +739,16 @@
   margin: 0;
   padding: 0;
   transition: none;
+}
+
+/* Halve the identity-to-first-message gap, including the shared transcript's
+   platform titlebar inset. Later conversation rows keep their normal rhythm. */
+:root[data-platform] .subagent-detail .subagent-transcript.thread-content {
+  padding-top: calc(var(--ds-toolbar-height) / 2);
+}
+
+.subagent-detail .subagent-transcript > .message-row:first-child {
+  padding-top: 6px;
 }
 
 .subagent-detail > .subagent-run {
