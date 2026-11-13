@@ -15,6 +15,24 @@ test('only geometry and fixed event tags survive the host boundary',()=>{
  const clean=sanitizeScrollDiagnostics(input);assert.ok(clean);assert.doesNotMatch(JSON.stringify(clean),/secret|sessionId|message/);
  for(const value of [null,{}, {...batch(),samples:Array(121).fill(row())}, {...batch(),capture:'../../arbitrary'}, {...batch(),samples:[{...row(),event:'message body'}]}, {...batch(),samples:[{...row(),top:NaN}]}, {...batch(),samples:[{...row(),loading:'body'}]}])assert.equal(sanitizeScrollDiagnostics(value),null);
 });
+
+test('first-frame geometry survives the main-process allowlist', () => {
+ const input = batch(); input.samples[0].event = 'first-frame';
+ assert.equal(sanitizeScrollDiagnostics(input).samples[0].event, 'first-frame');
+});
+
+for (const enabled of [true, false]) test(`preload exposes a synchronous diagnostic opt-in (${enabled})`, () => {
+ const source = readFileSync(new URL('../electron/preload/index.ts', import.meta.url), 'utf8');
+ const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+ let bridge;
+ vm.runInNewContext(code, { exports: {}, process: { argv: enabled ? ['--asterdesk-scroll-diagnostics'] : [], platform: 'win32' },
+  require: name => {
+   if (name === 'electron') return { contextBridge: { exposeInMainWorld: (name, value) => { assert.equal(name, 'piDesktop'); bridge = value; } }, ipcRenderer: {}, webUtils: {} };
+   if (name === '@asterdesk/shared/protocol') return { IPC: {}, IPC_WHITELIST: new Set() };
+   throw Error(name);
+  } });
+ assert.equal(bridge.scrollDiagnosticsEnabled, enabled);
+});
 test('writer persists sanitized batches, rotates and bounds both files',async()=>{
  const root=await mkdtemp(join(process.env.PI_SCRATCH_DIR,'scroll-log-test-'));
  try{const write=createScrollDiagnosticWriter(root);assert.equal(await write(batch()),true);const file=join(root,'logs','scroll-diagnostics.jsonl');assert.equal(JSON.parse(await readFile(file,'utf8')).samples.length,1);

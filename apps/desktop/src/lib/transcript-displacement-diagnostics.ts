@@ -3,7 +3,7 @@ export type TranscriptDiagnosticState = {
 };
 type Row = Record<string, string | number | boolean>;
 
-/** Read-only geometry bursts, coalesced after DOM changes; no idle frame loop. */
+/** Read-only pre-layout baseline and bounded geometry bursts; no idle frame loop. */
 export function observeTranscriptDisplacement(
   el: HTMLElement,
   content: HTMLElement,
@@ -21,6 +21,7 @@ export function observeTranscriptDisplacement(
   let sending = false;
   let dropped = 0;
   let reason = "start";
+  let firstFrame = true;
   let last = "";
   let inputAt = -Infinity;
   let anchor: HTMLElement | null = null;
@@ -68,7 +69,7 @@ export function observeTranscriptDisplacement(
     const messageId = anchor?.dataset.messageId;
     if (messageId && /^[a-f0-9-]{36}$/i.test(messageId)) geometry.messageId = messageId;
     const signature = JSON.stringify(geometry);
-    if (signature === last && !["start", "end", "input", "reveal-pane"].includes(event)) return;
+    if (signature === last && !["start", "first-frame", "end", "input", "reveal-pane"].includes(event)) return;
     last = signature;
     if (samples.length >= 80) { samples.shift(); dropped++; }
     samples.push({ event, ms: Math.round((performance.now() - start) * 100) / 100, ...geometry });
@@ -76,7 +77,8 @@ export function observeTranscriptDisplacement(
   };
   const tick = () => {
     frame = 0;
-    sample(reason); reason = "frame";
+    sample(firstFrame ? "first-frame" : reason);
+    firstFrame = false; reason = "frame";
     if (performance.now() < until && !stopped && document.visibilityState === "visible") frame = requestAnimationFrame(tick);
   };
   const schedule = (event: string) => {
@@ -91,9 +93,9 @@ export function observeTranscriptDisplacement(
     if (document.visibilityState !== "visible") { cancelAnimationFrame(frame); frame = 0; flush(); }
     else schedule("reveal-pane");
   };
-  const resize = new ResizeObserver(() => schedule("resize"));
+  const resize = new ResizeObserver(() => { sample("resize"); schedule("resize"); });
   resize.observe(el); resize.observe(content);
-  const mutation = new MutationObserver(() => schedule("mutation"));
+  const mutation = new MutationObserver(() => { sample("mutation"); schedule("mutation"); });
   mutation.observe(content, { subtree: true, childList: true, characterData: true, attributes: true,
     attributeFilter: ["class", "style", "hidden", "open"] });
   el.addEventListener("scroll", onScroll, { passive: true });
@@ -111,6 +113,9 @@ export function observeTranscriptDisplacement(
     window.removeEventListener("pagehide", stop);
     flush();
   };
+  // Capture before the caller's positioning effects, not one rAF later when
+  // an opening displacement may already have been compensated.
+  sample("start");
   schedule("start");
   window.addEventListener("pagehide", stop);
   return stop;

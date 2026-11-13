@@ -28,7 +28,6 @@ import {
 import { TranscriptRow, transcriptEntryKey, useSettledTranscriptRows } from "./AssistantTurn";
 import { latestRevealMessageId, StreamingRevealContext } from "../../../lib/streaming-text";
 import { useTranscriptScroll } from "./hooks/useTranscriptScroll";
-import { useTranscriptScrollDiagnostics } from "../../../hooks/use-transcript-scroll-diagnostics";
 import {
   resolveTranscriptRunning,
   transcriptHasLiveTurn,
@@ -267,9 +266,6 @@ function TranscriptBody({
     searchTarget,
     readingWindow,
   });
-  useTranscriptScrollDiagnostics({ sessionId, paneVisible, scrollRef, contentRef,
-    state: { loading: sessionLoading, more: hasMoreBefore, count: messages.length,
-      running: isRunning, older: loadingOlder } });
   // Preparation gates floating controls on warm entries too, never their body.
   const veilCovering = transcriptOverlayCovering;
 

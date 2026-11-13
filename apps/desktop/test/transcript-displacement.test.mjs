@@ -50,6 +50,43 @@ test('late up/down layout shifts and scroll movement have distinct evidence', as
   assert.equal(h.el.scrollTop, 20, 'recorder never moves content'); h.stop();
 });
 
+test('opening baseline precedes first frame and retains a pre-frame down/up reversal', async () => {
+  const h = fixture();
+  h.shift(32); h.resize();
+  h.shift(-32); h.mutate();
+  h.tick(16); await h.flush();
+  assert.equal(h.rows[0].event, 'start');
+  assert.equal(h.rows[0].ms, 0);
+  assert.deepEqual(h.rows.slice(0, 3).map(r => r.anchorTop), [100, 132, 100]);
+  assert.equal(h.rows.at(-1).event, 'first-frame');
+  assert.equal(h.rows.at(-1).anchorTop, 100);
+  h.stop();
+});
+
+for (const enabled of [false, true]) test(`preload opt-in starts capture synchronously before positioning (${enabled})`, () => {
+  const hook = readFileSync(new URL('../src/hooks/use-transcript-scroll-diagnostics.ts', import.meta.url), 'utf8');
+  const code = ts.transpileModule(hook, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  const effects = [], calls = [], exports = {};
+  vm.runInNewContext(code, { exports, window: { piDesktop: { scrollDiagnosticsEnabled: enabled } },
+    require: name => {
+      if (name === 'react') return { useRef: current => ({ current }), useLayoutEffect: fn => effects.push(fn) };
+      if (name === '../lib/api') return { api: { scrollDiagnostics: () => { throw Error('async gate must not delay capture'); } } };
+      if (name === '../lib/transcript-displacement-diagnostics') return { observeTranscriptDisplacement: () => {
+        calls.push('capture'); return () => calls.push('stop');
+      } };
+      throw Error(name);
+    } });
+  const options = { sessionId: 'session', paneVisible: true, scrollRef: { current: {} }, contentRef: { current: {} }, state: {} };
+  exports.useTranscriptScrollDiagnostics(options);
+  const stop = effects.shift()();
+  calls.push('position');
+  assert.deepEqual(calls, enabled ? ['capture', 'position'] : ['position']);
+  stop?.();
+  exports.useTranscriptScrollDiagnostics({ ...options, paneVisible: false });
+  effects.shift()();
+  assert.deepEqual(calls, enabled ? ['capture', 'position', 'stop'] : ['position']);
+});
+
 test('hidden documents cancel frame sampling and reveal resumes; disposal detaches all work', async () => {
   const h = fixture(); h.tick(16); await h.flush();
   const before = h.rows.length;

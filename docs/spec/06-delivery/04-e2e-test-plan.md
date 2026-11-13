@@ -15500,6 +15500,10 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 
 ### Transcript displacement recorder (2026-11-13)
 
+- Opening capture starts in the layout effect before scroll positioning, with
+  synchronous preload opt-in rather than an async IPC response. Verify `start`
+  precedes `first-frame`, and a 32px down/up reversal before that frame retains
+  both geometry changes. Disabled and hidden panes must create no recorder.
 - In an isolated profile with `--scroll-diagnostics`, stream a prose-only reply
   longer than the viewport. Capture navigation and shifts occurring more than
   six seconds after entry. Compare anchor viewport/document coordinates, scroll
@@ -15512,6 +15516,21 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   No flag means no recorder; the retired performance flag creates no samples or
   guest probes. Preserve existing user logs. Automated coverage:
   `scroll-diagnostics.test.mjs`, `e2e-transcript-displacement.mjs`.
+
+### Streamed reply pre-paint compensation (2026-11-13)
+
+- Run `node --test test/transcript-stream-reflow.test.mjs` from `apps/desktop`.
+  This isolated Chromium fixture uses the production scroll hook with synthetic
+  rows and real React commits, scroll clamping, observers and animation frames.
+- Replay 5.8125px and 36px body shrink near reserve exhaustion: commit and next
+  frame keep the same offset. Cover a child-only commit after resize delivery,
+  reserve exhaustion, output growing beyond one viewport, manual takeover and
+  completion while the reader is in history.
+- `ASTERDESK_TEST_SCROLL_BASELINE=1` runs the same assertions against HEAD without
+  replacing checkout files. The pre-fix hook clamps 1091 to 1086 at commit and
+  later restores 1091; the fixed hook keeps 1091 throughout the commit boundary.
+  This isolates the captured compensation gap; it does not certify every source
+  of Markdown reflow or the separate opening-session displacement.
 
 ### Browser input preserves composer focus (2026-11-11)
 

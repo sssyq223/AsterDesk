@@ -214,7 +214,11 @@ export async function createWindow({
       // Preload runs in a sandbox and cannot import Electron's main-only `app`
       // module. Pass the display locale at process creation so it remains
       // available synchronously before the renderer's first paint.
-      additionalArguments: [`--asterdesk-locale=${app.getLocale()}`, `--asterdesk-work-panel-backend=${workPanelGuestBackend}`],
+      additionalArguments: [
+        `--asterdesk-locale=${app.getLocale()}`,
+        `--asterdesk-work-panel-backend=${workPanelGuestBackend}`,
+        ...(app.commandLine.hasSwitch("scroll-diagnostics") ? ["--asterdesk-scroll-diagnostics"] : []),
+      ],
     },
   });
   const window = windowState.mainWindow;

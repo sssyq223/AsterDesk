@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 import { api } from "../lib/api";
 import { observeTranscriptDisplacement, type TranscriptDiagnosticState } from "../lib/transcript-displacement-diagnostics";
 
@@ -12,17 +12,14 @@ export function useTranscriptScrollDiagnostics({ sessionId, paneVisible, scrollR
 }): void {
   const latest = useRef(state);
   latest.current = state;
-  useEffect(() => {
-    if (!paneVisible || !sessionId) return;
-    let disposed = false;
-    let stop: (() => void) | undefined;
-    void api.scrollDiagnostics().then(({ enabled }) => {
-      const el = scrollRef.current;
-      const content = contentRef.current;
-      if (disposed || !enabled || !el || !content) return;
-      stop = observeTranscriptDisplacement(el, content, sessionId, () => latest.current,
-        batch => api.recordScrollDiagnostics(batch));
-    }).catch(() => {});
-    return () => { disposed = true; stop?.(); };
+  useLayoutEffect(() => {
+    // Main passes this launch-only flag through preload before React mounts.
+    // An async IPC query here misses the opening layout and first paint.
+    if (!paneVisible || !sessionId || !window.piDesktop?.scrollDiagnosticsEnabled) return;
+    const el = scrollRef.current;
+    const content = contentRef.current;
+    if (!el || !content) return;
+    return observeTranscriptDisplacement(el, content, sessionId, () => latest.current,
+      batch => api.recordScrollDiagnostics(batch));
   }, [sessionId, paneVisible, scrollRef, contentRef]);
 }

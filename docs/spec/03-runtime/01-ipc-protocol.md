@@ -6,6 +6,12 @@
 bounded geometry batches only when launched with `--scroll-diagnostics`, returning
 boolean acceptance. Main allowlists geometry, fixed event tags and UUID session /
 message identifiers, bounds queued writes, and never forwards records externally.
+Main also passes the launch-only opt-in through preload as the synchronous
+`piDesktop.scrollDiagnosticsEnabled` boolean. The visible transcript registers
+its recorder before scroll positioning layout effects: `start` is measured
+synchronously, followed by `first-frame` and bounded resize/mutation/frame
+samples. Recording must not wait for the asynchronous enabled query. Main still
+checks the launch flag independently before accepting any batch.
 The old `asterdesk/log/performanceDiagnostics` internal endpoint is retired.
 
 ## 1. Goal

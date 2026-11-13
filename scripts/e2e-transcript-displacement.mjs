@@ -44,6 +44,8 @@ try {
   const line = output.split(/\r?\n/).find(s => s.startsWith('DISPLACEMENT_PROBE ')); assert.ok(line, output.slice(-2000));
   const result = JSON.parse(line.slice('DISPLACEMENT_PROBE '.length));
   const base = result.rows[0];
+  assert.equal(base.event, 'start');
+  assert.ok(result.rows.some(r => r.event === 'first-frame'));
   assert.ok(result.rows.some(r => r.anchorTop === base.anchorTop - 25 && r.top === 0));
   assert.ok(result.rows.some(r => r.anchorTop === base.anchorTop - 20 && r.anchorDocumentTop === base.anchorDocumentTop && r.top === 20));
   assert.equal(result.top, 20); assert.equal(result.padding, '');

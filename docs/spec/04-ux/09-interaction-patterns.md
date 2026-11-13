@@ -698,7 +698,14 @@ may be retained while exactly one workspace supplies the visible shell context.
   Warm reveals and background refreshes must not conceal already readable rows.
   Older-page loading preserves the current body and its reading anchor. These
   rules supersede the historical D287 entry veil behavior.
-- Auto-scroll to bottom on each new token group (throttled: check every 100ms, not every token)
+- Reconcile each committed token group through the existing scroll owner before
+  paint. A temporary streamed-body shrink must restore submitted answer reserve
+  and its offset in the same commit, rather than expose a browser-clamped offset
+  until a queued frame repairs it. Child-only Markdown DOM commits reconcile at
+  the mutation checkpoint; geometry-only changes retain resize observation.
+  Attribute writes by the scroll owner must not trigger a mutation feedback loop.
+  Hidden panes, search windows, disclosure anchors and manual reading keep their
+  existing ownership rules; this does not add a second scroll controller.
 - While submitted answer space remains, a wheel/touch/key/scrollbar gesture
   with the live tail still visible adopts the reader's chosen viewport offset.
   Keep that offset as output consumes the remaining space, then hand off to

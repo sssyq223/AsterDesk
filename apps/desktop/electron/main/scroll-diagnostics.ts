@@ -1,7 +1,7 @@
 import { mkdir, appendFile, stat, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-const EVENTS = new Set(["start", "end", "frame", "scroll", "input", "resize", "mutation", "write-bottom", "load-older", "restore-history", "reveal-pane", "submitted-placement"]);
+const EVENTS = new Set(["start", "first-frame", "end", "frame", "scroll", "input", "resize", "mutation", "write-bottom", "load-older", "restore-history", "reveal-pane", "submitted-placement"]);
 const NUMBERS = ["ms", "top", "height", "viewport", "width", "body", "inset", "count"] as const;
 const OPTIONAL_NUMBERS = ["runway", "viewportTop", "contentTop", "anchor", "anchorTop", "anchorDocumentTop", "anchorHeight", "gap", "dropped"] as const;
 const FLAGS = ["loading", "more", "running", "older"] as const;
