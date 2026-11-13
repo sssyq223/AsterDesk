@@ -50,7 +50,7 @@ import {
   IconBranch,
   IconCheck,
   IconClipboardCheck,
-  IconHourglass,
+  IconClock,
   IconNetwork,
   IconSend,
   IconChevronDown,
@@ -390,7 +390,7 @@ export function ToolActionIcon({
 }) {
   const props = { size: 15, "aria-hidden": true };
   switch (sessionAction) {
-    case "wait": return <IconHourglass {...props} />;
+    case "wait": return <IconClock {...props} />;
     case "spawn": return <IconNetwork {...props} />;
     case "send": return <IconSend {...props} />;
     case "accept": return <IconClipboardCheck {...props} />;
