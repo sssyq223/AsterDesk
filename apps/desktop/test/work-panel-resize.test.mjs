@@ -86,13 +86,17 @@ test("sidebar reopen spends right-panel width before using the 460px target", ()
     }),
     60,
   );
+  // The panel must give back exactly the sidebar width, so a wide window keeps
+  // MainChat at the 1640px it had while the sidebar was collapsed. The old
+  // expectation here (360) kept the panel unchanged and took those 275px out of
+  // chat, which is the widen-then-snap-back the transcript showed.
   assert.equal(
     workPanelWidthForSidebarReopen({
       containerWidth: 2000,
       sidebarWidth: 275,
       currentPanelWidth: 360,
     }),
-    360,
+    85,
   );
 });
 

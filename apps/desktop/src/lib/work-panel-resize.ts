@@ -135,9 +135,11 @@ export function workPanelLayout({
 
 /**
  * Computes the right-column width used while manually reopening the sidebar.
- * The right column gives up its space first, preserving the current MainChat
- * width. If that cannot keep the 450px hard floor, the 460px reopen target is
- * used as the next best stable width.
+ * The sidebar is collapsed when this runs, so the work panel is currently
+ * spanning the pixels the sidebar is about to reclaim. Preserving chat
+ * therefore means giving those pixels back from the panel first, not from
+ * MainChat. If the panel cannot cover the whole sidebar the 460px reopen
+ * target keeps a stable, usable chat instead of an arbitrary split.
  */
 export function workPanelWidthForSidebarReopen({
   containerWidth,
@@ -156,21 +158,31 @@ export function workPanelWidthForSidebarReopen({
       ? WORK_PANEL_COMPACT_MIN_WIDTH
       : WORK_PANEL_MIN_WIDTH,
   );
+  // Collapsing handed the sidebar's pixels to this panel, so chat right now is
+  // everything the panel does not hold. Reopening is seamless only when the
+  // panel gives back exactly the returning sidebar width and MainChat keeps
+  // every pixel it already had.
+  const currentMainWidth = width - panelWidth;
+  const givesBack = panelWidth - leftWidth;
+  if (currentMainWidth >= MAIN_PANE_MIN_WIDTH && givesBack >= WORK_PANEL_COMPACT_MIN_WIDTH) {
+    return givesBack;
+  }
+  // Chat is already at or under its floor, or the panel cannot cover the whole
+  // sidebar. Spend what the panel has and let the reopen target keep the rest
+  // stable instead of producing an arbitrary split.
   const remainingAfterSidebar = width - leftWidth;
-  const preservedMainWidth = remainingAfterSidebar - panelWidth;
-  const targetMainWidth =
-    preservedMainWidth >= MAIN_PANE_MIN_WIDTH
-      ? preservedMainWidth
-      : MAIN_PANE_REOPEN_TARGET_WIDTH;
   return Math.max(
     WORK_PANEL_COMPACT_MIN_WIDTH,
-    Math.min(panelWidth, remainingAfterSidebar - targetMainWidth),
+    Math.min(panelWidth, remainingAfterSidebar - MAIN_PANE_REOPEN_TARGET_WIDTH),
   );
 }
 
 /** Spend sidebar toggle space on the work panel, preserving measured chat width. */
 export function workPanelWidthForSidebarToggle({
-  containerWidth, sidebarWidth, mainWidth, collapsed,
+  containerWidth,
+  sidebarWidth,
+  mainWidth,
+  collapsed,
 }: {
   containerWidth: number;
   sidebarWidth: number;

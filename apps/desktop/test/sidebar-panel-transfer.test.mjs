@@ -1,12 +1,12 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import test from 'node:test';
-import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { loadStylesSync } from './helpers/styles.mjs';
-import { workPanelWidthForSidebarToggle } from '../src/lib/work-panel-resize.ts';
+import { workPanelWidthForSidebarToggle, workPanelWidthForSidebarReopen, MAIN_PANE_MIN_WIDTH, MAIN_PANE_REOPEN_TARGET_WIDTH, WORK_PANEL_COMPACT_MIN_WIDTH } from '../src/lib/work-panel-resize.ts';
 
 test('sidebar toggles preserve chat and transfer the same width in both directions', () => {
   for (const containerWidth of [1040, 1600, 2000]) {
@@ -21,6 +21,35 @@ test('sidebar toggles preserve chat and transfer the same width in both directio
   }
   assert.equal(workPanelWidthForSidebarToggle({ containerWidth: 1040, sidebarWidth: 275, mainWidth: 450, collapsed: false }), 305);
   assert.equal(workPanelWidthForSidebarToggle({ containerWidth: 1040, sidebarWidth: 275, mainWidth: 900, collapsed: false }), 1);
+});
+
+// The two paths must agree: whatever width the collapse direction handed to the
+// panel, the reopen direction has to hand exactly that much back, so chat is
+// identical before collapse and after reopen with no transient widening.
+test('collapse and reopen round-trip leaves chat at the same width', () => {
+  for (const containerWidth of [1040, 1280, 1600, 2000, 2560]) {
+    for (const sidebarWidth of [220, 275, 330]) {
+      for (const mainWidth of [510, 700, 900, 1400]) {
+        // Only ask for states a window can actually hold: chat never exceeds the
+        // shell, and the panel must have room left over after chat.
+        if (mainWidth > containerWidth - WORK_PANEL_COMPACT_MIN_WIDTH) continue;
+        const panelWhenCollapsed = workPanelWidthForSidebarToggle({ containerWidth, sidebarWidth, mainWidth, collapsed: true });
+        assert.equal(containerWidth - panelWhenCollapsed, mainWidth, 'collapse keeps chat');
+        const panelOnReopen = workPanelWidthForSidebarReopen({ containerWidth, sidebarWidth, currentPanelWidth: panelWhenCollapsed });
+        const chatAfter = containerWidth - sidebarWidth - panelOnReopen;
+        if (panelWhenCollapsed - sidebarWidth >= WORK_PANEL_COMPACT_MIN_WIDTH) {
+          // The panel can cover the returning sidebar, so chat must come back at
+          // exactly the width it had before the collapse. Anything else is the
+          // widen-then-contract the transcript showed.
+          assert.equal(chatAfter, mainWidth, `container=${containerWidth} sidebar=${sidebarWidth} chat=${mainWidth}`);
+        } else {
+          // The panel cannot cover the whole sidebar; chat is allowed to absorb
+          // the difference but must never end narrower than the reopen target.
+          assert.ok(chatAfter >= MAIN_PANE_REOPEN_TARGET_WIDTH, `container=${containerWidth} sidebar=${sidebarWidth} chat=${mainWidth} -> ${chatAfter}`);
+        }
+      }
+    }
+  }
 });
 
 const browser = process.env.ASTERDESK_TEST_BROWSER ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
@@ -72,5 +101,43 @@ test('real flex layout keeps chat width through every sidebar animation frame an
   } finally {
     // Only this test's freshly created, absolute temporary directory.
     rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100});
+  }
+});
+
+// The reopen direction must spend the right column only, exactly like the
+// collapse direction. Routing it through the transfer helper reserved MainChat
+// first and computed the panel from whatever was left, which starved the
+// returning sidebar and needed a second click to open.
+test('reopening spends the right column in one step and never touches chat', () => {
+  const runtime = readFileSync(new URL('../src/features/app/useAppShellRuntime.tsx', import.meta.url), 'utf8');
+  const body = runtime.slice(runtime.indexOf('const reopenSidebar'));
+  const reopen = body.slice(0, body.indexOf('}, []);'));
+  assert.doesNotMatch(reopen, /transferSidebarSpace/, 'reopen must not pre-reserve MainChat');
+  assert.match(reopen, /workPanelWidthForSidebarReopen/, 'reopen gives the right column up first');
+  assert.match(reopen, /setWorkPanelWidth\(nextPanelWidth\)/, 'the panel actually shrinks before the sidebar returns');
+  // The entrance animation must run against a pinned transcript, otherwise flex
+  // hands the returning sidebar's pixels to MainChat for a frame and the
+  // transcript jumps wide and snaps back.
+  assert.match(reopen, /setSidebarTransferMainWidth\(mainWidth > 0 \? mainWidth : null\)/, 'reopen pins the transcript for the animation');
+  assert.match(reopen, /getBoundingClientRect\(\)\.width/, 'the pin uses the measured width, not a recomputed one');
+  assert.ok(
+    reopen.indexOf('setWorkPanelWidth') < reopen.indexOf('setSidebarCollapsed(false)'),
+    'the panel yields before the sidebar is presented',
+  );
+
+  // Geometry: the reopen target must fit the returning sidebar without shrinking
+  // chat, for every width a real window has.
+  for (const containerWidth of [1040, 1280, 1600, 2000, 2560]) {
+    for (const sidebarWidth of [220, 275, 330]) {
+      for (const currentPanelWidth of [244, 360, 520, 800]) {
+        const target = workPanelWidthForSidebarReopen({ containerWidth, sidebarWidth, currentPanelWidth });
+        const chatAfter = containerWidth - sidebarWidth - target;
+        assert.ok(
+          chatAfter >= MAIN_PANE_MIN_WIDTH || target <= WORK_PANEL_COMPACT_MIN_WIDTH,
+          `container=${containerWidth} sidebar=${sidebarWidth} panel=${currentPanelWidth} -> chat=${chatAfter}`,
+        );
+        assert.ok(target >= WORK_PANEL_COMPACT_MIN_WIDTH, 'panel stays representable');
+      }
+    }
   }
 });

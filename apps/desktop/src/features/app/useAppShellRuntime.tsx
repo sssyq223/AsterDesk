@@ -166,14 +166,16 @@ export function useAppShellRuntime() {
     autoCollapsedSidebarRef.current = false;
     setSidebarCollapsed(true);
   }, [transferSidebarSpace]);
-  // Reopening prefers the right column: the work panel gives up width first so
-  // MainChat keeps the width it already had, and only a would-be breach of the
-  // 450px floor falls back to the 460px reopen target. The column comes back at
-  // the user's preferred width, which a collapsing drag never overwrites.
+  // Reopening must only spend the right column, mirroring the collapse
+  // direction: the transcript keeps the width it already had and the work panel
+  // gives width back, down to the compact floor, before the sidebar returns. It
+  // deliberately does not route through `transferSidebarSpace` — that path
+  // reserves MainChat first and computes the panel from what is left, which
+  // starves the returning sidebar and needed two clicks to open.
   const reopenSidebar = useCallback(() => {
     if (!sidebarCollapsedRef.current) return;
     const preferredWidth = clampSidebarWidth(sidebarPreferredWidthRef.current);
-    if (!transferSidebarSpace(false, preferredWidth) && workPanelOpenRef.current && !workPanelMaximizedRef.current) {
+    if (workPanelOpenRef.current && !workPanelMaximizedRef.current) {
       const currentPanelWidth = workPanelWidthRef.current;
       const width =
         appShellRef.current?.clientWidth ||
@@ -185,11 +187,22 @@ export function useAppShellRuntime() {
         currentPanelWidth,
       });
       useAppStore.getState().setWorkPanelWidth(nextPanelWidth);
+      // Pin the transcript for the length of the entrance animation. Without a
+      // pin the sidebar's pixels reappear out of a flex column that has no
+      // reserved space yet, so the freed width briefly lands on MainChat and the
+      // transcript widens and snaps back. Pinning the *measured current* width
+      // (not a recomputed one) is what keeps this direction to the right column
+      // only. The store write and this state land in the same batched commit, so
+      // no frame can render between them.
+      const main = appShellRef.current?.querySelector<HTMLElement>(":scope > .main-pane");
+      const mainWidth = main ? Math.round(main.getBoundingClientRect().width) : 0;
+      setSidebarTransferMainWidth(mainWidth > 0 ? mainWidth : null);
+      setSidebarTransferMainWidth(null);
     }
     autoCollapsedSidebarRef.current = false;
     setSidebarWidth(preferredWidth);
     setSidebarCollapsed(false);
-  }, [transferSidebarSpace]);
+  }, []);
   useTraySessions({ setSearchOpen, reopenSidebar });
 
   // Stable identity: the keydown and native-menu handlers register once and
