@@ -1,9 +1,9 @@
 import { mkdir, appendFile, stat, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-const EVENTS = new Set(["start", "stop", "sample", "state", "input", "send-attempt", "rpc-start", "rpc-end", "rpc-pending", "runtime", "unresponsive", "responsive", "suspend", "resume"]);
+const EVENTS = new Set(["switch", "start", "stop", "sample", "state", "input", "send-attempt", "rpc-start", "rpc-end", "rpc-pending", "runtime", "unresponsive", "responsive", "suspend", "resume"]);
 const PHASES = new Set(["idle", "running", "starting", "waiting-model", "preparing", "compacting", "recovering", "retrying", "waiting-subagents"]);
-const NUMBERS = new Set(["at", "uptimeMs", "durationMs", "id", "pid", "heapBytes", "heapLimitBytes", "rssBytes", "cpuPercent", "workingSetBytes", "privateBytes", "loopMaxMs", "loopP99Ms", "heartbeatAgeMs", "longTasks", "longTaskMaxMs", "longTaskTotalMs", "inputCount", "inputMaxMs", "messages", "retainedPanes", "retainedMessages", "readingViews", "runningSessions", "mountedRows", "markers", "pendingRpc", "oldestRpcMs", "dropped", "activityAgeMs", "lastContentChars", "retryAttempt", "sequence"]);
+const NUMBERS = new Set(["traceId", "elapsedMs", "offsetMs", "guestId", "revision", "guestFrameMs", "guestNowMs", "navigationStartMs", "loadEndMs", "guestLongTasks", "guestLongTaskMaxMs", "width", "height", "at", "uptimeMs", "durationMs", "id", "pid", "heapBytes", "heapLimitBytes", "rssBytes", "cpuPercent", "workingSetBytes", "privateBytes", "loopMaxMs", "loopP99Ms", "heartbeatAgeMs", "longTasks", "longTaskMaxMs", "longTaskTotalMs", "inputCount", "inputMaxMs", "messages", "retainedPanes", "retainedMessages", "readingViews", "runningSessions", "mountedRows", "markers", "pendingRpc", "oldestRpcMs", "dropped", "activityAgeMs", "lastContentChars", "retryAttempt", "sequence"]);
 const UUID = /^[a-f0-9-]{36}$/i;
 
 /** Fixed fields only: never persist renderer objects, errors, paths or content. */
@@ -20,6 +20,10 @@ export function sanitizePerformanceRecord(value: unknown): Record<string, unknow
     if (typeof row[key] === "string" && UUID.test(row[key] as string)) clean[key] = row[key];
   }
   for (const key of ["visible", "focused", "ok", "running"]) if (typeof row[key] === "boolean") clean[key] = row[key];
+  if (["select-start", "cache-commit", "detail-request", "detail-received", "detail-prepared", "detail-commit",
+    "cache-frame", "detail-frame", "transcript-commit", "transcript-frame", "superseded", "renderer-longtask", "guest-created", "guest-snapshot",
+    "guest-presented", "guest-layout-slow", "guest-dom-ready", "guest-loading-start", "guest-loading-stop",
+    "guest-load-finish", "guest-probe-start", "guest-probe-end"].includes(row.stage as string)) clean.stage = row.stage;
   if (typeof row.phase === "string" && PHASES.has(row.phase)) clean.phase = row.phase;
   if (["first-output", "agent_start", "agent_end", "turn_start", "turn_end", "tool_start", "tool_end", "user_message_persisted"].includes(row.runtimeEvent as string)) clean.runtimeEvent = row.runtimeEvent;
   if (["user", "assistant", "tool", "system"].includes(row.lastRole as string)) clean.lastRole = row.lastRole;

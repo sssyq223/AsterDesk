@@ -1,4 +1,5 @@
-import { memo, useMemo } from "react";
+import { currentSwitchTrace, recordSwitchStage, recordSwitchFrames } from "../lib/performance-diagnostics";
+import { memo, useMemo, useLayoutEffect } from "react";
 import { ChatTranscript } from "./ChatTranscript";
 import { useAppStore } from "../stores/app-store";
 import { headPermission, sessionPermissions } from "../lib/pending-permissions";
@@ -59,6 +60,13 @@ export const SessionPane = memo(function SessionPane({
   const searchTarget = useMemo(() => transcript.focus && transcript.parentMessage
     ? { ...transcript.focus, messageId: transcript.parentMessage.id, query: "" }
     : transcript.focus, [transcript.focus, transcript.parentMessage]);
+
+  useLayoutEffect(() => {
+    const trace = currentSwitchTrace();
+    if (!visible || trace?.sessionId !== sessionId) return;
+    recordSwitchStage(trace, "transcript-commit", { messages: transcript.messages.length });
+    recordSwitchFrames(trace, "transcript-frame");
+  }, [visible, sessionId, transcript.messages]);
 
   return (
     <div

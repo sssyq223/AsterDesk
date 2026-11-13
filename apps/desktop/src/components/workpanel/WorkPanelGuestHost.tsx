@@ -1,3 +1,5 @@
+import { currentSwitchTrace, recordSwitchStage } from "../../lib/performance-diagnostics";
+import { probeBrowserSwitch } from "../../lib/browser-switch-diagnostics";
 import { useEffect } from "react";
 import { IPC } from "@asterdesk/shared/protocol";
 import type { WorkPanelGuestSnapshot } from "../../../electron/shared/work-panel-guests";
@@ -13,6 +15,9 @@ export function startWorkPanelGuestHost(): void {
   Object.assign(host.style, { position: "fixed", inset: "0", zIndex: "21", pointerEvents: "none" });
   document.body.append(host);
   const elements = new Map<string, HTMLElement>();
+  const guestIds = new WeakMap<HTMLElement, number>();
+  const visibility = new WeakMap<HTMLElement, boolean>();
+  let nextGuestId = 0;
   let revision = -1;
   let snapshot: WorkPanelGuestSnapshot = { revision: -1, guests: [] };
   let frame = 0;
@@ -22,6 +27,8 @@ export function startWorkPanelGuestHost(): void {
   // Layout geometry stays main-owned. Only the local dock clip and opacity are
   // sampled during motion: no IPC round trip and no guest viewport resize.
   const syncPresentation = () => {
+    const trace = currentSwitchTrace();
+    const startedAt = trace ? performance.now() : 0;
     cancelAnimationFrame(frame);
     frame = 0;
     const panel = document.querySelector<HTMLElement>(".work-panel");
@@ -48,12 +55,22 @@ export function startWorkPanelGuestHost(): void {
       element.style.visibility = visible ? "visible" : "hidden";
       element.style.pointerEvents = visible && interactive ? "auto" : "none";
       element.dataset.inputBlocked = String(!visible || !interactive);
+      if (visibility.get(element) !== visible) {
+        visibility.set(element, visible);
+        recordSwitchStage(trace, "guest-presented", { guestId: guestIds.get(element), visible,
+          width: guest.bounds.width, height: guest.bounds.height });
+        if (visible) probeBrowserSwitch(element, guestIds.get(element)!);
+      }
     }
+    if (trace && performance.now() - startedAt >= 16) recordSwitchStage(trace, "guest-layout-slow", {
+      durationMs: performance.now() - startedAt,
+    });
     if (moving) frame = requestAnimationFrame(syncPresentation);
   };
   const observer = new ResizeObserver(syncPresentation);
   const apply = (next: WorkPanelGuestSnapshot) => {
     if (!next || next.revision <= revision) return;
+    recordSwitchStage(currentSwitchTrace(), "guest-snapshot", { revision: next.revision });
     revision = next.revision;
     snapshot = next;
     const live = new Set(next.guests.map(guest => guest.id));
@@ -62,6 +79,18 @@ export function startWorkPanelGuestHost(): void {
       let element = elements.get(guest.id);
       if (!element) {
         element = document.createElement("webview");
+        const guestId = ++nextGuestId;
+        guestIds.set(element, guestId);
+        recordSwitchStage(currentSwitchTrace(), "guest-created", { guestId });
+        for (const [event, stage] of [["dom-ready", "guest-dom-ready"], ["did-start-loading", "guest-loading-start"],
+          ["did-stop-loading", "guest-loading-stop"], ["did-finish-load", "guest-load-finish"]]) {
+          const guestElement = element;
+          guestElement.addEventListener(event!, () => {
+            if (!visibility.get(guestElement)) return;
+            recordSwitchStage(currentSwitchTrace(), stage!, { guestId });
+            if (event === "dom-ready") probeBrowserSwitch(guestElement, guestId);
+          });
+        }
         element.setAttribute("partition", guest.partition);
         element.setAttribute("src", guest.src);
         element.setAttribute("data-guest-id", guest.id);

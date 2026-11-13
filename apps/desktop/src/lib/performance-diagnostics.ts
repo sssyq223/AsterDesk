@@ -8,6 +8,48 @@ let nextId = 0;
 const pending = new Map<number, { operation: string; started: number; sessionId?: string }>();
 const outputSeen = new Set<string>();
 
+export type SwitchTrace = { id: number; sessionId: string; started: number; owner: Sink };
+let switchTrace: SwitchTrace | undefined;
+const switchFrames = new Set<number>();
+let switchRecords = 0;
+
+export function currentSwitchTrace(): SwitchTrace | undefined {
+  const trace = switchTrace;
+  return trace && trace.owner === sink && performance.now() - trace.started < 10000
+    ? trace : undefined;
+}
+
+/** Fixed stage names are validated again by main; never pass content or URLs. */
+export function recordSwitchStage(trace: SwitchTrace | undefined, stage: string, fields: Sample = {}): void {
+  if (!trace || trace.owner !== sink || switchRecords >= 120) return;
+  switchRecords++;
+  trace.owner({ ...fields, event: "switch", stage, traceId: trace.id, sessionId: trace.sessionId,
+    elapsedMs: performance.now() - trace.started });
+}
+
+export function beginSessionSwitch(sessionId: string): SwitchTrace | undefined {
+  if (!sink) return undefined;
+  for (const frame of switchFrames) cancelAnimationFrame(frame);
+  switchFrames.clear();
+  switchRecords = 0;
+  switchTrace = { id: ++nextId, sessionId, started: performance.now(), owner: sink };
+  recordSwitchStage(switchTrace, "select-start");
+  return switchTrace;
+}
+
+/** Two frame boundaries are a paint opportunity, not proof of guest pixels. */
+export function recordSwitchFrames(trace: SwitchTrace | undefined, stage: string): void {
+  if (!trace || trace !== currentSwitchTrace()) return;
+  const start = performance.now();
+  const schedule = (callback: () => void) => {
+    const frame = requestAnimationFrame(() => { switchFrames.delete(frame); callback(); });
+    switchFrames.add(frame);
+  };
+  schedule(() => schedule(() => {
+    if (trace === currentSwitchTrace()) recordSwitchStage(trace, stage, { durationMs: performance.now() - start });
+  }));
+}
+
 export function recordPerformanceAgentEvent(envelope: AgentEventEnvelope): void {
   if (!sink || envelope.parentToolCallId) return;
   const { event, sessionId } = envelope;
@@ -86,6 +128,10 @@ export function installPerformanceDiagnostics(
     observer = new PerformanceObserver(list => {
       for (const entry of list.getEntries()) {
         longTasks++; longTaskTotalMs += entry.duration; longTaskMaxMs = Math.max(longTaskMaxMs, entry.duration);
+        const trace = currentSwitchTrace();
+        if (trace && entry.startTime >= trace.started) recordSwitchStage(trace, "renderer-longtask", {
+          durationMs: entry.duration, offsetMs: entry.startTime - trace.started,
+        });
       }
     });
     observer.observe({ type: "longtask", buffered: false });
@@ -149,7 +195,11 @@ export function installPerformanceDiagnostics(
   const stop = () => {
     if (stopped) return;
     record({ event: "stop" }); flush(); stopped = true;
-    if (sink === record) { sink = undefined; pending.clear(); outputSeen.clear(); }
+    if (sink === record) {
+      sink = undefined; pending.clear(); outputSeen.clear(); switchTrace = undefined;
+      for (const frame of switchFrames) cancelAnimationFrame(frame);
+      switchFrames.clear();
+    }
     window.clearInterval(heartbeat); window.clearInterval(sample); window.clearInterval(flushing);
     observer?.disconnect(); for (const frame of frames) cancelAnimationFrame(frame);
     for (const event of ["keydown", "pointerdown", "click"]) document.removeEventListener(event, input, true);

@@ -51,7 +51,8 @@ function fixture(sendOverride) {
   const stop=exports.installPerformanceDiagnostics(()=>({running:false,messages:1,retainedPanes:1,retainedMessages:1,readingViews:0,runningSessions:0,lastContentChars:0,activityAgeMs:0,retryAttempt:0}),rows=>{sent.push(rows);return sendOverride?sendOverride(rows):Promise.resolve(true)});
   return {exports,stop,sent,listeners,intervals,frames,disconnected:()=>disconnected,
     tick:async(ms)=>{now+=ms;for(const x of [...intervals.values()])if(x.ms===ms)x.fn();await new Promise(setImmediate)},
-    longTask:()=>observe({getEntries:()=>[{duration:400}]}),enter:()=>listeners.get('keydown')(new KeyboardEvent())};
+    longTask:()=>observe({getEntries:()=>[{startTime:now,duration:400}]}),
+    frame:()=>{const batch=[...frames.values()];frames.clear();for(const fn of batch)fn();},enter:()=>listeners.get('keydown')(new KeyboardEvent())};
 }
 
 test('delete RPC timing accepts positional session IDs without capturing message content',async()=>{
@@ -112,4 +113,36 @@ test('a hung diagnostics IPC cannot create an unbounded queue of IPCs or tracked
   assert.equal(h.exports.beginPerformanceRpc('asterdesk/agent/prompt'),undefined);
   h.stop();assert.equal(h.intervals.size,0);
   const next=fixture();assert.equal(typeof next.exports.beginPerformanceRpc('asterdesk/agent/prompt'),'function');next.stop();
+});
+
+
+test('switch phases correlate independently and cancelled frame callbacks cannot label a newer session', async () => {
+  const f=fixture();
+  const a=f.exports.beginSessionSwitch('12345678-1234-1234-1234-123456789abc');
+  f.exports.recordSwitchFrames(a,'cache-frame');
+  f.longTask();
+  const b=f.exports.beginSessionSwitch('12345678-1234-1234-1234-123456789abd');
+  f.exports.recordSwitchFrames(b,'detail-frame');
+  f.frame();f.frame();
+  f.exports.recordSwitchStage(a,'detail-received');
+  await f.tick(5000);
+  const rows=f.sent.flat().filter(r=>r.event==='switch');
+  assert.equal(rows.filter(r=>r.stage==='cache-frame').length,0);
+  assert.equal(rows.find(r=>r.stage==='detail-frame').traceId,b.id);
+  assert.equal(rows.find(r=>r.stage==='detail-received').traceId,a.id);
+  assert.equal(rows.find(r=>r.stage==='renderer-longtask').traceId,a.id);
+  for(const row of rows)assert.equal(sanitizePerformanceRecord(row).traceId,row.traceId);
+  await f.tick(15000);assert.equal(f.exports.currentSwitchTrace(),undefined);
+  f.stop();assert.equal(f.exports.beginSessionSwitch('test'),undefined);assert.equal(f.exports.currentSwitchTrace(),undefined);
+});
+
+test('switch tracing bounds diagnostic volume and cleans pending frames on stop', async () => {
+  const f=fixture();const trace=f.exports.beginSessionSwitch('12345678-1234-1234-1234-123456789abc');
+  for(let i=0;i<1000;i++)f.exports.recordSwitchStage(trace,'guest-snapshot',{revision:i});
+  f.exports.recordSwitchFrames(trace,'cache-frame');
+  await f.tick(5000);await f.tick(5000);
+  assert.equal(f.sent.flat().filter(r=>r.event==='switch').length,120);
+  f.stop();assert.equal(f.frames.size,0);
+  const clean=sanitizePerformanceRecord({event:'switch',stage:'guest-probe-end',traceId:1,durationMs:120,guestFrameMs:16,url:'private',title:'private',script:'private',stageExtra:'private'});
+  assert.equal(clean.guestFrameMs,16);assert.doesNotMatch(JSON.stringify(clean),/private/);
 });

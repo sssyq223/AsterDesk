@@ -15842,3 +15842,22 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   if 450px chat plus 360px dock cannot fit. Maximized preview is unaffected.
 - Automated coverage: desktop work-panel resize unit tests and typecheck.
   Live application drag verification is separate and must not close user tasks.
+
+
+#### E2E-PERFORMANCE-session-switch-browser-phases
+
+- Launch an isolated built desktop with `--performance-diagnostics`, an isolated
+  Chromium profile and session copies; do not use live queues, secrets or tasks.
+- Compare five round trips with the target dock closed, displaying a script-free
+  local page, and displaying the target site. State whether the site is logged
+  in; a login page is not evidence about the full application workload.
+- Capture bounded CPU profiles separately. Correlate per-switch cache/detail
+  commit, transcript commit/frame, guest presentation/probe and load events.
+  Distinguish cold first render from warm selection, and retained reveal from
+  navigation; report both if they differ. Do not equate two animation frames
+  with verified browser pixel presentation or RPC time with host database time.
+- Confirm logging disabled means no probes; a hung probe cannot multiply pending
+  requests; superseded callbacks keep their origin; stop removes pending frames;
+  arbitrary page fields never pass the Main log sanitizer.
+- Automated checks: `performance-diagnostics.test.mjs` and
+  `browser-switch-diagnostics.test.mjs`.

@@ -249,3 +249,30 @@ Session transcripts are user data and are not deleted by log rotation.
    broken pipe.
 6. Host restart, permission failure, shell timeout, and process abort remain
    diagnosable from stable lifecycle records and error codes.
+
+
+## 11. Opt-in local session-switch diagnostics
+
+With `--performance-diagnostics`, the existing bounded local performance log
+also records switch phases for ten seconds after session selection. Numeric
+trace IDs connect cached/detail store commits, transcript DOM commits, two-frame
+paint opportunities, renderer long tasks, guest snapshot/presentation changes,
+load lifecycle events and a read-only guest frame probe. A paint opportunity is
+not proof that guest pixels were composited. RPC elapsed time includes renderer
+callback scheduling and must not be described as database time.
+
+The probe records only numeric navigation time origin, load completion, frame
+latency and a bounded ten-second guest long-task sample. A missing probe end can
+mean a stalled or hidden guest; it is not proof of a navigation failure. An
+unchanged navigation time origin plus no load events distinguishes retained-page
+reveal from reload. The first probe installs the observer, so it cannot report
+long tasks that occurred before installation. Each guest has at most one pending
+probe and one successful probe per switch. Late replies retain their original
+switch identity. Renderer frame callbacks are cancelled on superseding selection
+and recorder disposal; phase volume is bounded to 120 records per switch.
+
+Normal launches do not run these probes. Fields are allowlisted again in Main;
+URLs, titles, DOM text, scripts, credentials, command output and error messages
+are excluded. This extends the opt-in recorder, not the retired normal timing
+stream in ADR 0212. Short CPU profiles are separate, explicitly run diagnostic
+artifacts; no continuous CPU profiling is enabled in normal use.
