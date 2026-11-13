@@ -65,7 +65,11 @@
 
 .work-panel.is-exiting {
   overflow: hidden;
-  animation: work-panel-out var(--motion-duration-fast) var(--motion-ease-in)
+  /* Matches `sidebar-in` frame for frame: when a sidebar click dismisses the
+     dock and returns the sidebar, the two columns have to read as one motion.
+     A faster, ease-in exit made the dock finish first and hand off to a still
+     moving sidebar, which is perceived as a flash. */
+  animation: work-panel-out var(--motion-duration-normal) var(--motion-ease-out)
     both;
 }
 

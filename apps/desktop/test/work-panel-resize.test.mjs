@@ -8,6 +8,7 @@ import {
   WORK_PANEL_DEFAULT_WIDTH,
   WORK_PANEL_COMPACT_MIN_WIDTH,
   WORK_PANEL_MIN_WIDTH,
+  sidebarReopenFitsDock,
   clampWorkPanelChatWidth,
   clampWorkPanelWidth,
   committedWorkPanelChatWidth,
@@ -69,14 +70,19 @@ test("a collapsed sidebar exposes the full dynamic right-column budget", () => {
   assert.equal(layout.shouldCollapseSidebar, false);
 });
 
-test("sidebar reopen spends right-panel width before using the 460px target", () => {
+test("sidebar reopen never squeezes the dock below its default width", () => {
+  // The dock's default open width is the floor it keeps while the sidebar takes
+  // pixels back. It may fund the sidebar down to that floor and no further: the
+  // 85px sliver the old give-back produced was not a usable column.
   assert.equal(
     workPanelWidthForSidebarReopen({
       containerWidth: 1040,
       sidebarWidth: 275,
       currentPanelWidth: 600,
     }),
-    305,
+    // A 1040px shell cannot hold chat 450 + sidebar 275 + dock 360, so the dock
+    // parks at the widest value that still leaves chat representable.
+    315,
   );
   assert.equal(
     workPanelWidthForSidebarReopen({
@@ -84,20 +90,50 @@ test("sidebar reopen spends right-panel width before using the 460px target", ()
       sidebarWidth: 520,
       currentPanelWidth: 360,
     }),
-    60,
+    70,
   );
-  // The panel must give back exactly the sidebar width, so a wide window keeps
-  // MainChat at the 1640px it had while the sidebar was collapsed. The old
-  // expectation here (360) kept the panel unchanged and took those 275px out of
-  // chat, which is the widen-then-snap-back the transcript showed.
+  // A wide window keeps the dock at its 360px default and lets chat yield the
+  // sidebar width instead. The old expectation here (85) crushed the dock.
   assert.equal(
     workPanelWidthForSidebarReopen({
       containerWidth: 2000,
       sidebarWidth: 275,
       currentPanelWidth: 360,
     }),
-    85,
+    WORK_PANEL_DEFAULT_WIDTH,
   );
+  // Preservation still applies whenever the give-back lands at or above the
+  // floor, so a wide dock still funds the sidebar out of its own pixels.
+  assert.equal(
+    workPanelWidthForSidebarReopen({
+      containerWidth: 2000,
+      sidebarWidth: 275,
+      currentPanelWidth: 800,
+    }),
+    525,
+  );
+});
+
+test("the three columns share one combined floor", () => {
+  // sidebar + transcript floor + dock floor is the smallest shell that can hold
+  // all three. Below it the dock must give way entirely instead of being shaved
+  // into a sliver that shows nothing and cannot be dragged back.
+  const fits = ({ containerWidth, sidebarWidth }) =>
+    sidebarReopenFitsDock({ containerWidth, sidebarWidth });
+  const needed = MAIN_PANE_MIN_WIDTH + WORK_PANEL_DEFAULT_WIDTH;
+  // 450 + 360 = 810 of shell besides the sidebar itself.
+  assert.equal(needed, 810);
+  assert.equal(fits({ containerWidth: 275 + 810, sidebarWidth: 275 }), true);
+  assert.equal(fits({ containerWidth: 275 + 810 - 1, sidebarWidth: 275 }), false);
+  assert.equal(fits({ containerWidth: 1040, sidebarWidth: 275 }), false);
+  // 1040 - 220 - 360 = 460, which still clears chat's 450 floor, so a narrower
+  // sidebar can keep all three columns in the same window.
+  assert.equal(fits({ containerWidth: 1030, sidebarWidth: 220 }), true);
+  // One pixel narrower and chat drops below its floor, so the dock gives way.
+  assert.equal(fits({ containerWidth: 1029, sidebarWidth: 220 }), false);
+  // Wider sidebars need correspondingly wider shells.
+  assert.equal(fits({ containerWidth: 1600, sidebarWidth: 520 }), true);
+  assert.equal(fits({ containerWidth: 1320, sidebarWidth: 520 }), false);
 });
 
 test("the compact width stays representable for the reopen path", () => {

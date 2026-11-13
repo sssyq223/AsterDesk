@@ -138,8 +138,8 @@ export function workPanelLayout({
  * The sidebar is collapsed when this runs, so the work panel is currently
  * spanning the pixels the sidebar is about to reclaim. Preserving chat
  * therefore means giving those pixels back from the panel first, not from
- * MainChat. If the panel cannot cover the whole sidebar the 460px reopen
- * target keeps a stable, usable chat instead of an arbitrary split.
+ * MainChat — but only while the dock stays a usable column. Squeezing it into a
+ * sliver is worse than letting the transcript give the width up.
  */
 export function workPanelWidthForSidebarReopen({
   containerWidth,
@@ -158,23 +158,53 @@ export function workPanelWidthForSidebarReopen({
       ? WORK_PANEL_COMPACT_MIN_WIDTH
       : WORK_PANEL_MIN_WIDTH,
   );
+  // The dock's default open width is the floor it must keep when the sidebar
+  // takes its pixels back. Giving the whole sidebar back below this leaves a
+  // sliver that is not a usable column, so past this point chat yields instead.
+  // A panel the user deliberately shrank stays at that width; it must not grow.
+  const panelFloor = panelWidth < WORK_PANEL_MIN_WIDTH
+    ? WORK_PANEL_COMPACT_MIN_WIDTH
+    : Math.min(panelWidth, WORK_PANEL_DEFAULT_WIDTH);
   // Collapsing handed the sidebar's pixels to this panel, so chat right now is
   // everything the panel does not hold. Reopening is seamless only when the
   // panel gives back exactly the returning sidebar width and MainChat keeps
-  // every pixel it already had.
+  // every pixel it already had, while the dock stays at or above its floor.
   const currentMainWidth = width - panelWidth;
   const givesBack = panelWidth - leftWidth;
-  if (currentMainWidth >= MAIN_PANE_MIN_WIDTH && givesBack >= WORK_PANEL_COMPACT_MIN_WIDTH) {
+  if (currentMainWidth >= MAIN_PANE_MIN_WIDTH && givesBack >= panelFloor) {
     return givesBack;
   }
-  // Chat is already at or under its floor, or the panel cannot cover the whole
-  // sidebar. Spend what the panel has and let the reopen target keep the rest
-  // stable instead of producing an arbitrary split.
+  // Either chat is already at its floor, or giving the whole sidebar back would
+  // push the dock under its floor — which is the squeezed sliver. Stop
+  // preserving: keep the dock usable and let MainChat absorb the sidebar. The
+  // dock floor itself never wins over chat's own minimum in a small window.
   const remainingAfterSidebar = width - leftWidth;
+  const dockFloor = Math.min(panelFloor, remainingAfterSidebar - MAIN_PANE_MIN_WIDTH);
   return Math.max(
-    WORK_PANEL_COMPACT_MIN_WIDTH,
+    Math.max(WORK_PANEL_COMPACT_MIN_WIDTH, dockFloor),
     Math.min(panelWidth, remainingAfterSidebar - MAIN_PANE_REOPEN_TARGET_WIDTH),
   );
+}
+
+/**
+ * Whether the sidebar, the transcript and a usable dock all fit at once.
+ *
+ * The three columns have a combined floor: sidebar + `MAIN_PANE_MIN_WIDTH` +
+ * `WORK_PANEL_DEFAULT_WIDTH`. When a window cannot hold all three, reopening the
+ * sidebar must close the dock rather than shave either column down to a sliver —
+ * a squeezed dock is worse than no dock, because it neither shows content nor
+ * behaves like a column the user can resize back.
+ */
+export function sidebarReopenFitsDock({
+  containerWidth,
+  sidebarWidth,
+}: {
+  containerWidth: number;
+  sidebarWidth: number;
+}): boolean {
+  const width = Math.max(0, Math.round(containerWidth));
+  const leftWidth = Math.max(0, Math.round(sidebarWidth));
+  return width - leftWidth - WORK_PANEL_DEFAULT_WIDTH >= MAIN_PANE_MIN_WIDTH;
 }
 
 /** Spend sidebar toggle space on the work panel, preserving measured chat width. */

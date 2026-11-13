@@ -19,6 +19,7 @@ import {
 import {
   WORK_PANEL_COMPACT_MIN_WIDTH,
   WORK_PANEL_DEFAULT_WIDTH,
+  WORK_PANEL_MIN_WIDTH,
 } from "../../lib/work-panel-resize";
 import type { AppState } from "../app-state";
 import type { StoreAccess } from "./types";
@@ -31,12 +32,14 @@ export function loadWorkPanelWidth(): number {
     if (!raw) return WORK_PANEL_DEFAULT_WIDTH;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const width = Number(parsed.width);
-    return Number.isFinite(width)
-      ? Math.max(
-          WORK_PANEL_COMPACT_MIN_WIDTH,
-          Math.round(width),
-        )
-      : WORK_PANEL_DEFAULT_WIDTH;
+    if (!Number.isFinite(width)) return WORK_PANEL_DEFAULT_WIDTH;
+    // A dock narrower than its usable minimum is not a width the user can
+    // meaningfully have chosen: it is the leftover of a squeeze that should have
+    // closed the dock instead. Restore the default rather than resurrect it,
+    // otherwise a single bad frame persists a 96px sliver across restarts.
+    return Math.round(width) < WORK_PANEL_MIN_WIDTH
+      ? WORK_PANEL_DEFAULT_WIDTH
+      : Math.round(width);
   } catch {
     return WORK_PANEL_DEFAULT_WIDTH;
   }

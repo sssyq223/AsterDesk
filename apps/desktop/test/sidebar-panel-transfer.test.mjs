@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { loadStylesSync } from './helpers/styles.mjs';
-import { workPanelWidthForSidebarToggle, workPanelWidthForSidebarReopen, MAIN_PANE_MIN_WIDTH, MAIN_PANE_REOPEN_TARGET_WIDTH, WORK_PANEL_COMPACT_MIN_WIDTH } from '../src/lib/work-panel-resize.ts';
+import { workPanelWidthForSidebarToggle, workPanelWidthForSidebarReopen, MAIN_PANE_MIN_WIDTH, MAIN_PANE_REOPEN_TARGET_WIDTH, WORK_PANEL_COMPACT_MIN_WIDTH, WORK_PANEL_DEFAULT_WIDTH } from '../src/lib/work-panel-resize.ts';
 
 test('sidebar toggles preserve chat and transfer the same width in both directions', () => {
   for (const containerWidth of [1040, 1600, 2000]) {
@@ -37,15 +37,23 @@ test('collapse and reopen round-trip leaves chat at the same width', () => {
         assert.equal(containerWidth - panelWhenCollapsed, mainWidth, 'collapse keeps chat');
         const panelOnReopen = workPanelWidthForSidebarReopen({ containerWidth, sidebarWidth, currentPanelWidth: panelWhenCollapsed });
         const chatAfter = containerWidth - sidebarWidth - panelOnReopen;
-        if (panelWhenCollapsed - sidebarWidth >= WORK_PANEL_COMPACT_MIN_WIDTH) {
-          // The panel can cover the returning sidebar, so chat must come back at
-          // exactly the width it had before the collapse. Anything else is the
-          // widen-then-contract the transcript showed.
+        if (panelWhenCollapsed - sidebarWidth >= WORK_PANEL_DEFAULT_WIDTH) {
+          // The give-back still lands at or above the dock's default width, so
+          // chat must come back at exactly the width it had before the collapse.
+          // Anything else is the widen-then-contract the transcript showed.
           assert.equal(chatAfter, mainWidth, `container=${containerWidth} sidebar=${sidebarWidth} chat=${mainWidth}`);
-        } else {
-          // The panel cannot cover the whole sidebar; chat is allowed to absorb
-          // the difference but must never end narrower than the reopen target.
-          assert.ok(chatAfter >= MAIN_PANE_REOPEN_TARGET_WIDTH, `container=${containerWidth} sidebar=${sidebarWidth} chat=${mainWidth} -> ${chatAfter}`);
+          // Funding the whole sidebar would crush the dock below its default
+          // width, so the dock keeps that floor and chat yields instead. Chat
+          // must still stay representable, never below its own minimum.
+          assert.ok(chatAfter >= MAIN_PANE_MIN_WIDTH, `container=${containerWidth} sidebar=${sidebarWidth} chat=${mainWidth} -> ${chatAfter}`);
+          // The dock holds its floor unless the shell cannot fit chat's own
+          // minimum alongside it; only then may it drop below 360.
+          const dockFloor = Math.min(
+            Math.min(panelWhenCollapsed, WORK_PANEL_DEFAULT_WIDTH),
+            containerWidth - sidebarWidth - MAIN_PANE_MIN_WIDTH,
+          );
+          assert.ok(panelOnReopen >= dockFloor, `dock keeps its floor: container=${containerWidth} sidebar=${sidebarWidth} panel=${panelOnReopen} floor=${dockFloor}`);
+          assert.ok(panelOnReopen >= Math.min(panelWhenCollapsed, WORK_PANEL_DEFAULT_WIDTH), `dock keeps its floor: container=${containerWidth} sidebar=${sidebarWidth} panel=${panelOnReopen}`);
         }
       }
     }
@@ -117,8 +125,34 @@ test('reopening spends the right column in one step and never touches chat', () 
   assert.match(reopen, /setWorkPanelWidth\(nextPanelWidth\)/, 'the panel actually shrinks before the sidebar returns');
   // The entrance animation must run against a pinned transcript, otherwise flex
   // hands the returning sidebar's pixels to MainChat for a frame and the
-  // transcript jumps wide and snaps back.
-  assert.match(reopen, /setSidebarTransferMainWidth\(mainWidth > 0 \? mainWidth : null\)/, 'reopen pins the transcript for the animation');
+  // transcript jumps wide and snaps back. The pin is conditional now: it only
+  // applies while chat really keeps its width, because a dock held at its floor
+  // forces chat to yield and a frozen transcript would fight the layout.
+  assert.match(reopen, /setSidebarTransferMainWidth\(keepsChat \? mainWidth : null\)/, 'reopen pins the transcript only when chat keeps its width');
+
+// A window that cannot hold sidebar + chat + dock at once must drop the dock
+// rather than shave it. A 96px dock is not a column: it shows nothing and cannot
+// be dragged back, which reads as a broken layout instead of a narrow one.
+test('reopening closes the dock when all three columns do not fit', () => {
+  const runtime = readFileSync(new URL('../src/features/app/useAppShellRuntime.tsx', import.meta.url), 'utf8');
+  const body = runtime.slice(runtime.indexOf('const reopenSidebar'));
+  const reopen = body.slice(0, body.indexOf('}, []);'));
+  assert.match(reopen, /sidebarReopenFitsDock\(\{ containerWidth: width, sidebarWidth: preferredWidth \}\)/, 'reopen asks whether all three columns fit');
+  assert.match(reopen, /collapseWorkPanel\(\)/, 'a dock that does not fit is closed, not squeezed');
+  assert.match(reopen, /setSidebarTransferMainWidth\(null\)[\s\S]{0,120}collapseWorkPanel\(\)/, 'the pin is released before the dock closes');
+  assert.ok(
+    reopen.indexOf('collapseWorkPanel()') < reopen.indexOf('setWorkPanelWidth(nextPanelWidth)'),
+    'the dock closes before a reopen width is committed',
+  );
+  // Closing the dock must not cost a second click: the sidebar still opens on
+  // this one. An early return here left the sidebar collapsed, so the toggle
+  // only closed the dock and the user had to press it again.
+  assert.ok(
+    reopen.indexOf('collapseWorkPanel()') < reopen.indexOf('setSidebarCollapsed(false)'),
+    'the sidebar still opens on the same click that closes the dock',
+  );
+  assert.doesNotMatch(reopen, /collapseWorkPanel\(\);[\s\S]{0,40}return;/, 'closing the dock must not return early');
+});
   assert.match(reopen, /getBoundingClientRect\(\)\.width/, 'the pin uses the measured width, not a recomputed one');
   assert.ok(
     reopen.indexOf('setWorkPanelWidth') < reopen.indexOf('setSidebarCollapsed(false)'),
