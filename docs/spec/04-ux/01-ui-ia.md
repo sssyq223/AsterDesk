@@ -407,6 +407,11 @@ shared capability contract:
   separate native path and may alert for a focused background session. Receiving
   either durable or native notification events never navigates by itself; only
   explicit activation does.
+  Native banners and inbox failures share localized error explanations; unknown
+  error codes use a generic message directing users to the chat. Raw codes are
+  not notification copy. Completion copy describes the response ending, not
+  independently verified task success. Approval prompts identify the required
+  action and direct users to the chat for review.
 - Backend degraded → status capsule (restarting) or fatal banner with Open
   logs (D080); composer submits are rejected with readable errors while down.
   - Plan/Goal checkpoint → the originating session shows only the structured title

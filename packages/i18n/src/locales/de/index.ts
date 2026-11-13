@@ -2349,6 +2349,9 @@ sklm: {
     "longThreadWarning": "Kontext komprimiert. Lange Threads verlieren mit jeder Komprimierung frühere Details. Starten Sie eine neue Sitzung für nicht zusammenhängende Arbeiten."
   },
   "notifications": {
+    openDetails: en.notifications.openDetails,
+    permissionBodyFallback: en.notifications.permissionBodyFallback,
+    assistantReportBody: en.notifications.assistantReportBody,
     assistantReport: "Dein Assistent hat einen neuen Aufgabenbericht",
     assistantReportUnread: "{{count}} ungelesene Assistentenberichte",
     viewReport: "Ansehen",

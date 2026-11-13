@@ -2349,6 +2349,9 @@ sklm: {
     "longThreadWarning": "Contexto compactado. Los hilos largos pierden detalles anteriores con cada compactación: inicie una nueva sesión para trabajos no relacionados."
   },
   "notifications": {
+    openDetails: en.notifications.openDetails,
+    permissionBodyFallback: en.notifications.permissionBodyFallback,
+    assistantReportBody: en.notifications.assistantReportBody,
     assistantReport: "Tu asistente tiene un nuevo informe de tarea",
     assistantReportUnread: "{{count}} informes del asistente sin leer",
     viewReport: "Ver",

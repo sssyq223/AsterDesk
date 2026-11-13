@@ -2349,6 +2349,9 @@ sklm: {
     longThreadWarning: "上下文已壓縮。每壓縮一次都會丟掉更早的細節，無關的新任務建議開新會話。",
   },
   notifications: {
+    openDetails: en.notifications.openDetails,
+    permissionBodyFallback: en.notifications.permissionBodyFallback,
+    assistantReportBody: en.notifications.assistantReportBody,
     assistantReport: "助理有新的任務彙報",
     assistantReportUnread: "{{count}} 則助理彙報未讀",
     viewReport: "查看",

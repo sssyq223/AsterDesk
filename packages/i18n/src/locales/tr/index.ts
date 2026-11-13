@@ -2387,6 +2387,9 @@ importConfirm: "İçe aktarılan uzantılar ajan sürecinde, ajanın kendi araç
       "Bağlam sıkıştırıldı. Uzun diziler her sıkıştırmada erken ayrıntıyı kaybeder — ilgisiz iş için yeni oturum açın.",
   },
   notifications: {
+    openDetails: en.notifications.openDetails,
+    permissionBodyFallback: en.notifications.permissionBodyFallback,
+    assistantReportBody: en.notifications.assistantReportBody,
     assistantReport: "Asistanınızın yeni bir görev raporu var",
     assistantReportUnread: "{{count}} okunmamış asistan raporu",
     viewReport: "Görüntüle",

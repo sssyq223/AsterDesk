@@ -1,3 +1,4 @@
+import { notificationFailureBody } from "../lib/notification-copy";
 import { MemoryManagerDialog } from "./MemoryManagerDialog";
 import { MEMORY_CONFIRM_EVENT, type MemoryConfirmationTarget } from "../lib/memory-notification";
 import { useMemoryNotifications } from "../features/app/useMemoryNotifications";
@@ -347,12 +348,8 @@ export function NotificationCenter({
                     : "notifications.completedTitle",
                   { sessionTitle },
                 );
-                const body = report ? t("notifications.viewReport") : memory ? notification.memoryTitle || t("chat.memoryTool.notificationBody") : failed
-                  ? notification.errorCode
-                    ? t("notifications.failedBodyWithCode", {
-                        code: notification.errorCode,
-                      })
-                    : t("notifications.failedBody")
+                const body = report ? t("notifications.assistantReportBody") : memory ? notification.memoryTitle || t("chat.memoryTool.notificationBody") : failed
+                  ? notificationFailureBody(t, notification.errorCode)
                   : t("notifications.completedBody");
                 return (
                   <li key={notification.id}>

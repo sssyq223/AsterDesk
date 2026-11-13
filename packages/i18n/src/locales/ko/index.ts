@@ -2386,6 +2386,9 @@ importConfirm: "가져온 확장은 에이전트 프로세스 안에서 에이�
       "컨텍스트가 압축되었습니다. 긴 대화는 압축할 때마다 이전 세부 정보가 줄어드니 관련 없는 작업은 새 세션을 시작하세요.",
   },
   notifications: {
+    openDetails: en.notifications.openDetails,
+    permissionBodyFallback: en.notifications.permissionBodyFallback,
+    assistantReportBody: en.notifications.assistantReportBody,
     assistantReport: "도우미의 새 작업 보고가 있습니다",
     assistantReportUnread: "읽지 않은 도우미 보고 {{count}}개",
     viewReport: "보기",

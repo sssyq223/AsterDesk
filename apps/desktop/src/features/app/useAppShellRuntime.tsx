@@ -1,3 +1,4 @@
+import { notificationFailureBody } from "../../lib/notification-copy";
 import { applyAppearanceColors } from "../../lib/appearance-colors";
 import {
   type AppMenuCommand,
@@ -775,11 +776,9 @@ export function useAppShellRuntime() {
           { sessionTitle: notification.sessionTitle },
         );
       const body = notification.assistantReport
-        ? t("notifications.viewReport")
+        ? t("notifications.assistantReportBody")
         : failed
-          ? notification.errorCode
-            ? t("notifications.failedBodyWithCode", { code: notification.errorCode })
-            : t("notifications.failedBody")
+          ? notificationFailureBody(t, notification.errorCode)
           : t("notifications.completedBody");
       void api
         .showNativeNotification({
