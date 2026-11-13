@@ -331,7 +331,7 @@ test("closing the final tab keeps the panel open for the New launcher", () => {
 test("work panel width is renderer-owned inside the fixed window", () => {
   assert.equal(MAIN_PANE_MIN_WIDTH, 450);
   assert.equal(WORK_PANEL_DEFAULT_WIDTH, 360);
-  assert.equal(WORK_PANEL_MIN_WIDTH, 244);
+  assert.equal(WORK_PANEL_MIN_WIDTH, 360);
   assert.match(panelSource, /const renderPanelWidth = layout\.panelWidth/);
   assert.match(panelSource, /setWidth\(drag\.currentWidth\)/);
   assert.match(panelSource, /startWidth \+ drag\.startClientX - event\.clientX/);
@@ -400,7 +400,7 @@ test("native window edges never own the internal panel width", () => {
 test("work panel separator exposes internal panel width resizing", () => {
   assert.match(panelSource, /role="separator"/);
   assert.match(panelSource, /aria-label=\{t\("panel\.resize"\)\}/);
-  assert.match(panelSource, /aria-valuemin=\{Math\.min\(/);
+  assert.match(panelSource, /aria-valuemin=\{WORK_PANEL_MIN_WIDTH\}/);
   assert.match(panelSource, /aria-valuemax=\{Math\.max\(/);
   assert.match(panelSource, /aria-valuenow=\{Math\.round\(panelDragWidth \?\? renderPanelWidth\)\}/);
   assert.match(panelSource, /tabIndex=\{0\}/);
@@ -421,7 +421,7 @@ test("work panel separator exposes internal panel width resizing", () => {
     panelSource,
     /if \(drag\) finishPanelResize\(event\.currentTarget, drag\.pointerId, true\)/,
   );
-  assert.match(panelSource, /workPanelResetWidth\(panelMinimum, layout\.maxPanelWidth\)/);
+  assert.match(panelSource, /workPanelResetWidth\(\)/);
   assert.match(panelSource, /workPanelWidthBounds\(/);
   assert.match(panelSource, /data-work-panel-resizing/);
   assert.match(globalStyles, /\.work-panel-resize \{[^}]*width:\s*10px;/s);

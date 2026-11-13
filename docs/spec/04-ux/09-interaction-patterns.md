@@ -512,7 +512,7 @@ may be retained while exactly one workspace supplies the visible shell context.
   deleting tabs.
 - On every platform, opening and collapsing the visible panel change only the
   internal flex allocation; native window bounds remain unchanged. The inner
-  divider updates the renderer-owned panel target from 244px upward, capped by
+  divider updates the renderer-owned panel target from 360px upward, capped by
   the live three-column budget, while native window edges resize only the fixed
   application window (ADR 0151).
 - No tool result creates or activates a work-panel tab. Review opens only from
@@ -1211,6 +1211,14 @@ Running turns and pending approvals continue to gate the controls.
 
 Work-panel and application-window resizing are implemented in MVP:
 
+- The visible dock minimum and reopen default share a 360px CSS width.
+  A pointer drag or ArrowRight request below this floor closes the dock through
+  its normal collapse path, retaining tabs and sessions. End the resize capture
+  and cancel pending resize frames before closing; never save the undersized
+  request. Reopen restores the last usable width, at least 360px.
+  At exactly 360px the dock stays open. After sidebar motion settles, a window
+  budget below this floor also closes the dock instead of leaving a narrow strip.
+
 - The 10px inner left-edge separator anchors to the press position and
   starting panel width, then follows pointer delta without jumping. Moving it
   left grows the panel until the shared budget is exhausted; when MainChat
@@ -1233,8 +1241,8 @@ Work-panel and application-window resizing are implemented in MVP:
   During the sidebar animation, MainChat keeps its width and flex assigns the
   remaining pixels to the panel, including its browser surface. The panel's
   entrance animation must not restart when this temporary allocation ends.
-  If the panel cannot give up the full sidebar width, its compact minimum and
-  the MainChat floor still apply. With no docked panel, sidebar toggling keeps
+  If the panel cannot give up the full sidebar width, its 360px minimum and
+  the MainChat floor still apply; close the dock when both cannot fit. With no docked panel, sidebar toggling keeps
   the ordinary chat expansion behavior. Closing the panel restores only a
   sidebar the layout collapsed; a manual collapse stays collapsed.
 - No panel action requests a positive native reservation: the preferred panel

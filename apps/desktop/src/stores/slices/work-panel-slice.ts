@@ -17,7 +17,6 @@ import {
   type WorkPanelTab,
 } from "../../lib/work-panel-tabs";
 import {
-  WORK_PANEL_COMPACT_MIN_WIDTH,
   WORK_PANEL_DEFAULT_WIDTH,
   WORK_PANEL_MIN_WIDTH,
 } from "../../lib/work-panel-resize";
@@ -426,8 +425,7 @@ export function createWorkPanelSlice({
     const committedWidth = Math.round(width);
     set({
       workPanelWidth: Math.max(
-        WORK_PANEL_COMPACT_MIN_WIDTH,
-        committedWidth,
+              committedWidth,
       ),
     });
     saveWorkPanelWidth(get().workPanelWidth);

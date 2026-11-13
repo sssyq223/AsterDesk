@@ -15825,3 +15825,20 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
 - Supersedes the internal-detail scrollbar expectations above. Run both `choice-card-browser-check.cjs` and `decision-receipt-browser-check.cjs` with actual production styles at 1311x800, 930x575, 390x600 and 700x320 in light/dark. The title spans the candidate; image plus description/facts/source use two columns at widths >=680px and one column on narrow screens. The full image uses contain sizing.
 - Assert typical three/six-fact descriptions fit 1311x800 and 930x575 without any scrolling. Candidate detail, copy, heading and footer must have visible overflow and scrollHeight <= clientHeight (1px text-rounding tolerance), with no horizontal clipping. Long content and short windows must scroll only the native dialog; footer controls must be physically hit-testable after that outer scroll.
 - Cover long content, multiselect, custom input and immutable historical answers across the matrix. Preserve side navigation, question/close-only header, centered bounds, keyboard focus/reduced motion, current-image-only loading/no referrer and safe sources. Candidate navigation resets outer scrolling and never changes a recorded answer. Screenshots and JSON geometry are written only to session scratch; installed-app acceptance remains separate.
+
+
+#### E2E-WORK-PANEL-minimum-width-collapse
+
+- Open a browser work panel at 600px; drag its left separator right until the
+  requested width is exactly 360px: keep it open. Continue one pixel: collapse
+  the dock, retaining browser tabs, page state and the last usable width.
+- Release the pointer after collapse; verify no late frame or lost-capture
+  event saves an undersized width. Reopen: at least 360px. Repeat with a single
+  fast movement across the threshold and with ArrowRight at the minimum.
+- Cancel a drag above the threshold with Escape or pointer cancellation:
+  restore the previous width without closing. Double-click restores 360px.
+- Resize the application below the combined chat/dock floor, including with
+  the sidebar open: allow the sidebar to yield first, then collapse the dock
+  if 450px chat plus 360px dock cannot fit. Maximized preview is unaffected.
+- Automated coverage: desktop work-panel resize unit tests and typecheck.
+  Live application drag verification is separate and must not close user tasks.

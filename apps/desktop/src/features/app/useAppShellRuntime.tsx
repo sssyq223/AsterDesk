@@ -180,7 +180,7 @@ export function useAppShellRuntime() {
   }, [transferSidebarSpace]);
   // Reopening must only spend the right column, mirroring the collapse
   // direction: the transcript keeps the width it already had and the work panel
-  // gives width back, down to the compact floor, before the sidebar returns. It
+  // gives width back, down to its usable floor, before the sidebar returns. It
   // deliberately does not route through `transferSidebarSpace` — that path
   // reserves MainChat first and computes the panel from what is left, which
   // starves the returning sidebar and needed two clicks to open.

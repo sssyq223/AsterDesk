@@ -6,12 +6,13 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { loadStylesSync } from './helpers/styles.mjs';
-import { workPanelWidthForSidebarToggle, workPanelWidthForSidebarReopen, MAIN_PANE_MIN_WIDTH, MAIN_PANE_REOPEN_TARGET_WIDTH, WORK_PANEL_COMPACT_MIN_WIDTH, WORK_PANEL_DEFAULT_WIDTH } from '../src/lib/work-panel-resize.ts';
+import { sidebarReopenFitsDock, workPanelWidthForSidebarToggle, workPanelWidthForSidebarReopen, MAIN_PANE_MIN_WIDTH, MAIN_PANE_REOPEN_TARGET_WIDTH, WORK_PANEL_MIN_WIDTH, WORK_PANEL_DEFAULT_WIDTH } from '../src/lib/work-panel-resize.ts';
 
 test('sidebar toggles preserve chat and transfer the same width in both directions', () => {
   for (const containerWidth of [1040, 1600, 2000]) {
     for (const sidebarWidth of [220, 275, 330]) {
       const mainWidth = 510;
+      if (containerWidth - sidebarWidth - mainWidth < WORK_PANEL_MIN_WIDTH) continue;
       const collapsed = workPanelWidthForSidebarToggle({ containerWidth, sidebarWidth, mainWidth, collapsed: true });
       const expanded = workPanelWidthForSidebarToggle({ containerWidth, sidebarWidth, mainWidth, collapsed: false });
       assert.equal(collapsed - expanded, sidebarWidth);
@@ -19,8 +20,8 @@ test('sidebar toggles preserve chat and transfer the same width in both directio
       assert.equal(containerWidth - sidebarWidth - expanded, mainWidth);
     }
   }
-  assert.equal(workPanelWidthForSidebarToggle({ containerWidth: 1040, sidebarWidth: 275, mainWidth: 450, collapsed: false }), 305);
-  assert.equal(workPanelWidthForSidebarToggle({ containerWidth: 1040, sidebarWidth: 275, mainWidth: 900, collapsed: false }), 1);
+  assert.equal(workPanelWidthForSidebarToggle({ containerWidth: 1040, sidebarWidth: 275, mainWidth: 450, collapsed: false }), WORK_PANEL_MIN_WIDTH);
+  assert.equal(workPanelWidthForSidebarToggle({ containerWidth: 1040, sidebarWidth: 275, mainWidth: 900, collapsed: false }), WORK_PANEL_MIN_WIDTH);
 });
 
 // The two paths must agree: whatever width the collapse direction handed to the
@@ -32,9 +33,10 @@ test('collapse and reopen round-trip leaves chat at the same width', () => {
       for (const mainWidth of [510, 700, 900, 1400]) {
         // Only ask for states a window can actually hold: chat never exceeds the
         // shell, and the panel must have room left over after chat.
-        if (mainWidth > containerWidth - WORK_PANEL_COMPACT_MIN_WIDTH) continue;
+        if (mainWidth > containerWidth - WORK_PANEL_MIN_WIDTH) continue;
         const panelWhenCollapsed = workPanelWidthForSidebarToggle({ containerWidth, sidebarWidth, mainWidth, collapsed: true });
         assert.equal(containerWidth - panelWhenCollapsed, mainWidth, 'collapse keeps chat');
+        if (!sidebarReopenFitsDock({containerWidth, sidebarWidth})) continue;
         const panelOnReopen = workPanelWidthForSidebarReopen({ containerWidth, sidebarWidth, currentPanelWidth: panelWhenCollapsed });
         const chatAfter = containerWidth - sidebarWidth - panelOnReopen;
         if (panelWhenCollapsed - sidebarWidth >= WORK_PANEL_DEFAULT_WIDTH) {
@@ -46,14 +48,7 @@ test('collapse and reopen round-trip leaves chat at the same width', () => {
           // width, so the dock keeps that floor and chat yields instead. Chat
           // must still stay representable, never below its own minimum.
           assert.ok(chatAfter >= MAIN_PANE_MIN_WIDTH, `container=${containerWidth} sidebar=${sidebarWidth} chat=${mainWidth} -> ${chatAfter}`);
-          // The dock holds its floor unless the shell cannot fit chat's own
-          // minimum alongside it; only then may it drop below 360.
-          const dockFloor = Math.min(
-            Math.min(panelWhenCollapsed, WORK_PANEL_DEFAULT_WIDTH),
-            containerWidth - sidebarWidth - MAIN_PANE_MIN_WIDTH,
-          );
-          assert.ok(panelOnReopen >= dockFloor, `dock keeps its floor: container=${containerWidth} sidebar=${sidebarWidth} panel=${panelOnReopen} floor=${dockFloor}`);
-          assert.ok(panelOnReopen >= Math.min(panelWhenCollapsed, WORK_PANEL_DEFAULT_WIDTH), `dock keeps its floor: container=${containerWidth} sidebar=${sidebarWidth} panel=${panelOnReopen}`);
+          assert.ok(panelOnReopen >= WORK_PANEL_MIN_WIDTH, 'dock keeps its usable floor');
         }
       }
     }
@@ -163,14 +158,15 @@ test('reopening closes the dock when all three columns do not fit', () => {
   // chat, for every width a real window has.
   for (const containerWidth of [1040, 1280, 1600, 2000, 2560]) {
     for (const sidebarWidth of [220, 275, 330]) {
-      for (const currentPanelWidth of [244, 360, 520, 800]) {
+      for (const currentPanelWidth of [360, 520, 800]) {
+        if (!sidebarReopenFitsDock({containerWidth, sidebarWidth})) continue;
         const target = workPanelWidthForSidebarReopen({ containerWidth, sidebarWidth, currentPanelWidth });
         const chatAfter = containerWidth - sidebarWidth - target;
         assert.ok(
-          chatAfter >= MAIN_PANE_MIN_WIDTH || target <= WORK_PANEL_COMPACT_MIN_WIDTH,
+          chatAfter >= MAIN_PANE_MIN_WIDTH,
           `container=${containerWidth} sidebar=${sidebarWidth} panel=${currentPanelWidth} -> chat=${chatAfter}`,
         );
-        assert.ok(target >= WORK_PANEL_COMPACT_MIN_WIDTH, 'panel stays representable');
+        assert.ok(target >= WORK_PANEL_MIN_WIDTH, 'panel stays usable');
       }
     }
   }
