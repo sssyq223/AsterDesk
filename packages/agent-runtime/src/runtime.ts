@@ -368,6 +368,9 @@ function mutationTerminationAdvice(
   if (errorCode === "EDIT_RANGE_INVALID") {
     return "Correct the Edit range or operation overlap before retrying; re-reading is not needed unless the file changed.";
   }
+  if (errorCode === "EDIT_CONTENT_MISMATCH") {
+    return "Read the intended target and correct both the line range and expectedText. Do not retry unchanged or copy unrelated revealed text just to pass validation.";
+  }
   if (errorCode === "EDIT_NO_CHANGE") {
     return "Send only changed body rows, or use CUT when the intended result is deletion.";
   }
@@ -1699,10 +1702,23 @@ function patchEditHostParams(params: unknown): Record<string, unknown> {
     });
   }
   const ops: string[] = [];
+  const expectedRanges: Array<{ startLine: number; endLine: number; expectedText: string }> = [];
   for (const change of params.changes) {
     if (!isRecord(change) || typeof change.operation !== "string") {
       throw Object.assign(new Error("PatchEdit changes must have an operation"), {
         errorCode: "INVALID_ARGUMENT",
+      });
+    }
+    if (change.operation === "replace" || change.operation === "delete") {
+      if (typeof change.expectedText !== "string") {
+        throw Object.assign(new Error("PatchEdit replace/delete requires expectedText copied exactly from the target lines, without line prefixes; Read the intended range before retrying."), {
+          errorCode: "INVALID_ARGUMENT",
+        });
+      }
+      expectedRanges.push({
+        startLine: change.startLine as number,
+        endLine: change.endLine as number,
+        expectedText: change.expectedText,
       });
     }
     if (change.operation === "replace") {
@@ -1762,7 +1778,7 @@ function patchEditHostParams(params: unknown): Record<string, unknown> {
       });
     }
   }
-  return { path: params.path, tag: params.tag, ops: ops.join("\n") };
+  return { path: params.path, tag: params.tag, ops: ops.join("\n"), expectedRanges };
 }
 
 function hostToolParams(toolName: string, params: unknown): {
@@ -3206,7 +3222,7 @@ export class DesktopAgentRuntime {
         case "Edit":
           return `Replace, insert, or delete lines in an existing file. Names positions and supplies new content only — never old_string. Required: path, tag (4 hex from the latest Read/Grep/Write/Edit), ops. Ops: PUT N.=M: replace inclusive lines N–M; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M delete; REM delete the file; MV DEST rename after other ops. Body rows are + plus the final line text. Every PUT with body rows must include the trailing colon, for example PUT 48.=48:; PUT 48.=48 followed by + rows is invalid. A colonless PUT is only for a register paste such as PUT <1 @name. No -old or context rows. Ranges name only the lines being changed. Re-ground on the tag returned by every successful write. After one failed Edit, classify the error: Read the live file for a stale tag or unseen lines (or retry unchanged on a complete EDIT_LINES_UNSEEN reveal), but correct syntax or range errors directly; do not guess. Do not edit the same path concurrently.`;
         case "PatchEdit":
-          return `Apply one atomic structured edit to a file. Required: path, tag, and changes. Each change is replace (startLine/endLine/content), insert (afterLine/content), or delete (startLine/endLine). Content is plain final text; do not include PUT, CUT, diff headers, or line prefixes. Use one PatchEdit for a coherent function or block, then reread it. Host permissions, tag checks, path locks, and mutation failure limits still apply.`;
+          return `Apply one atomic structured edit to a file. Required: path, tag, and changes. Each change is replace (startLine/endLine/expectedText/content), insert (afterLine/content), or delete (startLine/endLine/expectedText). For replace/delete, copy the complete original target lines into expectedText without line prefixes; never estimate line numbers, even after Write. The host rejects the entire call if any original text differs. Read the intended target and correct the range and expectedText; never substitute unrelated revealed text just to pass validation. Content is plain final text; do not include PUT, CUT, diff headers, or line prefixes. Use one PatchEdit for a coherent function or block, then reread it. Host permissions, tag checks, path locks, and mutation failure limits still apply.`;
         case "Bash":
           return commandShellToolDescription(this.commandShell);
         case "Process":
@@ -3359,6 +3375,7 @@ export class DesktopAgentRuntime {
               operation: Type.Literal("replace"),
               startLine: Type.Number({ minimum: 1 }),
               endLine: Type.Number({ minimum: 1 }),
+              expectedText: Type.String({ description: "Exact original lines being replaced, without line prefixes. Preserve whitespace." }),
               content: Type.String(),
             }),
             Type.Object({
@@ -3370,6 +3387,7 @@ export class DesktopAgentRuntime {
               operation: Type.Literal("delete"),
               startLine: Type.Number({ minimum: 1 }),
               endLine: Type.Number({ minimum: 1 }),
+              expectedText: Type.String({ description: "Exact original lines being deleted, without line prefixes. Preserve whitespace." }),
             }),
           ]),
           {

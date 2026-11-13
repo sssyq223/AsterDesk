@@ -1401,6 +1401,7 @@ fn tool_edit(
         .map_err(|e| hashline::ToolError::new("TOOL_FAILED", format!("read failed: {e}")))?;
     let display = display_tool_path(root_kind, root, &resolved);
     let canonical = hashline::canonical_key(&resolved);
+    hashline::check_expected_ranges(&live, args.get("expectedRanges"))?;
     let (file, success) = hashline::apply_edit(
         &display,
         &canonical,

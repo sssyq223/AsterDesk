@@ -190,6 +190,7 @@ loses that. See
 | `EDIT_TAG_MISMATCH` | yes after a `Read` | tag does not hash the live file and drift recovery declined; carries the live tag and current content at the anchors |
 | `EDIT_TAG_UNKNOWN` | yes after a `Read` | tag is well-formed but the session recorded no such content for the path |
 | `EDIT_LINES_UNSEEN` | yes | anchors reference lines the session never displayed; carries the revealed content |
+| `EDIT_CONTENT_MISMATCH` | after correcting the target | PatchEdit original text differs at the requested range; correct the target and expectedText before retrying. No writes occur. |
 | `EDIT_PARSE_FAILED` | no | malformed op header, body row under a colonless header, missing body, or a `-`/context row; the host message identifies the required syntax when possible |
 | `EDIT_RANGE_INVALID` | no | reversed range, out-of-bounds line, overlapping ops, or duplicate anchor |
 | `EDIT_BLOCK_UNRESOLVED` | no | a `N*` locator did not resolve; message names the plain-range alternative |

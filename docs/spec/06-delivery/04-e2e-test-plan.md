@@ -23,6 +23,22 @@
 
 ## 1. Goals
 
+### PatchEdit original-text guard
+
+- Write a temporary file with a settings line, a helper declaration, and a
+  removable statement. Submit a valid settings replacement plus a deletion
+  whose original text is correct but whose line points at the helper.
+- Assert `EDIT_CONTENT_MISMATCH`, a bounded actual-line preview, and byte-for-byte
+  unchanged content for the entire batch. Correct the line and confirm both
+  changes land with CRLF/BOM preserved. Repeat with a wrong replacement range,
+  whitespace mismatch, blank lines, and line endings in expectedText.
+- Omit expectedText on replace/delete: reject before tools.execute. Pure inserts
+  still work. Existing unguarded Safe Edit and stale-tag tests remain green.
+- Automated: runtime.test.ts PatchEdit cases and Host hashline::guards tests
+  plus existing hashline/Edit tests. These use temporary files, no model or
+  installed application. No user sessions or projects are modified.
+
+
 ### Steering during foreground commands and explicit subagent waits
 
 - Start a foreground Bash command that unexpectedly remains active. Submit two

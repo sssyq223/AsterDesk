@@ -428,8 +428,9 @@ describe("DesktopAgentRuntime configuration matching", () => {
           startLine: 2,
           endLine: 3,
           content: "const value = 1;\nreturn value;",
+          expectedText: "const value = 0;\nreturn value;",
         },
-        { operation: "delete", startLine: 8, endLine: 8 },
+        { operation: "delete", startLine: 8, endLine: 8, expectedText: "obsolete();" },
       ],
     });
 
@@ -442,11 +443,46 @@ describe("DesktopAgentRuntime configuration matching", () => {
         path: "src/example.ts",
         tag: "ABCD",
         ops: expect.stringContaining("PUT 2.=3:"),
+        expectedRanges: [
+          { startLine: 2, endLine: 3, expectedText: "const value = 0;\nreturn value;" },
+          { startLine: 8, endLine: 8, expectedText: "obsolete();" },
+        ],
       },
     });
     expect(executeCall[1].args.ops).toContain("+const value = 1;");
     expect(executeCall[1].args.ops).toContain("CUT 8.=8");
     expect(executeCall[1].args.ops).not.toContain("+CUT");
+    await runtime.dispose();
+  });
+
+  it("rejects PatchEdit replace/delete without original text before host mutation", async () => {
+    const host = { call: vi.fn().mockResolvedValue({ entries: [] }) };
+    const runtime = createRuntime({ behaviorMode: "fast", host });
+    const tool = (runtime as any).toolCatalog.get("PatchEdit");
+    for (const operation of ["replace", "delete"]) {
+      const schema = tool.parameters.properties.changes.items.anyOf.find(
+        (item: any) => item.properties.operation.const === operation,
+      );
+      expect(schema.required).toContain("expectedText");
+      await expect(tool.execute(`missing-${operation}`, {
+        path: "sample.js", tag: "ABCD",
+        changes: [{ operation, startLine: 62, endLine: 62, content: "rise: 4.2," }],
+      })).rejects.toThrow("requires expectedText");
+    }
+    expect(host.call.mock.calls.some((call: unknown[]) => call[0] === "tools.execute")).toBe(false);
+    await runtime.dispose();
+  });
+
+  it("keeps pure PatchEdit insertions available without original text", async () => {
+    const host = { call: vi.fn().mockResolvedValue({ ok: true, entries: [], content: "done" }) };
+    const runtime = createRuntime({ behaviorMode: "fast", host });
+    await (runtime as any).toolCatalog.get("PatchEdit").execute("insert", {
+      path: "sample.js", tag: "ABCD",
+      changes: [{ operation: "insert", afterLine: 0, content: "// header" }],
+    });
+    expect(host.call.mock.calls.find((call: unknown[]) => call[0] === "tools.execute")?.[1]).toMatchObject({
+      toolName: "Edit", args: { ops: "PUT <1:\n+// header", expectedRanges: [] },
+    });
     await runtime.dispose();
   });
 

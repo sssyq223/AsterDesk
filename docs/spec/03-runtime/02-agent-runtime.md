@@ -180,6 +180,17 @@ containment, permission, tag/provenance, timeout, write-lock, and mutation
 failure guards. Plan and Goal never expose file mutation tools in either
 profile. Fast does not imply Auto permissions or unrestricted access.
 
+PatchEdit replace/delete changes require `expectedText`: the complete original
+inclusive range, without Read line prefixes. The runtime forwards all ranges as
+`expectedRanges` to Host Edit. Before applying any operation, the Host checks
+all originals against the same live bytes used for the edit. A mismatch rejects
+the entire batch with `EDIT_CONTENT_MISMATCH` and a bounded actual-line preview;
+there is no fuzzy match, automatic relocation, or partial write. The model must
+verify the intended target and correct both its coordinates and original text,
+including after a whole-file Write. Inserts do not remove text and need no
+original range. Legacy Safe Edit calls retain their line/tag contract.
+
+
 The parent and delegates receive the same execution strategy for their effective
 profile: a definition's explicit `fast` / `safe` overrides the parent, otherwise
 it inherits. Fast bounds exploration, moves to coherent implementation, uses

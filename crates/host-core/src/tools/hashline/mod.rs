@@ -4,10 +4,12 @@
 //! `tools::mod` can keep Read/Write/Grep/Edit as thin adapters.
 
 mod apply;
+mod guards;
 mod parse;
 mod store;
 mod tag;
 
+pub use guards::check_expected_ranges;
 pub use apply::{apply_edit, canonical_key, encode_success, record_post_write, ToolError};
 #[allow(unused_imports)]
 pub use parse::mv_dest;
