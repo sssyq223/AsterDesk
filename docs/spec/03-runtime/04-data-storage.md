@@ -98,6 +98,16 @@ commit does not remove historical review evidence.
 
 ### 2.1 Transcript files (D119)
 
+An indexed `Task` launch receipt is an exception to duplicate append no-ops:
+`session.appendMessage` may replace its `running` result with the same
+delegation's terminal snapshot. The session, stored message ID, tool call,
+Task name, arguments and delegation ID must match. Preserve the original
+position, creation time, call duration and attribution; invalidate cached
+transcript layouts after replacement. Replayed running receipts and terminal
+duplicates cannot reopen or append a completed delegation. Other tool results
+retain their existing duplicate-write behavior. This applies to namespaced
+tool IDs after cross-session collisions as well.
+
 `sessions/<sessionId>.jsonl` — first line is a session header, then one line
 per message; `seq` is implied by line order:
 

@@ -15856,6 +15856,17 @@ Contract: AssistantStatus accepts optional projectPath to query the shared Git w
   Live application drag verification is separate and must not close user tasks.
 
 
+#### E2E-SUBAGENT-terminal-snapshot-persistence
+
+- Delegate a short task while the parent continues working without TaskWait.
+  After the child finishes, switch away/back and reopen the session: its card
+  and detail header must retain the terminal outcome and frozen elapsed time.
+  Replay the launch receipt after settlement; verify one row, the same order,
+  and no reversion to running. Cover failed/stopped delegates and colliding
+  tool IDs in different sessions. Automated persistence coverage lives in
+  `sessions/task_snapshot.rs`; presentation/outbox coverage remains in the
+  desktop subagent topology and settlement persistence tests.
+
 #### E2E-UI-subagent-timeline-alignment
 
 - In the delegate detail timeline, check Read, Bash and thinking rows at

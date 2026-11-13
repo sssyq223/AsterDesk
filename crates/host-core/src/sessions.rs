@@ -11,6 +11,8 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 
+mod task_snapshot;
+
 pub const MODES: [&str; 3] = ["plan", "goal", "agent"];
 
 /// Maximum number of Unicode scalar values accepted for a user-defined title.
@@ -2328,7 +2330,8 @@ pub fn append_message(
     // durable result. Provider toolCallIds are not globally unique: a collision
     // with another session is remapped before any transcript write (D444).
     // A steering input reserves its preceding streaming assistant's position;
-    // only a terminal assistant snapshot may replace that provisional row.
+    // a terminal assistant snapshot replaces that provisional row. A Task
+    // receipt also accepts its background delegate's terminal result.
     if message_indexed(db, session_id, &record.id)? {
         if message.role == "assistant"
             && message.status.as_deref() != Some("streaming")
@@ -2345,6 +2348,7 @@ pub fn append_message(
                 params![session_id, record.id, text, record.is_error],
             )?;
         } else {
+            task_snapshot::refresh(db, session_id, &message, &record.id)?;
             return Ok(());
         }
     } else {
@@ -2353,6 +2357,7 @@ pub fn append_message(
                 let original_id = record.id.clone();
                 record.id = namespaced_message_id(session_id, &record.id);
                 if message_indexed(db, session_id, &record.id)? {
+                    task_snapshot::refresh(db, session_id, &message, &record.id)?;
                     return Ok(());
                 }
                 // Old hosts wrote JSONL then failed UNIQUE. Replaying that
