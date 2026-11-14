@@ -23,6 +23,17 @@
 
 ## 1. Goals
 
+### Transcript selected-text copying
+
+- Select an inline Windows path, right-click Copy, and assert clipboard text is
+  exactly that path. Clear/change selection after menu opening: Copy still uses
+  the captured range. Repeat with user text, code, multiline text longer than
+  1000 characters and significant leading/trailing whitespace.
+- Clear selection and reopen: Copy returns the whole message. A selection in a
+  different message must not override the clicked message. Existing edit/delete
+  and SideAsk actions remain unchanged. Automated isolated Chromium coverage:
+  `transcript-selection-copy.test.mjs`.
+
 ### PatchEdit original-text guard
 
 - Write a temporary file with a settings line, a helper declaration, and a
