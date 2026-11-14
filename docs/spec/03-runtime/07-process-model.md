@@ -307,6 +307,15 @@ selection. See [ADR tray-session-shortcuts](/adr/tray-session-shortcuts).
 
 ## Managed background command completion
 
+Completion envelopes are model-facing wake input, not human chat messages.
+Desktop transcript and composer queue projections suppress the full internal
+envelope, including already-persisted notices from older builds. No replacement
+notification bubble, editing controls, minimap entry or submitted-prompt runway
+is shown. The assistant's subsequent text and tools remain visible, with their
+own turn clock. The durable input and queue admission/permissions are unchanged.
+Legacy recognition requires the complete fixed envelope and a valid finite-task
+process shape; it is presentation compatibility, never an authorization signal.
+
 `Process.start` accepts `purpose: task | service`, defaulting to `task`.
 Finite tasks that exit (including nonzero exits) enter a bounded host-lifetime
 completion outbox. Services, explicit stops, failed launches and host shutdown

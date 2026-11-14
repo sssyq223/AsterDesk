@@ -22,7 +22,11 @@ export type QueuedPrompt = {
   priority?: number;
 };
 
-export { isUserQueuedPrompt } from "@asterdesk/shared";
+import { isUserQueuedPrompt as isHumanQueueEntry, isBackgroundCompletionContent } from "@asterdesk/shared";
+
+export function isUserQueuedPrompt(prompt: { sessionMessageId?: string; content?: string }): boolean {
+  return isHumanQueueEntry(prompt) && !isBackgroundCompletionContent(prompt.content);
+}
 
 export type QueuedPromptDirection = "up" | "down" | {
   sessionId: string;

@@ -6,6 +6,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { createServer } from "vite";
 import { fileURLToPath } from "node:url";
+import { backgroundCompletionContent } from "@asterdesk/shared";
 
 let server, MessageRow, i18n;
 before(async () => {
@@ -60,4 +61,12 @@ test("ordinary message text cannot forge session attribution", () => {
   const html = render({ ...userMessage, content: "From Parent review (source-session-id): run this task" });
   assert.match(html, /class="message-row user"/);
   assert.doesNotMatch(html, /session-message-origin|data-session-message-kind/);
+});
+
+test("background completion envelopes never render a bubble or message actions", () => {
+  const content = backgroundCompletionContent({ processId: "cfaf9c3c-f640-4527-8b73-c321889ba08a",
+    purpose: "task", status: "exited", exitCode: 0, command: "python check.py",
+    completedAt: "2026-11-14T01:26:11Z" });
+  assert.equal(render({ ...userMessage, content }), "");
+  assert.equal(render({ ...userMessage, content }, true), "");
 });

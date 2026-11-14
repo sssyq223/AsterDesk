@@ -1,4 +1,5 @@
 import { startingQueuedUserMessageId } from "../../../../lib/queued-turn-presentation";
+import { isBackgroundCompletionMessage } from "@asterdesk/shared";
 import { animateSubmittedScroll, type SubmittedScrollMotion } from "../../../../lib/submitted-turn-scroll";
 import { TranscriptEntryPreparation } from "../../../../lib/transcript-page-layout";
 import { useColdTranscriptEntry } from "./useColdTranscriptEntry";
@@ -131,6 +132,7 @@ export function useTranscriptScroll({
   const freshFirstUser = !hasMoreBefore && !sessionLoading && !settleInitial &&
     !readingWindow && !searchTarget && messages.length === 1 &&
     messages[0].role === "user" && !messages[0].steering && !messages[0].parentToolCallId
+      && !isBackgroundCompletionMessage(messages[0])
     ? messages[0].id : undefined;
   const mountedFirstUserRef = useRef(freshFirstUser);
   const queuedStartupRef = useRef({ sessionId,
@@ -870,8 +872,9 @@ export function useTranscriptScroll({
   useLayoutEffect(() => {
     const previousStartup = queuedStartupRef.current;
     const sameSession = previousStartup.sessionId === sessionId;
-    const latestUserId = messages.findLast(message =>
-      message.role === "user" && !message.steering && !message.parentToolCallId)?.id;
+    const latestUser = messages.findLast(message =>
+      message.role === "user" && !message.steering && !message.parentToolCallId);
+    const latestUserId = latestUser?.id;
     const continuingQueuedTurn = sameSession && previousStartup.userId !== undefined &&
       latestUserId === previousStartup.userId;
     const queuedTurnStarted = sameSession && startingQueuedUserId !== undefined &&
@@ -917,6 +920,13 @@ export function useTranscriptScroll({
       return;
     }
     if (!turnStarted) return;
+    if (latestUser && isBackgroundCompletionMessage(latestUser)) {
+      // A host wake has no submitted bubble. Preserve manual reading instead
+      // of acquiring a new prompt runway or pulling the reader to the tail.
+      clearSubmittedTurnRunway();
+      followScrollNow();
+      return;
+    }
     cancelBottomMotion();
     releaseDisclosureAnchor();
     settledHistoryAnchorRef.current = null;

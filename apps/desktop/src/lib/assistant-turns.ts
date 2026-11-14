@@ -4,7 +4,7 @@ import type {
   MessageUsage,
   UiMessage,
 } from "@asterdesk/shared";
-import { hostedSearchRounds } from "@asterdesk/shared";
+import { hostedSearchRounds, isBackgroundCompletionMessage } from "@asterdesk/shared";
 import { isDelegationStartTool } from "./tool-display";
 
 export type AssistantActivityItem =
@@ -219,9 +219,10 @@ export function buildTranscriptEntries(
   const runs = collectSubagentRuns(messages);
   // Delegate rows are not transcript rows of their own: they hang off their
   // `Task` call, so they stay out of the turn stream and the minimap.
-  const visible = messages.filter(
+  const timeline = messages.filter(
     (message) => !message.parentToolCallId && isVisibleMessage(message),
   );
+  const visible = timeline.filter((message) => !isBackgroundCompletionMessage(message));
   const entries: TranscriptEntry[] = [];
   let turn: AssistantTurnEntry | undefined;
   let request: UiMessage | undefined;
@@ -257,6 +258,13 @@ export function buildTranscriptEntries(
   };
 
   const appendMessage = (message: UiMessage) => {
+    if (isBackgroundCompletionMessage(message)) {
+      // Retain the wake's turn boundary/clock, but never render a user bubble,
+      // minimap item or spacer for its model-facing transport envelope.
+      turn = undefined;
+      request = message;
+      return;
+    }
     if (message.role === "user" && message.steering && (turn || request)) {
       // Guidance can arrive before even the first empty assistant frame.
       // Keep it under the clock of the request it continues.
@@ -317,7 +325,7 @@ export function buildTranscriptEntries(
     return;
 
   };
-  for (const message of visible) {
+  for (const message of timeline) {
     appendMessage(message);
   }
 

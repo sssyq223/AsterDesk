@@ -1,15 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { register } from "node:module";
 import test from "node:test";
-import ts from "typescript";
 import { AgentHost } from "@asterdesk/agent-host";
 
-const exports = {};
-new Function("exports", ts.transpileModule(readFileSync(new URL(
-  "../electron/main/runtime/process-completion-delivery.ts", import.meta.url), "utf8"), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-}).outputText)(exports);
-const { createProcessCompletionDelivery } = exports;
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { createProcessCompletionDelivery } = await import("../electron/main/runtime/process-completion-delivery.ts");
 const owner = { subject: "desktop", roles: ["owner"], pairedDevice: true };
 const completion = (id = "job", sessionId = "source") => ({ sessionId, process: {
   processId: id, purpose: "task", status: "exited", exitCode: 0,
