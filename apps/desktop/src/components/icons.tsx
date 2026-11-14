@@ -91,6 +91,7 @@ import {
   Smile,
   Sparkles,
   Square,
+  SquarePlay,
   Star,
   Sun,
   Target,
@@ -155,6 +156,7 @@ function icon(Lucide: LucideIcon) {
 export const IconPlus = icon(Plus);
 export const IconPower = icon(Power);
 export const IconPlay = icon(Play);
+export const IconSquarePlay = icon(SquarePlay);
 export const IconBookOpen = icon(BookOpen);
 /** Paste-from-clipboard actions (MCP config import). */
 export const IconClipboard = icon(ClipboardPaste);

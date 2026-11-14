@@ -528,6 +528,7 @@ export const ActivityGroup = memo(function ActivityGroup({
     <ToolActionIcon
       action={getToolAction(liveLatestTool.message.toolName)}
       sessionAction={getSessionTaskAction(liveLatestTool.message.toolName, liveLatestTool.message.toolArgs)}
+      processAction={getProcessToolAction(liveLatestTool.message.toolName, liveLatestTool.message.toolArgs)}
       browserAction={getBrowserToolAction(
         liveLatestTool.message.toolName,
         liveLatestTool.message.toolArgs,
@@ -552,6 +553,7 @@ export const ActivityGroup = memo(function ActivityGroup({
     <ToolActionIcon
       action={getToolAction(latestTool.message.toolName)}
       sessionAction={getSessionTaskAction(latestTool.message.toolName, latestTool.message.toolArgs)}
+      processAction={getProcessToolAction(latestTool.message.toolName, latestTool.message.toolArgs)}
       browserAction={getBrowserToolAction(
         latestTool.message.toolName,
         latestTool.message.toolArgs,

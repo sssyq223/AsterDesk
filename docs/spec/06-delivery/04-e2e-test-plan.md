@@ -15945,6 +15945,10 @@ an explicit isolated investigation, not an always-running product feature.
 
 ### Finite background process completion
 
+- Process start rows and single-action folded groups show SquarePlay while
+  starting and after launch. Mixed settled tool groups retain their tools icon;
+  foreground Bash keeps its terminal icon. Check embedded subagent groups too.
+
 - Idle and queued completions wake the model without a user bubble or composer
   queue card. Reload legacy completion history: internal JSON/instructions remain
   hidden while assistant text/tools and separate response clocks remain intact.

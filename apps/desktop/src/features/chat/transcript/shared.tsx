@@ -32,6 +32,7 @@ import { isHtmlFilePath } from "../../../lib/chat-links";
 import type { SourcePositionProps } from "../../../lib/markdown-source";
 import {
   getToolAction,
+  type getProcessToolAction,
   type BrowserToolAction,
   type SessionTaskAction,
   type ToolAction,
@@ -69,6 +70,7 @@ import {
   IconSheet,
   IconSparkles,
   IconCommandTerminal,
+  IconSquarePlay,
   IconVideo,
   IconWrench,
 } from "../../../components/icons";
@@ -381,17 +383,20 @@ function BrowserSiteIcon({ favicon }: { favicon?: string }) {
 export function ToolActionIcon({
   action,
   sessionAction,
+  processAction,
   browserAction,
   favicon,
 }: {
   action: ToolAction;
   sessionAction?: SessionTaskAction | null;
+  processAction?: ReturnType<typeof getProcessToolAction>;
   /** Browser calls are classified as fetch for summaries, but deserve the
    * browser glyph so the transcript makes the operation source obvious. */
   browserAction?: BrowserToolAction | null;
   favicon?: string;
 }) {
   const props = { size: 15, "aria-hidden": true };
+  if (processAction === "start") return <IconSquarePlay {...props} />;
   switch (sessionAction) {
     case "wait": return <IconClock {...props} />;
     case "spawn": return <IconNetwork {...props} />;

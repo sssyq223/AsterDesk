@@ -674,6 +674,10 @@ and give plain tool blocks a fill in light only.
 
 ### 7.1 Icon set
 
+Managed background-process start rows use the SquarePlay glyph at the shared
+tool-icon size, stroke and color. Single-action folded groups use the same glyph;
+mixed-action settled groups retain the generic tools glyph.
+
 - **Primary:** Lucide (SVG, MIT license, 24×24 default grid)
 - **Alternative:** Heroicons v2 (outline variant)
 - Never mix both in the same surface — pick one per implementation file
