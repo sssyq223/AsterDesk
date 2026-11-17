@@ -304,35 +304,3 @@ only the last organization copy, which is replaced after renderer bootstrap.
 Menu command readiness is acknowledged after bootstrap's initial navigation,
 so a tray click cannot be overwritten by the startup draft or pending-plan
 selection. See [ADR tray-session-shortcuts](/adr/tray-session-shortcuts).
-
-## Managed background command completion
-
-Completion envelopes are model-facing wake input, not human chat messages.
-Desktop transcript and composer queue projections suppress the full internal
-envelope, including already-persisted notices from older builds. No replacement
-notification bubble, editing controls, minimap entry or submitted-prompt runway
-is shown. The assistant's subsequent text and tools remain visible, with their
-own turn clock. The durable input and queue admission/permissions are unchanged.
-Legacy recognition requires the complete fixed envelope and a valid finite-task
-process shape; it is presentation compatibility, never an authorization signal.
-
-`Process.start` accepts `purpose: task | service`, defaulting to `task`.
-Finite tasks that exit (including nonzero exits) enter a bounded host-lifetime
-completion outbox. Services, explicit stops, failed launches and host shutdown
-never generate follow-up work. Existing calls omitting purpose now use task
-semantics; persistent servers/watchers must explicitly select service.
-
-The desktop adapter checks the outbox every two seconds while the host and
-agent bridge are available. It submits each notice to the existing Agent Host
-session queue using a stable process-specific idempotency key. Idle sessions
-resume; busy sessions receive it after earlier queued input. Current permission
-and admission policies remain authoritative. Queue-full/unavailable errors
-retain the notice; acknowledgement occurs only after admission. Unacknowledged
-records cannot be evicted to make room for new processes. A deleted session's
-notice is discarded. Old host generations cannot submit new follow-ups.
-
-A notice identifies the process, command, exit code and log paths and asks the
-model to inspect redirected output before reporting results, without relaunching
-the command. It grants no extra permissions. Processes and unadmitted notices
-still do not survive host/app restart. Admitted busy-session entries use the
-existing durable queue and its restart hold policy; no execution is replayed.

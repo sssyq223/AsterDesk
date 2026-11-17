@@ -2834,19 +2834,6 @@ async fn handle_request(
         // The Host-owned turn queue (D375 / ADR 0213). Entries are durable so
         // a restart restores them in order; the Agent Host decides when one
         // starts, never the store.
-        // Private desktop adapter outbox; not an agent tool or remote API.
-        "process.pendingCompletions" => {
-            let registry = state.lock().await.processes.clone();
-            Ok(json!({ "completions": registry.pending_completions() }))
-        }
-        "process.ackCompletion" => {
-            let session = params.get("sessionId").and_then(Value::as_str)
-                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
-            let id = params.get("processId").and_then(Value::as_str)
-                .ok_or_else(|| rpc_err(1002, "processId required", "INVALID_PARAMS"))?;
-            let registry = state.lock().await.processes.clone();
-            Ok(json!({ "acknowledged": registry.acknowledge_completion(session, id) }))
-        }
         "session.queuePush" => {
             let input: turn_queue::QueuedTurnInput = serde_json::from_value(params.clone())
                 .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;

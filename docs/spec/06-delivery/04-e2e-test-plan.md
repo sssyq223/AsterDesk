@@ -15943,34 +15943,11 @@ The CPU/memory/RPC/guest-probe recorder was removed on 2026-11-13. Use the
 transcript displacement scenario above for text jumps; browser profiling remains
 an explicit isolated investigation, not an always-running product feature.
 
-### Finite background process completion
+### Background process start rows
 
 - Process start rows and single-action folded groups show SquarePlay while
   starting and after launch. Mixed settled tool groups retain their tools icon;
   foreground Bash keeps its terminal icon. Check embedded subagent groups too.
-
-- Idle and queued completions wake the model without a user bubble or composer
-  queue card. Reload legacy completion history: internal JSON/instructions remain
-  hidden while assistant text/tools and separate response clocks remain intact.
-  Automatic wakes do not acquire submitted-prompt spacing or override manual
-  reading. Malformed envelopes, ordinary text and collaboration keep their normal
-  presentation. Checks: background-completion-presentation.test.mjs and
-  session-message-presentation.test.mjs, alongside delivery admission tests.
-
-- In an isolated host profile, launch finite Process tasks with default/task
-  purpose and both zero/nonzero exits. Verify pending completion records are
-  retained across reads, scoped acknowledgements clear them, and replaying the
-  same launch does not relaunch or create another notice.
-- Run a service with explicit service purpose and stop a task explicitly;
-  neither should produce follow-up work. Host shutdown must suppress notices.
-- Feed completions through the desktop delivery adapter and real Agent Host:
-  idle sessions start once; busy sessions queue behind prior user input and
-  start after turn completion. Permissions remain unchanged. Test queue-full,
-  bridge-unavailable and acknowledgement failures, deleted sessions and stale
-  host generations without dropping or duplicating admitted work.
-- Automated: process_host.rs (production Windows runner), tools::process and
-  rpc::process_tests, desktop process-completion-delivery.test.mjs, runtime
-  Process builtin lifecycle and tool-guidance tests. No user profile is used.
 
 ### Image-viewing tool labels and icon
 

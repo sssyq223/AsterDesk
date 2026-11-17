@@ -72,4 +72,3 @@ export * from "./sidebar-snapshot.js";
 export * from "./sidebar-preferences.js";
 
 export * from "./assistant-tasks.js";
-export * from "./background-completion.js";

@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
-import { backgroundCompletionContent, isBackgroundCompletionMessage } from '@asterdesk/shared';
 register(new URL('./helpers/ts-import-hooks.mjs', import.meta.url));
 const { queuedTurnStartingMessage, startingQueuedUserMessageId } = await import('../src/lib/queued-turn-presentation.ts');
 const { reconcileUserMessageEvent } = await import('../src/lib/session-transcript.ts');
@@ -23,29 +22,10 @@ function effectContaining(text) {
 const start = effectContaining('const turnStarted =');
 const position = effectContaining('const position = () =>');
 const user = id => ({ id, role: 'user', content: id, createdAt: '2026-10-27T09:00:00Z', status: 'complete' });
-
-test('automatic completion wakes preserve manual reading and never place a submitted bubble', () => {
-  for (const manual of [false, true]) {
-    const f = fixture();
-    f.scope.userReleasedFollowRef.current = manual;
-    f.scope.pinnedRef.current = !manual;
-    const notice = { ...user('wake'), content: backgroundCompletionContent({
-      processId: 'cfaf9c3c-f640-4527-8b73-c321889ba08a', purpose: 'task', status: 'exited',
-      exitCode: 0, command: 'python check.py', completedAt: '2026-11-14T01:26:11Z',
-    }) };
-    f.render([queuedTurnStartingMessage(notice)]);
-    f.render([notice], true);
-    assert.equal(f.placements, 0);
-    assert.equal(f.scope.submittedTurnActiveRef.current, false);
-    assert.equal(f.scope.userReleasedFollowRef.current, manual);
-    assert.equal(f.scope.pinnedRef.current, !manual);
-  }
-});
 function fixture(initialRunning = false) {
   const ref = current => ({ current });
   let placements = 0, clears = 0;
   const scope = {
-    isBackgroundCompletionMessage,
     sessionId: 's1', paneVisible: true, readingWindow: false, sessionLoading: false,
     messages: [], startingQueuedUserId: undefined, presentingTurn: initialRunning,
     queuedStartupRef: ref({ sessionId: 's1', userId: undefined, messages: [], acceptingSubmission: true }), wasRunningRef: ref(initialRunning),

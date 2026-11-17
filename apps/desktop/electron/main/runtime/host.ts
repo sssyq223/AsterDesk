@@ -7,7 +7,6 @@ import type { PluginRuntime } from "../plugin-runtime";
 import type { UserMcpRuntime } from "../user-mcp";
 import type { RuntimeState } from "./context";
 import type { FinishTurn } from "./plans";
-import { createProcessCompletionDelivery } from "./process-completion-delivery";
 
 export type HostRuntimeDependencies = {
   runtimeState: RuntimeState;
@@ -74,16 +73,6 @@ export function createHostRuntime({
   startHost: () => Promise<void>;
 } {
   const wireHost = (h: HostProcess) => {
-  const completions = createProcessCompletionDelivery({
-    host: h,
-    isCurrent: () => runtimeState.host === h && !isQuitting(),
-    getQueue: () => runtimeState.sidecar ? runtimeState.agentHostBridge?.queue ?? null : null,
-    onError: (error) => logger.app("runtime", "warn", "background task completion delivery deferred", { data: String(error) }),
-  });
-  // The bounded host outbox also covers completion before the bridge is ready
-  // and queue-full retries. No renderer or selected-session state is involved.
-  const completionTimer = setInterval(() => { void completions.drain(); }, 2000);
-  completionTimer.unref();
 
   h.onNotification((method, params) => {
     // Notifications from a previous host generation must never reach the
@@ -325,8 +314,6 @@ export function createHostRuntime({
     }
   });
   h.onExit(({ code, signal, intentional }) => {
-    clearInterval(completionTimer);
-    completions.dispose();
     if (runtimeState.host !== h) return;
     logger.flushChild("host");
     runtimeState.host = null;

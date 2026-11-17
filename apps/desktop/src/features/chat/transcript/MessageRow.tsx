@@ -12,7 +12,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { UiMessage } from "@asterdesk/shared";
-import { isBackgroundCompletionMessage } from "@asterdesk/shared";
 import { useOpenChatFileRef } from "../../../hooks/use-preview-target";
 import { splitChatText } from "../../../lib/chat-links";
 import { useAppStore } from "../../../stores/app-store";
@@ -148,7 +147,6 @@ export const MessageRow = memo(function MessageRow({
       }),
     });
   };
-  if (isBackgroundCompletionMessage(message)) return null;
   return <><AssistantTimeMarker messageId={message.id} /><MessageFrame
     rowProps={{ ref: messageRowRef, className: `message-row ${isSessionMessage ? "session-message" : isUser ? "user" : message.role}${conversationBreak ? " conversation-user-break" : ""}`,
       "data-minimap-id": message.id, "data-message-id": message.id, "data-row-role": isSessionMessage ? undefined : "user",

@@ -26,7 +26,6 @@ struct Entry {
     stop: watch::Sender<bool>,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
-    completion_pending: bool,
 }
 
 fn active(state: &Value) -> bool {
@@ -41,40 +40,6 @@ fn error(code: &str, text: impl Into<String>) -> (String, String) {
 }
 
 impl ProcessRegistry {
-    /// Host-lifetime outbox: retain terminal task records until the normal
-    /// session queue has admitted the completion notice. Services never wake AI.
-    pub fn pending_completions(&self) -> Vec<Value> {
-        let registry = self.0.lock().unwrap();
-        if registry.closed {
-            return Vec::new();
-        }
-        let mut pending: Vec<Value> = registry.entries.values()
-            .filter(|entry| entry.completion_pending)
-            .map(|entry| json!({"sessionId": entry.session, "process": entry.state.borrow().clone()}))
-            .collect();
-        pending.sort_by_key(|entry| {
-            entry["process"]["completedAt"]
-                .as_str()
-                .unwrap_or_default()
-                .to_owned()
-        });
-        pending
-    }
-
-    pub fn acknowledge_completion(&self, session: &str, id: &str) -> bool {
-        let mut registry = self.0.lock().unwrap();
-        let Some(entry) = registry
-            .entries
-            .get_mut(id)
-            .filter(|entry| entry.session == session)
-        else {
-            return false;
-        };
-        let pending = entry.completion_pending;
-        entry.completion_pending = false;
-        pending
-    }
-
     pub fn shutdown(&self) {
         let mut registry = self.0.lock().unwrap();
         registry.closed = true;
@@ -210,17 +175,6 @@ impl ProcessRegistry {
     ) -> Result<Value, (String, String)> {
         let options =
             options.ok_or_else(|| error("INVALID_ARGUMENT", "Validated command shell required"))?;
-        let purpose = match args.get("purpose") {
-            None => "task",
-            Some(value) if value == "task" => "task",
-            Some(value) if value == "service" => "service",
-            _ => {
-                return Err(error(
-                    "INVALID_ARGUMENT",
-                    "Process purpose must be task or service",
-                ))
-            }
-        };
         let command = args["command"]
             .as_str()
             .filter(|v| !v.trim().is_empty())
@@ -245,7 +199,7 @@ impl ProcessRegistry {
         let id = uuid::Uuid::new_v4().to_string();
         let log_dir = scratch.join("processes").join(&id);
         let (stop_tx, stop_rx) = watch::channel(false);
-        let initial = json!({"processId":id,"status":"starting","command":command,"purpose":purpose,
+        let initial = json!({"processId":id,"status":"starting","command":command,
             "startedAt":chrono::Utc::now().to_rfc3339(),"lifetime":"host","readiness":"not_checked",
             "commandShellId":options.command_shell_id,"cwd":root,
             "stdoutPath":log_dir.join("stdout.log"),"stderrPath":log_dir.join("stderr.log"),
@@ -283,7 +237,7 @@ impl ProcessRegistry {
                 let oldest = registry
                     .entries
                     .iter()
-                    .filter(|(_, e)| !active(&e.state.borrow()) && !e.completion_pending)
+                    .filter(|(_, e)| !active(&e.state.borrow()))
                     .min_by_key(|(_, e)| {
                         e.state.borrow()["startedAt"]
                             .as_str()
@@ -293,11 +247,6 @@ impl ProcessRegistry {
                     .map(|(id, _)| id.clone());
                 if let Some(id) = oldest {
                     registry.entries.remove(&id);
-                } else {
-                    return Err(error(
-                        "PROCESS_LIMIT",
-                        "Process records are awaiting completion delivery",
-                    ));
                 }
             }
             registry.entries.insert(
@@ -309,7 +258,6 @@ impl ProcessRegistry {
                     stop: stop_tx,
                     stdout: Vec::new(),
                     stderr: Vec::new(),
-                    completion_pending: false,
                 },
             );
         }
@@ -438,9 +386,6 @@ impl ProcessRegistry {
         for log in &mut logs {
             let _ = log.file.flush().await;
         }
-        // Publish terminal state and its outbox ownership atomically with
-        // respect to admission/eviction, so a fast new start cannot evict it.
-        let mut registry = self.0.lock().unwrap();
         status.send_modify(|s| {
             s["status"] = json!(if failure.is_some() {
                 "failed"
@@ -457,11 +402,6 @@ impl ProcessRegistry {
                 s["error"] = json!(error);
             }
         });
-        if !registry.closed && !stopped {
-            if let Some(entry) = registry.entries.get_mut(&id) {
-                entry.completion_pending = status.borrow()["purpose"] == "task";
-            }
-        }
     }
 
     async fn capture(
@@ -522,110 +462,6 @@ mod tests {
 
     fn options() -> BashExecutionOptions {
         BashExecutionOptions::local(shell::default_shell_id().into(), None)
-    }
-
-    #[tokio::test]
-    async fn process_completion_outbox_retains_tasks_until_owner_acknowledges() {
-        let dir = tempfile::tempdir().unwrap();
-        let registry = ProcessRegistry::default();
-        #[cfg(windows)]
-        let command = "Write-Output DONE; exit 0";
-        #[cfg(not(windows))]
-        let command = "echo DONE; exit 0";
-        for (key, purpose, exit) in [
-            ("default", None, 0),
-            ("task", Some("task"), 7),
-            ("service", Some("service"), 0),
-        ] {
-            let mut args = json!({"action":"start","command":command.replace("exit 0", &format!("exit {exit}"))});
-            if let Some(purpose) = purpose {
-                args["purpose"] = json!(purpose);
-            }
-            let started = call(&registry, dir.path(), "owner", key, args.clone()).await;
-            assert!(started.ok, "{started:?}");
-            let id = started.content["processId"].as_str().unwrap();
-            tokio::time::timeout(Duration::from_secs(15), async {
-                loop {
-                    let done = {
-                        let guard = registry.0.lock().unwrap();
-                        let entry = &guard.entries[id];
-                        !active(&entry.state.borrow())
-                            && (purpose == Some("service") || entry.completion_pending)
-                    };
-                    if done {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-            })
-            .await
-            .unwrap();
-            if purpose == Some("service") {
-                assert!(registry.pending_completions().is_empty());
-            } else {
-                let pending = registry.pending_completions();
-                assert_eq!(pending.len(), 1);
-                assert_eq!(pending[0]["sessionId"], "owner");
-                assert_eq!(pending[0]["process"]["exitCode"], exit);
-                assert_eq!(pending[0]["process"]["purpose"], "task");
-                assert_eq!(pending, registry.pending_completions());
-                assert!(!registry.acknowledge_completion("other", id));
-                let replay = call(&registry, dir.path(), "owner", key, args).await;
-                assert_eq!(replay.content["processId"], id);
-                assert_eq!(registry.pending_completions().len(), 1);
-                assert!(registry.acknowledge_completion("owner", id));
-                assert!(!registry.acknowledge_completion("owner", id));
-                assert!(registry.pending_completions().is_empty());
-            }
-        }
-        let bad = call(
-            &registry,
-            dir.path(),
-            "owner",
-            "invalid",
-            json!({"action":"start","command":command,"purpose":"unknown"}),
-        )
-        .await;
-        assert_eq!(bad.error_code.as_deref(), Some("INVALID_ARGUMENT"));
-        registry.shutdown();
-        assert!(registry.pending_completions().is_empty());
-    }
-
-    #[tokio::test]
-    async fn process_outbox_prevents_eviction_until_acknowledged() {
-        let dir = tempfile::tempdir().unwrap();
-        let registry = ProcessRegistry::default();
-        {
-            let mut guard = registry.0.lock().unwrap();
-            for index in 0..MAX_RECORDS {
-                let (state, _) = watch::channel(
-                    json!({"status":"exited","purpose":"task","startedAt":index.to_string()}),
-                );
-                let (stop, _) = watch::channel(false);
-                guard.entries.insert(
-                    index.to_string(),
-                    Entry {
-                        session: "owner".into(),
-                        call: format!("old-{index}"),
-                        state,
-                        stop,
-                        stdout: Vec::new(),
-                        stderr: Vec::new(),
-                        completion_pending: true,
-                    },
-                );
-            }
-        }
-        let args = json!({"action":"start","command":"echo DONE","purpose":"service"});
-        let blocked = call(&registry, dir.path(), "owner", "new", args.clone()).await;
-        assert_eq!(blocked.error_code.as_deref(), Some("PROCESS_LIMIT"));
-        assert_eq!(registry.pending_completions().len(), MAX_RECORDS);
-        assert!(registry.acknowledge_completion("owner", "0"));
-        let admitted = call(&registry, dir.path(), "owner", "new", args).await;
-        assert!(admitted.ok);
-        assert_eq!(registry.0.lock().unwrap().entries.len(), MAX_RECORDS);
-        assert_eq!(registry.pending_completions().len(), MAX_RECORDS - 1);
-        registry.shutdown();
     }
 
     async fn call(
@@ -825,7 +661,6 @@ mod tests {
                 stop,
                 stdout: Vec::new(),
                 stderr: Vec::new(),
-                completion_pending: false,
             },
         );
         let mut logs = [

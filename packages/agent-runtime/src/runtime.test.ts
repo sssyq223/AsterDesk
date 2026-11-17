@@ -11649,9 +11649,6 @@ describe("Process builtin lifecycle", () => {
       expect(process).toBeDefined();
       expect(process.parameters.properties.action.anyOf.map((s:any)=>s.const)).toEqual(["start","status","logs","stop","list"]);
       expect(process.description).toContain("does not mean service readiness");
-      expect(process.parameters.properties.purpose.anyOf.map((s:any)=>s.const)).toEqual(["task","service"]);
-      expect(process.description).toContain("automatically queues a follow-up");
-      expect(process.description).toContain("service for persistent servers/watchers");
       expect((agent as any).agent.state.systemPrompt).toContain("clean up owned descendants");
       expect((plan as any).agent.state.tools.some((tool:any)=>tool.name==="Process")).toBe(false);
     } finally { await agent.dispose(); await plan.dispose(); }

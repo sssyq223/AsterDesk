@@ -19,7 +19,7 @@ export function commandShellGuidance(shell: CommandShellOption, scratchDir?: str
     syntax,
     "Bash completion, timeout and abort clean up owned descendants. Start-Process, hidden windows and redirected output do not detach ownership.",
     !tools || tools.has("Process")
-      ? "For a persistent server or watcher use Process start with purpose service and a foreground command. For finite background work use purpose task (default); completion automatically queues a follow-up in this session. Process runs until explicit stop, command exit or app/host exit."
+      ? "For a persistent server or watcher use Process start with a foreground command. Process runs until explicit stop, command exit or app/host exit."
       : "No Process tool is available to this delegate. If a persistent service is required, report that prerequisite to the main agent; do not attempt WMI or other detachment workarounds.",
     tools
       ? "A running taskId is not completion. Use Bash action wait/status/stop with that taskId; never relaunch the command just to collect output. Wait polls are bounded to 10 seconds."
@@ -30,7 +30,7 @@ export function commandShellGuidance(shell: CommandShellOption, scratchDir?: str
 
 export function commandShellToolDescription(shell: CommandShellOption, tools?: ReadonlySet<string>): string {
   const persistent = !tools || tools.has("Process")
-    ? "Use Process (purpose service) for persistent servers."
+    ? "Use Process for persistent servers."
     : "Persistent services require the main agent; this delegate has no Process tool.";
   return `Run a non-interactive ${shell.label} command in the workspace root using ${shell.dialect} syntax. A running taskId can be queried with action wait/status/stop. ${persistent}`;
 }

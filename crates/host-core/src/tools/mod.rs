@@ -2856,12 +2856,11 @@ pub fn builtin_tool_defs() -> Value {
         },
         {
             "name": "Process",
-            "description": "Manage this session's host-owned background commands: start, status, logs, stop, list. Start uses purpose task by default for finite work, automatically queuing a completion follow-up. Use purpose service for persistent servers/watchers without follow-up. Explicit stop and host shutdown do not wake the AI. Start runs a foreground command and returns immediately; do not shell-background or detach it. Processes survive tool completion, turn stop and session switching, but stop on host/app exit. Use the opaque processId, never an arbitrary PID. Running is not service readiness: inspect logs and separately verify the endpoint. Logs are bounded tails and on-disk logs wrap at 1 MiB per stream.",
+            "description": "Manage this session's host-owned background commands: start, status, logs, stop, list. Start runs a foreground server/watcher command and returns immediately; do not shell-background or detach it. Processes survive tool completion, turn stop and session switching, but stop on host/app exit. Use the opaque processId, never an arbitrary PID. Running is not service readiness: inspect logs and separately verify the endpoint. Logs are bounded tails and on-disk logs wrap at 1 MiB per stream.",
             "risk": "high",
             "parameters": {"type":"object","properties":{
                 "action":{"type":"string","enum":["start","status","logs","stop","list"]},
                 "command":{"type":"string"},"processId":{"type":"string"},
-                "purpose":{"type":"string","enum":["task","service"],"default":"task"},
                 "maxBytes":{"type":"integer","minimum":1,"maximum":65536}
             },"required":["action"]}
         },
