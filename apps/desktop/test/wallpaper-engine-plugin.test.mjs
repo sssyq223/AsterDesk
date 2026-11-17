@@ -357,9 +357,13 @@ test("does not double ambient or cursor light for duplicate Add31 lit layers", (
     patch.includes("duplicate normal and Add31 LIGHTING stacks")));
 });
 
-test("keeps wallpaper transcripts below the translucent conversation toolbar", () => {
-  assert.match(baseStyles, /\.chat-surface\s*> \.session-panes\s*\{\s*padding-top:\s*var\(--ds-toolbar-height\);/s);
-  assert.match(baseStyles, /\.chat-surface\s*> \.session-panes\s*\.thread-content\s*\{\s*padding-top:\s*20px;/s);
+test("keeps wallpaper transcripts clear of both translucent chrome bands", () => {
+  assert.match(baseStyles, /\.chat-surface\s*> \.session-panes\s*\{\s*padding-top:\s*var\(--ds-toolbar-height\);[^}]*padding-bottom:\s*var\(--composer-dock-height,/s);
+  assert.match(baseStyles, /\.chat-surface\s*> \.session-panes\s*\.thread-content\s*\{\s*padding-top:\s*20px;[^}]*padding-bottom:\s*calc\(8px \+ var\(--submitted-turn-runway, 0px\)\);/s);
+  // The dock's own plate stays transparent in wallpaper mode, so the reserved
+  // band is the only thing hiding scrolled rows. Reinstating an opaque plate
+  // would defeat the wallpaper; dropping the band is what let text leak.
+  assert.match(composerStyles, /\.app-shell:has\(\.app-scenic-backdrop\[data-active="true"\]\)[\s\S]*?\.composer-dock-docked\s*\{\s*background:\s*transparent;/s);
 });
 
 test("probes the local scene.pkg index and confirms the bundled WebWallGL payload", async (t) => {

@@ -228,14 +228,18 @@ input[type="number"]::-webkit-inner-spin-button {
   background: transparent;
 }
 
-/* The conversation toolbar is intentionally translucent in wallpaper mode.
-   Reserve its real layout band so scrolled transcript rows cannot paint below
-   that translucent chrome. The ordinary opaque shell keeps its existing
-   overlay layout. */
+/* The conversation toolbar and the composer are both translucent in wallpaper
+   mode, so neither can be relied on to hide what scrolls underneath it. Reserve
+   each real layout band instead: the transcript viewport then ends above the
+   chrome and no row can paint below it. The ordinary opaque shell keeps its
+   existing overlay layout, where the dock's opaque plate does that masking. */
 .app-shell:has(.app-scenic-backdrop[data-active="true"])
   .chat-surface
   > .session-panes {
   padding-top: var(--ds-toolbar-height);
+  /* The dock is taller than the composer box it centres (side rails, queue
+     rows, the changes summary), so its whole band has to leave the viewport. */
+  padding-bottom: var(--composer-dock-height, 228px);
 }
 
 .app-shell:has(.app-scenic-backdrop[data-active="true"])
@@ -243,6 +247,10 @@ input[type="number"]::-webkit-inner-spin-button {
   > .session-panes
   .thread-content {
   padding-top: 20px;
+  /* The band is reserved by the container now. Keeping the in-content dock
+     reserve as well would open a second, empty dock-height gap under the last
+     message. Only the submitted-turn runway still belongs to the content. */
+  padding-bottom: calc(8px + var(--submitted-turn-runway, 0px));
 }
 
 .app-shell:has(.app-scenic-backdrop[data-active="true"]) .sidebar {
