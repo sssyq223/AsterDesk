@@ -1963,7 +1963,8 @@ function estimateToolTokenUsage(
   const toolRow = {
     id: toolCallId,
     role: "tool" as const,
-    content: safeJson(result),
+    // toolResultFromUi reads toolResult, never this display-only field.
+    content: "",
     createdAt: new Date(timestamp).toISOString(),
     toolCallId,
     toolName,
@@ -2218,6 +2219,8 @@ export class DesktopAgentRuntime {
   /** Steering messages that carry an explicit yield and are not yet consumed. */
   private yieldSteering = new Set<string>();
   private pendingCommands = new PendingCommands();
+  // Yielded command handles/results live only in this runtime, even after completion.
+  private hasRetainedCommand = false;
 
   /** A still-unconsumed steering message that carried an explicit yield. */
   private hasPendingYieldSteering(): boolean {
@@ -3712,6 +3715,7 @@ export class DesktopAgentRuntime {
                 : await this.pendingCommands.start(randomUUID(), executeHost,
                     () => this.host.call("tools.abort", { sessionId: this.sessionId, toolCallId }),
                     signal, wait.signal, () => cleanup(true), String((params as Record<string, unknown>).command));
+              if (isRecord(result.content) && result.content.taskId) this.hasRetainedCommand = true;
               if (progress && isRecord(result.content) && result.content.taskId) {
                 result = { ...result, content: { ...result.content, output: progress } };
               }
@@ -10061,6 +10065,24 @@ export class DesktopAgentRuntime {
     // enclosing run has unwound; a slow/non-cooperative tool may delay this.
     await this.activeRun?.catch(() => undefined);
     await this.pendingCommands.settle();
+  }
+
+  /** Release only state that can be reconstructed from durable session history. */
+  canHibernate(): boolean {
+    return !this.disposed && !this.activeRun && !this.agent.state.isStreaming &&
+      !this.agentActivity && !this.compactionInProgress && !this.compactionAbort &&
+      // A completed background result is still an uninstalled checkpoint.
+      !this.backgroundCompaction && !this.pendingModelCompaction && !this.pendingOverflow &&
+      !this.providerRetryInProgress && !this.pendingProviderRetry && !this.providerRetryWaitActive &&
+      !this.pendingSilentTurnRerun && !this.silentTurnRerunInProgress &&
+      !this.pendingProgressTurnRerun && !this.progressTurnRerunInProgress &&
+      !this.pendingGoalContinuation && !this.goalContinuationInProgress && !this.pendingAssistantDispatch &&
+      !this.acceptingSteering && !this.steeringContinuation && !this.pendingSteering.size &&
+      !this.steeringToolWaits.size && !this.yieldOnlyWaits.size && !this.yieldSteering.size &&
+      !this.pendingAskTools.size && !this.activeToolCalls.size && !this.terminatingToolCalls.size &&
+      // Retain resumable delegates and command handles, including cached results.
+      !this.delegations.size && !this.delegateToolCalls.size && !this.hasRetainedCommand &&
+      !this.pendingPlanId && this.planningState !== "awaiting_approval" && !this.extensionRunner;
   }
 
   getStatus(): AgentStatus {

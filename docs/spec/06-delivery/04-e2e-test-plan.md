@@ -1,5 +1,25 @@
 # 04. E2E Test Plan
 
+### Session sidecar process isolation
+
+- With two loaded sessions and real stdio workers, crash worker A during an
+  in-flight request. Verify A's turn fails and is not replayed, while B keeps
+  its PID and can finish a request. Recreate A and verify durable context loads
+  without resending the interrupted prompt or tools.
+- Attempt ID-based `session.getContext`/`rename` and nested `request.sessionId`
+  access from A against B; verify rejection before host dispatch. Delegation to
+  a separately owned child remains supported.
+- Hold compaction pending and send abort/dispose; verify those operations reach
+  the runtime before compaction settles. Race a new request with idle release;
+  verify the worker is not disposed under active work.
+- Persist a structured image tool result; verify display text contains a short
+  image marker and full data remains under `toolResult`. Restore old and new
+  display text variants and compare provider request bodies byte-for-byte.
+  No production credentials or provider calls are required for this test.
+- Launch a manual test build with separate `ASTERDESK_DATA_DIR` and
+  `--user-data-dir`; verify both resolved paths and normal startup. This does
+  not prove resilience to machine-wide memory exhaustion.
+
 > Scope: MVP acceptance scenarios plus current shipped product increments for AsterDesk
 > Status: Accepted (protocol/Electron automation is active; full desktop Playwright remains planned)
 > Cross-references: [acceptance-criteria](02-acceptance-criteria.md) · [milestones](01-mvp-milestones.md) · [ai-development-workflow](03-ai-development-workflow.md) · [change-checklist](05-change-checklist.md)

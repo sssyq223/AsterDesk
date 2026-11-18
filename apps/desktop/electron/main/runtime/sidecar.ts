@@ -252,13 +252,19 @@ export function createSidecarRuntime({
     // permissions.request reaches the renderer once, via wireHost; the
     // sidecar no longer relays it (agent-sidecar.setHost filters it out).
   });
-  s.onExit(({ code, signal, intentional, stderrTail }) => {
+  s.onExit(({ code, signal, intentional, stderrTail, sessionId: crashedSessionId }) => {
     if (runtimeState.sidecar !== s) return;
     logger.flushChild("agent");
-    const interruptedToolCalls = [...activeToolCalls.values()];
-    activeToolCalls.clear();
-    runtimeState.sidecar = null;
-    steeringReplies.clear();
+    const interruptedToolCalls = [...activeToolCalls.values()].filter(
+      (tool) => crashedSessionId === undefined || tool.sessionId === crashedSessionId,
+    );
+    for (const tool of interruptedToolCalls) activeToolCalls.delete(toolKey(tool.sessionId, tool.toolCallId));
+    // Legacy unscoped transport exits retain the global recovery path. Pool
+    // worker exits keep the facade and all healthy sessions available.
+    if (crashedSessionId === undefined) {
+      runtimeState.sidecar = null;
+      steeringReplies.clear();
+    }
     if (intentional || isQuitting()) return;
     for (const tool of interruptedToolCalls) {
       logger.app("tool", "error", "tool execution interrupted", {
@@ -281,6 +287,7 @@ export function createSidecarRuntime({
     // sidecar starts. This prevents an old renderer response from waking a
     // dead runtime and records the durable turn as interrupted.
     for (const sessionId of [...activeTurns.keys()]) {
+      if (crashedSessionId !== undefined && sessionId !== crashedSessionId) continue;
       // Snapshot the turn this cleanup belongs to before the awaits below: the
       // session can start a new turn while this one is still unwinding, and a
       // late cleanup must not settle or abort that newer turn.
@@ -295,7 +302,8 @@ export function createSidecarRuntime({
         });
       });
     }
-    for (const [executionId] of claimedExecutionSessions) {
+    for (const [executionId, sessionId] of claimedExecutionSessions) {
+      if (crashedSessionId !== undefined && sessionId !== crashedSessionId) continue;
       void finishApprovedExecution(
         executionId,
         "interrupted",
@@ -303,8 +311,10 @@ export function createSidecarRuntime({
       );
     }
     logger.app("runtime", "error", "agent sidecar exited unexpectedly", {
+      sessionId: crashedSessionId ?? undefined,
       data: { exitCode: code, signal, stderrTail },
     });
+    if (crashedSessionId !== undefined) return;
     sendToRenderer(IPC.event.hostStatus, {
       ok: false,
       component: "sidecar",
@@ -622,11 +632,17 @@ export function createSidecarRuntime({
   });
   runtimeState.sidecar = s;
   if (runtimeState.host) s.setHost(runtimeState.host);
-  await s.call("sidecar.configure", {
-    hostBinary: runtimeState.host?.binaryPath,
-    dataDir,
-    networkProxy: currentNetworkProxy(),
-  });
+  try {
+    await s.call("sidecar.configure", {
+      hostBinary: runtimeState.host?.binaryPath,
+      dataDir,
+      networkProxy: currentNetworkProxy(),
+    });
+  } catch (error) {
+    if (runtimeState.sidecar === s) runtimeState.sidecar = null;
+    await s.dispose();
+    throw error;
+  }
   logger.app("runtime", "info", "agent sidecar configured");
   };
   return { emitAgentEvent, wireSidecar, startSidecar };

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
-  AgentSidecar as RuntimeAgentSidecar,
+  SessionSidecarPool as RuntimeAgentSidecar,
   type StderrHandler,
 } from "@asterdesk/host-runtime";
 import { redactValue } from "./logger";

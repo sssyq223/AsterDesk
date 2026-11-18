@@ -11802,3 +11802,44 @@ describe("steering consumption through the real agent loop", () => {
     }
   });
 });
+
+
+describe("image memory regression", () => {
+  it("keeps user and ViewImage pixels through the tool loop without serializing the result for usage", async () => {
+    const events: AgentEventEnvelope[] = [];
+    const runtime = createRuntime({ onEvent: event => events.push(event as AgentEventEnvelope) });
+    const agent = (runtime as unknown as { agent: Agent }).agent;
+    const image = { type: "image" as const, mimeType: "image/png", data: "YWJj".repeat(100_000) };
+    const { contextImageRef } = await import("./compaction-images.js");
+    let requests = 0;
+    const contexts: import("@earendil-works/pi-ai").Context[] = [];
+    agent.streamFunction = (_model, context) => {
+      contexts.push(context);
+      const stream = createAssistantMessageEventStream();
+      const first = requests++ === 0;
+      const message = assistantMessage({
+        content: first
+          ? [{ type: "toolCall", id: "inspect-image", name: "ViewImage", arguments: { path: contextImageRef(image) } }]
+          : [{ type: "text", text: "Inspected the image." }],
+        stopReason: first ? "toolUse" : "stop",
+      }) as AssistantMessage;
+      stream.push({ type: "done", reason: first ? "toolUse" : "stop", message });
+      return stream;
+    };
+    const stringify = vi.spyOn(JSON, "stringify");
+    try {
+      await runtime.prompt({ text: "Inspect this image", attachments: [{
+        kind: "image", path: "original.png", name: "original.png", mimeType: image.mimeType, data: image.data,
+      }] }, undefined, "image-memory-run");
+      expect(requests).toBe(2);
+      const toolEnd = events.map(e => e.event).find(e => e.type === "tool_end");
+      expect(toolEnd?.type).toBe("tool_end");
+      if (toolEnd?.type !== "tool_end") throw new Error("Missing tool completion");
+      expect(toolEnd.result).toMatchObject({ content: [expect.anything(), image] });
+      expect(toolEnd.toolUsage?.resultTokens).toBeGreaterThan(0);
+      expect(contexts[1].messages.find(m => m.role === "toolResult")?.content).toContainEqual(image);
+      expect(contexts[1].messages.find(m => m.role === "user")?.content).toContainEqual(image);
+      expect(stringify.mock.calls.some(([value]) => value === toolEnd.result)).toBe(false);
+    } finally { stringify.mockRestore(); await runtime.dispose(); }
+  });
+});

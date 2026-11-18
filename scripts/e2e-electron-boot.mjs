@@ -47,7 +47,7 @@ for (const preloadPath of [
 const dataDir = createTempDataDir("asterdesk-boot-");
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
-const child = spawn(electronBin, ["."], {
+const child = spawn(electronBin, [".", `--user-data-dir=${join(dataDir, "electron-user-data")}`], {
   cwd: appDir,
   env: {
     ...env,

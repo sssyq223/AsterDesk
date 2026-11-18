@@ -15,6 +15,29 @@ export type TurnEventLogger = (
   data?: Record<string, unknown>,
 ) => void;
 
+function toolResultDisplayContent(result: unknown): string {
+  if (typeof result === "string") return result;
+  if (result && typeof result === "object") {
+    const content = (result as { content?: unknown }).content;
+    if (Array.isArray(content) && content.some((block) => block?.type === "image")) {
+      const text = content
+        .map((block) => {
+          if (!block || typeof block !== "object") return "";
+          const value = block as { type?: unknown; text?: unknown; mimeType?: unknown };
+          if (value.type === "text" && typeof value.text === "string") return value.text;
+          if (value.type === "image") {
+            return `[image${typeof value.mimeType === "string" ? `: ${value.mimeType}` : ""}]`;
+          }
+          return "";
+        })
+        .filter(Boolean)
+        .join("\n");
+      if (text) return text;
+    }
+  }
+  return JSON.stringify(result) ?? "";
+}
+
 export type ActiveToolCall = {
   sessionId: string;
   toolCallId: string;
@@ -235,7 +258,7 @@ export class TurnEventPipeline {
         const message: UiMessage = {
           id: event.toolCallId,
           role: "tool",
-          content: typeof event.result === "string" ? event.result : JSON.stringify(event.result),
+          content: toolResultDisplayContent(event.result),
           createdAt: started?.createdAt ?? new Date(envelope.ts).toISOString(),
           toolCallId: event.toolCallId,
           toolName: started?.toolName,
