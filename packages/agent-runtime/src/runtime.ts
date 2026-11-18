@@ -8826,6 +8826,22 @@ export class DesktopAgentRuntime {
           );
           const failed = stopReason === "error" || overflow;
           const aborted = stopReason === "aborted";
+          // A terminal stopReason is the provider's own "I finished" receipt.
+          // When a gateway closes the connection early the SDK still resolves
+          // the final message, but with no stopReason and no usage, and this
+          // handler used to settle it as a finished turn: the truncated answer
+          // stayed in the transcript as if it were the whole reply, with no
+          // error row and therefore no retry affordance. Treat that shape as a
+          // retriable stream failure. Requiring the missing usage as well keeps
+          // a gateway that merely omits the stop reason from turning every
+          // healthy turn into an error card.
+          const terminalStopReasons = ["stop", "toolUse", "length"];
+          const respondedWithoutReceipt =
+            !failed &&
+            !aborted &&
+            !overflow &&
+            !terminalStopReasons.includes(stopReason ?? "") &&
+            (event.message as any).usage == null;
           const errorMessage =
             failed &&
             typeof (event.message as any).errorMessage === "string" &&
@@ -8845,7 +8861,15 @@ export class DesktopAgentRuntime {
                 }
             : errorMessage
               ? classifyProviderError(errorMessage, this.providerResponseStatus)
-              : undefined;
+              : respondedWithoutReceipt
+                ? {
+                    code: "STREAM_FAILED",
+                    message:
+                      "The provider closed the stream before the response finished",
+                    retriable: true,
+                    details: { stopReason: null, usage: null },
+                  }
+                : undefined;
           const nextText = content.hasText
             ? content.text
             : this.currentAssistant.content;
@@ -8923,7 +8947,12 @@ export class DesktopAgentRuntime {
             // response is a successful boundary too: its follow-up request must
             // start at attempt 1 instead of inheriting failures accumulated by
             // a long autonomous Goal.
-            this.resetProviderRetryStreak();
+            //
+            // A response with no finish receipt is not a successful boundary:
+            // resetting here would zero the transient budget on every retried
+            // attempt and turn a gateway that keeps truncating into an endless
+            // retry loop instead of a bounded, surfacing failure.
+            if (!respondedWithoutReceipt) this.resetProviderRetryStreak();
           }
           const silentTurn = silence && !exemptSilence;
           if (silentTurn && !this.silentTurnRerunAttempted) {
@@ -9111,7 +9140,11 @@ export class DesktopAgentRuntime {
               : content.hasThinking
                 ? { thinking: undefined }
                 : {}),
-            status: failed || emptyResponse
+            // A response with no finish receipt settles as an error row, not a
+            // completed turn: the transcript is the only place a retry
+            // affordance can come from, and half an answer labelled complete
+            // reads as the whole reply.
+            status: failed || emptyResponse || respondedWithoutReceipt
               ? "error"
               : aborted
                 ? "aborted"
@@ -9148,7 +9181,7 @@ export class DesktopAgentRuntime {
             if (messages.at(-1) === event.message) {
               this.agent.state.messages = messages.slice(0, -1);
             }
-          } else if (!failed && !aborted && !emptyResponse) {
+          } else if (!failed && !aborted && !emptyResponse && !respondedWithoutReceipt) {
             this.appendLiveEntry(assistantId, event.message);
             const tokens = actualContextTokens(event.message);
             const generation = this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0;
@@ -9157,6 +9190,9 @@ export class DesktopAgentRuntime {
               this.contextUsageDisplay = { contextUsageState: "actual", contextDisplayTokens: tokens };
             }
           } else {
+            // A truncated response keeps its partial text visible but the turn
+            // is recorded as failed, exactly like a stream error: the user asked
+            // for an answer, and half of one is not a finished turn.
             this.turnHadError = true;
             const continuationContent: AssistantMessage["content"] = [
               ...(nextThinking

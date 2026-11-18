@@ -3895,6 +3895,62 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
       expect(agent.state.messages.some((message: { role: string }) => message.role === "assistant")).toBe(false);
     } finally { await runtime.dispose(); }
   });
+  it("reports a response that ends without a finish receipt as a retriable stream failure", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ onEvent });
+    const agent = (runtime as any).agent;
+    const handle = (runtime as any).handleAgentEvent.bind(runtime);
+    // A gateway that drops the connection mid-answer still resolves the final
+    // message: partial text, no stopReason, no usage. That shape used to settle
+    // as a finished turn, leaving half a sentence in the transcript with no
+    // error row and therefore no retry affordance.
+    const cut = assistantMessage({
+      content: [{ type: "text", text: "I will check the PVF town names and" }],
+    });
+    delete (cut as { stopReason?: string }).stopReason;
+    delete (cut as { usage?: unknown }).usage;
+    const emit = async () => {
+      agent.state.messages = [{ role: "user", content: "继续", timestamp: 1 }, cut];
+      await handle({ type: "agent_start" });
+      await handle({ type: "message_start", message: cut });
+      await handle({ type: "message_end", message: cut });
+      await handle({ type: "turn_end" });
+      await handle({ type: "agent_end", messages: [] });
+    };
+    agent.prompt = vi.fn(emit);
+    // Every retried attempt fails the same way, so the shared transient budget
+    // drains and the failure finally surfaces as a retriable error row instead
+    // of a silently finished tone.
+    let continues = 0;
+    agent.continue = vi.fn(async () => {
+      continues += 1;
+      await emit();
+    });
+    agent.waitForIdle = vi.fn(async () => undefined);
+
+    vi.useFakeTimers();
+    try {
+      const prompt = runtime.prompt({ text: "继续" }, "user-1", "turn-1");
+      await vi.runAllTimersAsync();
+      await prompt;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
+    expect(continues).toBe(PROVIDER_TRANSIENT_MAX_RETRIES);
+    const errors = events.filter((event) => event.type === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0].error).toMatchObject({
+      code: "STREAM_FAILED",
+      retriable: true,
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "message_end", message: expect.objectContaining({ status: "error" }) }),
+    );
+    await runtime.dispose();
+  });
+
 
   it("answers user steering after a silent notice reply with full recovery", async () => {
     const onEvent = vi.fn();
@@ -4287,6 +4343,17 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
           { type: "thinking", thinking: "plan done" },
           { type: "text", text: "answer" },
         ],
+        // A settled response always carries both fields; omitting them is the
+        // truncated-stream shape the runtime now reports as a retriable error.
+        stopReason: "stop",
+        usage: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
       },
     });
 
