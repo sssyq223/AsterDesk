@@ -242,7 +242,12 @@ export type AppState = {
     targetSessionId?: string,
     immediate?: boolean,
   ) => Promise<boolean>;
-  steerPrompt: (content: string, draft?: ComposerDraftSnapshot) => Promise<boolean>;
+  /** `yieldWait` releases this turn's foreground tool waits before answering. */
+  steerPrompt: (
+    content: string,
+    draft?: ComposerDraftSnapshot,
+    yieldWait?: boolean,
+  ) => Promise<boolean>;
   enqueuePrompt: (
     content: string,
     draft?: ComposerDraftSnapshot,

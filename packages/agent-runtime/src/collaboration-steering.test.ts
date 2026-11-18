@@ -7,6 +7,7 @@ function fixture() {
   const runtime = Object.create(DesktopAgentRuntime.prototype) as any;
   Object.assign(runtime, {
     steeringReceipts: new Map(), pendingSteering: new Map(),
+    steeringToolWaits: new Set(), yieldOnlyWaits: new Set(), yieldSteering: new Set(),
     turnId: "turn", acceptingSteering: true, model: {input: ["text"]},
     getStatus: () => ({isRunning:true}), agent: {steer:vi.fn()}, emit:vi.fn(),
   });

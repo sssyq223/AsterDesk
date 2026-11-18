@@ -13,9 +13,16 @@ the command was expected to finish quickly.
 ## Decision
 
 Separate releasing a waiter from stopping its work. All root Bash calls and
-explicit TaskWait calls register with the runtime's steering wake set. Pending
+explicit TaskWait calls register with the runtime's steering wake set, in two
+tiers. An explicit delegation wait releases on any accepted steering: nothing
+is running while the turn waits on children. A foreground command wait releases
+only when that message carries an explicit yield, which the Composer sends for
+Alt+Enter as `agent/steer` with `yield: true`. Ordinary steering therefore never
+shortens a running command's wait, and queued-then-promoted input stays
+ordinary. Pending
 input is checked at registration as well as on arrival, covering input before
-the tool enters its wait. The existing SDK loop then consumes input at its
+the tool enters its wait; that check only honours unconsumed messages. The
+existing SDK loop then consumes input at its
 normal next request boundary. Provider requests and unrelated tools retain
 their existing behavior; ordinary queued follow-ups remain queued.
 

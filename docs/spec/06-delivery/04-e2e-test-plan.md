@@ -61,6 +61,9 @@
 - Invoke explicit TaskWait with a running child, then steer. The wait returns
   interrupted, the child continues, and its final report is returned later.
   Repeat with input arriving before the wait registers.
+- Start a long root Bash command, then steer without a yield. The command still
+  owns the wait; the same message with an explicit yield returns a running
+  `taskId` and the command keeps going.
 - Completed wait rows show yielded rather than a success claim or stale
   spinner; opaque task control arguments are not compact-row summaries.
 - Automated: `pending-commands.test.ts`, `runtime.test.ts`, desktop

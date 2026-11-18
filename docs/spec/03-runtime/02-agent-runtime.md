@@ -46,7 +46,7 @@ crates/host-core (tool execution + permissions)
 ```ts
 interface AgentRuntime {
  prompt(input: PromptInput): Promise<{ turnId: string }>
- steer(input: RuntimePrompt, expectedTurnId: string, message: UiMessage): { accepted: boolean; turnId: string }
+ steer(input: RuntimePrompt, expectedTurnId: string, message: UiMessage, options?: { yield?: boolean }): { accepted: boolean; turnId: string }
  requestGracefulStop(): { requested: boolean }
  abort(turnId?: string): Promise<void>
  getStatus(): RuntimeStatus
@@ -79,13 +79,16 @@ a second public `agent_start`. Existing context/provider recovery takes
 precedence over that continuation. Steering also wakes a parent that is idle
 waiting for background delegates; it does not cancel those delegates.
 
-Root Bash and explicit TaskWait release their waits on accepted steering,
-including input admitted just before a wait is registered. TaskWait returns
+Root Bash releases its wait only for steering that carries an explicit yield
+(`options.yield`); ordinary steering keeps the wait and is consumed after the
+tool batch returns. Explicit TaskWait releases on any accepted steering. Either
+way the check includes input admitted just before a wait is registered.
+TaskWait returns
 `status: interrupted` / `reason: user_message` with actual child statuses;
 children continue running. Bash returns a running `taskId` without cancelling
 or relaunching the command. `Bash({action: wait|status|stop, taskId})` collects,
 queries or stops that same runtime-owned task. Re-waits are bounded to ten
-seconds and also wake on steering. Original host timeout and permission checks
+seconds and also wake on an explicit yield. Original host timeout and permission checks
 remain authoritative. Up to 32 records are retained; only settled records can
 be evicted. Handles are scoped to this runtime, do not survive replacement, and
 are not OS PIDs. Unknown handles must not trigger automatic re-execution.

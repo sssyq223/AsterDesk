@@ -14,14 +14,19 @@ provides the expected-turn admission model.
 ## Decision
 
 Keep Send/Enter as follow-up. Alt+Enter (Option+Enter on macOS) uses an additive
-`agent/steer` channel with `expectedTurnId`. The existing queue slice submits
+`agent/steer` channel with `expectedTurnId` and asks for an explicit yield of
+this turn's command wait. The existing queue slice submits
 optimistic input and restores rejected drafts. The agent IPC handler reuses
 attachment validation against the running model and workspace; the sidecar
 rechecks the target after asynchronous preparation and calls `Agent.steer`.
 
-Steering keeps the active configuration and durable turn. As amended by
-`interruptible-tool-waits.md`, root Bash and explicit TaskWait release their
-wait on input without stopping the underlying work. Other started tools finish
+Steering keeps the active configuration and durable turn. Ordinary steering
+never shortens a wait: Alt+Enter (Option+Enter on macOS) is the explicit yield
+and asks for it per message, while Cmd/Ctrl+Enter only steers. As amended by
+`interruptible-tool-waits.md`, only that explicit yield releases this turn's
+root Bash wait, and the underlying work keeps running; explicit TaskWait stays
+interruptible by ordinary steering because the turn is then waiting on children
+rather than running work. Other started tools finish
 before the next model request consumes input. The runtime handles admission
 at its closing boundary and while awaiting delegates. Stop closes admission
 and retains accepted input as history without independently replaying it.

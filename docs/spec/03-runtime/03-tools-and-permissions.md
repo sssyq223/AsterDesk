@@ -46,8 +46,10 @@ Let the agent get things done, but stay under control by default.
 > Names may be fine-tuned during implementation, but semantics stay consistent.
 
 Bash starts a command with `command` and optional `timeout` as before. Any root
-command, regardless of expected duration, can yield its wait to immediate user
-input and return a running `taskId`. This is not command completion. The
+command, regardless of expected duration, can yield its wait to a user message
+that explicitly asks for a yield (Composer Alt+Enter) and return a running
+`taskId`; ordinary steering leaves the wait intact. This is not command
+completion. The
 additive `action: wait|status|stop` plus `taskId` controls that existing task;
 it must not include `command`. Wait lasts at most ten seconds or until new
 input, stop acknowledges actual settlement or returns stopping after a bounded

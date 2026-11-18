@@ -11677,7 +11677,7 @@ describe("Process builtin lifecycle", () => {
 
 
 describe("Bash steering wait integration", () => {
-  it("returns a task handle on steering and retrieves the original host result without launching twice", async () => {
+  it("returns a task handle on an explicit yield and retrieves the original host result without launching twice", async () => {
     let finish!: (value: unknown) => void;
     let entered!: () => void;
     const started = new Promise<void>(resolve => { entered = resolve; });
@@ -11697,7 +11697,7 @@ describe("Bash steering wait integration", () => {
       await started;
       runtime.steer({ text: "answer first" }, "parent-turn", {
         id: "user-wake", role: "user", content: "answer first", status: "complete", createdAt: new Date().toISOString(),
-      });
+      }, { yield: true });
       const yielded = await result;
       expect(yielded).toMatchObject({ isError: false, details: { status: "running", taskId: expect.any(String) } });
       const taskId = yielded.details.taskId;
@@ -11707,6 +11707,47 @@ describe("Bash steering wait integration", () => {
       finish({ ok: true, content: { stdout: "completed later", exitCode: 0 } });
       expect(await pending).toMatchObject({ isError: false, details: { stdout: "completed later", exitCode: 0 } });
       expect(host.call.mock.calls.filter(([method]) => method === "tools.execute")).toHaveLength(1);
+    } finally {
+      internal.agent.state.isStreaming = false;
+      finish({ ok: true, content: "cleanup" });
+      await runtime.dispose();
+    }
+  });
+  it("keeps an ordinary steering message waiting on the running command", async () => {
+    let finish!: (value: unknown) => void;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const work = new Promise(resolve => { finish = resolve; });
+    const host = { call: vi.fn((method: string) => {
+      if (method === "tools.execute") { entered(); return work; }
+      return Promise.resolve({ ok: true });
+    }) };
+    const runtime = createRuntime({ host });
+    const internal = runtime as any;
+    internal.turnId = "parent-turn";
+    internal.acceptingSteering = true;
+    internal.agent.state.isStreaming = true;
+    const bash = internal.agent.state.tools.find((tool: any) => tool.name === "Bash");
+    try {
+      let settled = false;
+      const result = bash.execute("long-command", { command: "long running command", timeout: 1800 })
+        .finally(() => { settled = true; });
+      await started;
+      // Ordinary guidance joins the model context at the next request boundary.
+      // It must not shorten a command that is still doing real work.
+      runtime.steer({ text: "keep going" }, "parent-turn", {
+        id: "user-guidance", role: "user", content: "keep going", status: "complete", createdAt: new Date().toISOString(),
+      });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(settled).toBe(false);
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.abort")).toHaveLength(0);
+      // The explicit yield still releases exactly that one wait.
+      runtime.steer({ text: "answer now" }, "parent-turn", {
+        id: "user-yield", role: "user", content: "answer now", status: "complete", createdAt: new Date().toISOString(),
+      }, { yield: true });
+      expect(await result).toMatchObject({
+        isError: false, details: { status: "running", reason: "user_message", taskId: expect.any(String) },
+      });
     } finally {
       internal.agent.state.isStreaming = false;
       finish({ ok: true, content: "cleanup" });
@@ -11744,7 +11785,7 @@ describe("steering consumption through the real agent loop", () => {
       const run = runtime.prompt("initial", "user-initial", "steer-turn");
       await enteredHost;
       for (const text of ["first", "second"]) {
-        runtime.steer({ text }, "steer-turn", { id: text, role: "user", content: text, status: "complete", createdAt: new Date().toISOString() });
+        runtime.steer({ text }, "steer-turn", { id: text, role: "user", content: text, status: "complete", createdAt: new Date().toISOString() }, { yield: true });
       }
       await run; // Crucially, finish() has NOT been called.
       expect(requests).toHaveLength(2);

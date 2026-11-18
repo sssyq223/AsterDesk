@@ -911,7 +911,7 @@ export function createQueueSlice({
       );
     },
 
-    steerPrompt: async (content, draft) => {
+    steerPrompt: async (content, draft, yieldWait = false) => {
       if (!draftAttachmentsReady(draft)) return false;
       const state = get();
       const sessionId = state.activeSessionId;
@@ -935,6 +935,7 @@ export function createQueueSlice({
       try {
         await api.steer({
           sessionId, expectedTurnId, content, messageId: message.id,
+          yield: yieldWait,
           attachments: draft ? promptAttachmentsFromDraft(draft.fileReferences) : [],
         });
         return true;

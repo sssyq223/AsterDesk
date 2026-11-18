@@ -2213,19 +2213,43 @@ export class DesktopAgentRuntime {
   private steeringContinuation = false;
   private steeringWaitAbort?: AbortController;
   private steeringToolWaits = new Set<AbortController>();
+  /** Foreground command waits; only an explicit yield releases these. */
+  private yieldOnlyWaits = new Set<AbortController>();
+  /** Steering messages that carry an explicit yield and are not yet consumed. */
+  private yieldSteering = new Set<string>();
   private pendingCommands = new PendingCommands();
 
-  private toolSteeringWait(signal?: AbortSignal) {
+  /** A still-unconsumed steering message that carried an explicit yield. */
+  private hasPendingYieldSteering(): boolean {
+    for (const id of this.pendingSteering.values()) {
+      if (this.yieldSteering.has(id)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * One wait per root tool call, in two tiers. An explicit delegation wait
+   * (`TaskWait`) stays interruptible by ordinary steering: the children are what
+   * the turn is waiting on and nothing is running. A foreground command wait
+   * additionally requires an explicit yield, so ordinary guidance never
+   * shortens a running command's wait just because the user typed something.
+   */
+  private toolSteeringWait(signal?: AbortSignal, yieldOnly = false) {
     const controller = new AbortController();
     const abort = () => controller.abort();
     this.steeringToolWaits.add(controller);
+    if (yieldOnly) this.yieldOnlyWaits.add(controller);
     signal?.addEventListener("abort", abort, { once: true });
-    if (signal?.aborted || this.pendingSteering.size) controller.abort();
+    const armed = yieldOnly
+      ? this.hasPendingYieldSteering()
+      : this.pendingSteering.size > 0;
+    if (signal?.aborted || armed) controller.abort();
     return {
       signal: controller.signal,
       dispose: () => {
         signal?.removeEventListener("abort", abort);
         this.steeringToolWaits.delete(controller);
+        this.yieldOnlyWaits.delete(controller);
       },
     };
   }
@@ -3679,7 +3703,9 @@ export class DesktopAgentRuntime {
                 : {}),
             });
           if (managedBash) {
-            const wait = this.toolSteeringWait(signal);
+            // A foreground command holds real work: only an explicit yield
+            // shortens this wait.
+            const wait = this.toolSteeringWait(signal, true);
             try {
               result = commandAction !== undefined
                 ? await this.pendingCommands.inspect(String((params as Record<string, unknown>).taskId), commandAction as "wait" | "status" | "stop", wait.signal)
@@ -8757,6 +8783,7 @@ export class DesktopAgentRuntime {
           const id = steeringId ?? this.pendingUserMessageId ?? randomUUID();
           if (steeringId) {
             this.pendingSteering.delete(event.message);
+            this.yieldSteering.delete(steeringId);
             // User input is now part of the model context: whatever the model
             // says next answers the user, not a completion notice, so the
             // ordinary response contract applies again.
@@ -9915,7 +9942,17 @@ export class DesktopAgentRuntime {
     return { projectPath: this.projectPath, supportsVision: this.model.input.includes("image") };
   }
 
-  steer(input: RuntimePrompt, expectedTurnId: string, message: UiMessage): { accepted: boolean; turnId: string } {
+  /**
+   * Inject one more user message into the running turn. Ordinary steering keeps
+   * the turn's shape: the SDK consumes the message at its next request boundary,
+   * so a long foreground command still owns the wait. An explicit `yield` also
+   * releases this turn's command waits, letting the agent answer immediately
+   * while the command, delegation and host timeout keep running untouched.
+   */
+  steer(
+    input: RuntimePrompt, expectedTurnId: string, message: UiMessage,
+    options?: { yield?: boolean },
+  ): { accepted: boolean; turnId: string } {
     if (this.hasSteeringReceipt(expectedTurnId, message.id)) return { accepted: true, turnId: expectedTurnId };
     this.steeringContext(expectedTurnId);
     const steeringInput = message.sessionMessage
@@ -9926,7 +9963,11 @@ export class DesktopAgentRuntime {
     if (this.currentAssistant) this.currentAssistantHasSteeringAfter = true;
     this.steeringReceipts.set(message.id, expectedTurnId);
     this.steeringWaitAbort?.abort();
-    for (const wait of this.steeringToolWaits) wait.abort();
+    if (options?.yield) this.yieldSteering.add(message.id);
+    for (const wait of this.steeringToolWaits) {
+      // Ordinary steering still releases a delegation wait, never a command.
+      if (options?.yield || !this.yieldOnlyWaits.has(wait)) wait.abort();
+    }
     // Main persists this echo through the same outbox as assistant messages.
     this.emit({ type: "message_start", message });
     this.emit({
@@ -9944,6 +9985,7 @@ export class DesktopAgentRuntime {
       this.appendLiveEntry(id, message);
     }
     this.pendingSteering.clear();
+    this.yieldSteering.clear();
   }
 
   private async waitForIdleAndSteering(): Promise<void> {

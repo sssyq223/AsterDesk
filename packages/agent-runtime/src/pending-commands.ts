@@ -118,7 +118,7 @@ export class PendingCommands {
       ok: true,
       content: {
         taskId: command.id, status: command.cancellation ? "stopping" : "running", reason,
-        message: "The Bash command has NOT finished. Handle the user's message now. Do not rerun the command. Use Bash with action wait/status/stop and this taskId. A yielded wait does not mean success. The original execution timeout still applies; tasks end on explicit stop or runtime shutdown.",
+        message: "The Bash command is still running and keeps running while you answer. Answer the user's message first: they may be redirecting the work, so judge whether this command should continue, be stopped, or be collected. Do not rerun it. Use Bash with action wait/status/stop and this taskId only after that. A yielded wait does not mean success. The original execution timeout still applies; tasks end on explicit stop or runtime shutdown.",
       },
     };
   }

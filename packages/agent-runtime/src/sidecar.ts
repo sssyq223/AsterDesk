@@ -602,6 +602,7 @@ async function handle(method: string, params: any): Promise<unknown> {
         { text: String(params.content ?? ""), attachments: params.attachments },
         expectedTurnId,
         params.message,
+        { yield: params.yield === true },
       );
     }
     case "agent.executeApprovedPlan": {

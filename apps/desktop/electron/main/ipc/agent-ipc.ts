@@ -330,6 +330,7 @@ export function registerAgentIpc({
       // never turn into a normal prompt or alter the next turn's configuration.
       return sidecar.call<{ accepted: boolean; turnId: string }>("agent.steer", {
         sessionId: req.sessionId, expectedTurnId: req.expectedTurnId, message,
+        yield: req.yield === true,
         content: appendPromptFallbackPaths(collaboration?.content ?? req.content, prepared),
         attachments: prepared.filter((attachment) => attachment.inlineData).map((attachment) => ({
           path: attachment.message.ref, name: attachment.message.name, kind: attachment.message.kind,

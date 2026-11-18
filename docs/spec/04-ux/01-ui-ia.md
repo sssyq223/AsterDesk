@@ -377,6 +377,7 @@ shared capability contract:
 | Cmd/Ctrl+, | settings |
 | Cmd/Ctrl+. | abort current run |
 | Enter / Shift+Enter / Cmd/Ctrl+Enter | send / newline (Enter-to-send; when off, Cmd/Ctrl+Enter sends) |
+| Alt+Enter | send; while a turn is running, yield it so the agent answers now and the running command keeps going |
 | Esc | dismiss overlay/menu |
 
 ## 7. State-dependent chrome
