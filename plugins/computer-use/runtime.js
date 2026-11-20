@@ -14,7 +14,7 @@ const routeProtocol = require("./route-protocol");
 const { captureWindow, driverMapping, driverPoint } = require("./window-capture");
 const { filterElements, queryBudget, queryView } = require("./tree-query");
 
-const PLUGIN_VERSION = "0.5.10";
+const PLUGIN_VERSION = "0.5.12";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;

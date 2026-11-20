@@ -4,9 +4,16 @@ PI-Desktop 的 Windows 桌面控制插件，附带 Office 知识和应用操作�
 
 ## 安装
 
-Import `dist/cn.star.computer-use-0.5.10.piplug`, then fully quit AsterDesk
+Import `dist/cn.star.computer-use-0.5.12.piplug`, then fully quit AsterDesk
 (including the tray process) and reopen it. For a development plugin, reload
 the plugin and start a new conversation to load the updated skills.
+
+### 0.5.12
+
+- Share the CUA pointer outline with the embedded browser, follow the host's
+  user-message bubble palette live, and hide cursor action badges.
+- Align the plugin manifest and runtime version with the release label.
+  Live bubble colors require the matching updated host.
 
 ### 0.5.10
 
