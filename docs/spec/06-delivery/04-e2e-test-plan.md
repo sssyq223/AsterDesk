@@ -13722,6 +13722,20 @@ plugin-form fixtures in an isolated temporary directory at runtime.
   rendered desktop journey Draft (run only in a capable environment when this
   surface changes)
 
+#### E2E-IMPORT-codex-custom-tool-history
+
+- **Preconditions**: A disposable Codex archive with function calls, custom
+  calls, namespaced tools, text-part outputs, structured JSON arrays, mixed
+  media, and an output whose call is absent.
+- **Steps**: Scan the archive, select its session, and convert it for import.
+- **Expected**: Calls and outputs pair by `call_id`; custom source input is
+  unchanged and namespaced names remain qualified. Outputs appear as tool
+  records. Text parts preserve whitespace and blank lines; structured and
+  mixed-media arrays retain all entries as JSON. Orphan outputs are retained.
+- **Specs linked**: `03-runtime/01-ipc-protocol.md`
+- **Status**: Automated scan/convert filesystem integration coverage in
+  `apps/desktop/test/importer-codex-scan.test.mjs`; packaged UI not exercised.
+
 #### E2E-IMPORT-codex-scan-filters-synthetic-titles
 
 - **Preconditions**: A Codex archive whose sessions open with synthetic

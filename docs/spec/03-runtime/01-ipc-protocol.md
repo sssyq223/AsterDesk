@@ -1067,6 +1067,14 @@ or `# Browser comments:`) are skipped, while pasted markdown starting with
 source file's mtime, never to the import moment. A successful import
 refreshes both sessions and the durable Projects index.
 
+Codex conversion pairs both `function_call` and `custom_tool_call` with their
+outputs by `call_id`. Namespaced tools retain `namespace.name`; custom-tool
+input stays verbatim rather than being parsed as JSON. Outputs become tool
+records. Known text-part arrays are joined with newlines without trimming
+source whitespace; other JSON, including structured arrays and mixed-media
+content, stays serialized instead of dropping non-text entries. An output
+without a matching call still imports, using its own tool name when present.
+
 
 `modelConfig/importScan` reads Claude Code, Codex, OpenCode, Pi, and CC
 Switch config files from the user home directory and returns public provider drafts
