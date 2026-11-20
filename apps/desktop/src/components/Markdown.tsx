@@ -17,8 +17,8 @@ import {
   type RefObject,
   type ReactNode,
 } from "react";
-import ReactMarkdown, { type Components, type Options } from "react-markdown";
-import remarkGfm from "remark-gfm";
+import type { Components, Options } from "react-markdown";
+import { ChatMarkdown } from "@asterdesk/chat-ui/markdown";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeRaw from "rehype-raw";
@@ -90,7 +90,7 @@ import { segmentStreamingText } from "../lib/streaming-text";
  * Streaming-optimized chat markdown renderer.
  *
  * The source is split into top-level markdown blocks with marked's lexer and
- * each block renders through a memoized <ReactMarkdown>. While streaming only
+ * each block renders through a memoized <ChatMarkdown>. While streaming only
  * the tail block's raw text changes, so every settled block skips re-parsing
  * entirely — total work stays linear in message length instead of quadratic.
  */
@@ -836,7 +836,7 @@ const markdownComponents: Components = {
   table: Table,
 };
 
-const staticRemarkPlugins = [remarkGfm, remarkMath];
+const staticRemarkPlugins = [remarkMath];
 
 // Extend the default schema only for the media elements rendered above, plus
 // `remark-math`'s math classes on `<code>`: the default `language-*` allow list
@@ -1041,14 +1041,14 @@ const Block = memo(function MarkdownBlock({
   return (
     <MarkdownBlockContext.Provider value={context}>
       <StreamingCommittedPrefixContext.Provider value={committedPrefix}>
-      <ReactMarkdown
+      <ChatMarkdown
         remarkPlugins={remarkPlugins}
         rehypePlugins={positionedRehypePlugins}
         components={markdownComponents}
         urlTransform={chatUrlTransform}
       >
         {raw}
-      </ReactMarkdown>
+      </ChatMarkdown>
       </StreamingCommittedPrefixContext.Provider>
     </MarkdownBlockContext.Provider>
   );

@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
-const stylesheet = await read("../src/styles/chat-readability.css");
+const stylesheet = await read("../../../packages/chat-ui/src/readability.css");
 
 // A running tool row prints two spans side by side: the action label
 // ("正在运行命令") and the command text. `background-size` percentages resolve

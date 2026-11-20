@@ -21,7 +21,7 @@ const styles = await readFile(
   "utf8",
 );
 const readabilityStyles = await readFile(
-  new URL("../src/styles/chat-readability.css", import.meta.url),
+  new URL("../../../packages/chat-ui/src/readability.css", import.meta.url),
   "utf8",
 );
 const details = await readFile(

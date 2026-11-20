@@ -49,8 +49,10 @@ no relay, Gateway, cloud account, or EnsoCode protocol dependency.
   record and its associated sessions but never the workspace directory. Its timeline groups each
   user request with the assistant, tool, and process rows that follow, retains
   a live turn clock, omits internal system/instruction rows, and renders common
-  Markdown blocks and inline formatting through DOM nodes without accepting
-  raw HTML. The bottom
+  Markdown blocks and inline formatting through the shared `@asterdesk/chat-ui`
+  React Markdown/GFM renderer without accepting raw HTML. Transcript geometry,
+  prose styles, and reading rhythm are shared with the desktop; remote tokens,
+  attachment loading, navigation, and transport remain host adapters. The bottom
   composer exposes the Host's non-secret model catalog, thinking level,
   durable permission mode, latest-request context occupancy, manual context
   compaction, and authenticated attachment upload. Attachment bytes are bound

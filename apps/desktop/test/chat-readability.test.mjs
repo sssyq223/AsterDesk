@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const css = readFileSync(new URL('../src/styles/chat-readability.css', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../../../packages/chat-ui/src/readability.css', import.meta.url), 'utf8');
 const entry = readFileSync(new URL('../src/styles/globals.css', import.meta.url), 'utf8');
 test('readability styles load after feature styles and before responsive rules', () => {
   assert.ok(entry.indexOf('./chat-readability.css') > entry.indexOf('./theme-overrides.css'));

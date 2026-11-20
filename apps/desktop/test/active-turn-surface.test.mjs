@@ -11,7 +11,7 @@ const [store, transcript, messagesStyles, chatShellStyles, proseStyles, en, zh] 
     readTranscriptSource(),
     read("../src/styles/messages.css"),
     read("../src/styles/chat-shell.css"),
-    read("../src/styles/prose.css"),
+    read("../../../packages/chat-ui/src/prose.css"),
     read("../../../packages/i18n/src/locales/en/index.ts"),
     read("../../../packages/i18n/src/locales/zh-CN/index.ts"),
   ]);

@@ -517,3 +517,17 @@ fix the Gateway identity source to the PI account service.
 D385 (2026-09-10) made remote control user-local by construction: no
 project-operated identity or account service, Host-issued device credentials
 everywhere, and a Gateway only as a self-hosted relay.
+
+### Shared browser transcript presentation (2026-11-20)
+
+Desktop and remote transcripts consume message frames, tool/process disclosures,
+prose CSS, and readability CSS from `@asterdesk/chat-ui`. Both use `ChatMarkdown`
+for React Markdown/GFM syntax. Platform adapters supply design tokens, transport
+projections, URL policy, and privileged rendering capabilities; the shared package
+must not import desktop stores or native APIs. Remote Markdown keeps raw HTML
+inert, permits only explicit HTTP(S)/mailto links, and never auto-loads Markdown
+images. Authenticated attachment loading is unchanged.
+
+Remote navigation must retain the `.thread-content` scope on every transcript
+state, including loading, errors, and new conversations. Chrome button rules
+must not override shared transcript and decision-card geometry.

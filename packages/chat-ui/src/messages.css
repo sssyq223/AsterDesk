@@ -1,8 +1,68 @@
 /*
+  User bubble. The wrap constraint lives on the column alone. `max-content`
+  (not `fit-content`) sizes to the prompt instead of the available stretch;
+  a percentage max-width on this plate used to inflate short chip+text
+  turns to the 82%/600px ceiling. Stacking percentage max-widths on both
+  (78% × 78%) is what previously wrapped short prompts at ~60% of the
+  thread width.
+*/
+.message-row.user .message-bubble,
+.message-row.session-message .message-bubble {
+  width: max-content;
+  max-width: 100%;
+  border-radius: var(--radius-md);
+  padding: 10px 15px;
+  font-size: var(--text-base);
+  line-height: var(--leading-chat);
+}
+
+/* Keep selected user text readable against the intentionally black bubble.
+   The global selection foreground follows the page theme and can become
+   nearly black on this dark message surface. */
+.message-row.user .message-bubble {
+  background: var(--appearance-user-bg, var(--ds-user-message-bg));
+  color: var(--appearance-user-fg, var(--ds-user-message-fg));
+}
+
+.message-row.user .message-bubble::selection,
+.message-row.user .message-bubble *::selection {
+  background: #858585;
+  color: #202124;
+}
+
+.message-row.assistant {
+  padding-top: 6px;
+  padding-bottom: 14px;
+}
+
+
+/*
   Transcript messages — user/assistant rows, bubbles, edit and revision states,
   hover action toolbars, permission cards, error notices, and the Codex-style
   tool activity/tool row disclosures.
 */
+
+/* Transcript typography defaults. The prose rules below read
+   `--chat-reading-leading` (with `--leading-prose` as the second step), so this
+   component owns the values instead of every host re-declaring them: without a
+   definition the chain collapsed to `line-height: normal` and the remote
+   client rendered noticeably tighter than the desktop app. `:where()` keeps
+   zero specificity, so platform overrides (desktop's chat-readability.css sets
+   1.75 on `.thread-content`) still win. */
+:where(:root) {
+  --leading-prose: 1.6;
+  --chat-reading-leading: 1.75;
+  --chat-transcript-line-height: calc(var(--text-base) * var(--chat-reading-leading));
+  --chat-transcript-gap: var(--chat-transcript-line-height);
+}
+
+/* Prose reading scale. The desktop narrows the same token further on
+   `.thread-content`, so this base rule keeps both platforms on one value
+   instead of a host-level copy; `:not(.thinking-prose)` mirrors the desktop
+   selector so thought blocks keep their own compact leading. */
+.prose-chat:not(.thinking-prose) {
+  line-height: var(--chat-reading-leading, var(--leading-prose));
+}
 
 .message-row {
   display: flex;
@@ -2476,7 +2536,10 @@
   border-radius: var(--radius-sm);
   margin: 0;
   padding: 2px 5px;
-  color: var(--ds-text-primary);
+  /* Tool chrome reads quieter than prose: the muted tool ink is the desktop's
+     own `--chat-tool-ink` (`--ds-info`). Declared here instead of per host so
+     the remote client inherits the same contrast without a local copy. */
+  color: var(--chat-tool-ink, var(--ds-info, var(--ds-text-primary)));
   font-size: var(--text-md);
   font-weight: var(--font-weight-medium);
   text-align: left;
@@ -2484,7 +2547,7 @@
 
 .tool-activity-header:hover {
   background: transparent;
-  color: var(--ds-text-primary);
+  color: var(--chat-tool-ink, var(--ds-info, var(--ds-text-primary)));
 }
 
 .tool-activity-icon {
@@ -2502,7 +2565,10 @@
   min-width: 0;
   overflow: hidden;
   flex: 0 1 auto;
-  font-weight: var(--font-weight-medium);
+  /* The label is the run summary, not a heading: the desktop keeps it at the
+     regular weight and muted ink so it never competes with the transcript. */
+  font-weight: var(--font-weight-normal);
+  color: var(--chat-tool-ink, var(--ds-info, var(--ds-text-primary)));
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2989,7 +3055,7 @@
   margin: 0 -4px;
   padding: 2px 4px;
   border-radius: var(--radius-sm);
-  color: var(--ds-text-primary);
+  color: var(--chat-tool-ink, var(--ds-info, var(--ds-text-primary)));
   font-size: var(--text-md);
   font-weight: var(--font-weight-normal);
   text-align: left;
@@ -3263,8 +3329,12 @@
 
 .tool-row-name {
   flex: none;
-  font-weight: var(--font-weight-medium-plus);
-  color: var(--ds-text-primary);
+  /* Action labels sit at the same weight as their path/summary and use the
+     muted tool ink, so a row never reads like prose. The desktop did this from
+     `.thread-content .tool-row-name`; owning it here keeps the remote rendering
+     on one shared definition instead of a second copy. */
+  font-weight: var(--font-weight-normal);
+  color: var(--chat-tool-ink, var(--ds-info, var(--ds-text-primary)));
 }
 
 .tool-row-name.has-purpose {
@@ -3276,7 +3346,7 @@
 }
 
 .tool-row-header:hover .tool-row-name {
-  color: var(--ds-text-primary);
+  color: var(--chat-tool-ink, var(--ds-info, var(--ds-text-primary)));
 }
 
 /* Which delegate a `Task` row handed the work to (ADR 0060). */
@@ -3305,7 +3375,7 @@
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   line-height: var(--leading-compact-plus);
-  color: var(--ds-text-secondary);
+  color: var(--chat-tool-ink, var(--ds-info, var(--ds-text-primary)));
 }
 
 /* Opt-in reasoning stays bounded; closed rows never mount the Markdown body. */
@@ -3995,6 +4065,22 @@
 .tool-row-body { margin-block: 0 6px; }
 .tool-activity-header,
 .tool-row-header { line-height: 1.25; }
+/* Tool chrome typography, owned by the component instead of the host.
+   The desktop used to get these from `.thread-content :is(.tool-row-*,
+   .tool-activity-*)` in chat-readability.css, which the remote client never
+   loads — so the same markup rendered as full-contrast body text there. The
+   values are the ones those desktop rules produce (14px `--text-base`, prose
+   leading, muted `--chat-tool-ink`); the token chain keeps one definition so
+   both hosts resolve it identically instead of each carrying a copy. */
+:is(.tool-row-header, .tool-activity-header,
+  .tool-row-name, .tool-row-summary, .tool-row-agent,
+  .tool-activity-label, .tool-activity-count, .tool-activity-thinking-summary) {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading, var(--leading-prose));
+  color: var(--chat-tool-ink, var(--ds-info, var(--ds-text-primary)));
+}
+.tool-row-name { font-weight: var(--font-weight-normal); }
 /* Activity rows stream and expand while visible. Do not replace them with a
    40px content-visibility placeholder during transcript reconciliation. */
 .tool-activity-group { content-visibility: visible; contain-intrinsic-size: auto; }
@@ -4538,4 +4624,20 @@
   .asktool-dialog[open] { animation: none; }
   .asktool-stack-front { transition: none; }
   .asktool-stack-front:hover:not(:disabled) { transform: none; }
+}
+
+/* Component button reset shared by browser hosts without a CSS framework. */
+:where(.thread-content, .chat-ui) button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* A message projected inside a process step uses the same prose rhythm as an
+   assistant fragment; the step's flex gap owns its vertical spacing. */
+.turn-process-step > .message-row {
+  padding-block: 0;
 }

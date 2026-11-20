@@ -69,6 +69,19 @@ export function bridgeOperations(bridge: AgentHostBridge, revokeDevice: (deviceI
     }),
     sidebar: { get: readSidebarSnapshot },
     models: { list: () => listRemoteModels(bridge) },
+    appearance: {
+      get: async () => {
+        const host = bridge.getHost();
+        if (!host) return null;
+        const settings = await host.call<AppSettings>("settings.get");
+        return {
+          theme: settings?.theme,
+          userMessageColor: settings?.userMessageColor,
+          sessionMessageColor: settings?.sessionMessageColor,
+          sidebarColor: settings?.sidebarColor,
+        };
+      },
+    },
     prompts: {
       enhance: (request: PromptEnhancementRequest) =>
         bridge.invoke(bridge.channels.promptEnhance, [request]) as Promise<PromptEnhancementResponse>,

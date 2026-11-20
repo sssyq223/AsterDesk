@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const css = await readFile(new URL("../src/styles/chat-readability.css", import.meta.url), "utf8");
+const css = await readFile(new URL("../../../packages/chat-ui/src/readability.css", import.meta.url), "utf8");
 const start = css.indexOf("/* Recorded Write/Edit changes");
 const end = css.indexOf(".thread-content :is(.tool-row-header", start);
 const rules = css.slice(start, end);
