@@ -30,6 +30,7 @@ public static class WindowGraphicsCapture {
         public uint pid;
         public long window_id;
         public Rect bounds;
+        public Rect visible_bounds;
     }
 
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
@@ -210,7 +211,7 @@ public static class WindowGraphicsCapture {
                         graphics.DrawImage(full, new Rectangle(0, 0, width, height));
                         output.Save(stream, ImageFormat.Png);
                         return new Result { ok = true, source = "wgc", pid = pid, window_id = hwnd.ToInt64(), bounds = bounds,
-                            width = width, height = height, png = Convert.ToBase64String(stream.ToArray()) };
+                            visible_bounds = visible, width = width, height = height, png = Convert.ToBase64String(stream.ToArray()) };
                     }
                 }
             } finally { Method<Unmap>(context, 15)(context, staging, 0); }

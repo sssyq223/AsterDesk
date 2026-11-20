@@ -114,6 +114,43 @@
 
 ### E2E-CUA-WGC: Window capture without foreground activation
 
+- Coordinate follow-up: `COMPUTER_USE_COORDINATE_TEST=1 node --test
+  plugins/computer-use/tests/coordinate-native.test.js` compiles a disposable
+  fixture and sends pixel clicks/drag through the production runtime and driver.
+  No UIA upgrade is permitted. Assert received positions within two physical
+  pixels after move/resize and covered capture, and refusal before delivery
+  after a stale geometry change. Do not change system DPI settings. Report
+  measured DPI separately from unit coverage of other coordinate spaces.
+- Tree-timeout follow-up: the coordinate fixture injects a zero-node UIA timeout
+  while retaining real WGC/driver frames, then repeats with a missing driver
+  frame. Assert one capture for a retained frame, exactly one screenshot-only
+  recovery for a missing frame, disabled element tokens, and subsequent real
+  pixel delivery within two physical pixels. Unit checks also reject foreign,
+  stale, mismatched and malformed frames, preserve unknown action delivery,
+  forbid automatic input replay, and abort recovery on session replacement.
+- Notification ownership: `notification-timeout.test.mjs` executes the native
+  IPC handler with a fake Electron notification and controlled timers. Timeout
+  releases ownership; acknowledged display retains ownership until native close.
+
+- Caption follow-up: with `COMPUTER_USE_BANNER_TEST=1`, run
+  `banner-caption-native.test.js` on each installed PowerShell host. The real
+  Node writer must update the native pill through opening, typing and neutral
+  captions without restarting the helper. Verify the rendered pill belongs to
+  the UI thread and retains the same HWND, bounds and visibility through all
+  caption changes, including long text and the default control message.
+  The fixture shows only its own captions, installs no keyboard
+  hook and sends no app input. `activity-timeline.test.js` covers successful
+  window closure, explicit failures and recovery without erasing error history.
+
+- Escape-marker follow-up: seed a four-hour-old orphaned marker before the first
+  `list_apps`; discovery must succeed. Record a current press, verify the next
+  call is blocked without dispatch, then finish the turn and verify the marker
+  is gone while queued calls remain stopped. Cover late helper stdout, delayed
+  teardown versus a replacement frame, fresh cross-process press recovery and
+  matched/mismatched terminal events after helper exit. Run
+  `overlay-durability.test.js` and `input-lease.test.js` with inert native process
+  boundaries; they must never start a real overlay or send desktop input.
+
 - Discovery/query follow-up: launch a localized packaged app, list windows by
   its launch label, and find the editor plus owned save dialog. Reused HWND/PID
   with another executable must not inherit that alias; policy changes still

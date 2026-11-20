@@ -4,6 +4,7 @@ const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { ControlBanner, BANNER_TEXT } = require("./overlay");
+const { CursorTheme } = require("./cursor-theme");
 const { probe: probeCua, doctor: cuaDoctor, installPreview } = require("./cua");
 const { filterRecords, gateRecord, namesMatch, normalize } = require("./policy");
 const { resolvePowerShell } = require("./powershell");
@@ -13,7 +14,7 @@ const routeProtocol = require("./route-protocol");
 const { captureWindow, driverMapping, driverPoint } = require("./window-capture");
 const { filterElements, queryBudget, queryView } = require("./tree-query");
 
-const PLUGIN_VERSION = "0.5.9";
+const PLUGIN_VERSION = "0.5.10";
 const START_TIMEOUT_MS = 15_000;
 const RPC_TIMEOUT_MS = 90_000;
 const FOCUS_TIMEOUT_MS = 8_000;
@@ -78,7 +79,7 @@ const ACTIVITY_VERBS = {
   get_app_state: "\u89c2\u5bdf",
 };
 
-const CAPTION_TAIL = " \u00b7 \u6309 Esc \u4e2d\u65ad";
+const CAPTION_TAIL = " \u00b7 Esc \u4e2d\u65ad";
 const CAPTION_INTERRUPTED = "\u5df2\u4e2d\u65ad \u00b7 \u8bf7\u5728\u9762\u677f\u91cd\u65b0\u542f\u52a8";
 const CAPTION_ERROR = "\u51fa\u9519 \u00b7 \u67e5\u770b\u9762\u677f";
 // One line, never wider than this: a long caption would cover the screen it is
@@ -398,7 +399,8 @@ function normalizeActionResult(result, action) {
   }
   return { ...result, structuredContent: { ...s, action_result: {
     schema_version: 1, action, delivery, ui_change: uiChange,
-    goal: matched ? "confirmed" : "unconfirmed", retry_safe: readOnly || delivery === "not_sent", evidence,
+    goal: matched ? "confirmed" : "unconfirmed",
+    retry_safe: s.do_not_retry !== true && s.retry_safe !== false && s.code !== "stopped_by_user" && (readOnly || delivery === "not_sent"), evidence,
     next_step: nextStepFor(action, delivery, uiChange, s, readOnly),
   } } };
 }
@@ -407,6 +409,7 @@ function normalizeActionResult(result, action) {
 // repeat itself. `delivery=not_sent` alone does not say whether the answer is
 // "dismiss the dialog", "re-observe" or "just try again".
 function nextStepFor(action, delivery, uiChange, s, readOnly) {
+  if (s.do_not_retry === true || s.code === "stopped_by_user") return "stop";
   if (["foreground_unavailable", "foreground_mismatch", "observation_required"].includes(s.code)) return "observe";
   if (readOnly) return "continue";
   if (delivery === "not_sent") {
@@ -645,6 +648,14 @@ function imageToNativePoint(cached, x, y) {
   const px = Number(x);
   const py = Number(y);
   if (!Number.isFinite(px) || !Number.isFinite(py)) return null;
+  if (cached?.capture_source === "wgc") {
+    const mapped = driverPoint(cached, x, y);
+    const bounds = cached._driverImage?.bounds;
+    const elements = cached.element_window_bounds;
+    if (!mapped || !bounds || !elements || bounds.x !== elements.x || bounds.y !== elements.y
+      || bounds.width !== Number(elements.width ?? elements.w) || bounds.height !== Number(elements.height ?? elements.h)) return null;
+    return { x: mapped.x * bounds.width / cached._driverImage.width, y: mapped.y * bounds.height / cached._driverImage.height };
+  }
   const bounds = (cached && cached.window_bounds) || null;
   const frameW = bounds ? Number(bounds.width ?? bounds.w) : NaN;
   const frameH = bounds ? Number(bounds.height ?? bounds.h) : NaN;
@@ -1022,6 +1033,25 @@ function uiaCaptureTimeout(result) {
   return /timed[ _-]?out|timeout|provider.{0,80}unresponsive|unresponsive.{0,80}provider/i.test(text);
 }
 
+// A timed-out tree can accompany a valid driver frame. Retain only independently
+// verified capture fields; no element token or tree status crosses this boundary.
+function driverFrameForWgc(result, target, shot) {
+  const s = structuredOf(result);
+  const stale = s.cached === true || s.from_cache === true || s.cache_hit === true
+    || s.fresh === false || s.image_stale === true || /^(cache|cached)$/i.test(String(s.source || ""));
+  if ((captureFailed(result) && !uiaCaptureTimeout(result)) || stale
+    || s._capture_target_match === false || nestedTargetMismatch(result, target)
+    || Number(s.pid) !== Number(target.pid) || Number(s.window_id) !== Number(target.window_id)) return null;
+  const image = imageFromResult(result);
+  const mapping = driverMapping(shot, s, image);
+  if (!mapping) return null;
+  return { content: [image], structuredContent: {
+    pid: Number(s.pid), window_id: Number(s.window_id), window_bounds: { ...mapping.bounds },
+    screenshot_width: mapping.width, screenshot_height: mapping.height,
+    ...(s.capture_id ? { capture_id: s.capture_id } : {}),
+  } };
+}
+
 function liveTreeGuard(result, target) {
   const structured = structuredOf(result);
   if (captureFailed(result)) return { usable: false, reason: "capture_failed", elements: [] };
@@ -1369,6 +1399,9 @@ function pickWindow(windows, windowId) {
 
 class ComputerUseRuntime {
   constructor() {
+    this.cursorTheme = new CursorTheme();
+    this.cursorTheme.setPalette({ fill: process.env.PI_AGENT_CURSOR_FILL, stroke: process.env.PI_AGENT_CURSOR_STROKE });
+    this.cursorStyleError = "";
     this.child = null;
     this.buf = "";
     this.nextId = 1;
@@ -1404,6 +1437,12 @@ class ComputerUseRuntime {
     this._nativeMenuContext = null;
     this._bannerHideTimer = null;
     this.settings = {};
+    // The hand-over frame is the host's "an agent is driving" accent, the same
+    // family as the browser AI tab, so it follows the user's appearance instead
+    // of pinning one colour. The host delivers it twice: in this process's env
+    // (the value at spawn) and then live over `appearance:changed`. Both land
+    // here so nothing else has to know which one happened first.
+    this.agentAccent = String(process.env.PI_AGENT_ACCENT_STRONG || "").trim() || null;
     this._imageVersion = 0;
     this._treeVersion = 0;
     this._observationId = 0;
@@ -1472,7 +1511,7 @@ class ComputerUseRuntime {
         mapped = await this._dispatch(name, nextArgs, observe);
         if (beforeSig) nextArgs._treeBeforeSig = beforeSig;
       } catch (error) {
-        mapped = runtimeError(error.code || "runtime_error", error.message || String(error), error.code === "stale_tree" ? "not_sent" : "unknown");
+        mapped = runtimeError(error.code || "runtime_error", error.message || String(error), ["stale_tree", "capture_coordinate_mapping_unavailable"].includes(error.code) ? "not_sent" : "unknown");
         if (waiting) mapped.structuredContent.wait = {
           status: this.stoppedByUser || error.code === "stopped_by_user" ? "cancelled" : error.code === "wait_timeout" ? "timeout" : "error",
           predicate: { ...nextArgs.wait_for }, attempts: 0, elapsed_ms: Date.now() - waitStartedAt, reason: "startup_failed", evidence: [],
@@ -1509,8 +1548,8 @@ class ComputerUseRuntime {
         // frame down between an action and the frame that proves what it did.
         this._inflight = Math.max(0, this._inflight - 1);
         this._lastToolAt = Date.now();
-        this._endActivity(activity, mapped);
         if (began) this.endControl();
+        this._endActivity(activity, mapped);
         // A turn boundary that arrived mid-call is honoured now, when nothing else
         // is using the hand-over.
         if (this._inflight === 0 && this._pendingHandoverRelease) {
@@ -1637,6 +1676,7 @@ class ComputerUseRuntime {
       this._invalidateTrees();
       this._nativeMenuContext = null;
       await this._rpcUnlocked("tools/call", { name: "start_session", arguments: {} }, timeout);
+      await this._applyCursorTheme().catch((error) => { this.cursorStyleError = error.message; });
       this.targets.clear();
       if (["click", "drag", "scroll", "type_text", "set_value", "press_key", "hotkey"].includes(name)) {
         return runtimeError("observation_required", "Driver session recovered; call get_app_state before input. The refused action was not replayed.", "not_sent");
@@ -2461,10 +2501,17 @@ class ComputerUseRuntime {
       delete treeError.elements;
       delete treeError.tree_markdown;
       const fallbackContext = context || { active: true, deadline: Math.min(captureContext.deadline, Date.now() + 10000) };
-      // One read-only fallback; never activate the owner or repeat the action.
+      // Preserve a valid frame even when UIA timed out. If it is missing, make
+      // at most one screenshot-only read; never activate or repeat the action.
       try {
-        result = nativeCapture?.ok ? { content: [], structuredContent: {} } : await this._waitStep(() => this._cua("get_window_state",
-          { ...payload, include_accessibility_tree: false }, Math.max(1, fallbackContext.deadline - Date.now())), fallbackContext);
+        const retained = nativeCapture?.ok ? driverFrameForWgc(result, target, nativeCapture) : null;
+        if (retained) result = retained;
+        else {
+          result = await this._waitStep(() => this._cua("get_window_state",
+            { ...payload, include_accessibility_tree: false }, Math.max(1, fallbackContext.deadline - Date.now())), fallbackContext);
+          if (nativeCapture?.ok) result = driverFrameForWgc(result, target, nativeCapture)
+            || { content: [], structuredContent: {} };
+        }
         checkWait();
       } catch (error) {
         checkWait();
@@ -2479,7 +2526,7 @@ class ComputerUseRuntime {
       result = { ...result, structuredContent: screenshotState };
     }
     if (captureFailed(result) && nativeCapture?.ok) {
-      treeError = { ...structuredOf(result), message: textFromResult(result) };
+      treeError = treeError || { ...structuredOf(result), message: textFromResult(result) };
       result = { content: [], structuredContent: { tree_unavailable: true, tree_error: treeError,
         tree_actionable: false, snapshot_actionable: false, elements_complete: false } };
     }
@@ -2581,6 +2628,7 @@ class ComputerUseRuntime {
     const shipped = imageSize(image);
     const useImageSize = captureSource !== "driver" && shipped.width > 0 && shipped.height > 0;
     const remembered = { ...target,
+      element_window_bounds: structured.window_bounds || null,
       window_bounds: nativeCapture?.ok ? nativeCapture.window_bounds : structured.window_bounds || target.window_bounds || prev.window_bounds,
       _driverImage: nativeCapture?.ok && captureTargetMatch && captureHealth?.trustworthy !== false
         ? driverMapping(nativeCapture, structured, driverImage) : null,
@@ -2624,7 +2672,8 @@ class ComputerUseRuntime {
       ...(captureSource === "wgc" ? { capture_source: "wgc", window_bounds: remembered.window_bounds,
         screenshot_width: remembered.screenshot_width, screenshot_height: remembered.screenshot_height,
         pixel_coordinates_available: Boolean(remembered._driverImage) } : {}),
-      ...(nativeCapture && !nativeCapture.ok ? { capture_fallback: { source: "wgc", reason: nativeCapture.error } } : {}),
+      ...(nativeCapture && !nativeCapture.ok ? { capture_fallback: { source: "wgc", reason: nativeCapture.error,
+        ...(nativeCapture.diagnostic ? { diagnostic: nativeCapture.diagnostic } : {}) } } : {}),
       ...(captureHealth && captureHealth.verdict !== "ok" ? { capture: captureHealth } : {}),
       ...(query ? { query, query_local: false, ...view?.fields, elements_complete: false, tree_markdown: compactElements(elements) } : {}) };
     if (userTouched) {
@@ -2737,6 +2786,23 @@ class ComputerUseRuntime {
     };
   }
 
+  async _verifyPixelGeometry(cached, target) {
+    if (cached.capture_source !== "wgc") return;
+    const epoch = this._sessionEpoch || 0;
+    const windows = await this._listWindowsRaw().catch(() => []);
+    const live = windows.find(w => Number(w.pid) === Number(target.pid) && Number(w.window_id) === Number(target.window_id));
+    const b = live?.bounds || live?.window_bounds;
+    const expected = cached._driverImage?.bounds;
+    if (this.stoppedByUser || epoch !== (this._sessionEpoch || 0) || !b || !expected || live.minimized
+      || Number(b.x) !== expected.x || Number(b.y) !== expected.y
+      || Number(b.width ?? b.w) !== expected.width || Number(b.height ?? b.h) !== expected.height) {
+      cached._driverImage = null;
+      const error = new Error("Window geometry changed or could not be verified; get_app_state before pixel input.");
+      error.code = "capture_coordinate_mapping_unavailable";
+      throw error;
+    }
+  }
+
   async _click(args, observe) {
     const target = await this._resolveTarget(args.app, args.window_id);
     // Protocol first. It is only taken when the app is a Chromium host with an open
@@ -2764,6 +2830,7 @@ class ComputerUseRuntime {
       const point = driverPoint(cached, x, y);
       if (!point) return runtimeError("capture_coordinate_mapping_unavailable",
         "Pixel coordinates cannot be mapped to the driver's capture; use a fresh element_index.", "not_sent");
+      await this._verifyPixelGeometry(cached, target);
       payload.x = point.x;
       payload.y = point.y;
       // Pixel clicks stay allowed, but the cached tree is not trusted for the
@@ -2864,6 +2931,7 @@ class ComputerUseRuntime {
     const to = driverPoint(cached, args.to_x, args.to_y);
     if (!from || !to) return runtimeError("capture_coordinate_mapping_unavailable",
       "Drag coordinates cannot be mapped to the driver's capture; refresh the window state.", "not_sent");
+    await this._verifyPixelGeometry(cached, target);
     return this._cuaAction("drag", {
       pid: target.pid,
       window_id: target.window_id,
@@ -2871,7 +2939,7 @@ class ComputerUseRuntime {
       from_y: from.y,
       to_x: to.x,
       to_y: to.y,
-    }, observe);
+    }, observe, callerDeliveryOpts(args));
   }
   async _typeText(args, observe) {
     const target = await this._resolveTarget(args.app, args.window_id);
@@ -3256,6 +3324,7 @@ class ComputerUseRuntime {
     if (!dir) return;
     fs.mkdirSync(dir, { recursive: true });
     this.tempDir = dir;
+    this.cursorTheme.setDir(dir);
     setNativeCacheDir(path.join(dir, "native-cache"));
     // The frame needs a place to talk to whichever process is controlling. Same
     // directory the captures already use: it belongs to the plugin's data, so a
@@ -3265,12 +3334,63 @@ class ComputerUseRuntime {
 
   _childEnv() {
     const env = { ...process.env };
+    if (this.cursorTheme?.dir) env.CUA_DRIVER_CURSOR_THEME_DIR = this.cursorTheme.dir;
+    // The curated plugin environment omits USERPROFILE. Restore its actual OS
+    // value for the driver's supported persistent cursor.badges preference.
+    if (IS_WIN && !env.USERPROFILE) env.USERPROFILE = require("node:os").homedir();
     if (this.tempDir) {
       env.TMP = this.tempDir;
       env.TEMP = this.tempDir;
       env.TMPDIR = this.tempDir;
     }
+    // The frame reads its colour from here, so a themed app never leaves a
+    // hard-coded blue frame on screen. Unset means "use the frame's own
+    // default", which is what an older host that sends no accent expects.
+    if (this.agentAccent) env.OCU_BANNER_ACCENT = this.agentAccent;
     return env;
+  }
+
+  async setCursorAppearance(appearance) {
+    this.cursorTheme.setPalette(appearance?.agentCursor);
+    const child = this.child;
+    if (!child || this.status !== "running") return;
+    try {
+      const id = await this.cursorTheme.prepare(this.info.exe, this._childEnv());
+      // A stale build must never repaint a newer choice or a replacement task.
+      if (this.child !== child || this.cursorTheme.id !== id || this.stoppedByUser) return;
+      this._cursorThemeId = id;
+      await this._applyCursorTheme();
+      this.cursorStyleError = this._cursorBadgeError || "";
+    } catch (error) { this.cursorStyleError = error.message; }
+  }
+
+  async _applyCursorTheme() {
+    if (!this._cursorThemeId) return;
+    const result = await this._rpcUnlocked("tools/call", {
+      name: "set_agent_cursor_theme", arguments: { theme_id: this._cursorThemeId },
+    }, START_TIMEOUT_MS);
+    if (result?.isError) throw new Error(textFromResult(result) || "Cursor theme was rejected");
+  }
+
+  async _configureCursorStyle() {
+    let themeError = "";
+    try { await this._applyCursorTheme(); } catch (error) { themeError = error.message; }
+    // The documented driver-level preference persists across sessions.
+    try {
+      const result = await this._rpcUnlocked("tools/call", {
+        name: "set_config", arguments: { "cursor.badges": "off" },
+      }, START_TIMEOUT_MS);
+      if (result?.isError) throw new Error(textFromResult(result) || "Cursor badges setting was rejected");
+      this._cursorBadgeError = "";
+    } catch (error) { this._cursorBadgeError = error.message; }
+    const error = [themeError, this._cursorBadgeError].filter(Boolean).join("; ");
+    if (error) throw new Error(error);
+  }
+
+  /** Adopt the host's accent; the next frame spawn picks it up. */
+  setAgentAccent(accent) {
+    const strong = accent && typeof accent.strong === "string" ? accent.strong.trim() : "";
+    this.agentAccent = strong || null;
   }
 
   binaryPath() {
@@ -3321,6 +3441,7 @@ class ComputerUseRuntime {
       version: this.info.version || probed.version,
       lastFrame: this.lastFrame,
       stderrTail: this.stderrTail,
+      cursorStyleError: this.cursorStyleError,
       probe: probed,
       install: this._probeInstall(),
       interruption: this.lastInterrupt,
@@ -3417,6 +3538,14 @@ class ComputerUseRuntime {
   async _startChild() {
     this._killChild();
     const info = this.binaryPath();
+    this._cursorThemeId = null;
+    try {
+      do {
+        this._cursorThemeId = await this.cursorTheme.prepare(info.mcpCommand, this._childEnv());
+      } while (this._cursorThemeId !== this.cursorTheme.id && !this.stoppedByUser && this.status === "starting");
+      this.cursorStyleError = "";
+    } catch (error) { this.cursorStyleError = error.message; }
+    if (this.stoppedByUser || this.status !== "starting") throw new Error("Driver startup was cancelled");
     const child = spawn(info.mcpCommand, info.mcpArgs, {
       cwd: path.dirname(info.mcpCommand),
       env: this._childEnv(),
@@ -3474,6 +3603,9 @@ class ComputerUseRuntime {
       this._write({ jsonrpc: "2.0", method: "notifications/initialized" });
       this.status = "running";
       if (init?.serverInfo?.version) this.info.version = init.serverInfo.version;
+      try {
+        await this._configureCursorStyle();
+      } catch (error) { this.cursorStyleError = error.message; }
       await this._cua("set_config", { key: "max_image_dimension", value: MAX_IMAGE_DIMENSION }).catch(() => {});
       // Opening the CDP channel is a start-of-session concern: the decision needs
       // the machine as it is before the first action, and doing it mid-action would
@@ -4034,6 +4166,9 @@ class ComputerUseRuntime {
     this._controlDepth = 0;
     this.releaseInputLease();
     this._clearLeaseSweep();
+    // The helper may already have exited after Esc. Clear its durable signal
+    // even when no visible frame or input lease remains to tear down.
+    this.banner?.clearEscape?.();
     // Deliberately not lastInterrupt: the panel reads that as "已中断", and a
     // finished hand-over is not an interruption.
     //
@@ -4137,8 +4272,11 @@ class ComputerUseRuntime {
     entry.done = true;
     const feed = this._feed();
     const structured = result && typeof result === "object" ? structuredOf(result) : {};
-    const problem = structured?.error?.code || structured?.code
-      || (result && result.isError ? "error" : null);
+    // A code can describe a successful outcome (e.g. target_window_closed).
+    // Share the result failure predicate instead of treating every code as an error.
+    const problem = captureFailed(result)
+      ? structured?.error?.code || structured?.error_code || structured?.code || "error"
+      : null;
     const step = {
       id: entry.id,
       name: entry.name,
@@ -4159,10 +4297,10 @@ class ComputerUseRuntime {
   // neutral caption instead of disappearing, so the frame never reads as idle.
   _bannerText() {
     const feed = this._feed();
-    if (feed.current) return clipText(`AsterDesk \u6b63\u5728${feed.current.label}${CAPTION_TAIL}`, 40);
+    if (feed.current) return `AsterDesk \u6b63\u5728${feed.current.label}${CAPTION_TAIL}`;
     if (this.stoppedByUser) return `AsterDesk ${CAPTION_INTERRUPTED}`;
-    const failed = feed.steps.find((step) => !step.ok);
-    if (failed && !this._controlDepth) return `AsterDesk ${CAPTION_ERROR}`;
+    const latest = feed.steps[0];
+    if (latest && !latest.ok && !this._controlDepth) return `AsterDesk ${CAPTION_ERROR}${CAPTION_TAIL}`;
     return BANNER_TEXT;
   }
 

@@ -147,7 +147,10 @@ export function registerNotificationIpc({
           if (!shown) console.warn("[notification] Native delivery not confirmed", { id, reason });
           resolve({ shown, ...(reason ? { reason } : {}) });
         };
-        const timer = setTimeout(() => finish(false, "delivery-timeout"), 5000);
+        const timer = setTimeout(() => {
+          releaseNotification();
+          finish(false, "delivery-timeout");
+        }, 5000);
         notification.once("show", () => finish(true));
         notification.once("failed", (_event, error) => {
           // Do not log titles, bodies, or candidate content.
