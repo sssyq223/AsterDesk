@@ -4,6 +4,10 @@
 - Date: 2026-08-20
 - Deciders: AsterDesk core
 - Related: D117, D135, E2E-064, E2E-065, `03-runtime/01-ipc-protocol.md`
+- Update 2026-11-20: The focus-suppression policy in decision 3 and its first
+  consequence are historical. Runtime completion insertion is now independent
+  of focus; ADR 0187 and the IPC specification describe current delivery.
+  Notification-backed sidebar outcomes and atomic viewing hints remain in use.
 
 ## Context
 

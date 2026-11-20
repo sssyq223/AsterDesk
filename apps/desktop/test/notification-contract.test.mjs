@@ -34,6 +34,9 @@ const eventsSource = readStoreModuleSync("slices/events-slice.ts");
 const notificationIpcSource = readMainModuleSync("ipc/notification-ipc.ts");
 const desktopServicesSource = readMainModuleSync("services/desktop-services.ts");
 const taskbarBadgeSource = readMainModuleSync("taskbar-badge.ts");
+const deliverySource = readMainModuleSync("native-notification-delivery.ts");
+const copySource = readMainModuleSync("task-notification-copy.ts");
+const entrySource = readMainModuleSync("index.ts");
 
 test("notification IPC stays behind the shared preload allowlist", () => {
   assert.match(protocolSource, /PROTOCOL_VERSION = 11/);
@@ -99,9 +102,9 @@ test("task and interactive native notifications keep separate visibility rules",
   assert.match(mainSource, /SystemNotification\.isSupported\(\)/);
   assert.match(mainSource, /new SystemNotification/);
   assert.match(mainSource, /IPC\.event\.notificationActivated/);
-  assert.match(notificationIpcSource, /window\.restore\(\)/);
-  assert.match(appSource, /showNativeNotification/);
-  assert.match(appSource, /kind: "task"/);
+  assert.match(entrySource, /window\.restore\(\)/);
+  assert.match(notificationIpcSource, /return showNativeNotification\(/);
+  assert.match(copySource, /kind: "task"/);
   assert.match(storeSource, /kind: "interactive"/);
   assert.match(mainSource, /input\.kind === "interactive"/);
   assert.match(appSource, /openNotification\(id\)/);
@@ -112,12 +115,11 @@ test("task and interactive native notifications keep separate visibility rules",
 });
 
 test("native notifications retain live objects through OS activation", () => {
-  assert.match(notificationIpcSource, /const taskNativeNotifications = new Set<SystemNotification>\(\)/);
-  assert.match(notificationIpcSource, /taskNativeNotifications\.add\(notification\)/);
-  assert.match(notificationIpcSource, /notification\.once\("close", releaseNotification\)/);
-  assert.match(notificationIpcSource, /notification\.once\("failed", releaseNotification\)/);
-  assert.match(notificationIpcSource, /notification\.once\("click",/);
-  assert.match(notificationIpcSource, /releaseNotification\(\);/);
+  assert.match(deliverySource, /retained\.add\(handle\)/);
+  for (const event of ["close", "failed", "click"]) {
+    assert.match(deliverySource, new RegExp(`handle\\.once\\("${event}"`));
+  }
+  assert.match(deliverySource, /retained\.delete\(handle\)/);
   assert.match(desktopServicesSource, /getMainWindow: \(\) => BrowserWindow \| null/);
   assert.match(desktopServicesSource, /notification\.once\("click",/);
   assert.match(desktopServicesSource, /window\.show\(\);/);
@@ -136,12 +138,13 @@ test("plugins can request and send native notifications behind notify permission
   assert.match(mainSource, /pluginNotificationPermission/);
 });
 
-test("assistant native report announcements share store ID dedupe and never claim completion", () => {
+test("native delivery is Main-owned while renderer updates the inbox without re-announcing", () => {
   const handler = appSource.match(/api\.onNotificationChanged[\s\S]*?\n\s*\}\);/)?.[0] ?? "";
-  assert.match(handler, /const announceReport = useAppStore\.getState\(\)\.receiveNotification\(notification\)/);
-  assert.match(handler, /if \(notification\.assistantReport && !announceReport\) return/);
-  assert.match(handler, /const title = notification\.assistantReport\s*\? t\("notifications\.assistantReport"\)/);
-  assert.match(handler, /const body = notification\.assistantReport\s*\? t\("notifications\.assistantReportBody"\)/);
-  assert.match(handler, /id: notification\.id/);
-  assert.match(handler, /sessionId: notification\.sessionId/);
+  assert.match(handler, /receiveNotification\(notification\)/);
+  assert.doesNotMatch(handler, /showNativeNotification/);
+  const dispatch = entrySource.slice(entrySource.indexOf("function sendToRenderer("));
+  assert.ok(dispatch.indexOf("nativeNotifications.show(notice)") >= 0);
+  assert.ok(dispatch.indexOf("nativeNotifications.show(notice)") < dispatch.indexOf("const window = mainWindow"));
+  assert.match(copySource, /title = labels\.assistantReport/);
+  assert.match(copySource, /body = labels\.assistantReportBody/);
 });

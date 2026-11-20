@@ -4,9 +4,14 @@ import {
   BrowserWindow,
   ipcMain,
   nativeTheme,
+  Notification as SystemNotification,
   screen,
   Tray,
 } from "electron";
+import { createNativeNotificationDelivery } from "./native-notification-delivery";
+import { taskNotificationNotice } from "./task-notification-copy";
+import { applicationIconPath } from "./notification-branding";
+import type { AppNotification } from "@asterdesk/shared";
 import { join } from "node:path";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -794,10 +799,38 @@ const refreshTaskbarBadge = createTaskbarBadgeRefresher({
   getHost: () => host,
 });
 
-/** Pull the user's MCP server records from host-core into the local runtime. */
+const nativeNotifications = createNativeNotificationDelivery({
+  supported: () => SystemNotification.isSupported(),
+  allowed: notice => shouldShowNativeNotification({
+    ...notice,
+    viewingSessionId: notificationViewingSessionId,
+    windowVisible: !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible(),
+    windowFocused: !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
+  }),
+  icon: applicationIconPath,
+  create: options => new SystemNotification(options),
+  activate: async ({ id, sessionId }) => {
+    await ensureWindow();
+    const window = mainWindow;
+    if (!window || window.isDestroyed() || !(await waitForMenuRenderer(window))) return;
+    if (window !== mainWindow || window.isDestroyed()) return;
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+    sendToRenderer(IPC.event.notificationActivated, { id, sessionId });
+  },
+  log: (event, data) => logger.app("diagnostics", event === "notification.unconfirmed" || event === "notification.activation-failed" ? "warn" : "info", event, { data }),
+});
+
+/** Deliver native outcomes independently before forwarding UI events. */
 function sendToRenderer(channel: string, payload: unknown) {
   if (channel === IPC.event.notificationChanged) {
     void refreshTaskbarBadge();
+    const notification = (payload as { notification?: AppNotification })?.notification;
+    if (notification) {
+      const notice = taskNotificationNotice(notification, updaterLocale);
+      if (notice) void nativeNotifications.show(notice);
+    }
   }
   applicationLifecycle?.traySessions.observeEvent(channel, payload);
   if (channel === IPC.event.pluginChanged) {
@@ -1274,6 +1307,7 @@ function registerIpc() {
     getLanRemote: () => lanRemote,
     getRelayRemote: () => relayRemote,
     getBackendRouter: () => startupState.backendRouter,
+    showNativeNotification: nativeNotifications.show,
     getNotificationViewingSessionId: () => notificationViewingSessionId,
     setNotificationViewingSessionId: (sessionId: string | null) => {
       notificationViewingSessionId = sessionId;
@@ -1420,6 +1454,7 @@ const startupState: StartupState = {
 };
 
 registerApplicationStartup({
+  isolatedProfile: !singleInstanceRequired,
   hasSingleInstanceLock,
   state: startupState,
   dataDir,

@@ -840,9 +840,9 @@ Main sends two events:
 
 - `asterdesk/notification/event/changed` after `session.endTurn` returns a
   newly inserted record. Renderer merges the record into its bounded local list
-  and recalculates the exact unread count. A terminal result already visible in
-  the focused current chat, repeated terminal updates, and aborted turns emit
-  nothing.
+  and recalculates the exact unread count. Focus does not suppress completion
+  records. Repeated terminal updates and aborted turns emit nothing; Host
+  private-assistant report eligibility still applies.
 - `asterdesk/notification/event/activated` after the user clicks Electron's
   native system notification. Renderer follows its existing session-selection
   path, including project activation for a project-bound session.
@@ -865,10 +865,12 @@ session, project, or page. Bursts from parallel plugin workers therefore remain
 current without issuing overlapping full-list reads within this refresh path.
 Bootstrap and provider-refresh snapshots remain independent reads.
 
-Electron owns the native surface while the renderer derives localized
-title/body text from the structured record. Electron accepts `showNative` only
-for a valid notification/session pair. For `kind: "task"`, it shows a native
-notification only while the main window is unfocused; for `kind: "interactive"`,
+Electron Main owns task delivery and derives localized title/body text from the
+structured record using the shipped catalogs. It delivers before forwarding the
+inbox event to the renderer, so renderer reload or loss cannot block the native
+request. The renderer does not re-announce task events. Electron accepts
+`showNative` only for a valid notification/session pair. For `kind: "task"`, it
+allows a native notification regardless of focus; for `kind: "interactive"`,
 it preserves the exact-visible-session suppression while allowing a focused
 background session to alert. In both cases the platform API is best-effort,
 and a shown notification restores/shows and focuses the window before emitting
@@ -879,13 +881,17 @@ Electron Main registers `net.aiuo.asterdesk` as the process AppUserModelID
 before readiness and before any window is created. The ID matches the NSIS
 package identity so notification attribution, notification settings, taskbar
 grouping, and installed shortcuts resolve to `AsterDesk`, never the stock
-Electron host.
+Electron host. Production Windows startup ensures the owned Start Menu shortcut
+has the current executable, application icon and AppUserModelID. Development and
+isolated profiles skip this registration. Native requests use the window's icon
+resource and enable the system notification sound, subject to OS settings.
 
-The viewing-session hint is advisory and fail-safe: missing, stale, hidden, or
-unfocused renderer state creates the durable notification. Suppression occurs
-only when the main window is visible and focused and the reported chat session
-matches the finishing session. Window creation, renderer reload, and renderer
-process loss clear the hint before any later terminal event is evaluated.
+The viewing-session hint controls interactive suppression only. Window creation,
+renderer reload, and renderer process loss clear the hint. A bounded process-local
+notification-ID fence coalesces duplicate native requests without replaying old
+inbox records on boot. Native `show`, failure and acknowledgement-timeout results
+are logged separately from durable insertion. A `show` acknowledgement does not
+prove that Windows displayed a banner or played audio under its current policy.
 
 ## 7. Session API
 

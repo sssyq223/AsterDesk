@@ -1,37 +1,23 @@
-import { Notification as SystemNotification } from "electron";
 import { IPC } from "@asterdesk/shared";
 import type { HostProcess } from "../host-process";
-import {
-  shouldShowNativeNotification,
-} from "../notification-policy";
+import type { NativeNotice, DeliveryResult } from "../native-notification-delivery";
 import type { IpcRegistrar } from "./types";
 
 export type NotificationIpcDependencies = {
   registrar: IpcRegistrar;
   getHost: () => HostProcess | null;
-  getMainWindow: () => Electron.BrowserWindow | null;
-  getViewingSessionId: () => string | null;
   setViewingSessionId: (sessionId: string | null) => void;
-  sendToRenderer: (channel: string, payload: unknown) => void;
   refreshTaskbarBadge?: () => void | Promise<void>;
+  showNativeNotification: (notice: NativeNotice) => Promise<DeliveryResult>;
 };
-
-// Windows delivers Action Center activation through the native notification
-// presenter, which can only find notifications that are still strongly
-// referenced by the main process. Keep task notifications alive until their
-// native lifecycle ends instead of letting the IPC handler's local reference
-// disappear as soon as it returns.
-const taskNativeNotifications = new Set<SystemNotification>();
 
 /** Register durable notification queries and native notification actions. */
 export function registerNotificationIpc({
   registrar,
   getHost,
-  getMainWindow,
-  getViewingSessionId,
   setViewingSessionId,
-  sendToRenderer,
   refreshTaskbarBadge,
+  showNativeNotification,
 }: NotificationIpcDependencies): void {
   const { handle } = registrar;
 
@@ -89,14 +75,6 @@ export function registerNotificationIpc({
       title?: string;
       body?: string;
     } = {}) => {
-      const mainWindow = getMainWindow();
-      if (
-        !mainWindow ||
-        mainWindow.isDestroyed() ||
-        !SystemNotification.isSupported()
-      ) {
-        return { shown: false };
-      }
       const id = String(input.id ?? "");
       const sessionId = String(input.sessionId ?? "");
       const kind = input.kind === "interactive" ? "interactive" : "task";
@@ -104,63 +82,7 @@ export function registerNotificationIpc({
       const body = String(input.body ?? "").trim().slice(0, 240);
       if (!id || !sessionId || !title) return { shown: false };
 
-      const liveWindow = !mainWindow.isDestroyed();
-      const windowVisible = liveWindow && mainWindow.isVisible() === true;
-      const windowFocused = liveWindow && mainWindow.isFocused() === true;
-      if (
-        !shouldShowNativeNotification({
-          kind,
-          sessionId,
-          viewingSessionId: getViewingSessionId(),
-          windowVisible,
-          windowFocused,
-        })
-      ) {
-        return { shown: false };
-      }
-
-      const notification = new SystemNotification({ title, body });
-      taskNativeNotifications.add(notification);
-      const releaseNotification = () => taskNativeNotifications.delete(notification);
-      notification.once("close", releaseNotification);
-      notification.once("failed", releaseNotification);
-      notification.once("click", () => {
-        const window = getMainWindow();
-        try {
-          if (!window || window.isDestroyed()) return;
-          if (window.isMinimized()) window.restore();
-          window.show();
-          window.focus();
-          sendToRenderer(IPC.event.notificationActivated, { id, sessionId });
-        } finally {
-          releaseNotification();
-        }
-      });
-      // show() queues delivery; only the native show event is an acknowledgement.
-      // Even that cannot guarantee a banner: Windows may route it to Action Center.
-      return await new Promise<{ shown: boolean; reason?: string }>((resolve) => {
-        let settled = false;
-        const finish = (shown: boolean, reason?: string) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          if (!shown) console.warn("[notification] Native delivery not confirmed", { id, reason });
-          resolve({ shown, ...(reason ? { reason } : {}) });
-        };
-        const timer = setTimeout(() => finish(false, "delivery-timeout"), 5000);
-        notification.once("show", () => finish(true));
-        notification.once("failed", (_event, error) => {
-          // Do not log titles, bodies, or candidate content.
-          console.warn("[notification] Native delivery failed", { id, error });
-          finish(false, "delivery-failed");
-        });
-        try {
-          notification.show();
-        } catch {
-          releaseNotification();
-          finish(false, "show-threw");
-        }
-      });
+      return showNativeNotification({ id, sessionId, kind, title, body });
     },
   );
 }

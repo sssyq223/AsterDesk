@@ -436,17 +436,17 @@ may be retained while exactly one workspace supplies the visible shell context.
 #### Event-to-surface flow
 
 1. Renderer reports the current chat's session id to Electron Main; navigating
-   away clears it. Main combines this hint with its own window visibility and
-   focus state when a turn reaches `completed` or `error`.
-2. If the exact finishing session is already visible in the focused window,
-   `session.endTurn` closes the turn without inserting a notification. Any
-   background session or unfocused/hidden window creates the durable record.
-   An `aborted` turn never creates one.
-3. Electron emits `notification.changed` to every live renderer so the bell
+   away clears it. Main uses this hint with window visibility and focus for
+   interactive prompt suppression, not task completion suppression.
+2. `session.endTurn` creates eligible terminal notification records regardless
+   of focus. Host deduplication and private-assistant report eligibility remain
+   authoritative. An `aborted` turn never creates one.
+3. Electron emits `notification.changed` to the live renderer so the bell
    badge and currently open inbox refresh.
-4. For a task result, a focused main window produces no native banner. If
-   it is unfocused and native notifications are supported, Electron shows one
-   platform notification derived from the event kind and session title. The
+4. For a task result, Main sends one native request directly, including when
+   focused or when the renderer is unavailable. It localizes the event kind and
+   session title, uses the application icon and requests the system sound,
+   subject to OS settings. Duplicate event IDs are coalesced. The
    separate interactive ask/permission/plan path may alert for a focused
    background session while suppressing the exact visible session. On
    Windows, the banner is attributed to the canonical AsterDesk
@@ -459,14 +459,19 @@ may be retained while exactly one workspace supplies the visible shell context.
 
 #### Popover behavior
 
-- The list shows `task.failed` rows only and the bell badge counts only
-  unread failures. `task.completed` rows are still persisted and still drive
-  the sidebar outcome badge and the native notification, but the inbox hides
-  them so failures are not buried under routine completions (D295).
+- The list and badge include failures, pending memory confirmations and
+  assistant work reports. Ordinary `task.completed` rows are still persisted
+  and drive sidebar outcomes and native notifications, but the inbox hides
+  routine successes so actionable notices remain visible (D295).
 - Bell click toggles the non-modal popover; a second click, Escape, or outside
   press closes it. Escape restores focus to the bell.
 - Opening preserves the most recently selected `All` / `Unread` filter for the
   current renderer lifetime and never marks rows read implicitly.
+- Opening renders cached rows as immediately actionable while refreshing in the
+  background. Slow or failed refreshes must not disable navigation. Bulk-action
+  pending state disables only bulk controls. Initial keyboard focus is placed
+  on opening, never moved by a late refresh; closed refreshes cannot steal focus
+  or display stale failure toasts in a newly opened popover.
 - Arrow keys move through rows with wrap disabled; `Home` / `End` jump to the
   first/last row; Enter/Space marks the row read and activates its session.
 - Mark all read updates every unread row in one host transaction. Clear
