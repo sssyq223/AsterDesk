@@ -1,7 +1,7 @@
 /** Host-owned identity lookup. Never accept assistant flags from tool arguments. */
 export type AssistantSessionResolver = (sessionId: string) => Promise<boolean>;
 const maintenance = new Set([
-  "session.get", "session.getContext", "session.appendMessage", "session.appendCompaction", "session.replaceMessages",
+  "session.get", "session.getContext", "session.appendMessage", "session.appendCompaction", "session.setCompactionProgress", "session.replaceMessages",
   "memory.settings.get", "provider.resolveAuth", "plans.pending", "app.health",
 ]);
 const unboundReads = new Set(["app.health", "workspace.get"]);

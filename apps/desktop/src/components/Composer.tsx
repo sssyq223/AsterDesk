@@ -128,7 +128,7 @@ export function Composer({
   const contextSessionRunning = useAppStore((s) => !!s.activeSessionId && !!s.runningSessions[s.activeSessionId]);
   const contextHistoryStart = useAppStore((s) => s.activeSessionId ? s.sessionHistory[s.activeSessionId]?.messageStart : undefined);
   const contextStatus = useContextUsageSnapshot(
-    activeSessionSummary, liveMessages, sessionCompactions?.at(-1),
+    activeSessionSummary, liveMessages, sessionCompactions?.findLast(mark => !mark.phase),
     resolveContextWindow(activeSessionSummary?.providerId, activeSessionSummary?.modelId, providerModels, providers),
     activeRuntimeStatus, contextHistoryReady, contextSessionRunning, contextHistoryStart,
   );

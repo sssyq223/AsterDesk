@@ -12,6 +12,7 @@ use std::sync::{Mutex, OnceLock};
 use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 
 mod task_snapshot;
+pub mod compaction_progress;
 
 pub const MODES: [&str; 3] = ["plan", "goal", "agent"];
 
@@ -250,6 +251,8 @@ pub struct SessionDetail {
     /// row per compaction.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub compactions: Vec<CompactionRecord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compaction_progress: Option<compaction_progress::CompactionProgress>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1144,6 +1147,14 @@ fn clone_compaction_for_fork(
         .and_then(|id| message_ids.get(id).cloned());
     compaction.through_message_id = message_ids.get(&compaction.through_message_id)?.clone();
     compaction.id = Uuid::new_v4().to_string();
+    if let Some(details) = compaction.details.as_mut().and_then(Value::as_object_mut) {
+        if let Some(anchor) = details.get("presentation").and_then(|p| p.get("throughMessageId"))
+            .and_then(Value::as_str).and_then(|id| message_ids.get(id)).cloned() {
+            details.insert("presentation".into(), serde_json::json!({"id": compaction.id, "throughMessageId": anchor}));
+        } else {
+            details.remove("presentation");
+        }
+    }
     if let Some(tail) = compaction.retained_tail.as_mut() {
         remap_value_strings(tail, tool_call_ids);
     }
@@ -1949,7 +1960,16 @@ fn get_session_read(
         }
         None => None,
     };
+    // Recover an interrupted append/cleanup pair without resurrecting a completed slot.
+    let mut progress = compaction_progress::read(db, id)?;
+    if progress.as_ref().is_some_and(|progress| compactions.iter().any(|record|
+        record.details.as_ref().and_then(|d| d.get("presentation")).and_then(|p| p.get("id"))
+            .and_then(Value::as_str) == Some(progress.id.as_str()))) {
+        compaction_progress::clear(db, id)?;
+        progress = None;
+    }
     Ok(Some(SessionDetail {
+        compaction_progress: progress,
         summary,
         navigation_parent,
         message_start,
@@ -2146,6 +2166,7 @@ pub fn fork_session_through_with_side_ask_options(
     };
     let messages = records.into_iter().map(record_to_ui).collect();
     Ok(ForkSessionResult::Created(Box::new(SessionDetail {
+        compaction_progress: None,
         summary,
         navigation_parent: None,
         message_start: None,
@@ -2233,6 +2254,7 @@ pub fn delete_session(db: &Database, id: &str) -> Result<bool> {
         .execute(params![id])?;
     let database_ms = started.elapsed().as_millis() as u64;
     if n > 0 {
+        compaction_progress::clear(db, id)?;
         // Here rather than in the RPC handler so every deletion path (UI,
         // failed scheduled-run cleanup) also drops the transcript files.
         invalidate_transcript_layout(id);
@@ -2663,7 +2685,8 @@ pub fn append_compaction(
         return Err(anyhow!("invalid compaction record"));
     }
     let session_created = session_created_at(db, session_id)?;
-    transcripts::append_compaction(db.data_dir(), session_id, &session_created, compaction)
+    transcripts::append_compaction(db.data_dir(), session_id, &session_created, compaction)?;
+    compaction_progress::complete(db, session_id, compaction.details.as_ref())
 }
 
 fn compaction_valid_for_records(compaction: &CompactionRecord, records: &[MessageRecord]) -> bool {
@@ -2783,6 +2806,9 @@ pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage])
         &records,
         &compactions,
     )?;
+    if compaction_progress::read(db, session_id)?.is_some_and(|p| !records.iter().any(|r| r.id == p.through_message_id)) {
+        compaction_progress::clear(db, session_id)?;
+    }
     let conn = db.conn();
     // A rewrite reseats every index row, so the turn each surviving message was
     // produced in has to be carried across it. Dropping it here cost the whole
@@ -4163,6 +4189,39 @@ mod tests {
             model_id: Some("model-1".into()),
             created_at: "2026-07-28T00:00:03Z".into(),
         }
+    }
+
+
+    #[test]
+    fn compaction_presentation_survives_retry_and_remaps_on_fork() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let messages = [user_msg("u1", "first", "2026-07-28T00:00:00Z"),
+            user_msg("u2", "origin", "2026-07-28T00:00:01Z"),
+            user_msg("u3", "newer", "2026-07-28T00:00:02Z")];
+        replace_messages(&db, &session.id, &messages).unwrap();
+        let progress = || serde_json::from_value(json!({"version":1,"id":"slot", "throughMessageId":"u2", "phase":"failed", "attempt":1})).unwrap();
+        compaction_progress::write(&db, &session.id, progress()).unwrap();
+        replace_messages(&db, &session.id, &messages[..2]).unwrap();
+        assert!(get_session(&db, &session.id).unwrap().unwrap().compaction_progress.is_some());
+        replace_messages(&db, &session.id, &messages).unwrap();
+        let mut receipt = checkpoint("u2", "u3");
+        receipt.details = Some(json!({"presentation":{"id":"slot","throughMessageId":"u2"}}));
+        append_compaction(&db, &session.id, &receipt).unwrap();
+        assert!(compaction_progress::read(&db, &session.id).unwrap().is_none());
+        // Simulate a crash between the durable append and pending-slot cleanup.
+        compaction_progress::write(&db, &session.id, progress()).unwrap();
+        let restored = get_session(&db, &session.id).unwrap().unwrap();
+        assert!(restored.compaction_progress.is_none());
+        assert!(compaction_progress::read(&db, &session.id).unwrap().is_none());
+        let ForkSessionResult::Created(child) = fork_session_through(&db, &session.id, None, None).unwrap() else { panic!("expected fork"); };
+        let cp = child.compaction.unwrap();
+        assert_eq!(cp.details.unwrap()["presentation"]["throughMessageId"], child.messages[1].id);
+        assert_eq!(cp.through_message_id, child.messages[2].id);
+        assert!(child.compaction_progress.is_none());
+        compaction_progress::write(&db, &session.id, progress()).unwrap();
+        replace_messages(&db, &session.id, &messages[..1]).unwrap();
+        assert!(compaction_progress::read(&db, &session.id).unwrap().is_none());
     }
 
     #[test]

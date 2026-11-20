@@ -743,6 +743,7 @@ function reuseTranscriptEntry(
   if (previous.kind === "compaction" && next.kind === "compaction") {
     return previous.mark === next.mark ||
       (previous.mark.id === next.mark.id &&
+        previous.mark.phase === next.mark.phase && previous.mark.attempt === next.mark.attempt &&
         previous.mark.throughMessageId === next.mark.throughMessageId &&
         previous.mark.firstKeptMessageId === next.mark.firstKeptMessageId &&
         previous.mark.generation === next.mark.generation &&

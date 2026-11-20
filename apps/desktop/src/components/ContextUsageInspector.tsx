@@ -72,7 +72,7 @@ function SessionContextUsageInspector({
   // rows cannot — how much of the model context the newest summary occupies.
   const compaction = useAppStore((state) =>
     state.activeSessionId
-      ? state.sessionCompactions[state.activeSessionId]?.at(-1)
+      ? state.sessionCompactions[state.activeSessionId]?.findLast(mark => !mark.phase)
       : undefined,
   );
   const triggerRef = useRef<HTMLButtonElement>(null);

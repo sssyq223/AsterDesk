@@ -43,6 +43,7 @@ import type {
   AskToolResolution,
   SubagentDefinition,
   ContextCompactionRecord,
+  ContextCompactionProgress,
   ContextCompactionSettings,
   CommandShellOption,
   Mode,
@@ -377,15 +378,18 @@ async function runtimeFor(
 
   let history: UiMessage[] = [];
   let compaction: ContextCompactionRecord | undefined;
+  let compactionProgress: ContextCompactionProgress | undefined;
   try {
     const detail = await hostProxy.forSession(sessionId).call<{
       session?: {
         messages?: UiMessage[];
         compaction?: ContextCompactionRecord;
+        compactionProgress?: ContextCompactionProgress;
       } | null;
     }>("session.getContext", { id: sessionId });
     history = await hydrateAttachmentHistory(detail?.session?.messages ?? [], params);
     compaction = detail?.session?.compaction;
+    compactionProgress = detail?.session?.compactionProgress;
   } catch {
     // History restore is best-effort; a prompt can still start cleanly.
   }
@@ -413,6 +417,7 @@ async function runtimeFor(
     thinkingLevel,
     history,
     compaction,
+    compactionProgress,
     compactionSettings: params.compactionSettings,
     pluginTools,
     pluginSkills,

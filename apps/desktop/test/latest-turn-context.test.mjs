@@ -394,3 +394,15 @@ test("a compaction boundary alone does not fabricate a runtime estimate", () => 
 
   assert.equal(inspector?.contextTokens, undefined);
 });
+
+
+test("pending display slots do not reset usage and completed retries use actual coverage", () => {
+  const messages = [message("u", "user", "task"),
+    message("a1", "assistant", "first", { providerId: "provider", modelId: "catalog-model", usage: { inputTokens: 100, outputTokens: 20, totalTokens: 120 } }),
+    message("a2", "assistant", "later", { providerId: "provider", modelId: "catalog-model", usage: { inputTokens: 200, outputTokens: 30, totalTokens: 230 } })];
+  const mark = { id: "slot", throughMessageId: "a1", generation: 0, summaryTokens: 0, summarized: false, phase: "running", attempt: 2 };
+  const inspect = marks => latestTurnContextInspector(messages, providerModels, providers, marks);
+  assert.deepEqual(inspect([mark]), inspect([]));
+  const completed = { ...mark, phase: undefined, generation: 1, contextThroughMessageId: "a2" };
+  assert.deepEqual(inspect([completed]), inspect([{ ...completed, throughMessageId: "a2", contextThroughMessageId: undefined }]));
+});

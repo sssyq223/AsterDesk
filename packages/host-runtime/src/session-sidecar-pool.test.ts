@@ -98,6 +98,9 @@ describe("session process isolation over real stdio", () => {
     }
     expect(await proxy("extensions.ui.request", { sessionId: "A", request: { sessionId: "B" } })).toMatchObject({ error: { data: { errorCode: "PERMISSION_DENIED" } } });
     expect(calls).not.toHaveBeenCalled();
+    expect(await proxy("session.setCompactionProgress", { sessionId: "B" })).toMatchObject({ error: { data: { errorCode: "PERMISSION_DENIED" } } });
+    expect(calls).not.toHaveBeenCalled();
+    expect(await proxy("session.setCompactionProgress", { sessionId: "A", progress: { version: 1, id: "slot", throughMessageId: "tail", phase: "running", attempt: 1 } })).toMatchObject({ result: { ok: true } });
     expect(await proxy("session.getContext", { id: "A" })).toMatchObject({ result: { ok: true } });
     // Delegation destinations are tool input, not a transport ownership claim.
     expect(await proxy("tools.execute", { sessionId: "A", toolName: "SessionTask", args: { sessionId: "B" } })).toMatchObject({ result: { ok: true } });

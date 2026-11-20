@@ -59,10 +59,10 @@ export function latestTurnContextInspector(
   // blocks, and usage accounting must start a fresh turn after the checkpoint.
   // Otherwise the inspector adds the pre-compaction request to the post-
   // compaction request and reports a false growing total.
-  const latestCompaction = compactions.at(-1);
+  const latestCompaction = compactions.findLast(mark => !mark.phase);
   const compactionIndex = latestCompaction
     ? parentMessages.findIndex(
-        (message) => message.id === latestCompaction.throughMessageId,
+        (message) => message.id === (latestCompaction.contextThroughMessageId ?? latestCompaction.throughMessageId),
       )
     : -1;
   const currentMessages =

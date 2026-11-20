@@ -1559,6 +1559,9 @@
 /* Context compaction is an unobtrusive checkpoint marker inserted between
  * ordinary transcript entries. It is text, not a standalone icon or card. */
 .transcript-compaction-row {
+  height: calc(var(--text-base) * var(--chat-reading-leading, var(--leading-prose)));
+  white-space: nowrap;
+  overflow: hidden;
   box-sizing: border-box;
   display: flex;
   width: 100%;
@@ -1573,6 +1576,9 @@
   line-height: var(--chat-reading-leading, var(--leading-prose));
   font-variant-numeric: tabular-nums;
 }
+
+.transcript-compaction-row-button:disabled { cursor: default; opacity: 1; }
+.transcript-compaction-copy { overflow: hidden; text-overflow: ellipsis; }
 
 .transcript-compaction-row-button {
   cursor: pointer;

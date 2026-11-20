@@ -1,3 +1,4 @@
+import { CompactionPresentation } from "./compaction-presentation.js";
 import {
   commandShellGuidance,
   commandShellToolDescription,
@@ -93,6 +94,7 @@ import type {
   CommandShellOption,
   ContextCompactionReason,
   ContextCompactionRecord,
+  ContextCompactionProgress,
   ContextCompactionSettings,
   MessageUsage,
   Mode,
@@ -1287,6 +1289,7 @@ export type AgentRuntimeOptions = {
   history?: UiMessage[];
   /** Latest host-owned checkpoint used only to rebuild model context. */
   compaction?: ContextCompactionRecord;
+  compactionProgress?: ContextCompactionProgress;
   compactionSettings?: ContextCompactionSettings;
   /**
    * Which compaction family to use. Tests set it explicitly; production reads
@@ -2272,6 +2275,7 @@ export class DesktopAgentRuntime {
    * background job must not make the composer reject a new prompt.
    */
   private backgroundCompaction?: BackgroundCompactionJob;
+  private readonly compactionPresentation: CompactionPresentation;
   private backgroundCompactionRestartCount = 0;
   private backgroundCompactionRetryAfter = 0;
   private backgroundCompactionFailedBoundary?: string;
@@ -2339,6 +2343,10 @@ export class DesktopAgentRuntime {
     this.transcriptHistory = [...(opts.history ?? [])];
     this.fullEntries = this.historyToEntries(this.transcriptHistory);
     this.activeCompaction = opts.compaction;
+    this.compactionPresentation = new CompactionPresentation(
+      progress => this.host.call("session.setCompactionProgress", { sessionId: this.sessionId, progress }),
+      opts.compactionProgress,
+    );
     this.contextUsageDisplay = restoredUsageDisplay(this.transcriptHistory, opts.compaction, this.provider, model);
     this.delegationChains.hydrate(
       rebuildChainsFromTranscript(this.transcriptHistory),
@@ -7120,6 +7128,7 @@ export class DesktopAgentRuntime {
       type: "compaction_start",
       reason: "threshold",
       background: true,
+      progress: this.compactionPresentation.begin(throughMessageId),
       diagnostics: this.compactionDiagnosticSnapshot(job.snapshot.entries),
     });
     job.promise = (async () => {
@@ -7256,6 +7265,11 @@ export class DesktopAgentRuntime {
   }
 
   private cancelBackgroundCompaction(): void {
+    if (this.backgroundCompaction && this.compactionPresentation.current?.phase === "running") {
+      const progress = this.compactionPresentation.fail(true);
+      this.emit({ type: "compaction_end", reason: "threshold", ok: false, willRetry: false,
+        progress, error: { code: "TURN_ABORTED", message: "Context compaction was interrupted" } });
+    }
     this.backgroundCompaction?.abort.abort();
     this.backgroundCompaction = undefined;
   }
@@ -7677,6 +7691,7 @@ export class DesktopAgentRuntime {
       type: "compaction_end",
       reason,
       ok: false,
+      progress: this.compactionPresentation.fail(aborted),
       ...(tokensBefore !== undefined ? { tokensBefore } : {}),
       willRetry,
       error: aborted
@@ -7761,6 +7776,10 @@ export class DesktopAgentRuntime {
       retainedTail: preparation.retainedTail,
       details: {
         ...this.checkpointDetailsWithGeneration(details),
+        ...(this.compactionPresentation.current ? { presentation: {
+          id: this.compactionPresentation.current.id,
+          throughMessageId: this.compactionPresentation.current.throughMessageId,
+        } } : {}),
         usageInvalidThroughMessageId: this.fullEntries.at(-1)?.id ?? throughMessageId,
       },
       providerId: this.provider.id,
@@ -8078,6 +8097,7 @@ export class DesktopAgentRuntime {
       return "oversized";
     }
     try {
+      await this.compactionPresentation.beforeCheckpoint();
       await this.host.call("session.appendCompaction", {
         sessionId: this.sessionId,
         compaction: checkpoint,
@@ -8090,6 +8110,7 @@ export class DesktopAgentRuntime {
       return "failed";
     }
 
+    this.compactionPresentation.complete();
     this.activeCompaction = checkpoint;
     // Hold the occupancy the composer was already showing. `awaiting` means the
     // working set was just replaced, so the new ledger is small and the next
@@ -8578,7 +8599,10 @@ export class DesktopAgentRuntime {
     willRetry: boolean,
     retentionMode: CompactionRetentionMode,
   ): Promise<boolean> {
-    this.emit({ type: "compaction_start", reason, diagnostics: this.compactionDiagnosticSnapshot() });
+    const boundary = this.fullEntries.at(-1)?.id;
+    this.emit({ type: "compaction_start", reason,
+      progress: boundary ? this.compactionPresentation.begin(boundary) : undefined,
+      diagnostics: this.compactionDiagnosticSnapshot() });
     this.compactionAbort = new AbortController();
     let build: CheckpointBuild;
     try {
@@ -10150,6 +10174,7 @@ export class DesktopAgentRuntime {
       : 0;
     return {
       sessionId: this.sessionId,
+      ...(this.compactionPresentation.current ? { compactionProgress: this.compactionPresentation.current } : {}),
       isRunning:
         this.agent.state.isStreaming ||
         this.compactionInProgress ||

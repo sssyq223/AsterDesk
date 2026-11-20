@@ -1034,8 +1034,11 @@ export function useTranscriptScroll({
   // not let useDeferredValue reveal its previous frame first; the reveal itself
   // is a navigation boundary and must paint the snapshot selected for it.
   const paneRevealed = paneVisible && !wasPaneVisibleRef.current;
-  const deferredMessages = useDeferredValue(messages);
-  const deferredCompactions = useDeferredValue(compactions);
+  // Defer one projection: independently deferred marks can split tool groups
+  // a frame after their messages have already painted.
+  const snapshot = useMemo(() => ({ messages, compactions }), [messages, compactions]);
+  const deferredSnapshot = useDeferredValue(snapshot);
+  const deferredMessages = deferredSnapshot.messages;
   // A live turn changes its tail shape (waiting → activity → answer). Deferring
   // that projection can briefly render neither the old tail nor the new one.
   // Keep active sessions synchronous; only settled history is deferred.
@@ -1052,8 +1055,7 @@ export function useTranscriptScroll({
     transcriptTailChanged
       ? messages
       : deferredMessages;
-  const renderedCompactions =
-    firstCommit || paneRevealed || isRunning ? compactions : deferredCompactions;
+  const renderedCompactions = renderedMessages === messages ? compactions : deferredSnapshot.compactions;
   const { entries, visible } = useMemo(() => {
     if (previousSessionIdRef.current !== sessionId) {
       previousSessionIdRef.current = sessionId;

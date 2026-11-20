@@ -163,6 +163,7 @@ export function compactionMarksEqual(
 ): boolean {
   return (
     previous.id === next.id &&
+    previous.phase === next.phase && previous.attempt === next.attempt &&
     previous.summary === next.summary &&
     previous.throughMessageId === next.throughMessageId &&
     previous.generation === next.generation &&
@@ -665,7 +666,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                 // A reconnect can close a partial response before steering
                 // and resumed work. Keep it visible here, never move it below
                 // that later work or hide it when the final answer settles.
-                const showStep = open || isFailedAssistantPart(part) ||
+                const showStep = open || part.kind === "compaction" || isFailedAssistantPart(part) ||
                   ((isActive || preserveUnfinishedProcess) &&
                     (part.kind === "activity" || hasVisibleMessage));
                 return userMessage
@@ -716,8 +717,11 @@ export const AssistantTurn = memo(function AssistantTurn({
 export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
   const { t } = useTranslation();
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const label = t("chat.compactionRow", { times: mark.generation });
-  const detail = mark.fallback
+  const label = mark.phase === "running" ? t("chat.compactionRowRunning")
+    : mark.phase === "failed" ? t("chat.compactionRowFailed")
+    : mark.phase === "interrupted" ? t("chat.compactionRowInterrupted")
+    : t("chat.compactionRow", { times: mark.generation });
+  const detail = mark.phase ? t("chat.compactionRowAttempt", { count: mark.attempt ?? 1 }) : mark.fallback
     ? t("chat.compactionRowSummaryFailed")
     : mark.summarized
       ? t("chat.compactionRowSummary", {
@@ -738,19 +742,6 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
       </span>
     </>
   );
-  if (!mark.summary) {
-    return (
-      <div
-        className="transcript-compaction-row"
-        data-compaction-id={mark.id}
-        role="separator"
-        aria-label={accessibleLabel}
-        title={accessibleLabel}
-      >
-        {rowContent}
-      </div>
-    );
-  }
   return (
     <>
       <button
@@ -759,6 +750,7 @@ export function CompactionRow({ mark }: { mark: ContextCompactionMark }) {
         data-compaction-id={mark.id}
         aria-label={accessibleLabel}
         title={accessibleLabel}
+        disabled={!mark.summary}
         onClick={() => setSummaryOpen(true)}
       >
         {rowContent}

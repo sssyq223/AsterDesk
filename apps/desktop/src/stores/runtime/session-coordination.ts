@@ -1,12 +1,15 @@
 import { samePageValue } from "../../lib/transcript-reading";
 import type {
   ContextCompactionRecord,
+  ContextCompactionProgress,
   SessionDetail,
   SessionSummary,
   UiMessage,
 } from "@asterdesk/shared";
 import {
   contextCompactionMark,
+  transcriptCompactionMarks,
+  mergeCompactionMark,
   initialThinkingLevelForBinding,
   modelIdsMatch,
   normalizeMode,
@@ -48,6 +51,7 @@ export type SessionCoordination = {
       | {
           compaction?: ContextCompactionRecord;
           compactions?: ContextCompactionRecord[];
+          compactionProgress?: ContextCompactionProgress;
         }
       | null
       | undefined,
@@ -153,6 +157,7 @@ export function createSessionCoordination({
       | {
           compaction?: ContextCompactionRecord;
           compactions?: ContextCompactionRecord[];
+          compactionProgress?: ContextCompactionProgress;
         }
       | null
       | undefined,
@@ -183,6 +188,7 @@ export function createSessionCoordination({
       | {
           compaction?: ContextCompactionRecord;
           compactions?: ContextCompactionRecord[];
+          compactionProgress?: ContextCompactionProgress;
         }
       | null
       | undefined,
@@ -195,25 +201,16 @@ export function createSessionCoordination({
     const hasCompactionField = Boolean(
       session &&
       (Object.prototype.hasOwnProperty.call(session, "compactions") ||
-        Object.prototype.hasOwnProperty.call(session, "compaction")),
+        Object.prototype.hasOwnProperty.call(session, "compaction") ||
+        Object.prototype.hasOwnProperty.call(session, "compactionProgress")),
     );
     if (!hasCompactionField && sessionId in get().sessionCompactions) return;
-    const marks = compactionMarksFrom(session);
+    const incoming = transcriptCompactionMarks(compactionMarksFrom(session), session?.compactionProgress);
+    // A detail read may finish after newer live events. Merge by row identity;
+    // completion and newer attempts win over stale progress snapshots.
+    const marks = incoming.reduce((all, mark) => mergeCompactionMark(all, mark),
+      get().sessionCompactions[sessionId] ?? []);
     if (samePageValue(get().sessionCompactions[sessionId] ?? [], marks)) return;
-    // Checkpoint records are append-only per session, so a durable snapshot
-    // that lacks a mark this renderer already shows is older than that mark (a
-    // read that began before the append landed) rather than a deletion.
-    // Replacing the list here removed a finished compaction row from the
-    // transcript, which is why the row appeared only sometimes.
-    for (const existing of get().sessionCompactions[sessionId] ?? []) {
-      const known = marks.some(
-        (mark) =>
-          mark.id === existing.id ||
-          (mark.throughMessageId === existing.throughMessageId &&
-            mark.generation === existing.generation),
-      );
-      if (!known) marks.push(existing);
-    }
     set((state) => ({
       sessionCompactions:
         marks.length > 0

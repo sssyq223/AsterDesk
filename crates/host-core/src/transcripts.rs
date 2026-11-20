@@ -105,7 +105,7 @@ fn read_compaction_display_details<'de, D: serde::Deserializer<'de>>(
         fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> std::result::Result<Self::Value, M::Error> {
             let mut fields = serde_json::Map::new();
             while let Some(key) = map.next_key::<String>()? {
-                if matches!(key.as_str(), "generation" | "strategy" | "fallback") {
+                if matches!(key.as_str(), "generation" | "strategy" | "fallback" | "presentation") {
                     fields.insert(key, map.next_value::<Value>()?);
                 } else {
                     map.next_value::<serde::de::IgnoredAny>()?;
@@ -1593,7 +1593,8 @@ mod tests {
                 tokens_before: 100, provider_id: None, model_id: None, created_at: "t1".into(),
                 retained_tail: Some(serde_json::json!([{ "role": "user", "content": "x".repeat(100_000) }])),
                 details: Some(serde_json::json!({ "generation": generation, "strategy": "recent_window",
-                    "fallback": { "used": true }, "retainedUserMessages": ["y".repeat(100_000)] })),
+                    "fallback": { "used": true }, "presentation": {"id": format!("slot{generation}"), "throughMessageId": "m1"},
+                    "retainedUserMessages": ["y".repeat(100_000)] })),
                 usage: Some(serde_json::json!({"input": 20})),
             }).unwrap();
         }
@@ -1608,6 +1609,7 @@ mod tests {
             assert!(preview.retained_tail.is_none());
             assert!(preview.usage.is_none());
             assert!(preview.details.as_ref().unwrap().get("retainedUserMessages").is_none());
+            assert_eq!(preview.details.as_ref().unwrap()["presentation"]["throughMessageId"], "m1");
         }
         INDEXED_CHECKPOINT_READS.with(|count| count.set(0));
         let page = read_transcript_page_with_layout(dir.path(), "paged", &layout, 0, Some(1)).unwrap();

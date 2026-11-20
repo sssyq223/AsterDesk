@@ -2,6 +2,7 @@ import type {
   ContextCompactionFallback,
   ContextCompactionMark,
   ContextCompactionRecord,
+  ContextCompactionProgress,
 } from "./types.js";
 
 /** Identity of the durable checkpoint governing the session's next request. */
@@ -57,11 +58,13 @@ export function contextCompactionMark(
   record: ContextCompactionRecord,
 ): ContextCompactionMark {
   const fallback = checkpointFallback(record.details);
+  const presentation = compactionPresentation(record.details);
   return {
-    id: record.id,
+    id: presentation?.id ?? record.id,
+    ...(presentation ? { contextThroughMessageId: record.throughMessageId } : {}),
     ...(record.summary ? { summary: record.summary } : {}),
-    throughMessageId: record.throughMessageId,
-    ...(record.firstKeptMessageId
+    throughMessageId: presentation?.throughMessageId ?? record.throughMessageId,
+    ...(!presentation && record.firstKeptMessageId
       ? { firstKeptMessageId: record.firstKeptMessageId }
       : {}),
     generation: checkpointGeneration(record.details),
@@ -69,4 +72,32 @@ export function contextCompactionMark(
     summarized: checkpointSummarized(record.details),
     ...(fallback ? { fallback } : {}),
   };
+}
+
+export function compactionPresentation(details: unknown): Pick<ContextCompactionProgress, "id" | "throughMessageId"> | undefined {
+  const p = (details as { presentation?: Partial<ContextCompactionProgress> } | null)?.presentation;
+  return p && typeof p.id === "string" && p.id && typeof p.throughMessageId === "string" && p.throughMessageId
+    ? { id: p.id, throughMessageId: p.throughMessageId } : undefined;
+}
+
+export function compactionProgressMark(progress: ContextCompactionProgress): ContextCompactionMark {
+  return { id: progress.id, throughMessageId: progress.throughMessageId,
+    phase: progress.phase, attempt: progress.attempt, generation: 0, summaryTokens: 0, summarized: false };
+}
+
+/** Completed receipts win over delayed progress snapshots of the same row. */
+export function transcriptCompactionMarks(marks: ContextCompactionMark[], progress?: ContextCompactionProgress): ContextCompactionMark[] {
+  if (!progress || marks.some(mark => mark.id === progress.id && !mark.phase)) return marks;
+  return mergeCompactionMark(marks, compactionProgressMark(progress));
+}
+
+/** Preserve row order and ignore stale progress echoes after failure or completion. */
+export function mergeCompactionMark(marks: ContextCompactionMark[] = [], mark: ContextCompactionMark): ContextCompactionMark[] {
+  const index = marks.findIndex(existing => existing.id === mark.id ||
+    (!existing.phase && !mark.phase && existing.throughMessageId === mark.throughMessageId && existing.generation === mark.generation));
+  if (index < 0) return [...marks, mark];
+  const current = marks[index];
+  if (mark.phase && (!current.phase || (current.attempt ?? 0) > (mark.attempt ?? 0) ||
+      (current.attempt === mark.attempt && current.phase !== "running" && mark.phase === "running"))) return marks;
+  return marks.map((existing, i) => i === index ? mark : existing);
 }

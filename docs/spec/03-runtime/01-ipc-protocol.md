@@ -735,10 +735,12 @@ while a Bash tool runs; it is not an AgentEvent.
 `turn_end` closes one model/tool turn but is not a terminal desktop run event:
 another provider request may follow immediately. Renderer busy state and
 durable turn completion therefore settle only on `agent_end` or `error`.
-Compaction is always inline: `compaction_start` keeps the run busy, a manual
-operation settles on its matching `compaction_end`, and threshold/overflow
-compaction stays inside the active agent run. There is no pre-computed phase to
-distinguish (D203).
+Compaction may prepare asynchronously: `compaction_start.background: true` does
+not make an idle session busy or block the composer. Foreground/manual compaction
+keeps its existing busy lifecycle. All new starts carry a stable presentation
+slot; completion or failure updates it in place, and retries keep the first
+start position. See [compaction presentation](compaction-presentation.md) for the
+additive progress fields, persistence and reconciliation contract.
 
 `compaction_end.mark` is present whenever a checkpoint was installed. It is the
 renderer's whole view of that compaction: `id`, the `throughMessageId` anchor the

@@ -1,3 +1,4 @@
+import { mergeCompactionMark } from "@asterdesk/shared";
 import { create } from "zustand";
 import i18n from "i18next";
 import type {
@@ -405,17 +406,7 @@ function withCompactionMark(
   marks: ContextCompactionMark[] | undefined,
   mark: ContextCompactionMark,
 ): ContextCompactionMark[] {
-  return [
-    ...(marks ?? []).filter(
-      (existing) =>
-        existing.id !== mark.id &&
-        !(
-          existing.throughMessageId === mark.throughMessageId &&
-          existing.generation === mark.generation
-        ),
-    ),
-    mark,
-  ];
+  return mergeCompactionMark(marks, mark);
 }
 
 let storeAccess: StoreAccess | null = null;

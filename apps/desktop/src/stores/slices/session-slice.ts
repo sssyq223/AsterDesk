@@ -397,7 +397,7 @@ export function createSessionSlice({
       let pageCommitted = false;
       const contextPatch = (state: AppState) => {
         const current = state.sessions.find(session => session.id === id) ?? detailContextSource;
-        const mark = state.sessionCompactions[id]?.at(-1);
+        const mark = state.sessionCompactions[id]?.findLast(mark => !mark.phase);
         if (!preparedContext || !contextSource || !current ||
           contextInvalidated || !runtime.navigationIntentIsCurrent(intent) ||
           state.agentStatuses[id] !== contextStatusAtStart ||

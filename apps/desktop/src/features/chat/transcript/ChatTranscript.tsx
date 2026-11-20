@@ -376,7 +376,9 @@ function TranscriptBody({
   // of this lane prevents recovery/compaction rows from appearing beside the
   // elapsed header and then shifting the answer when that phase changes.
   // Planning keeps its existing goal slot for now.
-  const processRuntimePhase = showRunActivity && specializedActivity
+  const compactionHasOwnRow = specializedActivity?.phase === "compacting" &&
+    compactions?.some(mark => mark.phase === "running");
+  const processRuntimePhase = showRunActivity && specializedActivity && !compactionHasOwnRow
     ? <RunActivityIndicator activity={specializedActivity} />
     : null;
   // The live phase is the only reconnect surface: nothing is latched past the

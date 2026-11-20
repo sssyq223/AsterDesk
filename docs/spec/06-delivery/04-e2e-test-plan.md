@@ -16201,3 +16201,13 @@ an explicit isolated investigation, not an always-running product feature.
   HTML and unsafe links remain inert; Markdown images initiate no network request.
 - Retain the shared scope through session switch, loading/error and empty states;
   test existing appearance preferences, authenticated attachments and decisions.
+
+
+### Stable compaction rows
+
+Run `node scripts/e2e-compaction-presentation.mjs` against the task candidate.
+This isolated Electron fixture checks the actual event store and transcript at
+wide/narrow widths: start reserves a row, later output follows it, failed retries
+and success update the same node with unchanged height/position, and stale starts
+do not reopen it. Pair with runtime retry and host persistence/fork/truncation
+tests. This does not assert the absence of unrelated transcript scroll jumps.

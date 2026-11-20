@@ -336,3 +336,5 @@ Each ADR includes:
 | turn-process-and-thinking-display | [Turn process and thinking presentation](turn-process-and-thinking-display.md) | Accepted |
 | provider-display-order | [Provider display order](provider-display-order.md) | Accepted |
 | agent-pointer-appearance | [Shared agent pointer appearance](agent-pointer-appearance.md) | Accepted for implementation |
+
+| stable-compaction-presentation | [Stable compaction presentation across retries](stable-compaction-presentation.md) | Accepted |

@@ -297,7 +297,7 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   assert.match(store, /withCompactionMark\(/);
   assert.match(
     events,
-    /event\.type === "compaction_end" \|\|\s*advancesContextGeneration/,
+    /event\.type === "compaction_end" \|\|\s*backgroundCompactionStart \|\|\s*advancesContextGeneration/,
   );
   assert.match(
     events,
@@ -352,7 +352,7 @@ test("the transcript shows one row per compaction, the inspector the newest", ()
   // The inspector keeps its own line, now fed by the newest row.
   assert.match(
     inspector,
-    /state\.sessionCompactions\[state\.activeSessionId\]\?\.at\(-1\)/,
+    /state\.sessionCompactions\[state\.activeSessionId\]\?\.findLast\(mark => !mark\.phase\)/,
   );
   assert.match(inspector, /chat\.usageCompaction/);
   assert.match(enLocale, /usageCompaction:/);

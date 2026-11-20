@@ -6579,7 +6579,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
       });
 
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
-    expect(host.call).not.toHaveBeenCalled();
+    expect(host.call.mock.calls.filter(([method]) => method !== "session.setCompactionProgress")).toEqual([]);
 
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(true);
     expect(generateCompaction).toHaveBeenCalledTimes(2);
@@ -6809,7 +6809,7 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
     expect(generateCompaction).not.toHaveBeenCalled();
-    expect(host.call).not.toHaveBeenCalled();
+    expect(host.call.mock.calls.filter(([method]) => method !== "session.setCompactionProgress")).toEqual([]);
     await runtime.dispose();
   });
 
@@ -7439,6 +7439,10 @@ describe("DesktopAgentRuntime inline context compaction", () => {
     );
     expect((runtime as any).backgroundCompaction).toBeUndefined();
     expect((runtime as any).activeCompaction).toBeDefined();
+    const pending = host.call.mock.calls.find(([method]) => method === "session.setCompactionProgress")?.[1] as any;
+    const checkpoint = (runtime as any).activeCompaction;
+    expect(checkpoint.details.presentation).toEqual({ id: pending.progress.id, throughMessageId: pending.progress.throughMessageId });
+    expect(runtime.getStatus().compactionProgress).toBeUndefined();
     await runtime.dispose();
   });
 
@@ -7501,6 +7505,13 @@ describe("DesktopAgentRuntime inline context compaction", () => {
 
     expect(buildCheckpoint).toHaveBeenCalledTimes(2);
     expect((runtime as any).backgroundCompaction).not.toBe(failedJob);
+    const starts = onEvent.mock.calls.map(([envelope]) => (envelope as any).event)
+      .filter(event => event.type === "compaction_start");
+    expect(starts).toHaveLength(2);
+    expect(starts[1].progress).toEqual({ ...starts[0].progress, attempt: 2 });
+    expect(starts[1].progress.throughMessageId).not.toBe("new-output");
+    expect((runtime as any).backgroundCompaction.snapshot.throughMessageId).toBe("new-output");
+    expect(failureEventsAfterSettle[0].progress).toEqual({ ...starts[0].progress, phase: "failed" });
     expect(
       onEvent.mock.calls
         .map(([envelope]) => (envelope as any).event)

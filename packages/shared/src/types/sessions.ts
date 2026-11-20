@@ -80,6 +80,8 @@ export type SessionDetail = SessionSummary & {
   /** Every durable checkpoint, oldest first: the transcript shows one row per
    * compaction, the way Codex emits one `ContextCompaction` turn item each. */
   compactions?: ContextCompactionRecord[];
+  /** Host-owned unfinished display row; never part of model context. */
+  compactionProgress?: ContextCompactionProgress;
 };
 
 /**
@@ -124,10 +126,15 @@ export type ContextCompactionStatus = {
  * text needed for the optional transcript card, never the retained tail.
  */
 export type ContextCompactionMark = ContextCompactionStatus & {
+  /** Actual installed coverage when the display anchor belongs to an earlier attempt. */
+  contextThroughMessageId?: string;
   id: string;
+  /** Missing on legacy/completed rows. Failed attempts keep the same identity. */
+  phase?: ContextCompactionProgress["phase"];
+  attempt?: number;
   /** The persisted summary, shown on demand from the transcript row. */
   summary?: string;
-  /** Last message the checkpoint covers; the row renders right after it. */
+  /** Stable display anchor; actual coverage may differ after a failed attempt. */
   throughMessageId: string;
   /** First message retained after the checkpoint; used when the covered prefix is not loaded. */
   firstKeptMessageId?: string;
@@ -139,6 +146,15 @@ export type ContextCompactionMark = ContextCompactionStatus & {
    * notice as a summary.
    */
   fallback?: ContextCompactionFallback;
+};
+
+/** Versioned display lifecycle, independent of a checkpoint's coverage boundary. */
+export type ContextCompactionProgress = {
+  version: 1;
+  id: string;
+  throughMessageId: string;
+  phase: "running" | "failed" | "interrupted";
+  attempt: number;
 };
 
 export type ContextCompactionReason = "manual" | "threshold" | "overflow";
@@ -153,6 +169,7 @@ export type MessageRevisionSummary = {
 
 export type AgentStatus = {
   sessionId: string;
+  compactionProgress?: ContextCompactionProgress;
   isRunning: boolean;
   currentTurnId?: string;
   /** Local monotonic wall-clock anchor for the visible turn timer. */

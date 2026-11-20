@@ -2453,6 +2453,16 @@ async fn handle_request(
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
             Ok(json!({ "ok": true, "count": recovered.len() }))
         }
+        "session.setCompactionProgress" => {
+            let session_id = params.get("sessionId").and_then(Value::as_str)
+                .ok_or_else(|| rpc_err(1002, "sessionId required", "INVALID_PARAMS"))?;
+            let progress = serde_json::from_value(params.get("progress").cloned().unwrap_or(Value::Null))
+                .map_err(|e| rpc_err(1002, format!("invalid compaction progress: {e}"), "INVALID_PARAMS"))?;
+            let st = state.lock().await;
+            sessions::compaction_progress::write(&st.db, session_id, progress)
+                .map_err(|e| rpc_err(1002, e.to_string(), "INVALID_PARAMS"))?;
+            Ok(json!({"ok": true}))
+        }
         "session.appendCompaction" => {
             let session_id = params
                 .get("sessionId")

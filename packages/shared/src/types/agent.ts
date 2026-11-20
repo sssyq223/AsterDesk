@@ -273,6 +273,7 @@ export type AgentEvent =
   | { type: "asktool_request"; request: AskToolRequest }
   | {
       type: "compaction_start";
+      progress?: import("./sessions.js").ContextCompactionProgress;
       reason: ContextCompactionReason;
       /** True when preparation runs in parallel with the active turn. */
       background?: boolean;
@@ -291,6 +292,7 @@ export type AgentEvent =
     }
   | {
       type: "compaction_end";
+      progress?: import("./sessions.js").ContextCompactionProgress;
       reason: ContextCompactionReason;
       ok: boolean;
       tokensBefore?: number;
