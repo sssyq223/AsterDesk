@@ -168,7 +168,8 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 /* 选中态不靠背景高亮，否则回到列表时上一行会留着灰底。 */
 #sessions .thread-item.is-selected,#sessions .thread-item[aria-current="true"],
 #sessions .thread-item:hover{background-color:var(--page)}
-#sessions .thread-item:active{background-color:var(--surface-raised)}
+#sessions .thread-item:active{background-color:transparent}
+#sessions .thread-item:active .thread-item-main{opacity:.6}
 
 /* ---------- 会话行：头像 + 标题 + 副标题 + 时间 + 状态胶囊 ---------- */
 #sessions .thread-item{position:relative;overflow:hidden;display:grid;grid-template-columns:44px minmax(0,1fr) auto;
@@ -223,7 +224,18 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 #sessions .thread-item:after{content:attr(data-time);grid-area:1/3/2/4;justify-self:end;align-self:center;
   font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;max-width:76px;
   overflow:hidden;text-overflow:ellipsis}
-#sessions .thread-item.active{background:var(--surface-raised)}
+/* Selected row: an inset plate, not a full-bleed slab. The row is a flush grid cell
+   (padding:10px 16px, square corners, edge to edge) so tinting its background turned
+   the whole strip into a hard grey rectangle that fought the 15px-radius avatars, the
+   search capsule and the tab bar. Both pseudo-elements are taken (:before is the
+   avatar, :after the timestamp), and an inset box-shadow cannot round its own corners,
+   so the plate is a real element injected by decorateSessionRows(). It paints a tint
+   of the accent — --surface-raised is only 10 levels off the page and reads as nothing. */
+#sessions .thread-item{isolation:isolate}
+#sessions .thread-item.active{background:transparent}
+#sessions .thread-item .row-plate{display:none}
+#sessions .thread-item.active .row-plate{display:block;position:absolute;left:8px;right:8px;top:2px;bottom:2px;z-index:-1;
+  border-radius:13px;background:color-mix(in oklab,var(--text) 5.5%,var(--page))}
 #sessions .thread-item.active:after{color:var(--text)}
 
 /* 状态胶囊：只认「待确认 / 运行中 / 失败」，不放数量 */
@@ -1039,6 +1051,14 @@ function decorateSessionRows(){
     const main=row.querySelector('.thread-item-main');
     if(main)main.dataset.meta=session?sessionMetaLine(session):'';
     if(!row.open)row.classList.remove('open');
+    // Selected-state plate: a real element, because both pseudo-elements are taken by
+    // the avatar and the timestamp. Inserted once and reused across re-renders.
+    if(!row.querySelector(':scope > .row-plate')){
+      const plate=document.createElement('span');
+      plate.className='row-plate';
+      plate.setAttribute('aria-hidden','true');
+      row.prepend(plate);
+    }
   }
   const count=$('#listCount');
   if(count)count.textContent=sessions.length+' 个会话'+(pending?' · '+pending+' 待确认':'');
