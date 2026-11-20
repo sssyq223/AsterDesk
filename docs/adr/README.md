@@ -334,3 +334,4 @@ Each ADR includes:
 | 0304 | [Session-scoped agent sidecar processes](session-sidecar-process-isolation.md) | Accepted for implementation |
 | turn-process-and-thinking-display | [Turn process and thinking presentation](turn-process-and-thinking-display.md) | Accepted |
 | provider-display-order | [Provider display order](provider-display-order.md) | Accepted |
+| agent-pointer-appearance | [Shared agent pointer appearance](agent-pointer-appearance.md) | Accepted for implementation |

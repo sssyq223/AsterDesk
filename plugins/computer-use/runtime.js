@@ -4,6 +4,7 @@ const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { ControlBanner, BANNER_TEXT } = require("./overlay");
+const { CursorTheme } = require("./cursor-theme");
 const { probe: probeCua, doctor: cuaDoctor, installPreview } = require("./cua");
 const { filterRecords, gateRecord, namesMatch, normalize } = require("./policy");
 const { resolvePowerShell } = require("./powershell");
@@ -1398,6 +1399,9 @@ function pickWindow(windows, windowId) {
 
 class ComputerUseRuntime {
   constructor() {
+    this.cursorTheme = new CursorTheme();
+    this.cursorTheme.setPalette({ fill: process.env.PI_AGENT_CURSOR_FILL, stroke: process.env.PI_AGENT_CURSOR_STROKE });
+    this.cursorStyleError = "";
     this.child = null;
     this.buf = "";
     this.nextId = 1;
@@ -1672,6 +1676,7 @@ class ComputerUseRuntime {
       this._invalidateTrees();
       this._nativeMenuContext = null;
       await this._rpcUnlocked("tools/call", { name: "start_session", arguments: {} }, timeout);
+      await this._applyCursorTheme().catch((error) => { this.cursorStyleError = error.message; });
       this.targets.clear();
       if (["click", "drag", "scroll", "type_text", "set_value", "press_key", "hotkey"].includes(name)) {
         return runtimeError("observation_required", "Driver session recovered; call get_app_state before input. The refused action was not replayed.", "not_sent");
@@ -3319,6 +3324,7 @@ class ComputerUseRuntime {
     if (!dir) return;
     fs.mkdirSync(dir, { recursive: true });
     this.tempDir = dir;
+    this.cursorTheme.setDir(dir);
     setNativeCacheDir(path.join(dir, "native-cache"));
     // The frame needs a place to talk to whichever process is controlling. Same
     // directory the captures already use: it belongs to the plugin's data, so a
@@ -3328,6 +3334,10 @@ class ComputerUseRuntime {
 
   _childEnv() {
     const env = { ...process.env };
+    if (this.cursorTheme?.dir) env.CUA_DRIVER_CURSOR_THEME_DIR = this.cursorTheme.dir;
+    // The curated plugin environment omits USERPROFILE. Restore its actual OS
+    // value for the driver's supported persistent cursor.badges preference.
+    if (IS_WIN && !env.USERPROFILE) env.USERPROFILE = require("node:os").homedir();
     if (this.tempDir) {
       env.TMP = this.tempDir;
       env.TEMP = this.tempDir;
@@ -3338,6 +3348,43 @@ class ComputerUseRuntime {
     // default", which is what an older host that sends no accent expects.
     if (this.agentAccent) env.OCU_BANNER_ACCENT = this.agentAccent;
     return env;
+  }
+
+  async setCursorAppearance(appearance) {
+    this.cursorTheme.setPalette(appearance?.agentCursor);
+    const child = this.child;
+    if (!child || this.status !== "running") return;
+    try {
+      const id = await this.cursorTheme.prepare(this.info.exe, this._childEnv());
+      // A stale build must never repaint a newer choice or a replacement task.
+      if (this.child !== child || this.cursorTheme.id !== id || this.stoppedByUser) return;
+      this._cursorThemeId = id;
+      await this._applyCursorTheme();
+      this.cursorStyleError = this._cursorBadgeError || "";
+    } catch (error) { this.cursorStyleError = error.message; }
+  }
+
+  async _applyCursorTheme() {
+    if (!this._cursorThemeId) return;
+    const result = await this._rpcUnlocked("tools/call", {
+      name: "set_agent_cursor_theme", arguments: { theme_id: this._cursorThemeId },
+    }, START_TIMEOUT_MS);
+    if (result?.isError) throw new Error(textFromResult(result) || "Cursor theme was rejected");
+  }
+
+  async _configureCursorStyle() {
+    let themeError = "";
+    try { await this._applyCursorTheme(); } catch (error) { themeError = error.message; }
+    // The documented driver-level preference persists across sessions.
+    try {
+      const result = await this._rpcUnlocked("tools/call", {
+        name: "set_config", arguments: { "cursor.badges": "off" },
+      }, START_TIMEOUT_MS);
+      if (result?.isError) throw new Error(textFromResult(result) || "Cursor badges setting was rejected");
+      this._cursorBadgeError = "";
+    } catch (error) { this._cursorBadgeError = error.message; }
+    const error = [themeError, this._cursorBadgeError].filter(Boolean).join("; ");
+    if (error) throw new Error(error);
   }
 
   /** Adopt the host's accent; the next frame spawn picks it up. */
@@ -3394,6 +3441,7 @@ class ComputerUseRuntime {
       version: this.info.version || probed.version,
       lastFrame: this.lastFrame,
       stderrTail: this.stderrTail,
+      cursorStyleError: this.cursorStyleError,
       probe: probed,
       install: this._probeInstall(),
       interruption: this.lastInterrupt,
@@ -3490,6 +3538,14 @@ class ComputerUseRuntime {
   async _startChild() {
     this._killChild();
     const info = this.binaryPath();
+    this._cursorThemeId = null;
+    try {
+      do {
+        this._cursorThemeId = await this.cursorTheme.prepare(info.mcpCommand, this._childEnv());
+      } while (this._cursorThemeId !== this.cursorTheme.id && !this.stoppedByUser && this.status === "starting");
+      this.cursorStyleError = "";
+    } catch (error) { this.cursorStyleError = error.message; }
+    if (this.stoppedByUser || this.status !== "starting") throw new Error("Driver startup was cancelled");
     const child = spawn(info.mcpCommand, info.mcpArgs, {
       cwd: path.dirname(info.mcpCommand),
       env: this._childEnv(),
@@ -3547,6 +3603,9 @@ class ComputerUseRuntime {
       this._write({ jsonrpc: "2.0", method: "notifications/initialized" });
       this.status = "running";
       if (init?.serverInfo?.version) this.info.version = init.serverInfo.version;
+      try {
+        await this._configureCursorStyle();
+      } catch (error) { this.cursorStyleError = error.message; }
       await this._cua("set_config", { key: "max_image_dimension", value: MAX_IMAGE_DIMENSION }).catch(() => {});
       // Opening the CDP channel is a start-of-session concern: the decision needs
       // the machine as it is before the first action, and doing it mid-action would

@@ -162,4 +162,24 @@ Windows 上的回归覆盖本机 5.1 和已安装的 7，包括脚本/C# 编译�
 
 ## 协议与来源
 
+### Agent pointer appearance
+
+The pointer shares its CUA outline and hotspot with the embedded browser. Its
+fill follows the host's user-message bubble palette live, including custom HEX
+colors; a contrasting outline keeps light colors visible. All actions retain
+the plain arrow and show no action text. The control frame/capsule is unchanged.
+
+The installed driver must support `cursor-theme build` and
+`set_agent_cursor_theme` (validated with v0.37.0). Compiled themes are private
+to this plugin's data directory; the plugin does not update the driver. Styling
+failures appear in panel diagnostics without blocking input.
+Hosts without the optional `agentCursor` appearance field use the black/white
+fallback; live bubble colors require the matching updated host. The driver's
+`cursor.badges=off` preference is persistent and driver-wide, so it also removes
+badge text for other clients using the same user configuration.
+
+Geometry provenance and MIT license: [CURSOR-NOTICE.txt](CURSOR-NOTICE.txt).
+The optional host appearance field is documented in
+[the pointer appearance ADR](../../docs/adr/agent-pointer-appearance.md).
+
 插件 MPL-2.0。cua-driver 为 MIT，运行库不捆绑。Office 技能提炼自 GenOffice 社区项目（Apache-2.0）的公开技能和工作流并为本插件改写，来源及范围见 `THIRD_PARTY_NOTICES.md`。

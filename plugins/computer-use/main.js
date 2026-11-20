@@ -71,6 +71,7 @@ function unregisterTurnEndListener() {
 function onAppearanceChanged(payload) {
   try {
     runtime.setAgentAccent(payload && payload.agentAccent);
+    void runtime.setCursorAppearance(payload);
   } catch {
     /* a theme must never take the plugin process down */
   }
@@ -123,6 +124,7 @@ async function onLoad() {
   // Tool inactivity alone never expires a known, still-active turn.
   registerTurnEndListener();
   registerAppearanceListener();
+  try { onAppearanceChanged(await pi.app.getAppearance()); } catch { /* older host */ }
   // Compile the native helper assemblies in the background once the plugin is
   // live. Each keystroke otherwise pays ~263ms of C# compilation; after this it
   // loads a cached DLL instead. Detached, silent, never on the action path.

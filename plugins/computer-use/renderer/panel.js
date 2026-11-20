@@ -149,6 +149,7 @@ function render(state, options = {}) {
     state.arch,
     state.exe,
     state.lastError,
+    state.cursorStyleError ? `Cursor style: ${state.cursorStyleError}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
