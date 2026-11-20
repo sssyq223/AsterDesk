@@ -4,9 +4,38 @@ PI-Desktop 的 Windows 桌面控制插件，附带 Office 知识和应用操作�
 
 ## 安装
 
-Import `dist/cn.star.computer-use-0.5.9.piplug`, then fully quit AsterDesk
+Import `dist/cn.star.computer-use-0.5.10.piplug`, then fully quit AsterDesk
 (including the tray process) and reopen it. For a development plugin, reload
 the plugin and start a new conversation to load the updated skills.
+
+### 0.5.10
+
+- Keep independently verified pixel mapping when UIA times out. A missing driver
+  frame gets one screenshot-only read; tree tokens remain invalid and actions
+  are never replayed automatically.
+- Map WGC pixels through independently verified full/visible window bounds,
+  preserving border offsets and screenshot scaling. Refuse stale geometry and
+  mixed-space UIA upgrades; retain bounded capture-helper diagnostics.
+- Keep one capsule window at fixed bounds throughout control. Update its pixels
+  in place, retain the right-hand Escape hint, and restore the full control
+  message between operations. Long status text is ellipsized within its slot.
+  Preserve solid CJK glyph contours when rebuilding truncated text.
+- Restore live capsule captions by using the same caption filename in Node and
+  the native reader, and render updates on the Windows Forms UI thread.
+- Show errors only for a failed latest activity. Successful window closure is
+  informational; recovery clears the capsule error while preserving panel history.
+- Clear the Escape marker when control ends or the plugin stops/unloads, even
+  if the helper has already exited. Remove shutdown/heartbeat/owner markers
+  after verified teardown; a timeout keeps the shutdown request for the helper.
+- Ignore orphaned markers left by older versions before first discovery. A
+  pending press from a recently owned frame still survives process replacement.
+- Reject late Escape stdout from an old helper and prevent old teardown from
+  deleting a replacement frame's markers. Disk cleanup does not reset an actual
+  in-process emergency-stop latch or permit queued calls to resume.
+- Interrupted results consistently report `retry_safe=false` and `next_step=stop`.
+
+These fixes require only a plugin reload. The host update described for 0.5.9
+is still required for automatic-reload protection during model thinking.
 
 ### 0.5.9
 
@@ -132,5 +161,25 @@ Windows 上的回归覆盖本机 5.1 和已安装的 7，包括脚本/C# 编译�
 用 PI-Desktop 的 `PluginCheck` / `PluginPack` 检查和打包 `pi-computer-use`，不要手工压缩 zip。
 
 ## 协议与来源
+
+### Agent pointer appearance
+
+The pointer shares its CUA outline and hotspot with the embedded browser. Its
+fill follows the host's user-message bubble palette live, including custom HEX
+colors; a contrasting outline keeps light colors visible. All actions retain
+the plain arrow and show no action text. The control frame/capsule is unchanged.
+
+The installed driver must support `cursor-theme build` and
+`set_agent_cursor_theme` (validated with v0.37.0). Compiled themes are private
+to this plugin's data directory; the plugin does not update the driver. Styling
+failures appear in panel diagnostics without blocking input.
+Hosts without the optional `agentCursor` appearance field use the black/white
+fallback; live bubble colors require the matching updated host. The driver's
+`cursor.badges=off` preference is persistent and driver-wide, so it also removes
+badge text for other clients using the same user configuration.
+
+Geometry provenance and MIT license: [CURSOR-NOTICE.txt](CURSOR-NOTICE.txt).
+The optional host appearance field is documented in
+[the pointer appearance ADR](../../docs/adr/agent-pointer-appearance.md).
 
 插件 MPL-2.0。cua-driver 为 MIT，运行库不捆绑。Office 技能提炼自 GenOffice 社区项目（Apache-2.0）的公开技能和工作流并为本插件改写，来源及范围见 `THIRD_PARTY_NOTICES.md`。

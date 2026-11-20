@@ -461,6 +461,17 @@ test("releasing nothing does not erase who held the desktop", () => {
   assert.deepEqual(runtime.lastHandover, real, "a phantom release overwrote the real hand-over");
 });
 
+test("the matching terminal event clears Escape even after the helper has already exited", () => {
+  const runtime = makeRuntime();
+  let clears = 0;
+  runtime.banner.clearEscape = () => { clears++; };
+  runtime.noteTurn({ sessionId: "s", turnId: "t" });
+  runtime.handleTurnEnded({ sessionId: "s", turnId: "old", reason: "completed" });
+  assert.equal(clears, 0);
+  runtime.handleTurnEnded({ sessionId: "s", turnId: "t", reason: "completed" });
+  assert.equal(clears, 1);
+});
+
 // ---- the hand-over must outlive the post-action observation ------------------
 // The protocol channel is only reachable while a control call is on the stack
 // (_protocolScreenshot declines with no_handover otherwise). A click that released

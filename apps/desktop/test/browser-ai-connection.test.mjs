@@ -8,7 +8,9 @@ function load(file, imports = {}) {
  const module={exports:{}}; new Function('require','module','exports',js)(name=>imports[name]??{},module,module.exports);return module.exports;
 }
 const automation=load('../electron/main/browser-automation.ts');
-const {BrowserCdp}=load('../electron/main/browser-cdp.ts', {'./browser-automation':automation});
+const accent=load('../electron/main/agent-accent.ts', {'../../src/lib/appearance-colors.ts':load('../src/lib/appearance-colors.ts')});
+const cursor=load('../electron/main/agent-cursor.ts', {'../../../../plugins/computer-use/cursor-style.json':{default:JSON.parse(readFileSync(new URL('../../../plugins/computer-use/cursor-style.json',import.meta.url),'utf8'))}});
+const {BrowserCdp}=load('../electron/main/browser-cdp.ts', {'./browser-automation':automation,'./agent-accent':accent,'./agent-cursor':cursor});
 function guest(id){const wc=new EventEmitter();let attached=false;const dbg=new EventEmitter();dbg.isAttached=()=>attached;dbg.attach=()=>{attached=true;};dbg.detach=()=>{attached=false;dbg.emit('detach');};dbg.sendCommand=async()=>({});Object.assign(wc,{id,debugger:dbg,isDestroyed:()=>false,getURL:()=>`https://test/${id}`,getTitle:()=>String(id),isLoading:()=>false,navigationHistory:{canGoBack:()=>false,canGoForward:()=>false}});return wc;}
 test('AI activity clears while the reusable debugger remains attached',async()=>{
  const events=[],cdp=new BrowserCdp((wc,on)=>events.push([wc.id,on]));const a=guest(1),b=guest(2);

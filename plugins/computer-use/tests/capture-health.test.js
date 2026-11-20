@@ -227,12 +227,13 @@ function fixture(screenshotPng, options = {}) {
     if (name === "get_window_state") {
       return {
         content: screenshotPng ? [{ type: "image", mimeType: "image/png", data: screenshotPng.toString("base64") }] : [],
-        structuredContent: { snapshot_id: "snap-1", elements: [button], ...options.driverState },
+        structuredContent: { pid: 42, window_id: 100, snapshot_id: "snap-1", elements: [button], ...options.driverState },
       };
     }
     if (name === "bring_to_front") {
       return { structuredContent: { landed_on_target: options.landedOnTarget ?? true } };
     }
+    if (name === "list_windows") return { structuredContent: { windows: [{ app_name: "cloudmusic.exe", pid: 42, window_id: 100, bounds: options.liveBounds || options.driverState?.window_bounds }] } };
     // The driver is the source of a running process's executable path. The fixture
     // answers it the way the real one does, so the channel is not declined for a
     // reason the test never meant to exercise.
@@ -357,10 +358,25 @@ test("WGC observation maps a subsequent pixel click into the driver's smaller fr
   assert.equal(result.structuredContent.driver_capture_error, "blank");
   let delivered;
   f.runtime._cuaAction = async (name, payload) => { delivered = { name, payload }; return { content: [], structuredContent: { delivery: "sent" } }; };
-  await f.runtime.callTool("click", { app: "cloudmusic.exe", x: 100, y: 80 }, {});
+  const clicked = await f.runtime.callTool("click", { app: "cloudmusic.exe", x: 100, y: 80 }, {});
+  assert.equal(clicked.isError, undefined, textOf(clicked));
   assert.equal(delivered.name, "click");
   assert.equal(delivered.payload.x, 50);
   assert.equal(delivered.payload.y, 40);
+});
+
+test("WGC pixel input refuses a window moved since capture without sending input", async () => {
+  const shot = wgcFrame();
+  const f = fixture(white, { wgc: shot, driverState: { window_bounds: shot.window_bounds },
+    liveBounds: { ...shot.window_bounds, x: shot.window_bounds.x + 1 } });
+  await f.runtime.callTool("get_app_state", { app: "cloudmusic.exe" }, {});
+  let delivered = false;
+  f.runtime._cuaAction = async () => { delivered = true; };
+  const result = await f.runtime.callTool("click", { app: "cloudmusic.exe", x: 100, y: 80 }, {});
+  assert.equal(result.structuredContent.code, "capture_coordinate_mapping_unavailable");
+  assert.equal(result.structuredContent.delivery, "not_sent");
+  assert.equal(delivered, false);
+  assert.equal(f.runtime.targets.get("cloudmusic.exe")._driverImage, null);
 });
 
 test("tree-only refresh retains WGC image identity but revokes its driver mapping", async () => {
@@ -383,6 +399,97 @@ test("WGC preserves an image and reports unavailable tree on driver timeout", as
   assert.equal(result.structuredContent.tree_actionable, false);
   assert.equal(result.structuredContent.pixel_coordinates_available, false);
   assert.equal(result.content.find(i => i.type === "image").data, ui.toString("base64"));
+});
+
+const treeTimeout = { elements: [], degraded: true, truncated: true, truncation_reason: "timeout",
+  degraded_reason: "UIA timeout after 0 nodes", elements_complete: false };
+
+test("busy click observation preserves its fresh WGC mapping across a zero-node UIA timeout", async () => {
+  const shot = wgcFrame();
+  shot.visible_bounds = { x: 24, y: 30, width: 472, height: 356 };
+  const driverState = { window_bounds: shot.visible_bounds };
+  const f = fixture(makePng(120, 90, () => [255, 255, 255]), { wgc: shot, driverState,
+    clickResult: { isError: true, content: [{ type: "text", text: "UIA pixel click busy; effect unknown" }],
+      structuredContent: { code: "background_unavailable", delivery: "unknown" } } });
+  await f.runtime.callTool("get_app_state", { app: "cloudmusic.exe", include_tree: false }, {});
+  Object.assign(driverState, treeTimeout);
+  const busy = await f.runtime.callTool("click", { app: "cloudmusic.exe", x: 100, y: 80 }, { observe: true });
+  assert.equal(busy.structuredContent.action_result.delivery, "unknown");
+  assert.equal(f.calls.filter(name => name === "click").length, 1, "observation never replays input");
+  assert.equal(f.calls.filter(name => name === "get_window_state").length, 2, textOf(busy));
+  const observation = busy.structuredContent.observation;
+  assert.equal(observation.pixel_coordinates_available, true);
+  assert.equal(observation.tree_unavailable, true);
+  assert.equal(observation.snapshot_actionable, false);
+  assert.equal(observation.tree_actionable, false);
+  assert.equal(observation.snapshot_id, undefined);
+  assert.equal(observation.tree_error.truncation_reason, "timeout");
+  assert.throws(() => f.runtime._elementFields("cloudmusic.exe", 1), { code: "stale_tree" });
+  let sent;
+  f.runtime._cuaAction = async (name, payload, _observe, opts) => {
+    sent = { name, payload, opts }; return { content: [], structuredContent: { delivery: "sent" } };
+  };
+  const foreground = await f.runtime.callTool("click", { app: "cloudmusic.exe", x: 100, y: 80, delivery_mode: "foreground" }, {});
+  assert.notEqual(foreground.isError, true, textOf(foreground));
+  assert.equal(sent.name, "click");
+  assert.equal(sent.opts.foreground, true);
+  assert.ok(Math.abs(sent.payload.x - 196 * 120 / 472) < 0.001);
+  assert.ok(Math.abs(sent.payload.y - 160 * 90 / 356) < 0.001);
+  assert.equal(sent.payload.element_token, undefined);
+});
+
+test("missing timeout frame gets one screenshot-only read without activation or input", async () => {
+  const shot = wgcFrame();
+  const f = fixture(white, { wgc: shot, driverState: { window_bounds: shot.window_bounds } });
+  const base = f.runtime._cua, reads = [];
+  f.runtime._cua = async (name, args) => {
+    if (name !== "get_window_state") return base(name, args);
+    reads.push(args);
+    if (reads.length === 1) return { content: [], structuredContent: { pid: 42, window_id: 100, ...treeTimeout } };
+    return base(name, args);
+  };
+  const result = await f.runtime._getAppState({ app: "cloudmusic.exe" });
+  assert.equal(reads.length, 2);
+  assert.equal(reads[1].include_accessibility_tree, false);
+  assert.equal(result.structuredContent.pixel_coordinates_available, true);
+  assert.equal(result.structuredContent.snapshot_actionable, false);
+  assert.deepEqual(f.calls, ["get_window_state"]);
+});
+
+for (const invalid of ["wrong_pid", "wrong_hwnd", "nested_target", "cached", "stale_image", "moved_bounds", "bad_png"]) {
+  test(`UIA timeout cannot authorize pixels from ${invalid}, including its single fallback`, async () => {
+    const shot = wgcFrame();
+    const state = { pid: 42, window_id: 100, window_bounds: shot.window_bounds, ...treeTimeout };
+    if (invalid === "wrong_pid") state.pid = 43;
+    if (invalid === "wrong_hwnd") state.window_id = 101;
+    if (invalid === "nested_target") state.capture_target = { pid: 43 };
+    if (invalid === "cached") state.cached = true;
+    if (invalid === "stale_image") state.image_stale = true;
+    if (invalid === "moved_bounds") state.window_bounds = { ...shot.window_bounds, x: 21 };
+    const f = fixture(invalid === "bad_png" ? Buffer.from("invalid png") : white, { wgc: shot, driverState: state });
+    const result = await f.runtime._getAppState({ app: "cloudmusic.exe" });
+    assert.equal(f.calls.filter(name => name === "get_window_state").length, 2);
+    assert.equal(result.structuredContent.pixel_coordinates_available, false);
+    assert.equal(result.structuredContent.snapshot_actionable, false);
+    const click = await f.runtime.callTool("click", { app: "cloudmusic.exe", x: 100, y: 80 }, {});
+    assert.equal(click.structuredContent.delivery, "not_sent");
+    assert.ok(!f.calls.includes("click"));
+  });
+}
+
+test("session replacement during screenshot-only recovery aborts without publishing a mapping", async () => {
+  const shot = wgcFrame();
+  const f = fixture(white, { wgc: shot, driverState: { window_bounds: shot.window_bounds } });
+  const base = f.runtime._cua;
+  let reads = 0;
+  f.runtime._cua = async (name, args) => {
+    if (++reads === 1) throw Object.assign(new Error("UIA timeout"), { code: "timeout" });
+    f.runtime._sessionEpoch = 1;
+    return base(name, args);
+  };
+  await assert.rejects(f.runtime._getAppState({ app: "cloudmusic.exe" }), { code: "session_changed" });
+  assert.equal(reads, 2);
+  assert.equal(f.runtime.targets.get("cloudmusic.exe")._driverImage, undefined);
 });
 
 test("a minimized native target is refused without activation or another capture backend", async () => {

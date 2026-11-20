@@ -1,5 +1,7 @@
 import type { WebContents } from "electron";
 import { BrowserAutomationController, parseBrowserAutomation, browserError } from "./browser-automation";
+import { currentAgentCursor, onAgentCursorChanged } from "./agent-accent";
+import { AGENT_CURSOR, AGENT_CURSOR_PATH } from "./agent-cursor";
 
 /** Chrome DevTools Protocol revision attached to the work-panel guest. */
 export const BROWSER_CDP_PROTOCOL = "1.3";
@@ -141,15 +143,19 @@ export class BrowserCdp {
   private readonly automationController = new BrowserAutomationController();
   private detachCleanup: Promise<void> | undefined;
   private activeGuest: WebContents | null = null;
+  private unsubscribeCursor: (() => void) | undefined;
 
   setAgentActive(wc: WebContents, active: boolean): void {
     if (active) {
       if (wc.isDestroyed() || this.activeGuest === wc) return;
       if (this.activeGuest) this.setAgentActive(this.activeGuest, false);
       this.activeGuest = wc;
+      this.unsubscribeCursor = onAgentCursorChanged(() => { void this.installPointer(wc); });
       this.activityChanged?.(wc, true);
       if (this.isAttached(wc)) void this.installPointer(wc);
     } else if (this.activeGuest === wc) {
+      this.unsubscribeCursor?.();
+      this.unsubscribeCursor = undefined;
       this.activeGuest = null;
       this.activityChanged?.(wc, false);
       if (!wc.isDestroyed()) void this.removePointer(wc);
@@ -444,6 +450,7 @@ export class BrowserCdp {
       if (typeof point?.x !== "number" || typeof point.y !== "number" || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
         throw new Error("Background DOM activation returned no target point");
       }
+      await this.movePointer(wc, point.x, point.y);
       return { x: Math.round(point.x), y: Math.round(point.y), label };
     } finally {
       // Release only this target's temporary reference, even after ownership loss.
@@ -495,7 +502,7 @@ export class BrowserCdp {
     // no renderer cursor overlay of its own, so without this the user sees a
     // page react but never learns where the agent clicked.
     const label = this.labels.get(uid) ?? "";
-    await this.movePointer(wc, x, y, label);
+    await this.movePointer(wc, x, y);
     return { x: Math.round(x), y: Math.round(y), label };
   }
 
@@ -538,6 +545,8 @@ export class BrowserCdp {
    * that rewrites `document.body` would otherwise drop the cursor.
    */
   private pointerBootstrap(): string {
+    const palette = currentAgentCursor();
+    const { canvas, size, hotspot, strokeWidth } = AGENT_CURSOR;
     return `const ensurePointer = () => {
       const id = "__asterdesk_ai_pointer";
       const styleId = "__asterdesk_ai_pointer_style";
@@ -555,19 +564,23 @@ export class BrowserCdp {
         cursor.setAttribute("aria-hidden", "true");
         // Parked off-screen so it does not flash at 0,0 before the first move.
         cursor.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;"
-          + "left:-9999px;top:-9999px;width:22px;height:26px;transform-origin:2px 2px;"
+          + "left:-9999px;top:-9999px;width:${size}px;height:${size}px;transform-origin:0 0;"
           + "transition:left .18s cubic-bezier(.34,1.4,.64,1),top .18s cubic-bezier(.34,1.4,.64,1);";
         // A real cursor silhouette, so the user reads it as a mouse rather than
         // a highlight ring: an arrow body plus a click ripple at its tip.
         const arrow = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-        arrow.setAttribute("viewBox", "0 0 22 26");
-        arrow.setAttribute("width", "22");
-        arrow.setAttribute("height", "26");
-        arrow.innerHTML = '<path d="M2 1.6 L2 21 L7.1 16.4 L10.4 24.2 L14.2 22.6 L11 15 L17.6 14.6 Z" fill="#111827" stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"/>';
-        arrow.style.cssText = "display:block;filter:drop-shadow(0 1px 3px rgba(15,23,42,.45))";
+        arrow.setAttribute("viewBox", "0 0 ${canvas} ${canvas}");
+        arrow.setAttribute("width", "${size}");
+        arrow.setAttribute("height", "${size}");
+        arrow.innerHTML = '<path d="${AGENT_CURSOR_PATH}" stroke-width="${strokeWidth}" stroke-linejoin="round"/>';
+        // Keep the artwork's hotspot, not the SVG's bounding corner, at the input point.
+        arrow.style.cssText = "display:block;overflow:visible;transform:translate(${-hotspot[0] * size / canvas}px,${-hotspot[1] * size / canvas}px)";
         cursor.append(arrow);
         host.append(cursor);
       }
+      cursor.querySelector("path").setAttribute("fill", ${JSON.stringify(palette.fill)});
+      cursor.querySelector("path").setAttribute("stroke", ${JSON.stringify(palette.stroke)});
+      document.getElementById("__asterdesk_ai_pointer_ripple")?.style.setProperty("border-color", ${JSON.stringify(palette.fill)});
       return cursor;
     };`;
   }
@@ -613,12 +626,10 @@ export class BrowserCdp {
     wc: WebContents,
     x: number,
     y: number,
-    label = "",
   ): Promise<void> {
     if (this.activeGuest !== wc) return;
     const left = Math.max(0, Math.round(Number(x) || 0));
     const top = Math.max(0, Math.round(Number(y) || 0));
-    const labelJson = JSON.stringify(label);
     const expression = `(() => {
       ${this.pointerBootstrap()}
       const cursor = ensurePointer();
@@ -633,24 +644,10 @@ export class BrowserCdp {
       ripple.id = "__asterdesk_ai_pointer_ripple";
       ripple.setAttribute("aria-hidden", "true");
       ripple.style.cssText = "position:fixed;z-index:2147483646;pointer-events:none;"
-        + "left:${left - 9}px;top:${top - 9}px;width:40px;height:40px;border-radius:50%;"
-        + "border:2px solid #5186d8;animation:__asterdesk_ai_click_ripple .65s ease-out forwards;";
+        + "left:${left - 20}px;top:${top - 20}px;width:40px;height:40px;box-sizing:border-box;border-radius:50%;"
+        + "border:2px solid ${currentAgentCursor().fill};animation:__asterdesk_ai_click_ripple .65s ease-out forwards;";
       host.append(ripple);
       ripple.addEventListener("animationend", () => ripple.remove(), { once: true });
-      cursor.querySelector(".__asterdesk_ai_chip")?.remove();
-      const text = ${labelJson};
-      if (text) {
-        const chip = document.createElement("span");
-        chip.className = "__asterdesk_ai_chip";
-        chip.setAttribute("aria-hidden", "true");
-        chip.style.cssText = "position:absolute;left:18px;top:22px;max-width:320px;"
-          + "padding:3px 7px;border-radius:6px;background:rgba(17,24,39,.92);color:#f9fafb;"
-          + "font:500 11px/1.45 -apple-system,Segoe UI,Roboto,sans-serif;white-space:nowrap;"
-          + "overflow:hidden;text-overflow:ellipsis;box-shadow:0 2px 8px rgba(15,23,42,.35)";
-        chip.textContent = text;
-        cursor.append(chip);
-        setTimeout(() => chip.remove(), 2400);
-      }
     })()`;
     try {
       await wc.debugger.sendCommand("Runtime.evaluate", {

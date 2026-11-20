@@ -32,7 +32,7 @@ test("native screenshot coordinates map only through the matching full-window dr
   const shot = decodeCapture(JSON.stringify(raw()), target);
   const state = { window_bounds: shot.window_bounds };
   const mapping = driverMapping(shot, state, { data: png(100, 75) });
-  assert.deepEqual(mapping, { width: 100, height: 75 });
+  assert.deepEqual(mapping, { width: 100, height: 75, bounds: shot.window_bounds, capture_bounds: shot.window_bounds });
   const cached = { capture_source: "wgc", screenshot_width: 200, screenshot_height: 150, _driverImage: mapping };
   assert.deepEqual(driverPoint(cached, 120, 90), { x: 60, y: 45 });
   assert.equal(driverPoint(cached, 200, 90), null);
@@ -41,7 +41,7 @@ test("native screenshot coordinates map only through the matching full-window dr
 });
 
 function transport() {
-  const child = new EventEmitter(); child.stdout = new PassThrough(); child.exitCode = null;
+  const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.exitCode = null;
   let killed = 0;
   child.kill = () => { killed++; child.exitCode = -1; };
   return { child, killed: () => killed, spawn: () => child };
@@ -56,6 +56,40 @@ test("successful helper process returns a validated image and exact target argum
   assert.equal((await pending).ok, true);
   assert.equal(argv[argv.indexOf("-WindowId") + 1], "456");
   assert.equal(f.killed(), 0);
+});
+
+test("verified DWM borders transform screenshot points without guessing a DPI multiplier", () => {
+  const shot = { window_bounds: { x: -1400, y: 120, width: 1400, height: 850 }, visible_bounds: { x: -1391, y: 120, width: 1382, height: 841 } };
+  const mapping = driverMapping(shot, { window_bounds: shot.visible_bounds }, { data: png(1280, 778) });
+  const cached = { capture_source: "wgc", screenshot_width: 1280, screenshot_height: 777, _driverImage: mapping };
+  const point = driverPoint(cached, 640, 388.5);
+  assert.equal(point.x, 640);
+  assert.ok(Math.abs(point.y - 425 * 778 / 841) < 0.001);
+  assert.equal(driverPoint(cached, 0, 0), null, "transparent resize border is not a driver pixel");
+  assert.equal(driverMapping(shot, { window_bounds: { ...shot.visible_bounds, x: -1390 } }, { data: png(1280, 778) }), null);
+  assert.equal(driverMapping(shot, { window_bounds: { x: -1400, y: 120, width: 1400 / 1.5, height: 850 / 1.5 } }, { data: png(1280, 778) }), null);
+});
+
+test("WGC hit testing refuses mixed spaces instead of invoking the wrong element", () => {
+  const { imageToNativePoint } = require("../runtime");
+  const cached = { capture_source: "wgc", screenshot_width: 1280, screenshot_height: 785,
+    element_window_bounds: { x: 100, y: 50, width: 860, height: 527 },
+    _driverImage: { width: 1280, height: 785, bounds: { x: 100, y: 50, width: 1290, height: 791 }, capture_bounds: { x: 100, y: 50, width: 1290, height: 791 } } };
+  assert.equal(imageToNativePoint(cached, 460, 310), null);
+  cached.element_window_bounds = cached._driverImage.bounds;
+  assert.deepEqual(imageToNativePoint(cached, 460, 310), { x: 463.59375, y: 312.36942675159236 });
+});
+
+test("nonzero helper exit preserves structured failure and bounded stderr", async () => {
+  const f = transport();
+  const pending = captureWindow(target, { powershell: "pwsh.exe", spawn: f.spawn });
+  f.child.stderr.write("x".repeat(6000) + "diagnostic-tail");
+  f.child.stdout.write(JSON.stringify({ ok: false, error: "window_hidden", detail: "fixture" }));
+  f.child.exitCode = 1; f.child.emit("close", 1);
+  const result = await pending;
+  assert.equal(result.error, "window_hidden");
+  assert.ok(result.diagnostic.length <= 4096);
+  assert.ok(result.diagnostic.endsWith("diagnostic-tail"));
 });
 
 test("helper timeout kills the owned process and reports a bounded fallback", async () => {

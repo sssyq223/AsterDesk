@@ -57,12 +57,25 @@ The Windows control banner compiles against PowerShell's reference assemblies
 plus the Windows Forms/Drawing dependency assemblies on Core; loaded runtime
 assemblies are not a substitute for that reference set on .NET 10.
 
-The control indicator uses an `Esc 中断` pill at 1.5 times the compact style's
+The control indicator uses a persistent status pill at 1.5 times the compact style's
 linear dimensions (30px CJK text, 21px horizontal and 15px vertical padding,
 minimum 135x63px body) and a saturated
 blue (#1A5CE0) screen-edge glow. The denser falloff is rendered into one surface
 per monitor, never by starting duplicate overlays. Physical Escape interruption,
 click-through behavior, no activation, and capture exclusion remain unchanged.
+
+The caption file is `banner-text.txt` on both sides of the Node/native boundary.
+Native polling dispatches caption rendering onto the Windows Forms UI thread.
+The capsule keeps the same HWND, position, dimensions and DIB throughout control.
+Caption updates replace pixels in place, without hiding or recreating its window.
+The default status is `AsterDesk 正在控制你的电脑`; active calls replace that
+status with their operation/object. The separately anchored `· Esc 中断` hint
+stays visible on the right. Long status text is ellipsized inside its fixed slot.
+Glyph paths retain winding fill after resets so overlapping CJK strokes remain
+solid instead of cutting holes into each other.
+Settled successful calls return to the default status. Only the latest failed activity displays the error hint,
+while older failures remain in the panel timeline. A result code alone is not a
+failure: a verified `target_window_closed` outcome must not show an error.
 
 The indicator starts on the first CUA discovery/control call, stays visible
 between calls and throughout model thinking, and releases on the matching host
@@ -73,6 +86,18 @@ invalidates input state but preserves the task indicator; the lifecycle sweep
 can restore an unexpectedly exited banner without sending app input. A consumed
 physical Escape prevents restoration. The native heartbeat remains a separate
 orphan-process guard, not an agent-idleness timer.
+
+Escape files are scoped to the control lifetime, not persistent user intent.
+Matching turn completion, explicit stop and plugin unload clear the Escape
+marker even if the helper has already exited. Verified teardown also removes
+shutdown, heartbeat and owner files; timeout retains the shutdown request.
+An old teardown cannot clear a newer frame's files, and late stdout from an old
+helper cannot interrupt its replacement. Before first discovery, an orphaned
+Escape marker without an active frame or recent owner/heartbeat is discarded.
+A recent unhandled press survives process replacement. Clearing disk markers
+never resets an in-process emergency-stop latch: queued calls remain blocked
+until explicit restart, and interrupted results report `retry_safe=false` with
+`next_step=stop` consistently.
 
 ## Short-task guidance and image presentation
 
@@ -158,6 +183,14 @@ WGC success supplies the displayed image with `capture_source: "wgc"`.
 The driver still collects the UIA tree and its own coordinate frame, without
 raising the target. A driver error can degrade the tree while retaining the
 WGC image; it cannot make that image authorize unverified coordinates.
+When a tree timeout includes a fresh driver PNG and matching physical bounds,
+retain that capture independently of the tree. Require explicit matching PID
+and HWND, reject cached/stale/foreign frames, and discard all element tokens.
+If the frame is missing or cannot be verified, allow at most one bounded
+screenshot-only driver read without activation or input replay. Failure keeps
+the WGC image viewable but pixel input unavailable. Never reuse an earlier
+observation's mapping to repair a new frame. Preserve the original tree error
+even when screenshot-only recovery succeeds.
 The driver capture backend is opaque to this plugin: do not label it PrintWindow
 without implementation evidence. The existing standalone PrintWindow helper
 remains unchanged; it is not invoked by this WGC path.
@@ -176,12 +209,24 @@ window rectangle before downscaling to at most 1280 pixels on the longest edge.
 Reject unexpected size/bounds relationships rather than guess an offset.
 
 Map pixels to the driver's capture only when its returned window bounds match
-the WGC rectangle and its PNG dimensions are available. Otherwise return
+the independently measured physical Win32 rectangle or DWM visible rectangle,
+and its PNG dimensions are available. Convert source screenshot coordinates to
+physical window coordinates, subtract the driver-frame origin, then scale to
+the driver PNG. Never infer a transform from a whitelist of DPI ratios.
+Points in padding outside the driver frame are refused. Cache capture geometry
+separately from element geometry; pixel-to-UIA hit testing requires verified
+matching physical element bounds. Recheck the live HWND/PID and driver bounds
+before coordinate click/drag; moved, resized, minimized or unverifiable targets
+require a fresh observation without sending input. Otherwise return
 `pixel_coordinates_available: false`; pixel click/drag returns
 `capture_coordinate_mapping_unavailable` with `delivery: "not_sent"`.
 Fresh, independently validated UIA element tokens remain usable. A tree-only
 refresh revokes the previous mapping. A subsequent driver-attached image
 replaces the image source and mapping together.
+
+Capture failures preserve sanitized error codes and at most 4096 characters of
+helper diagnostics, including stderr and structured errors on nonzero exit.
+Output remains byte-bounded; cancellation still aborts instead of falling back.
 
 The existing uniform-image heuristic withholds suspicious images conservatively;
 it can also reject genuinely empty content. `blank_capture` means the cause is

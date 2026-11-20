@@ -12,7 +12,7 @@ import type { Stats } from "node:fs";
 import { open as openFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { currentAgentAccent } from "./agent-accent";
+import { currentAgentAccent, currentAgentCursor } from "./agent-accent";
 import {
   busTopicAllowed,
   isDeniedFsPath,
@@ -1191,6 +1191,9 @@ function pluginProcessEnv(pluginId: string): Record<string, string> {
   const accent = currentAgentAccent();
   env.PI_AGENT_ACCENT_STRONG = accent.strong;
   env.PI_AGENT_ACCENT_LINK = accent.link;
+  const cursor = currentAgentCursor();
+  env.PI_AGENT_CURSOR_FILL = cursor.fill;
+  env.PI_AGENT_CURSOR_STROKE = cursor.stroke;
   for (const key of ["PATH", "SystemRoot", "windir", "TEMP", "TMP", "TMPDIR", "LANG"]) {
     const value = process.env[key];
     if (value) env[key] = value;

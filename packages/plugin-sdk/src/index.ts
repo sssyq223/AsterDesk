@@ -948,6 +948,8 @@ export type PluginFsPreview = {
  * the desktop's plugin panel chrome; keep the two shapes identical.
  */
 export type PluginAppearance = {
+  /** Literal user-bubble palette for agent pointers; absent on older hosts. */
+  agentCursor?: { fill: string; stroke: string };
   /** Raw preference: "light" | "dark" | "system" | "plugin:<pluginId>:<themeId>". */
   theme: string;
   /** Resolved palette: "light" | "dark", or "system" when unresolved. */

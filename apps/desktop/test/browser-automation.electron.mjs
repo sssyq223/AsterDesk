@@ -15,6 +15,7 @@ import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';
 import {BrowserCdp} from ${JSON.stringify(resolve('electron/main/browser-cdp.ts').replaceAll('\\','/'))};
 import {BrowserActivity} from ${JSON.stringify(resolve('electron/main/browser-activity.ts').replaceAll('\\','/'))};
+import {setAgentAccentSource} from ${JSON.stringify(resolve('electron/main/agent-accent.ts'))};
 const checks=[]; const windows=[];
 app.setPath('userData',${JSON.stringify(join(dir,'profile'))});
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -66,7 +67,24 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  await a.executeJavaScript('document.querySelector("#cover").remove()');
  await cdp.automation(a,{action:'hover',uid:button});
  assert.equal(await a.executeJavaScript('document.querySelector("#hit").matches(":hover")'),true);
- await cdp.click(a,button);
+ setAgentAccentSource('pink');
+ cdp.setAgentActive(a,true);
+ const clicked=await cdp.click(a,button);
+ const pointer=await a.executeJavaScript('(()=>{const c=document.getElementById("__asterdesk_ai_pointer");c.style.animation="none";c.style.transition="none";const p=c.querySelector("path"),tip=new DOMPoint(55,30).matrixTransform(p.getScreenCTM());return {fill:p.getAttribute("fill"),stroke:p.getAttribute("stroke"),text:c.textContent,x:tip.x,y:tip.y}})()');
+ assert.deepEqual({fill:pointer.fill,stroke:pointer.stroke,text:pointer.text},{fill:'#FCECF5',stroke:'#000000',text:''});
+ assert.ok(Math.abs(pointer.x-clicked.x)<0.01 && Math.abs(pointer.y-clicked.y)<0.01,'arrow hotspot must match the actual click');
+ await a.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+ writeFileSync(${JSON.stringify(join(dir,'browser-pointer.png'))},(await a.capturePage()).toPNG());
+ setAgentAccentSource('#5ec0e8');
+ const recolorDeadline=Date.now()+2000;
+ while(await a.executeJavaScript('document.querySelector("#__asterdesk_ai_pointer path").getAttribute("fill")')!=='#5EC0E8'){
+   assert.ok(Date.now()<recolorDeadline,'live pointer recolor timed out');await new Promise(resolve=>setTimeout(resolve,10));
+ }
+ cdp.setAgentActive(a,false);
+ await cdp.automation(a,{action:'wait',selector:'#__asterdesk_ai_pointer',state:'hidden'});
+ setAgentAccentSource('green');
+ assert.equal(await a.executeJavaScript('!!document.getElementById("__asterdesk_ai_pointer")'),false);
+ log('CUA outline hotspot matches click; live literal bubble colors, no text, no idle resurrection');
  await cdp.automation(a,{action:'wait',selector:'#status',text:'Done',timeoutMs:3000});
  assert.equal(await a.executeJavaScript('hits'),1);
  await a.executeJavaScript('document.querySelector("#field").focus()');
@@ -101,7 +119,10 @@ async function uid(cdp,wc,label){const s=await cdp.snapshot(wc);const entry=[...
  await host.webContents.executeJavaScript('document.querySelector("#composer").focus()');
  const dom=new BrowserCdp(undefined,()=>false,()=>false,()=>true);
  const domField=await uid(dom,guest,'Field');await dom.fill(guest,domField,'background value');
- await dom.click(guest,await uid(dom,guest,'Submit'));
+ dom.setAgentActive(guest,true);
+ const domPoint=await dom.click(guest,await uid(dom,guest,'Submit'));
+ assert.deepEqual(await guest.executeJavaScript('(()=>{const c=document.getElementById("__asterdesk_ai_pointer");return {x:parseFloat(c.style.left),y:parseFloat(c.style.top),text:c.textContent,fill:c.querySelector("path").getAttribute("fill")}})()'),{x:domPoint.x,y:domPoint.y,text:'',fill:'#DDF3E5'});
+ dom.setAgentActive(guest,false);
  await dom.automation(guest,{action:'wait',selector:'#status',text:'Done'});
  await dom.automation(guest,{action:'viewport',width:390,height:844,mobile:true,touch:true});
  assert.deepEqual(await guest.executeJavaScript('({width:innerWidth,height:innerHeight})'),{width:390,height:844});

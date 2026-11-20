@@ -51,13 +51,14 @@ function fixture() {
   } };
   const cache = new Map();
   function load(file) {
+    if (file.endsWith('.json')) return JSON.parse(readFileSync(file, 'utf8'));
     if (cache.has(file)) return cache.get(file).exports;
     const module = { exports: {} }; cache.set(file, module);
     const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: {
       target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true,
     } }).outputText;
     const require = name => name === './work-panel-surface' ? { workPanelSurfaces: surfaces } : name === 'electron' ? electron : name.startsWith('.')
-      ? load(resolve(dirname(file), name + '.ts')) : nativeRequire(name);
+      ? load(resolve(dirname(file), /\.(ts|json)$/.test(name) ? name : name + '.ts')) : nativeRequire(name);
     vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: file })(require, module, module.exports);
     return module.exports;
   }

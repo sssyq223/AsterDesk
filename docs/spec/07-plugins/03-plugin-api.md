@@ -64,6 +64,7 @@ type PluginAppearance = {
   base: "light" | "dark" | "system"  // palette the preference resolves to
   locale: string       // active language tag (e.g. "en", "zh-CN")
   pluginTheme: { id: string; base: "light" | "dark"; css: string } | null
+  agentCursor?: { fill: string; stroke: string } // literal user-bubble HEX palette; older hosts omit it
 }
 ```
 

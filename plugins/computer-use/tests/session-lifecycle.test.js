@@ -36,6 +36,7 @@ function fixture() {
       if (name === "./window-capture") return { ...require("../window-capture"), captureWindow: async () => ({ ok: false, source: "wgc", error: "fixture_unavailable" }) };
       if (name === "./route-protocol") return require("../route-protocol");
       if (name === "./tree-query") return require("../tree-query");
+      if (name === "./cursor-theme") return require("../cursor-theme");
       return require(name);
     },
   };
@@ -47,9 +48,31 @@ function fixture() {
   runtime.binaryPath = () => ({ mcpCommand: "C:\\fake\\driver.exe", mcpArgs: [] });
   runtime._childEnv = () => ({});
   runtime._cua = async () => ({});
+  runtime._configureCursorStyle = async () => {};
   runtime._rpcUnlocked = () => new Promise((resolve, reject) => initializers.push({ resolve, reject }));
   return { runtime, children, initializers };
 }
+
+test("startup uses the newest palette if appearance changes while compiling", async () => {
+  const f = fixture(); let builds = 0;
+  f.runtime.cursorTheme = { id: "old", async prepare() {
+    builds++; const id = this.id; this.id = "new"; return id;
+  } };
+  const starting = f.runtime.start();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(builds, 2); assert.equal(f.runtime._cursorThemeId, "new");
+  f.initializers[0].resolve({}); await starting;
+  f.runtime.stop("test complete");
+});
+
+test("stopping during theme compilation prevents the pending driver spawn", async () => {
+  const f = fixture(); let complete;
+  f.runtime.cursorTheme = { id: "theme", prepare: () => new Promise(resolve => { complete = resolve; }) };
+  const starting = f.runtime.start();
+  f.runtime.stop("test stop"); complete("theme");
+  await assert.rejects(starting, /cancelled/);
+  assert.equal(f.children.length, 0);
+});
 
 test("old child stdout and stderr cannot reach a replacement session", async () => {
   const f = fixture();

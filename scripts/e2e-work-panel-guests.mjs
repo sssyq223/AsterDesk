@@ -166,6 +166,7 @@ try {
   await settle();
   // UI chrome has no trusted agent invocation. It must not acquire automation
   // authority from a supplied session id or fall back to the visible target.
+  await waitFor(() => guestEval(page, `innerWidth > 0 && innerHeight > 0`), 'laid-out fixture viewport');
   const originalMetrics = await guestEval(page, `({width:innerWidth,height:innerHeight,dpr:devicePixelRatio})`);
   await assert.rejects(guestEval(chrome, `window.pluginBridge.invoke('browser.automation', {action:'viewport',width:390,height:844,sessionId:${JSON.stringify(sessionId)}})`), /requires a calling session/);
   assert.deepEqual(await guestEval(page, `({width:innerWidth,height:innerHeight,dpr:devicePixelRatio})`), originalMetrics);

@@ -127,10 +127,104 @@ test("Escape recorded by an earlier process still reaches the next one", () => {
   const dir = tempDir();
   const pressedAt = Date.now() - 5000;
   fs.writeFileSync(path.join(dir, FILES.escape), String(pressedAt));
+  fs.writeFileSync(path.join(dir, FILES.owner), "999999");
+  fs.writeFileSync(path.join(dir, FILES.heartbeat), String(Date.now()));
 
   const replacement = new ControlBanner();
   replacement.setDir(dir);
   assert.equal(replacement.takeEscape(), pressedAt, "a press from before the reload");
+});
+
+test("a cold reader discards an orphaned Escape from a finished frame", () => {
+  const dir = tempDir();
+  const old = String(Date.now() - 4 * 60 * 60 * 1000);
+  fs.writeFileSync(path.join(dir, FILES.escape), old);
+  fs.writeFileSync(path.join(dir, FILES.heartbeat), old);
+  fs.writeFileSync(path.join(dir, FILES.stop), old);
+  const replacement = new ControlBanner();
+  replacement.setDir(dir);
+  assert.equal(replacement.takeEscape(), 0);
+  assert.equal(fs.existsSync(path.join(dir, FILES.escape)), false);
+});
+
+test("stopping clears Escape immediately and teardown clears stop/heartbeat markers", async () => {
+  const dir = tempDir();
+  const banner = new ControlBanner();
+  banner.start({ dir });
+  banner._write(FILES.escape, String(Date.now()));
+  banner.stop();
+  assert.equal(fs.existsSync(path.join(dir, FILES.escape)), false);
+  assert.equal((await banner.drain()).drained, true);
+  for (const name of [FILES.stop, FILES.heartbeat, FILES.owner]) {
+    assert.equal(fs.existsSync(path.join(dir, name)), false);
+  }
+});
+
+test("late stdout from a stopped frame cannot mark or interrupt its replacement", () => {
+  const dir = tempDir();
+  const banner = new ControlBanner();
+  let stops = 0;
+  banner.start({ dir, onEsc: () => stops++ });
+  const old = banner.child;
+  banner.stop();
+  banner.start({ dir, onEsc: () => stops++ });
+  old.stdout.emit("data", "esc\n");
+  assert.equal(stops, 0);
+  assert.equal(fs.existsSync(path.join(dir, FILES.escape)), false);
+  banner.child.stdout.emit("data", "esc\n");
+  assert.equal(stops, 1, "the current frame still interrupts");
+});
+
+test("delayed teardown cannot remove a newer frame's Escape or heartbeat", async () => {
+  const dir = tempDir();
+  const banner = new ControlBanner();
+  banner.start({ dir });
+  const old = banner.child;
+  old.kill = () => {};
+  banner.stop();
+  const draining = banner.drain();
+  banner.start({ dir });
+  banner._write(FILES.escape, "new-press");
+  old.exitCode = 0;
+  old.emit("exit", 0);
+  await draining;
+  assert.equal(banner._read(FILES.escape), "new-press");
+  assert.notEqual(banner._read(FILES.heartbeat), "");
+});
+
+test("cold first discovery survives old markers, but a current Escape blocks later calls", async () => {
+  const { ComputerUseRuntime } = require("../runtime");
+  const dir = tempDir();
+  const banner = new ControlBanner();
+  banner.setDir(dir);
+  banner._write(FILES.escape, String(Date.now() - 4 * 60 * 60 * 1000));
+  banner._write(FILES.stop, String(Date.now() - 4 * 60 * 60 * 1000));
+  const runtime = new ComputerUseRuntime();
+  runtime.banner = banner;
+  runtime.ensureRunning = async () => { runtime.status = "running"; };
+  runtime._childEnv = () => ({});
+  runtime._killChild = () => {};
+  let dispatches = 0;
+  runtime._dispatch = async () => { dispatches++; return { structuredContent: { apps: [] } }; };
+  try {
+    const turn = { sessionId: "test", turnId: "one" };
+    const first = await runtime.callTool("list_apps", { query: "notepad" }, { turn });
+    assert.notEqual(first.structuredContent.code, "stopped_by_user");
+    assert.equal(dispatches, 1);
+    banner._write(FILES.escape, String(Date.now()));
+    const second = await runtime.callTool("list_apps", { query: "notepad" }, { turn });
+    assert.equal(second.structuredContent.code, "stopped_by_user");
+    assert.equal(second.structuredContent.action_result.retry_safe, false);
+    assert.equal(second.structuredContent.action_result.next_step, "stop");
+    assert.equal(dispatches, 1);
+    runtime.handleTurnEnded({ ...turn, reason: "completed" });
+    await runtime.drainOverlayTeardown();
+    assert.equal(fs.existsSync(path.join(dir, FILES.escape)), false);
+    assert.equal(runtime.stoppedByUser, true, "disk cleanup must not reauthorize queued calls");
+  } finally {
+    runtime.stop("fixture cleanup", { source: "unload" });
+    await runtime.drainOverlayTeardown();
+  }
 });
 
 test("an existing live frame is adopted instead of duplicated", () => {

@@ -128,8 +128,7 @@ test("the agent cursor is a persistent presence marker, not a click flash", () =
   assert.match(cdpSource, /__asterdesk_ai_click_ripple/);
   assert.match(cdpSource, /__asterdesk_ai_cursor_press/);
   assert.match(cdpSource, /pointer-events:none/);
-  // The label travels with the pointer, so the user learns what it targets.
-  assert.match(cdpSource, /chip\.textContent = text/);
+  assert.doesNotMatch(cdpSource, /chip\.textContent|__asterdesk_ai_chip/);
 });
 
 test("active presence survives navigation but idle connections do not reinstall it", () => {
@@ -145,10 +144,9 @@ test("clicking moves the existing cursor instead of respawning it", () => {
   // A move keeps the same element, so the arrow glides to the new target
   // rather than blinking out and back in at a new spot.
   assert.match(cdpSource, /private async movePointer\(/);
-  assert.match(cdpSource, /await this\.movePointer\(wc, x, y, label\)/);
+  assert.match(cdpSource, /await this\.movePointer\(wc, x, y\)/);
   assert.match(cdpSource, /const cursor = ensurePointer\(\)/);
-  // The only thing that still expires is the target label.
-  assert.match(cdpSource, /setTimeout\(\(\) => chip\.remove\(\), 2400\)/);
+  assert.match(cdpSource, /onAgentCursorChanged/);
   assert.doesNotMatch(cdpSource, /cursor\.remove\(\);\s*\n\s*ripple\.remove\(\);/);
 });
 

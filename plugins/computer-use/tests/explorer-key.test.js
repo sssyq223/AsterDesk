@@ -34,6 +34,7 @@ function fixture() {
       if (name === "./window-capture") return { ...require("../window-capture"), captureWindow: async () => ({ ok: false, source: "wgc", error: "fixture_unavailable" }) };
       if (name === "./route-protocol") return require("../route-protocol");
       if (name === "./tree-query") return require("../tree-query");
+      if (name === "./cursor-theme") return require("../cursor-theme");
       return require(name);
     },
   };
