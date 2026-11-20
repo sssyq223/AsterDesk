@@ -17,6 +17,9 @@ import type {
 } from "@asterdesk/shared";
 import {
   formatCompactTokenCount,
+  assistantErrorKind,
+  assistantErrorNeedsSettings,
+  type AssistantErrorKind,
   PROVIDER_RETRY_MAX_RETRIES,
   THINKING_LEVELS,
   type ThinkingLevel,
@@ -164,20 +167,6 @@ export function MessageMeta({
   );
 }
 
-type AssistantErrorKind = "network" | "rateLimited" | "providerBusy" | "configuration" | "model" | "context" | "tool" | "provider";
-
-function classifyAssistantError(error: NonNullable<UiMessage["error"]>): AssistantErrorKind {
-  const haystack = `${error.code} ${error.message}`.toLowerCase();
-  if (/overloaded|server busy|capacity|temporarily unavailable|\b503\b|\b529\b/.test(haystack)) return "providerBusy";
-  if (/rate.?limit|too many requests|quota|\b429\b/.test(haystack)) return "rateLimited";
-  if (/network|fetch failed|failed to fetch|enotfound|econn|etimedout|timeout|err_connection|ssl|cert_/.test(haystack)) return "network";
-  if (/secret|unauthori[sz]ed|forbidden|not configured|invalid api|authentication|\b401\b|\b403\b/.test(haystack)) return "configuration";
-  if (/context|token limit|prompt too large|too large|maximum context/.test(haystack)) return "context";
-  if (/model|alias|deployment|\b404\b/.test(haystack)) return "model";
-  if (/tool|command|shell|edit_|process_/.test(haystack)) return "tool";
-  return "provider";
-}
-
 function assistantErrorKindIcon(kind: AssistantErrorKind) {
   return kind === "network" ? <IconGlobe size={13} />
     : kind === "configuration" || kind === "model" ? <IconWrench size={13} />
@@ -210,7 +199,7 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
     : localized === localizedKey
       ? t("chat.responseFailed")
       : localized;
-  const kind = classifyAssistantError(error);
+  const kind = assistantErrorKind(error);
   const kindLabel = t(`chat.errorKind.${kind}`, {
     defaultValue: {
       network: "Network connection",
@@ -221,13 +210,13 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
       context: "Context limit",
       tool: "Tool execution",
       provider: "Provider error",
+      application: "Application error",
+      unknown: "Unclassified error",
+      cancelled: "Cancelled",
+      billing: "Billing or quota",
     }[kind],
   });
-  const configurationError = [
-    "MODEL_NOT_CONFIGURED",
-    "PROVIDER_SECRET_MISSING",
-    "PROVIDER_UNAUTHORIZED",
-  ].includes(error.code);
+  const configurationError = assistantErrorNeedsSettings(error.code);
   const canRetry = error.retriable === true && !configurationError;
   // The transport errno is what separates DNS, TLS and socket failures for the user.
   const networkCode = (() => {

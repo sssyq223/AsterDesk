@@ -140,6 +140,21 @@ describe("composeSubagentSystemPrompt", () => {
 });
 
 describe("SubagentRun event forwarding", () => {
+  it("stops on certificate configuration errors without retry or model fallback", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed", {
+      cause: Object.assign(new Error("certificate expired"), { code: "CERT_HAS_EXPIRED" }),
+    }));
+    try {
+      const { run } = createRun({ fallbackModels: [{ key: "fallback", provider: { ...provider, modelId: "fallback" } }] });
+      const result = await run.run();
+      expect(result.status).toBe("failed");
+      expect(result.error?.code).toBe("NETWORK_CONFIGURATION_ERROR");
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   it("keeps the no-pass selection out of the agent's canonical state", () => {
     const { run } = createRun({ thinkingLevel: "omit" });
 

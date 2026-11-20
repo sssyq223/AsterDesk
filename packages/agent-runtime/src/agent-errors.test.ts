@@ -5,6 +5,53 @@ import {
 } from "./agent-errors.js";
 
 describe("classifyAgentError", () => {
+  it.each([
+    [new TypeError("Cannot read properties of undefined (reading 'length')"), "INTERNAL"],
+    ["Cannot read properties of undefined (reading 'length')", "INTERNAL"],
+    [{ code: "INVALID_ARGUMENT", message: "Invalid data", retriable: false }, "INVALID_ARGUMENT"],
+    [Object.assign(new Error("permission denied, open session.jsonl"), { code: "EACCES" }), "INTERNAL"],
+    ["something unexpected", "UNKNOWN_ERROR"],
+    [Object.assign(new Error("network error"), { status: 401 }), "PROVIDER_UNAUTHORIZED"],
+    [Object.assign(new Error("Payment required"), { status: 402 }), "PROVIDER_QUOTA_EXHAUSTED"],
+    [Object.assign(new Error("insufficient_quota: check billing"), { status: 429 }), "PROVIDER_QUOTA_EXHAUSTED"],
+    [Object.assign(new Error("Not found: /v1/responses"), { status: 404 }), "PROVIDER_ENDPOINT_NOT_FOUND"],
+    [Object.assign(new Error("Image payload too large"), { status: 413 }), "PAYLOAD_TOO_LARGE"],
+    [Object.assign(new Error("Unknown option"), { status: 400 }), "PROVIDER_REQUEST_INVALID"],
+    [new TypeError("fetch failed", { cause: Object.assign(new Error("certificate expired"), { code: "CERT_HAS_EXPIRED" }) }), "NETWORK_CONFIGURATION_ERROR"],
+  ])("keeps permanent or local failures terminal: %s", (input, code) => {
+    expect(classifyAgentError(input)).toMatchObject({ code, retriable: false });
+  });
+
+  it("does not mistake a provider abort for a user cancellation", () => {
+    expect(classifyAgentError(Object.assign(new Error("upstream aborted request"), { status: 503 })))
+      .toMatchObject({ code: "PROVIDER_ERROR", retriable: true });
+    expect(classifyAgentError("upstream aborted request"))
+      .toMatchObject({ code: "STREAM_FAILED", retriable: true });
+  });
+
+  it("preserves typed application errors and bounded diagnostics across classification", () => {
+    expect(classifyAgentError({ code: "SESSION_GET_FAILED", message: "503 cached in context", retriable: false }))
+      .toMatchObject({ code: "SESSION_GET_FAILED", retriable: false });
+    for (const input of [
+      new TypeError("fetch failed", { cause: Object.assign(new Error("certificate expired"), { code: "CERT_HAS_EXPIRED" }) }),
+      Object.assign(new Error("busy"), { status: 503 }),
+      new TypeError("Cannot read properties of undefined (reading 'length')"),
+    ]) {
+      const classified = classifyAgentError(input);
+      expect(classifyAgentError(classified)).toEqual(classified);
+    }
+    const error = classifyAgentError({ code: "INTERNAL", message: "failed", retriable: false,
+      details: { providerStatus: 503, networkHost: "user:secret@host", body: "secret", retryAttempt: 20 } });
+    expect(error.details).toEqual({ providerStatus: 503, retryAttempt: 20 });
+  });
+
+  it("distinguishes a short rate window from depleted account quota", () => {
+    expect(classifyAgentError("429: quota exceeded for requests per minute"))
+      .toMatchObject({ code: "PROVIDER_RATE_LIMITED", retriable: true });
+    expect(classifyAgentError("429: rate_limit_error: insufficient_quota; check billing"))
+      .toMatchObject({ code: "PROVIDER_QUOTA_EXHAUSTED", retriable: false });
+  });
+
   it("classifies auth failures from status fields", () => {
     const err = Object.assign(new Error("Incorrect API key provided"), {
       status: 401,
@@ -28,7 +75,7 @@ describe("classifyAgentError", () => {
 
   it("treats malformed requests as non-retriable provider errors", () => {
     expect(classifyAgentError('400: {"error":"unknown parameter"}'))
-      .toMatchObject({ code: "PROVIDER_ERROR", retriable: false });
+      .toMatchObject({ code: "PROVIDER_REQUEST_INVALID", retriable: false });
   });
 
   it("retries model-capacity responses even when a gateway labels them 400", () => {
@@ -220,8 +267,8 @@ describe("classifyAgentError", () => {
       retriable: true,
     });
     expect(classifyAgentError("something unexpected")).toMatchObject({
-      code: "PROVIDER_ERROR",
-      retriable: true,
+      code: "UNKNOWN_ERROR",
+      retriable: false,
     });
   });
 
@@ -253,7 +300,8 @@ describe("classifyAgentError", () => {
     );
     expect(classified.details).toEqual({
       providerStatus: 200,
-      providerCode: "ERR_STREAM_PREMATURE_CLOSE",
+      networkCategory: "reset",
+      networkCode: "ERR_STREAM_PREMATURE_CLOSE",
     });
 
     const unsafe = classifyAgentError(

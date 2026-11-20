@@ -250,18 +250,18 @@ server or calculated value is capped at 30 seconds. The runtime captures the
 failed response status and headers from fetch because pi-ai's ordinary response
 callback only covers an established response.
 
-Non-429 transient failures share their own bounded logical-turn budget of ten
-retries after the initial attempt, for eleven provider attempts total. The budget
+Non-429 transient failures share their own bounded logical-turn budget of twenty
+retries after the initial attempt, for twenty-one provider attempts total. The budget
 is shared by request setup and stream delivery, so a fault that moves between
 phases cannot reset or multiply it, and it is separate from the 429 budget. It
 admits exactly `NETWORK_ERROR`, `TIMEOUT`, `STREAM_FAILED`, and retryable
 `PROVIDER_ERROR` — including a gateway `502`/`503`/`504` that arrives before
 headers or mid-stream. Authentication, model-selection, malformed-request,
 context, and other non-retryable errors do not enter either provider replay
-path, and a non-retryable `PROVIDER_ERROR` from a malformed 400/422 request
+path, and a non-retryable `PROVIDER_REQUEST_INVALID` from a malformed 400/422 request
 stays terminal.
 
-Before surfacing a pre-stream `PROVIDER_ERROR` for HTTP 400/422 whose message
+Before surfacing a pre-stream `PROVIDER_REQUEST_INVALID` for HTTP 400/422 whose message
 ends in `(no body)`, the runtime makes at most one silent repair attempt with
 the generated output-limit fields removed: `max_tokens`,
 `max_completion_tokens`, and `max_output_tokens`. This repair does not consume

@@ -16019,3 +16019,25 @@ an explicit isolated investigation, not an always-running product feature.
   rules select direct, rebuilding keeps system routing, and changing system,
   custom, and direct settings affects the same worker. No real model requests,
   credentials, user profiles, or OS proxy settings are used.
+
+### E2E-PROVIDER-error-classification-and-recovery
+
+- Use the real provider adapter with a mocked fetch boundary. Return generic
+  400/401/402/404/413 bodies, quota-exhausted 429, transient 429/503, and a
+  rejected fetch with a certificate cause. Throw a local TypeError in payload
+  preparation before fetch. No real credentials or provider requests are used.
+- Permanent failures make at most one HTTP request (zero for local preparation
+  failures), have terminal typed errors, and keep that classification when the
+  final stream result is projected. Transient failures retry and recover.
+  The existing opaque 400/422 output-limit repair remains bounded to one attempt.
+- Render categories use codes, including application errors, unknown errors,
+  billing, and cancellation. Notification copy resolves the same code in every
+  shipped locale. Structured JSON bodies and secrets are not diagnostic fields.
+- Run a real subagent loop against a rejected certificate request with a
+  fallback model configured: it stops after one fetch, preserving the network
+  configuration error instead of retrying or switching models.
+- Automated: `provider-error-recovery.test.ts`, `agent-errors.test.ts`,
+  `provider-retry.test.ts`, `provider-transport-recovery.test.ts`, `runtime.test.ts`,
+  `subagent.test.ts`, `error-presentation.test.ts`, and the desktop error-card,
+  registry, and notification-copy checks. Packaged/native UI acceptance is not
+  implied by these tests; run it only when explicitly requested.

@@ -50,11 +50,14 @@ registered; reserved codes in §3.7 remain intentionally absent from
 | `AGENT_UNAVAILABLE` | yes | pi sidecar not running/reachable |
 | `APP_DEGRADED` | yes | app running with limited capabilities |
 | `INTERNAL` | maybe | unexpected internal failure |
+| `UNKNOWN_ERROR` | no | origin not established; automatic provider replay stops rather than blaming the service |
 | `INVALID_ARGUMENT` | no | request schema/args invalid, including a native-tool path of the wrong file/directory kind |
 | `INVALID_PARAMS` | no | host-core RPC parameter validation failed (numeric `1002`); the sidecar and renderer surface it unchanged |
 | `UNAUTHORIZED` | no | capability/auth boundary rejected call |
 | `NOT_FOUND` | no | entity not found |
 | `SESSION_NOT_FOUND` | no | a session-scoped RPC (including `tools.execute`) named a session the host does not have; an unknown id never inherits the global workspace |
+| `SESSION_GET_FAILED` | no | Host could not read session context; inspect persistence diagnostics rather than replaying a provider request |
+| `PERMISSION_DENIED` | no | Host identity or permission policy refused the operation |
 | `CONFLICT` | maybe | state conflict / busy resource |
 | `UNSUPPORTED` | no | the operation has no implementation on this surface, e.g. a trusted-extension prompt while no desktop window can show it (spec 16 §9) |
 | `FORBIDDEN` | no | RACP: the principal's roles do not admit the method (spec 19 §13) |
@@ -82,6 +85,29 @@ does not turn temporary thread pressure into a host process exit.
 
 ### 3.2 Agent / session
 
+Provider classification preserves known application codes and uses captured HTTP
+status before body keywords. A recognized local exception is `INTERNAL` with
+automatic retry disabled. Unknown failures are terminal `UNKNOWN_ERROR`.
+Cancellation requires an abort signal/error or a canonical internal cancellation
+message; a provider mentioning an upstream abort is not user cancellation.
+
+| code | retriable | meaning |
+|---|---|---|
+| `PROVIDER_REQUEST_INVALID` | no | provider rejected request parameters or an unsupported request; a body-less 400/422 may receive the existing one-time output-limit repair |
+| `PROVIDER_ENDPOINT_NOT_FOUND` | no | HTTP 404 without explicit evidence of a missing model; check endpoint/API configuration |
+| `PROVIDER_QUOTA_EXHAUSTED` | no | HTTP 402 or explicit exhausted balance/quota, including `insufficient_quota` on HTTP 429 |
+| `NETWORK_CONFIGURATION_ERROR` | no | certificate validation or proxy authentication/configuration failure; no certificate bypass or direct-route fallback |
+
+HTTP 413 uses `PAYLOAD_TOO_LARGE` unless the provider explicitly identifies
+context/token overflow. HTTP 404 uses `MODEL_NOT_CONFIGURED` only with model
+evidence. HTTP authentication status outranks network wording in the body.
+Known transient network errors, HTTP 408/409, rate limits, and temporary gateway
+failures keep bounded retry. Unsupported HTTP 4xx and 501/505 do not replay.
+Desktop error categories map stable codes and HTTP diagnostics, not raw message
+keywords; application failures, compaction failures, and mutation guards are
+never relabeled as provider failures. Native notifications use the same localized
+code descriptions. These changes do not rewrite historical error records.
+
 | code | retriable | meaning |
 |---|---|---|
 | `AGENT_BUSY` | no | session already has active turn; leftover subagents after a terminal parent error do not keep the session busy (D352) |
@@ -89,7 +115,7 @@ does not turn temporary thread pressure into a host process exit.
 | `TURN_NOT_FOUND` | no | turn id invalid |
 | `TURN_ABORTED` | no | turn aborted by user/system |
 | `MODEL_NOT_CONFIGURED` | no | no usable model selected, or provider rejects the selected model as unknown |
-| `PROVIDER_ERROR` | yes | upstream provider failure; a retryable one (5xx gateway) gets up to twenty consecutive retries for one provider request, a malformed 400/422 request is terminal |
+| `PROVIDER_ERROR` | maybe | established upstream failure; temporary gateway failures receive bounded retry, while unsupported protocol responses such as 501/505 stay terminal |
 | `PROVIDER_UNAUTHORIZED` | no | bad/missing provider credentials |
 | `PROVIDER_RATE_LIMITED` | yes | provider rate limited; runtime silently retries up to twenty consecutive times across setup/stream before the terminal event |
 | `CONTEXT_TOO_LARGE` | no | prompt/context still exceeds the safe model budget after recovery, the second provider overflow occurred, or automatic recovery is disabled |

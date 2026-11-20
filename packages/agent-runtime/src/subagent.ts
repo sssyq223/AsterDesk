@@ -42,6 +42,7 @@ import {
   type UiMessage,
 } from "@asterdesk/shared";
 import { classifyAgentError } from "./agent-errors.js";
+import { withProviderFetchFailure } from "./provider-transport-recovery.js";
 import {
   assistantContent,
   nowIso,
@@ -313,6 +314,7 @@ export class SubagentRun {
   /** Continue the same agent at the failed request; never replay completed tools. */
   private useNextModel(): boolean {
     if (this.runSignal().aborted || !this.streamError || this.streamError.code === "TURN_ABORTED") return false;
+    if (["INTERNAL", "UNKNOWN_ERROR", "NETWORK_CONFIGURATION_ERROR"].includes(this.streamError.code)) return false;
     if (!this.opts.fallbackModels?.length) return false;
     const failed = this.agent.state.messages.at(-1);
     // Only a provider's terminal assistant error permits fallback. Host/tool
@@ -585,7 +587,9 @@ export class SubagentRun {
             typeof (message as { errorMessage?: unknown }).errorMessage === "string"
               ? ((message as { errorMessage?: string }).errorMessage as string)
               : "provider stream failed";
-          classifiedError = classifyProviderError(raw, this.retryState.status);
+          classifiedError = withProviderFetchFailure(
+            classifyProviderError(raw, this.retryState.status), this.retryState.failure,
+          );
           retryAttempt = this.claimProviderRetry(classifiedError, "stream");
           if (retryAttempt !== undefined) {
             this.pendingProviderRetry = classifiedError;

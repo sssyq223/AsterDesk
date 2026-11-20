@@ -84,7 +84,7 @@ const OPAQUE_ERROR_BODY_PATTERN = /\(\s*no\s+body\s*\)\s*$/i;
 export function isOpaqueBadRequest(error: ClassifiedAgentError): boolean {
   const providerStatus = error.details?.providerStatus;
   return (
-    error.code === "PROVIDER_ERROR" &&
+    (error.code === "PROVIDER_REQUEST_INVALID" || error.code === "PROVIDER_ERROR") &&
     !error.retriable &&
     (providerStatus === 400 || providerStatus === 422) &&
     OPAQUE_ERROR_BODY_PATTERN.test(error.message)
@@ -158,32 +158,14 @@ export type ProviderRetryController = {
 };
 
 /**
- * Apply a captured HTTP 429 before relying on provider error wording. Some
- * adapters return a generic body (or `fetch failed`) even though the response
- * status is rate limiting. Keep explicit non-retryable classifications such as
- * auth and context errors terminal.
+ * Apply every captured failure status before interpreting provider prose.
+ * A generic body must not turn a known 401/400 into a retryable unknown error.
  */
 export function classifyProviderError(
   error: unknown,
   providerStatus?: number,
 ): ClassifiedAgentError {
-  const classified = classifyAgentError(error);
-  if (
-    providerStatus === 429 &&
-    classified.code !== "PROVIDER_RATE_LIMITED" &&
-    classified.retriable
-  ) {
-    return {
-      ...classified,
-      code: "PROVIDER_RATE_LIMITED",
-      retriable: true,
-      details: {
-        ...classified.details,
-        providerStatus,
-      },
-    };
-  }
-  return classified;
+  return classifyAgentError(error, providerStatus);
 }
 
 function headerValue(

@@ -32,7 +32,7 @@ import type {
   ClassifiedAgentError,
   NetworkFailureCategory,
 } from "./agent-errors.js";
-import { networkFailureDiagnostics } from "./agent-errors.js";
+import { isPermanentNetworkFailure, networkFailureDiagnostics } from "./agent-errors.js";
 import { activeNodeTransportRoute } from "./node-proxy.js";
 
 /** Consecutive unanswered failures for one origin that justify a rebuild. */
@@ -60,6 +60,8 @@ const EXPLAINED_ERROR_CODES = new Set([
   "TIMEOUT",
   "STREAM_FAILED",
   "PROVIDER_ERROR",
+  "NETWORK_CONFIGURATION_ERROR",
+  "UNKNOWN_ERROR",
 ]);
 
 /** Whether a captured fetch cause explains an error about to be surfaced. */
@@ -201,6 +203,11 @@ export function withProviderFetchFailure(
   }
   return {
     ...error,
+    ...(isPermanentNetworkFailure(failure.fields.networkCode)
+      ? { code: "NETWORK_CONFIGURATION_ERROR", retriable: false }
+      : error.code === "UNKNOWN_ERROR" && failure.category !== "unknown"
+        ? { code: "NETWORK_ERROR", retriable: true }
+        : {}),
     details: { ...(error.details ?? {}), ...failure.fields },
   };
 }

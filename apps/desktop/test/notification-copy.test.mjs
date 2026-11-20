@@ -23,7 +23,9 @@ for (const locale of ["en", "zh-CN"]) {
   await i18n.init({ lng: locale, resources: { [locale]: { translation: catalog } } });
 
   test(`${locale}: known failures explain the cause without exposing a raw error code`, () => {
-    for (const code of ["MUTATION_RETRY_BUDGET_EXHAUSTED", "NETWORK_ERROR", "PROVIDER_UNAUTHORIZED"]) {
+    for (const code of ["MUTATION_RETRY_BUDGET_EXHAUSTED", "NETWORK_ERROR", "PROVIDER_UNAUTHORIZED",
+      "INTERNAL", "UNKNOWN_ERROR", "PROVIDER_REQUEST_INVALID", "PROVIDER_ENDPOINT_NOT_FOUND",
+      "PROVIDER_QUOTA_EXHAUSTED", "NETWORK_CONFIGURATION_ERROR", "PAYLOAD_TOO_LARGE"]) {
       const body = notificationFailureBody(i18n.t, code);
       assert.ok(body.includes(catalog.errors[code]));
       assert.ok(body.includes(catalog.notifications.openDetails));
