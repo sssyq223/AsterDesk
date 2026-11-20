@@ -35,6 +35,7 @@ import type { IconProps } from "../icons";
 import {
   IconBot,
   IconChevronLeft,
+  IconChevronRight,
   IconClose,
   IconDiff,
   IconFileText,
@@ -279,6 +280,7 @@ export function WorkPanel({
   const panelResizeState = useRef<WorkPanelResizeState | null>(null);
   const tabReorderState = useRef<WorkPanelTabReorderState | null>(null);
   const tabStripRef = useRef<HTMLDivElement | null>(null);
+  const [tabOverflow, setTabOverflow] = useState({ left: false, right: false });
   const suppressTabClickRef = useRef(false);
   const tabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const newTabButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -396,6 +398,23 @@ export function WorkPanel({
     // tab of the same size; disconnect fences callbacks from a departed tab.
     return observeActiveTabScroll(strip, tab);
   }, [activeTabId, tabOrderKey]);
+
+  useLayoutEffect(() => {
+    const strip = tabStripRef.current;
+    if (!strip) return;
+    const update = () => {
+      const left = strip.scrollLeft > 1;
+      const right = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+      setTabOverflow(previous => previous.left === left && previous.right === right
+        ? previous : { left, right });
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(strip);
+    for (const tab of strip.children) observer.observe(tab);
+    strip.addEventListener("scroll", update, { passive: true });
+    update();
+    return () => { observer.disconnect(); strip.removeEventListener("scroll", update); };
+  }, [tabOrderKey, subagentPanel]);
 
   const finishTabReorder = useCallback(
     (keepClickSuppressed = false) => {
@@ -879,16 +898,22 @@ export function WorkPanel({
       <div className="work-panel-viewport">
       <div className="work-panel-main">
         <header className="work-panel-header">
-          <div className="work-panel-tab-strip-wrap no-drag">
+          <div
+            className="work-panel-tab-strip-wrap no-drag"
+            data-overflow-left={tabOverflow.left || undefined}
+            data-overflow-right={tabOverflow.right || undefined}
+          >
             {subagentPanel ? (
               <div className="work-panel-subagent-heading" aria-label={t("panel.subagent")}>
                 <IconBot size={15} />
                 <span>{t("panel.subagent")}</span>
               </div>
             ) : (
+              <>
               <div
                 ref={tabStripRef}
                 className="work-panel-tab-strip"
+                data-multiple={tabs.length > 1 ? "true" : undefined}
                 role="tablist"
                 aria-label={t("panel.tabsLabel")}
                 onWheel={onTabStripWheel}
@@ -898,7 +923,7 @@ export function WorkPanel({
                     tab.kind === "plugin" && tab.resource === "pi.browser/browser";
                   const selected = tab.id === activeTabId;
                   const agentConnected = isBrowserTab && tab.agentConnected === true;
-                  const agentLabel = "AI 已连接，你仍可手动操作";
+                  const agentLabel = t("panel.browserAgentActive");
                   const label = tabLabel(
                     tab,
                     t,
@@ -991,6 +1016,29 @@ export function WorkPanel({
                   );
                 })}
               </div>
+              {tabOverflow.left && (
+                <TooltipButton
+                  className="work-panel-tab-scroll work-panel-tab-scroll-back"
+                  tooltip={t("panel.scrollTabsLeft")}
+                  ariaLabel={t("panel.scrollTabsLeft")}
+                  onClick={() => {
+                    const strip = tabStripRef.current;
+                    if (strip) strip.scrollLeft -= Math.max(48, strip.clientWidth * 0.8);
+                  }}
+                ><IconChevronLeft size={14} /></TooltipButton>
+              )}
+              {tabOverflow.right && (
+                <TooltipButton
+                  className="work-panel-tab-scroll work-panel-tab-scroll-forward"
+                  tooltip={t("panel.scrollTabsRight")}
+                  ariaLabel={t("panel.scrollTabsRight")}
+                  onClick={() => {
+                    const strip = tabStripRef.current;
+                    if (strip) strip.scrollLeft += Math.max(48, strip.clientWidth * 0.8);
+                  }}
+                ><IconChevronRight size={14} /></TooltipButton>
+              )}
+              </>
             )}
           </div>
           <div className="work-panel-actions no-drag">

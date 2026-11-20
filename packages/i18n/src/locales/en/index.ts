@@ -1825,6 +1825,9 @@ sklm: {
     collapse: "Collapse work panel",
     toolsAndPanels: "Tools & panels",
     tabsLabel: "Side panel tabs",
+    "browserAgentActive": "AI is operating this page; you can still interact",
+    "scrollTabsLeft": "Scroll tabs left",
+    "scrollTabsRight": "Scroll tabs right",
     new: {
       title: "New",
       open: "New",

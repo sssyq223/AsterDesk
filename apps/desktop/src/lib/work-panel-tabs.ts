@@ -289,7 +289,7 @@ export function openWorkPanelTabState(
   return { tabs, activeTabId: tab.id };
 }
 
-/** Replace a launcher tab with its selected destination, reusing an open tab. */
+/** Replace a launcher, creating a fresh browser or reusing other destinations. */
 export function replaceWorkPanelTabState(
   state: WorkPanelTabsState,
   sourceTabId: string,
@@ -298,6 +298,12 @@ export function replaceWorkPanelTabState(
   if (!isKnownWorkPanelTab(tab)) return sanitizeWorkPanelTabsState(state);
   const sourceIndex = state.tabs.findIndex((item) => item.id === sourceTabId);
   if (sourceIndex < 0) return openWorkPanelTabState(state, tab);
+  // The Browser row on a New page means a new browsing context. Reusing its
+  // singleton template ID would close the launcher and return to the old site.
+  if (state.tabs[sourceIndex].kind === "new" && tab.kind === "plugin"
+    && tab.resource === "pi.browser/browser" && !tab.location?.trim()) {
+    tab = { ...tab, id: `${tab.id}:${sourceTabId}` };
+  }
   if (sourceTabId === tab.id) return { ...state, activeTabId: tab.id };
 
   const existingIndex = state.tabs.findIndex(

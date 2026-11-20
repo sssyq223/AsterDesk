@@ -1743,6 +1743,9 @@ sklm: {
     "collapse": "Contraer panel de trabajo",
     "toolsAndPanels": "Herramientas y paneles",
     "tabsLabel": "Pestañas del panel lateral",
+    "browserAgentActive": "La IA está operando esta página; puedes seguir interactuando",
+    "scrollTabsLeft": "Desplazar pestañas a la izquierda",
+    "scrollTabsRight": "Desplazar pestañas a la derecha",
     "new": {
       "title": "Nuevo",
       "open": "Nuevo"

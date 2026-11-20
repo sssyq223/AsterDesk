@@ -49,6 +49,7 @@ test('every browser handler forwards trusted async tool context through producti
     ['evaluate', { expression: 'location.href', sessionId: 'forged' }, 'evaluate', 1],
     ['console', { limit: 3, sessionId: 'forged' }, 'console', 1],
     ['cdp', { method: 'Input.dispatchKeyEvent', params: {}, sessionId: 'forged' }, 'cdpCommand', 2],
+    ['automation', { action: 'viewport', width: 390, height: 844, sessionId: 'forged' }, 'automation', 1],
     ['action', 'reload', 'action', 1],
     ['getState', undefined, 'getState', 0],
     ['openExternal', undefined, 'openExternal', 0],
@@ -68,6 +69,19 @@ test('every browser handler forwards trusted async tool context through producti
   const before = calls.length;
   api.action('back');
   assert.equal(calls[before].args[1], undefined, 'manual UI chrome retains its visible path outside tool context');
+  const deniedBefore = calls.length;
+  bridge.assertPermission = () => { throw Object.assign(Error('permission denied'), {code:'PERMISSION_DENIED'}); };
+  await assert.rejects(context.run({sessionId:'A'}, () => api.automation({action:'capabilities'})), {code:'PERMISSION_DENIED'});
+  assert.equal(calls.length, deniedBefore);
+});
+
+test('child process browser API forwards the structured automation request unchanged', async () => {
+  const calls=[];
+  const api=new Function('call', `return ${browserObject(parse('electron/main/plugin-host-process.mjs'))};`)(
+    async (method,args)=>{calls.push({method,args});return {matched:true};});
+  const request={action:'wait',selector:'#result',text:'Done',timeoutMs:5000};
+  assert.deepEqual(await api.automation(request),{matched:true});
+  assert.deepEqual(calls,[{method:'browser.automation',args:[request]}]);
 });
 
 test('calling session root lookup fails closed instead of inheriting the visible project', async () => {

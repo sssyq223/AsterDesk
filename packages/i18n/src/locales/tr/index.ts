@@ -1759,6 +1759,9 @@ sklm: {
     collapse: "Çalışma panelini daralt",
     toolsAndPanels: "Araçlar ve paneller",
     tabsLabel: "Yan panel sekmeleri",
+    "browserAgentActive": "Yapay zekâ bu sayfayı kullanıyor; etkileşime devam edebilirsiniz",
+    "scrollTabsLeft": "Sekmeleri sola kaydır",
+    "scrollTabsRight": "Sekmeleri sağa kaydır",
     new: {
       title: "Yeni",
       open: "Yeni",

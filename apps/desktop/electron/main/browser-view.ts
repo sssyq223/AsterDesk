@@ -160,9 +160,9 @@ export class BrowserPane {
       if (this.hasPage()) this.attach();
       else this.detach();
     }
-    if (changed) {
-      // The plugin chrome is shared. An empty tab must clear the previous URL
-      // and home-page visibility instead of silently leaving the old state up.
+    if (changed || !this.hasPage()) {
+      // Closing the last page leaves activeKey intact. Reopening that same ID
+      // must still clear the renderer's retained URL/title and shared chrome.
       this.onState(this.getState() ?? {
         url: "", title: "", isLoading: false,
         canGoBack: false, canGoForward: false,

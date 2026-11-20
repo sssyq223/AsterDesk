@@ -1807,6 +1807,9 @@ sklm: {
     collapse: "收起工作面板",
     toolsAndPanels: "工具与面板",
     tabsLabel: "侧边面板标签",
+    "browserAgentActive": "AI 正在操作，你仍可手动操作",
+    "scrollTabsLeft": "向左滚动页签",
+    "scrollTabsRight": "向右滚动页签",
     new: {
       title: "新建",
       open: "新建",

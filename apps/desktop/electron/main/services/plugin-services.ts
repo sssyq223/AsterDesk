@@ -629,6 +629,9 @@ export function createPluginServices({
       evaluate: (expression, sessionId) => browserHost.evaluate(expression, sessionId),
       console: (limit, sessionId) => browserHost.console(limit, sessionId),
       cdp: (method, params, sessionId) => browserHost.cdpCommand(method, params, sessionId),
+      withActivity: (context, operation) => browserHost.withActivity(context, operation),
+      endActivity: (sessionId, turnId) => browserHost.endActivity(sessionId, turnId),
+      automation: (input, sessionId) => browserHost.automation(input, sessionId),
     },
     onPluginUnload: (pluginId) => {
       if (pluginId === BROWSER_PLUGIN_ID) browserHost.disposeGuest();

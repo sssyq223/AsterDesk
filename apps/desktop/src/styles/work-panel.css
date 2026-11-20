@@ -220,6 +220,7 @@
    the shared control lane and 120px margin reserve the toggle and native
    controls without allowing the strip to claim either hit target. */
 .work-panel-tab-strip-wrap {
+  position: relative;
   display: flex;
   min-width: 0;
   flex: 1 1 0;
@@ -228,6 +229,7 @@
 }
 
 .work-panel-tab-strip {
+  --work-panel-tab-max-width: min(180px, 100%);
   display: flex;
   min-width: 0;
   max-width: 100%;
@@ -239,8 +241,51 @@
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-inline: contain;
-  scroll-padding-inline: 2px 28px;
+  scroll-padding-inline: 0;
   scrollbar-width: none;
+}
+
+.work-panel-tab-strip[data-multiple="true"] {
+  --work-panel-tab-max-width: min(180px, max(48px, calc(100% - 48px)));
+  scroll-padding-inline: 24px;
+}
+
+.work-panel-tab-scroll {
+  position: absolute;
+  top: 2px;
+  z-index: 3;
+  display: inline-flex;
+  width: 24px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: var(--ds-bg-dock-raised);
+  color: var(--ds-text-muted);
+}
+
+.work-panel-tab-scroll:hover {
+  background: var(--ds-bg-hover);
+  color: var(--ds-text-primary);
+}
+
+.work-panel-tab-scroll:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: -2px;
+}
+
+.work-panel-tab-scroll-back { left: 0; }
+.work-panel-tab-scroll-forward { right: 0; }
+
+/* Clip tab text below the edge controls, including with translucent themes. */
+.work-panel-tab-strip-wrap[data-overflow-left] .work-panel-tab-strip {
+  clip-path: inset(0 0 0 24px);
+}
+.work-panel-tab-strip-wrap[data-overflow-right] .work-panel-tab-strip {
+  clip-path: inset(0 24px 0 0);
+}
+.work-panel-tab-strip-wrap[data-overflow-left][data-overflow-right] .work-panel-tab-strip {
+  clip-path: inset(0 24px);
 }
 
 .work-panel-tab-strip::-webkit-scrollbar {
@@ -256,8 +301,8 @@
 .work-panel-tab {
   position: relative;
   display: inline-flex;
-  min-width: 92px;
-  max-width: 180px;
+  min-width: min(92px, var(--work-panel-tab-max-width));
+  max-width: var(--work-panel-tab-max-width);
   height: 28px;
   flex: 0 0 auto;
   align-items: center;
@@ -297,13 +342,10 @@
   right: -4px;
 }
 
-/* Browser pages use a Chrome-like fixed tab seat: long titles truncate while
-   every page keeps the same favicon/title/close-button geometry. */
+/* Fit one complete tab in a narrow strip; ellipsize only its title. */
 .work-panel-tab-browser {
   width: 180px;
-  min-width: 180px;
-  max-width: 180px;
-  flex: 0 0 180px;
+  flex: 0 0 auto;
 }
 
 .work-panel-tab:hover,

@@ -120,7 +120,7 @@ test('unmount hides the session view without disposing its tab or reopening on U
 
 test('legacy retained browser IDs are migrated per owner without losing selection or other tools',()=>{
  const browser=browserPluginTab('http://127.0.0.1:5173/');
- const tool={id:'git',kind:'git'};
+ const tool={id:'review',kind:'review'};
  const context={open:true,tabs:[tool,browser],activeTabId:browser.id,fileRequest:null};
  const contexts={A:context,B:{...context}};
  const a=switchWorkPanelContextState(contexts,undefined,context,'A').visible;

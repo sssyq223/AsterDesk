@@ -1,6 +1,7 @@
 import type { BrowserState } from "@asterdesk/shared";
 import type { BrowserPane } from "./browser-view";
 import { BrowserCdp } from "./browser-cdp";
+import { BrowserActivity, type BrowserActivityContext } from "./browser-activity";
 import { planNavigateTab } from "./browser-tab-plan";
 import type { NavigateTabPlan } from "./browser-tab-plan";
 import { isRemoteFavicon } from "./favicon-data";
@@ -89,6 +90,15 @@ type ChromeSurface = {
  * The visible chrome/hole is presentation only, never an automation target.
  */
 export class BrowserHost {
+  private readonly activity = new BrowserActivity();
+
+  withActivity<T>(context: BrowserActivityContext, operation: () => Promise<T>): Promise<T> {
+    return this.activity.run(context, operation);
+  }
+
+  endActivity(sessionId: string, turnId?: string): void {
+    this.activity.clear(sessionId, turnId);
+  }
   private readonly pane: BrowserPane;
   private readonly controllers = new Map<number, BrowserCdp>();
   private readonly deps: BrowserHostDeps;
@@ -331,6 +341,11 @@ export class BrowserHost {
     return this.controller(wc).send(wc, method, params);
   }
 
+  async automation(input: unknown, sessionId?: string): Promise<unknown> {
+    const wc = this.requireWebContents(sessionId);
+    return this.controller(wc).automation(wc, input);
+  }
+
   /**
    * Host `BrowserPreview` facade: plugin must be enabled; the guest loads the
    * workspace file only when that session's chrome is visible (D142).
@@ -360,6 +375,7 @@ export class BrowserHost {
   }
 
   disposeGuest(): void {
+    this.activity.clear();
     this.guestGeneration++;
     this.sessionVersions.clear();
     this.locations.clear();
@@ -374,6 +390,7 @@ export class BrowserHost {
 
   /** Release all of a deleted session's guests, including unnamed pending tabs. */
   disposeSession(sessionId: string): void {
+    this.activity.clear(sessionId);
     const owner = this.requireSession(sessionId);
     this.sessionVersions.set(owner, (this.sessionVersions.get(owner) ?? 0) + 1);
     const key = this.agentTabs.get(owner);
@@ -481,6 +498,8 @@ export class BrowserHost {
         this.controllers.delete(wc.id);
       });
     }
+    const target = cdp;
+    this.activity.touch(wc.id, active => target.setAgentActive(wc, active));
     return cdp;
   }
 }

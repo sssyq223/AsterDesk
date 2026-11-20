@@ -122,8 +122,8 @@ test("CDP clicks preserve existing focus and dispatch target-local mouse input",
 
 test("the agent cursor is a persistent presence marker, not a click flash", () => {
   // A bare highlight ring reads as "something changed here", not "the agent is
-  // driving this page". The cursor is installed when the debugger connects and
-  // lives until it detaches, so the tab always shows who holds it.
+  // driving this page". The cursor follows active browser operations; a retained
+  // idle debugger must not make the tab look agent-controlled.
   assert.match(cdpSource, /createElementNS\("http:\/\/www\.w3\.org\/2000\/svg", "svg"\)/);
   assert.match(cdpSource, /__asterdesk_ai_click_ripple/);
   assert.match(cdpSource, /__asterdesk_ai_cursor_press/);
@@ -132,11 +132,8 @@ test("the agent cursor is a persistent presence marker, not a click flash", () =
   assert.match(cdpSource, /chip\.textContent = text/);
 });
 
-test("the cursor is installed on connect and removed on detach", () => {
-  // Presence, not per-click decoration: `attach` installs it, `detach` clears
-  // it, and a committed navigation re-installs it because that wipes injected
-  // DOM. Without the navigation hook the cursor silently dies on the first
-  // in-page route change.
+test("active presence survives navigation but idle connections do not reinstall it", () => {
+  assert.match(cdpSource, /this\.attachedGuest === wc && this\.activeGuest === wc/);
   assert.match(cdpSource, /void this\.installPointer\(wc\)/);
   assert.match(cdpSource, /void this\.removePointer\(wc\)/);
   assert.match(cdpSource, /this\.onGuestNavigate = \(\) => \{/);

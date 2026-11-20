@@ -490,26 +490,34 @@ may be retained while exactly one workspace supplies the visible shell context.
   body offers Browser or an in-scope plugin view.
 - An artifact trigger atomically creates or reuses its resource, activates it,
   and opens the panel. Background artifacts never open the visible panel.
-- File resources use normalized paths as identity. Browser and plugin views
-  are singletons; repeated triggers preserve resource order and activate the
-  existing resource.
+- File resources use normalized paths as identity. Explicit browser locations
+  deduplicate by location; ordinary plugin views are singletons. Selecting
+  Browser from a New launcher creates a unique, session-scoped blank tab with
+  an empty address field, preserving existing browser pages and their state.
 - Once open, the panel header is a `tablist` that scrolls horizontally while a
   tight `+` trigger stays fixed beside it. Each tab owns its active state and
   close button; the active tab is scrolled into view. Clicking `+` creates a
   unique New launcher tab; its data-driven Review, Files, Browser, and plugin
   view rows are ordinary buttons in the page body.
+- In a narrow strip, shrink the tab to keep its icon and close button visible;
+  ellipsize the end of the title rather than clipping its beginning. Overflow
+  initially extends to the right. Show directional controls only at edges
+  with hidden tabs, and reveal the active tab after selection or resizing.
 - Tab focus uses roving `tabIndex`: ArrowLeft/ArrowRight/Home/End move across
   tabs and Delete/Backspace closes the focused tab. Middle-click closes a tab;
   closing an active tab selects the right neighbor, then the left. Selecting a
   launcher row replaces that New tab with the destination or activates its
-  existing singleton. Shortcut labels appear only for bindings that actually
-  exist.
-- Activating a tool that is already open activates its existing resource instead
-  of replacing it, so Browser keeps its URL and Files its selection (D173).
+  existing singleton, except Browser which creates an independent blank guest.
+  Shortcut labels appear only for bindings that actually exist.
+- Activating an existing tab preserves its resource, so Browser keeps its URL
+  and Files its selection (D173).
 - Every resource can be closed from its tab. Closing the active resource selects
   the right neighbor, then the left; closing the final tab keeps the panel open
   on the New launcher. The viewport-fixed panel toggle hides the panel without
   deleting tabs.
+- Closing a browser page and reopening its launcher must publish an empty URL
+  and title even when the tab ID is reused. An empty browser in another session
+  must remain empty; switching back restores only that session's retained page.
 - On every platform, opening and collapsing the visible panel change only the
   internal flex allocation; native window bounds remain unchanged. The inner
   divider updates the renderer-owned panel target from 360px upward, capped by
@@ -1778,3 +1786,29 @@ Within tool headers only, exit-code/result badges, duration/status text and
 addition/deletion counts use the line-range badge scale (`--text-sm`) and normal
 leading. Tool action/path labels, expanded details and aggregate turn metrics
 retain their existing sizes. Metadata continues to respect font scaling.
+
+
+### Browser automation feedback and viewport (2026-11-20)
+
+Browser snapshots expose the current input mode instead of requiring agents to
+probe unsupported input. Tool purpose titles continue to describe intended work.
+Explicit wait conditions can accompany interactions; a failed postcondition
+reports that the action was dispatched and invites inspection before retrying.
+Tool success alone does not establish business success.
+
+Phone layout checks can set target-local dimensions, DPR, mobile layout and touch
+capability, then reset to panel size. The user agent is unchanged. This does not
+resize the host window, select another conversation or take native focus. No
+new device toolbar or automatic emulation mode is introduced in this revision.
+
+
+### Browser AI presence lifetime (2026-11-20)
+
+The tab AI badge, accent and in-page agent cursor indicate in-flight browser
+operations. Retained debugger attachment alone is not activity. Completion,
+failure, cancellation and exact-turn teardown clear presence; model prose and
+unrelated tools do not retain it. Overlapping calls on the same guest keep
+presence until the last call ends. Other sessions are unaffected. Cleanup does
+not disconnect the debugger, clear snapshot handles or reset device emulation.
+The legacy agentConnected state field remains compatible; its meaning is active
+automation rather than transport connectivity.

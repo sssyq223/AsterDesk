@@ -642,6 +642,40 @@ pi.shell.openExternal(url: string): Promise<void>
 hrefs (D330 / ADR 0168). Other schemes fail with `INVALID_ARGUMENT`.
 
 ### browser (requires `browser.cdp`)
+
+The additive `pi.browser.automation(input): Promise<unknown>` API accepts:
+
+- `{ action: "capabilities" }`: current input mode, pointer/keyboard support,
+  synthetic click support, supported keys and target-local viewport settings.
+- `{ action: "hover", uid }`: hover the latest snapshot element using admitted
+  pointer input; unavailable for background webviews.
+- `{ action: "press", key, shift? }`: paired key events to the existing active
+  element, using the same foreground/native-background admission as raw Input.
+  Keys: Enter, Tab, Escape, Backspace, Delete, ArrowLeft/Right/Up/Down, Home, End,
+  Space. Fill does not focus the field.
+- `{ action: "wait", selector?, text?, url?, state?, timeoutMs? }`: AND-combined
+  CSS selector visibility, rendered text substring and exact URL. At least one
+  condition is required. `state` is visible (default) or hidden (requires selector).
+  Limit: 0–15000 ms, default 5000. A matched result includes URL, readyState and
+  elapsedMs; timeout/evaluation failures reject. Zero performs one check.
+- `{ action: "viewport", width, height, deviceScaleFactor?, mobile?, touch? }`
+  or `{ action: "viewport", reset: true }`: dimensions 240–3840 CSS pixels, DPR
+  1–4 (default 1); mobile defaults false and touch defaults to mobile. UA remains
+  unchanged. Explicit reset restores panel metrics and disables emulated touch.
+
+All calls retain trusted invocation session routing. A payload cannot choose a
+different session/target. No raw Emulation methods are added to the CDP allowlist.
+Viewport state belongs to the live target, survives ordinary navigation, and is
+cleared before controlled debugger detachment or when the target is destroyed.
+Concurrent viewport changes reject with BUSY; partial failure restores the previous
+configuration or reports a restoration failure. Snapshots include input capabilities.
+
+The bundled Browser tool exposes these actions plus optional `waitFor` on
+click/fill/hover/press. Failed postconditions return `ok:false`,
+`actionDispatched:true` and `verificationError`; the mutation is never retried.
+Existing methods, permissions, persisted browser partition and Plan-safe action
+allowlist remain unchanged. See [bounded automation ADR](../../adr/browser-bounded-automation.md).
+
 ```ts
 pi.browser.navigate(input: { url?: string; path?: string }): Promise<BrowserState | null>
 pi.browser.action(input: { action: "back" | "forward" | "reload" | "stop" }): Promise<void>

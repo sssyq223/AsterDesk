@@ -1742,6 +1742,9 @@ sklm: {
     collapse: "收起工作面板",
     toolsAndPanels: "工具與面板",
     tabsLabel: "側邊面板標籤",
+    "browserAgentActive": "AI 正在操作，你仍可手動操作",
+    "scrollTabsLeft": "向左捲動分頁",
+    "scrollTabsRight": "向右捲動分頁",
     new: {
       title: "新增",
       open: "新增",

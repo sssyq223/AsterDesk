@@ -83,7 +83,7 @@ export type WorkspaceDiff = {
 export type BrowserAction = "back" | "forward" | "reload" | "stop";
 
 export type BrowserState = {
-  /** Live AI debugger connection; not an exclusive-control lock. */
+  /** Active browser automation; legacy field name, not debugger connectivity or a control lock. */
   agentConnected?: boolean;
   url: string;
   title: string;

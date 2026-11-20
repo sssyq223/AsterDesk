@@ -76,6 +76,36 @@ const local = 'http://127.0.0.1:5173/';
 const linux = 'https://linux.do/';
 const tab = (session, url) => `session:${session}:plugin:pi.browser/browser${url ? ':' + encodeURIComponent(url) : ''}`;
 
+test('browser presence ends after the call and retains snapshot handles and the connection', async () => {
+  const f=fixture();const a=await agentPage(f,'A',local);const signal=new AbortController().signal;
+  const snapshot=await f.host.withActivity({sessionId:'A',turnId:'t1',signal},()=>f.host.snapshot('A'));
+  assert.ok(f.states.some(s=>s.agentConnected===true));
+  assert.equal(f.states.at(-1).agentConnected,false);
+  assert.equal(a.debugger.isAttached(),true);
+  await f.host.withActivity({sessionId:'A',turnId:'t1',signal},()=>f.host.click(uidOf(snapshot),'A'));
+  assert.equal(f.states.at(-1).agentConnected,false);
+  assert.equal(a.detaches,0);
+});
+
+test('cancelled/ended browser calls cannot restore presence after their late completion', async () => {
+  for(const cancel of [true,false]) {
+    const f=fixture();const a=await agentPage(f,'A',local);const controller=new AbortController();
+    const original=a.debugger.sendCommand;let release;
+    a.debugger.sendCommand=async(method,params)=>{
+      if(method==='Runtime.evaluate'&&params.expression==='pending fixture')return new Promise(resolve=>{release=resolve;});
+      return original(method,params);
+    };
+    const pending=f.host.withActivity({sessionId:'A',turnId:'t1',signal:controller.signal},()=>f.host.evaluate('pending fixture','A'));
+    while(!release)await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(f.states.at(-1).agentConnected,true);
+    if(cancel)controller.abort();else f.host.endActivity('A','t1');
+    assert.equal(f.states.at(-1).agentConnected,false);
+    release({result:{value:'done'}});await pending;
+    assert.equal(f.states.at(-1).agentConnected,false);
+    assert.equal(a.debugger.isAttached(),true);
+  }
+});
+
 async function agentPage(f, session, url) {
   f.host.setChromeSession(session, tab(session));
   await f.host.navigate({ url }, session);
@@ -110,6 +140,20 @@ test('agent browsing tab belongs to its conversation, not the last active agent'
   await f.host.navigate({ url: local + 'settings' }, 'A');
   assert.equal(f.pane.getWebContents(), a);
   assert.equal(b.getURL(), linux);
+});
+
+test('closing and reopening the same empty browser ID clears the last page state', async () => {
+  const f = fixture();
+  const key = tab('A');
+  f.host.setChromeSession('A', key);
+  await f.host.navigate({ url: local }, undefined, false);
+  assert.equal(f.states.at(-1).url, local);
+  f.host.disposeTab(key);
+  f.host.setChromeSession('A', key);
+  assert.equal(f.pane.getState(), null);
+  assert.equal(f.states.at(-1).tabId, key);
+  assert.equal(f.states.at(-1).url, '', 'reusing a closed ID must publish the blank state');
+  assert.equal(f.states.at(-1).title, '');
 });
 
 test('a pending page cannot be adopted by another session, even for the same URL', async () => {
@@ -319,11 +363,17 @@ for (const sameSession of [true, false]) {
     const snapshot = await f.host.snapshot('A');
     let composerFocused = true;
     const events = [];
-    const field = {value:'',focus() { composerFocused = false; },dispatchEvent(event) { events.push(event.type); }};
+    class Input {
+      isConnected = true; stored = '';
+      get value() { return this.stored; } set value(value) { this.stored = value; }
+      matches() { return false; } closest() { return null; }
+      focus() { composerFocused = false; } dispatchEvent(event) { events.push(event.type); }
+    }
+    const field = new Input();
     const original = a.debugger.sendCommand;
     a.debugger.sendCommand = async (method, params) => {
       if (method === 'Runtime.callFunctionOn') {
-        new Function('return (' + params.functionDeclaration + ')')().call(field, params.arguments[0].value);
+        new Function('HTMLInputElement', 'HTMLTextAreaElement', 'return (' + params.functionDeclaration + ')')(Input, class {}).call(field, params.arguments[0].value);
       }
       return original(method, params);
     };
@@ -437,9 +487,9 @@ test('owned hidden DOM click is synthetic target-local activation, never raw inp
     if (method === 'Runtime.callFunctionOn') {
       assert.equal(params.objectId, String(a.id));
       assert.doesNotMatch(params.functionDeclaration, /\.focus\(|scrollIntoView/);
-      const element = { isConnected: true, getBoundingClientRect: () => ({ x: 2, y: 4, width: 10, height: 20 }), click() { this.clicked = true; } };
+      const element = { isConnected: true, matches: () => false, closest: () => null, getClientRects: () => [{}], getBoundingClientRect: () => ({ x: 2, y: 4, width: 10, height: 20 }), click() { this.clicked = true; } };
       if (fail) return { exceptionDetails: { text: 'unsupported element' } };
-      const value = new Function('return (' + params.functionDeclaration + ')')().call(element);
+      const value = new Function('getComputedStyle', 'return (' + params.functionDeclaration + ')')(() => ({ visibility: 'visible' })).call(element);
       assert.equal(element.clicked, true);
       return { result: { value } };
     }

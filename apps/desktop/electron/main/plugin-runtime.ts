@@ -402,6 +402,8 @@ export type PluginHostServices = {
   }) => void;
   /** Work-panel guest + CDP, gated by `browser.cdp` in the runtime. */
   browser?: {
+    withActivity?: <T>(context: { sessionId: string; turnId?: string; signal: AbortSignal }, operation: () => Promise<T>) => Promise<T>;
+    endActivity?: (sessionId: string, turnId?: string) => void;
     navigate: (
       input: { url?: string; path?: string; newTab?: boolean },
       sessionId?: string,
@@ -425,6 +427,7 @@ export type PluginHostServices = {
     evaluate: (expression: string, sessionId?: string) => Promise<unknown>;
     console: (limit?: number, sessionId?: string) => unknown;
     cdp: (method: string, params?: unknown, sessionId?: string) => Promise<unknown>;
+    automation: (input: unknown, sessionId?: string) => Promise<unknown>;
   };
   onPluginUnload?: (pluginId: string) => void;
   listModels?: () => Promise<PluginModelInfo[]>;
@@ -524,6 +527,7 @@ const HOST_API_ALLOWLIST = new Set([
   "audio.stopOutput",
   "audio.closeOutput",
   "browser.cdp",
+  "browser.automation",
   "models.list",
   "session.getLlmContext",
   "session.list",
@@ -1667,6 +1671,7 @@ export class PluginRuntime {
       const payload = args[0] as { sessionId?: unknown; turnId?: unknown } | undefined;
       if (typeof payload?.sessionId === "string" && typeof payload?.turnId === "string") {
         this.toolInvocations.endTurn(payload.sessionId, payload.turnId);
+        this.services.browser?.endActivity?.(payload.sessionId, payload.turnId);
       }
     }
     for (const loaded of this.loaded.values()) {
@@ -2194,6 +2199,8 @@ export class PluginRuntime {
         return this.invokeBrowser(loaded, "console", payload);
       case "browser.cdp":
         return this.invokeBrowser(loaded, "cdp", payload);
+      case "browser.automation":
+        return this.invokeBrowser(loaded, "automation", payload);
       default:
         // The panel is the plugin's own UI: any channel the host does not
         // implement itself is forwarded to the plugin's onPanelInvoke so
@@ -2291,7 +2298,12 @@ export class PluginRuntime {
         if (this.loaded.get(loaded.manifest.id) !== loaded) {
           throw apiError("PLUGIN_UNLOADED", "Plugin host process is no longer active");
         }
-        return this.dispatchHostCall(loaded, String(message.api ?? ""), message.args ?? []);
+        const api = String(message.api ?? "");
+        const operation = () => this.dispatchHostCall(loaded, api, message.args ?? []);
+        const invocation = this.toolInvocations.current(loaded);
+        return invocation && api.startsWith("browser.") && this.services.browser?.withActivity
+          ? this.services.browser.withActivity(invocation, operation)
+          : operation();
       })
         .then((value) =>
           loaded.child?.postMessage({ t: "res", id: message.id, ok: true, value: value ?? null }),
@@ -4185,6 +4197,8 @@ export class PluginRuntime {
         );
       case "cdp":
         return api.cdp(String(payload?.method ?? ""), payload?.params);
+      case "automation":
+        return api.automation(payload);
       default:
         throw apiError("UNSUPPORTED", `host api not available: browser.${method}`);
     }
@@ -5603,6 +5617,11 @@ export class PluginRuntime {
           this.busUnsubscribe(loaded, subscriptionId),
       },
       browser: {
+        automation: async (input: unknown) => {
+          this.assertPermission(loaded, "browser.cdp");
+          if (!this.services.browser) throw apiError("UNAVAILABLE", "browser host missing");
+          return this.services.browser.automation(input, this.browserSessionId(pluginId));
+        },
         navigate: async (
           input: { url?: string; path?: string; newTab?: boolean } = {},
         ) => {

@@ -1759,6 +1759,9 @@ sklm: {
     collapse: "작업 패널 접기",
     toolsAndPanels: "도구 및 패널",
     tabsLabel: "사이드 패널 탭",
+    "browserAgentActive": "AI가 이 페이지를 조작 중입니다. 계속 직접 조작할 수 있습니다",
+    "scrollTabsLeft": "탭을 왼쪽으로 스크롤",
+    "scrollTabsRight": "탭을 오른쪽으로 스크롤",
     new: {
       title: "새로 만들기",
       open: "새로 만들기",
