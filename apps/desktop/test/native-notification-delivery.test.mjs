@@ -10,7 +10,6 @@ function fixture(options = {}) {
   const delivery = createNativeNotificationDelivery({
     supported: () => options.supported !== false,
     allowed: input => shouldShowNativeNotification({ ...input, viewingSessionId: "s1", windowVisible: true, windowFocused: true }),
-    icon: () => "C:/app/app-icon.ico",
     create: input => {
       if (options.constructThrows) throw new Error("failed");
       const handle = new EventEmitter();
@@ -29,10 +28,10 @@ function fixture(options = {}) {
   return { ...delivery, handles, logs, activations };
 }
 
-test("a focused current task delivers without a renderer and requests the application icon and sound", async () => {
+test("a focused current task uses header branding only and retains sound", async () => {
   const f = fixture();
   assert.deepEqual(await f.show(notice), { shown: true });
-  assert.equal(f.handles[0].options.icon, "C:/app/app-icon.ico");
+  assert.equal(Object.hasOwn(f.handles[0].options, "icon"), false);
   assert.equal(f.handles[0].options.silent, false);
   assert.deepEqual(f.logs.map(x => x.event), ["notification.requested", "notification.shown"]);
 });

@@ -22,7 +22,7 @@ function fixture() {
     clearTimeout: id => timers.delete(id), console: { warn() {} } };
   vm.runInNewContext(source + "\nthis.create = createNativeNotificationDelivery;", context);
   const delivery = context.create({ supported: () => true, allowed: () => true,
-    icon: () => undefined, create: () => new Notification(), activate() {}, log() {} });
+    create: () => new Notification(), activate() {}, log() {} });
   return { instances, retained: retained[0], timers,
     show: () => delivery.show({ id: "n", sessionId: "s", kind: "task", title: "Fixture", body: "" }) };
 }

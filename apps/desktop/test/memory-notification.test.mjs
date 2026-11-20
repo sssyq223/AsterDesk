@@ -30,7 +30,7 @@ function nativeFixture(mode,focused=false){
  class FakeNotification extends EventEmitter {static isSupported(){return true;}show(){if(mode==='throw')throw Error('test');queueMicrotask(()=>this.emit(mode==='fail'?'failed':'show',{},'test-error'));}}
  const handlers=new Map();const {registerNotificationIpc}=load('../electron/main/ipc/notification-ipc.ts',{'@asterdesk/shared':shared,'electron':{Notification:FakeNotification},'../notification-policy':policy});
  const {createNativeNotificationDelivery}=load('../electron/main/native-notification-delivery.ts');
- const delivery=createNativeNotificationDelivery({supported:()=>true,allowed:notice=>policy.shouldShowNativeNotification({...notice,windowVisible:true,windowFocused:focused,viewingSessionId:focused?'s':null}),icon:()=>undefined,create:()=>new FakeNotification(),activate:()=>{},log:()=>{}});
+ const delivery=createNativeNotificationDelivery({supported:()=>true,allowed:notice=>policy.shouldShowNativeNotification({...notice,windowVisible:true,windowFocused:focused,viewingSessionId:focused?'s':null}),create:()=>new FakeNotification(),activate:()=>{},log:()=>{}});
  registerNotificationIpc({registrar:{handle:(name,fn)=>handlers.set(name,fn)},getHost:()=>null,setViewingSessionId:()=>{},showNativeNotification:delivery.show});
  const {IPC}=shared;return handlers.get(IPC.invoke.notificationShowNative);
 }

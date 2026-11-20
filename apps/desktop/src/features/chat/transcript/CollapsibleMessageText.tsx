@@ -17,22 +17,24 @@ export function CollapsibleMessageText({ children }: { children: ReactNode }) {
     const viewport = viewportRef.current;
     const body = bodyRef.current;
     if (!viewport || !body) return;
-    const measure = () => {
-      // Retained hidden panes have no usable geometry. Re-measure on reveal.
-      if (viewport.getBoundingClientRect().width <= 0) return;
-      const lineHeight = Number.parseFloat(getComputedStyle(viewport).lineHeight);
-      if (Number.isFinite(lineHeight)) {
-        setOverflows(body.getBoundingClientRect().height > lineHeight * 8 + 1);
+    let width = 0;
+    let height = 0;
+    // ResizeObserver delivers layout results. Reading rects during each
+    // message's mount interleaves React commits with forced transcript layout.
+    const observer = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        if (entry.target === viewport) width = entry.contentRect.width;
+        if (entry.target === body) height = entry.contentRect.height;
       }
-    };
-    measure();
-    // Observe the full body as well as its clipped viewport: font loading or
-    // wrapping can change hidden lines without changing the viewport height.
-    const observer = new ResizeObserver(measure);
+      // A retained hidden pane must keep its disclosure state until revealed.
+      if (width <= 0) return;
+      const lineHeight = Number.parseFloat(getComputedStyle(viewport).lineHeight);
+      if (Number.isFinite(lineHeight)) setOverflows(height > lineHeight * 8 + 1);
+    });
     observer.observe(viewport);
     observer.observe(body);
     return () => observer.disconnect();
-  }, [children]);
+  }, []);
 
   return <div className="message-text-disclosure">
     <div id={id} ref={viewportRef}

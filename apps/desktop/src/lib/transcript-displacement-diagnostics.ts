@@ -23,6 +23,7 @@ export function observeTranscriptDisplacement(
   let reason = "start";
   let firstFrame = true;
   let last = "";
+  let lastGeometry: Row | undefined;
   let inputAt = -Infinity;
   let anchor: HTMLElement | null = null;
   let anchorSerial = 0;
@@ -71,6 +72,7 @@ export function observeTranscriptDisplacement(
     const signature = JSON.stringify(geometry);
     if (signature === last && !["start", "first-frame", "end", "input", "reveal-pane"].includes(event)) return;
     last = signature;
+    lastGeometry = geometry;
     if (samples.length >= 80) { samples.shift(); dropped++; }
     samples.push({ event, ms: Math.round((performance.now() - start) * 100) / 100, ...geometry });
     if (samples.length >= 60) flush();
@@ -104,7 +106,14 @@ export function observeTranscriptDisplacement(
   const interval = window.setInterval(flush, 1000);
   const stop = () => {
     if (stopped) return;
-    sample("end"); stopped = true;
+    // React may already have dirtied layout for the incoming session. Never
+    // force it here, or attribute its geometry to the departing capture.
+    if (lastGeometry) {
+      if (samples.length >= 80) { samples.shift(); dropped++; }
+      samples.push({ ...lastGeometry, event: "end", geometryReused: true,
+        ms: Math.round((performance.now() - start) * 100) / 100, dropped });
+    }
+    stopped = true;
     cancelAnimationFrame(frame); window.clearInterval(interval);
     resize.disconnect(); mutation.disconnect();
     el.removeEventListener("scroll", onScroll);

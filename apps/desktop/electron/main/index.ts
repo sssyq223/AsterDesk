@@ -10,7 +10,6 @@ import {
 } from "electron";
 import { createNativeNotificationDelivery } from "./native-notification-delivery";
 import { taskNotificationNotice } from "./task-notification-copy";
-import { applicationIconPath } from "./notification-branding";
 import type { AppNotification } from "@asterdesk/shared";
 import { join } from "node:path";
 import { dirname } from "node:path";
@@ -807,7 +806,6 @@ const nativeNotifications = createNativeNotificationDelivery({
     windowVisible: !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible(),
     windowFocused: !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused(),
   }),
-  icon: applicationIconPath,
   create: options => new SystemNotification(options),
   activate: async ({ id, sessionId }) => {
     await ensureWindow();

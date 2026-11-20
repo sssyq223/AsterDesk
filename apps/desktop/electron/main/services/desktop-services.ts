@@ -1,4 +1,3 @@
-import { applicationIconPath } from "../notification-branding";
 import {
   nativeImage,
   Notification as SystemNotification,
@@ -51,7 +50,7 @@ export function createDesktopServices({
     const body = String(input.body ?? "").trim().slice(0, 240);
 
     return new Promise((resolve) => {
-      const notification = new SystemNotification({ title, body, icon: applicationIconPath(), silent: false });
+      const notification = new SystemNotification({ title, body, silent: false });
       pluginNativeNotifications.add(notification);
       let settled = false;
       let timer: NodeJS.Timeout | undefined;

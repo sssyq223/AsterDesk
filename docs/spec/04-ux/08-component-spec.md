@@ -3890,6 +3890,10 @@ Sidebar footer                                        Popover (360px max)
   name, never color alone.
 - Native notification accessibility and activation semantics use the platform
   API; the renderer does not recreate native banners.
+- Native banners use the platform header application icon only. Task,
+  interactive, and plugin notices omit a separate body image so the message
+  receives the full content width; notification sound and activation remain
+  unchanged.
 
 ### 20.6 Constraints
 

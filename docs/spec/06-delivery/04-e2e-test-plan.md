@@ -16211,3 +16211,22 @@ wide/narrow widths: start reserves a row, later output follows it, failed retrie
 and success update the same node with unchanged height/position, and stale starts
 do not reopen it. Pair with runtime retry and host persistence/fork/truncation
 tests. This does not assert the absence of unrelated transcript scroll jumps.
+
+### Session switching with long message disclosures
+
+- Switch between large saved sessions, including one with a loaded embedded
+  browser. Profile main-renderer layout with displacement diagnostics enabled
+  and disabled. Message mount and diagnostic cleanup must not synchronously
+  measure each message's geometry.
+- Verify eight-line previews, full copy/edit, expand/collapse scroll anchors,
+  width/font changes, same-message content updates, and hidden-pane reveal.
+  Hidden panes retain expansion; short messages have no disclosure button.
+- Diagnostic teardown flushes the last geometry with an explicitly marked
+  reused end sample; it must not measure the incoming session as the old one.
+
+### Native notification single-icon layout
+
+- Deliver task, interactive, and plugin notifications on Windows. The system
+  header displays the registered application icon once; the message area has
+  no duplicate large icon. Sound, deduplication and click activation retain
+  their existing behavior.

@@ -28,7 +28,6 @@ app.whenReady().then(async () => {
   const delivery = createNativeNotificationDelivery({
     supported: () => evidence.supported,
     allowed: () => true,
-    icon: () => icon,
     create: options => {
       evidence.created += 1;
       evidence.options = options;

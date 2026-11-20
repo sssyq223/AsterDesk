@@ -69,3 +69,10 @@ for (const enabled of [true, false]) test(`registered diagnostic handler gates c
   assert.equal(await handlers.get('scroll')({ arbitraryText: 'must not persist' }), false);
  } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('reused end geometry remains distinguishable after sanitization', () => {
+ const input = batch(); input.samples[0] = {...row(), event:'end', geometryReused:true};
+ assert.equal(sanitizeScrollDiagnostics(input).samples[0].geometryReused, true);
+ input.samples[0].geometryReused = 'untrusted text';
+ assert.equal(sanitizeScrollDiagnostics(input), null);
+});

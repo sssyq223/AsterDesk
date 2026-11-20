@@ -107,3 +107,11 @@ test('blocked sink keeps one in-flight batch and a bounded tail with drops', asy
   h.stop(); release(); await new Promise(r => setImmediate(r));
   assert.equal(calls, 2); assert.ok(h.rows.length <= 240); assert.ok(h.rows.at(-1).dropped > 0);
 });
+
+ test('disposal does not force layout on a departing session', async () => {
+  const h = fixture(); h.tick(16);
+  h.el.getBoundingClientRect = () => { throw Error('layout during cleanup'); };
+  h.stop(); await h.flush();
+  assert.equal(h.rows.at(-1).event, 'end');
+  assert.equal(h.rows.at(-1).geometryReused, true);
+ });

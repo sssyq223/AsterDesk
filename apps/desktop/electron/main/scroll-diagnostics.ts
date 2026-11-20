@@ -34,7 +34,7 @@ export function sanitizeScrollDiagnostics(value: unknown): object | null {
       if (typeof number !== "number" || !Number.isFinite(number) || Math.abs(number) > 1e9) return null;
       clean[key] = number;
     }
-    for (const key of ["input", "focused", "anchorPresent"]) {
+    for (const key of ["input", "focused", "anchorPresent", "geometryReused"]) {
       if (row[key] === undefined) continue;
       if (typeof row[key] !== "boolean") return null;
       clean[key] = row[key];

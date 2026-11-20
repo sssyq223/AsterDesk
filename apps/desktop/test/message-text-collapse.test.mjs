@@ -50,7 +50,11 @@ window.resultPromise=(async()=>{
  const full=Array.from({length:24},(_,i)=>'Line '+(i+1)+' of the long message').join('\n');
  for(const session of [false,true]){
   message=make(session?'session':'human',full,session?{sessionMessage:{kind:'message',sourceSessionId:'source',sourceTitle:'Other agent'}}:{});
-  render();await frame();
+  let mountReads=0;const originalRect=Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect=function(){if(this.matches('.message-text-preview,.message-text-preview > div'))mountReads++;return originalRect.call(this)};
+  try{render()}finally{Element.prototype.getBoundingClientRect=originalRect}
+  check(mountReads===0,'message mount does not force synchronous layout');
+  await frame();await frame();
   check(height()<=192.5,'at most eight visual lines: '+session);
   check(toggle()?.getAttribute('aria-expanded')==='false','collapsed by default: '+session);
   check(preview().textContent===full,'presentation preserves full text: '+session);
@@ -66,10 +70,10 @@ window.resultPromise=(async()=>{
   check(document.querySelector('textarea')?.value===full,'editing receives all lines: '+session);
  }
  for(const lines of [1,8,9]){
-  message=make('lines-'+lines,Array.from({length:lines},()=> 'A short line').join('\n'));render();await frame();
+  message=make('lines-'+lines,Array.from({length:lines},()=> 'A short line').join('\n'));render();await frame();await frame();
   check(Boolean(toggle())===(lines>8),'exact line threshold '+lines);
  }
- message=make('wrapped','word '.repeat(100));render();await frame();
+ message=make('wrapped','word '.repeat(100));render();await frame();await frame();
  const host=document.getElementById('root');host.style.width='260px';await frame();await frame();
  check(toggle() && height()<=192.5,'soft-wrapped narrow text is collapsed');
  host.style.width='1800px';await frame();await frame();
@@ -78,7 +82,15 @@ window.resultPromise=(async()=>{
  check(toggle()?.getAttribute('aria-expanded')==='false','width shrink restores collapsed preview');
  host.style.fontSize='24px';host.style.setProperty('--leading-chat','36px');await frame();await frame();
  check(height()<=288.5 && height()>192,'eight-line limit follows font scaling');
- message=make('reply',full,{role:'assistant'});render();await frame();
+ toggle().click();await frame();await frame();
+ host.style.display='none';await frame();await frame();
+ host.style.display='block';await frame();await frame();
+ check(toggle()?.getAttribute('aria-expanded')==='true','hidden pane preserves expansion on reveal');
+ message={...message,content:'Short replacement'};render();await frame();await frame();
+ check(!toggle(),'content update removes unnecessary disclosure without remount');
+ message={...message,content:full};render();await frame();await frame();
+ check(toggle()?.getAttribute('aria-expanded')==='true','updated long text retains expansion');
+ message=make('reply',full,{role:'assistant'});render();await frame();await frame();
  check(!preview()&&!toggle(),'ordinary assistant reply is not clipped');
  root.unmount();return {checks};
 })().catch(error=>({error:String(error),stack:error.stack,checks}));
