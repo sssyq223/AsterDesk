@@ -80,9 +80,12 @@ interface CodexItem {
   role?: string;
   content?: Array<Record<string, any>>;
   name?: string;
+  namespace?: string;
   arguments?: string;
+  /** Raw source text of a `custom_tool_call` (`exec` and friends). */
+  input?: string;
   call_id?: string;
-  output?: string;
+  output?: unknown;
 }
 
 interface ParsedCodexItem {
@@ -111,6 +114,38 @@ function itemText(item: CodexItem): string {
     .map((c) => c.text)
     .join("\n")
     .trim();
+}
+/**
+ * Namespaced tools read better with their namespace (`clock.sleep`,
+ * `agent.codex_apps_open_page`); a bare `name` is already the full tool id.
+ */
+function toolDisplayName(item: CodexItem): string | undefined {
+  if (!item.name) return undefined;
+  return item.namespace ? `${item.namespace}.${item.name}` : item.name;
+}
+
+/**
+ * Tool output arrives as a plain string, as a content-part array (custom tools),
+ * or as arbitrary JSON. Flatten every shape to the transcript's text form.
+ */
+function plainOutputText(output: unknown): string {
+  if (typeof output === "string") return output;
+  if (Array.isArray(output) && output.length > 0) {
+    const isTextPart = (part: unknown): part is string | { type: string; text: string } => {
+      if (typeof part === "string") return true;
+      if (!part || typeof part !== "object") return false;
+      const record = part as { type?: unknown; text?: unknown };
+      return (record.type === "input_text" || record.type === "output_text" || record.type === "text")
+        && typeof record.text === "string";
+    };
+    // Only flatten known text parts. Keep other JSON (including mixed media
+    // arrays) intact instead of silently dropping entries without text.
+    if (output.every(isTextPart)) {
+      return output.map((part) => typeof part === "string" ? part : part.text).join("\n");
+    }
+  }
+  if (output === undefined || output === null) return "";
+  return JSON.stringify(output);
 }
 
 const SYNTHETIC_USER_PREFIXES = [
@@ -505,6 +540,26 @@ export const codexImporter: SessionImporter = {
     const messages: ImportedUiMessage[] = [];
     const pendingCalls = new Map<string, { name: string; args: unknown }>();
     const seenOrdinals = new Set<number>();
+    const pushTool = (
+      callId: string,
+      createdAt: string,
+      name: string | undefined,
+      args: unknown,
+      output: string,
+    ) => {
+      messages.push({
+        id: crypto.randomUUID(),
+        role: "tool",
+        content: output,
+        createdAt,
+        toolName: name,
+        toolCallId: callId,
+        toolStatus: "success",
+        toolArgs: args,
+        toolResult: output,
+        status: "complete",
+      });
+    };
     const processItem = ({ item, timestamp, ordinal }: ParsedCodexItem) => {
       if (ordinal !== null) {
         if (seenOrdinals.has(ordinal)) return;
@@ -529,23 +584,34 @@ export const codexImporter: SessionImporter = {
         } catch {
           // Keep the raw argument string.
         }
-        pendingCalls.set(item.call_id, { name: item.name ?? "tool", args });
+        pendingCalls.set(item.call_id, { name: toolDisplayName(item) ?? "tool", args });
+      } else if (item.type === "custom_tool_call" && item.call_id) {
+        // `exec` and the other custom tools stream raw source text rather than
+        // JSON arguments, so the input is kept verbatim.
+        pendingCalls.set(item.call_id, {
+          name: toolDisplayName(item) ?? "tool",
+          args: item.input ?? "",
+        });
       } else if (item.type === "function_call_output" && item.call_id) {
         const pending = pendingCalls.get(item.call_id);
         pendingCalls.delete(item.call_id);
-        const output = typeof item.output === "string" ? item.output : JSON.stringify(item.output);
-        messages.push({
-          id: crypto.randomUUID(),
-          role: "tool",
-          content: output,
+        pushTool(
+          item.call_id,
           createdAt,
-          toolName: pending?.name,
-          toolCallId: item.call_id,
-          toolStatus: "success",
-          toolArgs: pending?.args,
-          toolResult: output,
-          status: "complete",
-        });
+          pending?.name ?? toolDisplayName(item),
+          pending?.args,
+          plainOutputText(item.output),
+        );
+      } else if (item.type === "custom_tool_call_output" && item.call_id) {
+        const pending = pendingCalls.get(item.call_id);
+        pendingCalls.delete(item.call_id);
+        pushTool(
+          item.call_id,
+          createdAt,
+          pending?.name ?? toolDisplayName(item),
+          pending?.args,
+          plainOutputText(item.output),
+        );
       }
     };
     for (const filePath of filePaths) await parseFile(filePath, processItem);

@@ -525,3 +525,123 @@ test("compressed continuation archives merge into one project-bound session", as
     },
   );
 });
+
+test("custom tool calls (exec) import as tool records, not bare text", async () => {
+  const threadId = "custom-tools-1";
+  const archive = [
+    metaLine(threadId, "/repo/dnf", "2026-11-13T12:00:00Z"),
+    responseItem("user", "看看这个复刻项目", "2026-11-13T12:00:01Z"),
+    JSON.stringify({
+      timestamp: "2026-11-13T12:00:02Z",
+      type: "response_item",
+      payload: {
+        type: "custom_tool_call",
+        id: "ctc_1",
+        status: "completed",
+        call_id: "call_exec_1",
+        name: "exec",
+        input: 'text(await tools.exec_command({cmd:"Get-ChildItem"}));\n',
+      },
+    }),
+    JSON.stringify({
+      timestamp: "2026-11-13T12:00:03Z",
+      type: "response_item",
+      payload: {
+        type: "custom_tool_call_output",
+        id: "ctco_1",
+        call_id: "call_exec_1",
+        output: [
+          { type: "input_text", text: "Script completed" },
+          { type: "input_text", text: "Entity/Player.cs" },
+        ],
+      },
+    }),
+    JSON.stringify({
+      timestamp: "2026-11-13T12:00:04Z",
+      type: "response_item",
+      payload: {
+        type: "function_call",
+        id: "fc_1",
+        name: "sleep",
+        namespace: "clock",
+        arguments: '{"duration_ms":20000}',
+        call_id: "call_sleep_1",
+      },
+    }),
+    JSON.stringify({
+      timestamp: "2026-11-13T12:00:05Z",
+      type: "response_item",
+      payload: {
+        type: "function_call_output",
+        id: "fco_1",
+        name: "sleep",
+        namespace: "clock",
+        call_id: "call_sleep_1",
+        output: '{"ok":true}',
+      },
+    }),
+  ].join("\n");
+  await withArchive([[`2026/11/13/rollout-${threadId}.jsonl`, archive]], async (dir) => {
+    const [summary] = await scanCodexSessions(dir);
+    const imported = await codexImporter.convert(summary);
+    assert.deepEqual(
+      imported.messages.map((message) => message.role),
+      ["user", "tool", "tool"],
+    );
+    const [exec, sleep] = imported.messages.slice(1);
+    assert.equal(exec.toolName, "exec");
+    assert.equal(exec.toolCallId, "call_exec_1");
+    assert.equal(exec.toolStatus, "success");
+    assert.equal(exec.content, "Script completed\nEntity/Player.cs");
+    assert.equal(exec.toolResult, exec.content);
+    assert.equal(exec.toolArgs, 'text(await tools.exec_command({cmd:"Get-ChildItem"}));\n');
+    assert.equal(sleep.toolName, "clock.sleep");
+    assert.deepEqual(sleep.toolArgs, { duration_ms: 20000 });
+    assert.equal(sleep.content, '{"ok":true}');
+  });
+});
+
+for (const type of ["function_call_output", "custom_tool_call_output"]) {
+  test(`${type} preserves structured output and text whitespace`, async () => {
+    const structured = [
+      [{ path: "src/main.ts", matches: 2 }, { path: "src/app.ts", matches: 0 }],
+      [1, false, null],
+      [{ type: "input_text", text: "caption" }, { type: "input_image", image_url: "fixture.png" }],
+      [{ text: "record field", count: 2 }],
+      [],
+      { success: true, count: 0 },
+      false,
+      0,
+    ];
+    const cases = [
+      ...structured.map((output) => ({ output, expected: JSON.stringify(output) })),
+      { output: "  plain\n", expected: "  plain\n" },
+      { output: ["  first", "", "last\n"], expected: "  first\n\nlast\n" },
+      { output: [{ type: "input_text", text: "  first" }, { type: "text", text: "" }, { type: "output_text", text: "last\n" }], expected: "  first\n\nlast\n" },
+      { output: null, expected: "" },
+      { output: undefined, expected: "" },
+    ];
+    const archive = [
+      metaLine(type, "/repo/fixture", "2026-11-13T12:00:00Z"),
+      responseItem("user", "Import output fixtures", "2026-11-13T12:00:01Z"),
+      ...cases.map(({ output }, index) => JSON.stringify({
+        timestamp: "2026-11-13T12:00:02Z",
+        type: "response_item",
+        payload: { type, call_id: `output-${index}`, name: "run", namespace: "fixture", output },
+      })),
+    ].join("\n");
+    await withArchive([[`rollout-${type}.jsonl`, archive]], async (dir) => {
+      const [summary] = await scanCodexSessions(dir);
+      const imported = await codexImporter.convert(summary);
+      const outputs = imported.messages.slice(1);
+      assert.equal(outputs.length, cases.length);
+      for (const [index, message] of outputs.entries()) {
+        assert.equal(message.role, "tool");
+        assert.equal(message.toolName, "fixture.run");
+        assert.equal(message.toolCallId, `output-${index}`);
+        assert.equal(message.content, cases[index].expected);
+        assert.equal(message.toolResult, cases[index].expected);
+      }
+    });
+  });
+}
