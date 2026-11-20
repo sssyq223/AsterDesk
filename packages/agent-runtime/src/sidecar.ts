@@ -9,6 +9,7 @@ import { copyFile, mkdir, readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { ModelAuth } from "@earendil-works/pi-ai";
 import { ParentHostProxy } from "./parent-host-proxy.js";
+import { startMemoryDiagnostics } from "./memory-diagnostics.js";
 import { visionFromModelConfig } from "./model-capabilities.js";
 import { classifyAgentError } from "./agent-errors.js";
 import {
@@ -54,6 +55,12 @@ import type {
 type RuntimeMap = Map<string, DesktopAgentRuntime>;
 
 const runtimes: RuntimeMap = new Map();
+const stopMemoryDiagnostics = startMemoryDiagnostics(
+  () => [...runtimes.values()].map((runtime) => runtime.getMemoryDiagnostics()),
+  (line) => { if (!process.stderr.writableNeedDrain) process.stderr.write(line); },
+);
+process.once("exit", stopMemoryDiagnostics);
+process.stdin.once("end", stopMemoryDiagnostics);
 // Cancellation/disposal must wait for restore/admission to finish, otherwise
 // an abort can miss a runtime still being constructed and it starts afterward.
 const startingSessions = new Map<string, Promise<unknown>>();

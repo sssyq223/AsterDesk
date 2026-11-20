@@ -16053,3 +16053,29 @@ an explicit isolated investigation, not an always-running product feature.
   `subagent.test.ts`, `error-presentation.test.ts`, and the desktop error-card,
   registry, and notification-copy checks. Packaged/native UI acceptance is not
   implied by these tests; run it only when explicitly requested.
+
+
+### E2E-RUNTIME-session-snapshot-memory
+
+- In an isolated Node child with a 256 MiB heap limit and explicit GC available,
+  construct eight distinct JSON-decoded image strings totaling about 21 MiB.
+  Execute 24 request-lineage/capture/background-boundary/cached-summary cycles
+  through production snapshot and compaction helpers. Retain the final snapshots.
+  Assert all image/text bytes and system content survive, sampled heap stays below
+  128 MiB, and post-GC heap-plus-external growth remains below 16 MiB. Do not use
+  real sessions, API credentials, network calls or the installed desktop process.
+- Preserve native clone behavior for aliases, cycles, sparse arrays, special keys,
+  non-enumerable fields, accessors, typed arrays and unsupported callbacks/proxies.
+  Concurrent source edits after capture must not alter the frozen summary request.
+- Sample loaded-worker memory only once a minute; empty workers emit no sample.
+  Stop the timer on disposal/input closure and keep diagnostic failures harmless.
+  Runtime diagnostics must not call expensive context/status reconstruction or
+  contain message/tool/provider content. Resumable delegates and command handles
+  continue to block hibernation as before.
+- Automated: `compaction-memory.test.ts`, `clone-snapshot.test.ts`,
+  `compaction-cache.test.ts`, `memory-diagnostics.test.ts`,
+  `runtime-hibernation.test.ts`, and `sidecar-lifecycle.test.ts`.
+  Retain real-stdio worker isolation coverage in `session-sidecar-pool.test.ts`:
+  A may crash while B keeps its PID, and recreation never replays A's prompt.
+- This bounded synthetic allocation regression is not a live-provider endurance
+  test or proof that every source of session heap exhaustion is fixed.

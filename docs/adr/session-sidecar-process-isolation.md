@@ -34,6 +34,19 @@ host/main failures remain possible. This first version is not a global memory
 budget scheduler. Existing historical records are not rewritten. Image retention
 and request peak allocations still require measurement during long workloads.
 
+### Follow-up: snapshot allocation (2026-11-20)
+
+Request lineage, captured requests and compaction boundaries now clone mutable
+data containers without serializing immutable strings. This preserves exact
+provider bytes and mutation isolation while avoiding repeated Base64 allocations.
+Non-data values use native structured cloning for compatibility. This does not
+change worker ownership, checkpoint installation or durable transcript storage.
+Metadata-only worker memory samples are written to stderr once a minute while
+runtimes are loaded; sampling does not rebuild or serialize session context.
+Retained command handles, resumable delegates and extension state still prevent
+hibernation. A global memory budget and long-running provider endurance remain
+separate follow-ups, not guarantees of this optimization.
+
 ## Verification
 
 Real stdio child-process tests cover A crashing while B retains its PID and keeps

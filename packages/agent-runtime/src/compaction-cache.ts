@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { cloneSnapshot } from "./clone-snapshot.js";
 import { imageContextJsonSize } from "./image-context-size.js";
 import {
   BACKGROUND_CONTEXT,
@@ -39,7 +40,7 @@ export function captureCompactionRequest(
   model: Model<Api>, context: Context, options: SimpleStreamOptions,
   lineage?: { source: Context["messages"]; sent: Context["messages"] },
 ): CompactionRequestSnapshot {
-  return structuredClone({
+  return cloneSnapshot({
     identity: modelIdentity(model),
     sourceMessages: lineage && lineage.sent.length <= context.messages.length &&
       lineage.sent.every((message, i) => isDeepStrictEqual(message, context.messages[i]))
@@ -107,9 +108,9 @@ export async function planCachedSummary(input: {
   contextWindow: number;
 }): Promise<CachedSummaryDecision> {
   // Clone before the first await: a later turn cannot contaminate this request.
-  const snapshot = input.snapshot && structuredClone(input.snapshot);
-  const messages = structuredClone(input.messages);
-  if (!snapshot) return { fallbackReason: "no_request_snapshot" };
+  if (!input.snapshot) return { fallbackReason: "no_request_snapshot" };
+  const snapshot = cloneSnapshot(input.snapshot);
+  const messages = cloneSnapshot(input.messages);
   if (snapshot.identity !== modelIdentity(input.model)) return { fallbackReason: "model_mismatch" };
   if (snapshot.options.cacheRetention === "none") return { fallbackReason: "cache_disabled" };
   const source = snapshot.sourceMessages;

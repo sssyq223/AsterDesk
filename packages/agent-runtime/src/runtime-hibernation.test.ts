@@ -11,6 +11,23 @@ function runtime() {
 }
 
 describe("runtime hibernation eligibility", () => {
+  it("reports bounded metadata without rebuilding context or exposing payloads", async () => {
+    const instance = runtime();
+    vi.spyOn(instance, "getStatus").mockImplementation(() => { throw new Error("expensive status must not run"); });
+    try {
+      expect(instance.getMemoryDiagnostics()).toMatchObject({
+        sessionId: "fixture", retainedDelegations: 0, retainedCommand: false,
+        activeRun: false, backgroundCompaction: "none", canHibernate: true,
+      });
+      Reflect.set(instance, "lastCompactionRequest", { context: { messages: [{ content: "secret payload" }] } });
+      Reflect.set(instance, "hasRetainedCommand", true);
+      const sample = instance.getMemoryDiagnostics();
+      expect(sample).toMatchObject({ requestMessages: 1, retainedCommand: true, canHibernate: false });
+      expect(JSON.stringify(sample)).not.toContain("secret payload");
+      expect(Object.values(sample).every((value) => ["string", "number", "boolean"].includes(typeof value))).toBe(true);
+    } finally { await instance.dispose(); }
+  });
+
   it("releases a restored idle runtime, but not a disposed runtime", async () => {
     const instance = runtime();
     expect(instance.getStatus().isRunning).toBe(false);

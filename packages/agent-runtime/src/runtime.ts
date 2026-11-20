@@ -9,6 +9,7 @@ export { commandShellGuidance } from "./tool-guidance.js";
 import { normalizeChoiceDetails } from "@asterdesk/shared";
 import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
+import { cloneSnapshot } from "./clone-snapshot.js";
 import { PendingCommands } from "./pending-commands.js";
 import { actualContextTokens, checkpointDisplayUsage, clearPreCompactionUsage, checkpointUsageEntries, type ContextUsageDisplay } from "./compaction-usage.js";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
@@ -7106,9 +7107,9 @@ export class DesktopAgentRuntime {
 
     const job: BackgroundCompactionJob = {
       snapshot: {
-        entries: structuredClone(this.entriesWithCompaction()),
+        entries: cloneSnapshot(this.entriesWithCompaction()),
         throughMessageId,
-        request: this.lastCompactionRequest && structuredClone(this.lastCompactionRequest),
+        request: this.lastCompactionRequest && cloneSnapshot(this.lastCompactionRequest),
       },
       retentionMode,
       abort: new AbortController(),
@@ -7430,7 +7431,7 @@ export class DesktopAgentRuntime {
       convertToLlm(normalizeToolCallPairs(values)), this.reasoningReplayIdentity(),
     );
     // Record the paired source before any extension or later turn can mutate it.
-    this.compactionRequestLineage = structuredClone({
+    this.compactionRequestLineage = cloneSnapshot({
       source: converted(messages), sent: converted(reduced.messages),
     });
     return reduced;
@@ -8282,7 +8283,7 @@ export class DesktopAgentRuntime {
     retentionMode: CompactionRetentionMode,
     snapshot?: CompactionSnapshot,
   ): Promise<CheckpointBuild> {
-    const entries = snapshot?.entries ?? structuredClone(this.entriesWithCompaction());
+    const entries = snapshot?.entries ?? cloneSnapshot(this.entriesWithCompaction());
     const requestSnapshot = snapshot ? snapshot.request : this.lastCompactionRequest;
     const summaryModel = this.thinkingLevel === "omit" ? omitThinkingModel(this.model) : this.model;
     const throughMessageId =
@@ -10101,6 +10102,26 @@ export class DesktopAgentRuntime {
     // enclosing run has unwound; a slow/non-cooperative tool may delay this.
     await this.activeRun?.catch(() => undefined);
     await this.pendingCommands.settle();
+  }
+
+  /** Constant-time counters only: never walk/serialize history for sampling. */
+  getMemoryDiagnostics() {
+    return {
+      sessionId: this.sessionId,
+      historyEntries: this.fullEntries.length,
+      transcriptMessages: this.transcriptHistory.length,
+      requestMessages: this.lastCompactionRequest?.context.messages.length ?? 0,
+      lineageMessages: this.compactionRequestLineage?.source.length ?? 0,
+      retainedDelegations: this.delegations.size,
+      retainedCommand: this.hasRetainedCommand,
+      trustedExtensions: !!this.extensionRunner,
+      activeRun: !!this.activeRun,
+      activeTools: this.activeToolCalls.size,
+      foregroundCompaction: this.compactionInProgress,
+      backgroundCompaction: this.backgroundCompaction
+        ? (this.backgroundCompaction.completedAt === undefined ? "running" : "completed") : "none",
+      canHibernate: this.canHibernate(),
+    };
   }
 
   /** Release only state that can be reconstructed from durable session history. */

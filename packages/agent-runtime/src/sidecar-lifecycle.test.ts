@@ -8,6 +8,7 @@ const harness = vi.hoisted(() => ({
   dispose: vi.fn(),
   idle: true,
 }));
+vi.mock("./memory-diagnostics.js", () => ({ startMemoryDiagnostics: () => () => {} }));
 vi.mock("@asterdesk/shared", async (original) => ({
   ...await original<typeof import("@asterdesk/shared")>(),
   readNdjsonLines: (_input: unknown, receive: (line: string) => Promise<void>) => { harness.receive = receive; },
@@ -39,6 +40,7 @@ describe("sidecar lifecycle admission", () => {
   it.each(["agent.abort", "agent.disposeSession"])("%s waits for restore but can cancel long compaction", async (method) => {
     const beforeExit = process.listeners("exit");
     const beforeRejection = process.listeners("unhandledRejection");
+    const beforeStdinEnd = process.stdin.listeners("end");
     vi.resetModules();
     const writes: string[] = [];
     vi.spyOn(process.stdout, "write").mockImplementation((chunk) => { writes.push(String(chunk)); return true; });
@@ -78,6 +80,7 @@ describe("sidecar lifecycle admission", () => {
       compaction.resolve();
       for (const listener of process.listeners("exit")) if (!beforeExit.includes(listener)) process.removeListener("exit", listener);
       for (const listener of process.listeners("unhandledRejection")) if (!beforeRejection.includes(listener)) process.removeListener("unhandledRejection", listener);
+      for (const listener of process.stdin.listeners("end")) if (!beforeStdinEnd.includes(listener)) process.stdin.removeListener("end", listener as () => void);
     }
   });
 });

@@ -1540,3 +1540,22 @@ supported HTTP/HTTPS/SOCKS5/DIRECT route per request, preserves streaming reques
 bodies, and retains this routing during transport rebuilds. Failed resolution is
 an error, not permission to connect directly. Headless hosts without a registered
 resolver keep their existing environment behavior.
+
+
+### Session snapshot memory and diagnostics (2026-11-20)
+
+Normal request lineage, cached request capture and foreground/background
+compaction snapshots isolate mutable containers before any await. Immutable
+text/image strings may be shared in memory; provider-facing content, image bytes,
+reasoning signatures, tool schemas, aliases and checkpoint boundaries remain
+unchanged. Non-data extension values retain native structured-clone behavior,
+including rejection of non-cloneable values. No historical records are rewritten.
+
+Loaded sidecars emit a metadata-only memory sample to stderr at most once per
+minute. It includes worker PID, V8 heap limit, heap/RSS/external allocations and
+per-session constant-time history/request/delegate counters, compaction state,
+retained-command/extension flags and hibernation eligibility. It does not walk
+history, estimate context, log content/credentials, force GC or replay work.
+Backpressured diagnostic writes are skipped. The timer does not keep a process
+alive and stops on input closure/exit. These samples do not impose a global memory
+budget or discard resumable state to make idle workers eligible for release.
