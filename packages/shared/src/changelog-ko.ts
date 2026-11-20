@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const koEntries: ChangelogEntry[] = [
   {
+    version: "0.16.10",
+    date: "2026-11-20",
+    highlights: [
+      "세션별 작업 프로세스를 격리하고 긴 대화 로딩과 컨텍스트 압축의 메모리 사용량을 줄였습니다.",
+      "압축 실패와 재시도 시 진행 표시의 위치를 유지하고 하위 에이전트의 연속 대화와 도구 그룹 표시를 개선했습니다.",
+      "프록시 라우팅과 모델 서비스 오류 복구를 개선하고 Windows 알림 아이콘을 통일했으며 선택적 알림음을 지원합니다.",
+      "데스크톱과 모바일의 채팅 구성 요소를 공유하고 브라우저 세션 격리를 개선했으며 Computer Use 0.5.12를 통합했습니다.",
+    ],
+  },
+  {
     version: "0.16.9",
     date: "2026-11-10",
     highlights: [

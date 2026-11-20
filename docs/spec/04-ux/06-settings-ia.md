@@ -798,3 +798,8 @@ the current window width:
 | Card radius | ~14px elevated stroke |
 | Toggle | **32×20** thumb 16, neutral accent on (not green) |
 | Open-target pill | leading VS Code glyph |
+
+
+The About application row displays the runtime application name and version,
+with protocol and host versions below. It must not append a hard-coded build
+version badge that can disagree with the installed application version.

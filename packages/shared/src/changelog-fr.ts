@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.16.10",
+    date: "2026-11-20",
+    highlights: [
+      "Isolation des processus de session et réduction de la mémoire utilisée pour charger les longues conversations et compacter le contexte.",
+      "La progression du compactage reste au même endroit après un échec ou une nouvelle tentative ; amélioration des conversations avec les sous-agents et des groupes d’outils.",
+      "Amélioration du routage proxy, de la récupération des erreurs du fournisseur et des notifications Windows avec des icônes cohérentes et des sons facultatifs.",
+      "Composants de chat partagés entre ordinateur et téléphone, meilleure isolation des sessions du navigateur et intégration de Computer Use 0.5.12.",
+    ],
+  },
+  {
     version: "0.16.9",
     date: "2026-11-10",
     highlights: [

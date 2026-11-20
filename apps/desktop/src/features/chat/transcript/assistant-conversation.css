@@ -5,7 +5,7 @@
   min-width: 0;
   padding: 10px 14px;
   line-height: var(--leading-chat);
-  border-radius: 5px 18px 18px 18px;
+  border-radius: var(--radius-message-tail) var(--radius-lg-plus) var(--radius-lg-plus) var(--radius-lg-plus);
   background: var(--ds-bg-secondary);
   color: var(--ds-text-primary);
   overflow-wrap: anywhere;

@@ -2,6 +2,16 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.16.10",
+    date: "2026-11-20",
+    highlights: [
+      "Oturum çalışanlarını yalıtın; uzun konuşmaları yüklerken ve bağlamı sıkıştırırken bellek kullanımını azaltın.",
+      "Hata ve yeniden denemelerde sıkıştırma ilerlemesini aynı yerde tutun; alt ajan konuşmalarını ve araç gruplarını iyileştirin.",
+      "Proxy yönlendirmesini, sağlayıcı hatalarından kurtarmayı ve tutarlı simgeler ile isteğe bağlı sesler sunan Windows bildirimlerini iyileştirin.",
+      "Masaüstü ve telefonda ortak sohbet bileşenleri kullanın; tarayıcı oturumlarını daha iyi yalıtın ve Computer Use 0.5.12 entegrasyonundan yararlanın.",
+    ],
+  },
+  {
     version: "0.16.9",
     date: "2026-11-10",
     highlights: [

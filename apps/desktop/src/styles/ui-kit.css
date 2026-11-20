@@ -14,7 +14,7 @@
   max-width: calc(100vw - 16px);
   transform: translate(-50%, -100%);
   border: 1px solid var(--ds-border-default);
-  border-radius: 4px;
+  border-radius: var(--radius-3xs);
   background: var(--ds-bg-elevated-opaque);
   box-shadow: var(--ds-raised-shadow);
   padding: 6px 10px;

@@ -22,7 +22,7 @@
   color: var(--ds-accent-foreground);
   font-size: var(--text-xs);
   font-weight: var(--font-weight-semibold);
-  line-height: 1;
+  line-height: var(--leading-none);
 }
 
 /* -------------------------------------------------------------------------
@@ -448,7 +448,7 @@
   color: var(--ds-purple);
   font-size: var(--text-2xs);
   font-weight: var(--font-weight-medium);
-  line-height: 18px;
+  line-height: var(--leading-row);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

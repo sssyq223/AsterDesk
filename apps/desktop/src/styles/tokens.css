@@ -35,6 +35,7 @@
   --accent-400: #ffffff;
   --accent-900: #303030;
 
+  --ds-dialog-overlay: rgba(0, 0, 0, .3);
   --ds-bg-primary: var(--gray-900);
   --ds-settings-rail-bg: var(--ds-bg-under);
   --ds-bg-sidebar: var(--ds-settings-rail-bg, var(--ds-bg-under));
@@ -390,6 +391,8 @@
   --radius-hairline: 2px;
   --radius-3xs: 4px;
   --radius-2xs: 6px;
+  --radius-message-tail: 5px;
+  --radius-xs-plus: 9px;
   --radius-xs: 8px;
   --radius-sm: 10px;
   --radius-md: 12px;
@@ -447,12 +450,14 @@
   --leading-relaxed: 1.5;
   --leading-chat: 1.55;
   --leading-prose: 1.6;
+  --leading-loose: 1.7;
   /* Shared vertical rhythm between transcript rows and execution states. */
   --chat-transcript-gap: 8px;
   --leading-row: calc(18px * var(--font-scale)); /* sidebar thread titles */
   /* Fixed-size native/browser chrome and commit SVG alignment. */
   --radius-favicon: 3px;
   --text-browser-badge: 10px;
+  --text-notification-badge: 8px;
   --text-branch-chip: 12px;
   --leading-browser-badge: 14px;
   --leading-git-graph: 22px;

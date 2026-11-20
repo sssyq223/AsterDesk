@@ -4,11 +4,11 @@
   margin: 0;
   color: var(--ds-text-secondary);
   font-size: var(--text-sm, 14px);
-  line-height: 1.7;
+  line-height: var(--leading-loose);
 }
 .assistant-toolbar-settings {
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-xs);
   background: transparent;
   padding: 5px 8px;
   font: inherit;
@@ -28,7 +28,7 @@
   margin: auto;
   padding: 28px;
   border: 1px solid var(--ds-border-default);
-  border-radius: 20px;
+  border-radius: var(--radius-xl);
   background: var(--ds-bg-primary);
   color: var(--ds-text-primary);
   box-shadow: 0 24px 80px #0003;
@@ -45,7 +45,7 @@
   padding: 16px;
   margin: 0 0 10px;
   border: 1px solid var(--ds-border-default);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
 }
 .assistant-environment-option.is-selected { background: var(--ds-bg-secondary); border-color: var(--ds-text-muted); }
 .assistant-environment-option.is-unavailable { opacity: .5; }
