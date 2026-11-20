@@ -82,7 +82,16 @@ export function contrastText(hex: string): string {
 const prefixes: Record<AppearanceTarget, string> = {
   userMessageColor: "user", sessionMessageColor: "session", sidebarColor: "sidebar",
 };
-export function applyAppearanceColors(root: HTMLElement, settings?: Pick<AppSettings, AppearanceTarget> | null): void {
+type AppearanceRoot = {
+  dataset: { theme?: string };
+  style: {
+    setProperty(name: string, value: string): void;
+    removeProperty(name: string): void;
+  };
+  toggleAttribute(name: string, force: boolean): unknown;
+};
+
+export function applyAppearanceColors(root: AppearanceRoot, settings?: Pick<AppSettings, AppearanceTarget> | null): void {
   // Keep the user's choices, but let dark/system-dark/plugin-dark themes own
   // all surfaces. Reapplying after a theme change restores the light palette.
   const colors = root.dataset?.theme === "dark" ? undefined : settings;

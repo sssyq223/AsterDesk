@@ -9,6 +9,7 @@ const {browserPluginTab,switchWorkPanelContextState}=await import('../src/lib/wo
 const {api}=await import('../src/lib/api.ts');
 const {IPC}=await import('@asterdesk/shared');
 const {commitWorkPanelPresentation}=await import('../src/lib/work-panel-presentation.ts');
+const {BrowserActivity}=await import('../electron/main/browser-activity.ts');
 const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
 function fixture(){
  let state={activeSessionId:'A',workPanelOpen:false,workPanelTabs:[],activeWorkPanelTabId:null,workPanelContexts:{},workPanelFileRequest:null,subagentPanel:null};
@@ -89,7 +90,7 @@ test('session layout disables dock motion without changing manual animation rule
 });
 
 test('an obsolete session restore cannot navigate the newly selected page',async()=>{
- const {BrowserHost}=load(read('../electron/main/browser-host.ts'),{'./browser-cdp':{BrowserCdp:class{}},'./browser-tab-plan':{}});
+ const {BrowserHost}=load(read('../electron/main/browser-host.ts'),{'./browser-cdp':{BrowserCdp:class{}},'./browser-tab-plan':{},'./browser-activity':{BrowserActivity}});
  const calls=[],pages=new Set(['tab-B']);let active,release;
  const waiting=new Promise(r=>release=r);
  const pane={adoptPending:()=>false,setTabId:id=>{active=id;},hasPage:()=>pages.has(active),getState:()=>null,setVisible:()=>{},disposeTab:id=>pages.delete(id),navigateAndWait:async(url,root,timeout,tabId)=>{calls.push({url,tabId});pages.add(tabId??active);}};

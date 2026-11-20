@@ -6,6 +6,7 @@ import { resolve, dirname } from 'node:path';
 import { EventEmitter } from 'node:events';
 import vm from 'node:vm';
 import ts from 'typescript';
+import * as appearanceColors from '@asterdesk/shared/appearance-colors';
 
 const nativeRequire = createRequire(import.meta.url);
 function fixture() {
@@ -57,7 +58,7 @@ function fixture() {
     const code = ts.transpileModule(readFileSync(file, 'utf8'), { compilerOptions: {
       target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true,
     } }).outputText;
-    const require = name => name === './work-panel-surface' ? { workPanelSurfaces: surfaces } : name === 'electron' ? electron : name.startsWith('.')
+    const require = name => name === '@asterdesk/shared/appearance-colors' ? appearanceColors : name === './work-panel-surface' ? { workPanelSurfaces: surfaces } : name === 'electron' ? electron : name.startsWith('.')
       ? load(resolve(dirname(file), /\.(ts|json)$/.test(name) ? name : name + '.ts')) : nativeRequire(name);
     vm.runInThisContext(`(function(require,module,exports){${code}\n})`, { filename: file })(require, module, module.exports);
     return module.exports;
