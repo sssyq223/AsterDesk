@@ -682,6 +682,22 @@ terminal event (the OpenAI SDK aborts the underlying request when the
 consumer stops iterating). Drop the patch once a pi-ai release includes the
 fix.
 
+### 16.2 Hosted-search replay token estimation (pi-ai patch)
+
+The hosted-search adapter patch adds assistant content blocks beyond text,
+thinking, and function calls. The provider SDK token estimator must branch on
+`toolCall` explicitly; a `hostedSearch` replay block has no function name or
+arguments. Estimate provider extension blocks from their serialized content and
+images using the existing image allowance, without changing the original replay
+payload. Keep ordinary text/thinking/function-call accounting unchanged.
+
+This must also work after compaction introduces a newer summary timestamp and
+invalidates earlier token usage, forcing the SDK to estimate retained history.
+Test the actual `streamSimple` request path as well as the estimator: request
+construction must reach the mocked transport and complete normally. Never delete
+search records from saved sessions as a workaround. The fix remains in the
+existing pnpm pi-ai patch until the upstream estimator supports extension blocks.
+
 ## 17. Multi-provider product rules
 
 1. Multiple providers of the same `vendorKey` are allowed and independent (for
