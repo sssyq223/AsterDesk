@@ -1,4 +1,3 @@
-import { notificationFailureBody } from "../../lib/notification-copy";
 import { applyAppearanceColors } from "../../lib/appearance-colors";
 import {
   type AppMenuCommand,
@@ -765,30 +764,8 @@ export function useAppShellRuntime() {
       }
     });
     const offNotificationChanged = api.onNotificationChanged((notification) => {
-      const announceReport = useAppStore.getState().receiveNotification(notification);
-      // Share the in-app ID dedupe, including read updates and inbox replays.
-      if (notification.assistantReport && !announceReport) return;
-      const failed = notification.kind === "task.failed";
-      const title = notification.assistantReport
-        ? t("notifications.assistantReport")
-        : t(
-          failed ? "notifications.failedTitle" : "notifications.completedTitle",
-          { sessionTitle: notification.sessionTitle },
-        );
-      const body = notification.assistantReport
-        ? t("notifications.assistantReportBody")
-        : failed
-          ? notificationFailureBody(t, notification.errorCode)
-          : t("notifications.completedBody");
-      void api
-        .showNativeNotification({
-          id: notification.id,
-          sessionId: notification.sessionId,
-          kind: "task",
-          title,
-          body,
-        })
-        .catch(() => undefined);
+      // Native delivery belongs to Main, including when this renderer is suspended.
+      useAppStore.getState().receiveNotification(notification);
     });
     const offReminder = api.onAssistantReminderDelivered(createReminderDeliveryHandler({
       update: updater => useAppStore.setState(state => updater(state)),

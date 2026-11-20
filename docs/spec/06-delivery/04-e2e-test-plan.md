@@ -4460,7 +4460,7 @@ identify the platform validation still needed.
 - **Milestone**: M5
 - **Status**: Draft
 
-#### E2E-065: Native task notifications are unfocused-only and activate sessions
+#### E2E-065: Native task notifications survive renderer loss and activate sessions
 
 - **Preconditions**: Native notifications are supported; sessions A and B
   exist; the main window can be focused, unfocused, hidden, and minimized. A
@@ -4473,9 +4473,10 @@ identify the platform validation still needed.
   Unfocus the app and abort a turn. 7) Repeat with native delivery suppressed
   by the OS. 8) On Windows, inspect the native notification attribution,
   notification-settings entry, taskbar group, installed executable, and Start
-  menu shortcut.
-- **Expected**: Focused-current A creates neither inbox row, terminal sidebar mark, nor native banner.
-  Focused-background B creates an inbox row without a native banner. Unfocused
+  menu shortcut. 9) Reload or detach the renderer while a turn completes.
+  10) Deliver the same notification ID twice, then a new turn ID. 11) Enable OS
+  notification sound and listen to a completion; repeat with OS sound disabled.
+- **Expected**: Focused-current A, focused-background B, unfocused
   current A and the minimized failure each create one durable row and one
   localized native notification. Clicking restores, shows, and focuses the
   main window before activating the matching session, including after the
@@ -4483,14 +4484,35 @@ identify the platform validation still needed.
   currently selected session. Abort shows neither surface. OS suppression does
   not lose the durable row or surface a misleading app error. Every inspected
   Windows system surface identifies `AsterDesk`; no stock Electron application
-  name or identity is exposed.
+  name or identity is exposed. The icon matches the application icon. Delivery
+  does not require a renderer listener. Duplicate IDs produce one native request;
+  new outcomes remain independent. The system sound is requested once per native
+  notification and honors OS audio/Do Not Disturb settings. Unconfirmed delivery
+  appears in diagnostics without exposing message bodies. Isolated/development
+  runs must not change production shortcuts.
 - **Specs linked**: `03-runtime/01-ipc-protocol.md`,
   `04-ux/07-ui-design-system.md`, `04-ux/09-interaction-patterns.md`,
   `08-meta/decisions-log.md` (D117/D141)
 - **Acceptance**: C (turn completion), Quality
 - **Milestone**: M5
-- **Status**: Source-contract covered (`notification-contract.test.mjs`); packaged
-  Windows Action Center activation remains runner validation; full UI scenario Draft
+- **Status**: Main delivery, localization, branding and IPC integration are covered
+  by targeted Node tests; packaged Windows appearance, audible sound and Action
+  Center activation remain manual acceptance; full UI scenario Draft
+
+#### E2E-065b: Notification inbox stays actionable during refresh
+
+- **Steps**: Seed cached failure notifications; hold `notification.list` pending
+  and open the bell. Activate a row before resolving the refresh. Close/reopen,
+  reject the old request and resolve the new one while another row has keyboard
+  focus. Hold a bulk mark-read operation pending and activate a row. Reject a
+  current refresh and retry navigation.
+- **Expected**: Cached rows are never disabled by refresh or bulk-action state;
+  bulk controls prevent duplicate writes. Opening focuses an available row;
+  late completion does not move focus. Closed requests do not show stale errors;
+  current failures show the existing error toast and leave rows actionable.
+- **Validation**: Isolated real React component fixture
+  `apps/desktop/test/fixtures/notification-center-refresh-check.cjs`; no real
+  profile, Host, model, or external message is used.
 
 #### E2E-066: Provider model catalog survives restart and offline refresh
 

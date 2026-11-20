@@ -255,11 +255,9 @@ export function registerIpcHandlers(dependencies: RegisterIpcDependencies) {
   registerNotificationIpc({
     registrar,
     getHost,
-    getMainWindow,
-    getViewingSessionId: getNotificationViewingSessionId,
     setViewingSessionId: setNotificationViewingSessionId,
-    sendToRenderer,
     refreshTaskbarBadge,
+    showNativeNotification: dependencies.showNativeNotification,
   });
   registerManualContinuationIpc({
     registrar, getHost, getViewingSessionId: getNotificationViewingSessionId,

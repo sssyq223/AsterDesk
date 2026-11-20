@@ -100,7 +100,7 @@ export function NotificationCenter({
     return () => window.removeEventListener(MEMORY_CONFIRM_EVENT, onConfirm);
   }, []);
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [toolbarBusy, setToolbarBusy] = useState(false);
   const [filter, setFilter] = useState<NotificationFilter>("all");
   const [popoverPos, setPopoverPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -147,21 +147,24 @@ export function NotificationCenter({
 
   useEffect(() => {
     if (!open) return;
-    setBusy(true);
+    let active = true;
+    // Cached rows remain actionable while the Host refresh is pending. Focus
+    // once on opening, never when a delayed refresh eventually completes.
+    const frame = requestAnimationFrame(() => {
+      const popover = popoverRef.current;
+      const target = popover?.querySelector<HTMLButtonElement>(".notification-item.unread")
+        ?? popover?.querySelector<HTMLButtonElement>(".notification-item")
+        ?? popover?.querySelector<HTMLButtonElement>(".notification-filter.active");
+      target?.focus();
+    });
     void refreshNotifications()
-      .catch(() =>
-        showToast(t("notifications.actionFailed"), { variant: "error" }),
-      )
-      .finally(() => {
-        setBusy(false);
-        requestAnimationFrame(() => {
-          popoverRef.current
-            ?.querySelector<HTMLButtonElement>(
-              ".notification-item.unread, .notification-item, .notification-filter.active",
-            )
-            ?.focus();
-        });
+      .catch(() => {
+        if (active) showToast(t("notifications.actionFailed"), { variant: "error" });
       });
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+    };
   }, [open, refreshNotifications, showToast, t]);
 
   useEffect(() => {
@@ -214,14 +217,14 @@ export function NotificationCenter({
   };
 
   const runToolbarAction = async (action: () => Promise<void>) => {
-    setBusy(true);
+    setToolbarBusy(true);
     try {
       await action();
       focusActiveFilter();
     } catch {
       showToast(t("notifications.actionFailed"), { variant: "error" });
     } finally {
-      setBusy(false);
+      setToolbarBusy(false);
     }
   };
 
@@ -299,7 +302,7 @@ export function NotificationCenter({
                 className="notification-action"
                 tooltip={t("notifications.markAllRead")}
                 ariaLabel={t("notifications.markAllRead")}
-                disabled={busy || unreadCount === 0}
+                disabled={toolbarBusy || unreadCount === 0}
                 onClick={() => void runToolbarAction(markAllNotificationsRead)}
               >
                 <IconCheckCheck size={15} aria-hidden />
@@ -309,7 +312,7 @@ export function NotificationCenter({
                 className="notification-action"
                 tooltip={t("notifications.clearAll")}
                 ariaLabel={t("notifications.clearAll")}
-                disabled={busy || notifications.length === 0}
+                disabled={toolbarBusy || notifications.length === 0}
                 onClick={() => void runToolbarAction(clearNotifications)}
               >
                 <IconTrash size={15} aria-hidden />
@@ -357,7 +360,6 @@ export function NotificationCenter({
                       type="button"
                       className={`notification-item ${notification.readAt ? "" : "unread"}`}
                       data-notification-id={notification.id}
-                      disabled={busy}
                       onClick={() => void activateNotification(notification)}
                     >
                       <span

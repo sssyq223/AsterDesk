@@ -1,3 +1,4 @@
+import { applicationIconPath } from "../notification-branding";
 import { workPanelGuestBackend, workPanelSurfaces } from "../work-panel-surface";
 import { app, BrowserWindow, Menu, nativeImage, nativeTheme, screen, type Tray } from "electron";
 import { execFileSync } from "node:child_process";
@@ -38,16 +39,6 @@ import {
 import { readWindowState, writeWindowState } from "../window-preferences";
 import { applyMainWindowPinned } from "../window-topmost";
 import { suppressLinuxFramelessSystemMenu } from "../frameless-system-menu";
-
-function windowsIconPath(): string | undefined {
-  if (process.platform !== "win32") return undefined;
-
-  const resourceRoot = app.isPackaged
-    ? process.resourcesPath
-    : join(app.getAppPath(), "build");
-  const iconPath = join(resourceRoot, app.isPackaged ? "app-icon.ico" : "icon.ico");
-  return existsSync(iconPath) ? iconPath : undefined;
-}
 
 export type WindowLifecycleState = {
   mainWindow: BrowserWindow | null;
@@ -202,7 +193,7 @@ export async function createWindow({
         }),
     ...(process.platform === "win32"
       ? {
-          icon: windowsIconPath(),
+          icon: applicationIconPath(),
         }
       : {}),
     webPreferences: {
@@ -233,7 +224,7 @@ export async function createWindow({
   });
   workPanelSurfaces.setWindow(window);
   if (process.platform === "win32") {
-    const iconPath = windowsIconPath();
+    const iconPath = applicationIconPath();
     if (iconPath) {
       const icon = nativeImage.createFromPath(iconPath);
       if (!icon.isEmpty()) window.setIcon(icon);

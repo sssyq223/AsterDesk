@@ -5,30 +5,26 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import vm from "node:vm";
 
-// Execute the production IPC handler with only Electron and timer boundaries
-// replaced. Tracking the module's retained set makes lifetime observable.
+// Execute the Main-owned delivery service with native and timer boundaries
+// replaced. Tracking its retained set makes timeout ownership observable.
 function fixture() {
-  const instances = [], retained = [], timers = new Map(), handlers = new Map();
+  const instances = [], retained = [], timers = new Map();
   class Notification extends EventEmitter {
     static isSupported() { return true; }
     constructor() { super(); instances.push(this); }
     show() {}
   }
-  const source = stripTypeScriptTypes(readFileSync(new URL("../electron/main/ipc/notification-ipc.ts", import.meta.url), "utf8"))
-    .replace(/import[\s\S]*?from\s+["'][^"']+["'];/g, "")
-    .replace("export function registerNotificationIpc", "function registerNotificationIpc");
-  const context = { SystemNotification: Notification,
-    IPC: { invoke: new Proxy({}, { get: (_o, key) => key }), event: {} },
-    shouldShowNativeNotification: () => true,
+  const source = stripTypeScriptTypes(readFileSync(new URL("../electron/main/native-notification-delivery.ts", import.meta.url), "utf8"))
+    .replace("export function createNativeNotificationDelivery", "function createNativeNotificationDelivery");
+  const context = {
     Set: class extends Set { constructor(...args) { super(...args); retained.push(this); } },
     setTimeout: fn => { const id = timers.size + 1; timers.set(id, fn); return id; },
     clearTimeout: id => timers.delete(id), console: { warn() {} } };
-  vm.runInNewContext(source + "\nthis.register = registerNotificationIpc;", context);
-  context.register({ registrar: { handle: (id, fn) => handlers.set(id, fn) },
-    getHost: () => null, getMainWindow: () => ({ isDestroyed: () => false, isVisible: () => true, isFocused: () => true }),
-    getViewingSessionId: () => "s", setViewingSessionId() {}, sendToRenderer() {} });
+  vm.runInNewContext(source + "\nthis.create = createNativeNotificationDelivery;", context);
+  const delivery = context.create({ supported: () => true, allowed: () => true,
+    icon: () => undefined, create: () => new Notification(), activate() {}, log() {} });
   return { instances, retained: retained[0], timers,
-    show: () => handlers.get("notificationShowNative")({ id: "n", sessionId: "s", title: "Fixture" }) };
+    show: () => delivery.show({ id: "n", sessionId: "s", kind: "task", title: "Fixture", body: "" }) };
 }
 
 test("native delivery timeout releases the retained instance and does not replay", async () => {

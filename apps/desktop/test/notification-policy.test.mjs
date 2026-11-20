@@ -58,7 +58,7 @@ test("shows focused task banners for completion feedback", () => {
   );
 });
 
-test("shows task banners only when the window is unfocused", () => {
+test("also shows task banners when the window is unfocused or hidden", () => {
   assert.equal(
     shouldShowNativeNotification({
       kind: "task",
