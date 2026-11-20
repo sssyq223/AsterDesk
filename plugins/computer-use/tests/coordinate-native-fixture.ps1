@@ -16,6 +16,8 @@ public class CoordinateFixture : Form {
   string dir; int count=0; Form cover; Timer timer;
   public CoordinateFixture(string directory) {
     dir=directory; Text="AsterDesk isolated coordinate fixture";
+    // Keep synthetic clicks on the owned fixture even when a user app is topmost.
+    TopMost=true;
     AutoScaleMode=AutoScaleMode.None; StartPosition=FormStartPosition.Manual;
     Bounds=new Rectangle(100,120,1400,850); BackColor=Color.White;
     timer=new Timer(); timer.Interval=50;
