@@ -14,14 +14,20 @@
       "types": "./dist/transcript.d.ts",
       "import": "./dist/transcript.js"
     },
+    "./tool-display": {
+      "types": "./dist/tool-display.d.ts",
+      "import": "./dist/tool-display.js"
+    },
     "./messages.css": "./src/messages.css"
   },
   "peerDependencies": {
+    "lucide-react": "^1.31.0",
     "react": "^19.2.8"
   },
   "devDependencies": {
-    "react": "^19.2.8",
     "@types/react": "^19.2.18",
+    "lucide-react": "^1.31.0",
+    "react": "^19.2.8",
     "typescript": "^5.9.3"
   },
   "scripts": {

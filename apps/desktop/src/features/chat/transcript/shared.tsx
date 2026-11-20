@@ -365,69 +365,9 @@ export const TOOL_RUNNING_KEYS: Record<ToolAction, string> = {
   use: "chat.toolUsing",
 };
 
-function BrowserSiteIcon({ favicon }: { favicon?: string }) {
-  const [failed, setFailed] = useState(false);
-  if (!favicon || failed) return <IconGlobe size={15} aria-hidden />;
-  return (
-    <img
-      className="tool-row-site-favicon"
-      src={favicon}
-      alt=""
-      aria-hidden
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-    />
-  );
-}
-
-export function ToolActionIcon({
-  action,
-  sessionAction,
-  processAction,
-  browserAction,
-  favicon,
-}: {
-  action: ToolAction;
-  sessionAction?: SessionTaskAction | null;
-  processAction?: ReturnType<typeof getProcessToolAction>;
-  /** Browser calls are classified as fetch for summaries, but deserve the
-   * browser glyph so the transcript makes the operation source obvious. */
-  browserAction?: BrowserToolAction | null;
-  favicon?: string;
-}) {
-  const props = { size: 15, "aria-hidden": true };
-  if (processAction === "start") return <IconSquarePlay {...props} />;
-  switch (sessionAction) {
-    case "wait": return <IconClock {...props} />;
-    case "spawn": return <IconNetwork {...props} />;
-    case "send": return <IconSend {...props} />;
-    case "accept": return <IconClipboardCheck {...props} />;
-  }
-  if (browserAction) return <BrowserSiteIcon favicon={favicon} />;
-  switch (action) {
-    case "read":
-      return <IconFileText {...props} />;
-    case "view-image":
-      return <IconImages {...props} />;
-    case "list":
-      return <IconFolder {...props} />;
-    case "search":
-      return <IconSearch {...props} />;
-    case "write":
-    case "edit":
-      return <IconPencil {...props} />;
-    case "run":
-      return <IconCommandTerminal {...props} />;
-    case "fetch":
-      return <IconGlobe {...props} />;
-    case "fork":
-      return <IconBranch {...props} />;
-    case "delegate":
-      return <IconBot {...props} />;
-    default:
-      return <IconWrench {...props} />;
-  }
-}
+/* Glyph rendering is shared with the remote transcript (chat-ui). Keep this
+   re-export so desktop call sites and behaviour stay unchanged. */
+export { ToolActionIcon } from "@asterdesk/chat-ui/transcript";
 
 /**
  * Automatic disclosure is deliberately separate from user disclosure state.

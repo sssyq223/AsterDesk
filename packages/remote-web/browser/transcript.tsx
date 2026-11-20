@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { RemoteAttachment } from "./attachment-image";
 import { mobileToolName } from "../src/tool-label";
 import { flushSync } from "react-dom";
-import { MessageFrame, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button } from "@asterdesk/chat-ui/transcript";
+import { MessageFrame, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button, ToolActionIcon, getToolAction } from "@asterdesk/chat-ui/transcript";
 import type { AskToolQuestion } from "@asterdesk/shared";
 import "@asterdesk/chat-ui/messages.css";
 import "./transcript.css";
@@ -63,7 +63,7 @@ function ToolDetails({ message }: { message: Message }) {
  const [open, setOpen] = useState(false);
  const stringify = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
  return <ToolRowView className={`tool-row status-${message.isError ? 'error' : message.toolStatus || 'success'}${open ? ' open' : ''}`} data-message-id={message.id} role="region" aria-label={mobileToolName(message.toolName)} detailsId={'tool-' + message.id}
-   header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-name">{mobileToolName(message.toolName)}</span><span className="tool-row-caret"><Chevron /></span><span className="tool-row-status">{message.toolStatus === 'running' ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
+   header={<div className="tool-row-head"><button className="tool-row-header" type="button" aria-expanded={open} aria-controls={'tool-' + message.id} onClick={() => setOpen(!open)}><span className="tool-row-icon"><ToolActionIcon action={getToolAction(message.toolName)} /></span><span className="tool-row-name">{mobileToolName(message.toolName)}</span><span className="tool-row-caret"><Chevron /></span><span className="tool-row-status">{message.toolStatus === 'running' ? '运行中' : message.isError ? '失败' : '已完成'}</span></button></div>}
    details={open ? <>{message.toolArgs !== undefined ? <><div>参数</div><pre>{stringify(message.toolArgs)}</pre></> : null}{message.toolResult !== undefined || message.text ? <><div>结果</div><pre>{stringify(message.toolResult ?? message.text)}</pre></> : null}</> : undefined} />;
 }
 function Tools({ messages, props }: { messages: Message[]; props: Props }) {
@@ -71,7 +71,7 @@ function Tools({ messages, props }: { messages: Message[]; props: Props }) {
  const running = messages.some(m => m.toolStatus === 'running' || m.status === 'streaming');
  const actions = [...new Set(messages.map(m => props.toolAction(m.toolName)))];
  return <ActivityGroupView className={`tool-activity-group${open ? ' open' : ''}${running ? ' active' : ''}`} open={open} detailsId={'tools-' + messages[0].id} onToggle={() => setOpen(!open)}
-  header={<><span className="tool-activity-icon" aria-hidden>{running ? <span className="tool-spinner" /> : '⌘'}</span><SharedChatView kind="activity" label={actions.map(a => props.toolLabel(a, running)).join('、')} running={running} /><span className="tool-activity-caret"><Chevron /></span></>}>
+  header={<><span className="tool-activity-icon" aria-hidden>{running ? <span className="tool-spinner" /> : <ToolActionIcon action={getToolAction(messages[0]?.toolName)} size={16} />}</span><SharedChatView kind="activity" label={actions.map(a => props.toolLabel(a, running)).join('、')} running={running} /><span className="tool-activity-caret"><Chevron /></span></>}>
   {messages.map(message => <ToolDetails key={message.id} message={message} />)}
  </ActivityGroupView>;
 }

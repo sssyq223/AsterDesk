@@ -2,6 +2,8 @@ import { Activity, memo, useEffect, useState, type ReactNode, type Ref, type Com
 export { SharedChatView } from "./shared-chat-view.js";
 export { QuestionCard, DecisionReceipt, type DecisionReceiptProps } from "./question-card.js";
 export { Button } from "./button.js";
+export { ToolActionIcon } from "./tool-action-icon.js";
+export * from "./tool-display.js";
 export type Translate = (key: string, options?: Record<string, unknown>) => string;
 type DivProps = ComponentPropsWithRef<"div"> & { [key: `data-${string}`]: string | undefined };
 /** Desktop DOM is authoritative. Slots preserve native rendering/menus without platform imports. */

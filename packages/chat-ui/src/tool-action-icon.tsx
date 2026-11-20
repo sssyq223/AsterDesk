@@ -1,0 +1,121 @@
+﻿import { useState, type CSSProperties } from "react";
+import {
+  Bot,
+  ClipboardCheck,
+  Clock,
+  FileText,
+  Folder,
+  GitFork,
+  Globe2,
+  Images,
+  Network,
+  PencilLine,
+  Search,
+  Send,
+  SquarePlay,
+  Wrench,
+} from "lucide-react";
+import type { BrowserToolAction, SessionTaskAction, ToolAction, getProcessToolAction } from "./tool-display.js";
+
+/**
+ * Single source of truth for transcript tool glyphs: the desktop transcript and
+ * the remote/mobile transcript both render this component, so a glyph change
+ * reaches both platforms instead of drifting between two copies.
+ *
+ * Keys mirror `ToolAction` from ./tool-display.js.
+ */
+const ACTION_GLYPHS = {
+  read: FileText,
+  "view-image": Images,
+  list: Folder,
+  search: Search,
+  write: PencilLine,
+  edit: PencilLine,
+  fetch: Globe2,
+  fork: GitFork,
+  delegate: Bot,
+  use: Wrench,
+} as const;
+
+/**
+ * Lucide sizes are fixed px attributes. Honour the desktop Appearance type scale
+ * (`--font-scale`) the same way `components/icons.tsx` does, and fall back to 1
+ * on platforms that never define it (the remote/mobile transcript).
+ */
+function glyphBox(size: number): CSSProperties {
+  const box = `calc(${size}px * var(--font-scale, 1))`;
+  return { width: box, height: box, flex: "none" };
+}
+
+/** Softer terminal outline with a separated prompt/cursor for run rows. */
+function TerminalGlyph({ size }: { size: number }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={glyphBox(size)}
+      aria-hidden
+    >
+      <rect x="3" y="3.5" width="18" height="17" rx="4.5" />
+      <path d="m7.5 8.5 3 3-3 3" />
+      <path d="M14 15h3" />
+    </svg>
+  );
+}
+
+function SiteGlyph({ favicon, size }: { favicon?: string; size: number }) {
+  const [failed, setFailed] = useState(false);
+  if (!favicon || failed) return <Globe2 size={size} strokeWidth={1.75} aria-hidden style={glyphBox(size)} />;
+  return (
+    <img
+      className="tool-row-site-favicon"
+      src={favicon}
+      alt=""
+      aria-hidden
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+export function ToolActionIcon({
+  action,
+  sessionAction,
+  processAction,
+  browserAction,
+  favicon,
+  size = 15,
+}: {
+  action: ToolAction;
+  sessionAction?: SessionTaskAction | null;
+  processAction?: ReturnType<typeof getProcessToolAction>;
+  /** Browser calls are classified as fetch for summaries, but deserve the
+   * browser glyph so the transcript makes the operation source obvious. */
+  browserAction?: BrowserToolAction | null;
+  favicon?: string;
+  size?: number;
+}) {
+  const glyphSize = size ?? 15;
+  if (processAction === "start") return <SquarePlay size={glyphSize} strokeWidth={1.75} aria-hidden style={glyphBox(glyphSize)} />;
+  switch (sessionAction) {
+    case "wait":
+      return <Clock size={glyphSize} strokeWidth={1.75} aria-hidden style={glyphBox(glyphSize)} />;
+    case "spawn":
+      return <Network size={glyphSize} strokeWidth={1.75} aria-hidden style={glyphBox(glyphSize)} />;
+    case "send":
+      return <Send size={glyphSize} strokeWidth={1.75} aria-hidden style={glyphBox(glyphSize)} />;
+    case "accept":
+      return <ClipboardCheck size={glyphSize} strokeWidth={1.75} aria-hidden style={glyphBox(glyphSize)} />;
+  }
+  if (browserAction) return <SiteGlyph favicon={favicon} size={glyphSize} />;
+  if (action === "run") return <TerminalGlyph size={glyphSize} />;
+  const Glyph = ACTION_GLYPHS[action] ?? Wrench;
+  return <Glyph size={glyphSize} strokeWidth={1.75} aria-hidden style={glyphBox(glyphSize)} />;
+}

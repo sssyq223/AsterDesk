@@ -1,5 +1,9 @@
 import { sidebarScript, sidebarCss } from "./generated/sidebar-bundle.js";
 import { chatView, sharedChatCss, isUserQueuedPrompt, questionAnswerValues, sessionMessageDisplayText } from "@asterdesk/shared";
+// Tool classification is shared with the desktop transcript; the remote client
+// used to keep its own 5-bucket heuristic, which drifted from the desktop's
+// 11 actions and produced different icons/labels for the same tool.
+import { getToolAction } from "@asterdesk/chat-ui/transcript";
 
 export type MobileClientOptions = {
   appVersion: string;
@@ -24,15 +28,17 @@ export function mobileClientHtml(options: MobileClientOptions): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f6f3">
-<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0d0d0d">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#181818">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="/favicon.ico" type="image/svg+xml">
 <link rel="manifest" href="/manifest.webmanifest">
 <title>AsterDesk · ${options.mode === "relay" ? "Remote" : "LAN"}</title>
 <style>
-:root{color-scheme:light;font:14px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;--page:#fff;--surface:#fff;--surface-raised:#f5f5f5;--text:#171717;--muted:#737373;--line:#e5e5e5;--line-strong:#a3a3a3;--button:#171717;--button-text:#fff;--danger:#a63a32;--success:#2f6b45;--warning:#e25507;--status-connected:#2f8a4c;--status-connecting:#d97706;--status-disconnected:#c4473d;--shadow:0 10px 30px #1111110b}*{box-sizing:border-box}[hidden]{display:none!important}html{min-height:100%;background:var(--page)}body{margin:0;min-height:100vh;min-height:100dvh;background:var(--page);color:var(--text);-webkit-tap-highlight-color:transparent}button,input,textarea,select{font:inherit;color:inherit}button{touch-action:manipulation}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--text);outline-offset:2px}main{width:min(100%,620px);margin:auto;padding:calc(8px + env(safe-area-inset-top)) 12px calc(28px + env(safe-area-inset-bottom))}.app-header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;min-height:50px;padding:6px 2px;background:var(--page)}.brand{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:720}.brand-mark{display:block;width:24px;height:24px;object-fit:contain;flex:none}.status{display:inline-flex;align-items:center;gap:6px;min-height:26px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted);font-size:11px;white-space:nowrap}.status:before{content:"";width:6px;height:6px;flex:none;border-radius:50%;background:var(--status-disconnected)}.status.connected:before{background:var(--status-connected)}.status.connecting:before{background:var(--status-connecting);animation:pulse 1s infinite}.status.disconnected:before{background:var(--status-disconnected)}@keyframes pulse{50%{opacity:.25}}.card{margin:8px 0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:var(--shadow)}h1,h2,h3,p{margin:0}h1{font-size:20px;line-height:1.3}h2{font-size:15px}h3{font-size:12px}.muted{margin-top:4px;color:var(--muted);font-size:12px;line-height:1.45}.error,.success{margin-top:8px;font-size:12px}.error{color:var(--danger)}.success{color:var(--success)}input,textarea,select{width:100%;margin:5px 0;padding:10px 11px;border:1px solid var(--line);border-radius:9px;background:var(--surface-raised)}button{min-height:36px;padding:8px 12px;border:1px solid var(--button);border-radius:9px;background:var(--button);color:var(--button-text);font-weight:650;cursor:pointer}button:disabled{cursor:wait;opacity:.5}button.secondary,button.ghost{border-color:var(--line);background:var(--surface);color:var(--text)}button.ghost{min-height:30px;padding:5px 9px;font-size:12px}.pair-action{width:100%;margin-top:5px}.workspace{min-height:calc(100dvh - 20px)}.session-drawer{position:fixed;z-index:30;inset:0 auto 0 0;width:min(88vw,340px);padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));border-right:1px solid var(--line);background:var(--surface);box-shadow:none;overflow-y:auto;transform:translateX(-102%);transition:transform .2s ease,box-shadow .2s ease}.workspace.drawer-open .session-drawer{transform:translateX(0);box-shadow:18px 0 44px #1112}.drawer-scrim{position:fixed;z-index:29;inset:0;border:0;border-radius:0;background:#0005;opacity:0;pointer-events:none;transition:opacity .2s}.workspace.drawer-open .drawer-scrim{opacity:1;pointer-events:auto}.drawer-head,.drawer-actions,.form-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}.drawer-head{margin-bottom:12px}.drawer-actions{margin-bottom:10px}.drawer-actions button{flex:1}.icon-button{display:grid;place-items:center;width:34px;height:34px;min-height:34px;padding:0;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text);font-size:17px}.new-session{margin-bottom:12px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-raised)}.new-session label{display:block;margin-top:6px;color:var(--muted);font-size:11px}.form-actions{margin-top:8px}.form-actions button{flex:1}.project-group{margin-top:6px}.project-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto 16px;align-items:center;gap:8px;width:100%;min-height:42px;padding:8px 9px;border-color:transparent;background:transparent;color:var(--text);text-align:left}.project-toggle:hover,.project-toggle[aria-expanded="true"]{border-color:var(--line);background:var(--surface-raised)}.project-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}.project-count{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}.project-chevron,.chevron{display:grid;place-items:center;width:16px;height:16px;color:var(--muted);line-height:1}.project-chevron{transition:transform .15s ease}.project-chevron svg,.chevron svg{display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.project-toggle[aria-expanded="true"] .project-chevron{transform:rotate(90deg)}.project-sessions{padding:3px 0 5px 10px}.session-list{display:grid;gap:0;list-style:none;padding:0;margin:0}.swipe-row{position:relative;border-radius:9px;overflow:hidden;background:transparent}.swipe-actions{position:absolute;inset:2px 0 2px auto;display:flex;width:var(--swipe-width,76px);border-radius:0 8px 8px 0;overflow:hidden;background:transparent;opacity:0;transition:opacity .08s ease}.swipe-row.open .swipe-actions,.swipe-row.dragging .swipe-actions{opacity:1}.swipe-action{flex:1;min-width:0;min-height:100%;padding:0 7px;border:0;border-radius:0;color:#fff;font-size:12px}.swipe-pin{background:var(--text);color:var(--page)}.swipe-delete{background:var(--danger)}.swipe-content{position:relative;z-index:1;background:transparent;transform:translateX(0);transition:transform .18s ease;touch-action:pan-y;will-change:transform}.swipe-row.open .swipe-content{transform:translateX(calc(-1 * var(--swipe-width,76px)))}.session{display:grid;grid-template-columns:8px minmax(0,1fr) 16px;align-items:center;gap:9px;width:100%;min-height:52px;padding:8px 9px;border:0;border-radius:0;background:transparent;color:var(--text);text-align:left;font-weight:400;cursor:pointer}.project-swipe>.swipe-content{background:var(--surface)}.project-swipe>.swipe-content:hover,.project-swipe>.project-toggle[aria-expanded="true"]{background:var(--surface-raised)}.session-swipe>.swipe-content,.session-swipe>.swipe-content:hover,.session-swipe>.swipe-content.active{background:transparent}.session.active .dot,.session.pinned .dot{background:var(--text)}.session-copy{min-width:0}.session b{display:block;overflow:hidden;font-size:13px;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}.session small{display:block;margin-top:3px;color:var(--muted);font-size:11px}.dot{width:6px;height:6px;border:1px solid var(--text);border-radius:50%;background:transparent}.session.running .dot{border-color:var(--status-connected);background:var(--status-connected);box-shadow:0 0 0 2px color-mix(in srgb,var(--status-connected) 18%,transparent)}.session.waiting_approval .dot,.session.waiting_input .dot{border-color:var(--warning);background:var(--warning)}.session.error .dot{border-color:var(--status-disconnected);background:var(--status-disconnected)}.empty{padding:22px 10px;text-align:center;color:var(--muted);font-size:12px}.conversation{min-height:calc(100dvh - 20px)}.conversation-head{position:sticky;top:50px;z-index:4;display:grid;grid-template-columns:34px minmax(0,1fr) 34px;align-items:center;gap:8px;min-height:48px;padding:6px 0;border-bottom:1px solid var(--line);background:var(--page)}.conversation-head h2{text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.conversation-head .icon-button svg{width:16px;height:16px}.timeline{min-height:220px;padding:0 0 22px;color:var(--text)}.timeline.placeholder{display:grid;place-items:center;text-align:center;color:var(--muted);white-space:pre-wrap}.turn-group{padding:14px 0 16px;border-bottom:1px solid var(--line)}.turn-group:last-child{border-bottom:0}.turn-response{margin-top:6px;padding-left:2px}.message-row{padding:7px 4px}.message-state{margin:0 0 5px;padding:0 4px;color:var(--muted);font-size:11px}.message-text{overflow-wrap:anywhere;line-height:1.62}.markdown-content>*:first-child{margin-top:0}.markdown-content>*:last-child{margin-bottom:0}.markdown-content p{margin:0 0 10px;white-space:pre-wrap}.markdown-content h1,.markdown-content h2,.markdown-content h3,.markdown-content h4,.markdown-content h5,.markdown-content h6{margin:14px 0 7px;line-height:1.35}.markdown-content h1{font-size:1.35em}.markdown-content h2{font-size:1.22em}.markdown-content h3{font-size:1.1em}.markdown-content ul,.markdown-content ol{margin:5px 0 11px;padding-left:22px}.markdown-content li{margin:2px 0}.markdown-content blockquote{margin:8px 0;padding:2px 0 2px 10px;border-left:3px solid var(--line-strong);color:var(--muted)}.markdown-content pre{margin:8px 0 11px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-raised);overflow:auto;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre}.markdown-content :not(pre)>code{padding:1px 4px;border-radius:4px;background:var(--surface-raised);font:12px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace}.markdown-content a{color:inherit;text-decoration:underline;text-underline-offset:2px}.markdown-content hr{margin:12px 0;border:0;border-top:1px solid var(--line)}.message-row.user{display:flex;flex-direction:column;align-items:flex-end;padding-bottom:10px}.message-row.user .message-text{max-width:88%;padding:9px 11px;border-radius:12px 12px 3px 12px;background:var(--button);color:var(--button-text)}.message-row.streaming .message-text:after{content:"";display:inline-block;width:6px;height:13px;margin-left:3px;background:currentColor;vertical-align:-2px;animation:pulse .8s infinite}.thinking-row,.process-row{display:flex;align-items:center;gap:8px;margin:6px 4px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--muted);font-size:12px}.spinner{width:13px;height:13px;border:1.5px solid var(--line-strong);border-top-color:var(--text);border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.elapsed{margin-left:auto;font-variant-numeric:tabular-nums}.tool-row{margin:6px 4px;border:1px solid var(--line);border-radius:9px;background:var(--surface);overflow:hidden}.tool-row summary{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:7px;min-height:38px;padding:7px 9px;cursor:pointer;list-style:none}.tool-row summary::-webkit-details-marker{display:none}.tool-icon{display:grid;place-items:center;width:18px;height:18px;border:1px solid var(--line-strong);border-radius:5px;font-size:10px}.tool-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:650}.tool-state{color:var(--muted);font-size:11px}.tool-body{padding:0 9px 9px}.tool-body pre{max-height:210px;margin:0;padding:8px;border-radius:7px;background:var(--surface-raised);overflow:auto;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.composer{position:fixed;z-index:10;left:50%;bottom:0;width:min(100%,620px);transform:translateX(-50%);padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:color-mix(in srgb,var(--page) 92%,transparent);backdrop-filter:blur(16px)}.composer-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:6px;padding:6px;border:1px solid var(--line);border-radius:11px;background:var(--surface);box-shadow:var(--shadow)}.composer textarea{min-height:36px;max-height:120px;margin:0;padding:8px;border:0;background:transparent;resize:none}.composer-row button{height:36px;min-height:36px;padding-inline:10px}.with-composer{padding-bottom:calc(82px + env(safe-area-inset-bottom))}.toast{position:fixed;z-index:60;left:50%;bottom:calc(82px + env(safe-area-inset-bottom));max-width:calc(100% - 32px);transform:translate(-50%,18px);padding:9px 12px;border:1px solid var(--line-strong);border-radius:9px;background:var(--text);color:var(--page);font-size:12px;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s}.toast.show{opacity:1;transform:translate(-50%,0)}@media(max-width:420px){main{padding-inline:8px}.composer{padding-inline:8px}.composer-row{grid-template-columns:minmax(0,1fr) 48px 48px}.composer-row button{padding-inline:5px}.message-row.user .message-text{max-width:92%}}@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0d0d0d;--surface:#151515;--surface-raised:#1d1d1b;--text:#f2f2ef;--muted:#92928e;--line:#2b2b29;--line-strong:#5b5b57;--button:#f2f2ef;--button-text:#111;--danger:#e08279;--success:#8cc9a2;--warning:#ff8549;--status-connected:#65b77a;--status-connecting:#f0a13d;--status-disconnected:#e27670;--shadow:none}}
+:root{color-scheme:light;font:14px system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;--page:#fff;--surface:#fff;--surface-raised:#f5f5f5;--text:#171717;--muted:#737373;--line:#e5e5e5;--line-strong:#a3a3a3;--mobile-gutter:12px;--button:#171717;--button-text:#fff;--danger:#a63a32;--success:#2f6b45;--warning:#e25507;--status-connected:#2f8a4c;--status-connecting:#d97706;--status-disconnected:#c4473d;--shadow:0 10px 30px #1111110b}*{box-sizing:border-box}[hidden]{display:none!important}html{min-height:100%;background:var(--page)}body{margin:0;min-height:100vh;min-height:100dvh;background:var(--page);color:var(--text);-webkit-tap-highlight-color:transparent}button,input,textarea,select{font:inherit;color:inherit}button{touch-action:manipulation}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--text);outline-offset:2px}main{width:min(100%,620px);margin:auto;padding:calc(8px + env(safe-area-inset-top)) var(--mobile-gutter,12px) calc(28px + env(safe-area-inset-bottom))}.app-header{position:sticky;top:0;z-index:5;display:flex;align-items:center;justify-content:space-between;min-height:50px;padding:6px 2px;background:var(--page)}.brand{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:720}.brand-mark{display:block;width:24px;height:24px;object-fit:contain;flex:none}.status{display:inline-flex;align-items:center;gap:6px;min-height:26px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--muted);font-size:11px;white-space:nowrap}.status:before{content:"";width:6px;height:6px;flex:none;border-radius:50%;background:var(--status-disconnected)}.status.connected:before{background:var(--status-connected)}.status.connecting:before{background:var(--status-connecting);animation:pulse 1s infinite}.status.disconnected:before{background:var(--status-disconnected)}@keyframes pulse{50%{opacity:.25}}.card{margin:8px 0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:var(--shadow)}h1,h2,h3,p{margin:0}h1{font-size:20px;line-height:1.3}h2{font-size:15px}h3{font-size:12px}.muted{margin-top:4px;color:var(--muted);font-size:12px;line-height:1.45}.error,.success{margin-top:8px;font-size:12px}.error{color:var(--danger)}.success{color:var(--success)}input,textarea,select{width:100%;margin:5px 0;padding:10px 11px;border:1px solid var(--line);border-radius:9px;background:var(--surface-raised)}button{min-height:36px;padding:8px 12px;border:1px solid var(--button);border-radius:9px;background:var(--button);color:var(--button-text);font-weight:650;cursor:pointer}button:disabled{cursor:wait;opacity:.5}button.secondary,button.ghost{border-color:var(--line);background:var(--surface);color:var(--text)}button.ghost{min-height:30px;padding:5px 9px;font-size:12px}.pair-action{width:100%;margin-top:5px}.workspace{min-height:calc(100dvh - 20px)}.session-drawer{position:fixed;z-index:30;inset:0 auto 0 0;width:min(88vw,340px);padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));border-right:1px solid var(--line);background:var(--surface);box-shadow:none;overflow-y:auto;transform:translateX(-102%);transition:transform .2s ease,box-shadow .2s ease}.workspace.drawer-open .session-drawer{transform:translateX(0);box-shadow:18px 0 44px #1112}.drawer-scrim{position:fixed;z-index:29;inset:0;border:0;border-radius:0;background:#0005;opacity:0;pointer-events:none;transition:opacity .2s}.workspace.drawer-open .drawer-scrim{opacity:1;pointer-events:auto}.drawer-head,.drawer-actions,.form-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}.drawer-head{margin-bottom:12px}.drawer-actions{margin-bottom:10px}.drawer-actions button{flex:1}.icon-button{display:grid;place-items:center;width:34px;height:34px;min-height:34px;padding:0;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--text);font-size:17px}.new-session{margin-bottom:12px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-raised)}.new-session label{display:block;margin-top:6px;color:var(--muted);font-size:11px}.form-actions{margin-top:8px}.form-actions button{flex:1}.project-group{margin-top:6px}.project-toggle{display:grid;grid-template-columns:minmax(0,1fr) auto 16px;align-items:center;gap:8px;width:100%;min-height:42px;padding:8px 9px;border-color:transparent;background:transparent;color:var(--text);text-align:left}.project-toggle:hover,.project-toggle[aria-expanded="true"]{border-color:var(--line);background:var(--surface-raised)}.project-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}.project-count{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}.project-chevron,.chevron{display:grid;place-items:center;width:16px;height:16px;color:var(--muted);line-height:1}.project-chevron{transition:transform .15s ease}.project-chevron svg,.chevron svg{display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.project-toggle[aria-expanded="true"] .project-chevron{transform:rotate(90deg)}.project-sessions{padding:3px 0 5px 10px}.session-list{display:grid;gap:0;list-style:none;padding:0;margin:0}.swipe-row{position:relative;border-radius:9px;overflow:hidden;background:transparent}.swipe-actions{position:absolute;inset:2px 0 2px auto;display:flex;width:var(--swipe-width,76px);border-radius:0 8px 8px 0;overflow:hidden;background:transparent;opacity:0;transition:opacity .08s ease}.swipe-row.open .swipe-actions,.swipe-row.dragging .swipe-actions{opacity:1}.swipe-action{flex:1;min-width:0;min-height:100%;padding:0 7px;border:0;border-radius:0;color:#fff;font-size:12px}.swipe-pin{background:var(--text);color:var(--page)}.swipe-delete{background:var(--danger)}.swipe-content{position:relative;z-index:1;background:transparent;transform:translateX(0);transition:transform .18s ease;touch-action:pan-y;will-change:transform}.swipe-row.open .swipe-content{transform:translateX(calc(-1 * var(--swipe-width,76px)))}.session{display:grid;grid-template-columns:8px minmax(0,1fr) 16px;align-items:center;gap:9px;width:100%;min-height:52px;padding:8px 9px;border:0;border-radius:0;background:transparent;color:var(--text);text-align:left;font-weight:400;cursor:pointer}.project-swipe>.swipe-content{background:var(--surface)}.project-swipe>.swipe-content:hover,.project-swipe>.project-toggle[aria-expanded="true"]{background:var(--surface-raised)}.session-swipe>.swipe-content,.session-swipe>.swipe-content:hover,.session-swipe>.swipe-content.active{background:transparent}.session.active .dot,.session.pinned .dot{background:var(--text)}.session-copy{min-width:0}.session b{display:block;overflow:hidden;font-size:13px;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}.session small{display:block;margin-top:3px;color:var(--muted);font-size:11px}.dot{width:6px;height:6px;border:1px solid var(--text);border-radius:50%;background:transparent}.session.running .dot{border-color:var(--status-connected);background:var(--status-connected);box-shadow:0 0 0 2px color-mix(in srgb,var(--status-connected) 18%,transparent)}.session.waiting_approval .dot,.session.waiting_input .dot{border-color:var(--warning);background:var(--warning)}.session.error .dot{border-color:var(--status-disconnected);background:var(--status-disconnected)}.empty{padding:22px 10px;text-align:center;color:var(--muted);font-size:12px}.conversation{min-height:calc(100dvh - 20px)}.conversation-head{position:sticky;top:50px;z-index:4;display:grid;grid-template-columns:34px minmax(0,1fr) 34px;align-items:center;gap:8px;min-height:48px;padding:6px 0;border-bottom:1px solid var(--line);background:var(--page)}.conversation-head h2{text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.conversation-head .icon-button svg{width:16px;height:16px}.timeline{min-height:220px;padding:0 0 22px;color:var(--text)}.timeline.placeholder{display:grid;place-items:center;text-align:center;color:var(--muted);white-space:pre-wrap}.turn-group{padding:14px 0 16px;border-bottom:1px solid var(--line)}.turn-group:last-child{border-bottom:0}.turn-response{margin-top:6px;padding-left:2px}.message-row{padding:7px 4px}.message-state{margin:0 0 5px;padding:0 4px;color:var(--muted);font-size:11px}.message-text{overflow-wrap:anywhere}.markdown-content>*:first-child{margin-top:0}.markdown-content>*:last-child{margin-bottom:0}.markdown-content p{margin:0 0 10px;white-space:pre-wrap}.markdown-content h1,.markdown-content h2,.markdown-content h3,.markdown-content h4,.markdown-content h5,.markdown-content h6{margin:14px 0 7px;line-height:1.35}.markdown-content h1{font-size:1.35em}.markdown-content h2{font-size:1.22em}.markdown-content h3{font-size:1.1em}.markdown-content ul,.markdown-content ol{margin:5px 0 11px;padding-left:22px}.markdown-content li{margin:2px 0}.markdown-content blockquote{margin:8px 0;padding:2px 0 2px 10px;border-left:3px solid var(--line-strong);color:var(--muted)}.markdown-content pre{margin:8px 0 11px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--surface-raised);overflow:auto;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre}.markdown-content :not(pre)>code{padding:1px 4px;border-radius:4px;background:var(--surface-raised);font:12px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace}.markdown-content a{color:inherit;text-decoration:underline;text-underline-offset:2px}.markdown-content hr{margin:12px 0;border:0;border-top:1px solid var(--line)}.message-row.user{display:flex;flex-direction:column;align-items:flex-end;padding-bottom:10px}.message-row.user .message-text{max-width:88%;padding:9px 11px;border-radius:12px 12px 3px 12px;background:var(--button);color:var(--button-text)}.message-row.streaming .message-text:after{content:"";display:inline-block;width:6px;height:13px;margin-left:3px;background:currentColor;vertical-align:-2px;animation:pulse .8s infinite}.thinking-row,.process-row{display:flex;align-items:center;gap:8px;margin:6px 4px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--muted);font-size:12px}.spinner{width:13px;height:13px;border:1.5px solid var(--line-strong);border-top-color:var(--text);border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.elapsed{margin-left:auto;font-variant-numeric:tabular-nums}.tool-row{margin:6px 4px;border:1px solid var(--line);border-radius:9px;background:var(--surface);overflow:hidden}.tool-row summary{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:7px;min-height:38px;padding:7px 9px;cursor:pointer;list-style:none}.tool-row summary::-webkit-details-marker{display:none}.tool-icon{display:grid;place-items:center;width:18px;height:18px;border:1px solid var(--line-strong);border-radius:5px;font-size:10px}.tool-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:650}.tool-state{color:var(--muted);font-size:11px}.tool-body{padding:0 9px 9px}.tool-body pre{max-height:210px;margin:0;padding:8px;border-radius:7px;background:var(--surface-raised);overflow:auto;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.composer{position:fixed;z-index:10;left:50%;bottom:0;width:min(100%,620px);transform:translateX(-50%);padding:8px var(--mobile-gutter,12px) calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:color-mix(in srgb,var(--page) 92%,transparent);backdrop-filter:blur(16px)}.composer-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:6px;padding:6px;border:1px solid var(--line);border-radius:11px;background:var(--surface);box-shadow:var(--shadow)}.composer textarea{min-height:36px;max-height:120px;margin:0;padding:8px;border:0;background:transparent;resize:none}.composer-row button{height:36px;min-height:36px;padding-inline:10px}.with-composer{padding-bottom:calc(82px + env(safe-area-inset-bottom))}.toast{position:fixed;z-index:60;left:50%;bottom:calc(82px + env(safe-area-inset-bottom));max-width:calc(100% - 32px);transform:translate(-50%,18px);padding:9px 12px;border:1px solid var(--line-strong);border-radius:9px;background:var(--text);color:var(--page);font-size:12px;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s}.toast.show{opacity:1;transform:translate(-50%,0)}@media(max-width:420px){:root{--mobile-gutter:16px}.composer-row{grid-template-columns:minmax(0,1fr) 48px 48px}.composer-row button{padding-inline:5px}.message-row.user .message-text{max-width:92%}}@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#181818;--surface:#212121;--surface-raised:#282828;--text:#f2f2ef;--muted:#92928e;--line:#2b2b29;--line-strong:#5b5b57;--button:#f2f2ef;--button-text:#111;--danger:#e08279;--success:#8cc9a2;--warning:#ff8549;--status-connected:#65b77a;--status-connecting:#f0a13d;--status-disconnected:#e27670;--shadow:none}}
 ${sharedChatCss}
 .conversation .conversation-head{top:0;grid-template-columns:34px minmax(0,1fr) auto 34px 34px}
+.conversation .conversation-head #openSessions{margin-inline-start:-8px}
+.conversation .conversation-head #chatMore{justify-self:end;margin-inline-end:-8px}
 .conversation .conversation-head .conversation-heading{position:absolute;left:50%;transform:translateX(-50%);max-width:max(48px,calc(100% - 310px));pointer-events:none}
 .conversation .conversation-head #sessionTitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;text-align:center}
 .conversation .conversation-head #status{grid-column:3;justify-self:end;white-space:nowrap}
@@ -43,9 +49,9 @@ ${sharedChatCss}
 
 .conversation .message-row.user .message-text{max-width:min(82%,600px);border-radius:var(--radius-md,12px);padding:10px 14px;line-height:var(--leading-chat,1.55);white-space:pre-wrap}
 .conversation .message-row.user .message-text p{line-height:inherit}
-.conversation .message-row.user .message-text{background:var(--button);color:var(--button-text)}
+.conversation .message-row.user .message-text{background:var(--appearance-user-bg,var(--mobile-user-bubble,#000000));color:var(--appearance-user-fg,var(--mobile-user-bubble-fg,#fff))}
 .conversation .message-row.user.session-message .message-text{background:var(--mobile-session-bg,#eaf1f5);color:var(--mobile-session-fg,#243746)}
-:root[data-theme="dark"]{--mobile-session-bg:#25343f;--mobile-session-fg:#e5eef5}
+:root[data-theme="dark"]{--mobile-session-bg:#25343f;--mobile-session-fg:#e5eef5;--mobile-user-bubble:#000;--mobile-user-bubble-fg:#fff}
 .conversation-head .icon-button{display:flex;align-items:center;justify-content:center;line-height:1;flex-shrink:0}
 .conversation-head .icon-button svg{display:block;flex:none;width:18px;height:18px}
 .timeline.new-conversation{min-height:calc(100dvh - var(--composer-height,180px) - 160px);padding:24px 12px;font-size:20px;font-weight:500;color:var(--text)}
@@ -87,7 +93,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 </style>
 <style>
 .turn-response>.process-row{min-height:34px;margin:0 4px 4px;padding:6px 0;border:0;border-radius:0;background:transparent}.turn-response>.process-row .process-complete{color:var(--muted);font-variant-numeric:tabular-nums}.turn-response>.process-row .elapsed{font-variant-numeric:tabular-nums}.permission-control.is-full-access .permission-trigger,.permission-control.is-full-access .permission-trigger>span,.permission-control.is-full-access .permission-trigger>svg,.permission-menu .menu-option.is-full-access,.permission-menu .menu-option.is-full-access>span,.choice-chip.is-full-access,[data-mobile-pref="defaultPermission"][data-value="auto"]{color:var(--warning)!important}.markdown-table-wrap{max-width:100%;margin:9px 0 12px;border:1px solid var(--line);border-radius:9px;overflow-x:auto;-webkit-overflow-scrolling:touch}.markdown-table-wrap table{width:max-content;min-width:100%;border-collapse:collapse;font-size:12px;line-height:1.45}.markdown-table-wrap th,.markdown-table-wrap td{min-width:92px;max-width:260px;padding:8px 9px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}.markdown-table-wrap th{background:var(--surface-raised);font-weight:700}.markdown-table-wrap tr:last-child td{border-bottom:0}.markdown-table-wrap th:last-child,.markdown-table-wrap td:last-child{border-right:0}
-.session-drawer{overflow:hidden}.drawer-view{display:flex;flex-direction:column;height:100%;min-height:0}.drawer-view>#sessions{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}.mobile-settings{height:100%;min-height:0;overflow-y:auto}.drawer-footer{position:static;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px -12px -12px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface)}.drawer-settings-button{display:flex;align-items:center;gap:9px;min-width:0;min-height:42px;flex:1;padding:8px 9px;border:0;background:transparent;color:var(--text);text-align:left}.drawer-settings-button svg,.drawer-theme-button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.drawer-theme-button{display:grid;place-items:center;width:34px;height:34px;min-height:34px;flex:none;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted)}.drawer-theme-button:hover,.drawer-theme-button:focus-visible{background:var(--surface-raised);color:var(--text)}.settings-head{display:grid;grid-template-columns:34px minmax(0,1fr) 34px;align-items:center;gap:8px;margin-bottom:16px}.settings-head h2{text-align:center}.settings-head .icon-button svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.settings-intro{margin-bottom:12px;color:var(--muted);font-size:12px}.mobile-settings-group{overflow:hidden;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.mobile-setting-row{padding:12px}.mobile-setting-row+.mobile-setting-row{border-top:1px solid var(--line)}.mobile-setting-copy strong,.mobile-setting-copy span{display:block}.mobile-setting-copy strong{font-size:13px}.mobile-setting-copy span{margin-top:3px;color:var(--muted);font-size:11px;line-height:1.4}.mobile-setting-options{display:flex;gap:5px;margin-top:10px;padding:3px;border-radius:9px;background:var(--surface-raised)}.mobile-setting-options button{flex:1;min-width:0;min-height:32px;padding:5px 7px;border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:11px;font-weight:600}.mobile-setting-options button.is-current{background:var(--surface);color:var(--text);box-shadow:0 1px 5px #1111}.mobile-setting-switch{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:38px;margin-top:8px;padding:0;border:0;background:transparent;color:var(--text);text-align:left}.switch-track{position:relative;width:38px;height:22px;flex:none;border-radius:999px;background:var(--line-strong);transition:background .15s}.switch-track:after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--surface);box-shadow:0 1px 3px #0003;transition:transform .15s}.mobile-setting-switch[aria-checked="true"] .switch-track{background:var(--text)}.mobile-setting-switch[aria-checked="true"] .switch-track:after{transform:translateX(16px)}:root{--mobile-message-size:14px}:root[data-message-size="large"]{--mobile-message-size:16px}:root[data-message-size="xl"]{--mobile-message-size:18px}.message-text{font-size:var(--mobile-message-size)}:root[data-theme="light"]{color-scheme:light;--page:#fff;--surface:#fff;--surface-raised:#f5f5f5;--text:#171717;--muted:#737373;--line:#e5e5e5;--line-strong:#a3a3a3;--button:#171717;--button-text:#fff;--danger:#a63a32;--success:#2f6b45;--warning:#e25507;--status-connected:#2f8a4c;--status-connecting:#d97706;--status-disconnected:#c4473d;--shadow:0 10px 30px #1111110b}:root[data-theme="dark"]{color-scheme:dark;--page:#0d0d0d;--surface:#151515;--surface-raised:#1d1d1b;--text:#f2f2ef;--muted:#92928e;--line:#2b2b29;--line-strong:#5b5b57;--button:#f2f2ef;--button-text:#111;--danger:#e08279;--success:#8cc9a2;--warning:#ff8549;--status-connected:#65b77a;--status-connecting:#f0a13d;--status-disconnected:#e27670;--shadow:none}:root[data-theme="dark"] .brand-mark{filter:invert(1)}
+.session-drawer{overflow:hidden}.drawer-view{display:flex;flex-direction:column;height:100%;min-height:0}.drawer-view>#sessions{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain}.mobile-settings{height:100%;min-height:0;overflow-y:auto}.drawer-footer{position:static;display:flex;align-items:center;justify-content:space-between;gap:8px;margin:14px -12px -12px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--surface)}.drawer-settings-button{display:flex;align-items:center;gap:9px;min-width:0;min-height:42px;flex:1;padding:8px 9px;border:0;background:transparent;color:var(--text);text-align:left}.drawer-settings-button svg,.drawer-theme-button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.drawer-theme-button{display:grid;place-items:center;width:34px;height:34px;min-height:34px;flex:none;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted)}.drawer-theme-button:hover,.drawer-theme-button:focus-visible{background:var(--surface-raised);color:var(--text)}.settings-head{display:grid;grid-template-columns:34px minmax(0,1fr) 34px;align-items:center;gap:8px;margin-bottom:16px}.settings-head h2{text-align:center}.settings-head .icon-button svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.settings-intro{margin-bottom:12px;color:var(--muted);font-size:12px}.mobile-settings-group{overflow:hidden;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.mobile-setting-row{padding:12px}.mobile-setting-row+.mobile-setting-row{border-top:1px solid var(--line)}.mobile-setting-copy strong,.mobile-setting-copy span{display:block}.mobile-setting-copy strong{font-size:13px}.mobile-setting-copy span{margin-top:3px;color:var(--muted);font-size:11px;line-height:1.4}.mobile-setting-options{display:flex;gap:5px;margin-top:10px;padding:3px;border-radius:9px;background:var(--surface-raised)}.mobile-setting-options button{flex:1;min-width:0;min-height:32px;padding:5px 7px;border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:11px;font-weight:600}.mobile-setting-options button.is-current{background:var(--surface);color:var(--text);box-shadow:0 1px 5px #1111}.mobile-setting-switch{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:38px;margin-top:8px;padding:0;border:0;background:transparent;color:var(--text);text-align:left}.switch-track{position:relative;width:38px;height:22px;flex:none;border-radius:999px;background:var(--line-strong);transition:background .15s}.switch-track:after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--surface);box-shadow:0 1px 3px #0003;transition:transform .15s}.mobile-setting-switch[aria-checked="true"] .switch-track{background:var(--text)}.mobile-setting-switch[aria-checked="true"] .switch-track:after{transform:translateX(16px)}:root{--mobile-message-size:14px}:root[data-message-size="large"]{--mobile-message-size:16px}:root[data-message-size="xl"]{--mobile-message-size:18px}.message-text{font-size:var(--mobile-message-size)}:root[data-theme="light"]{color-scheme:light;--page:#fff;--surface:#fff;--surface-raised:#f5f5f5;--text:#171717;--muted:#737373;--line:#e5e5e5;--line-strong:#a3a3a3;--button:#171717;--button-text:#fff;--danger:#a63a32;--success:#2f6b45;--warning:#e25507;--status-connected:#2f8a4c;--status-connecting:#d97706;--status-disconnected:#c4473d;--shadow:0 10px 30px #1111110b}:root[data-theme="dark"]{color-scheme:dark;--page:#181818;--surface:#212121;--surface-raised:#282828;--text:#f2f2ef;--muted:#92928e;--line:#2b2b29;--line-strong:#5b5b57;--button:#f2f2ef;--button-text:#111;--danger:#e08279;--success:#8cc9a2;--warning:#ff8549;--status-connected:#65b77a;--status-connecting:#f0a13d;--status-disconnected:#e27670;--shadow:none}:root[data-theme="dark"] .brand-mark{filter:invert(1)}
 </style>
 <style>
 .tool-activity-group{width:100%;min-width:0;margin:7px 4px}.tool-activity-group>summary{display:flex;align-items:center;gap:6px;width:100%;min-height:34px;padding:4px 3px;border-radius:7px;color:var(--text);cursor:pointer;list-style:none}.tool-activity-group>summary::-webkit-details-marker{display:none}.tool-activity-group>summary:hover{background:var(--surface-raised)}.tool-activity-icon{display:grid;place-items:center;width:18px;height:18px;flex:none;color:var(--muted)}.tool-activity-icon svg{display:block;width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}.tool-activity-icon .spinner{width:14px;height:14px}.tool-activity-label{min-width:0;overflow:hidden;font-size:12px;font-weight:650;text-overflow:ellipsis;white-space:nowrap}.tool-activity-count{color:var(--muted);font-size:11px;white-space:nowrap}.tool-activity-caret{display:grid;place-items:center;width:16px;height:16px;margin-left:1px;color:var(--muted);transition:transform .15s ease}.tool-activity-caret svg{display:block;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.tool-activity-group[open]>summary .tool-activity-caret{transform:rotate(90deg)}.tool-activity-body{display:grid;gap:4px;margin:2px 0 6px 20px;padding-left:8px;border-left:1px solid var(--line)}.tool-activity-body>.tool-row{margin:0;border-radius:7px}.tool-activity-body>.tool-row+ .tool-row{margin-top:2px}.composer-toolbar button,.composer-toolbar select,.composer-toolbar .menu-trigger{font-size:12px;font-weight:400}.message-meta{display:flex;align-items:center;gap:7px;min-width:0;margin-top:5px;color:var(--muted);font-size:11px;line-height:1.35;font-weight:400}.message-row.user>.message-meta{align-self:flex-end;justify-content:flex-end}.message-meta-model{max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.message-meta-time{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}.message-row.user .message-meta-time{margin-left:0}.conversation-head{grid-template-columns:34px minmax(0,1fr) 34px 34px}.selection-toolbar{position:fixed;z-index:82;display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--text);color:var(--page);box-shadow:0 8px 24px #0003;transform:translate(-50%,-100%)}.selection-toolbar.below{transform:translate(-50%,0)}.selection-toolbar button{min-height:30px;padding:4px 9px;border:0;border-radius:6px;background:transparent;color:inherit;font-size:12px;font-weight:500;white-space:nowrap}.selection-toolbar button:hover,.selection-toolbar button:focus-visible{background:#ffffff24}.sideask-overlay{position:fixed;z-index:84;inset:0;display:flex;align-items:flex-end;justify-content:center}.sideask-backdrop{position:absolute;inset:0;width:100%;height:100%;min-height:0;padding:0;border:0;border-radius:0;background:#0007}.sideask-sheet{position:relative;width:min(100%,620px);max-height:min(72dvh,620px);padding:16px 16px calc(16px + env(safe-area-inset-bottom));border-radius:18px 18px 0 0;background:var(--surface);box-shadow:0 -12px 36px #0003;overflow:auto}.sideask-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.sideask-head h2{font-size:16px}.sideask-head p{margin-top:3px;color:var(--muted);font-size:11px}.sideask-selection-preview{max-height:82px;margin:14px 0;padding:9px 10px;border-left:3px solid var(--line-strong);border-radius:0 8px 8px 0;background:var(--surface-raised);font-size:12px;line-height:1.5;overflow:auto;white-space:pre-wrap}.sideask-sheet>label{display:block;margin-top:12px;font-size:12px;font-weight:600}.sideask-sheet textarea{min-height:88px;margin-top:7px;resize:vertical}.sideask-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}.sideask-actions button{min-width:78px}.sideask-open{overflow:hidden}
@@ -102,6 +108,315 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 @media(hover:none){.message-row.session-message .message-meta{opacity:1}}
 :root[data-theme="dark"] .message-row.user.session-message .message-text{background:#25343f;color:#e5eef5}
 </style><style>${sidebarCss}.queue-stack{min-width:0;max-width:100%;overflow-x:hidden;grid-template-columns:minmax(0,1fr)}.queue-card{padding:5px 8px;min-width:0;width:100%;box-sizing:border-box}.queue-row{width:100%;box-sizing:border-box}.queue-row{display:flex;align-items:center;gap:6px;min-width:0}.queue-copy{font-size:14px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:24px}.queue-actions{flex:none;display:flex;gap:4px}.queue-actions button{min-height:28px}.queue-drag{flex:none;touch-action:none;cursor:grab;border:0;background:transparent;color:var(--muted);padding:4px;min-width:28px;min-height:28px}.queue-card.dragging{opacity:.6}.queue-card.drop-target{outline:1px solid var(--text);outline-offset:-1px}.queue-editor{width:min(440px,calc(100vw - 32px));box-sizing:border-box;border:1px solid var(--line);border-radius:16px;padding:18px;color:var(--text);background:var(--surface)}.queue-editor::backdrop{background:#0008}.queue-editor h3{margin:0 0 12px;font-size:16px}.queue-editor textarea{box-sizing:border-box;width:100%;min-height:140px;max-height:50vh;resize:vertical;background:var(--page);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}.queue-editor p{font-size:12px;white-space:pre-wrap}.queue-editor-actions{display:flex;justify-content:flex-end;gap:8px}.queue-editor button{padding:6px 12px}
+</style>
+<style>
+/* ==========================================================================
+   手机端三屏（列表 / 会话 / 设置）
+   列表与设置都是覆盖层：会话区仍留在文档流，所以 scrollRoot()、
+   syncComposerInset()、positionSubmittedReading() 依赖 document 滚动的逻辑
+   完全不受影响。视图状态写在 #app[data-view] 与 body[data-view]。
+   ========================================================================== */
+:root{--mobile-tab-safe:calc(92px + env(safe-area-inset-bottom))}
+
+/* ---------- 列表：全屏覆盖层 ---------- */
+.session-drawer{position:fixed;z-index:30;inset:0;width:100%;max-width:none;display:flex;flex-direction:column;
+  padding:calc(8px + env(safe-area-inset-top)) 0 0;border:0;background:var(--page);box-shadow:none;overflow:hidden;
+  transform:translateX(-102%);visibility:hidden;transition:transform .3s cubic-bezier(.32,.72,0,1),visibility .3s}
+#app[data-view="list"] .session-drawer,#app[data-view="settings"] .session-drawer{transform:none;visibility:visible}
+.drawer-view,#mobileSettings{flex:1;min-height:0;height:auto;display:flex;flex-direction:column;
+  width:min(100%,596px);margin-inline:auto}
+.drawer-head,.drawer-actions,.drawer-footer,#drawerScrim{display:none!important}
+#sessions{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:var(--mobile-tab-safe);
+  -webkit-overflow-scrolling:touch;background:var(--page);scrollbar-width:none}
+#sessions::-webkit-scrollbar,#mobileSettings::-webkit-scrollbar,#messages::-webkit-scrollbar{display:none;width:0;height:0}
+/* 共享 sidebar.css 给 #sessionDrawer 铺了 #f0f4f8，手机端要纯色白底。 */
+#sessionDrawer,.drawer-view,#mobileSettings{background:var(--page);scrollbar-width:none}
+#newSessionForm{margin:6px 16px 10px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+
+.list-head{display:flex;align-items:baseline;gap:10px;flex:none;padding:14px 16px 10px}
+.list-head:before{content:'';flex:none;width:36px}
+.list-title{grid-column:2;margin:0;font-size:27px;line-height:1.15;font-weight:760;letter-spacing:-.01em;color:var(--text)}
+.list-sub{grid-column:3;justify-self:start;margin:0;color:var(--muted);font-size:12.5px;font-weight:560;white-space:nowrap}
+.list-actions{display:flex;align-items:center;gap:8px;margin-left:auto;align-self:center}
+.list-copy{min-width:0;flex:1;display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;column-gap:9px}
+.icon-btn{display:grid;place-items:center;width:36px;height:36px;min-height:36px;flex:none;padding:0;border:0;
+  border-radius:999px;background:var(--surface-raised);color:var(--text);cursor:pointer}
+.icon-btn svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* 搜索框（来自共享侧栏的 input）做成胶囊 */
+#sessions .remote-sidebar-list>input[type="search"]{display:block;box-sizing:border-box;width:calc(100% - 32px);
+  margin:2px 16px 10px;padding:9px 12px 9px 35px;border:0;border-radius:14px;
+  background-color:var(--surface-raised);color:var(--text);font-size:14px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a39d' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:11px center;background-size:15px 15px}
+#sessions .remote-sidebar-list>input[type="search"]::placeholder{color:var(--muted)}
+
+/* 列表平铺：不放置顶 / 项目 / 会话分组标题，所有会话按时间排成一列。 */
+#sessions .sidebar-section-header,#sessions .sidebar-session-group-header,
+#sessions .sidebar-section-collapse-toggle{display:none!important}
+#sessions [data-sidebar-section]>div:has(.sidebar-section-collapse-toggle){display:none!important}
+#sessions .sidebar-section,#sessions .sidebar-section-body,
+#sessions .sidebar-session-group,#sessions .sidebar-session-group-body{display:block;margin:0;padding:0;border:0}
+#sessions .remote-sidebar-list{display:block;margin:0;padding:0}
+/* 选中态不靠背景高亮，否则回到列表时上一行会留着灰底。 */
+#sessions .thread-item.is-selected,#sessions .thread-item[aria-current="true"],
+#sessions .thread-item:hover{background-color:var(--page)}
+#sessions .thread-item:active{background-color:var(--surface-raised)}
+
+/* ---------- 会话行：头像 + 标题 + 副标题 + 时间 + 状态胶囊 ---------- */
+#sessions .thread-item{position:relative;overflow:hidden;display:grid;grid-template-columns:44px minmax(0,1fr) auto;
+  grid-template-rows:auto auto;column-gap:11px;row-gap:3px;align-items:center;padding:10px 16px;background:var(--page);
+  background-image:linear-gradient(var(--line),var(--line));background-size:calc(100% - 71px) 1px;
+  background-position:71px 100%;background-repeat:no-repeat;
+  border:0;border-radius:0;box-shadow:none;min-height:0}
+#sessions .thread-item:last-child{background-image:none}
+#sessions .thread-item> :not(.mobile-row-delete),
+#sessions .thread-item:before,#sessions .thread-item:after{transform:translateX(var(--shift,0px));
+  transition:transform .18s ease}
+#sessions .thread-item:before{content:attr(data-avatar);grid-area:1/1/3/2;display:grid;place-items:center;
+  width:44px;height:44px;border-radius:15px;background:var(--surface-raised);color:var(--text);
+  font-size:16px;font-weight:700}
+/* 头像底色按会话 id 稳定派生：同一会话永远同色，撞首字靠色差分开。 */
+#sessions .thread-item[data-tone="0"]:before{background:#e8eefb;color:#274b8f}
+#sessions .thread-item[data-tone="1"]:before{background:#fdeee3;color:#8a4a1c}
+#sessions .thread-item[data-tone="2"]:before{background:#e9f2e8;color:#2f6234}
+#sessions .thread-item[data-tone="3"]:before{background:#f2eaf7;color:#5d3a75}
+#sessions .thread-item[data-tone="4"]:before{background:#fbe9ec;color:#8a2f3f}
+#sessions .thread-item[data-tone="5"]:before{background:#e4f1f1;color:#215c5c}
+:root[data-theme="dark"] #sessions .thread-item[data-tone="0"]:before{background:#1b2740;color:#9dbaea}
+:root[data-theme="dark"] #sessions .thread-item[data-tone="1"]:before{background:#33231a;color:#e0a97a}
+:root[data-theme="dark"] #sessions .thread-item[data-tone="2"]:before{background:#1c2a1e;color:#9cc79e}
+:root[data-theme="dark"] #sessions .thread-item[data-tone="3"]:before{background:#291f33;color:#bfa1d4}
+:root[data-theme="dark"] #sessions .thread-item[data-tone="4"]:before{background:#331e23;color:#e29fac}
+:root[data-theme="dark"] #sessions .thread-item[data-tone="5"]:before{background:#172a2a;color:#93c6c6}
+/* 头像右下角状态点：靠背景图层叠出来，不动 DOM 结构。 */
+#sessions .thread-item[data-state]:before{
+  background-image:radial-gradient(circle at 82% 82%,#bfbfb9 0 4.5px,transparent 5px),
+    radial-gradient(circle at 82% 82%,var(--page) 0 6px,transparent 6.5px)}
+#sessions .thread-item[data-state="running"]:before{
+  background-image:radial-gradient(circle at 82% 82%,#3fa562 0 4.5px,transparent 5px),
+    radial-gradient(circle at 82% 82%,var(--page) 0 6px,transparent 6.5px)}
+#sessions .thread-item[data-state="waiting_approval"]:before,
+#sessions .thread-item[data-state="waiting_input"]:before{
+  background-image:radial-gradient(circle at 82% 82%,#e08a3c 0 4.5px,transparent 5px),
+    radial-gradient(circle at 82% 82%,var(--page) 0 6px,transparent 6.5px)}
+#sessions .thread-item[data-state="error"]:before{
+  background-image:radial-gradient(circle at 82% 82%,#d0554f 0 4.5px,transparent 5px),
+    radial-gradient(circle at 82% 82%,var(--page) 0 6px,transparent 6.5px)}
+#sessions .thread-item-main{grid-area:1/2/3/3;display:grid;grid-template-rows:auto auto;row-gap:3px;min-width:0;
+  min-height:0;padding:0;border:0;background:none;text-align:left}
+#sessions .thread-item-main:hover{background:none}
+#sessions .thread-item-main .thread-item-icon,#sessions .thread-item-main .thread-item-icon-placeholder{display:none}
+#sessions .thread-item-copy{grid-row:1;display:block;min-width:0;overflow:hidden}
+#sessions .thread-item-title{display:block;font-size:15.5px;font-weight:700;line-height:1.3;color:var(--text)}
+/* 列表里不需要桌面端的悬停跑马灯，触摸端会粘住。 */
+#sessions .thread-item-title-marquee{display:none}
+#sessions .thread-item-main:after{content:attr(data-meta);grid-row:2;min-width:0;overflow:hidden;white-space:nowrap;
+  text-overflow:ellipsis;font-size:12.5px;line-height:1.35;color:var(--muted)}
+#sessions .thread-item:after{content:attr(data-time);grid-area:1/3/2/4;justify-self:end;align-self:center;
+  font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;max-width:76px;
+  overflow:hidden;text-overflow:ellipsis}
+#sessions .thread-item.active{background:var(--surface-raised)}
+#sessions .thread-item.active:after{color:var(--text)}
+
+/* 状态胶囊：只认「待确认 / 运行中 / 失败」，不放数量 */
+#sessions .mobile-session-state{position:static;grid-area:2/3/3/4;justify-self:end;width:auto;height:auto;
+  padding:1px 7px 2px;border-radius:999px;font-size:10.5px;font-weight:700;letter-spacing:.02em;line-height:1.5;
+  background:color-mix(in srgb,var(--warning) 16%,transparent);color:var(--warning)}
+#sessions .mobile-session-state:before{content:"待确认"}
+#sessions .mobile-session-state.running{background:color-mix(in srgb,var(--status-connected) 14%,transparent);
+  color:var(--status-connected)}
+#sessions .mobile-session-state.running:before{content:"运行中"}
+#sessions .mobile-session-state.error{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
+#sessions .mobile-session-state.error:before{content:"失败"}
+#sessions .thread-item:has(.mobile-session-state) .thread-item-main{padding-right:0}
+
+/* 左滑删除：行内容整体左移，露出右侧删除按钮 */
+#sessions .thread-item .mobile-row-delete{position:absolute;inset:0 0 0 auto;z-index:0;display:grid;place-items:center;
+  width:76px;min-height:0;padding:0;border:0;border-radius:0;background:var(--danger);color:#fff;
+  font-size:0;opacity:0;pointer-events:none;transition:opacity .16s ease}
+#sessions .thread-item .mobile-row-delete:before{content:"删除";font-size:13px;font-weight:650}
+#sessions .thread-item.open{--shift:-76px}
+#sessions .thread-item.open .mobile-row-delete{opacity:1;pointer-events:auto}
+#sessions .thread-item.dragging:before,#sessions .thread-item.dragging> :not(.mobile-row-delete),
+#sessions .thread-item.dragging:after{transition:none}
+
+/* ---------- 会话页头部：返回 + 标题(+状态) + ··· ---------- */
+.conversation .conversation-head{grid-template-columns:36px minmax(0,1fr) auto 36px;gap:8px;align-items:center;
+  min-height:46px;padding:4px 0 6px;border-bottom:1px solid var(--line);background:var(--page)}
+.conversation .conversation-head .conversation-heading{position:absolute;left:50%;transform:translateX(-50%);
+  display:flex;flex-direction:column;align-items:center;gap:1px;width:auto;
+  max-width:calc(100% - 176px);pointer-events:none}
+.conversation .conversation-head #sessionTitle{width:100%;font-size:15px;font-weight:680;line-height:1.3;text-align:center}
+#headerState{display:inline-flex;align-items:center;gap:5px;max-width:100%;font-size:11px;line-height:1.3;
+  font-weight:500;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#headerState i{width:6px;height:6px;flex:none;border-radius:50%;background:var(--line-strong)}
+#headerState[data-kind="running"] i{background:var(--status-connected);animation:breathe 1.8s ease-in-out infinite}
+#headerState[data-kind="waiting"] i{background:var(--warning);animation:breathe 1.8s ease-in-out infinite}
+#headerState[data-kind="error"] i{background:var(--danger)}
+#headerSideAsk,#headerNewSession{display:none}
+.conversation .conversation-head #status{grid-column:3;justify-self:end;display:block;width:7px;height:7px;
+  min-width:0;min-height:0;padding:0;border:0;border-radius:50%;overflow:hidden;font-size:0;color:transparent;
+  background:var(--status-disconnected);box-shadow:0 0 0 3px color-mix(in srgb,var(--status-disconnected) 16%,transparent)}
+.conversation .conversation-head #status:before{display:none}
+.conversation .conversation-head #status.connected{background:var(--status-connected);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--status-connected) 16%,transparent)}
+.conversation .conversation-head #status.connecting{background:var(--status-connecting);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--status-connecting) 16%,transparent);animation:pulse 1s infinite}
+#chatMore{grid-column:4;display:grid;place-items:center;width:36px;height:36px;min-height:36px;padding:0;
+  border:0;border-radius:999px;background:transparent;color:var(--text)}
+#chatMore:active{background:var(--surface-raised)}
+#chatMore svg{width:20px;height:20px;fill:currentColor;stroke:none}
+#openSessions{border:0;background:transparent;color:var(--text);width:36px;height:36px;border-radius:999px}
+#openSessions:active{background:var(--surface-raised)}
+#openSessions svg{width:20px;height:20px}
+
+/* ---------- 输入条：单行胶囊（＋ / 输入 / 圆形发送） ---------- */
+.composer{padding:6px var(--mobile-gutter,12px) calc(8px + env(safe-area-inset-bottom));border-top:0;
+  background:linear-gradient(to top,var(--page) 74%,transparent)}
+.composer-shell{display:flex;align-items:center;gap:6px;padding:5px 6px 5px 8px;border:1px solid var(--line);
+  border-radius:999px;background:var(--surface);box-shadow:0 6px 20px #11111114;overflow:visible}
+.composer-shell:focus-within{box-shadow:0 6px 20px #11111114}
+#attachmentList{position:absolute;bottom:100%;left:0;right:0;padding:0 0 6px;margin:0}
+.composer-row{order:2;flex:1 1 auto;min-width:0;min-height:0;padding:0}
+.composer-toolbar{display:contents}
+.toolbar-left{order:1;display:flex;align-items:center;gap:2px;flex:0 0 auto}
+.toolbar-right{order:3;display:flex;align-items:center;gap:2px;flex:0 0 auto}
+.composer #prompt{min-height:22px;max-height:96px;padding:4px 0;font-size:14px;line-height:22px}
+.composer #prompt::placeholder{color:var(--muted)}
+.composer-toolbar #attach{color:var(--muted)}
+.composer-toolbar #send{width:32px;height:32px;min-height:32px;border-radius:999px;background:var(--button);
+  color:var(--button-text)}
+.composer-toolbar #send:disabled{background:var(--line-strong);color:var(--page);opacity:1}
+.with-composer{padding-bottom:calc(var(--composer-height,72px) + 18px + env(safe-area-inset-bottom))}
+#enhance,#closeMobileSettings{display:none}
+/* 审批 / 模型 / 上下文搬进 ··· 弹层后，这里只剩 ＋ 与发送 */
+.composer-toolbar{min-width:0}
+/* 菜单和面板一律向上开：弹层贴在屏幕底部，向下开会出屏。 */
+#chatSheet #contextPanel{position:absolute;bottom:calc(100% + 8px);top:auto;right:0;left:auto;z-index:6;
+  width:min(280px,72vw);margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);box-shadow:0 12px 30px #0000002e}
+
+/* ---------- ··· 底部弹层（iOS action sheet） ---------- */
+.sheet-scrim{position:fixed;inset:0;z-index:44;border:0;border-radius:0;padding:0;background:#000;opacity:0;
+  pointer-events:none;transition:opacity .26s ease}
+.sheet-scrim[data-open="true"]{opacity:.34;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:45;display:flex;flex-direction:column;
+  padding:0 12px calc(10px + env(safe-area-inset-bottom));
+  transform:translateY(102%);visibility:hidden;pointer-events:none;
+  transition:transform .34s cubic-bezier(.32,.72,0,1),visibility .34s}
+.sheet[data-open="true"]{transform:none;visibility:visible;pointer-events:auto}
+/* 这块面板压在会话正文上，必须真不透字：94% 仍能看到正文的淡字影，
+   提到 97% 后仅剩极轻的冷调，背层的 blur 只用于调色不再承担遮字。 */
+.sheet-panel{border:none;border-radius:22px;overflow:visible;
+  background:color-mix(in srgb,var(--surface) 97%,transparent);
+  -webkit-backdrop-filter:blur(44px) saturate(180%);backdrop-filter:blur(44px) saturate(180%);
+  box-shadow:0 0 0 .5px color-mix(in srgb,#fff 45%,transparent),0 -2px 34px #0000001f}
+.sheet-grip{display:grid;place-items:center;padding:8px 0 2px}
+.sheet-grip i{width:34px;height:4px;border-radius:999px;background:var(--line-strong);opacity:.5}
+.sheet-title{padding:4px 18px 10px;font-size:12.5px;font-weight:650;color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sheet-row{display:flex;align-items:center;gap:12px;padding:12px 18px;border-top:1px solid var(--line);min-height:56px}
+.sheet-row>.label{flex:1;min-width:0}
+.sheet-row .label b{display:block;font-size:13.5px;font-weight:620;color:var(--text)}
+.sheet-row .label small{display:block;margin-top:2px;font-size:11.5px;color:var(--muted)}
+.sheet-slot{display:flex;align-items:center;gap:8px;flex:none;max-width:58%;justify-content:flex-end;position:relative}
+.sheet-slot .menu-control{position:relative}
+.sheet-slot .menu-trigger{display:flex;align-items:center;gap:4px;min-height:30px;padding:4px 10px;border:1px solid var(--line);
+  border-radius:999px;background:var(--surface);color:var(--text);font-size:12px;font-weight:650}
+.sheet-slot .context-control{display:flex;align-items:center;gap:5px;min-height:30px;padding:4px 10px;
+  border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--text);font-size:12px}
+.sheet-slot .control-menu{position:absolute;bottom:calc(100% + 8px);top:auto;right:0;left:auto;z-index:5;min-width:200px;
+  max-width:min(280px,72vw);max-height:48vh;overflow:auto;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);box-shadow:0 12px 30px #0000002e}
+.sheet-cancel{margin-top:8px;border:1px solid var(--line);border-radius:22px;overflow:hidden;
+  background:color-mix(in srgb,var(--surface) 94%,var(--page))}
+.sheet-cancel button{display:block;width:100%;min-height:48px;padding:14px;border:0;background:transparent;
+  color:var(--text);font:inherit;font-size:14.5px;font-weight:650}
+.sheet-cancel button:active{background:var(--surface-raised)}
+
+/* ---------- 设置页 ---------- */
+#mobileSettings{overflow-y:auto;overscroll-behavior:contain;padding:0 16px var(--mobile-tab-safe)}
+.settings-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;
+  min-height:39px;margin:0 -16px 4px;padding:2px 16px 6px;background:var(--page)}
+.settings-head h2{position:absolute;left:0;right:0;margin:0;font-size:26px;line-height:1.2;font-weight:760;
+  letter-spacing:-.01em;text-align:center;pointer-events:none}
+.settings-head .icon-button{width:36px;height:36px;border:0;border-radius:999px;background:transparent}
+.settings-head .icon-button:active{background:var(--surface-raised)}
+.settings-intro{margin:0 0 10px;color:var(--muted);font-size:11.5px}
+.group-label{margin:16px 2px 7px;font-size:11.5px;font-weight:680;letter-spacing:.04em;color:var(--muted)}
+.mobile-settings-group{margin:0;border:1px solid var(--line);border-radius:14px;background:var(--surface);overflow:hidden}
+.mobile-setting-row{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.mobile-setting-row+.mobile-setting-row{border-top:1px solid var(--line)}
+.mobile-setting-copy{flex:1;min-width:0}
+.mobile-setting-copy strong{display:block;font-size:13.5px;font-weight:620;color:var(--text)}
+.mobile-setting-copy span{display:block;margin-top:2px;font-size:11.5px;line-height:1.45;color:var(--muted)}
+.mobile-setting-options{display:inline-flex;flex:none;padding:2px;border-radius:9px;background:var(--surface-raised);gap:2px}
+.mobile-setting-options button{min-height:26px;padding:4px 10px;border:0;border-radius:7px;background:transparent;
+  color:var(--muted);font-size:11.5px;font-weight:620;white-space:nowrap;flex:none}
+.mobile-setting-options button.is-current{background:var(--surface);color:var(--text);box-shadow:0 1px 4px #11111114}
+.mobile-setting-switch{display:inline-flex;align-items:center;gap:7px;flex:none;width:auto;min-width:0;
+  padding:0;border:0;background:transparent;color:var(--muted);font-size:11.5px;font-weight:620}
+.mobile-setting-switch .switch-track{position:relative;display:block;width:40px;height:24px;border-radius:999px;
+  background:var(--line-strong);transition:background .15s ease}
+.mobile-setting-switch .switch-track:after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;
+  border-radius:50%;background:var(--surface);box-shadow:0 1px 3px #0003;transition:transform .15s ease}
+.mobile-setting-switch[aria-checked="true"] .switch-track{background:var(--text)}
+.mobile-setting-switch[aria-checked="true"] .switch-track:after{transform:translateX(16px)}
+.settings-kv{flex:none;font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.settings-kv.ok{color:var(--status-connected);font-weight:650}
+.settings-note{margin:14px 4px 0;font-size:11.5px;line-height:1.55;color:var(--muted);text-align:center}
+@keyframes breathe{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.82)}}
+@keyframes pulse{50%{opacity:.25}}
+
+/* ---------- 底部 Tab（液态玻璃：靠模糊成型，不靠颗粒与硬边） ----------
+   #sessions / #mobileSettings 都留了 --mobile-tab-safe 底部空白，内容不会滑到
+   栏下，所以这里不需要用不透明膜遮字，可以真做通透。旧配方用 93% 不透明底 +
+   0.22/0.3 的 feTurbulence 沙粒 + 1px 纯白描边，等于先把背景盖死再撒一层噪声，
+   是拟物时代的做法。液态玻璃的材质全在 backdrop-filter 上：底色只留一层很薄的
+   膜，颗粒压到几乎不可见（0.04/0.05），边缘用 0 .5px 低对比镜面线取代纯白硬边。 */
+#tabbar{position:fixed;z-index:38;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));
+  width:min(calc(100% - 24px),596px);display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:5px;border-radius:999px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23g)' opacity='0.04'/%3E%3C/svg%3E"),
+    linear-gradient(180deg,color-mix(in srgb,#fff 58%,transparent),color-mix(in srgb,#eef1f6 44%,transparent));
+  -webkit-backdrop-filter:blur(40px) saturate(200%) brightness(1.04);backdrop-filter:blur(40px) saturate(200%) brightness(1.04);
+  border:none;
+  box-shadow:0 .5px 0 color-mix(in srgb,#fff 88%,transparent) inset,0 0 0 .5px color-mix(in srgb,#000 7%,transparent),0 8px 28px #0000001f,0 2px 6px #0000000f;
+  transform:translateX(-50%) translateY(190%);opacity:0;pointer-events:none;
+  transition:transform .3s cubic-bezier(.32,.72,0,1),opacity .2s ease}
+body[data-view="list"] #tabbar,body[data-view="settings"] #tabbar{transform:translateX(-50%);opacity:1;pointer-events:auto}
+:root[data-theme="dark"] #tabbar{
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23g)' opacity='0.05'/%3E%3C/svg%3E"),
+    linear-gradient(180deg,color-mix(in srgb,#2c2c31 52%,transparent),color-mix(in srgb,#171719 66%,transparent));
+  -webkit-backdrop-filter:blur(40px) saturate(170%) brightness(.92);backdrop-filter:blur(40px) saturate(170%) brightness(.92);
+  box-shadow:0 0 0 .5px color-mix(in srgb,#fff 16%,transparent),0 10px 32px #0000005c,0 2px 8px #00000033}
+/* 选中态是一块更亮的玻璃片：底膜冷一点，白片才显出来。 */
+.tab-indicator{position:absolute;top:5px;bottom:5px;left:5px;width:calc((100% - 14px)/2);border-radius:999px;
+  background:linear-gradient(180deg,color-mix(in srgb,#fff 96%,transparent),color-mix(in srgb,#fff 86%,transparent));
+  box-shadow:0 .5px 0 #fff inset,0 0 0 .5px color-mix(in srgb,#000 7%,transparent),0 2px 6px #0000001a;z-index:0;
+  transition:transform .34s cubic-bezier(.32,.72,0,1)}
+:root[data-theme="dark"] .tab-indicator{background:linear-gradient(180deg,color-mix(in srgb,#fff 17%,transparent),color-mix(in srgb,#fff 11%,transparent));box-shadow:0 .5px 0 color-mix(in srgb,#fff 20%,transparent) inset,0 0 0 .5px color-mix(in srgb,#fff 8%,transparent),0 2px 6px #0000004d}
+body[data-view="settings"] .tab-indicator{transform:translateX(calc(100% + 4px))}
+.tab{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:0;
+  padding:6px 0 5px;border:0;border-radius:999px;background:transparent;color:var(--muted);
+  font-size:10.5px;font-weight:600;-webkit-tap-highlight-color:transparent}
+/* 这两个图标自带内外轮廓，填色即空心，不能再描边。 */
+.tab svg{width:20px;height:20px;fill:currentColor;stroke:none;overflow:visible}
+.tab[aria-selected="true"]{color:var(--text);font-weight:680}
+.tab:active{transform:scale(.94)}
+.tab.pressed{animation:tab-tap .42s cubic-bezier(.3,1.4,.42,1)}
+@keyframes tab-tap{0%{transform:scale(.9)}42%{transform:scale(1.05)}70%{transform:scale(.99)}100%{transform:scale(1)}}
+#tabbar .tab.pressed svg{animation:icon-tap .42s cubic-bezier(.3,1.4,.42,1)}
+@keyframes icon-tap{0%{transform:scale(.8)}42%{transform:scale(1.18) translateY(-1px)}70%{transform:scale(.97)}100%{transform:scale(1)}}
+.tab.pressed .tab-label{animation:label-tap .42s cubic-bezier(.3,1.4,.42,1)}
+@keyframes label-tap{0%{opacity:.45}60%{opacity:1}100%{opacity:1}}
+.tab[aria-selected="true"] svg{animation:tab-pop .36s cubic-bezier(.2,1.25,.4,1)}
+@keyframes tab-pop{0%{transform:scale(.82)}55%{transform:scale(1.12)}100%{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){
+  #tabbar,.session-drawer,.sheet,.sheet-scrim,.tab-indicator{transition-duration:.01ms!important}
+  .tab.pressed,.tab.pressed svg,.tab.pressed .tab-label,.tab[aria-selected="true"] svg,
+  #headerState i{animation:none!important}
+}
 </style>
 </head>
 <body>
@@ -129,7 +444,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
     <button id="drawerScrim" class="drawer-scrim" aria-label="关闭会话列表"></button>
     <section class="conversation"><header class="conversation-head"><button id="openSessions" class="icon-button" aria-label="打开会话列表" type="button"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button><div class="conversation-heading"><strong class="session-title" id="sessionTitle">新对话</strong></div><span class="status disconnected" id="status" role="status" aria-live="polite">已断开</span><button id="headerSideAsk" class="icon-button sideask-icon-button" type="button" aria-label="Side Ask" title="Side Ask"><svg class="sideask-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.4 8.4 0 01-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.4 8.4 0 013.8-.9h.5a8.5 8.5 0 018 8v.5z"/></svg></button><button id="headerNewSession" class="icon-button" type="button" aria-label="新建会话" title="新建会话"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M13.5 5H6.8A2.8 2.8 0 004 7.8v9.4A2.8 2.8 0 006.8 20h9.4a2.8 2.8 0 002.8-2.8v-6.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M10 14l.5-3 7.7-7.7a1.4 1.4 0 012 2L12.5 13l-2.5 1z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button></header><div id="chat" class="timeline placeholder new-conversation">有什么我可以帮你的吗？</div></section>
   </section>
-  <div id="composer" class="composer" hidden><div id="interactionStack" class="interaction-stack" hidden></div><div id="queueStack" class="queue-stack" hidden></div><div class="composer-shell"><div id="attachmentList" class="attachment-list" hidden></div><div class="composer-row"><textarea id="prompt" rows="2" placeholder="让 AsterDesk 帮你做任何事"></textarea></div><div class="composer-toolbar"><div class="toolbar-left"><button id="attach" class="icon-control" type="button" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="1.8" stroke-linecap="round"/></svg></button><input id="attachmentInput" type="file" multiple hidden><div id="permissionControl" class="menu-control permission-control"><button id="permissionTrigger" class="menu-trigger permission-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.1 8.5-7 10-3.9-1.5-7-5-7-10V6l7-3z" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 8v5" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="16.5" r=".8" fill="currentColor" stroke="none"/></svg><span id="permissionLabel">请求批准</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="permissionMenu" class="control-menu permission-menu" role="listbox" hidden></div><select id="permission" aria-label="审批模式" hidden><option value="ask">请求批准</option><option value="accept-edits">自动编辑</option><option value="auto">完全访问</option></select></div></div><div class="toolbar-right"><button id="context" class="context-control" type="button"><span id="contextRing" class="context-ring"></span><span id="contextValue">--</span></button><div id="modelThinkingControl" class="menu-control model-thinking"><button id="modelThinkingTrigger" class="menu-trigger model-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><span id="modelLabel">模型</span><span class="model-dot">·</span><span id="thinkingLabel">关闭</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="modelThinkingMenu" class="control-menu model-menu" role="listbox" hidden></div><select id="model" aria-label="模型" hidden><option>模型</option></select><select id="thinking" aria-label="思考强度" hidden><option value="off">关闭</option></select></div><button id="enhance" class="icon-control" type="button" aria-label="增强提示词" title="增强提示词"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.2 4.1L17 9l-3.8 1.9L12 15l-1.2-4.1L7 9l3.8-1.9L12 3zM18.5 14l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7.7-2.3z" stroke-width="1.5" stroke-linejoin="round"/></svg></button><button id="send" class="icon-control" type="button" aria-label="发送" title="发送" disabled><span id="submitGlyph" aria-hidden="true"><svg class="send-glyph" viewBox="0 0 24 24" fill="none"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="stop-glyph" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="1.5"/></svg></span></button></div></div><div id="contextPanel" class="context-panel" hidden><div class="context-head"><strong>上下文占用</strong><span id="contextPercent">--</span></div><div class="context-meter"><i id="contextMeter"></i></div><div id="contextDetail" class="muted">等待模型用量数据</div><button id="compact" type="button">压缩上下文</button></div></div></div>
+  <div id="composer" class="composer" hidden><div id="interactionStack" class="interaction-stack" hidden></div><div id="queueStack" class="queue-stack" hidden></div><div class="composer-shell"><div id="attachmentList" class="attachment-list" hidden></div><div class="composer-row"><textarea id="prompt" rows="1" placeholder="让 AsterDesk 帮你做任何事"></textarea></div><div class="composer-toolbar"><div class="toolbar-left"><button id="attach" class="icon-control" type="button" aria-label="添加附件" title="添加附件"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke-width="1.8" stroke-linecap="round"/></svg></button><input id="attachmentInput" type="file" multiple hidden><div id="permissionControl" class="menu-control permission-control"><button id="permissionTrigger" class="menu-trigger permission-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.1 8.5-7 10-3.9-1.5-7-5-7-10V6l7-3z" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 8v5" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="16.5" r=".8" fill="currentColor" stroke="none"/></svg><span id="permissionLabel">请求批准</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="permissionMenu" class="control-menu permission-menu" role="listbox" hidden></div><select id="permission" aria-label="审批模式" hidden><option value="ask">请求批准</option><option value="accept-edits">自动编辑</option><option value="auto">完全访问</option></select></div></div><div class="toolbar-right"><button id="context" class="context-control" type="button"><span id="contextRing" class="context-ring"></span><span id="contextValue">--</span></button><div id="modelThinkingControl" class="menu-control model-thinking"><button id="modelThinkingTrigger" class="menu-trigger model-trigger" type="button" aria-haspopup="listbox" aria-expanded="false"><span id="modelLabel">模型</span><span class="model-dot">·</span><span id="thinkingLabel">关闭</span><svg class="menu-chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M5 6.5L8 9.5l3-3"/></svg></button><div id="modelThinkingMenu" class="control-menu model-menu" role="listbox" hidden></div><select id="model" aria-label="模型" hidden><option>模型</option></select><select id="thinking" aria-label="思考强度" hidden><option value="off">关闭</option></select></div><button id="enhance" class="icon-control" type="button" aria-label="增强提示词" title="增强提示词"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l1.2 4.1L17 9l-3.8 1.9L12 15l-1.2-4.1L7 9l3.8-1.9L12 3zM18.5 14l.7 2.3 2.3.7-2.3.7-.7 2.3-.7-2.3-2.3-.7 2.3-.7.7-2.3z" stroke-width="1.5" stroke-linejoin="round"/></svg></button><button id="send" class="icon-control" type="button" aria-label="发送" title="发送" disabled><span id="submitGlyph" aria-hidden="true"><svg class="send-glyph" viewBox="0 0 24 24" fill="none"><path d="M12 19V5M6.5 10.5L12 5l5.5 5.5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="stop-glyph" viewBox="0 0 12 12"><rect x="1" y="1" width="10" height="10" rx="1.5"/></svg></span></button></div></div><div id="contextPanel" class="context-panel" hidden><div class="context-head"><strong>上下文占用</strong><span id="contextPercent">--</span></div><div class="context-meter"><i id="contextMeter"></i></div><div id="contextDetail" class="muted">等待模型用量数据</div><button id="compact" type="button">压缩上下文</button></div></div></div>
   <div id="selectionToolbar" class="selection-toolbar" role="toolbar" aria-label="选中文字操作" hidden><button id="copySelection" type="button">复制</button><button id="sideAskSelection" type="button">Side Ask</button></div>
   <div id="sideAskOverlay" class="sideask-overlay" hidden><button id="sideAskBackdrop" class="sideask-backdrop" type="button" aria-label="关闭 Side Ask"></button><section class="sideask-sheet" role="dialog" aria-modal="true" aria-labelledby="sideAskTitle"><div class="sideask-head"><div><h2 id="sideAskTitle">Side Ask</h2><p id="sideAskSubtitle">在原会话旁单独询问</p></div><button id="closeSideAsk" class="icon-button" type="button" aria-label="关闭 Side Ask">×</button></div><div id="sideAskHistory" class="sideask-history" hidden></div><div id="sideAskCompose" class="sideask-compose"><blockquote id="sideAskSelectionPreview" class="sideask-selection-preview"></blockquote><label for="sideAskQuestion">你想追问什么？</label><textarea id="sideAskQuestion" rows="3" maxlength="2000" placeholder="针对这条回复提问"></textarea><div class="sideask-actions"><button id="cancelSideAsk" class="secondary" type="button">取消</button><button id="submitSideAsk" type="button">发送</button></div></div></section></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -198,18 +513,22 @@ function openSideAskForMessage(messageId,selectedText=''){if(!currentSession||!m
 function openSideAskPanel(preferSelection=true){let target=preferSelection&&selectedMessageText.role==='assistant'&&selectedMessageText.messageId?{...selectedMessageText}:null;if(!target){const latest=latestAssistantMessage();if(latest)target={text:'',messageId:latest.id,role:'assistant'}}if(!target?.messageId)return showToast('当前没有可追问的助手回复');openSideAskForMessage(target.messageId,target.text)}
 function closeSideAskPanel(){sideAskTarget=null;$('#sideAskOverlay').hidden=true;document.body.classList.remove('sideask-open');$('#sideAskQuestion').value=''}
 async function submitSideAskBranch(){const question=$('#sideAskQuestion').value.trim(),target=sideAskTarget,sourceSession=currentSession,sourceTitle=currentSessionMeta?.title||'当前会话';if(!question||!target?.messageId||!sourceSession)return;const button=$('#submitSideAsk');button.disabled=true;button.textContent='正在创建…';try{const forked=await call('session/fork',{sessionId:sourceSession,title:('Side Ask · '+sourceTitle).slice(0,80),throughMessageId:target.messageId});await refresh();const child=sessions.find(session=>session.id===forked.session?.id)||forked.session;if(!child)throw new Error('Side Ask 分支创建失败');const selected=target.text;sideAskHistory=[{childId:child.id,sourceSessionId:sourceSession,messageId:target.messageId,question,selectedText:selected,sourceTitle,createdAt:new Date().toISOString()},...sideAskHistory.filter(item=>item.childId!==child.id)];persistSideAskHistory();closeSideAskPanel();await selectSession(child,null);const prompt=selected?'关于上一条回复中选中的内容：\\n“'+selected+'”\\n\\n'+question:question;const composer=$('#prompt');composer.value=prompt;composer.dispatchEvent(new Event('input',{bubbles:true}));$('#send').click();showToast('已创建 Side Ask 分支')}catch(error){showToast(error instanceof Error?error.message:String(error))}finally{button.disabled=false;button.textContent='发送'}}
-function setDrawer(open){$('#app').classList.toggle('drawer-open',open);if(!open)setTimeout(()=>setMobileSettingsOpen(false),200)}
+function setDrawer(open){setView(open?'list':'chat')}
 function persistMobilePreferences(){try{localStorage.setItem(MOBILE_PREFERENCES_KEY,JSON.stringify(mobilePreferences))}catch{}}
-function applyMobilePreferences(){const themes=new Set(['light','dark']);const sizes=new Set(['normal','large','xl']);const permissions=new Set(['ask','accept-edits','auto']);if(!themes.has(mobilePreferences.theme))mobilePreferences.theme='light';if(!sizes.has(mobilePreferences.messageSize))mobilePreferences.messageSize='normal';if(!permissions.has(mobilePreferences.defaultPermission))mobilePreferences.defaultPermission='ask';mobilePreferences.expandTools=mobilePreferences.expandTools===true;document.documentElement.dataset.theme=mobilePreferences.theme;document.documentElement.dataset.messageSize=mobilePreferences.messageSize}
+let appearanceSnapshot=null;
+/* The preset table is shared with the desktop renderer; the client script only
+   feeds it the snapshot the Host echoes over \`appearance/get\`. */
+function applyAppearanceTokens(){const sidebar=window.AsterDeskSidebar;if(!sidebar||typeof sidebar.applyAppearanceColors!=='function')return;sidebar.applyAppearanceColors(document.documentElement,appearanceSnapshot)}
+function applyMobilePreferences(){const themes=new Set(['light','dark']);const sizes=new Set(['normal','large','xl']);const permissions=new Set(['ask','accept-edits','auto']);if(!themes.has(mobilePreferences.theme))mobilePreferences.theme='light';if(!sizes.has(mobilePreferences.messageSize))mobilePreferences.messageSize='normal';if(!permissions.has(mobilePreferences.defaultPermission))mobilePreferences.defaultPermission='ask';mobilePreferences.expandTools=mobilePreferences.expandTools===true;document.documentElement.dataset.theme=mobilePreferences.theme;document.documentElement.dataset.messageSize=mobilePreferences.messageSize;applyAppearanceTokens()}
 function renderMobilePreferences(){document.querySelectorAll('[data-mobile-pref]').forEach(button=>{const current=mobilePreferences[button.dataset.mobilePref]===button.dataset.value;button.classList.toggle('is-current',current);button.setAttribute('aria-checked',String(current))});const expand=$('#expandToolsSetting');expand.setAttribute('aria-checked',String(mobilePreferences.expandTools));const themeToggle=$('#themeToggle'),dark=mobilePreferences.theme==='dark',themeLabel=dark?'切换到日间模式':'切换到夜间模式';themeToggle.setAttribute('aria-label',themeLabel);themeToggle.setAttribute('title',themeLabel);themeToggle.querySelector('.theme-moon').hidden=dark;themeToggle.querySelector('.theme-sun').hidden=!dark}
 function updateMobilePreference(key,value){mobilePreferences={...mobilePreferences,[key]:value};applyMobilePreferences();persistMobilePreferences();renderMobilePreferences();if(key==='expandTools')renderTranscript()}
-function setMobileSettingsOpen(open){const main=$('#drawerMain'),settings=$('#mobileSettings');if(!main||!settings)return;main.hidden=open;settings.hidden=!open;if(open)renderMobilePreferences()}
+function setMobileSettingsOpen(open){setView(open?'settings':'list')}
 applyMobilePreferences();
 function draftKey(sessionId){return DRAFT_KEY_PREFIX+sessionId}
 function loadDraft(sessionId){try{return localStorage.getItem(draftKey(sessionId))||''}catch{return ''}}
 function saveDraft(sessionId,value){if(!sessionId)return;try{if(value)localStorage.setItem(draftKey(sessionId),value);else localStorage.removeItem(draftKey(sessionId))}catch{}}
 function saveCurrentDraft(){saveDraft(currentSession||NEW_CONVERSATION_DRAFT,$('#prompt').value)}
-function applyDraft(value){const prompt=$('#prompt');prompt.value=value||'';prompt.style.height='auto';prompt.style.height=Math.min(prompt.scrollHeight,126)+'px';renderSubmitControl()}
+function applyDraft(value){const prompt=$('#prompt');prompt.value=value||'';prompt.style.height='0px';prompt.style.height=Math.min(prompt.scrollHeight,126)+'px';renderSubmitControl()}
 function syncComposerInset(){requestAnimationFrame(()=>{const composer=$('#composer');if(!composer||composer.hidden)return;const root=scrollRoot(),top=root.scrollTop,height=Math.ceil(composer.getBoundingClientRect().height),previous=document.documentElement.style.getPropertyValue('--composer-height');if(previous===height+'px')return;document.documentElement.style.setProperty('--composer-height',height+'px');window.scrollTo(0,top)})}
 function statusLabel(value){return value==='running'?'运行中':value==='waiting_approval'?'等待审批':value==='waiting_input'?'等待输入':value==='queued'?'排队中':value==='error'?'出错':value==='idle'?'就绪':value||'就绪'}
 function safeJson(value){if(value===undefined||value===null)return '';if(typeof value==='string')return value;try{return JSON.stringify(value,null,2)}catch{return String(value)}}
@@ -270,8 +589,9 @@ function scrollIfPinned(wasPinned){if(submittedReading&&!manualTranscriptScroll)
 function formatMessageTimestamp(value,now=Date.now()){const millis=Date.parse(value);if(!Number.isFinite(millis))return null;const date=new Date(millis),current=new Date(now);if(!Number.isFinite(current.getTime()))return null;const dateDay=new Date(date.getFullYear(),date.getMonth(),date.getDate()).getTime(),currentDay=new Date(current.getFullYear(),current.getMonth(),current.getDate()).getTime(),days=Math.round((dateDay-currentDay)/86400000);const clock=new Intl.DateTimeFormat('zh-CN',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date);const day=days===0?'今天':days===-1?'昨天':new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit'}).format(date);const full=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(date);return {dateTime:date.toISOString(),short:day+' '+clock,full}}
 function formatModelDisplayName(value){const name=text(value).trim();if(!name)return '';return name.replace(/^gpt(?=[-.\\s])/i,'GPT').replace(/-(sol|astra|luna|terra)$/i,(_,variant)=>' '+variant.charAt(0).toUpperCase()+variant.slice(1).toLowerCase())}
 function messageModelLabel(modelId,providerId){if(!modelId)return '';const selected=models.find(model=>model.modelId===modelId&&(!providerId||model.providerId===providerId))||models.find(model=>model.modelId===modelId);return formatModelDisplayName(selected?.label||modelId)}
-function mobileToolAction(toolName){const value=String(toolName||'').toLowerCase();if(/bash|shell|terminal|exec|command/.test(value))return 'run';if(/grep|glob|search|find/.test(value))return 'search';if(/read|fetch|browser|web|http|get/.test(value))return 'fetch';if(/write|edit|patch|replace/.test(value))return 'edit';return 'tool'}
-function mobileToolActionLabel(action,running){const labels={run:running?'正在运行命令':'已运行命令',search:running?'正在搜索内容':'已搜索内容',fetch:running?'正在获取内容':'已获取内容',edit:running?'正在编辑文件':'已编辑文件',tool:running?'正在调用工具':'已调用工具'};return labels[action]||labels.tool}
+/* Tool classification and labels come from @asterdesk/chat-ui (shared with the
+   desktop transcript) — do not reintroduce a local 5-bucket heuristic here. */
+function toolActionLabel(action,running){const labels={read:running?'正在读取文件':'已读取文件','view-image':running?'正在查看图片':'已查看图片',list:running?'正在列出文件':'已列出文件',search:running?'正在搜索内容':'已搜索内容',write:running?'正在写入文件':'已写入文件',edit:running?'正在编辑文件':'已编辑文件',run:running?'正在运行命令':'已运行命令',fetch:running?'正在获取内容':'已获取内容',fork:running?'正在切换分支':'已切换分支',delegate:running?'正在调用子代理':'已调用子代理',use:running?'正在调用工具':'已调用工具'};return labels[action]||labels.use}
 function groupTranscriptTurns(values){const groups=[];let currentGroup=null;for(const message of values){if(message.role==='user'&&message.steering&&currentGroup){currentGroup.responses.push(message);continue}if(message.role==='user'){currentGroup={request:message,responses:[]};groups.push(currentGroup);continue}if(!currentGroup){currentGroup={request:null,responses:[]};groups.push(currentGroup)}currentGroup.responses.push(message)}return groups}
 function turnProcessMetrics(group){const responses=group.responses||[];let finalAnswer=-1;for(let index=responses.length-1;index>=0;index-=1){const message=responses[index];if(message.role==='assistant'&&message.text&&message.status!=='streaming'){finalAnswer=index;break}}let steps=0;for(let index=0;index<responses.length;index+=1){const message=responses[index];if(message.role==='tool'||index!==finalAnswer&&message.role==='assistant'&&Boolean(message.text||message.thinking))steps+=1}const all=[group.request,...responses].filter(Boolean),starts=all.map(message=>Date.parse(message.createdAt)).filter(Number.isFinite),ends=responses.map(message=>{const created=Date.parse(message.createdAt);return Number.isFinite(created)?created+Math.max(0,Number(message.responseDurationMs)||0):0}).filter(value=>value>0);const startedAt=starts.length?Math.min(...starts):0,endedAt=ends.length?Math.max(...ends):0;return {steps,durationMs:startedAt&&endedAt>startedAt?endedAt-startedAt:0}}
 let transcriptScrollSignature='';
@@ -282,7 +602,7 @@ function renderTranscript(){
  const groups=groupTranscriptTurns(values).map(group=>({...group,metrics:turnProcessMetrics(group)}));
  AsterDeskSidebar.renderTranscript(chat,{groups,turnState,expandTools:mobilePreferences.expandTools,hasMoreHistory,loadingHistory,
  displayText:displayMessageText,renderMarkdown,modelLabel:messageModelLabel,timestamp:formatMessageTimestamp,
- loadAttachmentImage:loadMobileAttachmentImage,toolAction:mobileToolAction,toolLabel:mobileToolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
+ loadAttachmentImage:loadMobileAttachmentImage,toolAction:AsterDeskSidebar.getToolAction,toolLabel:toolActionLabel,onHistory:()=>void loadOlderHistory(),onSideAsk:openSideAskForMessage,
  onSource:async id=>{try{let target=sessions.find(item=>item.id===id);if(!target){await refresh();target=sessions.find(item=>item.id===id)}if(target)await selectSession(target,null);else showToast('来源会话已删除或当前无权访问')}catch(error){showToast(error instanceof Error?error.message:String(error))}}});
  renderContext();if(contentChanged)scrollIfPinned(wasPinned);
 }
@@ -537,7 +857,7 @@ async function connect(){
         setStatus('已连接','connected');$('#pair').hidden=true;$('#app').hidden=false;
         await subscribeHost();await refresh();
         const resume=sessions.find(session=>session.id===currentSession);
-        if(resume)await selectSession(resume,null);else if(currentSession)await clearSelectedSession();else showNewConversation();
+        if(resume)await selectSession(resume,null);else if(currentSession)await clearSelectedSession();else showNewConversation();setView('list');
         if(!settled){settled=true;resolve()}
       }catch(error){setStatus('未配对');fail(error);socket.close()}
     }
@@ -623,15 +943,17 @@ async function clearSelectedSession(){sessionSelection+=1;saveCurrentDraft();hid
 async function deleteSession(session){const title=session.title||'未命名会话';if(!window.confirm('确定删除会话“'+title+'”吗？\\n此操作会删除该会话及其历史记录。'))return;try{await call('session/delete',{sessionId:session.id});pinnedSessions.delete(session.id);persistPinnedSessions();if(currentSession===session.id)await clearSelectedSession();await refresh();showToast('会话已删除')}catch(error){showToast(error instanceof Error?error.message:String(error))}}
 async function deleteProject(group){if(!group.projectId)return;const message='确定移除项目“'+group.label+'”吗？\\n项目下的 '+group.sessions.length+' 个会话会一并删除，但不会删除电脑上的项目文件。';if(!window.confirm(message))return;try{await call('project/delete',{projectId:group.projectId});if(currentSessionMeta?.projectId===group.projectId)await clearSelectedSession();openProjects.delete(group.key);await refresh();showToast('项目已移除')}catch(error){showToast(error instanceof Error?error.message:String(error))}}
 let sidebarSnapshot=null;
-function renderProjects(){AsterDeskSidebar.renderSidebar($('#sessions'),{snapshot:sidebarSnapshot,sessions,selected:currentSession,onSelect:id=>{const session=sessions.find(item=>item.id===id);if(session)void selectSession(session,null)},onDelete:id=>{const session=sessions.find(item=>item.id===id);if(session)void deleteSession(session)}})}
+/* 手机端列表平铺：丢掉置顶 / 项目分组，只把全部会话按时间交给共享侧栏渲染。 */
+function flatSidebarSnapshot(){if(!sidebarSnapshot)return null;return {version:1,pinned:[],projects:[],sessions:sessions.map(item=>item.id)}}
+function renderProjects(){AsterDeskSidebar.renderSidebar($('#sessions'),{snapshot:flatSidebarSnapshot(),sessions,selected:currentSession,onSelect:id=>{const session=sessions.find(item=>item.id===id);if(session)void selectSession(session,null)},onDelete:id=>{const session=sessions.find(item=>item.id===id);if(session)void deleteSession(session)}});decorateSessionRows()}
 function renderProjectSelect(){const select=$('#newSessionProject');const value=select.value;select.innerHTML='<option value="">无项目</option>';for(const project of projects){const option=document.createElement('option');option.value=project.id;option.textContent=project.label;select.appendChild(option)}if([...select.options].some(option=>option.value===value))select.value=value}
 let catalogRefreshSequence=0;
-async function refresh(){const sequence=++catalogRefreshSequence,socket=ws;const [sessionResult,projectResult,modelResult]=await Promise.all([call('session/list'),call('project/list'),call('model/list')]);if(sequence!==catalogRefreshSequence||socket!==ws)return;sidebarSnapshot=sessionResult.sidebar||null;sessions=(sessionResult.sessions||[]).sort((a,b)=>text(b.updatedAt).localeCompare(text(a.updatedAt)));projects=(projectResult.projects||[]).filter(project=>!project.archived);models=modelResult.models||[];if(currentSession){const updated=sessions.find(session=>session.id===currentSession);if(updated)currentSessionMeta={...currentSessionMeta,...updated}}renderProjectSelect();renderProjects();renderComposerControls()}
+async function refresh(){const sequence=++catalogRefreshSequence,socket=ws;const [sessionResult,projectResult,modelResult,appearanceResult]=await Promise.all([call('session/list'),call('project/list'),call('model/list'),call('appearance/get').catch(()=>({appearance:null}))]);if(sequence!==catalogRefreshSequence||socket!==ws)return;appearanceSnapshot=appearanceResult&&appearanceResult.appearance||null;applyAppearanceTokens();sidebarSnapshot=sessionResult.sidebar||null;sessions=(sessionResult.sessions||[]).sort((a,b)=>text(b.updatedAt).localeCompare(text(a.updatedAt)));projects=(projectResult.projects||[]).filter(project=>!project.archived);models=modelResult.models||[];if(currentSession){const updated=sessions.find(session=>session.id===currentSession);if(updated)currentSessionMeta={...currentSessionMeta,...updated}}renderProjectSelect();renderProjects();renderComposerControls()}
 async function createSession(){const button=$('#createSession');button.disabled=true;$('#createMessage').textContent='正在创建…';try{const title=$('#newSessionTitle').value.trim()||'新建任务';const projectId=$('#newSessionProject').value;const result=await call('session/create',{title,...(projectId?{projectId}:{}),permissionMode:mobilePreferences.defaultPermission});openProjects.add(projectKeyFor(result.session));await refresh();const created=sessions.find(session=>session.id===result.session.id)||result.session;const row=[...document.querySelectorAll('.session')].find(item=>item.dataset.sessionId===created.id);$('#newSessionForm').hidden=true;$('#newSessionTitle').value='';$('#createMessage').textContent='';showToast('会话已创建');await selectSession(created,row||null)}catch(error){$('#createMessage').textContent=error instanceof Error?error.message:String(error)}finally{button.disabled=false}}
 async function pairFromToken(token){const button=$('#pairBtn');if(!token)return setPairMessage('请输入配对码或重新扫描二维码','error');button.disabled=true;button.textContent='正在配对…';setPairMessage('正在验证配对信息…');try{const response=await fetch('/pair',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({token,label:$('#label').value})});if(!response.ok)throw new Error(await response.text());history.replaceState(null,'/',location.pathname);setPairMessage('配对成功，正在连接桌面…','success');await connect();setPairMessage('已连接','success')}catch(error){setPairMessage(error instanceof Error?error.message:String(error),'error')}finally{button.disabled=false;button.textContent='配对并继续'}}
 $('#pairBtn').onclick=()=>void pairFromToken($('#token').value.trim());
 let sidebarRefreshBusy=false;
-setInterval(()=>{if(sidebarRefreshBusy||document.hidden||!$('#app').classList.contains('drawer-open')||!ws||ws.readyState!==WebSocket.OPEN)return;sidebarRefreshBusy=true;void refresh().catch(()=>{}).finally(()=>{sidebarRefreshBusy=false})},2000);
+setInterval(()=>{if(sidebarRefreshBusy||document.hidden||currentView!=='list'||!ws||ws.readyState!==WebSocket.OPEN)return;sidebarRefreshBusy=true;void refresh().catch(()=>{}).finally(()=>{sidebarRefreshBusy=false})},2000);
 $('#refresh').onclick=()=>void refresh().then(()=>showToast('会话已刷新')).catch(error=>showToast(error.message));
 $('#openSessions').onclick=()=>setDrawer(true);$('#closeSessions').onclick=()=>setDrawer(false);$('#drawerScrim').onclick=()=>setDrawer(false);
 $('#openMobileSettings').onclick=()=>setMobileSettingsOpen(true);$('#closeMobileSettings').onclick=()=>setMobileSettingsOpen(false);$('#themeToggle').onclick=()=>updateMobilePreference('theme',mobilePreferences.theme==='light'?'dark':'light');document.querySelectorAll('[data-mobile-pref]').forEach(button=>{button.onclick=()=>updateMobilePreference(button.dataset.mobilePref,button.dataset.value)});$('#expandToolsSetting').onclick=()=>updateMobilePreference('expandTools',!mobilePreferences.expandTools);renderMobilePreferences();
@@ -679,6 +1001,212 @@ $('#prompt').addEventListener('input',event=>{event.target.style.height='auto';e
 $('#prompt').addEventListener('keydown',event=>{if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();$('#send').click()}});
 interactionTimer=setInterval(tickInteractions,1000);if(globalThis.ResizeObserver)new ResizeObserver(syncComposerInset).observe($('#composer'));
 if(TRANSPORT_MODE==='relay'){$('#token').hidden=true;$('#pairBtn').hidden=true;void claimRelayFromHash().then(()=>connect()).then(()=>setPairMessage('已连接','success')).catch(error=>setPairMessage('连接失败：'+error.message,'error'))}else{const queryToken=new URLSearchParams(location.search).get('pair');if(queryToken){$('#token').value=queryToken;history.replaceState(null,'/',location.pathname);setPairMessage('二维码配对成功，正在连接桌面…','success');void connect().then(()=>setPairMessage('已连接','success')).catch(error=>setPairMessage('连接失败：'+error.message,'error'))}else{void connect().catch(error=>setPairMessage('连接失败：'+error.message,'error'))}}
+/* ---------- 三屏视图（列表 / 会话 / 设置） ---------- */
+const VIEW_NAMES=new Set(['list','chat','settings']);
+let currentView='chat';
+/* 头像底色由会话 id 稳定派生：同一会话永远同色，不随排序或改名变化。 */
+function toneOf(id){let hash=0x811c9dc5;for(let index=0;index<id.length;index+=1){hash^=id.charCodeAt(index);hash=Math.imul(hash,0x01000193)}return (hash>>>0)%6}
+function timeLabel(value){const date=new Date(value);if(Number.isNaN(date.getTime()))return '';const now=new Date();
+  const startOf=day=>{const copy=new Date(day);copy.setHours(0,0,0,0);return copy.getTime()};
+  const days=Math.round((startOf(now)-startOf(date))/86400000);
+  if(days<=0)return String(date.getHours()).padStart(2,'0')+':'+String(date.getMinutes()).padStart(2,'0');
+  if(days===1)return '昨天';if(days<7)return '周'+'日一二三四五六'[date.getDay()];
+  if(date.getFullYear()===now.getFullYear())return (date.getMonth()+1)+'月'+date.getDate()+'日';
+  return date.getFullYear()+'年'+(date.getMonth()+1)+'月'}
+function sessionMetaLine(session){
+  const project=session.projectId?projectLabelFor(session):'';
+  const state=statusLabel(session.status||'idle');
+  return project?project+' · '+state:state}
+/* 列表仍由共享 React 侧栏渲染，这里只补数据属性，再交给 CSS 排成 Telegram 行。 */
+function decorateSessionRows(){
+  let pending=0;
+  for(const row of document.querySelectorAll('#sessions [data-sidebar-session-row]')){
+    const id=row.dataset.sidebarSessionRow||'';
+    const session=sessions.find(item=>item.id===id);
+    const title=(row.querySelector('.thread-item-title-label')?.textContent||session?.title||'未命名会话').trim();
+    row.dataset.avatar=Array.from(title)[0]||'会';
+    row.dataset.tone=String(toneOf(id||title));
+    row.dataset.time=session?timeLabel(session.updatedAt):'';
+    row.dataset.state=session?(session.status||'idle'):'idle';
+    if(session&&(session.status==='waiting_approval'||session.status==='waiting_input'))pending+=1;
+    const main=row.querySelector('.thread-item-main');
+    if(main)main.dataset.meta=session?sessionMetaLine(session):'';
+    if(!row.open)row.classList.remove('open');
+  }
+  const count=$('#listCount');
+  if(count)count.textContent=sessions.length+' 个会话'+(pending?' · '+pending+' 待确认':'');
+  const search=$('#sessions .remote-sidebar-list>input[type="search"]');
+  if(search&&search.getAttribute('placeholder')!=='搜索会话')search.setAttribute('placeholder','搜索会话');
+  bindListSwipe()}
+/* 左滑删除：复用共享侧栏已有的 .mobile-row-delete 按钮，手势在这里实现。 */
+function bindListSwipe(){
+  const width=76;
+  for(const row of document.querySelectorAll('#sessions .thread-item')){
+    if(row.dataset.swipeBound==='1')continue;
+    row.dataset.swipeBound='1';
+    let pointerId=null,startX=0,startY=0,base=0,dragging=false,suppress=false;
+    const shift=value=>row.style.setProperty('--shift',value+'px');
+    row.addEventListener('pointerdown',event=>{
+      if(event.pointerType==='mouse'&&event.button!==0)return;
+      pointerId=event.pointerId;startX=event.clientX;startY=event.clientY;dragging=false;suppress=false;
+      base=row.classList.contains('open')?-width:0});
+    row.addEventListener('pointermove',event=>{
+      if(event.pointerId!==pointerId)return;
+      const dx=event.clientX-startX,dy=event.clientY-startY;
+      if(!dragging){
+        if(Math.abs(dx)<10&&Math.abs(dy)<10)return;
+        if(Math.abs(dy)>=Math.abs(dx)){pointerId=null;return}
+        dragging=true;row.classList.add('dragging');
+        /* 只在确认是横向拖动后才捕获指针，否则 pointerup 会被行截走，
+           内层会话按钮永远收不到 click，整行就点不进去。 */
+        row.setPointerCapture?.(pointerId);
+        if(openSwipeRow&&openSwipeRow!==row)closeSwipeRow()}
+      shift(Math.max(-width,Math.min(0,base+dx)))});
+    const finish=event=>{
+      if(event.pointerId!==pointerId)return;
+      row.classList.remove('dragging');row.style.removeProperty('--shift');
+      const dx=event.clientX-startX;
+      if(dragging){
+        suppress=true;setTimeout(()=>{suppress=false},0);
+        if(base+dx<-width/2){row.classList.add('open');openSwipeRow=row}else closeSwipeRow(row)}
+      pointerId=null};
+    row.addEventListener('pointerup',finish);row.addEventListener('pointercancel',finish);
+    row.addEventListener('click',event=>{
+      if(suppress){event.preventDefault();event.stopImmediatePropagation();return}
+      if(!row.classList.contains('open'))return;
+      event.preventDefault();event.stopImmediatePropagation();closeSwipeRow(row)},true)}}
+/* 会话页头部的状态行：运行中 / 等待确认 / 失败都只用一个点 + 短语。 */
+function syncHeaderState(){
+  const node=$('#headerState'),text=$('#headerStateText');
+  if(!node||!text)return;
+  let label='',kind='idle',live=false;
+  if(turnState.active){label=turnState.status||'正在工作';kind='running';live=true}
+  else if(currentSessionMeta&&currentSessionMeta.status==='error'){label='执行失败';kind='error'}
+  else if(currentSessionMeta&&['waiting_approval','waiting_input'].includes(currentSessionMeta.status)){
+    label='等待确认';kind='waiting';live=true}
+  else if(currentSessionMeta&&currentSessionMeta.status==='running'){label='运行中';kind='running';live=true}
+  node.hidden=!label;node.dataset.kind=kind;text.textContent=label;
+  if(live&&turnState.active&&turnState.startedAt){
+    const seconds=Math.max(0,Math.round((Date.now()-turnState.startedAt)/1000));
+    text.textContent=label+' · '+String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0')}}
+function syncSettingsMeta(){
+  const host=$('#settingsHost'),state=$('#settingsState'),transport=$('#settingsTransport');
+  if(host)host.textContent=location.host||'桌面端';
+  if(transport)transport.textContent=TRANSPORT_MODE==='relay'?'公网中转 · 端到端加密':'局域网直连 · 同一 Wi-Fi';
+  if(state){state.textContent=$('#status').textContent||'已断开';state.classList.toggle('ok',$('#status').classList.contains('connected'))}}
+/* 审批模式 / 模型 / 上下文搬进 ··· 弹层，默认不占会话页。 */
+function mountSheetControls(){
+  const slots={permission:'#permissionControl',model:'#modelThinkingControl',context:'#context'};
+  for(const [slot,selector] of Object.entries(slots)){
+    const node=document.querySelector(selector),target=document.querySelector('[data-slot="'+slot+'"]');
+    if(node&&target&&node.parentElement!==target)target.appendChild(node)}
+  const panel=$('#contextPanel'),contextSlot=document.querySelector('[data-slot="context"]');
+  if(panel&&contextSlot&&panel.parentElement!==contextSlot)contextSlot.appendChild(panel)}
+function chatSheetOpen(){return $('#chatSheet')?.dataset.open==='true'}
+function openChatSheet(){
+  mountSheetControls();
+  const sheet=$('#chatSheet');if(!sheet)return;
+  $('#chatSheetTitle').textContent=$('#sessionTitle').textContent||'会话';
+  sheet.dataset.open='true';$('#chatSheetScrim').dataset.open='true';
+  $('#chatMore').setAttribute('aria-expanded','true');
+  syncChatSheetControls()}
+function closeChatSheet(){
+  const sheet=$('#chatSheet');if(!sheet||sheet.dataset.open!=='true')return;
+  sheet.dataset.open='false';$('#chatSheetScrim').dataset.open='false';
+  $('#chatMore')?.setAttribute('aria-expanded','false')}
+function toggleChatSheet(){chatSheetOpen()?closeChatSheet():openChatSheet()}
+/* 弹层里的审批模式：复用会话级 session/configure 的能力，先用触发器的三个选项做对齐。 */
+function syncChatSheetControls(){
+  const approval=$('#chatSheetApproval');
+  if(!approval)return;
+  const current=currentSessionMeta?.permissionMode||$('#permission')?.value||'ask';
+  for(const button of approval.querySelectorAll('button')){
+    const on=button.dataset.approval===current;
+    button.classList.toggle('is-current',on);button.setAttribute('aria-pressed',String(on))}}
+function setView(name){
+  if(!VIEW_NAMES.has(name))name='list';
+  const app=$('#app');if(!app)return;
+  const previous=currentView;currentView=name;
+  app.dataset.view=name;document.body.dataset.view=name;
+  /* 兼容锚点：drawer-open 与「正在看列表」等价。 */
+  app.classList.toggle('drawer-open',name==='list');
+  const main=$('#drawerMain'),settings=$('#mobileSettings');
+  if(main)main.hidden=name==='settings';
+  if(settings)settings.hidden=name!=='settings';
+  for(const tab of document.querySelectorAll('#tabbar .tab'))tab.setAttribute('aria-selected',String(tab.dataset.goto===name));
+  if(name!=='chat')closeChatSheet();
+  closeSwipeRow();
+  if(name==='settings'){renderMobilePreferences();syncSettingsMeta()}
+  if(name==='list'){decorateSessionRows()}
+  if(name==='chat'){syncChatSheetControls();syncComposerInset()}
+  syncHeaderState();
+  if(previous!==name)document.dispatchEvent(new Event('asterdesk:viewchange'))}
+/* ---------- 运行时注入三屏 chrome（不改模板里的长行 HTML） ---------- */
+const TAB_MSG_ICON='<svg viewBox="0 0 1024 1024"><path d="M877.5 153.6C786.4 62.6 652.7 0 513.4 0S240.3 54 155 145.1C61.1 241.8 1.4 372.6 1.4 512s54 273.1 145.1 358.4c93.9 93.9 224.7 153.6 366.9 153.6h378.3c19.9 0 39.8-19.9 39.8-39.8V805c25.6-39.8 54-85.3 65.4-133.7 19.9-54 25.6-105.2 25.6-159.3 2.9-139.4-51.2-264.5-145-358.4z m48.3 492.1c-14.2 39.8-34.1 85.3-59.7 119.5-5.7 14.2-5.7 19.9-5.7 25.6v153.6h-347c-119.5 0-224.7-45.5-304.4-125.2C126.5 739.6 81 631.5 81 512c0-113.8 45.5-224.7 125.2-304.4S393.9 82.5 513.4 82.5c113.8 0 224.7 45.5 304.4 125.2S942.9 392.5 942.9 512c2.8 48.4-5.7 93.9-17.1 133.7z" /></svg>';
+const TAB_SET_ICON='<svg viewBox="0 0 1084 1024"><path d="M1072.147851 406.226367c-6.331285-33.456782-26.762037-55.073399-52.047135-55.073399-0.323417 0-0.651455 0.003081-0.830105 0.009241l-4.655674 0c-73.124722 0-132.618162-59.491899-132.618162-132.618162 0-23.731152 11.447443-50.336101 11.546009-50.565574 13.104573-29.498767 3.023185-65.672257-23.427755-84.127081l-1.601687-1.127342-134.400039-74.661726-1.700252-0.745401c-8.753836-3.805547-18.334698-5.735272-28.479231-5.735272-20.789593 0-41.235746 8.344174-54.683758 22.306575-14.741683 15.216028-65.622973 58.649474-104.721083 58.649474-39.450789 0-90.633935-44.286652-105.438762-59.784516-13.518857-14.247316-34.128258-22.753199-55.127302-22.753199-9.945862 0-19.354234 1.861961-27.958682 5.531982l-1.746455 0.74078-139.141957 76.431283-1.643269 1.139662c-26.537186 18.437884-36.675557 54.579032-23.584845 84.062398 0.115506 0.264895 11.579891 26.725075 11.579891 50.634877 0 73.126262-59.491899 132.618162-132.618162 132.618162l-4.581749 0c-0.318797-0.00616-0.636055-0.01078-0.951772-0.01078-25.260456 0-45.672728 21.618157-52.002472 55.0811-0.462025 2.453354-11.313456 60.622322-11.313456 106.117939 0 45.494078 10.85143 103.659965 11.314996 106.119479 6.334365 33.458322 26.758957 55.076479 52.036353 55.076479 0.320337 0 0.651455-0.00616 0.842426-0.012321l4.655674 0c73.126262 0 132.618162 59.491899 132.618162 132.616622 0 23.760413-11.444363 50.333021-11.546009 50.565574-13.093793 29.474125-3.041666 65.646075 23.395414 84.151722l1.569346 1.093459 131.838879 73.726895 1.675611 0.7377c8.750757 3.84251 18.305437 5.790715 28.397607 5.790715 21.082208 0 41.676209-8.706094 55.0888-23.290689 18.724339-20.347588 69.527086-62.362616 107.04815-62.362616 40.625872 0 92.72537 47.100385 107.759669 63.583903 13.441852 14.831008 34.176001 23.689571 55.470741 23.695731l0.00616 0c9.895039 0 19.27877-1.883523 27.893999-5.598205l1.711034-0.73924 136.659342-75.531873 1.617088-1.128882c26.492523-18.456365 36.601633-54.600594 23.538642-84.016195-0.115506-0.267974-11.595291-27.082374-11.595291-50.67646 0-73.124722 59.49344-132.616622 132.618162-132.616622l4.517066-0.00154c0.300316 0.00616 0.599092 0.009241 0.899409 0.009241 25.331299-0.00154 45.785153-21.619697 52.107197-55.054918 0.112426-0.589852 11.325776-59.507301 11.325776-106.14104C1083.464388 466.640776 1072.609877 408.67356 1072.147851 406.226367zM377.486862 945.656142l-115.32764-64.487932c5.082277-13.052211 15.437801-43.51815 15.437801-75.017486 0-109.382917-84.176364-199.816642-192.587488-208.134635-2.647404-15.427021-8.873963-54.967133-8.873963-85.667166 0-30.65691 6.223479-70.232445 8.869343-85.671786 108.415744-8.311832 192.592108-98.745557 192.592108-208.134635 0-31.416171-10.300081-61.797405-15.371577-74.854236l122.721583-67.40331c0.003081 0 0.00462 0.00154 0.007701 0.00154 4.423121 4.518606 22.121764 22.080182 46.558275 39.493911 39.929754 28.46229 77.952885 42.894416 113.014434 42.894416 34.716571 0 72.437845-14.151831 112.115025-42.06431 24.282503-17.07953 41.896442-34.302288 46.308782-38.74543 0.009241-0.00154 0.018481-0.00462 0.026182-0.00616l118.301542 65.726159c-5.077657 13.055291-15.416239 43.499669-15.416239 74.958962 0 109.389077 84.174824 199.822802 192.590568 208.134635 2.645865 15.462442 8.872423 55.107281 8.872423 85.671786 0 30.687711-6.223479 70.241685-8.869343 85.673326C890.042174 606.334084 805.86427 696.767809 805.86427 806.158426c0 31.450053 10.317022 61.851309 15.393138 74.903519l-119.783103 66.198965c-5.168521-5.490399-22.603811-23.363073-46.740005-41.288109-40.701336-30.224145-79.662378-45.549521-115.800446-45.549521-35.79155 0-74.458435 15.038919-114.927219 44.694774C400.22004 922.554885 382.666163 940.255068 377.486862 945.656142zM731.271848 511.646647c0-105.803762-86.081448-191.88059-191.888289-191.88059-105.803762 0-191.88059 86.076827-191.88059 191.88059 0 105.803762 86.076827 191.882129 191.88059 191.882129C645.19194 703.528777 731.271848 617.450409 731.271848 511.646647zM539.383558 395.903184c63.825696 0 115.751164 51.922387 115.751164 115.743463 0 63.825696-51.925468 115.751164-115.751164 115.751164-63.821076 0-115.743463-51.925468-115.743463-115.751164C423.640095 447.824031 475.562482 395.903184 539.383558 395.903184z" /></svg>';
+const COMPOSE_ICON='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 5H6.8A2.8 2.8 0 004 7.8v9.4A2.8 2.8 0 006.8 20h9.4a2.8 2.8 0 002.8-2.8v-6.7"/><path d="M10 14l.5-3 7.7-7.7a1.4 1.4 0 012 2L12.5 13l-2.5 1z"/></svg>';
+function injectMobileChrome(){
+  const app=$('#app'),drawer=$('#drawerMain');
+  if(!app||!drawer||$('#tabbar'))return;
+  const head=document.createElement('div');head.className='list-head';
+  head.innerHTML='<div class="list-copy"><h2 class="list-title">消息</h2><p class="list-sub" id="listCount">正在载入…</p></div><div class="list-actions"><button id="listNewSession" class="icon-btn" type="button" aria-label="新建会话">'+COMPOSE_ICON+'</button></div>';
+  drawer.insertBefore(head,drawer.firstChild);
+  const prompt=$('#prompt');
+  if(prompt)prompt.setAttribute('placeholder','发送消息');
+  const heading=document.querySelector('.conversation-heading');
+  if(heading&&!$('#headerState')){
+    const state=document.createElement('span');state.id='headerState';state.dataset.kind='idle';state.hidden=true;
+    state.innerHTML='<i></i><span id="headerStateText"></span>';heading.appendChild(state)}
+  const chatHead=document.querySelector('.conversation-head');
+  if(chatHead&&!$('#chatMore')){
+    const back=$('#openSessions');
+    if(back){back.setAttribute('aria-label','返回会话列表');const path=back.querySelector('path');if(path)path.setAttribute('d','M15 5l-7 7 7 7')}
+    const more=document.createElement('button');more.id='chatMore';more.type='button';more.className='icon-button';
+    more.setAttribute('aria-label','会话选项');more.setAttribute('aria-haspopup','dialog');more.setAttribute('aria-expanded','false');
+    more.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>';
+    chatHead.appendChild(more)}
+  const settings=$('#mobileSettings');
+  if(settings&&!$('#settingsHost')){
+    const extra=document.createElement('div');
+    extra.innerHTML='<div class="group-label">连接</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>桌面端</strong><span id="settingsHost">--</span></div><span class="settings-kv" id="settingsState">已断开</span></div><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>连接方式</strong><span id="settingsTransport">--</span></div></div></div>'
+      +'<div class="group-label">外观</div><div class="mobile-settings-group"><div class="mobile-setting-row"><div class="mobile-setting-copy"><strong>主题</strong><span>仅影响当前浏览器。</span></div><button class="mobile-setting-switch" id="settingsTheme" type="button" role="switch" aria-checked="false"><span class="switch-track"></span><span>浅色</span></button></div></div>';
+    settings.appendChild(extra)}
+  const nav=document.createElement('nav');nav.id='tabbar';
+  nav.innerHTML='<span class="tab-indicator" aria-hidden="true"></span><button class="tab" type="button" aria-selected="true" data-goto="list">'+TAB_MSG_ICON+'<span class="tab-label">消息</span></button><button class="tab" type="button" aria-selected="false" data-goto="settings">'+TAB_SET_ICON+'<span class="tab-label">设置</span></button>';
+  app.appendChild(nav);
+  const scrim=document.createElement('button');scrim.type='button';scrim.id='chatSheetScrim';scrim.className='sheet-scrim';
+  scrim.dataset.open='false';scrim.setAttribute('aria-label','关闭会话选项');
+  const sheet=document.createElement('div');sheet.id='chatSheet';sheet.className='sheet';sheet.dataset.open='false';
+  sheet.setAttribute('role','dialog');sheet.setAttribute('aria-label','会话选项');
+  sheet.innerHTML='<div class="sheet-panel"><div class="sheet-grip"><i></i></div><div class="sheet-title" id="chatSheetTitle"></div>'
+    +'<div class="sheet-row"><div class="label"><b>审批模式</b><small>改完立刻对当前会话生效</small></div><div class="sheet-slot" data-slot="permission"></div></div>'
+    +'<div class="sheet-row"><div class="label"><b>模型</b><small>仅影响当前会话的后续输出</small></div><div class="sheet-slot" data-slot="model"></div></div>'
+    +'<div class="sheet-row"><div class="label"><b>上下文</b><small>只读，来自桌面端用量</small></div><div class="sheet-slot" data-slot="context"></div></div>'
+    +'</div><div class="sheet-cancel"><button type="button" id="chatSheetCancel">取消</button></div>';
+  app.append(scrim,sheet);
+  mountSheetControls()}
+function syncThemeSwitch(){
+  const node=$('#settingsTheme');if(!node)return;
+  const dark=mobilePreferences.theme==='dark';
+  node.setAttribute('aria-checked',String(dark));
+  const label=node.lastElementChild;if(label)label.textContent=dark?'深色':'浅色'}
+function bindMobileChrome(){
+  const more=$('#chatMore');if(more)more.onclick=toggleChatSheet;
+  const scrim=$('#chatSheetScrim');if(scrim)scrim.onclick=closeChatSheet;
+  const cancel=$('#chatSheetCancel');if(cancel)cancel.onclick=closeChatSheet;
+  const compose=$('#listNewSession');if(compose)compose.onclick=()=>void clearSelectedSession();
+  
+  const theme=$('#settingsTheme');if(theme)theme.onclick=()=>{updateMobilePreference('theme',mobilePreferences.theme==='dark'?'light':'dark');syncThemeSwitch()};
+  for(const tab of document.querySelectorAll('#tabbar .tab'))tab.onclick=()=>{
+    const name=tab.dataset.goto||'list';
+    tab.classList.remove('pressed');void tab.offsetWidth;tab.classList.add('pressed');
+    setView(name)};
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')closeChatSheet()})}
+injectMobileChrome();
+bindMobileChrome();
+syncThemeSwitch();
+setInterval(syncHeaderState,1000);
+
 </script>
 </body>
 </html>`;

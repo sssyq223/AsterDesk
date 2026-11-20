@@ -184,6 +184,10 @@ export function createOperations(): Map<RacpOperation, OperationHandler> {
 
   handlers.set("project/list", async (context) => ({ projects: await context.operations.projects.list() }));
   handlers.set("model/list", async (context) => ({ models: await context.operations.models?.list() ?? [] }));
+  // A remote client cannot read the Host's settings, so the appearance echo is
+  // its only source for the user bubble preset. A Host without the accessor
+  // answers `null` and the client falls back to the shipped defaults.
+  handlers.set("appearance/get", async (context) => ({ appearance: await context.operations.appearance?.get() ?? null }));
   handlers.set("project/register", async (context, params) => {
     const input = check(Type.Object({ path: Type.String({ minLength: 1 }) }), params);
     const project = await context.operations.projects.register(input.path);
