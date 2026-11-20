@@ -172,9 +172,11 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 #sessions .thread-item:active .thread-item-main{opacity:.6}
 
 /* ---------- 会话行：头像 + 标题 + 副标题 + 时间 + 状态胶囊 ---------- */
+/* 分隔线从文字列（71px）画到最后一列的右内边距处，而不是顶到行边缘；
+   末端额外收 16px，和选中底板左右各 8px 的内缩节奏保持一致。 */
 #sessions .thread-item{position:relative;overflow:hidden;display:grid;grid-template-columns:44px minmax(0,1fr) auto;
   grid-template-rows:auto auto;column-gap:11px;row-gap:3px;align-items:center;padding:10px 16px;background:var(--page);
-  background-image:linear-gradient(var(--line),var(--line));background-size:calc(100% - 71px) 1px;
+  background-image:linear-gradient(var(--line),var(--line));background-size:calc(100% - 71px - 16px) 1px;
   background-position:71px 100%;background-repeat:no-repeat;
   border:0;border-radius:0;box-shadow:none;min-height:0}
 #sessions .thread-item:last-child{background-image:none}
