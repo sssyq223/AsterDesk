@@ -18,7 +18,6 @@ import type {
 import {
   formatCompactTokenCount,
   assistantErrorKind,
-  assistantErrorNeedsSettings,
   type AssistantErrorKind,
   PROVIDER_RETRY_MAX_RETRIES,
   THINKING_LEVELS,
@@ -26,6 +25,7 @@ import {
 } from "@asterdesk/shared";
 import { useOpenChatFileRef, useOpenPreviewTarget } from "../../../hooks/use-preview-target";
 import { useDisclosureAnchorNotifier } from "../../../lib/disclosure-anchor-context";
+import { assistantErrorRecovery } from "../../../lib/assistant-error-recovery";
 import type { TurnProcessDisclosureChoice } from "../../../lib/turn-process-context";
 import { TranscriptSearchContext } from "../../../lib/transcript-search-context";
 import { messageThinking as thinkingText } from "../../../lib/assistant-turns";
@@ -176,6 +176,7 @@ function assistantErrorKindIcon(kind: AssistantErrorKind) {
 export function AssistantErrorMessage({ message }: { message: UiMessage }) {
   const { t } = useTranslation();
   const retryAssistantMessage = useAppStore((state) => state.retryAssistantMessage);
+  const isRunning = useAppStore((state) => state.isRunning);
   const [open, setOpen] = useState(false);
   const detailsToggleRef = useRef<HTMLButtonElement | null>(null);
   const notifyDisclosureAnchor = useDisclosureAnchorNotifier();
@@ -216,8 +217,7 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
       billing: "Billing or quota",
     }[kind],
   });
-  const configurationError = assistantErrorNeedsSettings(error.code);
-  const canRetry = error.retriable === true && !configurationError;
+  const { settingsTab, canRetry } = assistantErrorRecovery(error.code, error.retriable, isRunning);
   // The transport errno is what separates DNS, TLS and socket failures for the user.
   const networkCode = (() => {
     const details = error.details;
@@ -267,12 +267,12 @@ export function AssistantErrorMessage({ message }: { message: UiMessage }) {
               {t("errors.action.retry")}
             </button>
           ) : null}
-          {configurationError ? (
+          {settingsTab ? (
             <button
               type="button"
               className="copy-btn"
               onClick={() => {
-                useAppStore.getState().setSettingsTab("agent");
+                useAppStore.getState().setSettingsTab(settingsTab);
                 useAppStore.getState().setPage("settings");
               }}
             >

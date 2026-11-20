@@ -188,6 +188,18 @@ describe("provider transport health", () => {
 });
 
 describe("withProviderFetchFailure", () => {
+  it("restores a captured timeout without overriding a permanent failure", () => {
+    const failure = describeProviderFetchFailure(fetchFailed(coded("ESOCKETTIMEDOUT")), CODEX_URL);
+    for (const code of ["UNKNOWN_ERROR", "NETWORK_ERROR", "TIMEOUT", "STREAM_FAILED"]) {
+      expect(withProviderFetchFailure({ code, message: "opaque failure", retriable: code !== "UNKNOWN_ERROR" }, failure))
+        .toMatchObject({ code: "TIMEOUT", retriable: true, details: { networkCategory: "timeout", networkCode: "ESOCKETTIMEDOUT" } });
+    }
+    for (const code of ["NETWORK_CONFIGURATION_ERROR", "PROVIDER_REQUEST_INVALID", "PROVIDER_ERROR", "TURN_ABORTED", "INTERNAL"]) {
+      expect(withProviderFetchFailure({ code, message: "terminal", retriable: false }, failure))
+        .toMatchObject({ code, retriable: false });
+    }
+  });
+
   it("replaces the unknown the text classifier fell back to", () => {
     const classified = {
       code: "NETWORK_ERROR",

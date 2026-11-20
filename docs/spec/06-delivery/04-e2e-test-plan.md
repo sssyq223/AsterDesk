@@ -16022,6 +16022,18 @@ an explicit isolated investigation, not an always-running product feature.
 
 ### E2E-PROVIDER-error-classification-and-recovery
 
+- On both the inline error card and bottom notice, click the existing settings
+  action: network configuration opens General, while model/provider/auth/billing
+  failures open Agent. Configuration failures never expose replay alongside
+  settings, including legacy retriable records. Transient errors use the
+  existing manual retry callbacks only while idle; terminal internal/unknown
+  errors expose neither action. Preserve existing styles and labels.
+  Automated component interactions: `error-recovery-actions.test.mjs`.
+- Include 429 token-throughput limits and opaque rejected fetches carrying
+  socket-timeout causes: both recover through the real adapter. Explicit
+  context overflow and exhausted billing quota stay terminal despite retry
+  advice. Reclassification preserves supported transport route labels and
+  rejects raw proxy URLs or arbitrary route strings.
 - Use the real provider adapter with a mocked fetch boundary. Return generic
   400/401/402/404/413 bodies, quota-exhausted 429, transient 429/503, and a
   rejected fetch with a certificate cause. Throw a local TypeError in payload

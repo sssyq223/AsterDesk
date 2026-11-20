@@ -205,8 +205,10 @@ export function withProviderFetchFailure(
     ...error,
     ...(isPermanentNetworkFailure(failure.fields.networkCode)
       ? { code: "NETWORK_CONFIGURATION_ERROR", retriable: false }
+      : failure.category === "timeout" && error.retriable !== false
+        ? { code: "TIMEOUT", retriable: true }
       : error.code === "UNKNOWN_ERROR" && failure.category !== "unknown"
-        ? { code: "NETWORK_ERROR", retriable: true }
+        ? { code: failure.category === "timeout" ? "TIMEOUT" : "NETWORK_ERROR", retriable: true }
         : {}),
     details: { ...(error.details ?? {}), ...failure.fields },
   };

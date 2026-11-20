@@ -4,7 +4,7 @@ import { assistantErrorKind } from "@asterdesk/shared";
 import { buildProviderModel, createProviderModels } from "./provider-binding.js";
 import { captureProviderResponse, classifyProviderError, createProviderRetryStream } from "./provider-retry.js";
 import { withProviderFetchFailure, type ProviderFetchFailure } from "./provider-transport-recovery.js";
-import type { ClassifiedAgentError } from "./agent-errors.js";
+import { classifyAgentError, type ClassifiedAgentError } from "./agent-errors.js";
 
 const provider = {
   id: "fixture", name: "Fixture", type: "openai_compatible" as const,
@@ -24,10 +24,12 @@ describe("provider adapter error recovery and presentation", () => {
     [413, "Image too large", "PAYLOAD_TOO_LARGE", "configuration", false],
     [429, "insufficient_quota", "PROVIDER_QUOTA_EXHAUSTED", "billing", false],
     [429, "Rate limit", "PROVIDER_RATE_LIMITED", "rateLimited", true],
+    [429, "Token limit exceeded: allowed 10000 tokens per minute, please retry after 10 seconds", "PROVIDER_RATE_LIMITED", "rateLimited", true],
     [503, "upstream aborted request", "PROVIDER_ERROR", "providerBusy", true],
     [0, "local", "INTERNAL", "application", false],
     [0, "certificate", "NETWORK_CONFIGURATION_ERROR", "configuration", false],
     [0, "dns", "NETWORK_ERROR", "network", true],
+    [0, "timeout", "TIMEOUT", "network", true],
   ] as const)("handles %s %s through the real adapter", async (status, body, code, kind, recover) => {
     let capturedStatus: number | undefined;
     let capturedFailure: ProviderFetchFailure | undefined;
@@ -39,6 +41,9 @@ describe("provider adapter error recovery and presentation", () => {
       });
       if (body === "dns" && retries === 0) throw new TypeError("opaque failure", {
         cause: Object.assign(new Error("lookup failed"), { code: "EAI_AGAIN" }),
+      });
+      if (body === "timeout" && retries === 0) throw new TypeError("opaque failure", {
+        cause: Object.assign(new Error("Socket expired"), { code: "ESOCKETTIMEDOUT" }),
       });
       if (retries === 0) return new Response(JSON.stringify({ error: { message: body } }), {
         status, headers: { "Content-Type": "application/json" },
@@ -70,6 +75,11 @@ describe("provider adapter error recovery and presentation", () => {
     const result = await stream.result();
     expect(failures[0]).toMatchObject({ code, retriable: recover });
     expect(assistantErrorKind(failures[0])).toBe(kind);
+    if (["certificate", "dns", "timeout"].includes(body)) {
+      expect(failures[0].details?.networkRoute).toBeTypeOf("string");
+      expect(classifyAgentError(failures[0]).details?.networkRoute)
+        .toBe(failures[0].details?.networkRoute);
+    }
     expect(fetch).toHaveBeenCalledTimes(body === "local" ? 0 : recover ? 2 : 1);
     expect(result.stopReason).toBe(recover ? "stop" : "error");
     if (!recover) {

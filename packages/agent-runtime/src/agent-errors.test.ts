@@ -6,6 +6,40 @@ import {
 
 describe("classifyAgentError", () => {
   it.each([
+    "429: Token limit exceeded: allowed 10000 tokens per minute, please retry after 10 seconds",
+    "429: too many tokens per minute",
+    "Token limit exceeded per minute; retry after 10 seconds",
+  ])("retries token throughput limits without treating them as context overflow: %s", (message) => {
+    expect(classifyAgentError(message)).toMatchObject({ code: "PROVIDER_RATE_LIMITED", retriable: true });
+  });
+
+  it("keeps explicit context and billing failures terminal despite retry advice", () => {
+    expect(classifyAgentError("429: maximum context length exceeded; retry after reducing the prompt"))
+      .toMatchObject({ code: "CONTEXT_TOO_LARGE", retriable: false });
+    expect(classifyAgentError("429: insufficient_quota; token limit exceeded per minute"))
+      .toMatchObject({ code: "PROVIDER_QUOTA_EXHAUSTED", retriable: false });
+  });
+
+  it.each(["ESOCKETTIMEDOUT", "ETIME", "UND_ERR_HEADERS_TIMEOUT"])("recognizes a structured timeout with an opaque message: %s", (code) => {
+    const error = new Error("Request failed", { cause: Object.assign(new Error("Socket expired"), { code }) });
+    expect(classifyAgentError(error)).toMatchObject({
+      code: "TIMEOUT", retriable: true, details: { networkCategory: "timeout", networkCode: code },
+    });
+  });
+
+  it("preserves only supported transport routes when reclassifying", () => {
+    for (const networkRoute of ["system-proxy", "direct", "environment-proxy", "http-proxy", "socks5-proxy"]) {
+      const error = { code: "NETWORK_ERROR", message: "fetch failed", retriable: true,
+        details: { networkCategory: "reset", networkCode: "ECONNRESET", networkRoute } };
+      expect(classifyAgentError(error)).toEqual(error);
+    }
+    for (const networkRoute of ["https://user:secret@proxy.example.com", "unknown", 1]) {
+      expect(classifyAgentError({ code: "NETWORK_ERROR", message: "fetch failed", details: { networkRoute } }).details)
+        .toBeUndefined();
+    }
+  });
+
+  it.each([
     [new TypeError("Cannot read properties of undefined (reading 'length')"), "INTERNAL"],
     ["Cannot read properties of undefined (reading 'length')", "INTERNAL"],
     [{ code: "INVALID_ARGUMENT", message: "Invalid data", retriable: false }, "INVALID_ARGUMENT"],

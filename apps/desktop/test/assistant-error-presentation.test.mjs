@@ -17,6 +17,8 @@ function load(url, dependencies = {}) {
   return exports;
 }
 
+const recovery = load(new URL("../src/lib/assistant-error-recovery.ts", import.meta.url), { "@asterdesk/shared": shared });
+
 for (const locale of ["en", "zh-CN"]) {
   const catalog = load(new URL(`../../../packages/i18n/src/locales/${locale}/index.ts`, import.meta.url)).default;
   const i18n = i18next.createInstance();
@@ -26,6 +28,7 @@ for (const locale of ["en", "zh-CN"]) {
     "react/jsx-runtime": jsx,
     "react-i18next": { useTranslation: () => ({ t: i18n.t }) },
     "@asterdesk/shared": shared,
+    "../../../lib/assistant-error-recovery": recovery,
     "../../../stores/app-store": { useAppStore: (selector) => selector({ retryAssistantMessage: () => {} }) },
     "../../../lib/disclosure-anchor-context": { useDisclosureAnchorNotifier: () => undefined },
     "../../../components/Markdown": { useCopy: () => ({ copied: false, copy: () => {} }) },

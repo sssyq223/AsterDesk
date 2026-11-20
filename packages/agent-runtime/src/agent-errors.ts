@@ -24,8 +24,9 @@ const MAX_ERROR_MESSAGE_CHARS = 600;
 const NETWORK_PATTERN =
   /ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|ENETUNREACH|EHOSTUNREACH|UND_ERR|fetch failed|socket hang up|network error|connection error|connection refused|dns/i;
 
-const CONTEXT_PATTERN =
-  /context[ _-]?length|maximum context|context window|too many tokens|prompt is too long|input token count|exceeds the (?:maximum|model)|token limit/i;
+const CONTEXT_OVERFLOW_PATTERN =
+  /context[ _-]?length|maximum context|context window|prompt is too long|input token count|exceeds the (?:maximum|model)/i;
+const TOKEN_LIMIT_PATTERN = /too many tokens|token limit/i;
 
 // Providers do not agree on the status for a temporarily unavailable model.
 // Some return 429/529, while OpenAI-compatible gateways commonly return 400
@@ -357,6 +358,12 @@ const RATE_WINDOW_PATTERN = /per (?:minute|second)|rate.?limit|retry after|try a
 const MODEL_MISSING_PATTERN = /model[_ ]not[_ ]found|model.{0,20}(?:not found|does not exist|unknown)|unknown model/i;
 const LOCAL_EXCEPTION_PATTERN = /cannot (?:read|set) propert(?:y|ies) of (?:undefined|null)|\b\w+ is not (?:defined|a function)\b|maximum call stack size exceeded/i;
 
+/** Token throughput is a rate limit; explicit prompt/context overflow is not. */
+function isContextOverflow(message: string): boolean {
+  return CONTEXT_OVERFLOW_PATTERN.test(message)
+    || (TOKEN_LIMIT_PATTERN.test(message) && !RATE_WINDOW_PATTERN.test(message));
+}
+
 /** Keep only validated diagnostics when an already classified error crosses a boundary. */
 function classifiedDetails(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object") return {};
@@ -376,6 +383,10 @@ function classifiedDetails(value: unknown): Record<string, unknown> {
   }
   if (typeof source.networkHost === "string" && SAFE_HOSTNAME_PATTERN.test(source.networkHost)) {
     kept.networkHost = source.networkHost;
+  }
+  if (typeof source.networkRoute === "string"
+    && ["system-proxy", "direct", "environment-proxy", "http-proxy", "socks5-proxy"].includes(source.networkRoute)) {
+    kept.networkRoute = source.networkRoute;
   }
   if (typeof source.retryAttempt === "number" && Number.isSafeInteger(source.retryAttempt) && source.retryAttempt >= 0) {
     kept.retryAttempt = source.retryAttempt;
@@ -465,16 +476,16 @@ export function classifyAgentError(err: unknown, capturedStatus?: number): Class
     if (status === 407) return result("NETWORK_CONFIGURATION_ERROR", false);
     if (status === 408) return result("TIMEOUT", true);
     if (status === 402 || quotaExhausted) return result("PROVIDER_QUOTA_EXHAUSTED", false);
-    if (status === 413) return result(CONTEXT_PATTERN.test(rawMessage) ? "CONTEXT_TOO_LARGE" : "PAYLOAD_TOO_LARGE", false);
+    if (status === 413) return result(isContextOverflow(rawMessage) ? "CONTEXT_TOO_LARGE" : "PAYLOAD_TOO_LARGE", false);
     if (status === 404) return result(MODEL_MISSING_PATTERN.test(`${providerCode ?? ""} ${rawMessage}`) ? "MODEL_NOT_CONFIGURED" : "PROVIDER_ENDPOINT_NOT_FOUND", false);
     if (status === 429) {
       if (AUTH_PATTERN.test(rawMessage)) return result("PROVIDER_UNAUTHORIZED", false);
-      if (CONTEXT_PATTERN.test(rawMessage)) return result("CONTEXT_TOO_LARGE", false);
+      if (isContextOverflow(rawMessage)) return result("CONTEXT_TOO_LARGE", false);
       return result("PROVIDER_RATE_LIMITED", true);
     }
     if (status >= 500) return result("PROVIDER_ERROR", [500, 502, 503, 504, 520, 521, 522, 523, 524, 529].includes(status));
     if (status === 400 || status === 422) {
-      if (CONTEXT_PATTERN.test(rawMessage)) return result("CONTEXT_TOO_LARGE", false);
+      if (isContextOverflow(rawMessage)) return result("CONTEXT_TOO_LARGE", false);
       if (MODEL_MISSING_PATTERN.test(`${providerCode ?? ""} ${rawMessage}`)) return result("MODEL_NOT_CONFIGURED", false);
       if (modelAtCapacity) return result("PROVIDER_RATE_LIMITED", true);
       return result("PROVIDER_REQUEST_INVALID", false);
@@ -487,7 +498,10 @@ export function classifyAgentError(err: unknown, capturedStatus?: number): Class
   if (isPermanentNetworkFailure(network.code ?? providerCode, rawMessage)) {
     return result("NETWORK_CONFIGURATION_ERROR", false, networkDetailFields(network));
   }
-  if (hasNetworkCause(err, rawMessage) || (network.category !== "unknown" && network.category !== "timeout")) {
+  if (network.category === "timeout") {
+    return result("TIMEOUT", true, networkDetailFields(network));
+  }
+  if (hasNetworkCause(err, rawMessage) || network.category !== "unknown") {
     return result("NETWORK_ERROR", true, networkDetailFields(network));
   }
   if (record?.name === "TypeError") {
@@ -498,11 +512,12 @@ export function classifyAgentError(err: unknown, capturedStatus?: number): Class
     return result("PROVIDER_UNAUTHORIZED", false);
   }
   if (modelAtCapacity) return result("PROVIDER_RATE_LIMITED", true);
-  if (/rate.?limit|too many requests|overloaded/i.test(rawMessage)) {
-    return result("PROVIDER_RATE_LIMITED", true);
-  }
-  if (CONTEXT_PATTERN.test(rawMessage)) {
+  if (isContextOverflow(rawMessage)) {
     return result("CONTEXT_TOO_LARGE", false);
+  }
+  if (/rate.?limit|too many requests|overloaded/i.test(rawMessage)
+    || (TOKEN_LIMIT_PATTERN.test(rawMessage) && RATE_WINDOW_PATTERN.test(rawMessage))) {
+    return result("PROVIDER_RATE_LIMITED", true);
   }
   if (MODEL_MISSING_PATTERN.test(rawMessage)) {
     return result("MODEL_NOT_CONFIGURED", false);

@@ -44,7 +44,7 @@ test("assistant error messages expose readable provider details without an autom
   assert.match(component, /message\.modelId/);
   assert.match(component, /copyErrorDetails/);
   assert.match(component, /const retryAssistantMessage = useAppStore/);
-  assert.match(component, /const canRetry = error\.retriable === true && !configurationError/);
+  assert.match(component, /assistantErrorRecovery\(error\.code, error\.retriable, isRunning\)/);
   assert.match(component, /errors\.action\.retry/);
   assert.doesNotMatch(component, /errors\.action\.continue/);
   assert.doesNotMatch(component, /chat\.continueCurrentTaskPrompt/);

@@ -36,8 +36,9 @@ test("streaming state stays inside the chat render boundary", () => {
   assert.match(chatSurface, /const StableComposer = memo\(Composer\)/);
 });
 
-test("chat configuration errors still navigate to agent settings", () => {
-  assert.match(chatSurface, /store\.setSettingsTab\("agent"\)/);
+test("chat configuration errors use the shared recovery destination", () => {
+  assert.match(chatSurface, /assistantErrorRecovery\(errorCode, errorRetriable, isRunning\)/);
+  assert.match(chatSurface, /store\.setSettingsTab\(errorSettingsTab\)/);
   assert.match(chatSurface, /store\.setPage\("settings"\)/);
 });
 
