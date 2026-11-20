@@ -948,6 +948,8 @@ export type PluginFsPreview = {
  * the desktop's plugin panel chrome; keep the two shapes identical.
  */
 export type PluginAppearance = {
+  /** Literal user-bubble palette for agent pointers; absent on older hosts. */
+  agentCursor?: { fill: string; stroke: string };
   /** Raw preference: "light" | "dark" | "system" | "plugin:<pluginId>:<themeId>". */
   theme: string;
   /** Resolved palette: "light" | "dark", or "system" when unresolved. */
@@ -1189,6 +1191,15 @@ export type PluginHostApi = {
     openExternal: (url: string) => Promise<void>;
   };
   browser: {
+    /** Session-owned bounded interactions; raw CDP permission/focus rules still apply. */
+    automation: (input:
+      | { action: "capabilities" }
+      | { action: "hover"; uid: string }
+      | { action: "press"; key: "Enter" | "Tab" | "Escape" | "Backspace" | "Delete" | "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Home" | "End" | "Space"; shift?: boolean }
+      | { action: "wait"; selector?: string; text?: string; url?: string; state?: "visible" | "hidden"; timeoutMs?: number }
+      | { action: "viewport"; width: number; height: number; deviceScaleFactor?: number; mobile?: boolean; touch?: boolean }
+      | { action: "viewport"; reset: true }
+    ) => Promise<unknown>;
     navigate: (input: { url?: string; path?: string }) => Promise<unknown>;
     action: (input: { action: "back" | "forward" | "reload" | "stop" }) => Promise<void>;
     setBounds: (hole: { x: number; y: number; width: number; height: number }) => Promise<unknown>;

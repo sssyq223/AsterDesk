@@ -283,7 +283,7 @@ test("work panel header exposes a scrollable tab strip and direct new-page actio
   assert.match(globalStyles, /\.work-panel-tab-strip \{[^}]*gap:\s*6px;/s);
   assert.match(
     globalStyles,
-    /\.work-panel-tab \{[^}]*min-width:\s*92px;[^}]*flex:\s*0 0 auto;/s,
+    /\.work-panel-tab \{[^}]*max-width:\s*var\(--work-panel-tab-max-width\);[^}]*flex:\s*0 0 auto;/s,
   );
   assert.doesNotMatch(globalStyles, /\.work-panel-actions \{[^}]*margin-left:\s*auto;/s);
   assert.doesNotMatch(

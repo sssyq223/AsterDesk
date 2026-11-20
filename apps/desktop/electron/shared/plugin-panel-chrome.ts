@@ -42,6 +42,8 @@ export type PluginAppearance = {
    * derive from APPEARANCE_PRESETS; the neutral preset keeps the shipped pair.
    */
   agentAccent: { strong: string; link: string };
+  /** Literal user-bubble palette for text-free agent pointers. */
+  agentCursor?: { fill: string; stroke: string };
 };
 
 export const PLUGIN_PANEL_LOCALE_ARGUMENT_PREFIX = "--pi-plugin-panel-locale=";

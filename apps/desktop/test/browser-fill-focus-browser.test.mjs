@@ -16,14 +16,16 @@ test('production browser fill preserves composer DOM focus and selection across 
   try {
     const source = readFileSync(new URL('../electron/main/browser-cdp.ts',import.meta.url),'utf8');
     const code = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-    const script = 'const exports = {};\n'+code+String.raw`
+    const automationSource = readFileSync(new URL('../electron/main/browser-automation.ts',import.meta.url),'utf8');
+    const automationCode = ts.transpileModule(automationSource,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    const script = 'const automationExports = {};\n(function(exports){'+automationCode+'})(automationExports);\nconst require = () => automationExports; const exports = {};\n'+code+String.raw`
 const checks = [];
 const composer = document.getElementById('composer');
 // Real DOM and Chromium focus behavior; only the Electron debugger bridge is
 // adapted to execute production callFunctionOn declarations in each guest.
 function guest(frame,id) {
   let attached=false;
-  const wc={id,isDestroyed:()=>false,focus:()=>{throw Error('native focus forbidden');},
+  const wc={id,isDestroyed:()=>false,isFocused:()=>false,focus:()=>{throw Error('native focus forbidden');},
     getURL:()=> 'https://fixture.test/'+id,getTitle:()=> 'Fixture '+id,
     once(){},on(){},removeListener(){},debugger:{isAttached:()=>attached,attach(){attached=true;},detach(){attached=false;},on(){},off(){},
     async sendCommand(method,params){

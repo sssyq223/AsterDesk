@@ -47,7 +47,9 @@ function send(method, params = {}) {
   });
 }
 async function evaluate(expression) {
-  const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  // Keep awaited renderer promises reachable while transcript rendering triggers GC.
+  const retained = `globalThis.__guestTestEvaluation = Promise.resolve((0,eval)(${JSON.stringify(expression)}))`;
+  const result = await send("Runtime.evaluate", { expression: retained, awaitPromise: true, returnByValue: true });
   if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
   return result.result.value;
 }
@@ -91,20 +93,31 @@ try {
   await new Promise(resolve=>fixtureServer.listen(0,'127.0.0.1',resolve));
   fixtureUrl='http://127.0.0.1:'+fixtureServer.address().port+'/guest.html';
   const host = new Host(binary, join(temp, "data"));
-  let sessionId, plainSessionId;
+  let sessionId, plainSessionId, blankBrowserSessionId;
   try {
     await host.start();
     await host.call("workspace.set", { path: temp });
     const { session } = await host.call("session.create", { title: "Guest overlay regression" });
     sessionId = session.id;
     plainSessionId = (await host.call("session.create", { title: "Plain motion fixture" })).session.id;
+    blankBrowserSessionId = (await host.call("session.create", { title: "Retained blank browser fixture" })).session.id;
+    // Exercise real cold/warm transcript selection, not only empty sessions.
+    for (const id of [sessionId, plainSessionId, blankBrowserSessionId]) {
+      for (let index = 0; index < 24; index++) {
+        await host.call('session.appendMessage', { sessionId: id, message: {
+          id: `fixture-${index}`, role: index % 2 ? 'assistant' : 'user',
+          content: `Local fixture message ${index + 1}.\n\n` + 'Retain each conversation and its browser independently. '.repeat(25),
+          createdAt: new Date(Date.UTC(2026, 0, 1, 0, index)).toISOString(),
+        } });
+      }
+    }
   } finally {
     await host.stop();
   }
   const env = { ...process.env, ASTERDESK_DATA_DIR: join(temp, "data"),
     ASTERDESK_HOST_BIN: binary, ASTERDESK_START_MAXIMIZED: "0", ELECTRON_RENDERER_URL: "" };
   delete env.ELECTRON_RUN_AS_NODE;
-  child = spawn(electronBinary, [`--remote-debugging-port=${port}`, `--user-data-dir=${join(temp, "profile")}`, "."],
+  child = spawn(electronBinary, ['--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', `--remote-debugging-port=${port}`, `--user-data-dir=${join(temp, "profile")}`, "."],
     { cwd: appDir, env, stdio: ["ignore", "pipe", "pipe"] });
   child.stdout.on("data", data => { output = (output + data).slice(-4000); });
   child.stderr.on("data", data => { output = (output + data).slice(-4000); });
@@ -127,7 +140,16 @@ try {
     if (message.error) entry.reject(new Error(JSON.stringify(message.error)));
     else entry.resolve(message.result);
   };
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
   await waitFor(() => evaluate(`!!document.querySelector('.main-pane') && !document.querySelector('.startup-splash')`), "ready shell");
+  await evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(blankBrowserSessionId)})`);
+  await waitFor(() => evaluate(`document.querySelector('.app-work-panel-toggle')?.disabled === false`), 'blank browser session');
+  await settle();
+  await click('.app-work-panel-toggle');
+  await waitFor(() => evaluate(`!!document.querySelector('[data-work-panel-launcher-item="pi.browser/browser"]')`), 'blank browser launcher');
+  await click('[data-work-panel-launcher-item="pi.browser/browser"]');
+  await waitFor(async () => (await targets()).some(t => t.url.includes('/pi.browser/views/browser.html')), 'retained blank browser');
+  await settle();
   await evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(sessionId)})`);
   await waitFor(() => evaluate(`document.querySelector('.app-work-panel-toggle')?.disabled === false`), "active session");
   await settle();
@@ -142,6 +164,121 @@ try {
   await waitFor(async () => { page = (await targets()).find(t => t.url.endsWith('/guest.html')); return !!page; }, 'fixture page guest');
   await waitFor(() => evaluate(`document.querySelectorAll('#work-panel-guest-host webview').length>=2`), 'both DOM guests');
   await settle();
+  // UI chrome has no trusted agent invocation. It must not acquire automation
+  // authority from a supplied session id or fall back to the visible target.
+  await waitFor(() => guestEval(page, `innerWidth > 0 && innerHeight > 0`), 'laid-out fixture viewport');
+  const originalMetrics = await guestEval(page, `({width:innerWidth,height:innerHeight,dpr:devicePixelRatio})`);
+  await assert.rejects(guestEval(chrome, `window.pluginBridge.invoke('browser.automation', {action:'viewport',width:390,height:844,sessionId:${JSON.stringify(sessionId)}})`), /requires a calling session/);
+  assert.deepEqual(await guestEval(page, `({width:innerWidth,height:innerHeight,dpr:devicePixelRatio})`), originalMetrics);
+  console.log('PASS panel bridge rejects automation without trusted invocation context');
+  async function narrowTabStrip(width) {
+    await evaluate(`(() => {
+      const wrap = document.querySelector('.work-panel-tab-strip-wrap');
+      wrap.style.flex = ${JSON.stringify(width ? `0 0 ${width}px` : '')};
+      wrap.style.maxWidth = ${JSON.stringify(width ? `${width}px` : '')};
+    })()`);
+    await settle();
+  }
+  async function assertActiveTabFits() {
+    const bounds = await evaluate(`(() => {
+      const strip = document.querySelector('.work-panel-tab-strip');
+      const tab = strip.querySelector('.work-panel-tab.active');
+      const viewport = strip.getBoundingClientRect(), rect = tab.getBoundingClientRect();
+      const icon = tab.querySelector('.work-panel-tab-icon').getBoundingClientRect();
+      const close = tab.querySelector('.work-panel-tab-close');
+      const r = close.getBoundingClientRect();
+      return { fits: rect.left >= viewport.left - 1 && rect.right <= viewport.right + 1,
+        iconVisible: icon.left >= viewport.left && icon.right <= viewport.right,
+        closeHit: close.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)) };
+    })()`);
+    assert.ok(bounds.fits && bounds.iconVisible && bounds.closeHit, JSON.stringify(bounds));
+  }
+  for (const width of [220, 96, 136]) { await narrowTabStrip(width); await assertActiveTabFits(); }
+  await writeFile(join(temp, 'narrow-single-tab.png'), Buffer.from((await send('Page.captureScreenshot')).data,'base64'));
+  console.log('PASS narrow single tab: favicon, title start and close remain visible');
+  const oldTabId = await evaluate(`document.querySelector('.work-panel-tab-button[aria-selected="true"]').closest('[data-work-panel-tab-id]').dataset.workPanelTabId`);
+  await click('.work-panel-new-tab');
+  await click('[data-work-panel-launcher-item="pi.browser/browser"]');
+  const newTabId = await evaluate(`document.querySelector('.work-panel-tab-button[aria-selected="true"]').closest('[data-work-panel-tab-id]').dataset.workPanelTabId`);
+  assert.notEqual(newTabId, oldTabId, 'New -> Browser creates an independent tab');
+  await waitFor(async () => await guestEval(chrome, `document.querySelector('#url').value === ''`), 'new browser address is blank');
+  await assertActiveTabFits();
+  assert.equal(await evaluate(`!!document.querySelector('.work-panel-tab-scroll-back')`), true, 'hidden tabs have a left navigation control');
+  await writeFile(join(temp, 'narrow-multiple-tabs.png'), Buffer.from((await send('Page.captureScreenshot')).data,'base64'));
+  assert.ok((await targets()).some(t => t.id === page.id), 'new browser retains the old page');
+  const secondUrl = fixtureUrl + '?tab=second';
+  await guestEval(chrome, `document.querySelector('#url').value=${JSON.stringify(secondUrl)};document.querySelector('#form').requestSubmit();true`);
+  let secondPage;
+  await waitFor(async () => { secondPage = (await targets()).find(t => t.url === secondUrl); return !!secondPage; }, 'second browser page');
+  assert.notEqual(secondPage.id, page.id, 'new browser owns a separate page');
+  await waitFor(async () => await guestEval(secondPage, `document.readyState === 'complete' && window.marker === 'retained'`), 'second fixture script initialized');
+  await guestEval(secondPage, `window.marker='second';document.querySelector('input').value='second page';true`);
+  const tabSelector = id => `[data-work-panel-tab-id=${JSON.stringify(id)}]`;
+  async function clickTab(id, control = '.work-panel-tab-button') {
+    const selector = tabSelector(id) + ' ' + control;
+    const side = await evaluate(`(() => {
+      const strip = document.querySelector('.work-panel-tab-strip').getBoundingClientRect();
+      const tab = document.querySelector(${JSON.stringify(tabSelector(id))}).getBoundingClientRect();
+      return tab.left < strip.left ? 'back' : tab.right > strip.right ? 'forward' : null;
+    })()`);
+    if (side) await click('.work-panel-tab-scroll-' + side);
+    await click(selector);
+  }
+  await clickTab(oldTabId);
+  await waitFor(async () => await guestEval(chrome, `document.querySelector('#url').value === ${JSON.stringify(fixtureUrl)}`), 'old browser address restored');
+  assert.equal(await guestEval(page, 'marker'), 'retained', 'old page state is preserved');
+  assert.equal(await guestEval(page, `document.querySelector('input').value`), 'retained 中文');
+  await clickTab(newTabId);
+  await waitFor(async () => await guestEval(chrome, `document.querySelector('#url').value === ${JSON.stringify(secondUrl)}`), 'second browser address restored');
+  assert.equal(await guestEval(secondPage, 'marker'), 'second');
+  console.log('PASS independent browser tabs and retained page state');
+  await clickTab(newTabId, '.work-panel-tab-close');
+  // Explicit close may dispose and recreate the shared browser toolbar guest.
+  await waitFor(async () => {
+    chrome = (await targets()).find(t => t.url.includes('/pi.browser/views/browser.html'));
+    if (!chrome) return false;
+    return await guestEval(chrome, `document.querySelector('#url')?.value === ${JSON.stringify(fixtureUrl)}`);
+  }, 'closing second browser restores old page');
+  await narrowTabStrip(null);
+  console.log('PASS closing new browser restores the original page');
+  await evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(blankBrowserSessionId)})`);
+  await settle();
+  await waitFor(async () => {
+    chrome = (await targets()).find(t => t.url.includes('/pi.browser/views/browser.html'));
+    return chrome && await guestEval(chrome, `document.querySelector('#url')?.value === ''`);
+  }, 'retained blank browser must not inherit another session URL');
+  const blankState = await evaluate(`window.piDesktop.invoke('asterdesk/workPanel/guests/get')`);
+  assert.ok(blankState.ok && !blankState.data.guests.some(g => g.visible && g.layer === 'page'), 'blank browser must not display another session page');
+  const otherSessionUrl = fixtureUrl + '?session=blank-owner';
+  await guestEval(chrome, `document.querySelector('#url').value=${JSON.stringify(otherSessionUrl)};document.querySelector('#form').requestSubmit();true`);
+  let otherSessionPage;
+  await waitFor(async () => { otherSessionPage = (await targets()).find(t => t.url === otherSessionUrl); return !!otherSessionPage; }, 'other session page');
+  assert.notEqual(otherSessionPage.id, page.id);
+  await waitFor(async () => await guestEval(otherSessionPage, `document.readyState === 'complete' && window.marker === 'retained'`), 'other session fixture script initialized');
+  await guestEval(otherSessionPage, `window.marker='other-session';true`);
+  for (let i = 0; i < 2; i++) {
+    await evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(sessionId)})`);
+    await settle();
+    await waitFor(async () => await guestEval(chrome, `document.querySelector('#url').value === ${JSON.stringify(fixtureUrl)}`), 'first session owns its address');
+    assert.equal(await guestEval(page, 'marker'), 'retained');
+    await evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(blankBrowserSessionId)})`);
+    await settle();
+    await waitFor(async () => await guestEval(chrome, `document.querySelector('#url').value === ${JSON.stringify(otherSessionUrl)}`), 'second session owns its address');
+    assert.equal(await guestEval(otherSessionPage, 'marker'), 'other-session');
+  }
+  await click('.work-panel-tab.active .work-panel-tab-close');
+  await waitFor(() => evaluate(`!!document.querySelector('[data-work-panel-launcher-item="pi.browser/browser"]')`), 'closed browser returns to launcher');
+  const emptyBrowserLabel = await evaluate(`document.querySelector('[data-work-panel-launcher-item="pi.browser/browser"]').textContent.trim()`);
+  await click('[data-work-panel-launcher-item="pi.browser/browser"]');
+  await waitFor(async () => {
+    chrome = (await targets()).find(t => t.url.includes('/pi.browser/views/browser.html'));
+    return chrome && await guestEval(chrome, `document.querySelector('#url')?.value === ''`);
+  }, 'reopened browser address is empty');
+  await waitFor(() => evaluate(`document.querySelector('.work-panel-tab.active .work-panel-tab-label')?.textContent === ${JSON.stringify(emptyBrowserLabel)}`), 'reopened browser title clears the previous page');
+  console.log('PASS closing and reopening the same browser clears its previous title and URL');
+  await evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(sessionId)})`);
+  await settle();
+  console.log('PASS retained blank browser and two populated browser sessions stay isolated');
   await evaluate(`window.__ASTERDESK__.showToast('Guest overlay regression test');true`);
   await settle();
   await writeFile(join(temp, 'app-toast.png'), Buffer.from((await send('Page.captureScreenshot')).data,'base64'));
@@ -187,12 +324,13 @@ try {
   const fullWidth=await evaluate("document.querySelector('.work-panel-main').getBoundingClientRect().width");
   await guestEval(page,'window.motionResizes=0;addEventListener("resize",()=>motionResizes++)');
   const closing=await recordMotion('session-close',()=>evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(plainSessionId)})`));
-  assert.ok(closing.some(s=>s.width>2&&s.width<fullWidth-2),'session close has intermediate frames');
+  // Session selection intentionally replaces layout before paint. Only manual
+  // close/open uses motion; carrying A's exit into B would expose A's page.
   assert.ok(closing.filter(s=>s.width>1).every(s=>Math.abs(s.contentWidth-fullWidth)<2),'session close pins content width');
   assert.equal(closing.at(-1).width,0,'plain session releases dock');
   assert.equal(closing.at(-1).visible,0,'plain session has no ghost guests');
   const reopening=await recordMotion('session-reopen',()=>evaluate(`window.__ASTERDESK__.selectSession(${JSON.stringify(sessionId)})`));
-  assert.ok(reopening.some(s=>s.width>2&&s.width<fullWidth-2),'session reopen has intermediate frames');
+  assert.ok(reopening.at(-1).width > 0, 'returning to the owner restores its panel');
   assert.equal(await guestEval(page,'marker'),'retained');
   assert.equal(await guestEval(page,'motionResizes'),0,'session motion does not resize live page');
   const manualClose=await recordMotion('manual-close',()=>click('.work-panel-close',false));
@@ -231,7 +369,7 @@ try {
   assert.ok(toastLayer.chatRight<=toastLayer.panelLeft+1,'browser clip does not cover chat allocation');
   await writeFile(join(temp,'toast-over-browser.png'),Buffer.from((await send('Page.captureScreenshot')).data,'base64'));
   const intervals=manualOpen.slice(1).map((s,i)=>s.time-manualOpen[i].time);
-  const metrics={checks:['real application overlay layering and live page','session close/reopen intermediate frames','fixed content width','zero page resize during session motion','manual close/open intermediate frames','rapid A/B switches keep correct panel','page identity and form retained'],pageId:page.id,manualOpenFrames:manualOpen.length,maxFrameInterval:Math.max(...intervals)};
+  const metrics={checks:['narrow tabs retain icon and close button with working overflow controls','New -> Browser opens an independent blank tab and preserves both pages','retained blank and populated browsers stay isolated across conversations','close/reopen of the same browser ID resets its title and URL','real application overlay layering and live page','session switch hides foreign pages and restores owner','fixed content width','zero page resize during session switch','manual close/open intermediate frames','rapid A/B switches keep correct panel','page identity and form retained'],pageId:page.id,manualOpenFrames:manualOpen.length,maxFrameInterval:Math.max(...intervals)};
   await writeFile(join(temp,'result.json'),JSON.stringify({ok:true,...metrics},null,2));
   await writeFile(join(temp,'motion-final.png'),Buffer.from((await send('Page.captureScreenshot')).data,'base64'));
   console.log('PASS full application dock motion',JSON.stringify(metrics));

@@ -1,0 +1,37 @@
+# Bundled browser automation
+
+The Browser tool controls the invoking conversation's retained browser target.
+It uses the host's CDP controller, not Playwright or a global foreground tab.
+
+Start with `snapshot` and use its current UIDs. Snapshot results include input
+capabilities; `capabilities` additionally reports viewport settings and supported
+keys. Background webviews allow synthetic click/fill but reject hover and keys.
+Native background targets support protocol input without taking desktop focus.
+
+For asynchronous results, use `wait` or add `waitFor` to click/fill/hover/press:
+
+```json
+{"action":"click","uid":"<latest UID>","title":"Submit the search","waitFor":{"selector":"#results","text":"Search results","timeoutMs":5000}}
+```
+
+Conditions are AND-combined; URL matching is exact. `state:"hidden"` waits for a
+selector to be absent or hidden. A timeout reports failure. When a postcondition
+fails after dispatch, inspect before retrying: the original action is not undone.
+The default limit is 5 seconds, maximum 15 seconds; zero checks immediately.
+`press` supports named navigation keys and optional Shift. It uses existing DOM
+focus; fill does not change focus. Pointer input rejects covered/disabled targets.
+
+```json
+{"action":"viewport","width":390,"height":844,"deviceScaleFactor":3,"mobile":true,"touch":true,"title":"Check the phone layout"}
+```
+
+Viewport dimensions range from 240 to 3840 CSS pixels; DPR ranges from 1 to 4.
+Use `{"action":"viewport","reset":true}` to restore the panel's viewport.
+The user agent and browser engine remain unchanged. Settings belong to one live
+target and are cleared on controlled debugger detachment or target destruction.
+This is layout/touch-capability emulation, not a complete phone identity.
+
+The public SDK bridge is `pi.browser.automation(input)`, gated by `browser.cdp`.
+Raw CDP keeps its existing whitelist. No cookie/storage/network-interception or
+cross-target access is added. Existing navigate/snapshot/click/fill/evaluate/
+screenshot/console/cdp calls remain supported.

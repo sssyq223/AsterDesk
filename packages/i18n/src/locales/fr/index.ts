@@ -1747,6 +1747,9 @@ sklm: {
     "collapse": "Réduire le panneau de travail",
     "toolsAndPanels": "Outils et panneaux",
     "tabsLabel": "Onglets du panneau latéral",
+    "browserAgentActive": "L’IA utilise cette page ; vous pouvez toujours interagir",
+    "scrollTabsLeft": "Faire défiler les onglets vers la gauche",
+    "scrollTabsRight": "Faire défiler les onglets vers la droite",
     "new": {
       "title": "Nouveau",
       "open": "Nouveau"

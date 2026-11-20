@@ -1591,6 +1591,18 @@ identify the platform validation still needed.
   `node test/work-panel-guests.electron.mjs` from `apps/desktop`. After building,
   run `node scripts/e2e-work-panel-guests.mjs` from the repository root
   (`ASTERDESK_HOST_BIN` selects an existing Host executable).
+- New-browser regression: open a local fixture, select **+ → Browser**, and
+  verify a separate tab with an empty address field. Navigate it to another
+  local URL, switch between both tabs, and verify independent page/form state
+  and addresses. Closing the second tab must restore the first page.
+- Narrow tab strip: at 96px and 136px available width, the selected tab's icon
+  and close button remain visible and hit-testable. With multiple tabs, use
+  the overflow arrow to reach a hidden tab and verify selection reveals it.
+- Retain an unused browser in B, navigate A, and switch back to B: its address
+  remains empty and no foreign page guest is visible. Navigate B independently,
+  alternate between both sessions with long local transcript fixtures, then
+  close B's last browser tab and reopen it. Both its address and tab title must
+  reset rather than inheriting the disposed page's metadata.
 - Automated: main-owner/partition/one-shot attach, hostile preferences,
   main-frame-only snapshot IPC, cancellation/timeout/crash, native selection;
   real Electron plugin + browser guests with overlay pointer hit testing,
@@ -16116,3 +16128,36 @@ an explicit isolated investigation, not an always-running product feature.
   A may crash while B keeps its PID, and recreation never replays A's prompt.
 - This bounded synthetic allocation regression is not a live-provider endurance
   test or proof that every source of session heap exhaustion is fixed.
+
+### Bounded browser automation and phone layout (2026-11-20)
+
+- Run `browser-automation.test.mjs` for input validation, target-local reversible
+  viewport changes, rollback, wait errors/disposal and failed postconditions that
+  do not repeat actions. Run `browser-tool-session-routing.test.mjs` and
+  `browser-session-isolation.test.mjs` for real runtime/service/Host routing.
+- Run `node test/browser-automation.electron.mjs` in the desktop package. Its
+  isolated profile uses actual Electron CDP and a real embedded webview. Verify
+  390x844/DPR 3/touch emulation, unchanged UA and unrelated target, explicit reset
+  and debugger cleanup. Verify hover, Tab/focus-visible, click plus delayed text
+  condition, controlled input setters, readonly/disabled rejection and preserved
+  host composer focus. Background webview raw keys/hover remain denied.
+- Run `browser-fill-focus-browser.test.mjs` for real DOM input/textarea/
+  contenteditable focus/selection preservation.
+- After building desktop, run `scripts/e2e-work-panel-guests.mjs` with an isolated
+  profile/local fixture to retain new-tab, narrow-header, close/reopen and
+  repeated-session-switch regressions. Record packaged-host acceptance separately.
+
+
+### Browser AI presence teardown (2026-11-20)
+
+- Run browser-activity.test.mjs, browser-ai-connection.test.mjs and
+  browser-session-isolation.test.mjs. Hold a real host call pending and verify
+  presence on its owner tab, then cancel or end its exact turn. The badge clears
+  immediately and a late response cannot restore it. Successful/error calls
+  clear presence without discarding the debugger or the last snapshot handles.
+- Interleave two calls to the same target and calls in different sessions.
+  Releasing one owner cannot clear another active call; an old turn's cleanup
+  cannot clear a newer turn. Calls outside a trusted invocation show no badge.
+- browser-automation.electron.mjs verifies actual injected cursor absence on
+  idle attach, visibility during activity and removal after completion while
+  the debugger stays attached. Full packaged model-turn acceptance is separate.

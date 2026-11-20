@@ -1747,6 +1747,9 @@ sklm: {
     "collapse": "Arbeitsfenster einklappen",
     "toolsAndPanels": "Werkzeuge & Panels",
     "tabsLabel": "Seitenpanel-Tabs",
+    "browserAgentActive": "Die KI bedient diese Seite; du kannst weiterhin interagieren",
+    "scrollTabsLeft": "Tabs nach links scrollen",
+    "scrollTabsRight": "Tabs nach rechts scrollen",
     "new": {
       "title": "Neu",
       "open": "Neu"
