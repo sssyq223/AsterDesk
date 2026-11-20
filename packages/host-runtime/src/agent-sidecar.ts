@@ -67,6 +67,7 @@ const HOST_PROXY_ALLOWED = new Set([
   "plans.abort",
   "project.instructions.resolve",
   "provider.resolveAuth",
+  "network.resolveProxy",
   "provider.resolveSubagentModel",
   "app.health",
   // Trusted extensions (D387): answered by the embedding host, plus the
@@ -158,6 +159,7 @@ export class AgentSidecar {
   // The embedding host registers this binding from the host-owned session
   // record immediately before starting a runtime turn.
   private projectInstructionRoots = new Map<string, string>();
+  private systemProxyResolver?: (url: string) => Promise<string>;
   private vendorAuthResolver: VendorAuthResolver | null = null;
   private trustedExtensionBridge: TrustedExtensionSidecarBridge | null = null;
   // Vendor-account rows this session was launched with. The sidecar can only
@@ -325,6 +327,10 @@ export class AgentSidecar {
     this.projectInstructionRoots.delete(sessionId.trim());
   }
 
+  setSystemProxyResolver(resolve: (url: string) => Promise<string>): void {
+    this.systemProxyResolver = resolve;
+  }
+
   setVendorAuthResolver(resolver: VendorAuthResolver): void {
     this.vendorAuthResolver = resolver;
   }
@@ -476,11 +482,22 @@ export class AgentSidecar {
           if (["session.get", "session.getContext", "session.rename"].includes(method)) targets.push(params.id);
           if ((source !== undefined && source !== this.sessionId) ||
               targets.some((target) => target !== undefined && target !== this.sessionId) ||
-              (this.sessionId === null && method !== "app.health" && method !== "workspace.get")) {
+              (this.sessionId === null && method !== "app.health" && method !== "workspace.get" && method !== "network.resolveProxy")) {
             throw Object.assign(new Error("Host request belongs to another session"), {
               code: -32000, data: { errorCode: "PERMISSION_DENIED" },
             });
           }
+        }
+        if (method === "network.resolveProxy") {
+          if (!this.systemProxyResolver) throw new Error("System proxy resolver unavailable");
+          if (typeof params.url !== "string" || params.url.length > 8192) throw new Error("Invalid proxy target URL");
+          const url = new URL(params.url);
+          if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) {
+            throw new Error("Invalid proxy target URL");
+          }
+          const result = await this.systemProxyResolver(url.href);
+          this.writeToChild(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }) + "\n");
+          return;
         }
         if (this.assistantSessionResolver) {
           await enforceAssistantHostPolicy(this.assistantSessionResolver, method, params, this.sessionId ?? msg.params?.sourceSessionId);

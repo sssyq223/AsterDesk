@@ -10,6 +10,7 @@ import { loadBuiltinSkillBody } from "../builtin-skills";
 import { registerPluginDevTools } from "../plugin-dev-tools";
 import { resolveLocalFile } from "../browser-view";
 import { modelConfigFromModelsDev } from "../models-dev-catalog";
+import { resolveSystemProxy } from "../network-proxy";
 import { AgentSidecar } from "../agent-sidecar";
 import { OAUTH_AUTH_KIND, type VendorOAuth } from "../oauth";
 import type { AgentExtensionBridge } from "../agent-extensions";
@@ -630,6 +631,7 @@ export function createSidecarRuntime({
       sendToRenderer(IPC.event.pluginChanged,{ reason: "scaffold" });
     },
   });
+  s.setSystemProxyResolver(resolveSystemProxy);
   runtimeState.sidecar = s;
   if (runtimeState.host) s.setHost(runtimeState.host);
   try {
@@ -637,6 +639,7 @@ export function createSidecarRuntime({
       hostBinary: runtimeState.host?.binaryPath,
       dataDir,
       networkProxy: currentNetworkProxy(),
+      systemProxyResolver: true,
     });
   } catch (error) {
     if (runtimeState.sidecar === s) runtimeState.sidecar = null;

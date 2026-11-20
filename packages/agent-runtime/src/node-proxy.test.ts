@@ -301,3 +301,97 @@ describe("provider transport rebuild", () => {
     expect(["direct", "environment-proxy"]).toContain(activeNodeTransportRoute());
   });
 });
+
+
+describe("system proxy provider transport", () => {
+  afterEach(() => applyNodeNetworkProxy({ mode: "direct" }));
+
+  it("uses PAC per URL, preserves POST bodies, and keeps system routing after a rebuild", async () => {
+    const target = createHttpServer(async (request, response) => {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      response.end(`${request.method}:${body}`);
+    });
+    const targetPort = await listen(target);
+    let tunnels = 0;
+    const proxy = createHttpServer();
+    proxy.on("connect", (_request, client, head) => {
+      tunnels++;
+      const upstream = connect(targetPort, "127.0.0.1", () => {
+        client.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+        if (head.length) upstream.write(head);
+        client.pipe(upstream); upstream.pipe(client);
+      });
+      client.on("error", () => upstream.destroy());
+      upstream.on("error", () => client.destroy());
+      client.on("close", () => upstream.destroy());
+      upstream.on("close", () => client.destroy());
+    });
+    const proxyPort = await listen(proxy);
+    const resolve = vi.fn(async (url: string) => new URL(url).pathname === "/direct"
+      ? "DIRECT" : `PROXY 127.0.0.1:${proxyPort}; DIRECT`);
+    try {
+      applyNodeNetworkProxy({ mode: "system" }, process.env, resolve);
+      const options = { method: "POST", body: "fixture prompt", signal: AbortSignal.timeout(3000) };
+      // This name cannot resolve directly. Only the CONNECT proxy can reach the target.
+      expect(await (await fetch("http://model.invalid/v1/responses", options)).text()).toBe("POST:fixture prompt");
+      expect(tunnels).toBe(1);
+      expect(await (await fetch(`http://127.0.0.1:${targetPort}/direct`, options)).text()).toBe("POST:fixture prompt");
+      expect(tunnels).toBe(1);
+      expect(resolve).toHaveBeenCalledWith(`http://127.0.0.1:${targetPort}/direct`);
+      expect(activeNodeTransportRoute()).toBe("system-proxy");
+      expect(rebuildNodeNetworkTransport(Date.now() + 120000)).toEqual({ rebuilt: true, route: "system-proxy" });
+      expect(await (await fetch("http://model.invalid/after-rebuild", options)).text()).toBe("POST:fixture prompt");
+      expect(tunnels).toBe(2);
+      applyNodeNetworkProxy({ mode: "direct" });
+      expect(await (await fetch(`http://127.0.0.1:${targetPort}/direct`, options)).text()).toBe("POST:fixture prompt");
+      expect(resolve).toHaveBeenCalledTimes(3);
+    } finally {
+      applyNodeNetworkProxy({ mode: "direct" });
+      await close(proxy); await close(target);
+    }
+  });
+
+  it("does not connect directly when the system resolver fails", async () => {
+    let requests = 0;
+    const target = createHttpServer((_request, response) => { requests++; response.end("unexpected"); });
+    const port = await listen(target);
+    try {
+      applyNodeNetworkProxy({ mode: "system" }, process.env, async () => { throw new Error("PAC unavailable"); });
+      await expect(fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) })).rejects.toThrow();
+      expect(requests).toBe(0);
+    } finally {
+      applyNodeNetworkProxy({ mode: "direct" });
+      await close(target);
+    }
+  });
+});
+
+
+it("does not send an aborted provider request after delayed system resolution", async () => {
+  let requests = 0;
+  const target = createHttpServer((_request, response) => { requests++; response.end("unexpected"); });
+  const port = await listen(target);
+  let finish!: (route: string) => void;
+  let entered!: () => void;
+  const ready = new Promise<void>((resolve) => { entered = resolve; });
+  const route = new Promise<string>((resolve) => { finish = resolve; });
+  applyNodeNetworkProxy({ mode: "system" }, process.env, async () => { entered(); return route; });
+  try {
+    const controller = new AbortController();
+    const request = fetch(`http://127.0.0.1:${port}/`, { method: "POST", body: "must not send", signal: controller.signal });
+    const rejection = expect(request).rejects.toThrow();
+    await ready;
+    controller.abort();
+    await rejection;
+    finish("DIRECT");
+    // Closing drains pending resolution and connection work before checking the server.
+    applyNodeNetworkProxy({ mode: "direct" });
+    await close(target);
+    expect(requests).toBe(0);
+  } finally {
+    finish("DIRECT");
+    applyNodeNetworkProxy({ mode: "direct" });
+    await close(target);
+  }
+});

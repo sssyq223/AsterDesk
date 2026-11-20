@@ -8,6 +8,7 @@
  * stay on one package (OpenAI's undici mismatch warning).
  */
 import { connect as tlsConnect } from "node:tls";
+import { createSystemProxyDispatcher, type SystemProxyResolver } from "./system-proxy-dispatcher.js";
 import { socks5Connect } from "./socks5.js";
 import {
   applyProxyEnvAssignments,
@@ -54,6 +55,7 @@ let activeDirectDispatcher: Dispatcher | null = null;
 
 /** Route the sidecar's provider traffic takes, for failure diagnostics. */
 export type NodeTransportRoute =
+  | "system-proxy"
   | "direct"
   | "environment-proxy"
   | "http-proxy"
@@ -61,6 +63,8 @@ export type NodeTransportRoute =
 
 /** Settings behind the installed pair, so a rebuild reproduces exactly them. */
 let activeCustomSettings: NetworkProxySettings | null = null;
+let systemResolver: SystemProxyResolver | undefined;
+let systemTransport: ReturnType<typeof createSystemProxyDispatcher> | undefined;
 /** Negative infinity: a process that has never rebuilt is never throttled. */
 let lastTransportRebuildAt = Number.NEGATIVE_INFINITY;
 
@@ -79,6 +83,7 @@ function routeForSettings(settings: NetworkProxySettings): NodeTransportRoute {
  * identical in an errno (issue #234).
  */
 export function activeNodeTransportRoute(): NodeTransportRoute {
+  if (systemTransport) return "system-proxy";
   return activeCustomSettings
     ? routeForSettings(activeCustomSettings)
     : defaultRoute();
@@ -100,6 +105,11 @@ function defaultDispatcher(): Dispatcher {
 }
 
 function closeActiveDispatchers(): void {
+  const system = systemTransport;
+  systemTransport = undefined;
+  if (system) void system.close().catch(() => {
+    process.stderr.write("[agent-runtime] system proxy transport close failed\n");
+  });
   const dispatchers = [activeDispatcher, activeDirectDispatcher];
   activeDispatcher = null;
   activeDirectDispatcher = null;
@@ -117,13 +127,20 @@ function restoreDefault(): void {
 export function applyNodeNetworkProxy(
   settings: NetworkProxySettings,
   env: Record<string, string | undefined> = process.env,
+  resolveSystemProxy?: SystemProxyResolver,
 ): void {
   ensurePatched();
+  systemResolver = settings.mode === "system" ? resolveSystemProxy : undefined;
+  if (systemResolver) {
+    installSystemProxy(systemResolver);
+    return;
+  }
   applyProxyEnvAssignments(proxyEnvAssignments(settings), env);
   if (settings.mode !== "custom") {
     restoreDefault();
     return;
   }
+  if (systemTransport) closeActiveDispatchers();
   const built = createCustomProxyDispatchers(settings);
   if (!built) {
     restoreDefault();
@@ -131,6 +148,20 @@ export function applyNodeNetworkProxy(
   }
   installCustomProxyDispatchers(built);
   activeCustomSettings = settings;
+}
+
+function installSystemProxy(resolve: SystemProxyResolver): void {
+  closeActiveDispatchers();
+  activeCustomSettings = null;
+  systemTransport = createSystemProxyDispatcher(resolve, (url) => {
+    const parsed = parseProxyUrl(url);
+    if (!parsed.ok) throw new Error("Invalid system proxy URL");
+    return parsed.value.isSocks
+      ? new Agent({ connect: socksConnector(parsed.value) })
+      : new ProxyAgent(parsed.value.href);
+  });
+  setGlobalDispatcher(systemTransport.dispatcher);
+  globalThis.fetch = undiciFetch as unknown as typeof fetch;
 }
 
 type CustomProxyDispatchers = {
@@ -226,6 +257,10 @@ export function rebuildNodeNetworkTransport(
     return { rebuilt: false, route };
   }
   lastTransportRebuildAt = now;
+  if (systemResolver) {
+    installSystemProxy(systemResolver);
+    return { rebuilt: true, route };
+  }
   const customSettings = activeCustomSettings;
   const rebuilt = customSettings
     ? createCustomProxyDispatchers(customSettings)

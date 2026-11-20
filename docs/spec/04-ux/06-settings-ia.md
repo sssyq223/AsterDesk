@@ -123,7 +123,8 @@ Settings is a **full-window page** that replaces the app sidebar + main chrome (
     shared native-select contract applies to every app surface
 - **Network** card:
   - **Proxy**: a segmented control — System, Direct, Custom. System is the
-    default and lets Chromium follow the OS proxy; Direct disables the proxy;
+    default and lets Chromium and desktop model requests follow the OS proxy
+    (including PAC and bypass decisions per URL); Direct disables the proxy;
     Custom applies one HTTP, HTTPS, or SOCKS5 URL to app-owned outbound
     traffic (model calls, marketplace, updates, model catalog, plugin
     `net.fetch`, and the in-app browser). Workspace Bash and the system

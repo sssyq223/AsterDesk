@@ -109,6 +109,7 @@ export function registerSettingsIpc({
           hostBinary: host.binaryPath,
           dataDir,
           networkProxy: currentNetworkProxy(),
+          systemProxyResolver: true,
         });
       } catch {
         // Sidecar will pick up ASTERDESK_PROXY_JSON on the next spawn.

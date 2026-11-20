@@ -1526,3 +1526,17 @@ Assistant coordination reuses the enabled, scoped Session Orchestrator tool, not
 Use ordinary collaboration list/status/result/send/spawn for explicit coordination, using existing creator/peer links and receipts. Progress lookup does not require a new task proposal. Reuse relevant sessions based on context evidence. Durable automatic-review/recovery/scheduled-report workflows still use the task proposal/grant controller. A direct spawn inherits the source directory and does not select an arbitrary worktree. Do not claim a schedule from a plain collaboration receipt or repeat managed-task dispatch. Missing plugins are reported, not silently replaced.
 
 All created workers remain ordinary sessions. Collaboration creation publishes the existing sessionsChanged event before runtime admission; the renderer uses the normal new-project reveal helper without switching focus. Pathless sessions remain in the ordinary session list. Existing closed projects are not reopened by status-only updates. No new persistence or RPC contract is introduced. See [ADR: assistant collaboration reuse](../../adr/assistant-reuses-session-collaboration.md).
+
+
+### Desktop system proxy resolution
+
+In System mode the Electron host registers a read-only `network.resolveProxy`
+resolver before configuring the sidecar pool. The request accepts only an HTTP(S)
+URL without userinfo; it returns Chromium's proxy decision, never credentials or
+settings. This process-level transport query is available to assistant, ordinary,
+and sessionless workers, while all session ownership checks remain enforced.
+It never forwards to Rust or exposes a tool to the model. Node applies the first
+supported HTTP/HTTPS/SOCKS5/DIRECT route per request, preserves streaming request
+bodies, and retains this routing during transport rebuilds. Failed resolution is
+an error, not permission to connect directly. Headless hosts without a registered
+resolver keep their existing environment behavior.

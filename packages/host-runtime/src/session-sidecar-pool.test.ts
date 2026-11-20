@@ -215,3 +215,25 @@ describe("session process isolation over real stdio", () => {
     expect(exits).toMatchObject([{ sessionId: "A", intentional: false }]);
   });
 });
+
+
+it("resolves OS proxy routes in the parent for existing, new and control workers", async () => {
+  const { pool, snapshot, calls } = fixture();
+  pool.setAssistantSessionResolver(async () => true);
+  await snapshot("A");
+  const resolve = vi.fn(async () => "PROXY localhost:7897");
+  pool.setSystemProxyResolver(resolve);
+  for (const sessionId of ["A", "B", undefined]) {
+    await snapshot(sessionId);
+    const request = (url: string) => pool.call<{ result?: string; error?: unknown }>("test.proxy", {
+      ...(sessionId ? { sessionId } : {}),
+      request: { method: "network.resolveProxy", params: { url } },
+    });
+    expect(await request("https://model.example/v1/responses")).toMatchObject({ result: "PROXY localhost:7897" });
+    for (const url of ["file:///private", "https://user:secret@model.example/", "not-a-url"]) {
+      expect((await request(url)).error).toBeDefined();
+    }
+  }
+  expect(resolve).toHaveBeenCalledTimes(3);
+  expect(calls).not.toHaveBeenCalled();
+});

@@ -15993,3 +15993,15 @@ an explicit isolated investigation, not an always-running product feature.
   Ordinary assistant replies remain fully visible and attachment layout is
   unchanged. Coverage: message-text-collapse.test.mjs,
   session-message-presentation.test.mjs and user-image-layout.test.mjs.
+
+
+### E2E-NETWORK-system-proxy-provider
+
+- Run `node scripts/e2e-system-proxy.mjs` after building desktop dependencies.
+  `ASTERDESK_TEST_ELECTRON` optionally selects the Electron binary.
+- The isolated Electron profile uses a fixture CONNECT proxy and a local mock
+  provider. Real session workers query Chromium through reverse RPC, then send
+  POST bodies through Node. Confirm new workers inherit the resolver, bypass
+  rules select direct, rebuilding keeps system routing, and changing system,
+  custom, and direct settings affects the same worker. No real model requests,
+  credentials, user profiles, or OS proxy settings are used.

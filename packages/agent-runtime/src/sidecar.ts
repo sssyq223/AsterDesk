@@ -485,7 +485,12 @@ async function handle(method: string, params: any, admitted?: () => void): Promi
     case "sidecar.configure": {
       // Main owns host-core; sidecar only keeps config metadata.
       if (params && typeof params === "object" && "networkProxy" in params) {
-        applyNodeNetworkProxy(normalizeNetworkProxy(params.networkProxy));
+        applyNodeNetworkProxy(
+          normalizeNetworkProxy(params.networkProxy), process.env,
+          params.systemProxyResolver === true
+            ? (url) => hostProxy.call<string>("network.resolveProxy", { url })
+            : undefined,
+        );
       }
       return { ok: true, mode: "host-proxy" };
     }
