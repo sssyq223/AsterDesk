@@ -157,6 +157,11 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a39d' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E");
   background-repeat:no-repeat;background-position:11px center;background-size:15px 15px}
 #sessions .remote-sidebar-list>input[type="search"]::placeholder{color:var(--muted)}
+/* 聚焦不要用外模 outline：#sessions 是滚动容器，会按 padding 边缘裁切；
+   全局规则是 2px outline + 2px offset，上边 4px 里有一半落在裁切区外，
+   顶边看起来就“缺一截”。改成内嵌描边，任何滚动位置都是完整一圈。 */
+#sessions .remote-sidebar-list>input[type="search"]:focus-visible{outline:0;
+  box-shadow:inset 0 0 0 2px var(--text)}
 
 /* 列表平铺：不放置顶 / 项目 / 会话分组标题，所有会话按时间排成一列。 */
 #sessions .sidebar-section-header,#sessions .sidebar-session-group-header,
