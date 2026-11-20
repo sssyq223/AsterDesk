@@ -3,6 +3,10 @@ import type {
   SidebarPreferencesLoad,
   SidebarPreferencesPatch,
   ActivationScope,
+  ManualContinuationRequest,
+  ManualContinuationConfirmation,
+  ManualContinuationCandidates,
+  ManualContinuationResult,
   AgentCapabilityMove,
   AgentCapabilityQuery,
   AgentEventEnvelope,
@@ -311,6 +315,7 @@ declare global {
       channels: typeof IPC;
       platform: NodeJS.Platform;
       workPanelGuestBackend?: "native" | "webview";
+      scrollDiagnosticsEnabled?: boolean;
       /** Authoritative OS locale passed from the main process at window creation. */
       locale?: string;
       /** Resolve a native dropped File to its source path. */
@@ -639,6 +644,10 @@ export const api = {
     invoke<{ message: UiMessage | null }>(IPC.invoke.sessionGetMessage, { id: sessionId, messageId }),
   getSessionCollaboration: (sessionId: string, messageId?: string) =>
     invoke<SessionCollaborationSummary>(IPC.invoke.sessionCollaboration, { sessionId, ...(messageId ? { messageId } : {}) }),
+  getManualContinuationCandidates: (input: ManualContinuationRequest) =>
+    invoke<ManualContinuationCandidates>(IPC.invoke.manualContinuationCandidates, input),
+  confirmManualContinuation: (input: ManualContinuationConfirmation) =>
+    invoke<ManualContinuationResult>(IPC.invoke.manualContinuationConfirm, input),
   deleteSession: (id: string) => invoke(IPC.invoke.sessionDelete, id),
   getSessionScratchPath: (sessionId: string) =>
     invoke<{ path: string }>(IPC.invoke.sessionGetScratchPath, { sessionId }),
@@ -1365,6 +1374,7 @@ export const api = {
   executeCommand: (commandId: string) =>
     invoke(IPC.invoke.commandPaletteExecute, commandId),
   openLogs: () => invoke(IPC.invoke.logOpenFolder),
+  scrollDiagnostics: () => invoke<{ enabled: boolean }>(IPC.invoke.scrollDiagnostics),
   recordScrollDiagnostics: (batch: unknown) => invoke(IPC.invoke.scrollDiagnostics, batch),
   /** Toggles the devtools console; rejects unless developer mode is on. */
   toggleDevTools: (open?: boolean) =>
@@ -1435,7 +1445,7 @@ export const api = {
       { theme, color },
     ),
   windowControl: (action: WindowControlAction) =>
-    invoke<{ maximized: boolean }>(IPC.invoke.windowControl, { action }),
+    invoke<{ maximized: boolean; alwaysOnTop: boolean }>(IPC.invoke.windowControl, { action }),
   getCloseBehavior: () =>
     invoke<{ behavior: CloseBehavior; supported: boolean }>(
       IPC.invoke.closeBehaviorGet,
@@ -1522,9 +1532,9 @@ export const api = {
   },
   onAgentEvent: (listener: (event: AgentEventEnvelope) => void) => {
     if (!window.piDesktop?.on) return () => undefined;
-    return window.piDesktop.on(IPC.event.agentMessage, (payload) =>
-      listener(payload as AgentEventEnvelope),
-    );
+    return window.piDesktop.on(IPC.event.agentMessage, (payload) => {
+      listener(payload as AgentEventEnvelope);
+    });
   },
   onAgentQueueChanged: (listener: (event: AgentQueueChangedEvent) => void) => {
     if (!window.piDesktop?.on) return () => undefined;

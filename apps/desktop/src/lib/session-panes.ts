@@ -2,12 +2,12 @@ import type { UiMessage } from "@asterdesk/shared";
 
 /**
  * How many session panes stay mounted at once (ADR 0137): the visible one plus
- * the two most recently left. Each retained pane keeps its own transcript DOM,
+ * the three most recently left. Each retained pane keeps its own transcript DOM,
  * scroll offset, and mounted-row window, so returning to it is a visibility
  * swap rather than a rebuild. The bound is what keeps that retention from
  * growing into every session the user has ever opened.
  */
-export const RETAINED_SESSION_PANE_LIMIT = 3;
+export const RETAINED_SESSION_PANE_LIMIT = 4;
 
 export type RetainedPanes = {
   /** Most recently visible first; the head is the pane on screen. */

@@ -38,9 +38,14 @@ test('resolved dark themes clear every override without discarding saved choices
   assert.equal(vars.get('--appearance-user-fg'),'#274766');
   root.dataset.theme='dark';
   applyAppearanceColors(root,settings);
-  assert.equal(vars.size,0);assert.equal(attrs.size,0);
+  // A dark theme drops the three saved bubble overrides but not the agent
+  // accent: the browser AI tab and the hand-over frame are status surfaces, and
+  // a missing accent there would read as "no agent" rather than "no override".
+  assert.deepEqual([...vars.keys()],['--ds-text-link']);
+  assert.equal(vars.get('--ds-text-link'),'#5186d8');
+  assert.equal(attrs.size,0);
   applyAppearanceColors(root,{...settings,userMessageColor:'#123456'});
-  assert.equal(vars.size,0,'custom HEX also defers to the dark theme');
+  assert.equal(vars.get('--appearance-user-bg'),undefined,'custom HEX also defers to the dark theme');
   root.dataset.theme='light';
   applyAppearanceColors(root,settings);
   assert.deepEqual(vars,light);

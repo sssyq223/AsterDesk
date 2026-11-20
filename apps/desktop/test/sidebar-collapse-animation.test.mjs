@@ -65,6 +65,34 @@ test("only explicit sidebar entrance plays the expand keyframe", () => {
   );
 });
 
+test("the left and right dock share one motion vocabulary", () => {
+  // Both docks open and close the same way: wipe their own box width while flex
+  // hands the freed pixels to the other column, and fade with it. Neither set
+  // may translate, because the work panel pins its `<webview>` guests to the
+  // right edge — a translated layer would slip off that composited surface.
+  const block = (name) =>
+    globalStyles.match(
+      new RegExp(`@keyframes ${name}\\s*\\{[\\s\\S]*?\\n\\}`),
+    )?.[0] ?? "";
+  for (const name of [
+    "sidebar-in",
+    "sidebar-out",
+    "work-panel-in",
+    "work-panel-out",
+  ]) {
+    const keyframes = block(name);
+    assert.ok(keyframes.length > 0, `@keyframes ${name} must be declared`);
+    assert.doesNotMatch(keyframes, /(?:^|[\s;{])transform\s*:/m, `${name} must not translate`);
+    assert.doesNotMatch(keyframes, /translate[XY]?\(/, `${name} must not translate`);
+    assert.match(keyframes, /opacity:/, `${name} must fade`);
+    assert.match(
+      keyframes,
+      /flex-basis:/,
+      `${name} must animate the dock width`,
+    );
+  }
+});
+
 test("the collapse keyframes cannot reflow the sidebar's content", () => {
   // The dock animates its own box width, so the content layer must be pinned to
   // the full dock width: otherwise every frame re-wraps the section labels and

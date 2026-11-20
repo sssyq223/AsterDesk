@@ -41,6 +41,8 @@ export function buildConversationMinimapMarkers(
 
   for (const message of messages) {
     if (message.role === "user") {
+      // Guidance belongs to the current response, not a new outline entry.
+      if (message.steering) continue;
       markers.push({
         id: message.id,
         role: "user",

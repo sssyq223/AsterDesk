@@ -71,6 +71,12 @@ export type AgentSteerRequest = Pick<
   "sessionId" | "content" | "attachments" | "messageId" | "sessionMessageId"
 > & {
   expectedTurnId: string;
+  /**
+   * Explicit yield: release this turn's foreground tool waits so the agent can
+   * answer now. Omitted or false keeps ordinary steering semantics, where the
+   * input is consumed after the current tool batch returns.
+   */
+  yield?: boolean;
 };
 
 export type AgentPromptResponse = {

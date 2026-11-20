@@ -39,6 +39,7 @@ describe("result helpers", () => {
       "EDIT_TAG_MISMATCH",
       "EDIT_TAG_UNKNOWN",
       "EDIT_LINES_UNSEEN",
+      "EDIT_CONTENT_MISMATCH",
       "EDIT_PARSE_FAILED",
       "EDIT_RANGE_INVALID",
       "EDIT_BLOCK_UNRESOLVED",

@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const trEntries: ChangelogEntry[] = [
   {
+    version: "0.16.9",
+    date: "2026-11-10",
+    highlights: [
+      "Uzun konuşmaların yüklenmesi, oturum geçişi, mesaj girişi ve kaydırma iyileştirildi.",
+      "Daha güvenilir masaüstü yakalama, uygulama başlatma ve klavye kontrolü için Computer Use 0.5.8 entegre edildi.",
+      "İsteğe bağlı yerel performans tanılaması eklendi; uzun raporlar yeniden yüklenirken alt ajanların tamamlanma durumu korunuyor.",
+    ],
+  },
+  {
     version: "0.16.8",
     date: "2026-10-30",
     highlights: [

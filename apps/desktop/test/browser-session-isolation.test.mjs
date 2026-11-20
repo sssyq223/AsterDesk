@@ -311,6 +311,99 @@ test('DOM guests cannot silently fall back to native focus when their host is mi
   assert.ok(!a.calls.some(c => c.method.startsWith('Emulation.')));
 });
 
+for (const sameSession of [true, false]) {
+  test(`DOM fill preserves composer focus in ${sameSession ? 'the same' : 'another'} conversation`, async () => {
+    const f = fixture(); const a = await agentPage(f, 'A', local);
+    if (!sameSession) await agentPage(f, 'B', linux);
+    f.pane.setVisible(true);
+    const snapshot = await f.host.snapshot('A');
+    let composerFocused = true;
+    const events = [];
+    const field = {value:'',focus() { composerFocused = false; },dispatchEvent(event) { events.push(event.type); }};
+    const original = a.debugger.sendCommand;
+    a.debugger.sendCommand = async (method, params) => {
+      if (method === 'Runtime.callFunctionOn') {
+        new Function('return (' + params.functionDeclaration + ')')().call(field, params.arguments[0].value);
+      }
+      return original(method, params);
+    };
+    await f.host.fill(uidOf(snapshot), 'agent text', 'A');
+    assert.equal(field.value, 'agent text');
+    assert.deepEqual(events, ['input','change']);
+    assert.equal(composerFocused, true, 'DOM element.focus must not blur the composer');
+    assert.equal(a.focuses, 0);
+  });
+}
+
+test('visible native browser input does not claim focus from the composer', async () => {
+  const f = fixture(); const a = await agentPage(f, 'A', local);
+  f.pane.setWindow({isDestroyed:()=>false,isFocused:()=>true,webContents:{isDestroyed:()=>false}});
+  f.pane.setVisible(true);
+  const snapshot = await f.host.snapshot('A');
+  await f.host.click(uidOf(snapshot), 'A');
+  await f.host.cdpCommand('Input.insertText', {text:'agent text'}, 'A');
+  assert.equal(a.focuses, 0);
+  assert.ok(a.calls.some(c=>c.method === 'Emulation.setFocusEmulationEnabled' && c.params.enabled));
+  assert.ok(!a.calls.some(c=>c.method === 'Page.bringToFront'));
+});
+
+test('visible webview beside the composer uses DOM activation and refuses raw keyboard input', async () => {
+  const f = fixture(); const a = await agentPage(f, 'A', local);
+  const owner = {isDestroyed:()=>false};
+  f.pane.setWindow({isDestroyed:()=>false,isFocused:()=>true,webContents:owner});
+  [...f.pane.entries.values()].find(e=>e.view.webContents===a).view.native=null;
+  a.hostWebContents=owner; f.pane.setVisible(true);
+  const snapshot=await f.host.snapshot('A');
+  const original=a.debugger.sendCommand;
+  a.debugger.sendCommand=async (method,params)=>{
+    const result=await original(method,params);
+    if(method==='Runtime.callFunctionOn') return {result:{value:{x:10,y:10}}};
+    return result;
+  };
+  await f.host.click(uidOf(snapshot),'A');
+  assert.equal(a.focuses,0);
+  assert.ok(a.calls.some(c=>c.method==='Runtime.callFunctionOn'));
+  for(const method of ['Input.insertText','Input.dispatchKeyEvent','Page.bringToFront']) {
+    await assert.rejects(f.host.cdpCommand(method,{},'A'),{code:'BROWSER_INPUT_FOCUS_FAILED'});
+  }
+  assert.ok(!a.calls.some(c=>c.method.startsWith('Input.') || c.method.startsWith('Emulation.')));
+});
+
+test('foreground browser input uses existing user focus and stops when that focus moves', async () => {
+  const f = fixture(); const a = await agentPage(f, 'A', local);
+  let focused = true;
+  f.pane.setWindow({isDestroyed:()=>false,isFocused:()=>true,webContents:{isDestroyed:()=>false}});
+  f.pane.setVisible(true);
+  a.isFocused = () => focused;
+  const snapshot = await f.host.snapshot('A');
+  await f.host.click(uidOf(snapshot), 'A');
+  assert.equal(a.focuses, 0, 'already focused guests need no focus calls');
+  assert.ok(!a.calls.some(c=>c.method === 'Emulation.setFocusEmulationEnabled'));
+  focused = false;
+  await f.host.cdpCommand('Input.insertText', {text:'background text'}, 'A');
+  assert.equal(a.focuses, 0);
+  assert.ok(a.calls.some(c=>c.method === 'Emulation.setFocusEmulationEnabled' && c.params.enabled));
+  await assert.rejects(f.host.cdpCommand('Page.bringToFront', {}, 'A'), {code:'BROWSER_INPUT_FOCUS_FAILED'});
+});
+
+test('losing focus while foreground emulation is reset aborts raw input dispatch', async () => {
+  const f = fixture(); const a = await agentPage(f, 'A', local);
+  let focused = false;
+  f.pane.setWindow({isDestroyed:()=>false,isFocused:()=>true,webContents:{isDestroyed:()=>false}});
+  f.pane.setVisible(true); a.isFocused = () => focused;
+  await f.host.cdpCommand('Input.insertText', {text:'first'}, 'A');
+  const original = a.debugger.sendCommand;
+  a.debugger.sendCommand = async (method, params) => {
+    const result = await original(method, params);
+    if(method === 'Emulation.setFocusEmulationEnabled' && !params.enabled) focused=false;
+    return result;
+  };
+  focused=true;
+  await assert.rejects(f.host.cdpCommand('Input.insertText', {text:'must not send'}, 'A'), {code:'BROWSER_INPUT_FOCUS_FAILED'});
+  assert.equal(a.calls.filter(c=>c.method === 'Input.insertText').length,1);
+  assert.equal(a.focuses,0);
+});
+
 test('session deletion during native input preparation never dispatches or falls back', async () => {
   const f = fixture(); const a = await agentPage(f, 'A', local);
   const b = await agentPage(f, 'B', linux);

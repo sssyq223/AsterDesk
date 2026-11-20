@@ -397,6 +397,12 @@ to later refresh and inference; the vendor picker does not collect them.
   The desktop uses `toolContentLimit: 4096` and `contentLimit: 65536`.
   The cap applies to canonical text/thinking blocks and structured tool
   arguments/results before UI projection, not just the top-level `content`.
+  Tool previews reserve a bounded projection of delegation identity, status,
+  start/end times, counters and failure fields before clipping report text.
+  This covers both the original Task summary and lifecycle `delegations[]` /
+  `stopped[]` rosters. Reloading a long report must not turn a settled child
+  back into a running topology card or restart its timer. Report bodies remain
+  subject to the display budget and are fetched through `session.getMessage`.
   `UiMessage.displayTruncated: true` identifies actual display clipping
   (including structured values); false is omitted and defaults to false on
   input. It is display-only, never written into transcript metadata or used in
@@ -497,7 +503,9 @@ to later refresh and inference; the vendor picker does not collect them.
   under the host state lock. A user root also removes the following non-user
   messages up to the next user root; later rounds are retained. Returns only
   `{ ok, deletedCount }`. Unknown identities are `NOT_FOUND`; running turns are
-  `CONFLICT`; collaboration records remain protected. No transcript array crosses
+  `CONFLICT`. Received collaboration rows can be removed from the target
+  transcript; their delivery ledger, source session and callbacks are unchanged.
+  No transcript array crosses
   the pipe. Desktop invokes it through `asterdesk/session/deleteMessage` after
   acquiring the session operation lock and draining pending appends, then drops
   the live runtime context and refreshes the latest ten conversation rounds.
@@ -510,7 +518,9 @@ to later refresh and inference; the vendor picker does not collect them.
   `{ ok, keptCount, discardedCount, abortedTurnId, revision }` where `revision`
   is the pager stamp for the upcoming user prompt, or null when the discarded
   tail has no user root. No transcript snapshot is in the request or the
-  result. Additive on protocol v11 (ADR 0216)
+  result. A received collaboration root may also be edited this way: the original
+  receipt stays in the archived branch and the replacement is a fresh human
+  prompt, without the agent's provenance. Additive on protocol v11 (ADR 0216)
 
 - `session.saveRevision` — archive a regenerate branch under
   `(sessionId, rootUserId)`. With `revisionIndex`, refresh that existing

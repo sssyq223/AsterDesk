@@ -1,4 +1,7 @@
 import { createContext } from "react";
 
-/** null: outside a retained transcript; undefined: hidden/unselected pane. */
+/** Stable owning session; null outside a transcript, undefined without a selection.
+ * Detail readers gate their requests on selection, without invalidating every
+ * collapsed row when a retained pane changes visibility.
+ */
 export const ToolDetailSessionContext = createContext<string | null | undefined>(null);

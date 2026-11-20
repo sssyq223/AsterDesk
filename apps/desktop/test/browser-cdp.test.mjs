@@ -111,8 +111,8 @@ test("snapshot uids are stable eN handles mapped to backend nodes", () => {
   assert.equal(uids.get("e2"), 42);
 });
 
-test("CDP clicks re-focus the guest and dispatch trusted mouse input", () => {
-  assert.match(cdpSource, /wc\.focus\(\)/);
+test("CDP clicks preserve existing focus and dispatch target-local mouse input", () => {
+  assert.doesNotMatch(cdpSource, /(?:wc|guest|this)\.focus\(\);/);
   assert.match(cdpSource, /Page\.bringToFront/);
   assert.match(cdpSource, /type: "mousePressed"[\s\S]*?buttons: 1[\s\S]*?pointerType: "mouse"/);
   assert.match(cdpSource, /type: "mouseReleased"[\s\S]*?buttons: 0[\s\S]*?pointerType: "mouse"/);

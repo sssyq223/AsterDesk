@@ -55,7 +55,7 @@ export type ComposerSubmitController = {
   invalidatePromptEnhancement: () => void;
   enhancePrompt: () => Promise<void>;
   undoPromptEnhancement: () => void;
-  submit: (mode?: boolean | "immediate") => Promise<void>;
+  submit: (mode?: boolean | "immediate" | "yield") => Promise<void>;
 };
 
 /**
@@ -195,7 +195,7 @@ export function useComposerSubmit({
     });
   };
 
-  const submit = async (mode: boolean | "immediate" = false) => {
+  const submit = async (mode: boolean | "immediate" | "yield" = false) => {
     const state = useAppStore.getState();
     const currentSessionId = state.activeSessionId;
     if (draftKeyForSession(currentSessionId) !== draftKey) return;
@@ -211,7 +211,8 @@ export function useComposerSubmit({
     submittingRef.current.add(submissionKey);
     let ownsSubmission = true;
     try {
-    const steering = mode === true;
+    const yieldWait = mode === "yield";
+    const steering = mode === true || yieldWait;
     const immediate = mode === "immediate";
     // The paste signal is synchronous; React's `pasting` value can still be
     // false when paste and submit happen in the same event turn.
@@ -377,7 +378,7 @@ export function useComposerSubmit({
       ownsSubmission = false;
     }
     const accepted = steering
-      ? await steerPrompt(inlineContent, submittedDraft)
+      ? await steerPrompt(inlineContent, submittedDraft, yieldWait)
       : await sendPrompt(inlineContent, submittedDraft, undefined, immediate);
     if (lane !== "steer" && (immediate || steering)) {
       // Do not erase newer typing while admission/attachment IO was pending.

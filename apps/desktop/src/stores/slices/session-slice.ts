@@ -1,4 +1,5 @@
 import { mergePagedSessionMessages } from "../../lib/session-transcript";
+import { visibleAfterSessionDeletion } from "../../lib/session-deletion";
 import { hasContextEstimate } from "../../lib/context-usage-snapshot";
 import {
   boundTranscriptToConversationPage,
@@ -260,7 +261,7 @@ export function createSessionSlice({
       }
       return {
         sessionMeta,
-        sessions: decorateSessions(result.sessions, sessionMeta),
+        sessions: decorateSessions(visibleAfterSessionDeletion(result.sessions, state.sessionDeletionStates), sessionMeta),
       };
     });
     if (importedSideAskMeta) persistCurrentSidebar();
@@ -625,8 +626,12 @@ export function createSessionSlice({
           );
         }
 
-        detail ??= await detailPromise;
-        if (!runtime.navigationIntentIsCurrent(intent) || detail.superseded) return;
+        if (!detail) {
+          detail = await detailPromise;
+        }
+        if (!runtime.navigationIntentIsCurrent(intent) || detail.superseded) {
+          return;
+        }
         if (opts?.assistantReportIds?.length && !detail.session) {
           throw new Error(i18n.t("notifications.actionFailed"));
         }

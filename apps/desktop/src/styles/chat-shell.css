@@ -616,7 +616,7 @@
 
 
 /* Conversation minimap: packed stack of dashes on the thread's left edge,
- * centered inside the safe span between titlebar and docked composer. Dense
+ * centered vertically in the conversation pane, independently of the composer. Dense
  * stacks reduce their gap and marker pitch instead of escaping that span.
  * Dashes grow horizontally with a Dock-style falloff driven by --magnify (set
  * from JS), so magnification never reflows the stack. */
@@ -627,8 +627,8 @@
     0px,
     calc((100% - min(100%, var(--chat-content-max-width))) / 2),
   );
-  top: var(--ds-toolbar-height);
-  bottom: calc(var(--composer-dock-height, 200px) + 16px);
+  top: 16px;
+  bottom: 16px;
   z-index: 6;
   display: flex;
   width: 26px;

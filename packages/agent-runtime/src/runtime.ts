@@ -9,6 +9,7 @@ export { commandShellGuidance } from "./tool-guidance.js";
 import { normalizeChoiceDetails } from "@asterdesk/shared";
 import { ASSISTANT_COORDINATOR_PROMPT, assistantPersonaPrompt, normalizeAssistantPersona, assistantTimePrompt } from "./assistant-prompt.js";
 import { randomUUID } from "node:crypto";
+import { PendingCommands } from "./pending-commands.js";
 import { actualContextTokens, checkpointDisplayUsage, clearPreCompactionUsage, checkpointUsageEntries, type ContextUsageDisplay } from "./compaction-usage.js";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -367,6 +368,9 @@ function mutationTerminationAdvice(
   if (errorCode === "EDIT_RANGE_INVALID") {
     return "Correct the Edit range or operation overlap before retrying; re-reading is not needed unless the file changed.";
   }
+  if (errorCode === "EDIT_CONTENT_MISMATCH") {
+    return "Read the intended target and correct both the line range and expectedText. Do not retry unchanged or copy unrelated revealed text just to pass validation.";
+  }
   if (errorCode === "EDIT_NO_CHANGE") {
     return "Send only changed body rows, or use CUT when the intended result is deletion.";
   }
@@ -645,7 +649,7 @@ export type DelegationStatus =
  */
 export type DelegationRecord = {
   delegationId: string;
-  /** Original Task transcript snapshot, available after its immediate result. */
+  /** Task identity retained at launch, refined with tool-end timing and usage. */
   taskMessage?: UiMessage;
   taskTurnId?: string;
   agentName: string;
@@ -917,6 +921,7 @@ const AGENT_CORE_TOOL_NAMES = new Set([
   "ReadContext",
   "Write",
   "Bash",
+  "Process",
   "memory_search",
   "memory_recall",
   "memory_get",
@@ -1697,10 +1702,23 @@ function patchEditHostParams(params: unknown): Record<string, unknown> {
     });
   }
   const ops: string[] = [];
+  const expectedRanges: Array<{ startLine: number; endLine: number; expectedText: string }> = [];
   for (const change of params.changes) {
     if (!isRecord(change) || typeof change.operation !== "string") {
       throw Object.assign(new Error("PatchEdit changes must have an operation"), {
         errorCode: "INVALID_ARGUMENT",
+      });
+    }
+    if (change.operation === "replace" || change.operation === "delete") {
+      if (typeof change.expectedText !== "string") {
+        throw Object.assign(new Error("PatchEdit replace/delete requires expectedText copied exactly from the target lines, without line prefixes; Read the intended range before retrying."), {
+          errorCode: "INVALID_ARGUMENT",
+        });
+      }
+      expectedRanges.push({
+        startLine: change.startLine as number,
+        endLine: change.endLine as number,
+        expectedText: change.expectedText,
       });
     }
     if (change.operation === "replace") {
@@ -1760,7 +1778,7 @@ function patchEditHostParams(params: unknown): Record<string, unknown> {
       });
     }
   }
-  return { path: params.path, tag: params.tag, ops: ops.join("\n") };
+  return { path: params.path, tag: params.tag, ops: ops.join("\n"), expectedRanges };
 }
 
 function hostToolParams(toolName: string, params: unknown): {
@@ -1945,7 +1963,8 @@ function estimateToolTokenUsage(
   const toolRow = {
     id: toolCallId,
     role: "tool" as const,
-    content: safeJson(result),
+    // toolResultFromUi reads toolResult, never this display-only field.
+    content: "",
     createdAt: new Date(timestamp).toISOString(),
     toolCallId,
     toolName,
@@ -2194,6 +2213,49 @@ export class DesktopAgentRuntime {
   private acceptingSteering = false;
   private steeringContinuation = false;
   private steeringWaitAbort?: AbortController;
+  private steeringToolWaits = new Set<AbortController>();
+  /** Foreground command waits; only an explicit yield releases these. */
+  private yieldOnlyWaits = new Set<AbortController>();
+  /** Steering messages that carry an explicit yield and are not yet consumed. */
+  private yieldSteering = new Set<string>();
+  private pendingCommands = new PendingCommands();
+  // Yielded command handles/results live only in this runtime, even after completion.
+  private hasRetainedCommand = false;
+
+  /** A still-unconsumed steering message that carried an explicit yield. */
+  private hasPendingYieldSteering(): boolean {
+    for (const id of this.pendingSteering.values()) {
+      if (this.yieldSteering.has(id)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * One wait per root tool call, in two tiers. An explicit delegation wait
+   * (`TaskWait`) stays interruptible by ordinary steering: the children are what
+   * the turn is waiting on and nothing is running. A foreground command wait
+   * additionally requires an explicit yield, so ordinary guidance never
+   * shortens a running command's wait just because the user typed something.
+   */
+  private toolSteeringWait(signal?: AbortSignal, yieldOnly = false) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    this.steeringToolWaits.add(controller);
+    if (yieldOnly) this.yieldOnlyWaits.add(controller);
+    signal?.addEventListener("abort", abort, { once: true });
+    const armed = yieldOnly
+      ? this.hasPendingYieldSteering()
+      : this.pendingSteering.size > 0;
+    if (signal?.aborted || armed) controller.abort();
+    return {
+      signal: controller.signal,
+      dispose: () => {
+        signal?.removeEventListener("abort", abort);
+        this.steeringToolWaits.delete(controller);
+        this.yieldOnlyWaits.delete(controller);
+      },
+    };
+  }
   private pendingSteering = new Map<AgentMessage, string>();
   private pendingOverflow = false;
   private overflowRecoveryAttempted = false;
@@ -3187,9 +3249,11 @@ export class DesktopAgentRuntime {
         case "Edit":
           return `Replace, insert, or delete lines in an existing file. Names positions and supplies new content only — never old_string. Required: path, tag (4 hex from the latest Read/Grep/Write/Edit), ops. Ops: PUT N.=M: replace inclusive lines N–M; PUT <N: insert before N; PUT >N: insert after N; PUT >$: append; CUT N.=M delete; REM delete the file; MV DEST rename after other ops. Body rows are + plus the final line text. Every PUT with body rows must include the trailing colon, for example PUT 48.=48:; PUT 48.=48 followed by + rows is invalid. A colonless PUT is only for a register paste such as PUT <1 @name. No -old or context rows. Ranges name only the lines being changed. Re-ground on the tag returned by every successful write. After one failed Edit, classify the error: Read the live file for a stale tag or unseen lines (or retry unchanged on a complete EDIT_LINES_UNSEEN reveal), but correct syntax or range errors directly; do not guess. Do not edit the same path concurrently.`;
         case "PatchEdit":
-          return `Apply one atomic structured edit to a file. Required: path, tag, and changes. Each change is replace (startLine/endLine/content), insert (afterLine/content), or delete (startLine/endLine). Content is plain final text; do not include PUT, CUT, diff headers, or line prefixes. Use one PatchEdit for a coherent function or block, then reread it. Host permissions, tag checks, path locks, and mutation failure limits still apply.`;
+          return `Apply one atomic structured edit to a file. Required: path, tag, and changes. Each change is replace (startLine/endLine/expectedText/content), insert (afterLine/content), or delete (startLine/endLine/expectedText). For replace/delete, copy the complete original target lines into expectedText without line prefixes; never estimate line numbers, even after Write. The host rejects the entire call if any original text differs. Read the intended target and correct the range and expectedText; never substitute unrelated revealed text just to pass validation. Content is plain final text; do not include PUT, CUT, diff headers, or line prefixes. Use one PatchEdit for a coherent function or block, then reread it. Host permissions, tag checks, path locks, and mutation failure limits still apply.`;
         case "Bash":
           return commandShellToolDescription(this.commandShell);
+        case "Process":
+          return `Manage this session's background commands using start, status, logs, stop or list. Start returns immediately and runs command with ${this.commandShell.label} (${this.commandShell.dialect}); use the same shell syntax as Bash. Run the server/watcher in the foreground: do not use Start-Process, &, nohup or WMI to detach it. The host owns it until Process stop, command exit or app/host exit; turn completion, Stop on the AI turn and session switching do not stop accepted processes. Use the returned processId (not an OS PID). Start/running does not mean service readiness: check logs and independently verify the endpoint. Logs are bounded tails; disk logs wrap at 1 MiB per stream. This is not an OS service and does not survive app restart.`;
         case ASK_TOOL_NAME:
           return "Ask the user one or more questions. Each question has selectable options and the desktop card always provides a custom user-input option; unanswered questions are returned as empty answers.";
         case IMAGE_GENERATION_TOOL_NAME:
@@ -3338,6 +3402,7 @@ export class DesktopAgentRuntime {
               operation: Type.Literal("replace"),
               startLine: Type.Number({ minimum: 1 }),
               endLine: Type.Number({ minimum: 1 }),
+              expectedText: Type.String({ description: "Exact original lines being replaced, without line prefixes. Preserve whitespace." }),
               content: Type.String(),
             }),
             Type.Object({
@@ -3349,6 +3414,7 @@ export class DesktopAgentRuntime {
               operation: Type.Literal("delete"),
               startLine: Type.Number({ minimum: 1 }),
               endLine: Type.Number({ minimum: 1 }),
+              expectedText: Type.String({ description: "Exact original lines being deleted, without line prefixes. Preserve whitespace." }),
             }),
           ]),
           {
@@ -3357,8 +3423,16 @@ export class DesktopAgentRuntime {
           },
         ),
       },
+      Process: {
+        action: Type.Union(["start", "status", "logs", "stop", "list"].map(value => Type.Literal(value))),
+        command: Type.Optional(Type.String({ description: "Foreground server/watcher command, required for start." })),
+        processId: Type.Optional(Type.String({ description: "Opaque Process ID from start/list, required for status/logs/stop." })),
+        maxBytes: Type.Optional(Type.Integer({ minimum: 1, maximum: 65536, description: "Maximum tail bytes per log stream; default 16384." })),
+      },
       Bash: {
-        command: Type.String(),
+        command: Type.Optional(Type.String({ description: "Command to execute; required unless inspecting an existing task." })),
+        action: Type.Optional(Type.Union(["wait", "status", "stop"].map(value => Type.Literal(value)), { description: "Inspect a task returned when a running command yielded to a user message. Omit to start a command." })),
+        taskId: Type.Optional(Type.String({ description: "Task ID returned by Bash; required with action. Do not rerun the original command." })),
         timeout: Type.Optional(
           Type.Number({
             minimum: MIN_COMMAND_TIMEOUT_SECONDS,
@@ -3483,6 +3557,19 @@ export class DesktopAgentRuntime {
         const hostToolName = hostCall.toolName;
         const hostParams = hostCall.args;
         const isBash = hostToolName === "Bash";
+        const managedBash = isBash && !this.delegateToolCalls.has(toolCallId);
+        const commandAction = isRecord(params) ? params.action : undefined;
+        if (isBash) {
+          if (commandAction !== undefined) {
+            if (!managedBash || !["wait", "status", "stop"].includes(String(commandAction)) ||
+                !isRecord(params) || typeof params.taskId !== "string" || params.command !== undefined) {
+              throw new Error("Bash task inspection requires action wait/status/stop and taskId, without command");
+            }
+          } else if (!isRecord(params) || typeof params.command !== "string" || !params.command.trim()) {
+            throw new Error("Bash command is required to start a command");
+          }
+        }
+        const isShellStart = (isBash && !managedBash) || (hostToolName === "Process" && isRecord(hostParams) && hostParams.action === "start");
         const timeoutMs = isBash ? commandTimeoutMs(params) : undefined;
         let progress = "";
         let progressDirty = false;
@@ -3528,7 +3615,7 @@ export class DesktopAgentRuntime {
             })
           : undefined;
         const abort = () => {
-          if (!isBash || abortRequested || settled) return;
+          if (!isShellStart || abortRequested || settled) return;
           abortRequested = true;
           abortPromise = this.host
             .call("tools.abort", {
@@ -3575,7 +3662,7 @@ export class DesktopAgentRuntime {
         let executionError: unknown;
         let executionFailed = false;
         try {
-          result = await this.host.call<{
+          const executeHost = () => this.host.call<{
               ok: boolean;
               content: unknown;
               isError?: boolean;
@@ -3588,7 +3675,7 @@ export class DesktopAgentRuntime {
               toolName: hostToolName,
               args: hostParams,
               mode: this.mode,
-              ...(isBash
+              ...(isShellStart || isBash
                 ? {
                     expectedCommandShellId: this.commandShell.id,
                     expectedCommandShellDialect: this.commandShell.dialect,
@@ -3618,6 +3705,26 @@ export class DesktopAgentRuntime {
                 ? { permissionScope: this.delegatePermissionScopes.get(toolCallId) }
                 : {}),
             });
+          if (managedBash) {
+            // A foreground command holds real work: only an explicit yield
+            // shortens this wait.
+            const wait = this.toolSteeringWait(signal, true);
+            try {
+              result = commandAction !== undefined
+                ? await this.pendingCommands.inspect(String((params as Record<string, unknown>).taskId), commandAction as "wait" | "status" | "stop", wait.signal)
+                : await this.pendingCommands.start(randomUUID(), executeHost,
+                    () => this.host.call("tools.abort", { sessionId: this.sessionId, toolCallId }),
+                    signal, wait.signal, () => cleanup(true), String((params as Record<string, unknown>).command));
+              if (isRecord(result.content) && result.content.taskId) this.hasRetainedCommand = true;
+              if (progress && isRecord(result.content) && result.content.taskId) {
+                result = { ...result, content: { ...result.content, output: progress } };
+              }
+            } finally {
+              wait.dispose();
+            }
+          } else {
+            result = await executeHost();
+          }
         } catch (error) {
           executionFailed = true;
           executionError = error;
@@ -3629,7 +3736,10 @@ export class DesktopAgentRuntime {
         if (abortError) throw abortError;
         if (executionFailed) throw executionError;
         if (!result) throw new Error("tool execution returned no result");
-        const recordParams = isRecord(params) ? params : undefined;
+        const outcomeCommand = managedBash && commandAction !== undefined && isRecord(params)
+          ? this.pendingCommands.takeOutcomeCommand(String(params.taskId)) : undefined;
+        const recordParams = outcomeCommand !== undefined
+          ? { command: outcomeCommand } : isRecord(params) ? params : undefined;
         const failedToolExecution = !result.ok && result.denied !== true;
         const failedEditPath =
           (toolName === "Edit" || toolName === "PatchEdit") &&
@@ -3679,7 +3789,7 @@ export class DesktopAgentRuntime {
         // The guard counts consecutive failures. A write that landed is
         // progress, so it clears that path's history instead of leaving one
         // stale strike to terminate the next unrelated failure.
-        if (!failureKey && result.ok) {
+        if (!failureKey && result.ok && !(isRecord(result.content) && result.content.taskId && result.content.status === "running")) {
           const succeededKey =
             PATH_MUTATING_TOOLS.has(toolName) && typeof recordParams?.path === "string"
               ? mutationFailureKey(recordParams.path)
@@ -3769,7 +3879,9 @@ export class DesktopAgentRuntime {
         // canonical argument names only (D273).
         execute: async (toolCallId, rawParams, signal, onUpdate) => {
           const params = normalizeToolParams(toolName, rawParams);
-          requireAliasedParams(toolName, params);
+          if (!(toolName === "Bash" && isRecord(params) && params.action !== undefined)) {
+            requireAliasedParams(toolName, params);
+          }
           return PATH_MUTATING_TOOLS.has(toolName)
             ? this.writeLocks.run(
                 isRecord(params) ? String(params.path ?? "") : "",
@@ -4032,6 +4144,7 @@ export class DesktopAgentRuntime {
             "Read",
             ...(behaviorMode === "fast" ? ["ReadContext"] : []),
             "Bash",
+            "Process",
             behaviorMode === "fast" ? "PatchEdit" : "Edit",
             "Write",
             "Glob",
@@ -4607,7 +4720,7 @@ export class DesktopAgentRuntime {
     if (search) blocks.push(search);
     const editing = editingToolGuidance(tools);
     if (editing) blocks.push(editing);
-    if (tools.has("Bash")) blocks.push(commandShellGuidance(this.commandShell, this.scratchDir));
+    if (tools.has("Bash")) blocks.push(commandShellGuidance(this.commandShell, this.scratchDir, tools));
     if (search || editing || tools.has("Bash")) blocks.push(fileLocationGuidance(this.scratchDir));
     if (tools.has(SKILL_TOOL_NAME)) {
       const skillsPrompt = pluginSkillsPrompt(this.pluginSkills);
@@ -5043,7 +5156,12 @@ export class DesktopAgentRuntime {
           ...(modelChangedFrom ? { modelChangedFrom } : {}),
         };
         this.delegations.set(delegationId, record);
-        const scopedTools = this.scopeDelegateTools(tools, definition);
+        const availableToolNames = new Set(declaredToolNames);
+        const scopedTools = this.scopeDelegateTools(tools, definition).map((tool) =>
+          tool.name === "Bash"
+            ? { ...tool, description: commandShellToolDescription(this.commandShell, availableToolNames) }
+            : tool,
+        );
         new SubagentRun({
           definition,
           sessionId: this.sessionId,
@@ -5111,10 +5229,10 @@ export class DesktopAgentRuntime {
           isRecord(params) && typeof params.description === "string"
             ? params.description.trim()
             : "";
-        return {
+        const launchResult = {
           content: [
             {
-              type: "text",
+              type: "text" as const,
               text: `Delegation ${delegationId} started: the ${definition.name} subagent is working in the background${label ? ` (${label})` : ""}. Continue your own independent work, then call TaskWait with this delegationId to converge, or TaskStop to stop it.`,
             },
           ],
@@ -5128,6 +5246,18 @@ export class DesktopAgentRuntime {
             ...(resumedChain ? { resumedFrom: resume } : {}),
           },
         };
+        // Own the Task row before result extensions or event delivery can
+        // replace its presentation payload. Settlement must not need to
+        // rediscover this identity from tool_execution_end.details.
+        record.taskMessage = taskMessageSnapshot({
+          toolCallId,
+          toolName: SUBAGENT_TOOL_NAME,
+          args: params,
+          startedAt: this.activeToolCalls.get(toolCallId)?.startedAt ?? startedAt,
+          endedAt: Date.now(),
+          result: launchResult,
+        });
+        return launchResult;
       },
     };
   }
@@ -5185,6 +5315,9 @@ export class DesktopAgentRuntime {
 
   private publishDelegationSettlement(record: DelegationRecord): void {
     if (!record.taskMessage) return;
+    // A fast child can finish before the launch call's tool_end. Publish
+    // after that event, so its initial running receipt cannot win the race.
+    if (this.activeToolCalls.has(record.taskMessage.id)) return;
     const original = record.taskMessage.toolResult;
     const details = isRecord(original) && isRecord(original.details) ? original.details : undefined;
     if (record.status === "running" && details?.modelId === record.modelId && details?.thinkingLevel === record.thinkingLevel) return;
@@ -5260,6 +5393,7 @@ export class DesktopAgentRuntime {
     this.turnHadError = true;
     this.acceptingSteering = false;
     this.retainPendingSteering();
+    this.pendingCommands.abortAll();
     this.abortRunningDelegations();
     this.delegationWaitTargets = undefined;
     this.clearAgentActivity();
@@ -5515,7 +5649,7 @@ export class DesktopAgentRuntime {
       name: SUBAGENT_WAIT_TOOL_NAME,
       label: "Task Wait",
       description:
-        "Wait for one or more subagents started by Task and return their reports. `delegationIds` defaults to every running subagent; use mode \"any\" with `minCompleted` to converge as soon as the first (or first N) finish. Settled delegations return immediately, so re-reading a report by id is cheap. A wait timeout is not a failure: unfinished delegates keep working and the runtime delivers their reports when they finish.",
+        "Wait for one or more subagents started by Task and return their reports. `delegationIds` defaults to every running subagent; use mode \"any\" with `minCompleted` to converge as soon as the first (or first N) finish. Settled delegations return immediately, so re-reading a report by id is cheap. New user input releases this wait without stopping delegates. A wait timeout is not a failure: unfinished delegates keep working and the runtime delivers their reports when they finish.",
       parameters: Type.Object({
         delegationIds: Type.Optional(
           Type.Array(
@@ -5583,14 +5717,16 @@ export class DesktopAgentRuntime {
         const deadline = Date.now() + timeoutSeconds * 1000;
         this.beginDelegationWait(targets);
         let timedOut = false;
+        const wait = this.toolSteeringWait(signal);
         try {
           timedOut = await this.waitForDelegations(
             targets,
             targetCompleted,
             deadline,
-            signal,
+            wait.signal,
           );
         } finally {
+          wait.dispose();
           this.endDelegationWait();
         }
         // A settled report included in this bounded result reached the parent;
@@ -5612,7 +5748,10 @@ export class DesktopAgentRuntime {
               ? formatDelegationHeartbeat(record)
               : (record.result?.report ?? `(${record.status} without a report)`),
         }));
-        const note = timedOut
+        const interrupted = wait.signal.aborted && !signal?.aborted && this.pendingSteering.size > 0;
+        const note = interrupted
+          ? "User input arrived. Handle it now; unfinished delegates are still running. This is not a timeout or failure. Use TaskWait again when their results are needed."
+          : timedOut
           ? `Still running after ${timeoutSeconds}s: ${results.filter((r) => r.status !== "running").length}/${targets.length} finished. This is not a failure — unfinished delegates keep working and the runtime will deliver their reports when they finish. Call TaskStop only to cancel.\n${targets
               .filter((record) => record.status === "running")
               .map(formatDelegationHeartbeat)
@@ -5644,7 +5783,8 @@ export class DesktopAgentRuntime {
             },
           ],
           details: {
-            status: timedOut ? "timeout" : "completed",
+            status: interrupted ? "interrupted" : timedOut ? "timeout" : "completed",
+            ...(interrupted ? { reason: "user_message" } : {}),
             ...(unknownIds.length ? { unknownIds } : {}),
             delegations: results,
           },
@@ -5667,6 +5807,7 @@ export class DesktopAgentRuntime {
     const settledCount = () =>
       targets.filter((record) => record.status !== "running").length;
     if (settledCount() >= targetCompleted) return Promise.resolve(false);
+    if (signal?.aborted) return Promise.resolve(true);
     return new Promise<boolean>((resolve) => {
       let done = false;
       const finish = (timedOut: boolean) => {
@@ -8646,6 +8787,7 @@ export class DesktopAgentRuntime {
           const id = steeringId ?? this.pendingUserMessageId ?? randomUUID();
           if (steeringId) {
             this.pendingSteering.delete(event.message);
+            this.yieldSteering.delete(steeringId);
             // User input is now part of the model context: whatever the model
             // says next answers the user, not a completion notice, so the
             // ordinary response contract applies again.
@@ -8684,6 +8826,22 @@ export class DesktopAgentRuntime {
           );
           const failed = stopReason === "error" || overflow;
           const aborted = stopReason === "aborted";
+          // A terminal stopReason is the provider's own "I finished" receipt.
+          // When a gateway closes the connection early the SDK still resolves
+          // the final message, but with no stopReason and no usage, and this
+          // handler used to settle it as a finished turn: the truncated answer
+          // stayed in the transcript as if it were the whole reply, with no
+          // error row and therefore no retry affordance. Treat that shape as a
+          // retriable stream failure. Requiring the missing usage as well keeps
+          // a gateway that merely omits the stop reason from turning every
+          // healthy turn into an error card.
+          const terminalStopReasons = ["stop", "toolUse", "length"];
+          const respondedWithoutReceipt =
+            !failed &&
+            !aborted &&
+            !overflow &&
+            !terminalStopReasons.includes(stopReason ?? "") &&
+            (event.message as any).usage == null;
           const errorMessage =
             failed &&
             typeof (event.message as any).errorMessage === "string" &&
@@ -8703,7 +8861,15 @@ export class DesktopAgentRuntime {
                 }
             : errorMessage
               ? classifyProviderError(errorMessage, this.providerResponseStatus)
-              : undefined;
+              : respondedWithoutReceipt
+                ? {
+                    code: "STREAM_FAILED",
+                    message:
+                      "The provider closed the stream before the response finished",
+                    retriable: true,
+                    details: { stopReason: null, usage: null },
+                  }
+                : undefined;
           const nextText = content.hasText
             ? content.text
             : this.currentAssistant.content;
@@ -8781,7 +8947,12 @@ export class DesktopAgentRuntime {
             // response is a successful boundary too: its follow-up request must
             // start at attempt 1 instead of inheriting failures accumulated by
             // a long autonomous Goal.
-            this.resetProviderRetryStreak();
+            //
+            // A response with no finish receipt is not a successful boundary:
+            // resetting here would zero the transient budget on every retried
+            // attempt and turn a gateway that keeps truncating into an endless
+            // retry loop instead of a bounded, surfacing failure.
+            if (!respondedWithoutReceipt) this.resetProviderRetryStreak();
           }
           const silentTurn = silence && !exemptSilence;
           if (silentTurn && !this.silentTurnRerunAttempted) {
@@ -8969,7 +9140,11 @@ export class DesktopAgentRuntime {
               : content.hasThinking
                 ? { thinking: undefined }
                 : {}),
-            status: failed || emptyResponse
+            // A response with no finish receipt settles as an error row, not a
+            // completed turn: the transcript is the only place a retry
+            // affordance can come from, and half an answer labelled complete
+            // reads as the whole reply.
+            status: failed || emptyResponse || respondedWithoutReceipt
               ? "error"
               : aborted
                 ? "aborted"
@@ -9006,7 +9181,7 @@ export class DesktopAgentRuntime {
             if (messages.at(-1) === event.message) {
               this.agent.state.messages = messages.slice(0, -1);
             }
-          } else if (!failed && !aborted && !emptyResponse) {
+          } else if (!failed && !aborted && !emptyResponse && !respondedWithoutReceipt) {
             this.appendLiveEntry(assistantId, event.message);
             const tokens = actualContextTokens(event.message);
             const generation = this.activeCompaction ? checkpointGeneration(this.activeCompaction.details) : 0;
@@ -9015,6 +9190,9 @@ export class DesktopAgentRuntime {
               this.contextUsageDisplay = { contextUsageState: "actual", contextDisplayTokens: tokens };
             }
           } else {
+            // A truncated response keeps its partial text visible but the turn
+            // is recorded as failed, exactly like a stream error: the user asked
+            // for an answer, and half of one is not a finished turn.
             this.turnHadError = true;
             const continuationContent: AssistantMessage["content"] = [
               ...(nextThinking
@@ -9133,22 +9311,24 @@ export class DesktopAgentRuntime {
             isError: event.isError,
             ...(toolUsage ? { toolUsage } : {}),
           }, undefined, endedAt);
-          if (activeTool?.toolName === SUBAGENT_TOOL_NAME && isRecord(event.result)) {
-            const details = event.result.details;
-            const record = isRecord(details) && typeof details.delegationId === "string"
-              ? this.delegations.get(details.delegationId)
-              : undefined;
-            if (record) {
-              record.taskMessage = taskMessageSnapshot({
-                ...activeTool,
-                toolCallId: event.toolCallId,
-                result: event.result,
-                endedAt,
-                ...(toolUsage ? { toolUsage } : {}),
-              });
-              // A fast delegate may settle before its Task tool_end arrives.
-              this.publishDelegationSettlement(record);
-            }
+          const delegation = event.toolName === SUBAGENT_TOOL_NAME
+            ? [...this.delegations.values()].find(
+                (record) => record.taskMessage?.id === event.toolCallId,
+              )
+            : undefined;
+          if (delegation?.taskMessage) {
+            const launch = delegation.taskMessage;
+            delegation.taskMessage = taskMessageSnapshot({
+              toolName: SUBAGENT_TOOL_NAME,
+              args: launch.toolArgs,
+              startedAt: activeTool?.startedAt ?? Date.parse(launch.createdAt),
+              toolCallId: event.toolCallId,
+              result: launch.toolResult,
+              endedAt,
+              ...(toolUsage ? { toolUsage } : {}),
+            });
+            // A fast delegate may settle before its Task tool_end arrives.
+            this.publishDelegationSettlement(delegation);
           }
         }
         break;
@@ -9802,7 +9982,17 @@ export class DesktopAgentRuntime {
     return { projectPath: this.projectPath, supportsVision: this.model.input.includes("image") };
   }
 
-  steer(input: RuntimePrompt, expectedTurnId: string, message: UiMessage): { accepted: boolean; turnId: string } {
+  /**
+   * Inject one more user message into the running turn. Ordinary steering keeps
+   * the turn's shape: the SDK consumes the message at its next request boundary,
+   * so a long foreground command still owns the wait. An explicit `yield` also
+   * releases this turn's command waits, letting the agent answer immediately
+   * while the command, delegation and host timeout keep running untouched.
+   */
+  steer(
+    input: RuntimePrompt, expectedTurnId: string, message: UiMessage,
+    options?: { yield?: boolean },
+  ): { accepted: boolean; turnId: string } {
     if (this.hasSteeringReceipt(expectedTurnId, message.id)) return { accepted: true, turnId: expectedTurnId };
     this.steeringContext(expectedTurnId);
     const steeringInput = message.sessionMessage
@@ -9813,6 +10003,11 @@ export class DesktopAgentRuntime {
     if (this.currentAssistant) this.currentAssistantHasSteeringAfter = true;
     this.steeringReceipts.set(message.id, expectedTurnId);
     this.steeringWaitAbort?.abort();
+    if (options?.yield) this.yieldSteering.add(message.id);
+    for (const wait of this.steeringToolWaits) {
+      // Ordinary steering still releases a delegation wait, never a command.
+      if (options?.yield || !this.yieldOnlyWaits.has(wait)) wait.abort();
+    }
     // Main persists this echo through the same outbox as assistant messages.
     this.emit({ type: "message_start", message });
     this.emit({
@@ -9830,6 +10025,7 @@ export class DesktopAgentRuntime {
       this.appendLiveEntry(id, message);
     }
     this.pendingSteering.clear();
+    this.yieldSteering.clear();
   }
 
   private async waitForIdleAndSteering(): Promise<void> {
@@ -9892,6 +10088,7 @@ export class DesktopAgentRuntime {
     this.abortRunningDelegations();
     this.turnSubagentUsage = undefined;
     this.agent.abort();
+    this.pendingCommands.abortAll();
     this.providerRetryAbort?.abort();
     this.cancelProviderRetryWait();
     this.steeringWaitAbort?.abort();
@@ -9903,6 +10100,25 @@ export class DesktopAgentRuntime {
     // SDK abort is a signal, not a completion. Do not acknowledge until the
     // enclosing run has unwound; a slow/non-cooperative tool may delay this.
     await this.activeRun?.catch(() => undefined);
+    await this.pendingCommands.settle();
+  }
+
+  /** Release only state that can be reconstructed from durable session history. */
+  canHibernate(): boolean {
+    return !this.disposed && !this.activeRun && !this.agent.state.isStreaming &&
+      !this.agentActivity && !this.compactionInProgress && !this.compactionAbort &&
+      // A completed background result is still an uninstalled checkpoint.
+      !this.backgroundCompaction && !this.pendingModelCompaction && !this.pendingOverflow &&
+      !this.providerRetryInProgress && !this.pendingProviderRetry && !this.providerRetryWaitActive &&
+      !this.pendingSilentTurnRerun && !this.silentTurnRerunInProgress &&
+      !this.pendingProgressTurnRerun && !this.progressTurnRerunInProgress &&
+      !this.pendingGoalContinuation && !this.goalContinuationInProgress && !this.pendingAssistantDispatch &&
+      !this.acceptingSteering && !this.steeringContinuation && !this.pendingSteering.size &&
+      !this.steeringToolWaits.size && !this.yieldOnlyWaits.size && !this.yieldSteering.size &&
+      !this.pendingAskTools.size && !this.activeToolCalls.size && !this.terminatingToolCalls.size &&
+      // Retain resumable delegates and command handles, including cached results.
+      !this.delegations.size && !this.delegateToolCalls.size && !this.hasRetainedCommand &&
+      !this.pendingPlanId && this.planningState !== "awaiting_approval" && !this.extensionRunner;
   }
 
   getStatus(): AgentStatus {
@@ -9967,6 +10183,8 @@ export class DesktopAgentRuntime {
     this.hostCloseUnsubscribe?.();
     this.hostCloseUnsubscribe = undefined;
     this.agent.abort();
+    this.pendingCommands.abortAll();
+    for (const wait of this.steeringToolWaits) wait.abort();
     this.providerRetryAbort?.abort();
     this.cleanupActiveToolProgress();
     this.cancelBackgroundCompaction();

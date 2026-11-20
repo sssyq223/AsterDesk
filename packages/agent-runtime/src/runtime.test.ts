@@ -428,8 +428,9 @@ describe("DesktopAgentRuntime configuration matching", () => {
           startLine: 2,
           endLine: 3,
           content: "const value = 1;\nreturn value;",
+          expectedText: "const value = 0;\nreturn value;",
         },
-        { operation: "delete", startLine: 8, endLine: 8 },
+        { operation: "delete", startLine: 8, endLine: 8, expectedText: "obsolete();" },
       ],
     });
 
@@ -442,11 +443,46 @@ describe("DesktopAgentRuntime configuration matching", () => {
         path: "src/example.ts",
         tag: "ABCD",
         ops: expect.stringContaining("PUT 2.=3:"),
+        expectedRanges: [
+          { startLine: 2, endLine: 3, expectedText: "const value = 0;\nreturn value;" },
+          { startLine: 8, endLine: 8, expectedText: "obsolete();" },
+        ],
       },
     });
     expect(executeCall[1].args.ops).toContain("+const value = 1;");
     expect(executeCall[1].args.ops).toContain("CUT 8.=8");
     expect(executeCall[1].args.ops).not.toContain("+CUT");
+    await runtime.dispose();
+  });
+
+  it("rejects PatchEdit replace/delete without original text before host mutation", async () => {
+    const host = { call: vi.fn().mockResolvedValue({ entries: [] }) };
+    const runtime = createRuntime({ behaviorMode: "fast", host });
+    const tool = (runtime as any).toolCatalog.get("PatchEdit");
+    for (const operation of ["replace", "delete"]) {
+      const schema = tool.parameters.properties.changes.items.anyOf.find(
+        (item: any) => item.properties.operation.const === operation,
+      );
+      expect(schema.required).toContain("expectedText");
+      await expect(tool.execute(`missing-${operation}`, {
+        path: "sample.js", tag: "ABCD",
+        changes: [{ operation, startLine: 62, endLine: 62, content: "rise: 4.2," }],
+      })).rejects.toThrow("requires expectedText");
+    }
+    expect(host.call.mock.calls.some((call: unknown[]) => call[0] === "tools.execute")).toBe(false);
+    await runtime.dispose();
+  });
+
+  it("keeps pure PatchEdit insertions available without original text", async () => {
+    const host = { call: vi.fn().mockResolvedValue({ ok: true, entries: [], content: "done" }) };
+    const runtime = createRuntime({ behaviorMode: "fast", host });
+    await (runtime as any).toolCatalog.get("PatchEdit").execute("insert", {
+      path: "sample.js", tag: "ABCD",
+      changes: [{ operation: "insert", afterLine: 0, content: "// header" }],
+    });
+    expect(host.call.mock.calls.find((call: unknown[]) => call[0] === "tools.execute")?.[1]).toMatchObject({
+      toolName: "Edit", args: { ops: "PUT <1:\n+// header", expectedRanges: [] },
+    });
     await runtime.dispose();
   });
 
@@ -2118,6 +2154,7 @@ describe("DesktopAgentRuntime deferred tool catalog", () => {
     expect(names).toEqual([
       "Read",
       "Bash",
+      "Process",
       "Edit",
       "Write",
       "GenerateImage",
@@ -3858,6 +3895,62 @@ describe("DesktopAgentRuntime session collaboration provenance", () => {
       expect(agent.state.messages.some((message: { role: string }) => message.role === "assistant")).toBe(false);
     } finally { await runtime.dispose(); }
   });
+  it("reports a response that ends without a finish receipt as a retriable stream failure", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ onEvent });
+    const agent = (runtime as any).agent;
+    const handle = (runtime as any).handleAgentEvent.bind(runtime);
+    // A gateway that drops the connection mid-answer still resolves the final
+    // message: partial text, no stopReason, no usage. That shape used to settle
+    // as a finished turn, leaving half a sentence in the transcript with no
+    // error row and therefore no retry affordance.
+    const cut = assistantMessage({
+      content: [{ type: "text", text: "I will check the PVF town names and" }],
+    });
+    delete (cut as { stopReason?: string }).stopReason;
+    delete (cut as { usage?: unknown }).usage;
+    const emit = async () => {
+      agent.state.messages = [{ role: "user", content: "继续", timestamp: 1 }, cut];
+      await handle({ type: "agent_start" });
+      await handle({ type: "message_start", message: cut });
+      await handle({ type: "message_end", message: cut });
+      await handle({ type: "turn_end" });
+      await handle({ type: "agent_end", messages: [] });
+    };
+    agent.prompt = vi.fn(emit);
+    // Every retried attempt fails the same way, so the shared transient budget
+    // drains and the failure finally surfaces as a retriable error row instead
+    // of a silently finished tone.
+    let continues = 0;
+    agent.continue = vi.fn(async () => {
+      continues += 1;
+      await emit();
+    });
+    agent.waitForIdle = vi.fn(async () => undefined);
+
+    vi.useFakeTimers();
+    try {
+      const prompt = runtime.prompt({ text: "继续" }, "user-1", "turn-1");
+      await vi.runAllTimersAsync();
+      await prompt;
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const events = onEvent.mock.calls.map(([envelope]) => (envelope as any).event);
+    expect(continues).toBe(PROVIDER_TRANSIENT_MAX_RETRIES);
+    const errors = events.filter((event) => event.type === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0].error).toMatchObject({
+      code: "STREAM_FAILED",
+      retriable: true,
+    });
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "message_end", message: expect.objectContaining({ status: "error" }) }),
+    );
+    await runtime.dispose();
+  });
+
 
   it("answers user steering after a silent notice reply with full recovery", async () => {
     const onEvent = vi.fn();
@@ -4250,6 +4343,17 @@ describe("DesktopAgentRuntime assistant thinking events", () => {
           { type: "thinking", thinking: "plan done" },
           { type: "text", text: "answer" },
         ],
+        // A settled response always carries both fields; omitting them is the
+        // truncated-stream shape the runtime now reports as a retriable error.
+        stopReason: "stop",
+        usage: {
+          input: 1,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 2,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
       },
     });
 
@@ -7847,6 +7951,30 @@ describe("DesktopAgentRuntime subagents", () => {
     await disabled.dispose();
   });
 
+  it.each([false, true])("matches delegate shell instructions to resolved Process availability: inherit=%s", async (inheritTools) => {
+    const definition: SubagentDefinition = {
+      ...explorer, name: "shell-worker", tools: inheritTools ? [] : ["Read", "Bash"], inheritTools,
+    };
+    const runtime = createRuntime({ subagents: [definition] });
+    try {
+      subagentRuns.calls.length = 0;
+      subagentRuns.deferred = false;
+      await taskTool(runtime).execute("shell-guide", { agent: "shell-worker", task: "Inspect output." });
+      const child = subagentRuns.calls[0];
+      const names = child.tools.map((tool: { name: string }) => tool.name);
+      const bash = child.tools.find((tool: { name: string }) => tool.name === "Bash");
+      expect(names).toContain("Bash");
+      expect(names.includes("Process")).toBe(inheritTools);
+      expect(child.systemPrompt.includes("use Process start")).toBe(inheritTools);
+      expect(bash.description.includes("Use Process")).toBe(inheritTools);
+      expect(child.systemPrompt).toContain("Tool availability is not permission");
+      if (!inheritTools) {
+        expect(child.systemPrompt).toContain("No Process tool is available");
+        expect(bash.description).toContain("this delegate has no Process tool");
+      }
+    } finally { await runtime.dispose(); }
+  });
+
   it("offers Task as a core Agent-mode tool that advertises every definition", async () => {
     const runtime = createRuntime({ subagents: [explorer, pinned] });
     const tool = taskTool(runtime);
@@ -7907,7 +8035,7 @@ describe("DesktopAgentRuntime subagents", () => {
     expect(names).not.toContain("asktool");
     expect(subagentRuns.calls[0].systemPrompt).toContain("Skill");
     expect(subagentRuns.calls[0].systemPrompt).toContain("demo.hello/release-notes");
-    expect(subagentRuns.calls[0].systemPrompt).toContain("You may change files");
+    expect(subagentRuns.calls[0].systemPrompt).toContain("Tool availability is not permission");
     expect(taskTool(runtime).description).toContain("(tools: inherit)");
 
     await runtime.dispose();
@@ -8366,6 +8494,62 @@ describe("DesktopAgentRuntime subagents", () => {
     },
   );
 
+  it.each([false, true])("settles the original Task row with replaced result details (missing start: %s)", async (missingStart) => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ subagents: [explorer], onEvent, turnId: "original-turn" });
+    subagentRuns.deferred = true;
+    const args = { agent: "explorer", task: "Find it." };
+    const handle = (runtime as any).handleAgentEvent.bind(runtime);
+    try {
+      if (!missingStart) {
+        await handle({ type: "tool_execution_start", toolName: "Task", toolCallId: "task-rewritten", args });
+      }
+      const started = await taskTool(runtime).execute("task-rewritten", args);
+      // Tool-result extensions can replace details after execute has launched
+      // the child. That presentation result must not own settlement identity.
+      await handle({ type: "tool_execution_end", toolName: "Task", toolCallId: "task-rewritten",
+        result: { content: started.content, details: { display: "Started" } }, isError: false });
+      subagentRuns.resolveRun!({ agentName: "explorer", status: "completed", report: "Done", turns: 1, toolCalls: 0 });
+      await vi.waitFor(() => expect(onEvent.mock.calls.some(([envelope]) =>
+        envelope.event.type === "message_end" && envelope.event.message.id === "task-rewritten" &&
+        envelope.event.message.toolResult?.details?.status === "completed",
+      )).toBe(true));
+      const snapshots = onEvent.mock.calls.map(([envelope]) => envelope).filter(envelope =>
+        envelope.event.type === "message_end" && envelope.event.message.id === "task-rewritten");
+      expect(snapshots).toHaveLength(1);
+      expect(snapshots[0]).toMatchObject({ turnId: "original-turn", event: { message: {
+        toolName: "Task", toolArgs: args, toolStatus: "success",
+        toolResult: { details: { delegationId: started.details.delegationId, status: "completed", completedAt: expect.any(Number) } },
+      } } });
+    } finally {
+      await runtime.dispose();
+      subagentRuns.deferred = false;
+    }
+  });
+
+  it("publishes settlement from the launch record without tool event bookkeeping", async () => {
+    const onEvent = vi.fn();
+    const runtime = createRuntime({ subagents: [explorer], onEvent, turnId: "original-turn" });
+    subagentRuns.deferred = true;
+    try {
+      const args = { agent: "explorer", task: "Find it." };
+      const started = await taskTool(runtime).execute("task-owned", args);
+      subagentRuns.resolveRun!({ agentName: "explorer", status: "completed", report: "Done", turns: 1, toolCalls: 0 });
+      await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({
+        turnId: "original-turn",
+        event: expect.objectContaining({ type: "message_end", message: expect.objectContaining({
+          id: "task-owned", toolArgs: args,
+          toolResult: expect.objectContaining({ details: expect.objectContaining({
+            delegationId: started.details.delegationId, status: "completed", completedAt: expect.any(Number),
+          }) }),
+        }) }),
+      })));
+    } finally {
+      await runtime.dispose();
+      subagentRuns.deferred = false;
+    }
+  });
+
   it("converges through TaskWait with reports and statuses", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     subagentRuns.calls.length = 0;
@@ -8603,7 +8787,38 @@ describe("DesktopAgentRuntime subagents", () => {
     await runtime.dispose();
   });
 
-  it("immediate steering does not cancel running Task delegates or their wait", async () => {
+  it("immediate steering releases explicit TaskWait while the delegate keeps running", async () => {
+    const runtime = createRuntime({ subagents: [explorer] });
+    const internal = runtime as any;
+    subagentRuns.deferred = true;
+    try {
+      const started = await taskTool(runtime).execute("task-wake", { agent: "explorer", task: "wait" });
+      const id = (started.details as any).delegationId;
+      internal.turnId = "parent-turn";
+      internal.acceptingSteering = true;
+      internal.agent.state.isStreaming = true;
+      const waitTool = internal.agent.state.tools.find((tool: any) => tool.name === "TaskWait");
+      const pending = waitTool.execute("wait-wake", { delegationIds: [id], timeoutSeconds: 600 });
+      runtime.steer({ text: "answer now" }, "parent-turn", {
+        id: "wake-user", role: "user", content: "answer now", status: "complete", createdAt: new Date().toISOString(),
+      });
+      const result = await pending;
+      expect(result.details).toMatchObject({ status: "interrupted", reason: "user_message", delegations: [{ delegationId: id, status: "running" }] });
+      expect(internal.delegations.get(id).status).toBe("running");
+      expect(internal.agent.state.messages.some((m: any) => m.role === "toolResult" && m.isError)).toBe(false);
+      // Input can also precede entry into the next wait in the same batch.
+      await expect(waitTool.execute("wait-again", { delegationIds: [id] })).resolves.toMatchObject({ details: { status: "interrupted" } });
+      internal.pendingSteering.clear();
+      subagentRuns.resolveRun?.({ agentName: "explorer", status: "completed", report: "finished later", turns: 1, toolCalls: 0 });
+      await expect(waitTool.execute("wait-final", { delegationIds: [id] })).resolves.toMatchObject({ details: { status: "completed", delegations: [{ report: "finished later" }] } });
+    } finally {
+      subagentRuns.deferred = false;
+      internal.agent.state.isStreaming = false;
+      await runtime.dispose();
+    }
+  });
+
+  it("immediate steering does not cancel running Task delegates or provider retries", async () => {
     const runtime = createRuntime({ subagents: [explorer] });
     const internal = runtime as any;
     subagentRuns.deferred = true;
@@ -11488,5 +11703,210 @@ describe("confirmed context display pipeline", () => {
       await freshRun;
       expect(runtime.getStatus()).toMatchObject({ contextUsageState: "actual", contextDisplayTokens: 32_000 });
     } finally { await runtime.dispose(); }
+  });
+});
+
+
+describe("Process builtin lifecycle", () => {
+  it("exposes a managed background tool only in Agent mode and documents Bash cleanup", async () => {
+    const agent=createRuntime(); const plan=createRuntime({mode:"plan"});
+    try {
+      const tools=(agent as any).agent.state.tools;
+      const process=tools.find((tool:any)=>tool.name==="Process");
+      expect(process).toBeDefined();
+      expect(process.parameters.properties.action.anyOf.map((s:any)=>s.const)).toEqual(["start","status","logs","stop","list"]);
+      expect(process.description).toContain("does not mean service readiness");
+      expect((agent as any).agent.state.systemPrompt).toContain("clean up owned descendants");
+      expect((plan as any).agent.state.tools.some((tool:any)=>tool.name==="Process")).toBe(false);
+    } finally { await agent.dispose(); await plan.dispose(); }
+  });
+
+  it("pins the launch shell and stops forwarding turn abort after launch acknowledgement", async () => {
+    const host={call:vi.fn().mockResolvedValue({ok:true,content:{processId:"owned",status:"running",readiness:"not_checked"}})};
+    const runtime=createRuntime({host});
+    try {
+      const process=(runtime as any).agent.state.tools.find((tool:any)=>tool.name==="Process");
+      const abort=new AbortController();
+      const result=await process.execute("launch",{action:"start",command:"server"},abort.signal);
+      expect(host.call).toHaveBeenCalledWith("tools.execute",expect.objectContaining({toolName:"Process",
+        expectedCommandShellId:commandShell.id,expectedCommandShellDialect:commandShell.dialect,
+        args:{action:"start",command:"server"}}));
+      expect(result.details.processId).toBe("owned");
+      abort.abort();
+      expect(host.call.mock.calls.some(([method])=>method==="tools.abort")).toBe(false);
+      host.call.mockClear();
+      await process.execute("status",{action:"status",processId:"owned"});
+      const params=host.call.mock.calls.find(([method])=>method==="tools.execute")?.[1];
+      expect(params).not.toHaveProperty("expectedCommandShellId");
+    } finally { await runtime.dispose(); }
+  });
+});
+
+
+describe("Bash steering wait integration", () => {
+  it("returns a task handle on an explicit yield and retrieves the original host result without launching twice", async () => {
+    let finish!: (value: unknown) => void;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const work = new Promise(resolve => { finish = resolve; });
+    const host = { call: vi.fn((method: string) => {
+      if (method === "tools.execute") { entered(); return work; }
+      return Promise.resolve({ ok: true });
+    }) };
+    const runtime = createRuntime({ host });
+    const internal = runtime as any;
+    internal.turnId = "parent-turn";
+    internal.acceptingSteering = true;
+    internal.agent.state.isStreaming = true;
+    const bash = internal.agent.state.tools.find((tool: any) => tool.name === "Bash");
+    try {
+      const result = bash.execute("long-command", { command: "long running command", timeout: 1800 });
+      await started;
+      runtime.steer({ text: "answer first" }, "parent-turn", {
+        id: "user-wake", role: "user", content: "answer first", status: "complete", createdAt: new Date().toISOString(),
+      }, { yield: true });
+      const yielded = await result;
+      expect(yielded).toMatchObject({ isError: false, details: { status: "running", taskId: expect.any(String) } });
+      const taskId = yielded.details.taskId;
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.abort")).toHaveLength(0);
+      internal.pendingSteering.clear();
+      const pending = bash.execute("wait-command", { action: "wait", taskId });
+      finish({ ok: true, content: { stdout: "completed later", exitCode: 0 } });
+      expect(await pending).toMatchObject({ isError: false, details: { stdout: "completed later", exitCode: 0 } });
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.execute")).toHaveLength(1);
+    } finally {
+      internal.agent.state.isStreaming = false;
+      finish({ ok: true, content: "cleanup" });
+      await runtime.dispose();
+    }
+  });
+  it("keeps an ordinary steering message waiting on the running command", async () => {
+    let finish!: (value: unknown) => void;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const work = new Promise(resolve => { finish = resolve; });
+    const host = { call: vi.fn((method: string) => {
+      if (method === "tools.execute") { entered(); return work; }
+      return Promise.resolve({ ok: true });
+    }) };
+    const runtime = createRuntime({ host });
+    const internal = runtime as any;
+    internal.turnId = "parent-turn";
+    internal.acceptingSteering = true;
+    internal.agent.state.isStreaming = true;
+    const bash = internal.agent.state.tools.find((tool: any) => tool.name === "Bash");
+    try {
+      let settled = false;
+      const result = bash.execute("long-command", { command: "long running command", timeout: 1800 })
+        .finally(() => { settled = true; });
+      await started;
+      // Ordinary guidance joins the model context at the next request boundary.
+      // It must not shorten a command that is still doing real work.
+      runtime.steer({ text: "keep going" }, "parent-turn", {
+        id: "user-guidance", role: "user", content: "keep going", status: "complete", createdAt: new Date().toISOString(),
+      });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(settled).toBe(false);
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.abort")).toHaveLength(0);
+      // The explicit yield still releases exactly that one wait.
+      runtime.steer({ text: "answer now" }, "parent-turn", {
+        id: "user-yield", role: "user", content: "answer now", status: "complete", createdAt: new Date().toISOString(),
+      }, { yield: true });
+      expect(await result).toMatchObject({
+        isError: false, details: { status: "running", reason: "user_message", taskId: expect.any(String) },
+      });
+    } finally {
+      internal.agent.state.isStreaming = false;
+      finish({ ok: true, content: "cleanup" });
+      await runtime.dispose();
+    }
+  });
+});
+
+
+describe("steering consumption through the real agent loop", () => {
+  it("consumes two user messages while the original Bash RPC is still pending", async () => {
+    let finish!: (value: unknown) => void;
+    let entered!: () => void;
+    const enteredHost = new Promise<void>(resolve => { entered = resolve; });
+    const work = new Promise(resolve => { finish = resolve; });
+    const host = { call: vi.fn((method: string) => {
+      if (method === "tools.execute") { entered(); return work; }
+      return Promise.resolve({ ok: true });
+    }) };
+    const runtime = createRuntime({ host });
+    const agent = (runtime as any).agent;
+    const requests: any[] = [];
+    agent.streamFunction = (_model: unknown, context: any) => {
+      requests.push(structuredClone(context.messages));
+      const stream = createAssistantMessageEventStream();
+      const first = requests.length === 1;
+      const answer = assistantMessage({
+        content: first ? [{ type: "toolCall", id: "pending-bash", name: "Bash", arguments: { command: "test command", timeout: 1800 } }] : [{ type: "text", text: "I have received your messages." }],
+        stopReason: first ? "toolUse" : "stop",
+      });
+      queueMicrotask(() => stream.push({ type: "done", reason: first ? "toolUse" : "stop", message: answer as AssistantMessage }));
+      return stream;
+    };
+    try {
+      const run = runtime.prompt("initial", "user-initial", "steer-turn");
+      await enteredHost;
+      for (const text of ["first", "second"]) {
+        runtime.steer({ text }, "steer-turn", { id: text, role: "user", content: text, status: "complete", createdAt: new Date().toISOString() }, { yield: true });
+      }
+      await run; // Crucially, finish() has NOT been called.
+      expect(requests).toHaveLength(2);
+      expect(requests[1].filter((m: any) => m.role === "user").slice(-2).map((m: any) => m.content)).toEqual(["first", "second"]);
+      const result = requests[1].find((m: any) => m.role === "toolResult" && m.toolCallId === "pending-bash");
+      expect(JSON.stringify(result.content)).toContain("running");
+      expect(host.call.mock.calls.filter(([method]) => method === "tools.abort")).toHaveLength(0);
+      const bash = agent.state.tools.find((tool: any) => tool.name === "Bash");
+      finish({ ok: true, content: { stdout: "finished afterwards", exitCode: 0 } });
+      await expect(bash.execute("collect", { action: "wait", taskId: JSON.parse(result.content[0].text).taskId })).resolves.toMatchObject({ details: { stdout: "finished afterwards" } });
+    } finally {
+      finish({ ok: true, content: "cleanup" });
+      await runtime.dispose();
+    }
+  });
+});
+
+
+describe("image memory regression", () => {
+  it("keeps user and ViewImage pixels through the tool loop without serializing the result for usage", async () => {
+    const events: AgentEventEnvelope[] = [];
+    const runtime = createRuntime({ onEvent: event => events.push(event as AgentEventEnvelope) });
+    const agent = (runtime as unknown as { agent: Agent }).agent;
+    const image = { type: "image" as const, mimeType: "image/png", data: "YWJj".repeat(100_000) };
+    const { contextImageRef } = await import("./compaction-images.js");
+    let requests = 0;
+    const contexts: import("@earendil-works/pi-ai").Context[] = [];
+    agent.streamFunction = (_model, context) => {
+      contexts.push(context);
+      const stream = createAssistantMessageEventStream();
+      const first = requests++ === 0;
+      const message = assistantMessage({
+        content: first
+          ? [{ type: "toolCall", id: "inspect-image", name: "ViewImage", arguments: { path: contextImageRef(image) } }]
+          : [{ type: "text", text: "Inspected the image." }],
+        stopReason: first ? "toolUse" : "stop",
+      }) as AssistantMessage;
+      stream.push({ type: "done", reason: first ? "toolUse" : "stop", message });
+      return stream;
+    };
+    const stringify = vi.spyOn(JSON, "stringify");
+    try {
+      await runtime.prompt({ text: "Inspect this image", attachments: [{
+        kind: "image", path: "original.png", name: "original.png", mimeType: image.mimeType, data: image.data,
+      }] }, undefined, "image-memory-run");
+      expect(requests).toBe(2);
+      const toolEnd = events.map(e => e.event).find(e => e.type === "tool_end");
+      expect(toolEnd?.type).toBe("tool_end");
+      if (toolEnd?.type !== "tool_end") throw new Error("Missing tool completion");
+      expect(toolEnd.result).toMatchObject({ content: [expect.anything(), image] });
+      expect(toolEnd.toolUsage?.resultTokens).toBeGreaterThan(0);
+      expect(contexts[1].messages.find(m => m.role === "toolResult")?.content).toContainEqual(image);
+      expect(contexts[1].messages.find(m => m.role === "user")?.content).toContainEqual(image);
+      expect(stringify.mock.calls.some(([value]) => value === toolEnd.result)).toBe(false);
+    } finally { stringify.mockRestore(); await runtime.dispose(); }
   });
 });

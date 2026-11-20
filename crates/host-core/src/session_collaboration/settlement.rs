@@ -117,11 +117,29 @@ pub(super) fn callback(db: &Database, message: &Message) -> Result<Option<Messag
 /// Must be called after the transcript outbox and durable turn have settled.
 /// Repeated terminal notifications return the same receipt, never a new one.
 pub fn settle_turn(db: &Database, turn_id: &str) -> Result<Option<Message>> {
-    let originals = db.conn()
+    let tx = db.conn().unchecked_transaction()?;
+    let mut originals = db.conn()
         .prepare_cached(&format!("{} WHERE turn_id=?1 ORDER BY created_at,id", repository::SELECT))?
         .query_map(params![turn_id], repository::row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    if originals.is_empty() { return Ok(None); }
+    // Startup interruption is terminal even if a stale turn/outbox event arrives.
+    // Only return already-persisted receipts; never backfill historical interruptions.
+    let mut receipt = None;
+    for message in originals.iter().filter(|message| message.status == "interrupted") {
+        if receipt.is_none() && message.notify_on_completion && message.kind != "completion" {
+            receipt = repository::existing(
+                db,
+                &message.plugin_id,
+                &message.target_session_id,
+                &format!("completion:{}", message.id),
+            )?;
+        }
+    }
+    originals.retain(|message| message.status != "interrupted");
+    if originals.is_empty() {
+        tx.commit()?;
+        return Ok(receipt);
+    }
     let (status, error): (String, Option<String>) = db.conn().query_row(
         "SELECT status,error_code FROM turns WHERE id=?1",
         params![turn_id],
@@ -131,7 +149,7 @@ pub fn settle_turn(db: &Database, turn_id: &str) -> Result<Option<Message>> {
         "completed" => "completed",
         "error" => "failed",
         "aborted" => "cancelled",
-        _ => return Ok(None),
+        _ => return Ok(receipt),
     };
     let report = if outcome == "completed" {
         db.conn().query_row("SELECT text FROM messages WHERE turn_id=?1 AND role='assistant' ORDER BY seq DESC LIMIT 1",
@@ -140,8 +158,6 @@ pub fn settle_turn(db: &Database, turn_id: &str) -> Result<Option<Message>> {
     } else {
         None
     };
-    let tx = db.conn().unchecked_transaction()?;
-    let mut receipt = None;
     for message in originals {
         db.conn().execute("UPDATE session_collaboration_messages SET status=?2,result=?3,error=?4,updated_at=?5 WHERE id=?1",
             params![message.id,outcome,report,error,now_ms()])?;
@@ -215,12 +231,29 @@ pub(super) fn cancel(db: &Database, input: &Value) -> Result<Value> {
     )
 }
 
-/// The startup fence keeps received data but never replays an unclaimed or
-/// interrupted operation. Existing turn_queue rows are restored held by Agent Host.
+/// Fence original work without replay. Unclaimed Host completion receipts remain
+/// queued for the existing outbox; normal turn_queue rows remain held by Agent Host.
 pub fn recover(db: &Database) -> Result<()> {
-    db.conn().execute("UPDATE session_collaboration_messages SET status='interrupted',
-        error='Execution interrupted by application restart',updated_at=?1 WHERE status='running'
-        OR (status='queued' AND NOT EXISTS(SELECT 1 FROM turn_queue q WHERE q.session_message_id=session_collaboration_messages.id))",
-        params![now_ms()])?;
+    let tx = db.conn().unchecked_transaction()?;
+    // Snapshot only newly interrupted operations before inserting any callbacks.
+    let interrupted = db.conn()
+        .prepare_cached(&format!("{} WHERE status='running'
+            OR (status='queued' AND (kind!='completion' OR turn_id IS NOT NULL)
+                AND NOT EXISTS(SELECT 1 FROM turn_queue q WHERE q.session_message_id=session_collaboration_messages.id))
+            ORDER BY created_at,id", repository::SELECT))?
+        .query_map([], repository::row)?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for mut message in interrupted {
+        // Never derive success from a terminal turn whose transcript outbox did
+        // not settle, nor promote intermediate assistant output as a result.
+        db.conn().execute("UPDATE session_collaboration_messages SET status='interrupted',result=NULL,
+            error='Execution interrupted by application restart',updated_at=?2 WHERE id=?1",
+            params![message.id, now_ms()])?;
+        message.status = "interrupted".into();
+        message.result = None;
+        message.error = Some("Execution interrupted by application restart".into());
+        callback(db, &message)?;
+    }
+    tx.commit()?;
     Ok(())
 }

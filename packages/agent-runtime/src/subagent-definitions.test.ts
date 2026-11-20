@@ -70,6 +70,12 @@ describe("builtin subagent documents", () => {
     expect("maxTurns" in designer).toBe(false);
     expect(designer.description).toBe(findSubagentPreset("ui-designer")?.description);
     expect(designer.prompt).toBe(findSubagentPreset("ui-designer")?.body.trim());
+    for (const definition of definitions) {
+      const preset = findSubagentPreset(definition.name);
+      expect(definition.prompt, definition.name).toBe(preset?.body.trim());
+      expect(definition.description, definition.name).toBe(preset?.description);
+      expect(definition.tools, definition.name).toEqual(preset?.tools);
+    }
   });
 });
 

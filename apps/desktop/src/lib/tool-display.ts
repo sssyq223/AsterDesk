@@ -1,5 +1,6 @@
 export type ToolAction =
   | "read"
+  | "view-image"
   | "list"
   | "search"
   | "write"
@@ -22,6 +23,7 @@ export type BrowserToolAction =
 
 const SUMMARY_KEYS: Record<ToolAction, string[]> = {
   read: ["path", "file_path", "filePath"],
+  "view-image": ["path", "file_path", "filePath"],
   list: ["path", "pattern", "glob"],
   search: ["query", "pattern", "path"],
   write: ["path", "file_path", "filePath"],
@@ -90,6 +92,47 @@ function recordFromUnknown(value: unknown): Record<string, unknown> | null {
   }
 }
 
+const SESSION_TASK_ACTIONS = ["models", "spawn", "send", "status", "list", "result", "wait", "supervise", "accept", "cancel"] as const;
+export type SessionTaskAction = typeof SESSION_TASK_ACTIONS[number];
+
+/** Session orchestration is one tool whose action determines its readable label. */
+export function getSessionTaskAction(toolName: string | undefined, args: unknown): SessionTaskAction | null {
+  const name = bareToolName(toolName);
+  if (name !== "sessiontask" && name !== "pluginpisessionorchestratorsessiontask") return null;
+  const action = recordFromUnknown(args)?.action;
+  return typeof action === "string" && (SESSION_TASK_ACTIONS as readonly string[]).includes(action)
+    ? action as SessionTaskAction : null;
+}
+
+function sessionTaskSummary(action: SessionTaskAction, args: unknown): string {
+  const record = recordFromUnknown(args);
+  if (!record) return "";
+  const keys = action === "spawn" ? ["title", "task"]
+    : action === "send" || action === "supervise" ? ["message"]
+      : action === "accept" ? ["note"] : [];
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return compact(value, 120);
+  }
+  // Model/provider keys, session IDs and raw argument envelopes belong in details.
+  return "";
+}
+
+/** Only builtin Bash owns foreground task handles. */
+export function getBashTaskAction(toolName: string | undefined, args: unknown): "wait" | "status" | "stop" | null {
+  if (bareToolName(toolName) !== "bash") return null;
+  const action = recordFromUnknown(args)?.action;
+  return action === "wait" || action === "status" || action === "stop" ? action : null;
+}
+
+/** Only the builtin managed-process tool owns these lifecycle labels. */
+export function getProcessToolAction(toolName: string | undefined, args: unknown): "start" | "status" | "logs" | "stop" | "list" | null {
+  if (bareToolName(toolName) !== "process") return null;
+  const action = recordFromUnknown(args)?.action;
+  return typeof action === "string" && ["start", "status", "logs", "stop", "list"].includes(action)
+    ? action as "start" | "status" | "logs" | "stop" | "list" : null;
+}
+
 /** Browser calls carry their meaning in `args.action`, not in a path/query. */
 export function getBrowserToolAction(
   toolName: string | undefined,
@@ -101,6 +144,13 @@ export function getBrowserToolAction(
     ["navigate", "snapshot", "screenshot", "click", "fill", "evaluate", "console", "cdp"].includes(action)
     ? (action as BrowserToolAction)
     : null;
+}
+
+/** Agent-authored purpose, never the page title or a claimed tool outcome. */
+export function getBrowserToolTitle(toolName: string | undefined, args: unknown): string {
+  if (!getBrowserToolAction(toolName, args)) return "";
+  const title = recordFromUnknown(args)?.title;
+  return typeof title === "string" ? compact(title.replace(/[\u0000-\u001f\u007f]/g, " "), 120) : "";
 }
 
 const AX_ROLE_NAMES: Record<string, string> = {
@@ -169,9 +219,16 @@ export function getBrowserElementLabel(result: unknown): string {
   for (const candidate of candidates) {
     const record = recordFromUnknown(candidate);
     if (!record) continue;
-    const label = record.label;
-    if (typeof label === "string" && label.trim()) {
-      return humanizeBrowserElementLabel(label);
+    for (const payload of [record, recordFromUnknown(record.details), recordFromUnknown(record.result)]) {
+      if (!payload) continue;
+      // Browser.click returns its pre-action target in pointer.label. The
+      // subsequent snapshot may describe a different page; never infer the
+      // clicked name from its regenerated IDs or labels map.
+      for (const label of [payload.label, recordFromUnknown(payload.pointer)?.label]) {
+        if (typeof label === "string" && label.trim()) {
+          return humanizeBrowserElementLabel(label);
+        }
+      }
     }
   }
   return "";
@@ -204,15 +261,13 @@ export function getBrowserToolTarget(args: unknown): string {
   const record = recordFromUnknown(args);
   if (!record) return "";
   const action = typeof record.action === "string" ? record.action : "";
-  // `url`/`path` name the page, `uid` names an element on it. Prefer the page so
-  // a row always states which site it is on, even for a click.
+  // Name the page when available. An opaque uid is only useful to the tool;
+  // without a human label, the row's action alone is the meaningful summary.
   for (const key of ["url", "path"]) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) return compact(value, 180);
     if (key === "url" && typeof value === "string") return "当前页面";
   }
-  const uid = record.uid;
-  if (typeof uid === "string" && uid.trim()) return compact(uid, 60);
   for (const key of ["method"]) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) return compact(value, 180);
@@ -355,6 +410,7 @@ export function getToolAction(toolName?: string): ToolAction {
   // Fast-mode tool names are intentionally explicit: ReadContext is still a
   // read, while PatchEdit is an edit even though neither name is a plain
   // provider tool alias.
+  if (matches(["viewimage"])) return "view-image";
   if (normalized === "readcontext") return "read";
   if (normalized === "patchedit") return "edit";
   if (normalized === "read") return "read";
@@ -444,6 +500,17 @@ export function getToolSummaryValue(
 
 export function getToolSummary(toolName: string | undefined, args: unknown) {
   const action = getToolAction(toolName);
+  if (getBashTaskAction(toolName, args)) return "";
+  if (getProcessToolAction(toolName, args)) {
+    const command = recordFromUnknown(args)?.command;
+    return typeof command === "string" ? compact(command, 180) : "";
+  }
+  const sessionAction = getSessionTaskAction(toolName, args);
+  if (sessionAction) return sessionTaskSummary(sessionAction, args);
+  // A recognized browser action is already named by the row label. With no
+  // target (for example a screenshot), leave its suffix empty rather than
+  // falling back to raw arguments. Parse string envelopes the same way.
+  if (getBrowserToolAction(toolName, args)) return getBrowserToolTarget(args);
   if (args && typeof args === "object") {
     const record = args as Record<string, unknown>;
     const key = getToolSummaryKey(toolName, args);
@@ -469,11 +536,13 @@ export function getToolSummary(toolName: string | undefined, args: unknown) {
 
 export function formatToolDuration(totalSeconds: number) {
   const seconds = totalSeconds > 0 ? Math.max(1, Math.ceil(totalSeconds)) : 0;
-  const hours = Math.floor(seconds / 3_600);
+  const days = Math.floor(seconds / 86_400);
+  const hours = Math.floor((seconds % 86_400) / 3_600);
   const minutes = Math.floor((seconds % 3_600) / 60);
   const remainingSeconds = seconds % 60;
   const parts: string[] = [];
 
+  if (days > 0) parts.push(`${days}d`);
   if (hours > 0) parts.push(`${hours}h`);
   if (minutes > 0) parts.push(`${minutes}m`);
   if (remainingSeconds > 0) parts.push(`${remainingSeconds}s`);

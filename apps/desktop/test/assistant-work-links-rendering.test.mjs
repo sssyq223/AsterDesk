@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { createRequire, register } from "node:module";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createInstance } from "i18next";
+
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const workLinks = await import("../src/lib/assistant-work-links.ts");
+const require = createRequire(import.meta.url);
+const source = readFileSync(new URL("../src/components/AssistantWorkLinks.tsx", import.meta.url), "utf8");
+const compiled = ts.transpileModule(source, { compilerOptions: {
+  module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022,
+} }).outputText;
+const catalogs = {};
+for (const locale of ["en", "zh-CN", "zh-TW", "de", "es", "fr", "ko", "tr"]) {
+  catalogs[locale] = (await import(new URL("../../../packages/i18n/src/locales/" + locale + "/index.ts", import.meta.url))).default;
+}
+const link = {messageId:"receipt-1",sessionId:"worker",title:"Inspect document"};
+const summary = (status, extra = {}) => ({sessionId:"worker",status,result:{messageId:link.messageId,status,...extra},recentExchanges:[]});
+
+async function harness(locale = "zh-CN") {
+  const i18n = createInstance();
+  await i18n.init({lng:locale,resources:{[locale]:{translation:catalogs[locale]}}});
+  let stateValues, index, effect, options;
+  const reads = [];
+  const exports = {};
+  const modules = {
+    react: {...React, useState: () => [stateValues[index++], () => {}], useEffect: fn => { effect = fn; }},
+    "react-i18next": {useTranslation: () => ({t:i18n.t.bind(i18n)})},
+    "../lib/assistant-work-links": workLinks,
+    "../lib/api": {api:{getSessionCollaboration: (...args) => { reads.push(args); }}},
+    "../stores/app-store": {useAppStore: selector => selector({activeSessionId:"owner",sessions:[],pendingAsks:{worker:[{requestId:"unrelated-question"}]}})},
+    "../features/sessions/session-collaboration-reader": {observeSessionCollaboration: value => { options = value; return () => {}; }},
+    "./ManualContinuationAction": {ManualContinuationAction: ({request}) => React.createElement("span",{"data-handback":request.originalMessageId,"data-original-turn":request.originalTurnId ?? "none"})},
+    "./assistant-work-links.css": {},
+  };
+  runInNewContext(compiled, {exports,document:{visibilityState:"visible"},require: id => id in modules ? modules[id] : require(id)});
+  return {
+    render(value, failedRead = false) {
+      stateValues = [value,failedRead,false,""]; index = 0;
+      return renderToStaticMarkup(React.createElement(exports.AssistantWorkLinks,{links:[link]}));
+    },
+    observe() { effect(); return options; },
+    reads,
+  };
+}
+
+test("completed delivery renders feedback, not acceptance, with a neutral message icon in every locale", async () => {
+  for (const locale of Object.keys(catalogs)) {
+    const h = await harness(locale);
+    const labels = catalogs[locale].sessionCollaboration;
+    for (const text of [undefined,"Blocked; waiting for user answers","Accepted after review"]) {
+      const html = h.render(summary("completed",{text}));
+      assert.ok(html.includes(labels.statusReturned), locale);
+      assert.ok(!html.includes(labels.statusCompleted), locale);
+      assert.match(html,/lucide-message-square/);
+      assert.doesNotMatch(html,/lucide-(?:circle-check|check-circle)|assistant-work-spinner/);
+    }
+    if (locale === "zh-CN") assert.equal(labels.statusReturned,"已反馈");
+  }
+});
+
+test("paused, retrying, failures and unavailable receipts keep their distinct icons and labels", async () => {
+  const h = await harness();
+  const retry = {...summary("running"),activity:{state:"retrying",messageId:link.messageId,turnId:"turn-1"}};
+  for (const [value,label,icon,spinning] of [
+    [summary("completed",{taskOutcome:{state:"paused"}}),"已暂停","circle-pause",false],
+    [retry,"连接异常，正在重试","loader-circle",true],
+    [summary("queued"),"排队中","loader-circle",true],
+    [summary("running"),"进行中","loader-circle",true],
+    [summary("failed"),"失败","circle-alert",false],
+    [summary("cancelled"),"已取消","circle-alert",false],
+    [summary("interrupted"),"已中断","circle-alert",false],
+    [undefined,"状态待确认","circle-question-mark",false],
+  ]) {
+    const html = h.render(value);
+    assert.ok(html.includes(label),label);
+    assert.ok(html.includes("lucide-"+icon),html);
+    assert.equal(html.includes("assistant-work-spinner"),spinning,label);
+  }
+  const unavailable = h.render(summary("completed"),true);
+  assert.match(unavailable,/状态待确认/);
+  assert.doesNotMatch(unavailable,/已反馈/);
+});
+
+test("returned receipts retain slow reconciliation for later pause evidence and exact read scoping", async () => {
+  const h = await harness();
+  h.render(undefined);
+  const observer = h.observe();
+  assert.equal(observer.sessionId,link.sessionId);
+  observer.read(link.sessionId);
+  assert.deepEqual(h.reads,[[link.sessionId,link.messageId]]);
+  assert.equal(observer.refreshMs(),4000);
+  observer.onSummary(summary("completed"));
+  assert.equal(observer.refreshMs(),30000);
+  assert.equal(observer.isVisible(),true);
+  observer.onSummary(summary("completed",{taskOutcome:{state:"paused"}}));
+  assert.equal(observer.isVisible(),false);
+});
+
+test("only interrupted exact task cards expose explicit manual hand-back with original turn guard",async()=>{
+  const h=await harness();
+  assert.match(h.render(summary("interrupted",{turnId:"original-turn"})),/data-handback="receipt-1" data-original-turn="original-turn"/);
+  assert.match(h.render(summary("interrupted")),/data-original-turn="none"/);
+  for(const status of ["completed","failed","cancelled","queued","running"]){
+    assert.doesNotMatch(h.render(summary(status)),/data-handback/);
+  }
+});

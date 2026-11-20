@@ -48,6 +48,7 @@ import { readScrollInputContext } from "../../../../lib/scroll-input";
 import { useDisclosureAnchor } from "../../../../hooks/use-disclosure-anchor";
 import type { TranscriptSearchTarget } from "../../../../lib/transcript-reading";
 import { useTranscriptSearchFocus } from "../../../../hooks/use-transcript-search-focus";
+import { useTranscriptScrollDiagnostics } from "../../../../hooks/use-transcript-scroll-diagnostics";
 
 import { useAppStore } from "../../../../stores/app-store";
 
@@ -158,6 +159,11 @@ export function useTranscriptScroll({
   const layoutHeldRef = useRef(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [showJump, setShowJump] = useState(false);
+
+  // Register before any scroll layout effects, including cold-entry positioning.
+  useTranscriptScrollDiagnostics({ sessionId, paneVisible, scrollRef, contentRef,
+    state: { loading: sessionLoading, more: hasMoreBefore, count: messages.length,
+      running: isRunning, older: loadingOlder } });
 
   const previousEntriesRef = useRef<TranscriptEntry[]>([]);
   const previousSessionIdRef = useRef(sessionId);
@@ -978,7 +984,9 @@ export function useTranscriptScroll({
   }, [hasMoreBefore, scrollToBottom]);
 
   useLayoutEffect(() => {
-    scheduleFollowScroll();
+    // A streamed Markdown reflow can briefly shrink the body. Restore reserve
+    // and offset in this commit, before a clamped scrollTop reaches the screen.
+    followScrollNow();
   }, [
     messages,
     isRunning,
@@ -986,13 +994,13 @@ export function useTranscriptScroll({
     askPending,
     approvalPending,
     planningState,
-    scheduleFollowScroll,
+    followScrollNow,
   ]);
 
   // Every size change goes through the same owner as queued frames. Measuring
   // the body there distinguishes padding growth from real output, including
   // output that merely consumes runway without changing scrollHeight.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const content = contentRef.current;
     const scroller = scrollRef.current;
     if (!content || !scroller || typeof ResizeObserver === "undefined") return;
@@ -1007,7 +1015,13 @@ export function useTranscriptScroll({
     });
     ro.observe(content, { box: "border-box" });
     ro.observe(scroller, { box: "border-box" });
-    return () => ro.disconnect();
+    // Child-only Markdown commits do not run the parent's layout effect. A
+    // mutation checkpoint precedes paint even when ResizeObserver has already
+    // delivered this frame. Ignore attributes so our own padding writes cannot
+    // trigger a feedback loop; geometry-only changes remain with ResizeObserver.
+    const mutations = new MutationObserver(() => followScrollNow());
+    mutations.observe(content, { subtree: true, childList: true, characterData: true });
+    return () => { ro.disconnect(); mutations.disconnect(); };
   }, [followScrollNow, refreshJumpVisibility]);
 
   // Streaming tokens are deferred so the full historical transcript tree does

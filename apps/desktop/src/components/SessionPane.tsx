@@ -60,6 +60,7 @@ export const SessionPane = memo(function SessionPane({
     ? { ...transcript.focus, messageId: transcript.parentMessage.id, query: "" }
     : transcript.focus, [transcript.focus, transcript.parentMessage]);
 
+
   return (
     <div
       className="session-pane"

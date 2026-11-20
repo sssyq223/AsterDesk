@@ -40,6 +40,8 @@ export type SubagentRun = {
   /** Definition name, when the runtime attributed the rows to one. */
   agentName?: string;
   items: SubagentRunItem[];
+  /** Ordered task receipts, including every resume brief in this conversation. */
+  tasks?: UiMessage[];
 };
 
 export type AssistantTurnPart =
@@ -97,6 +99,13 @@ function collectSubagentRuns(
 ): Map<string, SubagentRun> {
   const latestCall = chainLatestCalls(messages);
   const runs = new Map<string, SubagentRun>();
+  for (const message of messages) {
+    if (message.role !== "tool" || !isDelegationStartTool(message.toolName)) continue;
+    const key = latestCall(message.toolCallId || message.id);
+    let run = runs.get(key);
+    if (!run) { run = { items: [], tasks: [] }; runs.set(key, run); }
+    run.tasks!.push(message);
+  }
   for (const message of messages) {
     const parent = message.parentToolCallId;
     if (!parent) continue;
@@ -636,6 +645,10 @@ export function subagentRunsEqual(
   ) {
     return false;
   }
+  const previousTasks = previous.tasks ?? [];
+  const nextTasks = next.tasks ?? [];
+  if (previousTasks.length !== nextTasks.length ||
+      previousTasks.some((message, index) => message !== nextTasks[index])) return false;
   return previous.items.every(
     (item, index) =>
       item.kind === next.items[index].kind &&

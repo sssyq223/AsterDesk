@@ -331,5 +331,6 @@ Each ADR includes:
 | 0301 | [Combine PI rolling summaries with PI-Desktop compaction recovery](0301-native-pi-recent-window-compaction.md) | Accepted (D600; amends ADR 0049 / 0064 / 0136 / 0282) |
 | 0302 | [Cloudflare Durable Object as an opaque E2EE relay](0302-cloudflare-e2ee-relay-mvp.md) | Accepted for implementation (amends ADR 0285 / 0300 / D375) |
 | 0303 | [Work-panel browser and plugin views as `<webview>`](0303-work-panel-views-as-webview.md) | Proposed |
+| 0304 | [Session-scoped agent sidecar processes](session-sidecar-process-isolation.md) | Accepted for implementation |
 | turn-process-and-thinking-display | [Turn process and thinking presentation](turn-process-and-thinking-display.md) | Accepted |
 | provider-display-order | [Provider display order](provider-display-order.md) | Accepted |

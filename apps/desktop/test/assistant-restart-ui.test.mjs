@@ -3,11 +3,12 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import ts from 'typescript';
+import { visibleAfterSessionDeletion } from '../src/lib/session-deletion.ts';
 const read=path=>readFileSync(new URL(path,import.meta.url),'utf8');
 function compile(source,modules,storage) {
   const {outputText}=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}});
   const module={exports:{}};
-  new Function('require','exports','module','localStorage','crypto',outputText)(id=>{assert(id in modules,id);return modules[id]},module.exports,module,storage,{randomUUID});
+  new Function('require','exports','module','localStorage','crypto',outputText)(id=>{if(id==='../../lib/session-deletion')return {visibleAfterSessionDeletion};assert(id in modules,id);return modules[id]},module.exports,module,storage,{randomUUID});
   return module.exports;
 }
 function attemptFixture() {

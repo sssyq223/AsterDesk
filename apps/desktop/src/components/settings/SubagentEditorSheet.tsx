@@ -1,3 +1,5 @@
+import { subagentPresetCopyKey } from "../../lib/subagent-display";
+export { SUBAGENT_PRESET_COPY, subagentPresetCopyKey } from "../../lib/subagent-display";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -109,29 +111,6 @@ Anything you must not do.
 
 /** A "blank" starter so users who ignore the preset chips are not stuck. */
 export const BLANK_SUBAGENT_PRESET_ID = "" as const;
-
-/**
- * Catalog keys for each built-in preset. Hyphenated ids (`code-reviewer`)
- * cannot be turned into keys by capitalizing the first letter — the hyphen
- * stays in the middle of the key, which is not in the catalog.
- */
-export const SUBAGENT_PRESET_COPY = {
-  explorer: { name: "presetExplorerName", desc: "presetExplorerDesc" },
-  "code-reviewer": { name: "presetReviewerName", desc: "presetReviewerDesc" },
-  "test-runner": { name: "presetTestRunnerName", desc: "presetTestRunnerDesc" },
-  fixer: { name: "presetFixerName", desc: "presetFixerDesc" },
-  "ui-designer": { name: "presetUiDesignerName", desc: "presetUiDesignerDesc" },
-} as const satisfies Record<SubagentPreset["id"], { name: string; desc: string }>;
-
-/** Full i18n path for a preset chip, or null when `id` is blank / unknown. */
-export function subagentPresetCopyKey(
-  id: string,
-  kind: "name" | "desc",
-): string | null {
-  if (!Object.hasOwn(SUBAGENT_PRESET_COPY, id)) return null;
-  const entry = SUBAGENT_PRESET_COPY[id as keyof typeof SUBAGENT_PRESET_COPY];
-  return `extensions.subagents.${entry[kind]}`;
-}
 
 export function emptySubagentDraft(): SubagentDraft {
   return {
@@ -677,7 +656,7 @@ export function SubagentEditorSheet({
       }}
     >
       <div
-        className="dialog ext-sheet"
+        className="dialog ext-sheet subagent-editor-sheet"
         role="dialog"
         aria-modal
         aria-labelledby="subagent-sheet-title"
@@ -710,114 +689,117 @@ export function SubagentEditorSheet({
             <PresetPicker selectedId={presetId} onSelect={applyPreset} />
           ) : null}
 
-          <Field
-            label={t("extensions.subagents.name")}
-            hint={slug ? t("extensions.subagents.slugHint", { id: slug }) : undefined}
-          >
-            <Input
-              value={draft.name}
-              autoFocus={!editing && !builtinHandle}
-              readOnly={!!builtinHandle}
-              placeholder={t("extensions.subagents.namePlaceholder")}
-              onChange={(event) => {
-                setNameTouched(true);
-                setName(event.target.value);
-              }}
-            />
-          </Field>
-
-          <Field label={t("extensions.subagents.description")}>
-            <Textarea
-              value={draft.description}
-              rows={2}
-              placeholder={t("extensions.subagents.descriptionPlaceholder")}
-              onChange={(event) => set("description", event.target.value)}
-            />
-          </Field>
-
-          <div className="ext-field-group">
-            <div className="ext-field-label">{t("extensions.subagents.tools")}</div>
-            <div
-              className="ext-tool-pick"
-              role="group"
-              aria-label={t("extensions.subagents.tools")}
-            >
-              <label
-                className={cx("ext-tool-opt", draft.inheritTools && "is-on")}
+          <div className="subagent-editor-columns">
+            <div className="subagent-editor-config">
+              <Field
+                label={t("extensions.subagents.name")}
+                hint={slug ? t("extensions.subagents.slugHint", { id: slug }) : undefined}
               >
-                <input
-                  type="checkbox"
-                  checked={draft.inheritTools}
-                  onChange={(event) => set("inheritTools", event.target.checked)}
+                <Input
+                  value={draft.name}
+                  autoFocus={!editing && !builtinHandle}
+                  readOnly={!!builtinHandle}
+                  placeholder={t("extensions.subagents.namePlaceholder")}
+                  onChange={(event) => {
+                    setNameTouched(true);
+                    setName(event.target.value);
+                  }}
                 />
-                <span>{t("extensions.subagents.toolsInherit")}</span>
-              </label>
-              {SUBAGENT_ASSIGNABLE_TOOLS.map((tool) => (
-                <label
-                  key={tool}
-                  className={cx(
-                    "ext-tool-opt",
-                    draft.tools.includes(tool) && "is-on",
-                    isSubagentMutatingTool(tool) && "is-mutating",
-                  )}
+              </Field>
+
+              <Field label={t("extensions.subagents.description")}>
+                <Textarea
+                  value={draft.description}
+                  rows={4}
+                  placeholder={t("extensions.subagents.descriptionPlaceholder")}
+                  onChange={(event) => set("description", event.target.value)}
+                />
+              </Field>
+
+              <div className="ext-field-group">
+                <div className="ext-field-label">{t("extensions.subagents.tools")}</div>
+                <div
+                  className="ext-tool-pick"
+                  role="group"
+                  aria-label={t("extensions.subagents.tools")}
                 >
-                  <input
-                    type="checkbox"
-                    checked={draft.tools.includes(tool)}
-                    onChange={(event) => toggleTool(tool, event.target.checked)}
-                  />
-                  <code>{tool}</code>
-                </label>
-              ))}
-            </div>
-            {draft.inheritTools ? (
-              <p className="ext-field-hint">{t("extensions.subagents.toolsInheritHint")}</p>
-            ) : draft.tools.some(isSubagentMutatingTool) ? (
-              <p className="ext-field-hint">{t("extensions.subagents.mutatingHint")}</p>
-            ) : (
-              <p className="ext-field-hint">{t("extensions.subagents.toolsHint")}</p>
-            )}
-          </div>
+                  <label
+                    className={cx("ext-tool-opt", draft.inheritTools && "is-on")}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={draft.inheritTools}
+                      onChange={(event) => set("inheritTools", event.target.checked)}
+                    />
+                    <span>{t("extensions.subagents.toolsInherit")}</span>
+                  </label>
+                  {SUBAGENT_ASSIGNABLE_TOOLS.map((tool) => (
+                    <label
+                      key={tool}
+                      className={cx(
+                        "ext-tool-opt",
+                        draft.tools.includes(tool) && "is-on",
+                        isSubagentMutatingTool(tool) && "is-mutating",
+                      )}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={draft.tools.includes(tool)}
+                        onChange={(event) => toggleTool(tool, event.target.checked)}
+                      />
+                      <code>{tool}</code>
+                    </label>
+                  ))}
+                </div>
+                {draft.inheritTools ? (
+                  <p className="ext-field-hint">{t("extensions.subagents.toolsInheritHint")}</p>
+                ) : draft.tools.some(isSubagentMutatingTool) ? (
+                  <p className="ext-field-hint">{t("extensions.subagents.mutatingHint")}</p>
+                ) : (
+                  <p className="ext-field-hint">{t("extensions.subagents.toolsHint")}</p>
+                )}
+              </div>
 
-          <div className="ext-field-group">
-            <div className="ext-field-label ext-field-label-row">
-              <span>{t("extensions.subagents.body")}</span>
-              <span
-                className={
-                  bytes > MAX_SUBAGENT_BYTES
-                    ? "ext-byte-count is-over"
-                    : bytes > MAX_SUBAGENT_BYTES * 0.8
-                      ? "ext-byte-count is-near"
-                      : "ext-byte-count"
-                }
-              >
-                {t("extensions.subagents.bytes", {
-                  used: Math.round(bytes / 1024),
-                  max: Math.round(MAX_SUBAGENT_BYTES / 1024),
-                })}
-              </span>
+              <AdvancedFields
+                open={advancedOpen}
+                onToggle={() => setAdvancedOpen((current) => !current)}
+                draft={draft}
+                setDraft={setDraft}
+                modelChoices={modelChoices}
+                modelGroups={modelGroups}
+                orphanModel={orphanModel}
+              />
             </div>
-            <Textarea
-              className="ext-skill-body"
-              value={draft.body}
-              autoFocus={!!builtinHandle}
-              rows={8}
-              spellCheck={false}
-              placeholder={subagentTemplate("")}
-              aria-label={t("extensions.subagents.body")}
-              onChange={(event) => set("body", event.target.value)}
-            />
+            <div className="ext-field-group subagent-editor-prompt">
+              <div className="ext-field-label ext-field-label-row">
+                <span>{t("extensions.subagents.body")}</span>
+                <span
+                  className={
+                    bytes > MAX_SUBAGENT_BYTES
+                      ? "ext-byte-count is-over"
+                      : bytes > MAX_SUBAGENT_BYTES * 0.8
+                        ? "ext-byte-count is-near"
+                        : "ext-byte-count"
+                  }
+                >
+                  {t("extensions.subagents.bytes", {
+                    used: Math.round(bytes / 1024),
+                    max: Math.round(MAX_SUBAGENT_BYTES / 1024),
+                  })}
+                </span>
+              </div>
+              <Textarea
+                className="ext-skill-body"
+                value={draft.body}
+                autoFocus={!!builtinHandle}
+                rows={8}
+                spellCheck={false}
+                placeholder={subagentTemplate("")}
+                aria-label={t("extensions.subagents.body")}
+                onChange={(event) => set("body", event.target.value)}
+              />
+            </div>
           </div>
-
-          <AdvancedFields
-            open={advancedOpen}
-            onToggle={() => setAdvancedOpen((current) => !current)}
-            draft={draft}
-            setDraft={setDraft}
-            modelChoices={modelChoices}
-            modelGroups={modelGroups}
-            orphanModel={orphanModel}
-          />
         </div>
 
         {errorKey && !pristine ? (

@@ -13,9 +13,9 @@ const jsx=(type,props)=>({type,props});
 function imageComponent(){
  const source=read('../src/features/chat/transcript/shared.tsx');
  const tree=ts.createSourceFile('shared.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
- const declarations=tree.statements.filter(n=>ts.isFunctionDeclaration(n)&&['MessageAttachmentImage','fitMessageThumbnail'].includes(n.name?.text)).map(n=>n.getText(tree)).join('\n');
+ const declarations=tree.statements.filter(n=>ts.isFunctionDeclaration(n)&&n.name?.text==='MessageAttachmentImage').map(n=>n.getText(tree)).join('\n');
  const hook=compile(read('../src/lib/use-referenced-image-data-url.ts'),{react:{useState:()=>[null,()=>{}],useEffect:()=>{}},'../stores/app-store':{useAppStore:f=>f({workspace:{path:'root'}})},'./referenced-image-cache':cache}).useReferencedImageDataUrl;
- const prelude=`const {useState,useEffect}=require('react');const {useReferencedImageDataUrl}=require('hook');const {cachedImageSize,rememberImageSize}=require('cache');${source.match(/const MESSAGE_THUMBNAIL_MAX = \d+;/)[0]}const FileRefChip=()=>null;const ImageLightbox=()=>null;`;
+ const prelude=`const {useState,useEffect}=require('react');const {useReferencedImageDataUrl}=require('hook');const FileRefChip=()=>null;const ImageLightbox=()=>null;`;
  return compile(prelude+declarations,{react:{useState:v=>[v,()=>{}],useEffect:()=>{}},hook:{useReferencedImageDataUrl:hook},cache,'react/jsx-runtime':{jsx,jsxs:jsx}}).MessageAttachmentImage;
 }
 test('composer, optimistic image and hash echo share one read and first-frame dimensions',async()=>{
@@ -34,7 +34,7 @@ test('composer, optimistic image and hash echo share one read and first-frame di
  const render=ref=>Component({attachment:{ref,mimeType:'image/png',name:'image.png'},onOpenFile:()=>{}});
  const source=render('image-path'),echo=render(hash);
  const img=tree=>tree.props.children[0].props.children;
- assert.equal(img(source).type,'img');assert.deepEqual(img(source).props.style,{width:160,height:16});
+ assert.equal(img(source).type,'img');assert.equal(img(source).props.style,undefined);assert.match(source.props.children[0].props.className,/message-attachment-square/);
  assert.deepEqual(img(echo).props.style,img(source).props.style);assert.equal(img(echo).props.src,img(source).props.src);
  assert.equal(cache.cachedReferencedImage('other-root','image-path'),null,'relative paths remain workspace-scoped');
  }finally{globalThis.Image=OldImage;}

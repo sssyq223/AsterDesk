@@ -203,6 +203,29 @@ test("a busy completion delivery stays pending without persisting a failure", as
   assert.ok(logs.some((entry) => entry.message === "Session completion delivery is pending or failed"));
 });
 
+test("ordinary tasks still fail when runtime admission is unavailable", async () => {
+  for (const code of ["HOST_UNAVAILABLE", "AGENT_UNAVAILABLE", "ABORTED"]) {
+    const { failures } = await drainBusyDelivery("task", Object.assign(new Error("Unavailable"), { code }));
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].params.error, `${code}: Unavailable`);
+  }
+});
+
+test("missing runtime still fails an ordinary send rather than replaying original work", async () => {
+  for (const missing of ["bridge", "sidecar"]) {
+    const message = sessionMessage({ kind: "task" });
+    const host = createHost("host", method => {
+      if (method === "session.collaboration.send" || method === "session.collaboration.message") return { message };
+      return {};
+    });
+    const { service } = createService({ host, activeTurns: { "source-session": "turn-1" },
+      bridge: missing === "bridge" ? null : { queue: { list: () => [] } },
+      sidecar: missing === "sidecar" ? null : {},
+    });
+    await assert.rejects(invokeSessionSend(service, { sessionId: "target-session", content: "Review", kind: "task" }), { code: "HOST_UNAVAILABLE" });
+    assert.equal(methodCalls(host, "session.collaboration.fail").length, 1);
+  }
+});
 test("an uncoded delivery failure persists the FAILED fallback code", async () => {
   const { failures } = await drainBusyDelivery("message", new Error("Agent runtime restarted"));
   assert.equal(failures.length, 1);

@@ -266,6 +266,20 @@ describe("RuntimeService prompt lifecycle", () => {
     expect(appended[2]).toMatchObject({ turnId: "turn-1" });
   });
 
+
+  it("persists image results once while keeping display text free of Base64", async () => {
+    const { service, host, sidecar } = build();
+    await service.prompt({ sessionId: "s1", content: "inspect image", effectivePermissionMode: "ask", principal: owner });
+    const data = "ABCD".repeat(256 * 1024);
+    const result = { content: [{ type: "text", text: "Screenshot" }, { type: "image", mimeType: "image/png", data }] };
+    sidecar.notify?.("agent.event", { sessionId: "s1", turnId: "turn-1", ts: 1, event: { type: "tool_start", toolCallId: "image-1", toolName: "ViewImage" } });
+    sidecar.notify?.("agent.event", { sessionId: "s1", turnId: "turn-1", ts: 2, event: { type: "tool_end", toolCallId: "image-1", result } });
+    await settle();
+    const saved = host.messages.get("s1")?.find((message) => message.id === "image-1");
+    expect(saved?.content).toBe("Screenshot\n[image: image/png]");
+    expect(saved?.content).not.toContain(data);
+    expect(saved?.toolResult).toEqual(result);
+  });
   it("turns a host permission request into an agent event that names the asking delegate", async () => {
     const { host, sidecar, service, events } = build();
     await service.prompt({ sessionId: "s1", content: "hello", effectivePermissionMode: "ask", principal: owner });

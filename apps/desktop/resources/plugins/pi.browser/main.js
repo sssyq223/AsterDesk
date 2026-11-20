@@ -47,7 +47,7 @@ export async function onLoad() {
   await pi.agent.registerTool({
     name: "Browser",
     description:
-      "Drive this conversation's own browser tab via CDP: snapshot the accessibility tree, click/fill by uid, screenshot, evaluate JavaScript, read console output, or send an allowlisted raw CDP method. Other conversations have independent targets; switching the visible work panel does not redirect your actions. Background navigation and reads do not reveal the panel. Native backend mouse/key input supports owned background targets without stealing foreground focus. Embedded webview background click uses target-local synthetic element.click(), not trusted pointer events; unsupported elements fail without raw-input fallback. Target-local fill remains available. Background webview raw Input and bringToFront are rejected for focus safety; a focus error is not another project's browser lock. Click and fill return a fresh accessibility snapshot by default, so use the returned tree to choose the next action instead of spending an extra snapshot turn. Call ToolSearch for \"browser\" or \"cdp\" to load this tool. Use BrowserPreview to open a workspace HTML file with live reload.",
+      "Drive this conversation's own browser tab via CDP: snapshot the accessibility tree, click/fill by uid, screenshot, evaluate JavaScript, read console output, or send an allowlisted raw CDP method. Other conversations have independent targets; switching the visible work panel does not redirect your actions. Background navigation and reads do not reveal the panel. Native backend mouse/key input supports owned background targets without stealing foreground focus. Embedded webview background click uses target-local synthetic element.click(), not trusted pointer events; unsupported elements fail without raw-input fallback. Target-local fill remains available. Background webview raw Input and bringToFront are rejected for focus safety; a focus error is not another project's browser lock. Click and fill return a fresh accessibility snapshot by default, so use the returned tree to choose the next action instead of spending an extra snapshot turn. Call ToolSearch for \"browser\" or \"cdp\" to load this tool. Use BrowserPreview to open a workspace HTML file with live reload. Include title on every call: a short plain-language description of this step in the user's language, such as opening the account menu or checking contract filters. Describe the intended action, not an unverified success; omit credentials, tokens and private input values.",
     risk: "medium",
     planSafeActions: PLAN_SAFE_ACTIONS,
     schema: {
@@ -57,6 +57,11 @@ export async function onLoad() {
           type: "string",
           enum: ACTIONS,
           description: "Operation on the calling conversation's browser tab, not the globally visible page.",
+        },
+        title: {
+          type: "string",
+          maxLength: 120,
+          description: "Short user-facing purpose of this step, in the user's language (for example: Open the account menu). Plain text; no code, URLs, secrets or unverified success claims. Display metadata only; it does not change the action.",
         },
         url: { type: "string", description: "http(s) URL for action=navigate." },
         path: {

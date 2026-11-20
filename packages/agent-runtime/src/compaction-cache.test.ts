@@ -208,3 +208,21 @@ describe("cache-friendly compaction request", () => {
     },
   );
 });
+
+
+it("sizes large image payloads without materializing them in a JSON estimate", async () => {
+  const f = fixture();
+  f.context.messages[0].content = [{ type: "image", mimeType: "image/png", data: "A".repeat(1_000_000) }];
+  const snapshot = captureCompactionRequest(model, f.context, {});
+  const original = JSON.stringify;
+  let largestSerialization = 0;
+  const spy = vi.spyOn(JSON, "stringify").mockImplementation((...args: Parameters<typeof JSON.stringify>) => {
+    const serialized = original(...args);
+    largestSerialization = Math.max(largestSerialization, serialized?.length ?? 0);
+    return serialized;
+  });
+  try {
+    expect(await plan({ snapshot, messages: f.context.messages })).toEqual({ fallbackReason: "insufficient_capacity" });
+    expect(largestSerialization).toBeLessThan(100_000);
+  } finally { spy.mockRestore(); }
+});

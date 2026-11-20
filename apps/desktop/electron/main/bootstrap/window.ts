@@ -36,6 +36,7 @@ import {
   type WorkPanelReservationState,
 } from "../work-panel-window";
 import { readWindowState, writeWindowState } from "../window-preferences";
+import { applyMainWindowPinned } from "../window-topmost";
 import { suppressLinuxFramelessSystemMenu } from "../frameless-system-menu";
 
 function windowsIconPath(): string | undefined {
@@ -213,7 +214,11 @@ export async function createWindow({
       // Preload runs in a sandbox and cannot import Electron's main-only `app`
       // module. Pass the display locale at process creation so it remains
       // available synchronously before the renderer's first paint.
-      additionalArguments: [`--asterdesk-locale=${app.getLocale()}`, `--asterdesk-work-panel-backend=${workPanelGuestBackend}`],
+      additionalArguments: [
+        `--asterdesk-locale=${app.getLocale()}`,
+        `--asterdesk-work-panel-backend=${workPanelGuestBackend}`,
+        ...(app.commandLine.hasSwitch("scroll-diagnostics") ? ["--asterdesk-scroll-diagnostics"] : []),
+      ],
     },
   });
   const window = windowState.mainWindow;
@@ -771,8 +776,10 @@ export async function createWindow({
     try {
       if (window.isMinimized()) window.restore();
       window.setMinimumSize(windowMinWidth, windowMinHeight);
-      // Prefer normal layer so CG helpers and Stage Manager stay stable.
-      window.setAlwaysOnTop(false);
+      // Prefer normal layer so CG helpers and Stage Manager stay stable. An
+      // explicit user pin is re-applied at its proper level instead of being
+      // flattened to a bare `false`.
+      applyMainWindowPinned(window);
       window.show();
       window.focus();
       window.moveTop();
@@ -981,7 +988,7 @@ export async function createWindow({
     }
     if (Date.now() > pinUntil) {
       try {
-        window.setAlwaysOnTop(false);
+        applyMainWindowPinned(window);
       } catch {
         // ignore
       }

@@ -23,6 +23,7 @@ import {
   CircleCheck,
   CircleHelp,
   ClipboardPaste,
+  ClipboardCheck,
   Clock,
   CloudDownload,
   Code2,
@@ -44,6 +45,8 @@ import {
   GitFork,
   GitPullRequestArrow,
   Image,
+  Images,
+  Hourglass,
   Info,
   Keyboard,
   KeyRound,
@@ -59,6 +62,7 @@ import {
   Moon,
   MoreHorizontal,
   Music,
+  Network,
   Palette,
   PanelLeft,
   PanelRight,
@@ -76,6 +80,7 @@ import {
   RefreshCw,
   RotateCw,
   Search,
+  Send,
   Server,
   Settings,
   Smartphone,
@@ -86,6 +91,7 @@ import {
   Smile,
   Sparkles,
   Square,
+  SquarePlay,
   Star,
   Sun,
   Target,
@@ -150,9 +156,14 @@ function icon(Lucide: LucideIcon) {
 export const IconPlus = icon(Plus);
 export const IconPower = icon(Power);
 export const IconPlay = icon(Play);
+export const IconSquarePlay = icon(SquarePlay);
 export const IconBookOpen = icon(BookOpen);
 /** Paste-from-clipboard actions (MCP config import). */
 export const IconClipboard = icon(ClipboardPaste);
+export const IconClipboardCheck = icon(ClipboardCheck);
+export const IconHourglass = icon(Hourglass);
+export const IconNetwork = icon(Network);
+export const IconSend = icon(Send);
 export const IconArchive = icon(Archive);
 export const IconArchiveRestore = icon(ArchiveRestore);
 /** Context rollover: retained content compressed between the context bounds. */
@@ -265,6 +276,7 @@ export const IconUndo2 = icon(Undo2);
 export const IconCloudDown = icon(CloudDownload);
 export const IconDownload = icon(Download);
 export const IconImage = icon(Image);
+export const IconImages = icon(Images);
 export const IconCamera = icon(Camera);
 /* Composer attachment chips: one glyph per file family. */
 export const IconSheet = icon(FileSpreadsheet);

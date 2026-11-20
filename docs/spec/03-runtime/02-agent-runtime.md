@@ -46,7 +46,7 @@ crates/host-core (tool execution + permissions)
 ```ts
 interface AgentRuntime {
  prompt(input: PromptInput): Promise<{ turnId: string }>
- steer(input: RuntimePrompt, expectedTurnId: string, message: UiMessage): { accepted: boolean; turnId: string }
+ steer(input: RuntimePrompt, expectedTurnId: string, message: UiMessage, options?: { yield?: boolean }): { accepted: boolean; turnId: string }
  requestGracefulStop(): { requested: boolean }
  abort(turnId?: string): Promise<void>
  getStatus(): RuntimeStatus
@@ -66,7 +66,7 @@ separate cancellation path.
 
 `steer` validates the current turn identity before changing any state, then
 queues user input through pi-agent-core's native steering queue in `all` mode.
-The current provider request and any started tool batch finish first; all
+The current provider request and any started tool batch return first; all
 accepted input is included at the next model-request boundary within the same
 durable turn. A live provider request is not rewritten or aborted. Main owns
 attachment validation and transcript persistence as for ordinary prompts.
@@ -78,6 +78,23 @@ continues once pi has released the run, with the same turn identity and without
 a second public `agent_start`. Existing context/provider recovery takes
 precedence over that continuation. Steering also wakes a parent that is idle
 waiting for background delegates; it does not cancel those delegates.
+
+Root Bash releases its wait only for steering that carries an explicit yield
+(`options.yield`); ordinary steering keeps the wait and is consumed after the
+tool batch returns. Explicit TaskWait releases on any accepted steering. Either
+way the check includes input admitted just before a wait is registered.
+TaskWait returns
+`status: interrupted` / `reason: user_message` with actual child statuses;
+children continue running. Bash returns a running `taskId` without cancelling
+or relaunching the command. `Bash({action: wait|status|stop, taskId})` collects,
+queries or stops that same runtime-owned task. Re-waits are bounded to ten
+seconds and also wake on an explicit yield. Original host timeout and permission checks
+remain authoritative. Up to 32 records are retained; only settled records can
+be evicted. Handles are scoped to this runtime, do not survive replacement, and
+are not OS PIDs. Unknown handles must not trigger automatic re-execution.
+Explicit Stop, fatal parent failure and disposal cancel remaining foreground
+commands; normal turn completion does not. Process remains the separate
+host-lifetime service facility. Other tools/provider requests are unchanged.
 
 Abort, graceful stop, fatal errors and terminal settlement close admission.
 Accepted but unconsumed input remains transcript/context history and is removed
@@ -165,6 +182,17 @@ atomic structured change set. Both profiles call the same host bridge, path
 containment, permission, tag/provenance, timeout, write-lock, and mutation
 failure guards. Plan and Goal never expose file mutation tools in either
 profile. Fast does not imply Auto permissions or unrestricted access.
+
+PatchEdit replace/delete changes require `expectedText`: the complete original
+inclusive range, without Read line prefixes. The runtime forwards all ranges as
+`expectedRanges` to Host Edit. Before applying any operation, the Host checks
+all originals against the same live bytes used for the edit. A mismatch rejects
+the entire batch with `EDIT_CONTENT_MISMATCH` and a bounded actual-line preview;
+there is no fuzzy match, automatic relocation, or partial write. The model must
+verify the intended target and correct both its coordinates and original text,
+including after a whole-file Write. Inserts do not remove text and need no
+original range. Legacy Safe Edit calls retain their line/tag contract.
+
 
 The parent and delegates receive the same execution strategy for their effective
 profile: a definition's explicit `fast` / `safe` overrides the parent, otherwise
@@ -875,11 +903,19 @@ the session's requests keep the model binding. A value past the ceiling is a
 typo and is clamped rather than forwarded to the provider.
 The built-in `explorer` declares `Read`,
 `Glob`, `Grep`, and `Bash`, while `code-reviewer` remains read-only;
-`fixer` and `ui-designer` write inside the workspace, and `ui-designer` adds
-`BrowserPreview` so it can open and inspect its rendered result before reporting.
-`BrowserPreview` only opens a live-reloading workspace HTML page; responsive,
-keyboard-focus, and reduced-motion checks require project-provided browser
-tests or other tooling. Its statuses are `completed`, `failed`,
+`fixer` and `ui-designer` can implement scoped workspace changes and use the
+authorized session scratch directory for temporary artifacts. `test-runner`
+preserves the requested suite and filters: it may correct startup conditions
+such as the working directory or interpreter, but cannot silently substitute
+tests, install dependencies, change expectations or fix source files.
+`ui-designer` follows the existing design system and adds motion only when the
+requested interaction benefits. Its `BrowserPreview` tool only opens a
+live-reloading workspace HTML page; opening it is not inspection. Responsive,
+keyboard-focus, and reduced-motion checks require available inspection tools
+or project-provided browser tests. Missing checks are reported as unverified.
+These roles report evidence, actual checks and unfinished work without a fixed
+report template. Editor presets and runtime built-ins must remain identical.
+A delegate's statuses are `completed`, `failed`,
 `aborted`, `timed_out` and the registry-only `stopped`;
 the terminal ones surface through `TaskWait`, whose text is
 the report (bounded to `MAX_SUBAGENT_REPORT_CHARS`, 12k) and whose details
@@ -1310,10 +1346,13 @@ The framing states the shape of the delegate's situation, which is not
 inferable from the body: it is one delegated task, the delegate cannot see the
 user, ask a question, or delegate further, it has exactly the listed tools, and
 its final message is the only thing the main agent receives. Listed names are
-the spawn-time resolved set when `tools: inherit` is on. A read-only
-definition is additionally told never to report an edit it could not have made;
-a write-capable one is told to touch only the files the task is about.
-Mutation framing uses the resolved set, not the raw frontmatter extras.
+the spawn-time resolved set when `tools: inherit` is on. Tool capability does
+not authorize changes: investigation/review cannot edit source merely because
+Bash is available. Necessary test/build artifacts and authorized scratch files
+are allowed; implementation stays within the delegated scope. Blockers go back
+to the main agent. Reports retain supporting paths, actual verification results
+and unfinished work, distinguish observations from hypotheses, and use only
+sections useful to the task.
 
 Guidance blocks are the same text the session prompt uses, included only when
 the resolved tools include the matching name: search/read scoping for
@@ -1321,7 +1360,12 @@ Read/Grep/Glob, edit discipline for Edit/Write, the command shell contract for
 Bash, the `# Skills` catalog when `Skill` is present, and the scratch-directory
 rule when the session has a scratch directory and the delegate can write. The
 project instruction chain (§7.3) is appended last, so a delegate follows the
-same project rules as its session.
+same project rules as its session. Delegate shell guidance and its Bash tool
+description recommend Process only when Process is actually available. Otherwise
+a persistent-service prerequisite goes back to the main agent, without WMI or
+other detachment workarounds. Delegates retain taskId polling/stop guidance but
+are not instructed to handle direct user input. Parent steering guidance is
+unchanged. User-authored role overrides are not rewritten by preset updates.
 
 ### 7.3 Project instruction chain
 

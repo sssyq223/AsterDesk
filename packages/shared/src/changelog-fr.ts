@@ -2,6 +2,15 @@ import type { ChangelogEntry } from "./changelog.js";
 
 export const frEntries: ChangelogEntry[] = [
   {
+    version: "0.16.9",
+    date: "2026-11-10",
+    highlights: [
+      "Amélioration du chargement des longues conversations, du changement de session, de la saisie et du défilement.",
+      "Intégration de Computer Use 0.5.8 pour des captures du bureau, des lancements et des commandes clavier plus fiables.",
+      "Diagnostic local des performances en option et conservation du statut terminé des sous-agents au rechargement des longs rapports.",
+    ],
+  },
+  {
     version: "0.16.8",
     date: "2026-10-30",
     highlights: [

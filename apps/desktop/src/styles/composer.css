@@ -85,14 +85,16 @@
   flex: 0 0 auto;
   align-items: baseline;
   gap: 8px;
-}
-.composer-changes-summary.is-compact .composer-changes-label {
-  display: inline;
-  color: var(--ds-text-secondary);
+  /* Label and sibling totals inherit one typography source. */
   font-size: var(--text-base);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-normal);
   line-height: var(--leading-body);
+}
+.composer-changes-summary.is-compact .composer-changes-label {
+  display: inline;
+  color: var(--ds-text-secondary);
+  font: inherit;
 }
 .composer-changes-summary.is-compact .composer-changes-totals {
   display: inline-flex;
@@ -326,8 +328,8 @@
   background: var(--ds-bg-composer);
   box-shadow: var(--ds-shadow-composer);
   isolation: isolate;
+  /* Match the page and text on theme changes; animate only interaction cues. */
   transition:
-    background var(--motion-duration-fast) var(--motion-ease-out),
     box-shadow var(--motion-duration-normal) var(--motion-ease-out),
     transform var(--motion-duration-normal) var(--motion-ease-out);
 }
@@ -447,7 +449,8 @@
   width: 100%;
   min-height: 3lh;
   max-height: 7lh;
-  overflow-y: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   resize: none;
   border: 0;
   outline: none;
@@ -461,6 +464,10 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   cursor: text;
+}
+
+.composer-input::-webkit-scrollbar {
+  display: none;
 }
 
 /* Atomic inline attachment chip inside the editable draft. */

@@ -52,6 +52,10 @@ selection is suppressed for chrome by default. The selection contract is:
   users can edit drafts, search, and use native `Cmd/Ctrl+A/C/V` behavior.
 - Transcript message bodies, rendered Markdown, code blocks, and tool
   input/output remain selectable for copy and inspection.
+- Transcript context-menu Copy uses the live selection inside the clicked
+  message when present. Capture it before menu focus, preserve all characters
+  without trimming/truncation, and do not reuse a previous SideAsk selection.
+  With no current selection, retain the existing whole-message copy behavior.
 - Transient surfaces whose text a user may need to keep — toast messages in
   particular — remain selectable; a toast's icon and dismiss control stay
   non-selectable chrome.
@@ -669,6 +673,10 @@ and give plain tool blocks a fill in light only.
 ## 7. Iconography
 
 ### 7.1 Icon set
+
+Managed background-process start rows use the SquarePlay glyph at the shared
+tool-icon size, stroke and color. Single-action folded groups use the same glyph;
+mixed-action settled groups retain the generic tools glyph.
 
 - **Primary:** Lucide (SVG, MIT license, 24×24 default grid)
 - **Alternative:** Heroicons v2 (outline variant)

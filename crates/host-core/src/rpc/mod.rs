@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod process_tests;
 use std::io::{self, BufRead, BufReader as StdBufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1184,7 +1186,7 @@ fn bash_cancellation_requested(receiver: &Option<tokio::sync::watch::Receiver<bo
 }
 
 async fn clear_bash_cancellation(state: &Arc<Mutex<AppState>>, p: &ToolsExecuteParams) {
-    if p.tool_name != "Bash" {
+    if p.tool_name != "Bash" && !(p.tool_name == "Process" && p.args["action"] == "start") {
         return;
     }
     let mut st = state.lock().await;
@@ -2359,11 +2361,13 @@ async fn handle_request(
             Ok(json!({ "session": session }))
         }
         "session.delete" => {
+            let started = std::time::Instant::now();
             let id = params
                 .get("id")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| rpc_err(1002, "id required", "INVALID_PARAMS"))?;
             let st = state.lock().await;
+            let lock_wait_ms = started.elapsed().as_millis() as u64;
             if crate::assistant_identity::is_assistant(&st.db, id)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?
             {
@@ -2371,9 +2375,17 @@ async fn handle_request(
             }
             let ok = sessions::delete_session(&st.db, id)
                 .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"))?;
+            let cleanup_started = std::time::Instant::now();
             if ok {
                 drop_session_side_data(&st, id);
             }
+            tracing::info!(
+                session_id = id,
+                lock_wait_ms,
+                side_cleanup_ms = cleanup_started.elapsed().as_millis() as u64,
+                total_ms = started.elapsed().as_millis() as u64,
+                "session delete rpc timing"
+            );
             Ok(json!({ "ok": ok }))
         }
         "session.rename" => {
@@ -4046,7 +4058,9 @@ async fn handle_request(
             }
             let execution_timeout_ms = tools::effective_timeout_ms(&p.tool_name, p.timeout_ms);
 
-            let command_shell_id = if p.tool_name == "Bash" {
+            let shell_start = p.tool_name == "Bash" ||
+                (p.tool_name == "Process" && p.args["action"] == "start");
+            let command_shell_id = if shell_start {
                 let catalog = {
                     let st = state.lock().await;
                     command_shell_catalog(&st)?
@@ -4070,7 +4084,7 @@ async fn handle_request(
                     let result = shell_failure_result(
                         &p,
                         "COMMAND_SHELL_CHANGED",
-                        "expectedCommandShellId is required for Bash execution",
+                        "expectedCommandShellId is required for shell execution",
                         Some(effective.id.clone()),
                         call_started,
                     );
@@ -4108,7 +4122,7 @@ async fn handle_request(
 
             // Register before permission evaluation so tools.abort can cancel
             // an approval wait as well as an already-spawned process.
-            let cancellation_receiver = if p.tool_name == "Bash" {
+            let cancellation_receiver = if shell_start {
                 let mut st = state.lock().await;
                 match st.register_bash_cancellation(&p.session_id, &p.tool_call_id) {
                     Ok(receiver) => Some(receiver),
@@ -4238,6 +4252,7 @@ async fn handle_request(
                             match p.tool_name.as_str() {
                                 "Write" | "Edit" => "Modifies files in your workspace",
                                 "Bash" => "Runs a shell command in your workspace",
+                                "Process" => "Manages a session-owned background command",
                                 name if name.starts_with("mcp_") => {
                                     "MCP server tool requires approval"
                                 }
@@ -4421,7 +4436,9 @@ async fn handle_request(
                 let admission = tokio::select! {
                     biased;
                     _ = wait_for_bash_cancellation(&mut permission_cancellation) => None,
-                    result = tool_budget.acquire(&p.session_id, &p.tool_name) => Some(result),
+                    result = tool_budget.acquire(&p.session_id, if p.tool_name == "Process" {
+                        if shell_start { "Bash" } else { "Read" }
+                    } else { &p.tool_name }) => Some(result),
                 };
                 let _tool_permit = match admission {
                     None => {
@@ -4491,7 +4508,7 @@ async fn handle_request(
                     None
                 });
                 let mut bash_options = None;
-                if p.tool_name == "Bash" {
+                if shell_start {
                     let (shell_id, cancellation) = {
                         let st = state.lock().await;
                         let catalog = command_shell_catalog(&st)?;
@@ -4510,7 +4527,7 @@ async fn handle_request(
                             let result = shell_failure_result(
                                 &p,
                                 "COMMAND_SHELL_CHANGED",
-                                "expectedCommandShellId is required for Bash execution",
+                                "expectedCommandShellId is required for shell execution",
                                 Some(effective.id.clone()),
                                 call_started,
                             );
@@ -4563,7 +4580,11 @@ async fn handle_request(
                     return serde_json::to_value(result)
                         .map_err(|e| rpc_err(1000, e.to_string(), "INTERNAL"));
                 }
-                let mut result = if tools::is_desktop_dispatched(&p.tool_name) {
+                let mut result = if p.tool_name == "Process" {
+                    let registry = { state.lock().await.processes.clone() };
+                    registry.execute(&p.session_id, &p.tool_call_id, ws_path.as_deref(),
+                        scratch_path.as_deref(), &p.args, bash_options).await
+                } else if tools::is_desktop_dispatched(&p.tool_name) {
                     // Plugin dispatch keeps its existing bounded default timeout;
                     // command-shell timeout semantics apply only to Bash.
                     execute_plugin_tool(

@@ -19,6 +19,7 @@ function harness(questions, answers, status = 'answered') {
     return type(props);
   };
   const react = {
+    memo: component => component,
     useMemo: fn => fn(), useLayoutEffect: () => {}, useId: () => 'decision-title',
     useState(init) {
       const i = cursor++;

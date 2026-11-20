@@ -1,8 +1,8 @@
 // The tab strip needs enough room to expose useful context beside the fixed
-// Windows/Linux titlebar reservation. Existing persisted widths remain intact;
-// this only affects a new profile without a saved preference.
-export const WORK_PANEL_MIN_WIDTH = 244;
-export const WORK_PANEL_DEFAULT_WIDTH = 360;
+// Windows/Linux titlebar reservation. The visible floor and reopen default
+// share one usable width; narrower resize requests dismiss the dock.
+export const WORK_PANEL_MIN_WIDTH = 360;
+export const WORK_PANEL_DEFAULT_WIDTH = WORK_PANEL_MIN_WIDTH;
 export const WORK_PANEL_CHAT_MIN_WIDTH = 1040;
 export const WORK_PANEL_CHAT_MAX_WIDTH = 10000;
 /**
@@ -15,12 +15,10 @@ export const WORK_PANEL_CHAT_MAX_WIDTH = 10000;
  */
 export const MAIN_PANE_MIN_WIDTH = 450;
 export const MAIN_PANE_REOPEN_TARGET_WIDTH = MAIN_PANE_MIN_WIDTH + 10;
-/**
- * The regular panel minimum is a presentation affordance. The sidebar reopen
- * path may temporarily spend the whole right column to preserve MainChat, so
- * a positive compact width must remain representable in persisted state.
- */
-export const WORK_PANEL_COMPACT_MIN_WIDTH = 1;
+/** Test the raw requested width before clamping, so shrinking can dismiss the dock. */
+export function shouldCollapseWorkPanel(width: number) {
+  return width < WORK_PANEL_MIN_WIDTH;
+}
 
 export type WorkPanelChatResizeGesture = {
   startClientX: number;
@@ -33,44 +31,20 @@ export type WorkPanelChatResizeGesture = {
  * a wide window can spend client width on the panel down to the MainChat floor
  * instead of stopping at a fixed pixel cap.
  */
-export function workPanelWidthLimits(min = WORK_PANEL_MIN_WIDTH) {
+export function clampWorkPanelWidth(width: number) {
+  return Math.max(WORK_PANEL_MIN_WIDTH, width);
+}
+
+/** Bounds for an open dock. An insufficient live budget closes it separately. */
+export function workPanelWidthBounds(maxPanelWidth: number) {
   return {
-    min: Math.max(WORK_PANEL_COMPACT_MIN_WIDTH, Math.round(min)),
+    minimum: WORK_PANEL_MIN_WIDTH,
+    maximum: Math.max(WORK_PANEL_MIN_WIDTH, maxPanelWidth),
   };
 }
 
-export function clampWorkPanelWidth(
-  width: number,
-  min = WORK_PANEL_MIN_WIDTH,
-) {
-  return Math.max(workPanelWidthLimits(min).min, width);
-}
-
-/**
- * Live bounds for a manual panel width: the compact minimum replaces the
- * regular minimum while the panel is below it, and the shared three-column
- * budget caps the growth. Pointer, keyboard, and reset paths share it so a
- * reset can never breach the MainChat floor.
- */
-export function workPanelWidthBounds(
-  panelMinimum = WORK_PANEL_MIN_WIDTH,
-  maxPanelWidth: number,
-) {
-  const minimum = Math.min(panelMinimum, maxPanelWidth);
-  return { minimum, maximum: Math.max(minimum, maxPanelWidth) };
-}
-
-/**
- * Double-click reset for the panel separator: the default width, clamped to
- * the live bounds, so a window narrower than the default keeps its budget cap.
- */
-export function workPanelResetWidth(
-  panelMinimum = WORK_PANEL_MIN_WIDTH,
-  maxPanelWidth: number,
-) {
-  const { minimum, maximum } = workPanelWidthBounds(panelMinimum, maxPanelWidth);
-  const target = Math.min(Math.max(WORK_PANEL_DEFAULT_WIDTH, minimum), maximum);
-  return clampWorkPanelWidth(target, minimum);
+export function workPanelResetWidth() {
+  return WORK_PANEL_DEFAULT_WIDTH;
 }
 
 export type WorkPanelLayout = {
@@ -112,12 +86,7 @@ export function workPanelLayout({
       shouldCollapseSidebar: false,
     };
   }
-  const requested = clampWorkPanelWidth(
-    requestedPanelWidth,
-    requestedPanelWidth < WORK_PANEL_MIN_WIDTH
-      ? WORK_PANEL_COMPACT_MIN_WIDTH
-      : WORK_PANEL_MIN_WIDTH,
-  );
+  const requested = clampWorkPanelWidth(requestedPanelWidth);
   const maxPanelWidth = Math.max(
     0,
     width - leftWidth - MAIN_PANE_MIN_WIDTH,
@@ -129,15 +98,17 @@ export function workPanelLayout({
     maxPanelWidth,
     shouldCollapseSidebar:
       !sidebarCollapsed &&
-      width - leftWidth - requestedPanelWidth <= MAIN_PANE_MIN_WIDTH,
+      width - leftWidth - requested <= MAIN_PANE_MIN_WIDTH,
   };
 }
 
 /**
  * Computes the right-column width used while manually reopening the sidebar.
- * The right column gives up its space first, preserving the current MainChat
- * width. If that cannot keep the 450px hard floor, the 460px reopen target is
- * used as the next best stable width.
+ * The sidebar is collapsed when this runs, so the work panel is currently
+ * spanning the pixels the sidebar is about to reclaim. Preserving chat
+ * therefore means giving those pixels back from the panel first, not from
+ * MainChat — but only while the dock stays a usable column. Squeezing it into a
+ * sliver is worse than letting the transcript give the width up.
  */
 export function workPanelWidthForSidebarReopen({
   containerWidth,
@@ -150,22 +121,65 @@ export function workPanelWidthForSidebarReopen({
 }) {
   const width = Math.max(0, Math.round(containerWidth));
   const leftWidth = Math.max(0, Math.round(sidebarWidth));
-  const panelWidth = clampWorkPanelWidth(
-    currentPanelWidth,
-    currentPanelWidth < WORK_PANEL_MIN_WIDTH
-      ? WORK_PANEL_COMPACT_MIN_WIDTH
-      : WORK_PANEL_MIN_WIDTH,
-  );
+  const panelWidth = clampWorkPanelWidth(currentPanelWidth);
+  const panelFloor = WORK_PANEL_MIN_WIDTH;
+  // Collapsing handed the sidebar's pixels to this panel, so chat right now is
+  // everything the panel does not hold. Reopening is seamless only when the
+  // panel gives back exactly the returning sidebar width and MainChat keeps
+  // every pixel it already had, while the dock stays at or above its floor.
+  const currentMainWidth = width - panelWidth;
+  const givesBack = panelWidth - leftWidth;
+  if (currentMainWidth >= MAIN_PANE_MIN_WIDTH && givesBack >= panelFloor) {
+    return givesBack;
+  }
+  // The caller closes the dock when all three columns do not fit. Keep its
+  // remembered width usable instead of encoding that closed state as a sliver.
   const remainingAfterSidebar = width - leftWidth;
-  const preservedMainWidth = remainingAfterSidebar - panelWidth;
-  const targetMainWidth =
-    preservedMainWidth >= MAIN_PANE_MIN_WIDTH
-      ? preservedMainWidth
-      : MAIN_PANE_REOPEN_TARGET_WIDTH;
   return Math.max(
-    WORK_PANEL_COMPACT_MIN_WIDTH,
-    Math.min(panelWidth, remainingAfterSidebar - targetMainWidth),
+    panelFloor,
+    Math.min(panelWidth, remainingAfterSidebar - MAIN_PANE_REOPEN_TARGET_WIDTH),
   );
+}
+
+/**
+ * Whether the sidebar, the transcript and a usable dock all fit at once.
+ *
+ * The three columns have a combined floor: sidebar + `MAIN_PANE_MIN_WIDTH` +
+ * `WORK_PANEL_DEFAULT_WIDTH`. When a window cannot hold all three, reopening the
+ * sidebar must close the dock rather than shave either column down to a sliver —
+ * a squeezed dock is worse than no dock, because it neither shows content nor
+ * behaves like a column the user can resize back.
+ */
+export function sidebarReopenFitsDock({
+  containerWidth,
+  sidebarWidth,
+}: {
+  containerWidth: number;
+  sidebarWidth: number;
+}): boolean {
+  const width = Math.max(0, Math.round(containerWidth));
+  const leftWidth = Math.max(0, Math.round(sidebarWidth));
+  return width - leftWidth - WORK_PANEL_DEFAULT_WIDTH >= MAIN_PANE_MIN_WIDTH;
+}
+
+/** Spend sidebar toggle space on the work panel, preserving measured chat width. */
+export function workPanelWidthForSidebarToggle({
+  containerWidth,
+  sidebarWidth,
+  mainWidth,
+  collapsed,
+}: {
+  containerWidth: number;
+  sidebarWidth: number;
+  mainWidth: number;
+  collapsed: boolean;
+}): number {
+  // Leave the reopen hysteresis above the automatic-collapse threshold.
+  const chat = !collapsed && mainWidth <= MAIN_PANE_MIN_WIDTH
+    ? MAIN_PANE_REOPEN_TARGET_WIDTH : Math.max(MAIN_PANE_MIN_WIDTH, mainWidth);
+  return Math.max(WORK_PANEL_MIN_WIDTH, Math.round(
+    containerWidth - (collapsed ? 0 : sidebarWidth) - chat,
+  ));
 }
 
 export function clampWorkPanelChatWidth(width: number) {

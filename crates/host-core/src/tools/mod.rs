@@ -22,6 +22,7 @@ mod grep_rg;
 pub mod hashline;
 pub mod ignore_rules;
 pub mod shell;
+pub mod process;
 
 pub use hashline::{HashlineContext, HashlineStore};
 
@@ -1400,6 +1401,7 @@ fn tool_edit(
         .map_err(|e| hashline::ToolError::new("TOOL_FAILED", format!("read failed: {e}")))?;
     let display = display_tool_path(root_kind, root, &resolved);
     let canonical = hashline::canonical_key(&resolved);
+    hashline::check_expected_ranges(&live, args.get("expectedRanges"))?;
     let (file, success) = hashline::apply_edit(
         &display,
         &canonical,
@@ -2838,7 +2840,7 @@ pub fn builtin_tool_defs() -> Value {
         {
             "name": "Bash",
             "description": format!(
-                "Run a non-interactive shell command in the workspace. stdout keeps its first {}KB, stderr its \
+                "Run a one-shot non-interactive shell command in the workspace. Completion, timeout and abort clean up owned child processes. Use Process start for servers/watchers that must survive the tool call; Start-Process, hidden windows and output redirection do not detach ownership. stdout keeps its first {}KB, stderr its \
                  last {}KB, and anything over budget is spilled to a file named in the truncation marker. \
                  Use Read/Glob/Grep for reading and searching instead of shell equivalents; when a shell search \
                  is genuinely needed prefer `rg` and exclude build output.",
@@ -2851,6 +2853,16 @@ pub fn builtin_tool_defs() -> Value {
                 "properties": { "command": { "type": "string" } },
                 "required": ["command"]
             }
+        },
+        {
+            "name": "Process",
+            "description": "Manage this session's host-owned background commands: start, status, logs, stop, list. Start runs a foreground server/watcher command and returns immediately; do not shell-background or detach it. Processes survive tool completion, turn stop and session switching, but stop on host/app exit. Use the opaque processId, never an arbitrary PID. Running is not service readiness: inspect logs and separately verify the endpoint. Logs are bounded tails and on-disk logs wrap at 1 MiB per stream.",
+            "risk": "high",
+            "parameters": {"type":"object","properties":{
+                "action":{"type":"string","enum":["start","status","logs","stop","list"]},
+                "command":{"type":"string"},"processId":{"type":"string"},
+                "maxBytes":{"type":"integer","minimum":1,"maximum":65536}
+            },"required":["action"]}
         },
         {
             "name": "memory_search",

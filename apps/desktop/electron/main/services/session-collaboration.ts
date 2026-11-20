@@ -194,7 +194,7 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
         if (!bridge || !deps.getSidecar()) fail("HOST_UNAVAILABLE", "The Agent runtime is unavailable");
         const queued = bridge.queue.list(current.targetSessionId).find((entry) => entry.sessionMessageId === current.id);
         if (queued && !steer) return delivery(current);
-        if (current.pluginId !== DESKTOP_ASSISTANT && !deps.isPluginLoaded(current.pluginId)) fail("ABORTED", "The sending plugin is no longer enabled");
+        if (current.pluginId !== DESKTOP_ASSISTANT && !deps.isPluginLoaded(current.pluginId)) fail(current.kind === "completion" ? "PERMISSION_DENIED" : "ABORTED", "The sending plugin is no longer enabled");
         // beginTurn rechecks the persisted authorization ceiling at execution,
         // including when a queued turn resumes after settings have changed.
         const admission = queued ? undefined : await bridge.agentHost.startTurn(DESKTOP_PRINCIPAL, {
@@ -218,9 +218,16 @@ export function createSessionCollaborationService(deps: SessionCollaborationDepe
           ...(immediate?.cleanupPending ? { cleanupPending: true } : {}),
         };
       } catch (error) {
-        // A full callback inbox is deferred until a later queue/turn change.
-        // It must not turn a successfully completed original task into failure.
-        if (!steer && !durableTask && deps.getHost() === host && !(message.kind === "completion" && errorCode(error) === "AGENT_BUSY")) {
+        // Runtime availability is not a terminal callback outcome. Leave the
+        // durable receipt for a later outbox pass, without scheduling a retry.
+        // Each pass re-reads Host status and the queue, and uses the same admission
+        // key, so a lost acknowledgement cannot replay already-claimed work.
+        const code = errorCode(error);
+        const deferCompletion = message.kind === "completion" && (
+          code === "AGENT_BUSY" || code === "HOST_UNAVAILABLE" || code === "AGENT_UNAVAILABLE" ||
+          (code === "ABORTED" && (deps.isQuitting() || signal?.aborted))
+        );
+        if (!steer && !durableTask && deps.getHost() === host && !deferCompletion) {
           // The host persists free text, so the code is embedded to keep the
           // stored failure machine-readable and bounded.
           const persisted = `${errorCode(error) ?? "FAILED"}: ${errorMessage(error)}`;

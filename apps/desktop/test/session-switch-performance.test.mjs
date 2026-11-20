@@ -154,7 +154,7 @@ test("each retained session keeps its own mounted pane", () => {
   // The retention bound lives in a pure module, so eviction is unit-testable
   // (see session-panes.test.mjs) and other store paths can release a pane
   // without reaching into the component tree.
-  assert.match(panes, /export const RETAINED_SESSION_PANE_LIMIT = 3/);
+  assert.match(panes, /export const RETAINED_SESSION_PANE_LIMIT = 4/);
   assert.match(panes, /\.slice\(0, RETAINED_SESSION_PANE_LIMIT\)/);
   assert.match(panes, /export function retainSessionPane\(/);
   assert.match(panes, /export function releaseSessionPane\(/);
@@ -193,7 +193,7 @@ test("a hidden pane does no reading work off screen", () => {
     transcript,
     /const loadOlder = useCallback\(\(preparingEntry = false\) => \{[\s\S]*?if \(!paneVisibleRef\.current\) return;/,
   );
-  assert.match(transcript, /\{paneVisible && !veilCovering \? \(\s*<ConversationMinimap/);
+  assert.match(transcript, /<ConversationMinimap\s+active=\{paneVisible && !veilCovering\}/);
 });
 
 test("reopening a running session never lets durable detail erase its live tail", () => {

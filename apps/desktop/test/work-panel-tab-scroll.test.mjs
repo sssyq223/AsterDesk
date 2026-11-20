@@ -3,9 +3,34 @@ import { register } from "node:module";
 import test from "node:test";
 
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
-const { tabScrollPosition, readScrollPadding } = await import(
+const { tabScrollPosition, readScrollPadding, observeActiveTabScroll } = await import(
   "../src/lib/work-panel-tab-scroll.ts"
 );
+
+test("active tab measures after layout, skips non-overflow and ignores disposed observations", (t) => {
+  let notify, reads = 0, disconnected = false;
+  const previousStyle = globalThis.getComputedStyle, previousObserver = globalThis.ResizeObserver;
+  t.after(() => {
+    if (previousStyle === undefined) delete globalThis.getComputedStyle; else globalThis.getComputedStyle = previousStyle;
+    if (previousObserver === undefined) delete globalThis.ResizeObserver; else globalThis.ResizeObserver = previousObserver;
+  });
+  globalThis.getComputedStyle = () => ({scrollPaddingInlineStart:"2px",scrollPaddingInlineEnd:"28px"});
+  globalThis.ResizeObserver = class {
+    constructor(callback) { notify = callback; }
+    observe() {}
+    disconnect() { disconnected = true; }
+  };
+  const strip = {scrollWidth:800,clientWidth:400,scrollLeft:0,
+    getBoundingClientRect() { reads++; return {left:100}; }};
+  const tab = {getBoundingClientRect() { reads++; return {left:700-strip.scrollLeft,width:180}; }};
+  const dispose = observeActiveTabScroll(strip, tab);
+  assert.equal(reads, 0);
+  notify(); assert.equal(strip.scrollLeft, 400); assert.equal(reads, 2);
+  strip.scrollWidth = 400;
+  notify(); assert.equal(reads, 2);
+  dispose(); strip.scrollWidth = 800; notify();
+  assert.equal(disconnected, true); assert.equal(reads, 2);
+});
 
 /** A 400px strip whose reserved end gutter is the 28px from work-panel.css. */
 function strip(overrides = {}) {

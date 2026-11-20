@@ -11,6 +11,8 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 
+mod task_snapshot;
+
 pub const MODES: [&str; 3] = ["plan", "goal", "agent"];
 
 /// Maximum number of Unicode scalar values accepted for a user-defined title.
@@ -765,7 +767,8 @@ fn cap_record_block_value(value: &mut Value, budget: &mut usize) -> bool {
     truncated
 }
 
-/// Reserve space for file-change accounting before clipping display-only text.
+/// Reserve space for file-change accounting and delegation lifecycle before
+/// clipping display-only text. Status must not depend on expanding a report.
 /// Compact metadata has a fixed whitelist; hunks, content and arbitrary tool
 /// payloads still use the ordinary structural preview budget.
 fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
@@ -787,14 +790,36 @@ fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
         }
         Value::Object(out)
     }
+    fn delegation(value: &Value) -> Value {
+        let mut out = fields(value, &[
+            "delegationId", "agent", "modelId", "thinkingLevel", "status",
+            "startedAt", "completedAt", "turns", "toolCalls", "lastToolName",
+            "resumedFrom", "modelChangedFrom",
+        ]);
+        if let Some(error) = value.get("error").filter(|v| v.is_object()) {
+            out.insert("error".into(), Value::Object(fields(error, &["code", "message"])));
+        }
+        Value::Object(out)
+    }
     let Some(details) = value.get("details").filter(|v| v.is_object()) else {
         return preview_value(value, limit);
     };
-    if details.get("changeStats").is_none() && details.get("review").is_none()
+    let has_delegation = details.get("delegationId").is_some_and(Value::is_string)
+        || ["delegations", "stopped"].iter().any(|key| details.get(*key).is_some_and(Value::is_array));
+    if !has_delegation && details.get("changeStats").is_none() && details.get("review").is_none()
         && details.get("fileChanges").is_none() {
         return preview_value(value, limit);
     }
     let mut retained = change(details).as_object().unwrap().clone();
+    if has_delegation {
+        retained.extend(delegation(details).as_object().unwrap().clone());
+        for key in ["delegations", "stopped"] {
+            if let Some(entries) = details.get(key).and_then(Value::as_array) {
+                if entries.len() > 128 { return preview_value(value, limit); }
+                retained.insert(key.into(), Value::Array(entries.iter().map(delegation).collect()));
+            }
+        }
+    }
     if let Some(review) = details.get("review").filter(|v| v.is_object()) {
         // Preserve review identity, rollback and binary state for exactly the
         // same accounting as the live result. displayTruncated on the message
@@ -2201,16 +2226,24 @@ pub fn configure_session_with_thinking(
 }
 
 pub fn delete_session(db: &Database, id: &str) -> Result<bool> {
+    let started = std::time::Instant::now();
     let n = db
         .conn()
         .prepare_cached("DELETE FROM sessions WHERE id = ?1")?
         .execute(params![id])?;
+    let database_ms = started.elapsed().as_millis() as u64;
     if n > 0 {
         // Here rather than in the RPC handler so every deletion path (UI,
         // failed scheduled-run cleanup) also drops the transcript files.
         invalidate_transcript_layout(id);
         transcripts::remove_session_files(db.data_dir(), id);
     }
+    tracing::info!(
+        session_id = id,
+        database_ms,
+        transcript_cleanup_ms = (started.elapsed().as_millis() as u64).saturating_sub(database_ms),
+        "session delete storage timing"
+    );
     Ok(n > 0)
 }
 
@@ -2297,7 +2330,8 @@ pub fn append_message(
     // durable result. Provider toolCallIds are not globally unique: a collision
     // with another session is remapped before any transcript write (D444).
     // A steering input reserves its preceding streaming assistant's position;
-    // only a terminal assistant snapshot may replace that provisional row.
+    // a terminal assistant snapshot replaces that provisional row. A Task
+    // receipt also accepts its background delegate's terminal result.
     if message_indexed(db, session_id, &record.id)? {
         if message.role == "assistant"
             && message.status.as_deref() != Some("streaming")
@@ -2314,6 +2348,7 @@ pub fn append_message(
                 params![session_id, record.id, text, record.is_error],
             )?;
         } else {
+            task_snapshot::refresh(db, session_id, &message, &record.id)?;
             return Ok(());
         }
     } else {
@@ -2322,6 +2357,7 @@ pub fn append_message(
                 let original_id = record.id.clone();
                 record.id = namespaced_message_id(session_id, &record.id);
                 if message_indexed(db, session_id, &record.id)? {
+                    task_snapshot::refresh(db, session_id, &message, &record.id)?;
                     return Ok(());
                 }
                 // Old hosts wrote JSONL then failed UNIQUE. Replaying that
@@ -2677,9 +2713,8 @@ pub fn delete_message(db: &Database, session_id: &str, message_id: &str) -> Resu
             end += 1;
         }
     }
-    if messages[index..end].iter().any(|message| message.session_message.is_some()) {
-        return Err(anyhow!("PERMISSION_DENIED: collaboration messages cannot be deleted"));
-    }
+    // Removing a received row from this transcript does not revoke or rewrite
+    // the host's delivery ledger. Surviving provenance remains immutable.
     let deleted_count = end - index;
     messages.drain(index..end);
     replace_messages(db, session_id, &messages)?;
@@ -2842,14 +2877,8 @@ pub fn truncate_from(
         },
     };
     let discarded = &messages[cut..];
-    if discarded
-        .first()
-        .is_some_and(|message| message.session_message.is_some())
-    {
-        return Err(anyhow!(
-            "PERMISSION_DENIED: session messages cannot be edited or regenerated"
-        ));
-    }
+    // Edit-resend archives the original receipt and starts a fresh human turn;
+    // it never changes the delivery's content, origin, status or callback.
     let kept = &messages[..cut];
 
     let aborted_turn_id = abort_running_turn(db, session_id)?;
@@ -7339,6 +7368,50 @@ mod tests {
         assert_eq!(older.messages.iter().find(|m| m.id == "request").unwrap().content, "last write");
         assert!(older.messages.iter().any(|m| m.steering == Some(true)));
         assert!(older.messages.iter().any(|m| m.parent_tool_call_id.is_some()));
+    }
+
+    #[test]
+    fn tool_content_preview_preserves_delegation_lifecycle() {
+        let db = test_db();
+        let session = create_session(&db, None, None, None, None, None).unwrap();
+        let report = "Long subagent report. ".repeat(3000);
+        for name in ["Task", "TaskWait", "TaskList", "TaskStop"] {
+            let summary = json!({"delegationId":"delegate-1", "agent":"explorer",
+                "status":"completed", "startedAt":1000, "completedAt":2000,
+                "modelId":"model", "thinkingLevel":"high", "turns":96, "toolCalls":108,
+                "report":report, "error":{"code":"TEST", "message":"Failure details"}});
+            let details = match name {
+                "Task" => summary.clone(),
+                "TaskStop" => json!({"stopped":[summary], "status":"completed"}),
+                _ => json!({"delegations":[summary], "status":"completed"}),
+            };
+            let result = json!({"content":[{"type":"text","text":report}], "details":details});
+            let mut messages = budget_messages(&[100_000]);
+            messages[1].tool_name = Some(name.into());
+            messages[1].tool_result = Some(result.clone());
+            replace_messages(&db, &session.id, &messages).unwrap();
+            for _ in 0..2 {
+                let page = get_session_with_options(&db, &session.id, SessionReadOptions {
+                    folded_tool_details:true, tool_content_limit:Some(4096), ..ui_history_options()
+                }).unwrap().unwrap();
+                let tool = &page.messages[1];
+                assert!(tool.display_truncated);
+                let preview = tool.tool_result.as_ref().unwrap();
+                let item = match name {
+                    "Task" => &preview["details"],
+                    "TaskStop" => &preview["details"]["stopped"][0],
+                    _ => &preview["details"]["delegations"][0],
+                };
+                assert_eq!(item["status"], "completed", "{name} loses settlement on reload");
+                assert_eq!(item["delegationId"], "delegate-1");
+                assert_eq!(item["completedAt"], 2000);
+                assert_eq!(item["error"]["code"], "TEST");
+                assert!(item.get("report").is_none());
+                assert!(serde_json::to_vec(preview).unwrap().len() < 4600);
+            }
+            let detail = get_session_message(&db, &session.id, &messages[1].id).unwrap().unwrap();
+            assert_eq!(detail.tool_result, Some(result));
+        }
     }
 
     #[test]

@@ -21,9 +21,10 @@ export function createInteractivePromptNotifier(
       body = payload?.question?.trim() || i18n.t("notifications.askBodyFallback");
     } else if (kind === "permission") {
       title = i18n.t("notifications.permissionTitle", { sessionTitle });
-      body = i18n.t("notifications.permissionBody", {
-        toolName: payload?.toolName || "tool",
-      });
+      const toolName = payload?.toolName?.trim();
+      body = toolName
+        ? i18n.t("notifications.permissionBody", { toolName })
+        : i18n.t("notifications.permissionBodyFallback");
     } else {
       title = i18n.t("notifications.planApprovalTitle", { sessionTitle });
       body = i18n.t("notifications.planApprovalBody");

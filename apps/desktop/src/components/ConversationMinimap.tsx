@@ -40,12 +40,15 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   hasEarlier = false,
   loadingEarlier = false,
   onRevealEarlier,
+  active = true,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   messages: UiMessage[];
   hasEarlier?: boolean;
   loadingEarlier?: boolean;
   onRevealEarlier?: () => void;
+  /** Keep the rail DOM, but never measure or observe a hidden retained pane. */
+  active?: boolean;
 }) {
   const { t } = useTranslation();
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -57,6 +60,8 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   const railRef = useRef<HTMLElement>(null);
   const markerEls = useRef(new Map<string, HTMLButtonElement>());
   const moveRaf = useRef(0);
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   /* Cached offsets to avoid O(n) DOM queries on every scroll frame. */
   const cachedOffsetsRef = useRef<{ id: string; offset: number }[]>([]);
@@ -81,6 +86,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
 
   /* Recompute cached offsets from DOM. Called on resize / marker changes only. */
   const recomputeOffsets = useCallback(() => {
+    if (!activeRef.current) return;
     const el = scrollRef.current;
     if (!el) {
       cachedOffsetsRef.current = [];
@@ -113,6 +119,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   const magnifyCentersRef = useRef<{ id: string; center: number }[]>([]);
 
   const measureMagnifyCenters = useCallback(() => {
+    if (!activeRef.current) return;
     const centers: { id: string; center: number }[] = [];
     // Read-only pass: no style writes, so layout is computed at most once.
     for (const [id, btn] of markerEls.current) {
@@ -124,6 +131,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
 
   /* Fresh offset query used only by jumpTo (needs pixel-accurate data). */
   const getOffsets = useCallback(() => {
+    if (!activeRef.current) return [];
     const el = scrollRef.current;
     if (!el) return [];
     const baseTop = el.getBoundingClientRect().top;
@@ -142,6 +150,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
 
   /* Use cached offsets + binary search for O(log n) active tracking. */
   const updateActive = useCallback(() => {
+    if (!activeRef.current) return;
     const el = scrollRef.current;
     if (!el) return;
     const offsets = cachedOffsetsRef.current;
@@ -169,6 +178,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   }, [scrollRef]);
 
   const updateOverflow = useCallback(() => {
+    if (!activeRef.current) return;
     const el = scrollRef.current;
     if (!el) {
       if (overflowsRef.current) {
@@ -186,19 +196,22 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   }, [scrollRef]);
 
   useEffect(() => {
-    recomputeOffsets();
-    updateOverflow();
-    measureMagnifyCenters();
-  }, [markerIdentity, measureMagnifyCenters, recomputeOffsets, updateOverflow]);
+    if (!active) return;
+    const frame = requestAnimationFrame(() => {
+      recomputeOffsets();
+      updateOverflow();
+      measureMagnifyCenters();
+      updateActive();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, markerIdentity, measureMagnifyCenters, recomputeOffsets, updateOverflow, updateActive]);
 
-  /* Dash centers follow the rail's own box, which is not driven by the marker
-     set or the window alone: the rail's height is derived from
-     `--composer-dock-height`, which the composer republishes as its draft grows.
-     Observing the rail catches every cause, so magnification never tracks stale
-     positions. */
+  /* Dash centers follow the rail's own box, including pane layout changes that
+     do not resize the window. Observing the rail keeps hover magnification
+     aligned with the vertically centered stack. */
   useEffect(() => {
     const rail = railRef.current;
-    if (!rail || typeof ResizeObserver === "undefined") return;
+    if (!active || !rail || typeof ResizeObserver === "undefined") return;
     let frame = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
@@ -211,15 +224,11 @@ export const ConversationMinimap = memo(function ConversationMinimap({
     };
     // `overflows` gates whether the rail is mounted at all, so the observer has
     // to be reattached when it returns.
-  }, [measureMagnifyCenters, overflows]);
-
-  useEffect(() => {
-    updateActive();
-  }, [markerIdentity, updateActive]);
+  }, [active, measureMagnifyCenters, overflows]);
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
+    if (!active || !el) return;
     let scrollRaf = 0;
     let resizeRaf = 0;
     const scheduleScroll = () => {
@@ -240,8 +249,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
         measureMagnifyCenters();
       });
     };
-    // Initial offset computation
-    recomputeOffsets();
+    // Initial/reveal measurements share the scheduled marker pass above.
     el.addEventListener("scroll", scheduleScroll, { passive: true });
     // Streamed content can change layout between marker identity changes.
     const content = el.firstElementChild;
@@ -259,7 +267,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
       cancelAnimationFrame(resizeRaf);
       window.removeEventListener("resize", scheduleResize);
     };
-  }, [measureMagnifyCenters, scrollRef, updateActive, updateOverflow, recomputeOffsets]);
+  }, [active, measureMagnifyCenters, scrollRef, updateActive, updateOverflow, recomputeOffsets]);
 
   const jumpTo = useCallback(
     (id: string) => {
@@ -283,6 +291,7 @@ export const ConversationMinimap = memo(function ConversationMinimap({
    * from the cached measurement: writing `--magnify` while reading `offsetTop`
    * in the same loop would force one layout per dash on every hover frame. */
   const applyMagnify = useCallback((cursorY: number | null) => {
+    if (!activeRef.current) return;
     const centers = magnifyCentersRef.current;
     if (centers.length === 0) {
       // Nothing measured yet (first frame after mount): fall back to a
@@ -341,6 +350,13 @@ export const ConversationMinimap = memo(function ConversationMinimap({
   }, [applyMagnify]);
 
   useEffect(() => () => cancelAnimationFrame(moveRaf.current), []);
+  useEffect(() => {
+    if (active) return;
+    cancelAnimationFrame(moveRaf.current);
+    // Reset only writes; never fall through applyMagnify's measurement fallback.
+    for (const button of markerEls.current.values()) button.style.removeProperty("--magnify");
+    setHovered(null);
+  }, [active]);
 
   if (
     !shouldRenderConversationMinimap({
@@ -363,9 +379,12 @@ export const ConversationMinimap = memo(function ConversationMinimap({
       className="minimap-rail"
       ref={railRef}
       aria-label={t("chat.minimap")}
+      aria-hidden={!active || undefined}
+      inert={!active || undefined}
       style={
         {
           "--minimap-marker-count": markers.length + Number(hasEarlier),
+          visibility: active ? undefined : "hidden",
         } as CSSProperties
       }
       onMouseMove={handleMouseMove}

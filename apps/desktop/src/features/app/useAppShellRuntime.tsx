@@ -1,3 +1,4 @@
+import { notificationFailureBody } from "../../lib/notification-copy";
 import { applyAppearanceColors } from "../../lib/appearance-colors";
 import {
   type AppMenuCommand,
@@ -26,7 +27,10 @@ import { sidebarWidthBudget } from "../../lib/sidebar-resize";
 import { commitWorkPanelPresentation } from "../../lib/work-panel-presentation";
 import {
   MAIN_PANE_MIN_WIDTH,
+  WORK_PANEL_MIN_WIDTH,
+  sidebarReopenFitsDock,
   workPanelWidthForSidebarReopen,
+  workPanelWidthForSidebarToggle,
 } from "../../lib/work-panel-resize";
 import { browserPluginTab } from "../../lib/work-panel-tabs";
 import { useAppStore } from "../../stores/app-store";
@@ -81,6 +85,7 @@ export function useAppShellRuntime() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(() => loadSidebarWidth());
+  const [sidebarTransferMainWidth, setSidebarTransferMainWidth] = useState<number | null>(null);
   const { sidebarEntering, sidebarExiting, handleSidebarAnimationEnd } = useSidebarTransition(
     sidebarCollapsed,
     ready && page !== "settings",
@@ -100,6 +105,9 @@ export function useAppShellRuntime() {
   const workPanelOpenRef = useRef(workPanelVisible);
   const workPanelMaximizedRef = useRef(false);
   const autoCollapsedSidebarRef = useRef(false);
+  // Set while the dock is being dismissed so the returning sidebar can take its
+  // place. Declared with the other refs because `reopenSidebar` reads it.
+  const dismissWorkPanelForSidebarRef = useRef(false);
   sidebarCollapsedRef.current = sidebarCollapsed;
   sidebarWidthRef.current = sidebarWidth;
   shellWidthRef.current = shellWidth;
@@ -138,29 +146,87 @@ export function useAppShellRuntime() {
     setSidebarWidth(nextWidth);
     saveSidebarWidth(nextWidth);
   }, []);
+  const transferSidebarSpace = useCallback((collapsed: boolean, nextSidebarWidth: number) => {
+    setSidebarTransferMainWidth(null);
+    if (!workPanelOpenRef.current || workPanelMaximizedRef.current) return false;
+    const shell = appShellRef.current;
+    const main = shell?.querySelector<HTMLElement>(":scope > .main-pane");
+    const panel = shell?.querySelector<HTMLElement>(":scope > .work-panel");
+    if (!shell || !main || !panel || panel.dataset.exiting === "true") return false;
+    const mainWidth = main.getBoundingClientRect().width;
+    const nextPanelWidth = workPanelWidthForSidebarToggle({
+      containerWidth: shell.clientWidth, sidebarWidth: nextSidebarWidth, mainWidth, collapsed,
+    });
+    const remainingMain = shell.clientWidth - (collapsed ? 0 : nextSidebarWidth) - nextPanelWidth;
+    // A result under the dock's usable minimum is not a layout, it is the
+    // leftover of a squeeze. Close the dock instead of committing a sliver that
+    // would also be persisted and restored on the next launch.
+    if (nextPanelWidth < WORK_PANEL_MIN_WIDTH) {
+      useAppStore.getState().collapseWorkPanel();
+      return true;
+    }
+    // During the sidebar's own animation, flex gives the work panel the exact
+    // remaining pixels each frame. Do not run a second, independently timed
+    // width animation or temporarily widen and rewrap the transcript.
+    if (Math.abs(remainingMain - mainWidth) < 1) setSidebarTransferMainWidth(mainWidth);
+    useAppStore.getState().setWorkPanelWidth(nextPanelWidth);
+    return true;
+  }, []);
   const handleSidebarResizeCollapse = useCallback(() => {
+    transferSidebarSpace(true, sidebarWidthRef.current);
     autoCollapsedSidebarRef.current = false;
     setSidebarCollapsed(true);
-  }, []);
-  // Reopening prefers the right column: the work panel gives up width first so
-  // MainChat keeps the width it already had, and only a would-be breach of the
-  // 450px floor falls back to the 460px reopen target. The column comes back at
-  // the user's preferred width, which a collapsing drag never overwrites.
+  }, [transferSidebarSpace]);
+  // Reopening must only spend the right column, mirroring the collapse
+  // direction: the transcript keeps the width it already had and the work panel
+  // gives width back, down to its usable floor, before the sidebar returns. It
+  // deliberately does not route through `transferSidebarSpace` — that path
+  // reserves MainChat first and computes the panel from what is left, which
+  // starves the returning sidebar and needed two clicks to open.
   const reopenSidebar = useCallback(() => {
     if (!sidebarCollapsedRef.current) return;
     const preferredWidth = clampSidebarWidth(sidebarPreferredWidthRef.current);
-    if (workPanelOpenRef.current && !workPanelMaximizedRef.current) {
+    const width =
+      appShellRef.current?.clientWidth ||
+      shellWidthRef.current ||
+      workPanelWidthRef.current + MAIN_PANE_MIN_WIDTH;
+    // All three columns have a combined floor. When this window cannot hold the
+    // sidebar, a usable transcript and a usable dock at once, the dock goes:
+    // shaving it into a sliver leaves a column that shows nothing and cannot be
+    // dragged back, which reads as a bug rather than a layout. The sidebar still
+    // opens on this click — closing the dock is the price of returning, not a
+    // reason to make the user click twice.
+    // `dismissForSidebar` keeps the layout effect from auto-collapsing the
+    // returning sidebar on the same frames the dock is leaving: that fight is
+    // what made the toggle look like it closed the dock first and opened the
+    // sidebar on a second click.
+    if (
+      workPanelOpenRef.current &&
+      !workPanelMaximizedRef.current &&
+      !sidebarReopenFitsDock({ containerWidth: width, sidebarWidth: preferredWidth })
+    ) {
+      setSidebarTransferMainWidth(null);
+      dismissWorkPanelForSidebarRef.current = true;
+      useAppStore.getState().collapseWorkPanel();
+    } else if (workPanelOpenRef.current && !workPanelMaximizedRef.current) {
       const currentPanelWidth = workPanelWidthRef.current;
-      const width =
-        appShellRef.current?.clientWidth ||
-        shellWidthRef.current ||
-        currentPanelWidth + MAIN_PANE_MIN_WIDTH;
       const nextPanelWidth = workPanelWidthForSidebarReopen({
         containerWidth: width,
         sidebarWidth: preferredWidth,
         currentPanelWidth,
       });
       useAppStore.getState().setWorkPanelWidth(nextPanelWidth);
+      // Pin the transcript only when chat really keeps its width. The panel
+      // gives back what it can, but it must not drop below its own floor: below
+      // that point the sidebar takes its pixels from MainChat and the transcript
+      // has to yield, so pinning here would freeze a width the layout cannot
+      // honour. The store write and this state land in the same batched commit,
+      // so no frame renders between them.
+      const main = appShellRef.current?.querySelector<HTMLElement>(":scope > .main-pane");
+      const mainWidth = main ? Math.round(main.getBoundingClientRect().width) : 0;
+      const chatAfter = width - preferredWidth - nextPanelWidth;
+      const keepsChat = mainWidth > 0 && Math.abs(chatAfter - mainWidth) < 1;
+      setSidebarTransferMainWidth(keepsChat ? mainWidth : null);
     }
     autoCollapsedSidebarRef.current = false;
     setSidebarWidth(preferredWidth);
@@ -174,14 +240,19 @@ export function useAppShellRuntime() {
   const toggleSidebar = useCallback(() => {
     autoCollapsedSidebarRef.current = false;
     if (sidebarCollapsedRef.current) reopenSidebar();
-    else setSidebarCollapsed(true);
-  }, [reopenSidebar]);
-
+    else handleSidebarResizeCollapse();
+  }, [reopenSidebar, handleSidebarResizeCollapse]);
   // The layout, not the user, yields the sidebar when the panel would push
   // MainChat under its floor. The record is remembered only until the panel
   // closes.
+  // One exception: while the dock is being dismissed so the sidebar can return,
+  // its own layout effect still reads the pre-dismiss budget. Honouring that
+  // would collapse the sidebar the user just opened, so the request is ignored
+  // for that transition.
   const autoCollapseSidebar = useCallback(() => {
     if (sidebarCollapsedRef.current) return;
+    if (dismissWorkPanelForSidebarRef.current) return;
+    setSidebarTransferMainWidth(null);
     autoCollapsedSidebarRef.current = true;
     setSidebarCollapsed(true);
   }, []);
@@ -201,6 +272,12 @@ export function useAppShellRuntime() {
   const workPanelExitGeneration = useRef(0);
   const workPanelExitClosing = useRef(false);
   const presentedWorkPanelRef = useRef(false);
+  // The dismissal lease lasts only until the dock has actually left. Clearing
+  // it here keeps the automatic-collapse guard available to every later layout
+  // squeeze instead of disabling it for the rest of the session.
+  useEffect(() => {
+    if (!presentedWorkPanelOpen) dismissWorkPanelForSidebarRef.current = false;
+  }, [presentedWorkPanelOpen]);
   const workPanelExitingRef = useRef(false);
   const [backendDown, setBackendDown] = useState<
     {
@@ -699,11 +776,9 @@ export function useAppShellRuntime() {
           { sessionTitle: notification.sessionTitle },
         );
       const body = notification.assistantReport
-        ? t("notifications.viewReport")
+        ? t("notifications.assistantReportBody")
         : failed
-          ? notification.errorCode
-            ? t("notifications.failedBodyWithCode", { code: notification.errorCode })
-            : t("notifications.failedBody")
+          ? notificationFailureBody(t, notification.errorCode)
           : t("notifications.completedBody");
       void api
         .showNativeNotification({
@@ -806,6 +881,10 @@ export function useAppShellRuntime() {
         void api.executeCommand(pluginShortcut.setting.command!);
         return;
       }
+      if (e.repeat && shortcut.id === "toggleAlwaysOnTop") {
+        e.preventDefault();
+        return;
+      }
       if (
         e.repeat &&
         (shortcut.id === "navigateBack" || shortcut.id === "navigateForward")
@@ -852,6 +931,11 @@ export function useAppShellRuntime() {
             // the user is looking at, or bring it back. The window's own close
             // button stays the only path into the close behaviour.
             void api.nativeMenuAction("toggleMainWindow");
+            break;
+          case "toggleAlwaysOnTop":
+            void api.windowControl("toggleAlwaysOnTop").then((state) => {
+              showToast(t(state.alwaysOnTop ? "window.pinned" : "window.unpinned"));
+            }).catch((error) => showToast(String(error), { variant: "error" }));
             break;
           case "resetZoom":
           case "zoomIn":
@@ -988,6 +1072,7 @@ export function useAppShellRuntime() {
     setSidebarCollapsed,
     sidebarEntering,
     sidebarExiting,
+    sidebarTransferMainWidth,
     sidebarWidth,
     sidebarWidthMax,
     handleSidebarWidthChange,

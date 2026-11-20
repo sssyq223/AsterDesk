@@ -1,6 +1,7 @@
 const TITLE_DATA = "data-ui-title";
 const EXCLUDED = "head, iframe, webview, object, embed, .ui-tooltip";
 const NAMED_CONTROL = "button, a[href], input, select, textarea, img, [role], [tabindex]";
+const INACCESSIBLE = '[aria-hidden="true"], [hidden], [inert]';
 
 export type NativeTitleTarget = {
   anchor: HTMLElement;
@@ -15,6 +16,9 @@ export function installNativeTitleTooltips(
   const titles = new Map<HTMLElement, string>();
   const generatedNames = new WeakMap<HTMLElement, string>();
   const ownTitleWrites = new WeakMap<HTMLElement, number>();
+  // Hidden panes already hide their accessible subtree. Keep valid names
+  // across a visibility swap; only changed content needs work on reveal.
+  const deferredNames = new Set<HTMLElement>();
   let observing = false;
   let active: NativeTitleTarget | null = null;
   let lastTarget: Element | null = null;
@@ -60,6 +64,10 @@ export function installNativeTitleTooltips(
   };
   const computeName = (node: HTMLElement, title: string | null, labels: Map<Element, string | null>): string | null => {
     if (!title || !node.matches(NAMED_CONTROL)) return null;
+    // Computing descendant styles inside a retained, content-visibility:hidden
+    // pane forces Chromium to render that skipped subtree. It has no accessible
+    // controls until revealed; the visibility mutation below refreshes names then.
+    if (!node.isConnected || node.closest(INACCESSIBLE)) return null;
     if (node.matches('[aria-hidden="true"], [hidden], [role="none"], [role="presentation"]')) return null;
     // Do not replace visible text, explicit ARIA, associated labels, image alt,
     // or a descendant's name with a (possibly more verbose) hover description.
@@ -96,6 +104,7 @@ export function installNativeTitleTooltips(
   };
 
   const restore = (node: HTMLElement) => {
+    deferredNames.delete(node);
     const title = titles.get(node);
     if (title !== undefined && title !== "" && node.getAttribute("title") === "") {
       node.setAttribute("title", title);
@@ -113,6 +122,11 @@ export function installNativeTitleTooltips(
     const namePlans = new Map<HTMLElement, string | null>();
     const labels = new Map<Element, string | null>();
     const planName = (node: HTMLElement, title: string | null) => {
+      if (title && node.isConnected && node.closest(INACCESSIBLE)) {
+        deferredNames.add(node);
+        return;
+      }
+      deferredNames.delete(node);
       const name = computeName(node, title, labels);
       namePlans.set(node, name);
       const label = node.getAttribute("aria-label");
@@ -142,7 +156,7 @@ export function installNativeTitleTooltips(
   };
 
   const resolve = (target = lastTarget) => {
-    if (!target?.isConnected || target.closest(EXCLUDED) ||
+    if (!target?.isConnected || target.closest(EXCLUDED) || target.closest(INACCESSIBLE) ||
       target.closest("[data-ui-tooltip]")) return null;
     for (let node: Element | null = target; node; node = node.parentElement) {
       if (!eligible(node)) continue;
@@ -195,16 +209,26 @@ export function installNativeTitleTooltips(
     const names = new Set<HTMLElement>();
     for (const record of records) {
       if (record.type === "attributes" && record.target instanceof HTMLElement) {
-        const count = ownTitleWrites.get(record.target) ?? 0;
-        if (count) ownTitleWrites.set(record.target, count - 1);
-        else if (eligible(record.target)) changed.add(record.target);
+        if (record.attributeName === "title") {
+          const count = ownTitleWrites.get(record.target) ?? 0;
+          if (count) ownTitleWrites.set(record.target, count - 1);
+          else if (eligible(record.target)) changed.add(record.target);
+        } else {
+          // An ancestor visibility swap does not change a control's name. Do
+          // not scan/read styles for every control in a retained transcript.
+          // Adopted or edited hidden controls still need their first fresh name.
+          for (const child of deferredNames) {
+            if (record.target.contains(child) && !child.closest(INACCESSIBLE)) names.add(child);
+          }
+        }
       } else if (record.type === "childList") {
         record.addedNodes.forEach((node) => collect(node, "[title]", (child) => {
           if (!titles.has(child)) changed.add(child);
         }));
         removed.push(...record.removedNodes);
       }
-      if (record.type === "childList" || record.type === "characterData") {
+      if (record.type === "childList" || record.type === "characterData" ||
+          (record.type === "attributes" && record.attributeName !== "title")) {
         for (let node = record.target instanceof Element ? record.target : record.target.parentElement;
           node; node = node.parentElement) {
           if (node instanceof HTMLElement && titles.has(node) && node.matches(NAMED_CONTROL)) names.add(node);
@@ -220,7 +244,8 @@ export function installNativeTitleTooltips(
     publish(resolve());
   });
   observer.observe(document.documentElement, {
-    subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["title"],
+    subtree: true, childList: true, characterData: true, attributes: true,
+    attributeFilter: ["title", "aria-hidden", "hidden", "inert"],
   });
   observing = true;
   // Capture pointer events also reaches disabled native buttons without a wrapper.

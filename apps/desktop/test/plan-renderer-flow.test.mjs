@@ -57,8 +57,7 @@ test("an approved running Goal stays visible after the session returns to Agent 
   assert.match(goalStatusBar, /checkpoint\.status === "approved"/);
   assert.match(goalStatusBar, /isActivePlanExecution\(checkpoint\)/);
   assert.match(goalStatusBar, /setInterval\(\(\) => setNow\(Date\.now\(\)\), 1_000\)/);
-  assert.match(goalStatusBar, /chat\.turnDurationSeconds/);
-  assert.match(goalStatusBar, /chat\.turnDurationMinutes/);
+  assert.match(goalStatusBar, /formatElapsedDuration\(seconds, t\)/);
   assert.match(goalStatusBar, /aria-expanded=\{expanded\}/);
   assert.match(goalStatusBar, /setExpanded\(\(value\) => !value\)/);
   assert.doesNotMatch(goalStatusBar, /session\?\.mode === "goal"/);

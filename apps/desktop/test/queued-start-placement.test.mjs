@@ -30,7 +30,7 @@ function fixture(initialRunning = false) {
     messages: [], startingQueuedUserId: undefined, presentingTurn: initialRunning,
     queuedStartupRef: ref({ sessionId: 's1', userId: undefined, messages: [], acceptingSubmission: true }), wasRunningRef: ref(initialRunning),
     submittedTurnActiveRef: ref(false), positionedSubmittedUserIdRef: ref(undefined),
-    submittedTurnAnchorOffsetRef: ref(undefined), submittedMotionStartedRef: ref(false),
+    submittedTurnAnchorOffsetRef: ref(undefined), submittedMotionStartedRef: ref(false), submittedTurnReadingPositionRef: ref(false),
     pinnedRef: ref(true), userReleasedFollowRef: ref(false), followLayoutRef: ref(null),
     layoutHeldRef: ref(false), settledHistoryAnchorRef: ref(null),
     releaseDisclosureAnchor() {}, cancelFollowScroll() {}, cancelSubmittedMotion() {}, cancelBottomMotion() {}, setShowJump() {}, followScrollNow() {},

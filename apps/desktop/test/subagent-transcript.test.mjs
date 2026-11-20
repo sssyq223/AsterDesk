@@ -7,11 +7,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const transcriptSource = await readTranscriptSource();
-const detailSource = transcriptSource.slice(
-  transcriptSource.indexOf("function delegateTaskDescription"),
-  transcriptSource.indexOf("/**\n * A truthful one-level graph", transcriptSource.indexOf("function delegateTaskDescription")),
-);
+const transcriptSource = (await readTranscriptSource()).replaceAll("\r\n", "\n");
+const detailSource = await readFile(new URL("../src/features/chat/transcript/SubagentDetail.tsx", import.meta.url), "utf8");
 const runtimeSource = await readFile(
   new URL("../../../packages/agent-runtime/src/runtime.ts", import.meta.url),
   "utf8",
@@ -94,7 +91,7 @@ test("a lifecycle row summarizes by agent name, never by delegation id", () => {
   assert.match(topologySource, /export function delegationRoster\(/);
   assert.match(topologySource, /Array\.isArray\(payload\.stopped\)/);
   // A repeated definition is counted rather than listed twice.
-  assert.match(topologySource, /count > 1 \? `\$\{name\} ×\$\{count\}` : name/);
+  assert.match(topologySource, /count > 1 \? `\$\{displayName\(name\)\} ×\$\{count\}` : displayName\(name\)/);
   // The row's badge rolls the roster up with the shared status vocabulary.
   assert.match(
     transcriptSource,
@@ -103,7 +100,7 @@ test("a lifecycle row summarizes by agent name, never by delegation id", () => {
   // A lifecycle row is presented as a subagent row, not as "Delegated".
   assert.match(transcriptSource, /LIFECYCLE_RUNNING_KEYS\s*\n?\s*: LIFECYCLE_LABEL_KEYS\)\[lifecycle\]/);
   // It never falls back to its own arguments, so a pending wait shows no ids.
-  assert.match(transcriptSource, /const summary = lifecycle\s*\? rosterSummary\s*: browserAction/);
+  assert.match(transcriptSource, /const summary = [^;]*lifecycle\s*\? rosterSummary\s*: browserAction/);
   // ...and it is still not a topology node.
   assert.match(topologySource, /if \(isDelegationActivityItem\(item\)\) continue;/);
 });
@@ -131,13 +128,7 @@ test("a terminal tool event repairs a row lost during renderer reload", () => {
 
 test("the shared side-panel detail keeps the live conversation process", () => {
   assert.match(transcriptSource, /delegate\?: SubagentRun/);
-  assert.match(detailSource, /function delegateTaskDescription\(message: UiMessage\)/);
   assert.match(detailSource, /className="subagent-detail-hero"/);
-  assert.match(detailSource, /className="subagent-detail-task-card"/);
-  assert.match(detailSource, /taskOverflow/);
-  assert.match(detailSource, /setTaskOverflow\(\(current\) => \(taskExpanded \? current : overflowing\)\)/);
-  assert.match(detailSource, /aria-expanded=\{taskExpanded\}/);
-  assert.match(detailSource, /aria-controls=\{taskBodyId\}/);
   assert.match(detailSource, /<SubagentRunRows/);
   assert.match(detailSource, /scrollable=\{false\}/);
   assert.match(transcriptSource, /className=\{`subagent-run-rows\$\{scrollable \? "" : " is-panel-flow"\}`\}/);
@@ -350,7 +341,7 @@ test("a delegate's rows scroll in place instead of growing the page (D271)", () 
   );
   assert.match(
     transcriptSource,
-    /className=\{dock \? "subagent-run-heading is-dock" : "subagent-run-heading"\}[\s\S]*?id=\{headingId\}/,
+    /className=\{dock \? "sr-only" : "subagent-run-heading"\}[\s\S]*?id=\{headingId\}/,
   );
   assert.match(
     messagesCss,
@@ -381,7 +372,7 @@ test("an expanded delegate run follows the latest output while pinned (D302)", (
   assert.match(transcriptSource, /const \{[^}]*scrollRef,[^}]*\} = useFollowScroll\(\)/);
   assert.match(
     transcriptSource,
-    /<SubagentRunFollow[\s\S]*?headingId=\{headingId\}[\s\S]*?items=\{run\.items\}/,
+    /<SubagentRunFollow[\s\S]*?headingId=\{headingId\}[\s\S]*?run=\{run\}/,
   );
   assert.match(
     transcriptSource,

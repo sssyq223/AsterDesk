@@ -276,24 +276,21 @@ test("minimap hover magnification never measures geometry per dash", () => {
   // gap is marker-count dependent and its height follows the composer).
   assert.match(
     minimap,
-    /\}, \[markerIdentity, measureMagnifyCenters, recomputeOffsets, updateOverflow\]\)/,
+    /\}, \[active, markerIdentity, measureMagnifyCenters, recomputeOffsets, updateOverflow, updateActive\]\)/,
   );
   const resize = minimap.slice(
     minimap.indexOf("const scheduleResize"),
-    minimap.indexOf("// Initial offset computation"),
+    minimap.indexOf("// Initial/reveal measurements"),
   );
   assert.match(resize, /measureMagnifyCenters\(\)/);
 });
 
 test("minimap re-measures dash centers when the rail's own box changes", () => {
-  // The rail's height is `calc(var(--composer-dock-height) + 16px)` and the
-  // composer republishes that variable on documentElement as its draft grows.
-  // That moves every dash without changing the marker set and without a window
-  // resize, so observing only the thread content left magnification tracking
-  // stale positions while the user typed a multi-line prompt.
+  // Pane layout can move the centered stack without changing its markers or
+  // resizing the window. Observe the rail itself to keep hover centers current.
   assert.match(minimap, /new ResizeObserver\(\(\) => \{[\s\S]*?measureMagnifyCenters\)/);
   const railObserver = minimap.slice(
-    minimap.indexOf("const rail = railRef.current;\n    if (!rail || typeof ResizeObserver"),
+    minimap.indexOf("const rail = railRef.current;\n    if (!active || !rail || typeof ResizeObserver"),
     minimap.indexOf("const jumpTo = useCallback("),
   );
   assert.ok(railObserver.length > 0, "the rail must be observed for its own resizes");
@@ -301,12 +298,7 @@ test("minimap re-measures dash centers when the rail's own box changes", () => {
   assert.match(railObserver, /observer\.disconnect\(\)/);
   assert.match(railObserver, /cancelAnimationFrame\(frame\)/);
   // `overflows` gates whether the rail is mounted, so the observer must reattach.
-  assert.match(railObserver, /\}, \[measureMagnifyCenters, overflows\]\)/);
-  // The composer is the source of that variable.
-  assert.match(
-    composer,
-    /setProperty\(\s*"--composer-dock-height"/,
-  );
+  assert.match(railObserver, /\}, \[active, measureMagnifyCenters, overflows\]\)/);
 });
 
 test("motion feedback is composited, bounded, and accessible", () => {

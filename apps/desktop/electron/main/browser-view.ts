@@ -286,11 +286,12 @@ export class BrowserPane {
     return wc;
   }
 
-  /** Native input must never focus a detached/background page. */
+  /** Foreground automation may use focus the user gave the guest, never claim it. */
   isInputTarget(guestId: number): boolean {
     const entry = this.activeEntry();
     const wc = this.getWebContents();
-    return this.visible && wc?.id === guestId && Boolean(entry?.view.native || wc.hostWebContents);
+    return this.visible && !!this.window?.isFocused() && wc?.id === guestId && wc.isFocused() &&
+      Boolean(entry?.view.native || wc.hostWebContents);
   }
 
   /** Only an explicitly native owned surface may use background protocol input. */
@@ -302,7 +303,7 @@ export class BrowserPane {
       // WorkPanelSurface represents its backend by native, not hostWebContents.
       return !entry.view.destroyed && this.getWebContents(key) === wc &&
         entry.view.native?.webContents === wc &&
-        (!this.visible || this.activeEntry() !== entry);
+        !this.isInputTarget(guestId);
     }
     return false;
   }
@@ -316,7 +317,7 @@ export class BrowserPane {
       if (wc?.id !== guestId) continue;
       this.assertNavigationReady(key);
       return !entry.view.native && !entry.view.destroyed && this.getWebContents(key) === wc &&
-        wc.hostWebContents === owner.webContents && (!this.visible || this.activeEntry() !== entry);
+        wc.hostWebContents === owner.webContents && !this.isInputTarget(guestId);
     }
     return false;
   }

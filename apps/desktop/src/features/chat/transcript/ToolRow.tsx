@@ -1,8 +1,8 @@
+import { SubagentTranscript } from "./SubagentTranscript";
 import { Fingerprint } from "lucide-react";
 import { ToolRowView } from "@asterdesk/chat-ui/transcript";
 import { memoryToolDisplay } from "../../../lib/memory-tool-display";
 import {
-  Fragment,
   memo,
   useCallback,
   useContext,
@@ -13,6 +13,8 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { subagentDisplayName } from "../../../lib/subagent-display";
+import { getToolSummaryKey } from "../../../lib/tool-display";
 import type { UiMessage } from "@asterdesk/shared";
 import { useOpenPreviewTarget } from "../../../hooks/use-preview-target";
 import { useToolMessageDetail } from "../../../hooks/use-tool-message-detail";
@@ -23,6 +25,10 @@ import {
   formatToolDuration,
   getToolAction,
   getBrowserToolAction,
+  getBrowserToolTitle,
+  getSessionTaskAction,
+  getProcessToolAction,
+  getBashTaskAction,
   getBrowserToolResultSummary,
   getBrowserElementLabel,
   getBrowserToolFavicon,
@@ -42,7 +48,6 @@ import {
 import {
   subagentRunsEqual,
   type SubagentRun,
-  type SubagentRunItem,
 } from "../../../lib/assistant-turns";
 import {
   delegationIsCreating,
@@ -55,8 +60,6 @@ import {
   type SubagentTiming,
 } from "../../../lib/subagent-topology";
 import { useAppStore } from "../../../stores/app-store";
-import { Markdown } from "../../../components/Markdown";
-import { ReviewChangeCard } from "../../../components/ReviewChangeCard";
 import { changeLineCountsFromMessage, reviewChangeFromMessage } from "../../../lib/workspace-review";
 import { ToolChips, ToolDetailBlocks } from "../../../components/ToolDetails";
 import {
@@ -70,14 +73,12 @@ import {
 import { TooltipButton } from "../../../components/ui";
 import { DisclosureAnchorContext } from "../../../lib/disclosure-anchor-context";
 import {
-  AssistantErrorMessage,
   DisclosureCollapseRail,
   ImageLightbox,
   type ImageLightboxItem,
   LIFECYCLE_LABEL_KEYS,
   LIFECYCLE_RUNNING_KEYS,
   PREVIEWABLE_ACTIONS,
-  ThinkingRow,
   ToolActionIcon,
   TOOL_ACTION_KEYS,
   TOOL_RUNNING_KEYS,
@@ -189,7 +190,16 @@ export const ToolRow = memo(function ToolRow({
     collapseDisclosure();
   }, [collapseDisclosure, onUserInteraction]);
   const memoryDisplay = memoryToolDisplay(message, t);
-  const actionLabel = memoryDisplay?.label ?? (browserAction
+  const sessionAction = getSessionTaskAction(message.toolName, message.toolArgs);
+  const browserTitle = getBrowserToolTitle(message.toolName, message.toolArgs);
+  const processAction = getProcessToolAction(message.toolName, message.toolArgs);
+  const bashTaskAction = getBashTaskAction(message.toolName, message.toolArgs);
+  const bashTaskLabel = run === "yielded" ? t("chat.toolWaitYielded") : bashTaskAction
+    ? t(`chat.${status === "running" ? "bashTaskActionRunning" : "bashTaskAction"}.${bashTaskAction}`) : "";
+  const processLabel = processAction ? t(`chat.${status === "running" ? "processActionRunning" : "processAction"}.${processAction}`) : "";
+  const actionLabel = memoryDisplay?.label ?? (browserTitle || processLabel || bashTaskLabel || (sessionAction
+    ? t(`chat.${status === "running" ? "sessionTaskActionRunning" : "sessionTaskAction"}.${sessionAction}`)
+    : browserAction
     ? t(
         status === "running"
           ? `chat.browserActionRunning.${browserAction}`
@@ -201,11 +211,13 @@ export const ToolRow = memo(function ToolRow({
           : status === "running"
             ? TOOL_RUNNING_KEYS[action]
             : TOOL_ACTION_KEYS[action],
-      ));
+      )));
   const rawName = getToolDisplayName(message.toolName) || t("chat.tool");
   // Delegation descriptions are prose, not compact command previews.
   const argSummary = action === "delegate"
-    ? getToolSummaryValue(message.toolName, message.toolArgs)
+    ? getToolSummaryKey(message.toolName, message.toolArgs) === "agent"
+      ? subagentDisplayName(getToolSummaryValue(message.toolName, message.toolArgs), t)
+      : getToolSummaryValue(message.toolName, message.toolArgs)
     : getToolSummary(message.toolName, message.toolArgs);
   const previewTarget = PREVIEWABLE_ACTIONS.has(action)
     ? getToolPreviewTarget(message.toolArgs, root)
@@ -234,11 +246,11 @@ export const ToolRow = memo(function ToolRow({
   // called with, and its badge rolls up their statuses (D268).
   const lifecycle = action === "delegate" ? lifecycleKindOf(message) : null;
   const roster = lifecycle ? delegationRoster(message) : [];
-  const rosterSummary = lifecycle ? delegationRosterSummary(roster) : "";
+  const rosterSummary = lifecycle ? delegationRosterSummary(roster, (name) => subagentDisplayName(name, t)) : "";
   const rosterOutcome = lifecycle ? delegationRosterOutcome(roster) : null;
   const agentName =
     action === "delegate" && !lifecycle
-      ? delegateAgentName(message, delegate)
+      ? subagentDisplayName(delegateAgentName(message, delegate), t)
       : "";
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);
@@ -300,7 +312,7 @@ export const ToolRow = memo(function ToolRow({
       ? `${browserTarget} · ${browserSite}`
       : browserTarget
     : browserSite;
-  const summary = memoryDisplay ? memoryDisplay.summary : lifecycle
+  const summary = browserTitle ? "" : memoryDisplay ? memoryDisplay.summary : lifecycle
     ? rosterSummary
     : browserAction
       ? browserSummary ||
@@ -464,7 +476,7 @@ export const ToolRow = memo(function ToolRow({
             aria-controls={hasDetails ? detailsId : undefined}
             aria-describedby={runHead && (chips.length > 0 || statusLabel) ? `${detailsId}-outcome` : undefined}
             disabled={!hasDetails}
-            title={summary || rawName}
+            title={browserTitle || summary || rawName}
             onClick={() => hasDetails && toggleRow()}
           >
             <span
@@ -472,12 +484,14 @@ export const ToolRow = memo(function ToolRow({
             >
               {memoryDisplay ? <Fingerprint size={15} aria-hidden /> : (<ToolActionIcon
                 action={action}
+                sessionAction={sessionAction}
+                processAction={processAction}
                 browserAction={browserAction}
                 favicon={browserFavicon}
               />)}
             </span>
             <span
-              className={`tool-row-name ${status === "running" && action !== "run" ? "running" : ""}`}
+              className={`tool-row-name${browserTitle ? " has-purpose" : ""} ${status === "running" && action !== "run" ? "running" : ""}`}
             >
               {lifecycle
                 ? t(
@@ -622,6 +636,7 @@ export const ToolRow = memo(function ToolRow({
       {inlineOpen && delegate ? (
         <SubagentRunRows
           run={delegate}
+          isActive={outcome === "running"}
           agentName={agentName}
           onCollapse={collapseRow}
         />
@@ -692,18 +707,20 @@ export const SubagentRunRows = memo(function SubagentRunRows({
   onCollapse,
   scrollable = true,
   variant = "inline",
+  isActive,
 }: {
   run: SubagentRun;
+  isActive: boolean;
   agentName: string;
   onCollapse?: () => void;
   /** Side-panel mode lets the parent panel own the only scrollbar. */
   scrollable?: boolean;
-  /** Dock headings are section labels; inline headings name the delegate. */
+  /** Dock headings label the region for accessibility; inline headings name the delegate. */
   variant?: "inline" | "dock";
 }) {
   const { t } = useTranslation();
   const headingId = useId();
-  if (run.items.length === 0) return null;
+  if (run.items.length === 0 && !run.tasks?.length) return null;
   const dock = variant === "dock";
   return (
     <div className={dock ? "subagent-run is-dock" : "subagent-run"}>
@@ -714,7 +731,7 @@ export const SubagentRunRows = memo(function SubagentRunRows({
         />
       ) : null}
       <div
-        className={dock ? "subagent-run-heading is-dock" : "subagent-run-heading"}
+        className={dock ? "sr-only" : "subagent-run-heading"}
         id={headingId}
       >
         {dock ? null : <IconBot size={13} aria-hidden />}
@@ -731,7 +748,8 @@ export const SubagentRunRows = memo(function SubagentRunRows({
       </div>
       <SubagentRunFollow
         headingId={headingId}
-        items={run.items}
+        run={run}
+        isActive={isActive}
         scrollable={scrollable}
       />
     </div>
@@ -745,14 +763,17 @@ export const SubagentRunRows = memo(function SubagentRunRows({
  */
 function SubagentRunFollow({
   headingId,
-  items,
+  run,
   scrollable = true,
+  isActive,
 }: {
   headingId: string;
-  items: SubagentRunItem[];
+  isActive: boolean;
+  run: SubagentRun;
   scrollable?: boolean;
 }) {
   const { t } = useTranslation();
+  const parentDisclosureAnchor = useContext(DisclosureAnchorContext);
   const {
     scrollRef,
     contentRef,
@@ -766,10 +787,10 @@ function SubagentRunFollow({
   useLayoutEffect(() => {
     if (!scrollable) return;
     scheduleFollowScroll();
-  }, [items, scheduleFollowScroll, scrollable]);
+  }, [run, scheduleFollowScroll, scrollable]);
 
   return (
-    <DisclosureAnchorContext.Provider value={disclosureAnchorNotifier}>
+    <DisclosureAnchorContext.Provider value={scrollable ? disclosureAnchorNotifier : parentDisclosureAnchor}>
       <div className="subagent-run-follow">
         {/* The rows scroll inside the run rather than growing the transcript
           * (D271). Follow sticks to the latest output while pinned (D302).
@@ -785,47 +806,7 @@ function SubagentRunFollow({
           onScroll={scrollable ? handleScroll : undefined}
         >
           <div ref={contentRef}>
-            {items.map((item) =>
-              item.kind === "tool" ? (
-                <Fragment key={item.message.id}>
-                  <ToolRow message={item.message} />
-                  <ReviewChangeCard message={item.message} />
-                </Fragment>
-              ) : item.kind === "thinking" ? (
-                <ThinkingRow
-                  key={`thinking-${item.message.id}`}
-                  message={item.message}
-                  // Providers may keep one delegate snapshot streaming while
-                  // its answer text has already started. Thinking is live only
-                  // while that same snapshot still has no answer text.
-                  streaming={
-                    item.message.status === "streaming" &&
-                    !item.message.content.trim()
-                  }
-                  // Live reasoning prints as it arrives, then folds back into
-                  // its completed label, matching the turn-level block.
-                  autoOpen={
-                    item.message.status === "streaming" &&
-                    !item.message.content.trim()
-                  }
-                />
-              ) : (
-                <div
-                  className="subagent-answer"
-                  data-message-id={item.message.id}
-                  key={`answer-${item.message.id}`}
-                >
-                  {item.message.content ? (
-                    <div className="prose-chat">
-                      <Markdown source={item.message.content} />
-                    </div>
-                  ) : null}
-                  {item.message.error ? (
-                    <AssistantErrorMessage message={item.message} />
-                  ) : null}
-                </div>
-              ),
-            )}
+            <SubagentTranscript run={run} isActive={isActive} />
           </div>
         </div>
         {scrollable && showJump ? (

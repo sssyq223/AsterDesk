@@ -123,6 +123,8 @@ export type AppState = {
   healthOk: boolean;
   settings?: AppSettings;
   sessions: SessionSummary[];
+  /** Hide pending deletions; retain successful tombstones against stale list replies. */
+  sessionDeletionStates: import("../lib/session-deletion").SessionDeletionStates;
   /** Renderer-owned conversation presentation metadata. */
   sessionMeta: Record<string, SessionMeta>;
   sessionView: SessionView;
@@ -240,7 +242,12 @@ export type AppState = {
     targetSessionId?: string,
     immediate?: boolean,
   ) => Promise<boolean>;
-  steerPrompt: (content: string, draft?: ComposerDraftSnapshot) => Promise<boolean>;
+  /** `yieldWait` releases this turn's foreground tool waits before answering. */
+  steerPrompt: (
+    content: string,
+    draft?: ComposerDraftSnapshot,
+    yieldWait?: boolean,
+  ) => Promise<boolean>;
   enqueuePrompt: (
     content: string,
     draft?: ComposerDraftSnapshot,

@@ -2,11 +2,10 @@ import {
   useContext,
   useEffect,
   useId,
-  useLayoutEffect,
-  useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { subagentDisplayName } from "../../../lib/subagent-display";
 import type { UiMessage } from "@asterdesk/shared";
 import { formatToolDuration } from "../../../lib/tool-display";
 import { useToolMessageDetail } from "../../../hooks/use-tool-message-detail";
@@ -26,13 +25,11 @@ import { useAppStore } from "../../../stores/app-store";
 import {
   IconBot,
   IconCheck,
-  IconChevronDown,
   IconChevronRight,
   IconCircleAlert,
   IconStop,
   IconTarget,
 } from "../../../components/icons";
-import { useDisclosureAnchorNotifier } from "../../../lib/disclosure-anchor-context";
 import { CopyButton } from "./shared";
 import {
   delegateAgentName,
@@ -42,13 +39,6 @@ import {
   SubagentRunRows,
   ToolRow,
 } from "./ToolRow";
-
-function delegateTaskDescription(message: UiMessage): string {
-  const args = message.toolArgs;
-  if (!args || typeof args !== "object" || Array.isArray(args)) return "";
-  const task = (args as { task?: unknown }).task;
-  return typeof task === "string" ? task.trim() : "";
-}
 
 /**
  * Why a settled delegate failed, at the foot of its detail panel (issue #161).
@@ -133,7 +123,7 @@ function SubagentFailureCard({
 
 /**
  * The side-sheet view for a selected delegate. It shows a sticky identity
- * header, the task as an inset grouped card, and the live process timeline.
+ * header and the same user bubble, tool groups and prose as the main chat.
  * Reports and counters remain omitted from this compact surface.
  */
 export function SubagentDetail({
@@ -153,7 +143,7 @@ export function SubagentDetail({
   const sessionId = useContext(ToolDetailSessionContext);
   const detail = useToolMessageDetail(sessionId ?? undefined, preview, true);
   const message = detail.message;
-  const agentName = delegateAgentName(message, delegate);
+  const agentName = subagentDisplayName(delegateAgentName(message, delegate), t);
   const providers = useAppStore((s) => s.providers);
   const providerModels = useAppStore((s) => s.providerModels);
   const modelLabel = delegateModelLabel(message, providers, providerModels, t, delegate);
@@ -198,32 +188,6 @@ export function SubagentDetail({
   const statusClass = creating
     ? "outcome-creating"
     : outcome.replaceAll("_", "-");
-  const taskDescription = delegateTaskDescription(message);
-  const taskBodyId = useId();
-  const taskLabelId = useId();
-  const taskBodyRef = useRef<HTMLDivElement>(null);
-  const [taskExpanded, setTaskExpanded] = useState(false);
-  const taskToggleRef = useRef<HTMLButtonElement | null>(null);
-  const notifyDisclosureAnchor = useDisclosureAnchorNotifier();
-  const [taskOverflow, setTaskOverflow] = useState(false);
-
-  useLayoutEffect(() => {
-    setTaskExpanded(false);
-  }, [taskDescription]);
-
-  useLayoutEffect(() => {
-    const element = taskBodyRef.current;
-    if (!element) return;
-    const measure = () => {
-      const overflowing = element.scrollHeight > element.clientHeight + 1;
-      setTaskOverflow((current) => (taskExpanded ? current : overflowing));
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [taskDescription, taskExpanded]);
-
   useEffect(() => {
     if (outcome !== "running") return;
     setNow(Date.now());
@@ -276,53 +240,15 @@ export function SubagentDetail({
       {detail.error ? <div role="alert"><p>{detail.error}</p>
         <button type="button" onClick={detail.retry}>{t("search.retry")}</button>
       </div> : null}
-      <section className="subagent-detail-task" aria-labelledby={taskLabelId}>
-        <div className="subagent-detail-section-label" id={taskLabelId}>
-          {t("panel.subagentTask")}
-        </div>
-        <div className="subagent-detail-task-card">
-          <div
-            id={taskBodyId}
-            ref={taskBodyRef}
-            className={`subagent-task-message-body selectable${
-              taskExpanded ? " is-expanded" : " is-collapsed"
-            }`}
-          >
-            {taskDescription || t("panel.subagentTaskEmpty")}
-          </div>
-          {taskOverflow ? (
-            <button
-              type="button"
-              ref={taskToggleRef}
-              className="subagent-task-toggle"
-              aria-expanded={taskExpanded}
-              aria-controls={taskBodyId}
-              onClick={() => {
-                // Expanding the brief changes the height of whichever scroller
-                // this card sits in (#324), so it holds the same reading
-                // position the tool and activity titles do.
-                notifyDisclosureAnchor?.(taskToggleRef.current);
-                setTaskExpanded((expanded) => !expanded);
-              }}
-            >
-              <span>
-                {taskExpanded
-                  ? t("chat.subagentTaskCollapse")
-                  : t("chat.subagentTaskExpand")}
-              </span>
-              <IconChevronDown size={12} aria-hidden />
-            </button>
-          ) : null}
-        </div>
-      </section>
-      {delegate ? (
-        <SubagentRunRows
-          run={delegate}
-          agentName={agentName}
-          scrollable={false}
-          variant="dock"
-        />
-      ) : null}
+      <SubagentRunRows
+        run={{ ...delegate, items: delegate?.items ?? [], tasks: delegate?.tasks?.length
+          ? delegate.tasks.map(task => task.id === message.id ? message : task)
+          : [message] }}
+        isActive={outcome === "running"}
+        agentName={agentName}
+        scrollable={false}
+        variant="dock"
+      />
       {/* A completed delegate has nothing to explain, so the card is tied to a
         * non-success terminal outcome rather than to the error field alone. */}
       {failure && outcome !== "completed" && outcome !== "running" ? (

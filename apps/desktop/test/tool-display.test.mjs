@@ -4,12 +4,22 @@ import {
   formatToolValue,
   formatToolDuration,
   getToolAction,
+  getBashTaskAction,
   getToolDisplayName,
   getToolSummary,
   getToolSummaryKey,
   getToolSummaryValue,
   isDelegationStartTool,
 } from "../src/lib/tool-display.ts";
+
+test("Bash task controls have actions without opaque argument summaries", () => {
+  for (const action of ["wait", "status", "stop"]) {
+    assert.equal(getBashTaskAction("Bash", { action, taskId: "opaque" }), action);
+    assert.equal(getToolSummary("Bash", { action, taskId: "opaque" }), "");
+  }
+  assert.equal(getBashTaskAction("plugin_example_Bash", { action: "stop" }), null);
+  assert.equal(getToolSummary("Bash", { command: "echo hi" }), "echo hi");
+});
 
 test("maps built-in tools to concise Codex-style actions", () => {
   assert.equal(getToolAction("Read"), "read");
@@ -21,6 +31,16 @@ test("maps built-in tools to concise Codex-style actions", () => {
   assert.equal(getToolAction("web_search"), "fetch");
   assert.equal(getToolAction("fork"), "fork");
   assert.equal(getToolAction("functions.fork_agent"), "fork");
+});
+
+test("image viewing has its own action and retains the path summary", () => {
+  for (const name of ["ViewImage", "view_image", "functions.view_image"]) {
+    assert.equal(getToolAction(name), "view-image");
+    assert.equal(getToolSummary(name, { path: "C:/images/scene.png" }), "C:/images/scene.png");
+    assert.equal(getToolSummaryKey(name, { path: "C:/images/scene.png" }), "path");
+  }
+  assert.equal(getToolAction("imagegen"), "use");
+  assert.equal(getToolAction("Read"), "read");
 });
 
 test("maps fast-mode tools to their real actions", () => {
@@ -111,4 +131,6 @@ test("formats processing time in the compact transcript style", () => {
   assert.equal(formatToolDuration(3_600), "1h");
   assert.equal(formatToolDuration(3_665), "1h 1m 5s");
   assert.equal(formatToolDuration(5_400), "1h 30m");
+  assert.equal(formatToolDuration(86_400), "1d");
+  assert.equal(formatToolDuration(90_061), "1d 1h 1m 1s");
 });

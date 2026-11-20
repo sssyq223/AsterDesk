@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "recovery_tests.rs"]
+mod recovery_tests;
+
 fn session(db: &Database, title: &str) -> String {
     sessions::create_session_with_options(
         db,
@@ -178,10 +181,13 @@ fn turn_bound_result_and_callback_are_durable_and_exactly_once() {
         parent
     );
     assert_eq!(get(&db, &message.id).unwrap().unwrap().status, "completed");
-    assert_eq!(
-        get(&db, &receipt.id).unwrap().unwrap().status,
-        "interrupted"
-    );
+    assert_eq!(get(&db, &receipt.id).unwrap().unwrap().status, "queued");
+    assert_eq!(repository::pending_callbacks(&db, Some(&parent)).unwrap()[0].id, receipt.id);
+    drop(db);
+    let db = Database::open(&path).unwrap();
+    assert_eq!(repository::pending_callbacks(&db, Some(&parent)).unwrap().len(), 1);
+    assert_eq!(repository::pending_callbacks(&db, Some(&parent)).unwrap()[0].id, receipt.id);
+    assert_eq!(turn_count(&db, &parent), 0);
 }
 
 #[test]
@@ -236,6 +242,59 @@ fn provenance_cannot_be_forged_or_stripped_and_permissions_are_rechecked() {
     let mut detail = sessions::get_session(&db, &child).unwrap().unwrap();
     detail.messages[0].session_message = None;
     assert!(sessions::replace_messages(&db, &child, &detail.messages).is_err());
+}
+
+#[test]
+fn received_messages_support_human_edit_and_delete_without_rewriting_delivery() {
+    for kind in ["task", "message"] {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("pi.sqlite");
+        let db = Database::open(&db_path).unwrap();
+        let parent = session(&db, "Parent");
+        let child = session(&db, "Child");
+        let prefix = ui("user", "Previous request");
+        sessions::append_message(&db, &child, &prefix, None).unwrap();
+        let delivery = send_record(&db, &json!({"sourceSessionId":parent,
+            "pluginId":"pi.session-orchestrator", "content":"Original request",
+            "idempotencyKey":"editable", "notifyOnCompletion":true}), &child, kind).unwrap();
+        let turn = begin_turn(&db, &child, &delivery.id, None, None).unwrap();
+        let received = ui("user", &delivery.content);
+        sessions::append_message(&db, &child, &received, Some(&turn)).unwrap();
+        sessions::append_message(&db, &child, &ui("assistant", "Original answer"), Some(&turn)).unwrap();
+        assert!(sessions::delete_message(&db, &child, &received.id).unwrap_err().to_string().contains("CONFLICT"));
+        sessions::end_turn(&db, &turn, "completed", None, None, false).unwrap();
+        settle_turn(&db, &turn).unwrap();
+        let original_receipt = serde_json::to_value(get(&db, &delivery.id).unwrap()).unwrap();
+        let later = ui("user", "Later unrelated request");
+        sessions::append_message(&db, &child, &later, None).unwrap();
+        let original = sessions::get_session(&db, &child).unwrap().unwrap().messages;
+        let mut forged = original.clone();
+        forged[1].content = "Edited but attributed to the agent".into();
+        assert!(sessions::replace_messages(&db, &child, &forged).is_err());
+
+        let cut = sessions::truncate_from(&db, &child, Some(&received.id), None).unwrap();
+        assert_eq!(cut.kept_count, 1);
+        let stamp = cut.revision.unwrap();
+        let mut human = ui("user", "My corrected request");
+        human.revision_root_id = Some(stamp.root_user_id.clone());
+        human.revision_count = Some(stamp.revision_count);
+        human.active_revision = Some(stamp.active_revision);
+        sessions::append_message(&db, &child, &human, None).unwrap();
+        let edited = sessions::get_session(&db, &child).unwrap().unwrap().messages;
+        assert_eq!(edited[1].content, "My corrected request");
+        assert!(edited[1].session_message.is_none());
+        let restored = sessions::activate_message_revision(&db, &child, &received.id, 1, &[]).unwrap();
+        assert_eq!(restored[1].content, "Original request");
+        assert_eq!(restored[1].session_message, original[1].session_message);
+        assert_eq!(sessions::delete_message(&db, &child, &received.id).unwrap(), 2);
+        assert_eq!(serde_json::to_value(get(&db, &delivery.id).unwrap()).unwrap(), original_receipt);
+        assert!(sessions::get_session(&db, &parent).unwrap().unwrap().messages.is_empty());
+        drop(db);
+        let reopened = Database::open(&db_path).unwrap();
+        let remaining = sessions::get_session(&reopened, &child).unwrap().unwrap().messages;
+        assert_eq!(remaining.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec![prefix.id.as_str(), later.id.as_str()]);
+        assert_eq!(serde_json::to_value(get(&reopened, &delivery.id).unwrap()).unwrap(), original_receipt);
+    }
 }
 
 #[test]

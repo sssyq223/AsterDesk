@@ -1,21 +1,15 @@
 import { useLayoutEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import type { UiMessage } from "@asterdesk/shared";
-import {
-  buildTranscriptEntries,
-  type AssistantActivityItem,
-} from "../../lib/assistant-turns";
+import { findSubagentConversation as findSelectedSubagent } from "../../lib/subagent-transcript";
 import {
   collectDelegationFailures,
   collectDelegationStatuses,
   collectDelegationTimings,
-  isDelegationActivityItem,
-  type DelegationActivityItem,
   type DelegationFailure,
   type SubagentOutcome,
   type SubagentTiming,
 } from "../../lib/subagent-topology";
-import { delegationIdForMessage, type SubagentPanelSelection } from "../../lib/subagent-panel";
+import { type SubagentPanelSelection } from "../../lib/subagent-panel";
 import { useAppStore } from "../../stores/app-store";
 import { useFollowScroll } from "../../hooks/use-follow-scroll";
 import { useTranscriptView } from "../../hooks/use-transcript-view";
@@ -25,31 +19,6 @@ import { DisclosureAnchorContext } from "../../lib/disclosure-anchor-context";
 import { TooltipButton } from "../ui";
 import { SubagentDetail } from "../ChatTranscript";
 import { ToolDetailSessionContext } from "../../lib/tool-detail-session-context";
-
-type SelectedSubagent = {
-  item: DelegationActivityItem;
-  turnActivityItems: AssistantActivityItem[];
-};
-
-function findSelectedSubagent(
-  messages: UiMessage[],
-  delegationId: string,
-): SelectedSubagent | null {
-  const { entries } = buildTranscriptEntries(messages);
-  for (const entry of entries) {
-    if (entry.kind !== "assistant-turn") continue;
-    const turnActivityItems = entry.parts.flatMap((part) =>
-      part.kind === "activity" ? part.items : [],
-    );
-    const item = turnActivityItems.find(
-      (candidate): candidate is DelegationActivityItem =>
-        isDelegationActivityItem(candidate) &&
-        delegationIdForMessage(candidate.message) === delegationId,
-    );
-    if (item) return { item, turnActivityItems };
-  }
-  return null;
-}
 
 export function SubagentPanel({ selection }: { selection: SubagentPanelSelection }) {
   const { t } = useTranslation();

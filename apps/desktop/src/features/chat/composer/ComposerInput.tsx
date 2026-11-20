@@ -28,7 +28,8 @@ export type ComposerInputProps = {
   composerAc: AutocompleteController;
   onPaste: (event: ClipboardEvent<HTMLDivElement>) => void;
   onAcceptCompletion: (index: number) => void;
-  onSubmit: (mode?: boolean | "immediate") => void;
+  /** `true` steers without releasing waits; `"yield"` also releases them. */
+  onSubmit: (mode?: boolean | "immediate" | "yield") => void;
   onInsertNewline: () => void;
   onInput: (source: string, caret: number) => void;
   onCompositionStart: () => void;
@@ -115,10 +116,14 @@ export function ComposerInput({
               onSubmit("immediate");
               return;
             }
+            // Alt+Enter is the explicit yield: the running turn releases its
+            // foreground tool waits and answers now, while the command itself
+            // keeps running. Idle, it is an ordinary send. Ctrl+Enter stays the
+            // ordinary steering shortcut and never releases a wait.
             if (event.key === "Enter" && event.altKey && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
               event.preventDefault();
               composerAc.close();
-              onSubmit(runActive);
+              onSubmit(runActive ? "yield" : false);
               return;
             }
             if (composerAc.open && event.key === "Escape") {

@@ -21,10 +21,12 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  const second={...receipt,id:'steer',createdAt:'2026-10-30T13:05:16',toolArgs:{action:'send',title:'补充测试验收标记'},toolResult:{details:{accepted:true,sessionId:'worker',messageId:'supplement'}}};
  const final=reply('followup','补充要求已转达给正在执行的原工作会话。');final.message.createdAt='2026-10-30T13:05:17';
  window.renderTimeTrial=(append=false)=>{const parts=[history,{kind:'activity',items:[{message:first}]},...(append?[{kind:'activity',items:[{message:second}]},final]:[])];const messages=parts.flatMap(p=>p.kind==='message'?[p.message]:p.items.map(i=>i.message));root.render(<AssistantTimeProvider messages={messages}><AssistantTurn entry={{kind:'assistant-turn',anchorId:'time-turn',messages,parts}} isActive={false}/></AssistantTimeProvider>)};
+ const guide={kind:'message',message:{id:'guidance',role:'user',steering:true,content:'省点token',createdAt:Date.now()}};
+ window.renderSteeringTrial=(settled=false,reload=false)=>{let parts=[{kind:'activity',items:[{message:{id:'busy',role:'tool',toolStatus:'running',content:''}}]},guide,...(settled?[reply('stopped','评审已停。')]:[])];if(reload)parts=JSON.parse(JSON.stringify(parts));root.render(<AssistantTurn key={reload?'reloaded':'live'} entry={{kind:'assistant-turn',anchorId:'steering-turn',parts}} isActive={!settled}/>)};
  window.renderTrial();`;
  const mocks={
  'react-i18next':`export const useTranslation=()=>({t:(key,p)=>({'sessionCollaboration.currentTask':'当前任务','sessionCollaboration.recentExchange':'最近往来','sessionCollaboration.result':'结果','sessionCollaboration.incomingFrom':'来自 助理','sessionCollaboration.outgoingTo':'发给 助理','sessionCollaboration.statusRunning':'进行中'}[key]||p?.defaultValue||key)});`,
- 'app-store':`const state={selectSession:()=>{},loadSessionDetail:()=>{},archivedSessions:[],modelBindings:[],activeProject:{},activeSessionId:'assistant',appSettings:{},sideAskPanels:{},setMessageThinkingExpanded:()=>{},showThinking:false,thinkingExpandedByDefault:false,copyMessage:()=>{},deleteMessage:()=>{},openSideAskPanel:()=>{},branchingMessageId:null};export const useAppStore=fn=>fn(state);`,
+ 'app-store':`const state={selectSession:()=>{},loadSessionDetail:()=>{},archivedSessions:[],modelBindings:[],activeProject:{},activeSessionId:'assistant',appSettings:{},sideAskPanels:{},pendingForkSessionIds:{},setMessageThinkingExpanded:()=>{},showThinking:false,thinkingExpandedByDefault:false,copyMessage:()=>{},deleteMessage:()=>{},openSideAskPanel:()=>{},branchingMessageId:null};export const useAppStore=fn=>fn(state);`,
  'api':`export const api={getSessionCollaboration:async()=>({currentTask:{messageId:'delivery',senderSession:{sessionId:'assistant',title:'私人助理'},preview:'唯一当前任务'},recentExchanges:window.onlyDuplicate?[{messageId:'delivery',peer:{title:'私人助理'},preview:'唯一当前任务'}]:[{messageId:'delivery',peer:{title:'私人助理'},preview:'唯一当前任务'},{messageId:'other',peer:{title:'旧会话'},preview:'独立历史消息',direction:'incoming'}],status:'running',createdSessions:[]})};`,
  'session-collaboration-reader':`export const observeSessionCollaboration=(s,m,fn)=>{fn({currentTask:{messageId:m,status:'running'},status:'running'});return()=>{}};`,
  'session-runtime':`export const sessionRuntime={subscribe:()=>()=>{}};`,
@@ -42,7 +44,7 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  mocks['assistant-turns'] += 'export const messageThinking=()=>undefined;';
  Object.assign(mocks, {
   'TurnProcess':'export const TurnProcess=()=>null;',
-  'MessageRow':`import React from 'react';export const MessageRow=({message})=><div className="reply">{message.content}</div>;`,
+  'MessageRow':`import React from 'react';export const MessageRow=({message})=><div className={'message-row '+message.role} data-row-role={message.role}><div className="message-col"><div className="message-bubble">{message.content}</div></div></div>;`,
   'Markdown':`import React from 'react';export const Markdown=({children,content})=><div>{children||content}</div>;`,
   'shared':'export const AssistantErrorMessage=()=>null,CopyButton=()=>null,MessageMeta=()=>null;',
   'TranscriptMenu':'export const useChatTextActions=()=>({});export const useTranscriptMenu=()=>()=>{};',
@@ -91,6 +93,21 @@ const {chromium}=require(path.join(scratch,'browser-check/node_modules/playwrigh
  const centered=await page.locator('.assistant-time-marker').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return Math.abs(r.x+r.width/2-innerWidth/2)<1}));
  assert.ok(centered.every(Boolean));
  await page.screenshot({path:dir+'/task-time-verified.png',fullPage:true});
+ await page.addStyleTag({content:fs.readFileSync(root+'/packages/chat-ui/src/messages.css','utf8')});
+ for(const [settled,reload] of [[false,false],[true,false],[true,true]]) {
+  await page.evaluate(([a,b])=>window.renderSteeringTrial(a,b),[settled,reload]);
+  await page.getByText('省点token',{exact:true}).waitFor();
+  assert.equal(await page.getByText('省点token',{exact:true}).count(),1);
+  assert.equal(await page.locator('.assistant-chat-replies > .message-row.user').count(),1);
+  assert.equal(await page.locator('.assistant-chat-bubble').filter({hasText:'省点token'}).count(),0);
+  if(settled) {
+   await page.getByText('评审已停。',{exact:true}).waitFor();
+   assert.equal(await page.evaluate(()=>!!(document.querySelector('.message-row.user').compareDocumentPosition(document.querySelector('.assistant-chat-bubble'))&Node.DOCUMENT_POSITION_FOLLOWING)),true);
+  }
+  const aligned=await page.locator('.assistant-chat-replies > .message-row.user').evaluate(row=>{const r=row.getBoundingClientRect(),p=row.parentElement.getBoundingClientRect(),c=row.querySelector('.message-col').getBoundingClientRect();return Math.abs(r.width-p.width)<1&&Math.abs(c.right-r.right)<1});
+  assert.equal(aligned,true);
+ }
+ await page.screenshot({path:dir+'/steering-visible.png',fullPage:true});
  assert.deepEqual(errors,[]);console.log(JSON.stringify({stableChipNode:true,stableChipY:after.y,uniqueCurrentTask:true,otherHistoryPreserved:true,emptyRecentSectionHidden:true,pageErrors:errors,screenshot:dir+'/verified.png'},null,2));
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

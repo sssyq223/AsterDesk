@@ -4,6 +4,7 @@ import type {
   SessionSummary,
 } from "@asterdesk/shared";
 import { api } from "../../lib/api";
+import { visibleAfterSessionDeletion } from "../../lib/session-deletion";
 import {
   rememberProject,
   removeRecentProject,
@@ -251,6 +252,7 @@ export function createProjectSlice({
   | "getVisibleSessions"
   | "getSortedProjects"
 > {
+  const pendingDeletes = new Map<string, Promise<void>>();
   return {
     activateProject: async (path, opts) => {
       const intent = opts?.navigationIntent ?? runtime.beginNavigationIntent();
@@ -571,13 +573,39 @@ export function createProjectSlice({
 
     deleteSession: async (id) => {
       if (!id) return;
-      await api.deleteSession(id);
-      clearLocalSessionState(
-        { get, set, runtime, manualSessionTitles, withoutRecordKey },
-        id,
-      );
-      persistCurrentSidebar(get);
-      await get().refreshSessions();
+      const pending = pendingDeletes.get(id);
+      if (pending) return pending;
+      if (get().sessionDeletionStates?.[id] === "deleted") return;
+      const originalIndex = get().sessions.findIndex(session => session.id === id);
+      const originalSession = get().sessions[originalIndex];
+      // Only hide the list row optimistically. Keep drafts, pins, transcript
+      // and active context intact until the host confirms durable deletion.
+      set(state => ({ sessionDeletionStates: { ...state.sessionDeletionStates, [id]: "pending" } }));
+      const deletion = (async () => {
+        try {
+          await api.deleteSession(id);
+        } catch (error) {
+          set(state => {
+            const sessions = [...state.sessions];
+            // A concurrent list refresh may have filtered the pending row.
+            // Restore only this summary, never a snapshot of unrelated state.
+            if (originalSession && !sessions.some(session => session.id === id)) {
+              sessions.splice(Math.min(originalIndex, sessions.length), 0, originalSession);
+            }
+            return { sessions, sessionDeletionStates: withoutRecordKey(state.sessionDeletionStates, id) };
+          });
+          throw error;
+        }
+        clearLocalSessionState(
+          { get, set, runtime, manualSessionTitles, withoutRecordKey }, id,
+        );
+        set(state => ({ sessionDeletionStates: { ...state.sessionDeletionStates, [id]: "deleted" } }));
+        persistCurrentSidebar(get);
+        // The authoritative delete already identifies exactly what changed.
+        // A full list reload needlessly delays active-session navigation.
+      })().finally(() => pendingDeletes.delete(id));
+      pendingDeletes.set(id, deletion);
+      return deletion;
     },
 
     setSessionSort: (sort) => {
@@ -778,12 +806,13 @@ export function createProjectSlice({
     getVisibleSessions: (options) => {
       const state = get();
       const includeArchived = options?.includeArchived ?? state.sessionView.archived;
+      const visibleSessions = visibleAfterSessionDeletion(state.sessions, state.sessionDeletionStates);
       const scoped =
         options && "projectPath" in options
-          ? state.sessions.filter((session) =>
+          ? visibleSessions.filter((session) =>
               sessionMatchesProject(session, options.projectPath),
             )
-          : state.sessions;
+          : visibleSessions;
       return sortSessions(
         scoped,
         state.sessionMeta,

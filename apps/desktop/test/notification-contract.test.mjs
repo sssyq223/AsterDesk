@@ -141,7 +141,7 @@ test("assistant native report announcements share store ID dedupe and never clai
   assert.match(handler, /const announceReport = useAppStore\.getState\(\)\.receiveNotification\(notification\)/);
   assert.match(handler, /if \(notification\.assistantReport && !announceReport\) return/);
   assert.match(handler, /const title = notification\.assistantReport\s*\? t\("notifications\.assistantReport"\)/);
-  assert.match(handler, /const body = notification\.assistantReport\s*\? t\("notifications\.viewReport"\)/);
+  assert.match(handler, /const body = notification\.assistantReport\s*\? t\("notifications\.assistantReportBody"\)/);
   assert.match(handler, /id: notification\.id/);
   assert.match(handler, /sessionId: notification\.sessionId/);
 });

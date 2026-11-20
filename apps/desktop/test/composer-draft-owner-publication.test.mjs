@@ -25,6 +25,10 @@ test('draft owner switch publishes text and attachments before later commit effe
     const pendingStates = [];
     vm.runInNewContext(effect, {
       draftKeyRef: key, valueRef: text, fileReferencesRef: refs,
+      referenceByTokenRef: { current: new Map() }, composingRef: { current: false },
+      pendingEditorCaretRef: { current: null }, ref: { current: null },
+      detachImageTokens(text, references, caret) { return { text, references, caret }; },
+      setComposing() {},
       draftKey: next, referenceSessionId: next, HOME_DRAFT_KEY: 'home',
       invalidatePromptEnhancement() {}, flushScheduledHomeDraftAdopt() {},
       persistDraft(owner) { persisted.push({ owner, text: text.current, refs: refs.current }); },

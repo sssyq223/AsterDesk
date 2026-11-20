@@ -54,6 +54,11 @@ import type {
 type RuntimeMap = Map<string, DesktopAgentRuntime>;
 
 const runtimes: RuntimeMap = new Map();
+// Cancellation/disposal must wait for restore/admission to finish, otherwise
+// an abort can miss a runtime still being constructed and it starts afterward.
+const startingSessions = new Map<string, Promise<unknown>>();
+const sessionRequests = new Map<string, number>();
+const startMethods = new Set(["agent.prompt", "agent.continue", "agent.executeApprovedPlan", "agent.compact"]);
 const hostProxy = new ParentHostProxy();
 const testRuntimeIds = new WeakMap<DesktopAgentRuntime, string>();
 function testRuntimeIdentity(sessionId: string) {
@@ -475,7 +480,7 @@ function classifiedRuntimeError(err: unknown) {
 // it to the renderer directly; re-emitting it here would duplicate the
 // permission dialog delivery).
 
-async function handle(method: string, params: any): Promise<unknown> {
+async function handle(method: string, params: any, admitted?: () => void): Promise<unknown> {
   switch (method) {
     case "sidecar.configure": {
       // Main owns host-core; sidecar only keeps config metadata.
@@ -602,6 +607,7 @@ async function handle(method: string, params: any): Promise<unknown> {
         { text: String(params.content ?? ""), attachments: params.attachments },
         expectedTurnId,
         params.message,
+        { yield: params.yield === true },
       );
     }
     case "agent.executeApprovedPlan": {
@@ -634,7 +640,11 @@ async function handle(method: string, params: any): Promise<unknown> {
     }
     case "agent.compact": {
       const runtime = await runtimeFor(params);
-      await runtime.compactManually();
+      const compaction = runtime.compactManually();
+      // Admission is complete once cancellation can reach the runtime. Never
+      // make abort/dispose wait for the provider's long compaction response.
+      admitted?.();
+      await compaction;
       return { accepted: true };
     }
     case "agent.abort": {
@@ -707,6 +717,21 @@ async function handle(method: string, params: any): Promise<unknown> {
         },
       };
     }
+    case "sidecar.releaseIdleSession": {
+      const sessionId = String(params.sessionId);
+      if ((sessionRequests.get(sessionId) ?? 0) > 1 || startingSessions.has(sessionId)) return { released: false };
+      if (sessionId.startsWith(NATIVE_PI_SESSION_PREFIX)) {
+        if (nativePiService().status(sessionId).status.isRunning) return { released: false };
+        nativePiService().dispose(sessionId);
+        return { released: true };
+      }
+      const runtime = runtimes.get(sessionId);
+      if (!runtime) return { released: true };
+      if (!runtime.canHibernate()) return { released: false };
+      runtimes.delete(sessionId);
+      await runtime.dispose();
+      return { released: true };
+    }
     case "agent.disposeSession": {
       const sessionId = String(params.sessionId);
       if (sessionId.startsWith(NATIVE_PI_SESSION_PREFIX)) {
@@ -742,8 +767,27 @@ readNdjsonLines(process.stdin, async (line) => {
   if (hostProxy.handleParentMessage(msg)) return;
 
   if (!msg.method || msg.id === undefined) return;
+  const sessionId = typeof msg.params?.sessionId === "string" ? msg.params.sessionId : undefined;
+  if (sessionId) sessionRequests.set(sessionId, (sessionRequests.get(sessionId) ?? 0) + 1);
+  let startup: Promise<unknown> | undefined;
+  let operation: Promise<unknown> | undefined;
+  let admitted: (() => void) | undefined;
   try {
-    const result = await handle(msg.method, msg.params ?? {});
+    if (sessionId && ["agent.abort", "agent.stop", "agent.disposeSession"].includes(msg.method)) {
+      await startingSessions.get(sessionId)?.catch(() => undefined);
+    }
+    if (sessionId && startMethods.has(msg.method)) {
+      if (startingSessions.has(sessionId)) {
+        throw Object.assign(new Error("session already has an active startup"), { errorCode: "AGENT_BUSY" });
+      }
+      startup = new Promise<void>((resolve) => { admitted = resolve; });
+      startingSessions.set(sessionId, startup);
+      operation = handle(msg.method, msg.params ?? {}, () => {
+        if (startingSessions.get(sessionId) === startup) startingSessions.delete(sessionId);
+        admitted?.();
+      });
+    }
+    const result = await (operation ?? handle(msg.method, msg.params ?? {}));
     respond(msg.id, result);
   } catch (err: any) {
     respond(msg.id, undefined, {
@@ -751,6 +795,14 @@ readNdjsonLines(process.stdin, async (line) => {
       message: err instanceof Error ? err.message : String(err),
       data: { errorCode: err.errorCode ?? "INTERNAL" },
     });
+  } finally {
+    admitted?.();
+    if (sessionId) {
+      if (startup && startingSessions.get(sessionId) === startup) startingSessions.delete(sessionId);
+      const remaining = (sessionRequests.get(sessionId) ?? 1) - 1;
+      if (remaining) sessionRequests.set(sessionId, remaining);
+      else sessionRequests.delete(sessionId);
+    }
   }
 });
 

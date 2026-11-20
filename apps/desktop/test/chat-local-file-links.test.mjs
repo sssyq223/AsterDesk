@@ -138,6 +138,39 @@ test("link nodes without a source span still resolve through their url", () => {
   assert.equal(untouched.children[1].url, "src/a.ts");
 });
 
+test("generated image destinations survive markdown without losing scratch paths", () => {
+  for (const destination of [
+    "C:/Users/test/.asterdesk/scratch/session/generated.png",
+    String.raw`C:\Users\test\.asterdesk\scratch\session\generated.png`,
+    "<C:/Users/test/.asterdesk/scratch/session/image with spaces.png>",
+    "file:///C:/Users/test/.asterdesk/scratch/session/generated.png",
+  ]) {
+    const source = `![Generated](${destination})`;
+    const node = { type: "image", url: "C:/damaged-by-markdown.png", position: { start: { offset: 0 }, end: { offset: source.length } } };
+    linkifyMdastTree({ type: "root", children: [node] }, "D:/unrelated-project", null, source);
+    const expected = destination.startsWith("file:") ? fileUrlToLocalPath(destination) : destination.replace(/^<|>$/g, "");
+    assert.equal(decodeLocalFileHref(node.url), expected);
+    assert.equal(chatUrlTransform(node.url), node.url);
+  }
+  assert.match(markdownSource, /src: \[\.\.\.\(defaultSchema\.protocols\?\.src \?\? \[\]\), LOCAL_FILE_HREF_SCHEME\]/);
+  assert.match(markdownSource, /const localRef = decodeLocalFileHref\(source\) \?\? rel \?\? attachmentRef/);
+});
+
+test("reference images preserve definition paths while remote and unsafe schemes stay unchanged", () => {
+  const path = String.raw`C:\Users\test\.asterdesk\scratch\generated.png`;
+  const source = `[image]: ${path} "Generated"`;
+  const definition = { type: "definition", url: "C:/damaged.png", position: { start: { offset: 0 }, end: { offset: source.length } } };
+  linkifyMdastTree({ type: "root", children: [definition] }, null, null, source);
+  assert.equal(decodeLocalFileHref(definition.url), path);
+  for (const url of ["https://example.org/a.png", "images/a.png", "javascript:alert(1)", "data:text/html,x"]) {
+    const image = { type: "image", url };
+    linkifyMdastTree({ type: "root", children: [image] }, null);
+    assert.equal(image.url, url);
+  }
+  assert.equal(chatUrlTransform("javascript:alert(1)"), "");
+  assert.equal(chatUrlTransform("data:text/html,x"), "");
+});
+
 test("a tooltip names the file the link opens", () => {
   assert.equal(displayPathFor("apps/a.ts", "D:\\AsterDesk"), "D:\\AsterDesk\\apps\\a.ts");
   assert.equal(displayPathFor("apps/a.ts", "/home/me/project"), "/home/me/project/apps/a.ts");

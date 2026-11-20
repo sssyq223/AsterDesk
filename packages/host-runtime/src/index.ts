@@ -1,5 +1,6 @@
 export * from "./host-process.js";
 export * from "./agent-sidecar.js";
+export * from "./session-sidecar-pool.js";
 export * from "./runtime-supervisor.js";
 export * from "./host-ports.js";
 export * from "./launch-resolver.js";

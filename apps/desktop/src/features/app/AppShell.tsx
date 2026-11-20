@@ -52,6 +52,7 @@ export function AppShell() {
     sidebarCollapsed,
     sidebarEntering,
     sidebarExiting,
+    sidebarTransferMainWidth,
     sidebarWidth,
     sidebarWidthMax,
     handleSidebarWidthChange,
@@ -293,10 +294,15 @@ export function AppShell() {
         !ready && "app-shell-boot",
         page === "settings" && ready && "settings-mode",
         sidebarCollapsed && "sidebar-collapsed",
+        sidebarTransferMainWidth !== null && (sidebarEntering || sidebarExiting) &&
+          presentedWorkPanelOpen && !workPanelExiting && !workPanelMaximized && "sidebar-space-transfer",
         workPanelMaximized && "work-panel-maximized",
         showSplash && "is-booting",
       )}
-      style={{ "--ds-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
+      style={{
+        "--ds-sidebar-width": `${sidebarWidth}px`,
+        "--sidebar-transfer-main-width": sidebarTransferMainWidth === null ? undefined : `${sidebarTransferMainWidth}px`,
+      } as CSSProperties}
       {...(workPanelMaximized ? { "data-work-panel-maximized": "true" } : {})}
     >
       <WallpaperBackground />

@@ -83,10 +83,10 @@ test("in-shell thumbnails wrap and scroll in compact viewports while dock height
 
 test("legacy thumbnail CSS cannot match the body-portaled preview dialog", () => {
   const css = readFileSync(new URL("../src/styles/composer.css", import.meta.url), "utf8");
-  const preview = readFileSync(new URL("../src/styles/composer-image-preview.css", import.meta.url), "utf8");
+  const preview = readFileSync(new URL("../src/styles/image-preview.css", import.meta.url), "utf8");
   const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
   assert.doesNotMatch(withoutComments, /(?:^|\})\s*\.composer-image-preview(?:\s+img)?\s*\{/);
   assert.match(css, /\.composer-image-previews\s*>\s*\.composer-image-preview\s*\{[^}]*width:\s*72px/);
   assert.match(css, /\.composer-image-previews\s*>\s*\.composer-image-preview\s+img\s*\{/);
-  assert.match(preview, /\.composer-image-preview\s*\{[^}]*position:\s*fixed;[^}]*width:\s*min\(78vw, 960px\);[^}]*height:\s*min\(78dvh, 720px\);/);
+  assert.match(preview, /\.image-preview\s*\{[^}]*position:\s*fixed;[^}]*width:\s*min\(78vw, 960px\);[^}]*height:\s*min\(78dvh, 720px\);/);
 });

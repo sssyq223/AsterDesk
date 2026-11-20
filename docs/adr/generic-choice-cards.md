@@ -20,6 +20,13 @@ Shared validation tests; runtime request/result roundtrip and unsafe-input rejec
 
 ## Presentation update: stacked preview and modal comparison
 
+Desktop scope correction (2026-11-10): the host explicitly selects inline choices
+for ordinary conversations, including non-project chats. Personal-assistant
+conversations may use the rich comparison presentation. Metadata alone must not
+promote a desktop question into the assistant layout. The shared renderer keeps
+its comparison default for existing remote callers and read-only decision
+receipts; the desktop Composer passes its established assistant presentation.
+
 Rich questions use a compact collapsed preview with decorative right-offset paper layers and candidate count. Opening the preview is explicit. A centered accessible dialog shows one candidate at a time with previous/next controls and position; long details may scroll internally, not stack all candidates vertically. Plain text questions keep their existing presentation.
 
 Navigation is separate from selection and submission. Closing with Escape or the close control dismisses the dialog, not the question; draft selections survive reopening for the same request. Custom answers, single/multiple selection and multi-question progression remain supported. The dialog must restore focus, contain keyboard focus, clean up background scroll locking and fit narrow viewports. Arrow shortcuts must not intercept editing controls. Decorative layers are not interactive. Reduced-motion preferences are respected.
@@ -49,3 +56,10 @@ This integration covers the desktop assistant presentation; ordinary Agent and r
 A settled decision receipt is a **content-width pill**, not a full-bleed card. It shares one geometry contract with the work/delegation receipt it sits beside: `border-radius: var(--radius-2xl)`, `9px 14px` padding, `var(--text-base)`, `9px` gap, `1px solid var(--ds-border-subtle)`, `var(--ds-bg-primary)` surface, and a `340px` cap on the title before ellipsis. Both rows derive their width from content, so the left edge is flush with the prose column and the right edge stops at the text.
 
 A `width: 100%` receipt is a defect: it makes a one-line acknowledgement paint across the whole transcript band and visually outweigh the prose it refers to. The live pending question in the Composer keeps its own full-width docked surface — that is a different object answering a different need, so the two must not be conflated when restyling either one.
+
+
+## Compact comparison with one scroll surface (2026-11-05)
+
+This supersedes the internal-detail scrolling/action-dock guidance above for both live questions and read-only receipts. The candidate title spans the reading surface; at viewport widths of at least 680px the contained image and description/facts/source occupy two stable columns. Narrower viewports stack them. Compact semantic-token spacing and a 200px image-height limit preserve the entire image with `object-fit: contain`, never crop it.
+
+The native dialog sizes to its content, remains centered and viewport-bounded, and alone scrolls when content is genuinely long or the viewport is short. Header, candidate detail and footer have natural heights and visible overflow, not independent scrollbars or fixed-height clipping. Side arrows stay beside the candidate and navigation resets the dialog's scroll position. Ordinary three/six-fact fixtures fit without scrolling at 1311x800 and 930x575; long content remains fully available through outer scrolling. Header-only question/close, immutable history, source isolation and current-candidate-only image privacy are unchanged.

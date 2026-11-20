@@ -1,5 +1,30 @@
 # 09. Logging and Observability
 
+## Opt-in transcript displacement diagnostics
+
+Launch with `--scroll-diagnostics` to capture the visible conversation throughout
+streaming and navigation. The retired `--performance-diagnostics` switch has no
+effect: CPU/memory sampling, RPC timers, long-task observers and browser probes
+are removed. Existing diagnostic files are not deleted.
+
+DOM mutations, resizes, scrolling, user input and window reveal schedule a
+coalesced 180 ms frame burst. Idle/hidden panes have no geometry frame loop.
+Records contain scroll offset, viewport/content height and position, bottom
+padding/gap, a stable message anchor's viewport/document position and height,
+input proximity, focus, loading/running flags and UUID session/message IDs.
+Anchor replacement increments a serial; never compare different serials as a
+single displaced message. No message text, paths, URLs or tool data are logged.
+This separates scrolling from layout shifts; it does not automatically diagnose
+the cause or alter scrolling behavior. A short frame burst may miss shifts that
+leave no DOM/resize/scroll signal; diagnostics themselves add geometry reads.
+
+Main allowlists fields and bounds writes. `logs/scroll-diagnostics.jsonl` rotates
+at 2 MiB with one `.1` backup (4 MiB total). Renderer buffers at most 80 samples
+and sends at most one batch concurrently, counting dropped samples if blocked.
+Flush occurs once a second and on disposal; exit/crash flushing is best effort.
+Removing the launch flag disables recording. Keep both log files and report the
+local time of a visible jump. Nothing is uploaded.
+
 ## 1. Goals
 
 1. Diagnose failures quickly.

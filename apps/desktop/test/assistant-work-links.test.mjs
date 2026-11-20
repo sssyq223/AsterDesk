@@ -21,14 +21,14 @@ test('queries, rejected/denied calls and malformed receipts never become task ch
 });
 test('only exact durable receipt controls state, never idle or another task completion',()=>{
  assert.equal(assistantWorkState({status:'completed',result:{messageId:'other',status:'completed'},recentExchanges:[]},'receipt-1'),'unknown');
- for(const status of ['queued','running','completed','failed','cancelled','interrupted'])assert.equal(assistantWorkState({result:{messageId:'receipt-1',status},recentExchanges:[]},'receipt-1'),status);
+ for(const status of ['queued','running','completed','failed','cancelled','interrupted'])assert.equal(assistantWorkState({result:{messageId:'receipt-1',status},recentExchanges:[]},'receipt-1'),status === 'completed' ? 'returned' : status);
 });
 test('durable read restores older tasks with one narrow Host lookup, no live worker read',async()=>{
  for(const status of ['queued','running','completed','failed','cancelled','interrupted']){
   const calls=[];
   const host={call:async(method,args)=>{calls.push([method,args]);return {message:{id:'receipt-1',targetSessionId:'worker',targetTitle:'Document check',status,content:'private instructions',result:'private report'}};}};
   const summary=await readSessionCollaboration(host,{call(){throw Error('must not query newest turn');}},'worker','receipt-1');
-  assert.equal(assistantWorkState(summary,'receipt-1'),status);
+  assert.equal(assistantWorkState(summary,'receipt-1'),status === 'completed' ? 'returned' : status);
   assert.equal(JSON.stringify(summary).includes('private'),false);
   assert.deepEqual(calls,[['session.collaboration.message',{messageId:'receipt-1'}]]);
  }
@@ -107,7 +107,7 @@ test('queued and terminal receipt reads never consult the live runtime',async()=
  for(const status of ['queued','completed','failed','cancelled','interrupted']) {
   const f=retryFixture();f.message.status=status;f.summary.currentTask.status=status;
   let reads=0;f.sidecar.call=async()=>{reads++;return {status:f.live};};
-  const value=await f.read('receipt-1');assert.equal(value.activity,undefined);assert.equal(assistantWorkState(value,'receipt-1'),status);assert.equal(reads,0);
+  const value=await f.read('receipt-1');assert.equal(value.activity,undefined);assert.equal(assistantWorkState(value,'receipt-1'),status === 'completed' ? 'returned' : status);assert.equal(reads,0);
  }
 });
 test('general status does not attach retry to a settled or absent current task',async()=>{
@@ -126,8 +126,30 @@ test('runtime read failure preserves durable outcomes and Host validation still 
 test('card retry hint is bound to receipt and never overrides settled or paused outcomes',()=>{
  const activity={state:'retrying',messageId:'receipt-1',turnId:'turn-1'};
  for(const status of ['queued','completed','failed','cancelled','interrupted']) {
-  assert.equal(assistantWorkState({result:{messageId:'receipt-1',status},activity,recentExchanges:[]},'receipt-1'),status);
+  assert.equal(assistantWorkState({result:{messageId:'receipt-1',status},activity,recentExchanges:[]},'receipt-1'),status === 'completed' ? 'returned' : status);
  }
  assert.equal(assistantWorkState({result:{messageId:'receipt-1',status:'completed',taskOutcome:{state:'paused'}},activity,recentExchanges:[]},'receipt-1'),'paused');
  assert.equal(assistantWorkState({result:{messageId:'receipt-1',status:'running'},activity:{...activity,messageId:'new-task'},recentExchanges:[]},'receipt-1'),'running');
+});
+
+
+test('returned reports are not acceptance or confirmation evidence, regardless of prose', () => {
+ for (const text of ['Blocked: please answer these questions', 'Waiting for user confirmation', 'Review passed; accepted; completed']) {
+  const summary = {sessionId:'worker',status:'completed',result:{messageId:'receipt-1',status:'completed',text},recentExchanges:[]};
+  assert.equal(assistantWorkState(summary,'receipt-1'),'returned');
+  assert.equal(summary.result.status,'completed'); // presentation never rewrites durable transport state
+ }
+});
+test('stale and unrelated summary business hints cannot promote or pause an exact receipt', () => {
+ const summary = {sessionId:'worker',status:'waiting_permission',
+  currentTask:{messageId:'new-task',status:'completed',taskOutcome:{state:'paused'}},
+  result:{messageId:'new-task',status:'completed',text:'Accepted after review'},
+  recentExchanges:[{messageId:'receipt-1',status:'completed',preview:'Awaiting confirmation'}]};
+ assert.equal(assistantWorkState(summary,'receipt-1'),'returned');
+ assert.equal(assistantWorkState(summary,'missing'),'unknown');
+ summary.recentExchanges[0].taskOutcome = {state:'paused'};
+ assert.equal(assistantWorkState(summary,'receipt-1'),'paused');
+ // An exact result wins over a conflicting historical summary row.
+ summary.result = {messageId:'receipt-1',status:'completed'};
+ assert.equal(assistantWorkState(summary,'receipt-1'),'returned');
 });

@@ -383,21 +383,35 @@ export function registerSessionIpc({
       });
     }
     if (!host) throw new Error("host unavailable");
-    const res = await host.call("session.delete", { id });
-    releaseBrowserSession?.(id);
-    await persistenceOutbox.dropSession(id);
-    // Drop the session's pi-agent so a later session with the same id (or a
-    // stale runtime) can't answer with this session's context.
-    if (sidecar) {
-      sidecar.clearProjectInstructionRoot(id);
-      sidecar.clearVendorAuthBindings(id);
-      await sidecar
-        .call("agent.disposeSession", { sessionId: id })
-        .catch(() => undefined);
+    const started = performance.now();
+    let stage = "host";
+    let checkpoint = started;
+    const timings: Record<string, number> = {};
+    const finishStage = () => { const now = performance.now(); timings[`${stage}Ms`] = now - checkpoint; checkpoint = now; };
+    try {
+      const res = await host.call("session.delete", { id });
+      finishStage(); stage = "browser";
+      releaseBrowserSession?.(id);
+      finishStage(); stage = "outbox";
+      await persistenceOutbox.dropSession(id);
+      finishStage(); stage = "runtime";
+      // Drop the session's pi-agent so a later session with the same id (or a
+      // stale runtime) can't answer with this session's context.
+      if (sidecar) {
+        sidecar.clearProjectInstructionRoot(id);
+        sidecar.clearVendorAuthBindings(id);
+        await sidecar
+          .call("agent.disposeSession", { sessionId: id })
+          .catch(() => undefined);
+      }
+      finishStage(); stage = "complete";
+      sessionProjects.delete(id);
+      logger.app("session", "info", "session deleted", { sessionId: id });
+      return res;
+    } finally {
+      if (stage !== "complete") finishStage();
+      logger.app("session", "info", "session delete timing", { sessionId: id, data: { stage, ...timings, totalMs: performance.now() - started } });
     }
-    sessionProjects.delete(id);
-    logger.app("session", "info", "session deleted", { sessionId: id });
-    return res;
   });
   handle(IPC.invoke.sessionRename, async (id: string, title: string) => {
     if (id.startsWith("native-pi:")) {

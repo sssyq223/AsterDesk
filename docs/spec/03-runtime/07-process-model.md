@@ -9,7 +9,8 @@ AsterDesk.app
 ├── Electron Main
 │   ├── Renderer (React UI)
 │   ├── Rust host-core sidecar
-│   └── Node pi agent sidecar
+│   ├── Node pi control sidecar (sessionless configuration/discovery)
+│   └── Node pi session workers (one independent process per loaded session)
 ```
 
 ## 2. Ownership
@@ -20,6 +21,21 @@ AsterDesk.app
 | Renderer | UI only |
 | Rust host-core | DB, tools, permissions, immutable Plan/Goal artifacts/`plan_approvals` execution fields, shell catalog, plugin host services, secrets adapters |
 | Node pi sidecar | pi agent loop, provider streaming, tool-call planning |
+
+Desktop execution uses `SessionSidecarPool`: each loaded session has its own
+Node/V8 process and host-owned session identity. A worker crash fails only its
+pending requests and interrupts only its owning session. Other workers keep
+their processes and in-flight work. Recreating a worker restores durable
+context/configuration; it never automatically replays the crashed prompt or
+tool side effects. Idle workers may be released only after the runtime confirms
+it has no live or pending work. Native/headless transport compatibility remains
+separate from the desktop pool.
+
+This is process fault containment, not protection from machine-wide memory
+exhaustion or a shared host-core/main-process failure. Image input remains
+structured; display text must not serialize a second copy of image Base64.
+Test launches must isolate both `ASTERDESK_DATA_DIR` and Electron
+`--user-data-dir`.
 
 ## 3. Boot order
 

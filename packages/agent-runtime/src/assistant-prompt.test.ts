@@ -35,3 +35,46 @@ describe("assistant memory freshness guidance", () => {
     expect(ASSISTANT_COORDINATOR_PROMPT).toContain("New information from the user takes precedence over older records");
   });
 });
+
+
+describe("assistant clarification and acceptance contract", () => {
+  it("requires understanding and bounded worker clarification before a user decision", () => {
+    for (const rule of [
+      "Do not merely replace technical words with simpler words",
+      "ask the relevant worker for a bounded clarification first",
+      "established facts versus assumptions",
+      "Multiple candidates are not automatically competing versions with only one valid choice",
+      "Use at most two focused clarification attempts per unresolved issue",
+      "Do not ask the user to interpret internal file formats",
+      "preserve the original scope until a change is approved",
+      "without pretending to have verified its report",
+    ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
+  });
+
+  it("requires modality-matched review instead of promoting worker completion to acceptance", () => {
+    for (const rule of [
+      "Treat a completed worker turn as feedback received",
+      "independent reviewer able to open the actual images",
+      "inspect every agreed view",
+      "explicit uninspected views",
+      "an executor's self-review are not independent visual acceptance",
+      "inability to inspect images remains an unmet criterion",
+    ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
+  });
+
+  it("reconciles manual continuation without inventing provenance or replaying work", () => {
+    for (const rule of [
+      "An interrupted receipt covers its original turn only",
+      "Later ordinary user turns in the same worker do not automatically continue that receipt",
+      "read-only reconciliation if authorized and necessary",
+      "identify the later report separately as pending verification",
+      "Do not silently replay interrupted execution",
+      "what is user-reported versus independently verified",
+      "A restart interruption notification is a failure-state update",
+      "do not dispatch, replay, or start review solely because that notification arrived",
+      "A user-confirmed manual-continuation hand-back is separate evidence pending verification",
+      "respect any newer user stop or pause",
+      "Neither a recovery notification nor hand-back can override a user cancellation",
+    ]) expect(ASSISTANT_COORDINATOR_PROMPT).toContain(rule);
+  });
+});

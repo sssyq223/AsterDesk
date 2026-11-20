@@ -74,5 +74,5 @@ test('paused business outcome does not falsify execution status', async()=>{
  assert.equal(assistantWorkState({result,recentExchanges:[]},'task'),'paused');
  for(const status of ['running','cancelled','failed','interrupted']) assert.equal(assistantWorkState({result:{...result,status},recentExchanges:[]},'task'),status);
  assert.equal(assistantWorkState({result:{messageId:'next',status:'running'},recentExchanges:[result]},'task'),'paused');
- assert.equal(assistantWorkState({result:{messageId:'task',status:'completed',text:'paused'},recentExchanges:[]},'task'),'completed');
+ assert.equal(assistantWorkState({result:{messageId:'task',status:'completed',text:'paused'},recentExchanges:[]},'task'),'returned');
 });

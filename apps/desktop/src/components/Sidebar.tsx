@@ -20,6 +20,7 @@ import { api } from "../lib/api";
 import { assistantIdentityIds, ordinarySidebarSessions } from "../lib/sidebar-assistant-identity";
 import { unreadAssistantReports } from "../lib/notification-inbox";
 import { SessionHoverCard } from "../features/sessions/SessionHoverCard";
+import { visibleAfterSessionDeletion } from "../lib/session-deletion";
 import { useSessionHoverCard } from "../features/sessions/useSessionHoverCard";
 import { isDefaultSessionTitle, useAppStore } from "../stores/app-store";
 import {
@@ -262,7 +263,9 @@ export function Sidebar({
   onAnimationEnd?: ReactAnimationEventHandler<HTMLElement>;
 }) {
   const { t } = useTranslation();
-  const sessions = useAppStore((s) => s.sessions);
+  const allSessions = useAppStore((s) => s.sessions);
+  const sessionDeletionStates = useAppStore((s) => s.sessionDeletionStates);
+  const sessions = useMemo(() => visibleAfterSessionDeletion(allSessions, sessionDeletionStates), [allSessions, sessionDeletionStates]);
   const activeSessionId = useAppStore((s) => s.activeSessionId);
   const selectingSessionId = useAppStore((s) => s.selectingSessionId);
   const workspace = useAppStore((s) => s.workspace);
@@ -1353,7 +1356,10 @@ export function Sidebar({
       : undefined;
     try {
       await deleteSessionAction(session.id);
-      if (wasActive) {
+      const current = useAppStore.getState();
+      // A slow cleanup must not navigate away from a conversation the user
+      // opened while the deletion was pending.
+      if (wasActive && !current.activeSessionId && !current.selectingSessionId && current.page === "chat") {
         if (next) await selectProjectSession(next);
         else await newSession({ projectPath: session.projectPath ?? null });
       }

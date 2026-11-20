@@ -23,12 +23,13 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       {option:'Plan B · Independent',description:'A flexible alternative with fewer check-ins. '+ 'Long demo detail for scrolling and comparison. '.repeat(10),imageUrl:'https://fixture.invalid/broken.png',facts:Array.from({length:6},(_,i)=>({label:'Detail '+(i+1),value:'Unverified demo information. '.repeat(5)}))}
     ]};
     const app=createRoot(document.getElementById('root')); let n=0,request,disabled=false,mode;
-    function render(){ app.render(<><QuestionCard request={request} disabled={disabled} t={t}
+    function render(){ app.render(<><QuestionCard request={request} disabled={disabled} t={t} presentation={mode==='inline'?'inline':'comparison'}
       onSubmit={async answers=>{window.answers.push(answers); if(mode==='pending')await new Promise((resolve,reject)=>{window.settle={resolve,reject}}); if(window.failNext){window.failNext=false;throw Error('Demo submission failed')}}}
       onError={error=>{window.submitErrors.push(error.message);render()}}/>{window.submitErrors.length>0&&<p role="alert">{window.submitErrors.at(-1)}</p>}</>); }
     window.renderCase=(value='single')=>{mode=value;window.answers=[];window.submitErrors=[];disabled=false;
       const question=value==='legacy'?{question:'A text-only question',options:q.options}:value==='unsafe'?{...q,optionDetails:[{option:q.options[0],description:'Unsafe image is stripped',imageUrl:'http://fixture.invalid/unsafe.png',sourceUrl:'javascript:alert(1)'}]}:{...q,multiSelect:value==='multi'};
       if(value==='readOnly')question.optionDetails=q.optionDetails.map((detail,i)=>i===0?{...detail,imageUrl:'https://fixture.invalid/read-only.png'}:detail);
+      if(value==='six')question.optionDetails=q.optionDetails.map((detail,i)=>i===0?{...detail,facts:[...detail.facts,{label:'Review',value:'After one week'},{label:'Availability',value:'Check with provider'},{label:'Status',value:'Demo data only'}]}:detail);
       request={requestId:String(++n),questions:value==='empty'?[]:value==='questions'?[question,{...q,question:'Choose a follow-up — demo data'}]:[question]};render();};
     window.setDisabled=value=>{disabled=value;render()};
     window.changeQuestions=()=>{request={...request,questions:[{...q,question:'Updated question — demo data'}]};render()};
@@ -83,23 +84,36 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       return r.top >= Math.max(0, d.top) && r.bottom <= Math.min(innerHeight, d.bottom) &&
         r.left >= d.left && r.right <= d.right && e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     });
-    const checkLayout = async () => {
+    const checkLayout = async ({ compact = false } = {}) => {
+      await page.locator('dialog').evaluate(e => { e.scrollTop = 0; });
       const layout = await page.evaluate(() => {
         const dialog = document.querySelector('dialog'), detail = document.querySelector('.asktool-candidate-detail'), footer = document.querySelector('.asktool-dialog-footer');
         const d = dialog.getBoundingClientRect(), f = footer.getBoundingClientRect(), c = detail.getBoundingClientRect();
         const arrows = [...dialog.querySelectorAll('.asktool-candidate-nav > button')].map(e => e.getBoundingClientRect());
+        const image = detail.querySelector('.asktool-choice-image'), copy = detail.querySelector('.asktool-choice-copy');
+        const i = image?.getBoundingClientRect(), text = copy?.getBoundingClientRect();
+        const nested = [...dialog.querySelectorAll('.asktool-candidate-detail, .asktool-choice-content, .asktool-choice-copy, .asktool-dialog-footer, h2')];
         return { x: d.x, right: d.right, y: d.y, bottom: d.bottom, footerBottom: f.bottom, footerTop: f.top,
           detailBottom: c.bottom, width: innerWidth, height: innerHeight,
+          outerScroll: dialog.scrollHeight > dialog.clientHeight,
+          nestedOverflow: nested.some(e => e.scrollHeight > e.clientHeight + (e === detail ? 0 : 1) || getComputedStyle(e).overflowY !== 'visible'),
+          hasImage: !!image, twoColumns: !!i && i.right <= text.left && Math.abs(i.top - text.top) <= 1,
+          stacked: !!i && i.bottom <= text.top,
+          imageFit: image?.querySelector('img') ? getComputedStyle(image.querySelector('img')).objectFit : null,
           sideNavigation: arrows.length === 2 && arrows[0].right <= c.left && arrows[1].left >= c.right && arrows.every(a => a.top >= c.top && a.bottom <= c.bottom),
           headerChildren: [...dialog.querySelector('.asktool-dialog-heading').children].map(e => e.tagName),
-          overflow: dialog.scrollWidth > dialog.clientWidth || detail.scrollWidth > detail.clientWidth || footer.scrollWidth > footer.clientWidth,
+          overflow: [dialog, ...nested].some(e => e.scrollWidth > e.clientWidth + 1),
           pageOverflow: document.documentElement.scrollWidth > innerWidth,
           background: getComputedStyle(dialog).backgroundColor, type: getComputedStyle(dialog.querySelector('h2')).fontSize,
           border: getComputedStyle(dialog.querySelector('.asktool-option')).borderTopWidth };
       });
       assert.ok(layout.x >= 0 && layout.right <= layout.width && layout.y >= 0 && layout.bottom <= layout.height + 1, JSON.stringify(layout));
       assert.ok(Math.abs((layout.x + layout.right) / 2 - layout.width / 2) <= 1 && Math.abs((layout.y + layout.bottom) / 2 - layout.height / 2) <= 1, 'viewport centered: ' + JSON.stringify(layout));
-      if (layout.height > 480) assert.ok(layout.footerBottom <= layout.bottom + 1 && layout.detailBottom <= layout.footerTop + 1, JSON.stringify(layout));
+      assert.ok(layout.detailBottom <= layout.footerTop + 1, 'natural content never overlaps footer');
+      assert.equal(layout.nestedOverflow, false, 'no nested scrolling or clipping: ' + JSON.stringify(layout));
+      if (compact && layout.width >= 930 && layout.height >= 575) assert.equal(layout.outerScroll, false, 'typical details fit without scrolling: ' + JSON.stringify(layout));
+      if (layout.hasImage) assert.equal(layout.width >= 680 ? layout.twoColumns : layout.stacked, true, JSON.stringify(layout));
+      if (layout.imageFit) assert.equal(layout.imageFit, 'contain');
       assert.equal(layout.sideNavigation, true, JSON.stringify(layout));
       assert.deepEqual(layout.headerChildren, ['H2', 'BUTTON'], 'question and close only; no top navigation strip');
       assert.equal(layout.overflow, false); assert.equal(layout.pageOverflow, false);
@@ -107,6 +121,7 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       for (const control of await page.locator('dialog .asktool-dialog-footer button').all()) {
         await control.scrollIntoViewIfNeeded(); assert.equal(await reachable(control), true, await control.innerText());
       }
+      if (layout.outerScroll) assert.ok(await page.locator('dialog').evaluate(e => e.scrollTop > 0), 'footer reached using whole-dialog scroll');
       return layout;
     };
     for (const [width, height] of [[1311, 800], [930, 575], [390, 600], [700, 320]]) for (const theme of ['light', 'dark']) {
@@ -114,6 +129,15 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       const before = images;
       await page.goto('file:///' + dir.replaceAll('\\', '/') + '/index.html');
       await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+      await page.locator('.asktool-stack-front').waitFor();
+      await page.evaluate(() => window.renderCase('inline'));
+      await page.getByRole('radio', { name: 'Plan A · Guided', exact: true }).waitFor();
+      assert.equal(await page.locator('dialog, img, .asktool-stack-front').count(), 0);
+      assert.equal(images, before, 'ordinary inline choices never load rich images');
+      await page.getByRole('radio', { name: 'Plan A · Guided', exact: true }).click();
+      await button('Submit answers').click();
+      assert.deepEqual(await answers(), [[['Plan A · Guided']]]);
+      await page.evaluate(() => window.renderCase('single'));
       await page.locator('.asktool-stack-front').waitFor();
       assert.equal(await page.locator('dialog, img, .asktool-choice-content').count(), 0);
       assert.equal(await page.locator('.asktool-stack-layer').count(), 2);
@@ -144,13 +168,25 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       await link.evaluate(e => e.addEventListener('click', event => event.preventDefault())); await link.click();
       assert.equal(await page.getByRole('radio', { name: 'Plan A · Guided', exact: true }).getAttribute('aria-checked'), 'false');
       await page.getByRole('radio', { name: 'Plan A · Guided', exact: true }).click(); assert.deepEqual(await answers(), []);
-      results.push({ width, height, theme, layout: await checkLayout() });
+      results.push({ width, height, theme, layout: await checkLayout({ compact: true }) });
       await page.locator('.asktool-candidate-detail').evaluate(e => { e.scrollTop = 0; e.closest('dialog').scrollTop = 0; });
       await page.screenshot({ path: path.join(dir, `dialog-${width}-${theme}.png`) });
+      await button('Submit answers').focus();
+      assert.equal(await button('Submit answers').evaluate(e => e === document.activeElement), true);
       await page.keyboard.press('ArrowRight');
       await page.getByRole('heading', { name: 'Plan B · Independent', exact: true }).waitFor();
       assert.equal(await page.locator('.asktool-candidate-detail').count(), 1);
       await page.getByText('Image unavailable', { exact: true }).waitFor();
+      const focusAfterNavigation = await page.evaluate(() => {
+        const active = document.activeElement, rect = active.getBoundingClientRect(), dialog = active.closest('dialog');
+        const bounds = dialog?.getBoundingClientRect();
+        return { heading: active.matches('.asktool-candidate-detail h3'), tabIndex: active.tabIndex,
+          visible: !!bounds && rect.bottom > Math.max(0, bounds.top) && rect.top < Math.min(innerHeight, bounds.bottom) &&
+            rect.right > Math.max(0, bounds.left) && rect.left < Math.min(innerWidth, bounds.right), scrollTop: dialog?.scrollTop };
+      });
+      assert.deepEqual(focusAfterNavigation, { heading: true, tabIndex: -1, visible: true, scrollTop: 0 }, 'footer focus is repaired after navigating to oversized content');
+      assert.deepEqual(await answers(), [], 'focus repair never submits');
+      results.push({ width, height, theme, footerFocusNavigation: focusAfterNavigation });
       assert.equal(images, before + 2, 'navigation automatically requests only the next image');
       assert.equal(imageRequests.at(-1).url, 'https://fixture.invalid/broken.png');
       assert.equal(await button('Load image').count(), 0);
@@ -161,10 +197,24 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       assert.equal(await button('Submit answers').isEnabled(), true);
       await button('Next choice').click(); assert.equal(await button('Next choice').isDisabled(), true);
       assert.equal(await page.locator('.asktool-candidate-detail').evaluate(e => e === document.activeElement), true);
-      await page.keyboard.press('ArrowLeft'); await page.getByRole('heading', { name: 'Plan B · Independent', exact: true }).waitFor();
-      const footerBefore = await page.locator('.asktool-dialog-footer').boundingBox();
+      const shortLayout = await page.locator('dialog').evaluate(e => ({ height: e.getBoundingClientRect().height, scroll: e.scrollHeight > e.clientHeight, images: e.querySelectorAll('img').length }));
+      assert.equal(shortLayout.images, 0);
+      if (width >= 930) { assert.ok(shortLayout.height < 300, 'short no-image candidate stays content-sized'); assert.equal(shortLayout.scroll, false); }
+      results.push({ width, height, theme, shortNoImage: shortLayout });
+      await button('Submit answers').focus();
+      await page.keyboard.press('ArrowLeft'); const longHeading = page.getByRole('heading', { name: 'Plan B · Independent', exact: true }); await longHeading.waitFor();
+      assert.equal(await longHeading.evaluate(e => e === document.activeElement), true, 'left navigation repairs hidden footer focus too');
+      assert.equal(await reachable(longHeading), true);
+      assert.deepEqual(await answers(), []);
+      await button('Close choices').focus();
+      await page.keyboard.press('ArrowLeft'); await page.getByRole('heading', { name: 'Plan A · Guided', exact: true }).waitFor();
+      assert.equal(await button('Close choices').evaluate(e => e === document.activeElement), true, 'visible focus is not moved');
+      await page.keyboard.press('ArrowRight'); await longHeading.waitFor();
+      assert.equal(await button('Close choices').evaluate(e => e === document.activeElement), true, 'visible close focus survives long candidate');
+      results.push({ width, height, theme, long: true, layout: await checkLayout() });
+      assert.ok(await page.locator('dialog').evaluate(e => e.scrollHeight > e.clientHeight), 'genuinely long content scrolls at dialog level');
       await page.locator('.asktool-candidate-detail').evaluate(e => { e.scrollTop = e.scrollHeight; });
-      assert.deepEqual(await page.locator('.asktool-dialog-footer').boundingBox(), footerBefore);
+      assert.equal(await page.locator('.asktool-candidate-detail').evaluate(e => e.scrollTop), 0, 'detail is not a scroll container');
       await page.screenshot({ path: path.join(dir, `long-detail-${width}-${theme}.png`) });
       await page.keyboard.press('Escape'); assert.equal(await page.locator('dialog').count(), 0);
       assert.equal(await page.locator('.asktool-stack-front').evaluate(e => e === document.activeElement), true);
@@ -185,6 +235,19 @@ const { chromium } = require(process.env.ASTERDESK_PLAYWRIGHT_PATH || path.join(
       assert.deepEqual(await answers(), []);
       await button('Submit answers').click(); assert.deepEqual(await answers(), [[['Plan A · Guided']]]);
       assert.equal(await button('Submitting…').isDisabled(), true);
+      for (const mode of ['six', 'multi', 'custom']) {
+        await fresh(mode); await open();
+        await page.waitForFunction(() => document.querySelector('img')?.naturalWidth > 0);
+        if (mode === 'multi') await page.getByRole('checkbox', { name: 'Plan A · Guided', exact: true }).click();
+        if (mode === 'custom') {
+          await page.getByRole('radio', { name: 'Enter another answer', exact: true }).click();
+          await page.getByRole('textbox').fill('A custom demo approach');
+        }
+        results.push({ width, height, theme, mode, layout: await checkLayout({ compact: mode === 'six' }) });
+        await page.locator('dialog').evaluate(e => { e.scrollTop = 0; });
+        await page.screenshot({ path: path.join(dir, `${mode}-${width}-${theme}.png`) });
+        await button('Close choices').click();
+      }
     }
     await fresh('multi'); await open();
     await page.getByRole('checkbox', { name: 'Plan A · Guided', exact: true }).click();

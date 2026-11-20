@@ -16,6 +16,7 @@
 | `Cmd/Ctrl + N` | New chat/session | Global |
 | `Cmd/Ctrl + O` | Open project | Global |
 | `Alt + Shift + W` | Show or hide the window (toggle) | OS-global (D439); hides to the tray, never quits |
+| `Cmd/Ctrl + Alt + T` | Toggle main-window always-on-top | App renderer focused, including composer; customizable; repeated keydown ignored |
 | `Cmd/Ctrl + ,` | Open settings | Global |
 | `Cmd/Ctrl + B` | Toggle sidebar | Global |
 | `Cmd/Ctrl + J` | Toggle work panel | Global; active session |
@@ -25,6 +26,11 @@
 | `Cmd/Ctrl + K` | Open command palette | Global |
 
 ### 1.2 Conversation context shortcuts
+
+Window pinning has no titlebar button. A toast confirms pinned/unpinned state;
+it does not move focus, interrupt tasks, or change visibility. It lasts for the
+current window lifetime and resets on application restart. macOS temporary
+window-recovery pinning must not clear an explicit user pin.
 
 | Shortcut | Action | Context |
 |---|---|---|
@@ -306,7 +312,7 @@ may be retained while exactly one workspace supplies the visible shell context.
   the newest selection to project the visible workspace, transcript, run state,
   navigation history, and work-panel context.
 - The chat surface retains one pane per session, keyed by session id and bounded
-  to three (the visible pane plus the two most recent). Hidden panes stay mounted
+  to four (the visible pane plus the three most recent). Hidden panes stay mounted
   and inert — `visibility: hidden` plus `content-visibility: hidden`, never
   `display: none`, which would discard their scroll offset — and each pane keeps
   its own scroll position for its lifetime. Switching to a session that still has
@@ -506,7 +512,7 @@ may be retained while exactly one workspace supplies the visible shell context.
   deleting tabs.
 - On every platform, opening and collapsing the visible panel change only the
   internal flex allocation; native window bounds remain unchanged. The inner
-  divider updates the renderer-owned panel target from 244px upward, capped by
+  divider updates the renderer-owned panel target from 360px upward, capped by
   the live three-column budget, while native window edges resize only the fixed
   application window (ADR 0151).
 - No tool result creates or activates a work-panel tab. Review opens only from
@@ -609,6 +615,12 @@ may be retained while exactly one workspace supplies the visible shell context.
 
 ### Message deletion confirmation
 
+- Received cross-session task, message and completion rows expose the same
+  edit/delete controls and context menu as human prompts. Editing resends a new
+  human prompt and archives the original attributed branch for revision browsing;
+  completion reports start with their readable text, not their transport JSON.
+  Deletion removes the received round locally, without revoking delivery or
+  changing the source session. Running and read-only guards still apply.
 - Both the message action button and its context-menu Delete item open the same
   application-owned modal, titled "Delete message", with localized Confirm and
   Cancel buttons. Opening, Cancel, Escape, and backdrop dismissal never delete.
@@ -686,7 +698,14 @@ may be retained while exactly one workspace supplies the visible shell context.
   Warm reveals and background refreshes must not conceal already readable rows.
   Older-page loading preserves the current body and its reading anchor. These
   rules supersede the historical D287 entry veil behavior.
-- Auto-scroll to bottom on each new token group (throttled: check every 100ms, not every token)
+- Reconcile each committed token group through the existing scroll owner before
+  paint. A temporary streamed-body shrink must restore submitted answer reserve
+  and its offset in the same commit, rather than expose a browser-clamped offset
+  until a queued frame repairs it. Child-only Markdown DOM commits reconcile at
+  the mutation checkpoint; geometry-only changes retain resize observation.
+  Attribute writes by the scroll owner must not trigger a mutation feedback loop.
+  Hidden panes, search windows, disclosure anchors and manual reading keep their
+  existing ownership rules; this does not add a second scroll controller.
 - While submitted answer space remains, a wheel/touch/key/scrollbar gesture
   with the live tail still visible adopts the reader's chosen viewport offset.
   Keep that offset as output consumes the remaining space, then hand off to
@@ -727,6 +746,21 @@ may be retained while exactly one workspace supplies the visible shell context.
   use ordinary ink; hidden nested rows pause the animation. Reduced-motion and
   forced-colors modes keep static readable text. Model waiting and thinking
   states do not inherit the tool animation.
+
+- Image-viewing tools (`ViewImage` / `view_image`) use a dedicated viewing action
+  and the stacked-images glyph at the ordinary tool-row size and stroke weight.
+  Running and completed labels distinguish "Viewing image" from "Viewed image";
+  standalone rows, collapsed summaries and subagent activity reuse this mapping.
+  File-path summaries, metadata and image-preview behavior remain unchanged.
+
+- User-message bubbles, including received cross-session Agent messages and
+  subagent task prompts rendered through MessageRow, default to eight visual
+  text lines. Only overflowing text shows localized Expand / Collapse controls.
+  Re-measure wrapping after width or font-size changes. Expansion is local UI
+  state; canonical content, full-text copying and editing remain unchanged.
+  Image/file attachments stay outside the text clipping region. Ordinary
+  assistant prose is not collapsed. Manual toggles use the existing disclosure
+  scroll owner so automatic following does not override the reader's action.
 
 - An active turn keeps the lower transcript surface clear. Streamed assistant
   and tool rows remain inline with the transcript; no generic understanding,
@@ -868,6 +902,15 @@ may be retained while exactly one workspace supplies the visible shell context.
 - The Send tooltip identifies follow-up and uses the platform's key labels
   for the steering shortcut (`⌥+Enter` on macOS). The
   existing single Send/Stop slot and Host-owned follow-up list are retained.
+
+### Desktop pending question presentation
+
+Desktop pending questions use inline choices in ordinary conversations, both
+with and without a project. Only the personal-assistant presentation enables
+the stacked comparison dialog for rich option details. The Composer's durable
+assistant identity controls this choice; optional metadata and a missing project
+must not select assistant presentation. Selection and request resolution remain
+session-scoped, and the original question metadata is retained unchanged.
 
 ## 3A. Context checkpoint lifecycle
 
@@ -1190,6 +1233,14 @@ Running turns and pending approvals continue to gate the controls.
 
 Work-panel and application-window resizing are implemented in MVP:
 
+- The visible dock minimum and reopen default share a 360px CSS width.
+  A pointer drag or ArrowRight request below this floor closes the dock through
+  its normal collapse path, retaining tabs and sessions. End the resize capture
+  and cancel pending resize frames before closing; never save the undersized
+  request. Reopen restores the last usable width, at least 360px.
+  At exactly 360px the dock stays open. After sidebar motion settles, a window
+  budget below this floor also closes the dock instead of leaving a narrow strip.
+
 - The 10px inner left-edge separator anchors to the press position and
   starting panel width, then follows pointer delta without jumping. Moving it
   left grows the panel until the shared budget is exhausted; when MainChat
@@ -1205,10 +1256,17 @@ Work-panel and application-window resizing are implemented in MVP:
   inside the existing client area without crossing its 450px minimum instead of
   changing width before the first motion frame. While `sidebar-out` still
   occupies flex space, the shared budget continues to count the sidebar.
-- Reopening a sidebar the layout collapsed spends work-panel width first: the
-  panel keeps its width while MainChat stays at or above 450px, and otherwise
-  the reopen targets 460px. Closing the panel restores only a sidebar the
-  layout collapsed; a manual collapse stays collapsed.
+- With a visible docked work panel, manually collapsing the sidebar preserves
+  the measured MainChat width and gives the freed space to the work panel.
+  Reopening spends work-panel width first to preserve that same chat width;
+  at the automatic-collapse threshold it targets 460px to avoid oscillation.
+  During the sidebar animation, MainChat keeps its width and flex assigns the
+  remaining pixels to the panel, including its browser surface. The panel's
+  entrance animation must not restart when this temporary allocation ends.
+  If the panel cannot give up the full sidebar width, its 360px minimum and
+  the MainChat floor still apply; close the dock when both cannot fit. With no docked panel, sidebar toggling keeps
+  the ordinary chat expansion behavior. Closing the panel restores only a
+  sidebar the layout collapsed; a manual collapse stays collapsed.
 - No panel action requests a positive native reservation: the preferred panel
   width is renderer-local, the native seam stays at zero, and native window
   edges resize only the fixed app window. Background-session artifacts never
@@ -1694,3 +1752,29 @@ This does not prevent state changes — it makes them instant.
     the expanded sidebar yields at the threshold and returns when the panel
     closes, and divider cancellation restores the prior panel width
     (ADR 0033 / ADR 0151 / ADR 0238)
+
+
+### Sent user image thumbnails (2026-11-12)
+
+Image attachments appear above and outside the user text bubble, aligned to its
+right edge. Each thumbnail reserves a 120 by 120 CSS-pixel square before loading;
+images fill that square with cover cropping, without distortion. Multiple images
+wrap within the message column. Image-only messages do not render an empty text
+bubble. Opening a thumbnail uses the shared gallery with the original image and
+aspect ratio. Message copy still includes its image after this layout separation.
+
+
+### Long elapsed durations (2026-11-12)
+
+Turn, compaction and Goal elapsed labels decompose duration into days, hours,
+minutes and seconds. Hours start at 3600 seconds and days at 86400 seconds;
+retain lower units, including zero, without changing clock or rounding ownership.
+Compact tool/subagent durations likewise carry hours into days.
+
+
+### Tool header metadata typography (2026-11-12)
+
+Within tool headers only, exit-code/result badges, duration/status text and
+addition/deletion counts use the line-range badge scale (`--text-sm`) and normal
+leading. Tool action/path labels, expanded details and aggregate turn metrics
+retain their existing sizes. Metadata continues to respect font scaling.

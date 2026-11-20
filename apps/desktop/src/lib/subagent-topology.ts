@@ -350,6 +350,7 @@ export function delegationRoster(
  */
 export function delegationRosterSummary(
   roster: readonly DelegationRosterEntry[],
+  displayName: (name: string) => string = (name) => name,
 ): string {
   if (roster.length === 0) return "";
   const counts = new Map<string, number>();
@@ -359,7 +360,7 @@ export function delegationRosterSummary(
   }
   if (counts.size === 0) return "";
   return [...counts.entries()]
-    .map(([name, count]) => (count > 1 ? `${name} ×${count}` : name))
+    .map(([name, count]) => (count > 1 ? `${displayName(name)} ×${count}` : displayName(name)))
     .join(", ");
 }
 
