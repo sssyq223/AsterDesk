@@ -201,12 +201,24 @@ window rectangle before downscaling to at most 1280 pixels on the longest edge.
 Reject unexpected size/bounds relationships rather than guess an offset.
 
 Map pixels to the driver's capture only when its returned window bounds match
-the WGC rectangle and its PNG dimensions are available. Otherwise return
+the independently measured physical Win32 rectangle or DWM visible rectangle,
+and its PNG dimensions are available. Convert source screenshot coordinates to
+physical window coordinates, subtract the driver-frame origin, then scale to
+the driver PNG. Never infer a transform from a whitelist of DPI ratios.
+Points in padding outside the driver frame are refused. Cache capture geometry
+separately from element geometry; pixel-to-UIA hit testing requires verified
+matching physical element bounds. Recheck the live HWND/PID and driver bounds
+before coordinate click/drag; moved, resized, minimized or unverifiable targets
+require a fresh observation without sending input. Otherwise return
 `pixel_coordinates_available: false`; pixel click/drag returns
 `capture_coordinate_mapping_unavailable` with `delivery: "not_sent"`.
 Fresh, independently validated UIA element tokens remain usable. A tree-only
 refresh revokes the previous mapping. A subsequent driver-attached image
 replaces the image source and mapping together.
+
+Capture failures preserve sanitized error codes and at most 4096 characters of
+helper diagnostics, including stderr and structured errors on nonzero exit.
+Output remains byte-bounded; cancellation still aborts instead of falling back.
 
 The existing uniform-image heuristic withholds suspicious images conservatively;
 it can also reject genuinely empty content. `blank_capture` means the cause is

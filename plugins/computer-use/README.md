@@ -10,6 +10,9 @@ the plugin and start a new conversation to load the updated skills.
 
 ### 0.5.10
 
+- Map WGC pixels through independently verified full/visible window bounds,
+  preserving border offsets and screenshot scaling. Refuse stale geometry and
+  mixed-space UIA upgrades; retain bounded capture-helper diagnostics.
 - Keep one capsule window at fixed bounds throughout control. Update its pixels
   in place, retain the right-hand Escape hint, and restore the full control
   message between operations. Long status text is ellipsized within its slot.

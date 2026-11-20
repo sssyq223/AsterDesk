@@ -433,6 +433,12 @@ may be retained while exactly one workspace supplies the visible shell context.
 
 ### 1.7 Notification inbox (D117)
 
+Native notification delivery retains an instance while waiting for the OS.
+If acknowledgement times out, release that ownership without replaying the
+notification. Acknowledged notifications remain retained for activation until
+their native close, failure or click lifecycle event. This does not change
+task/interactive visibility policy or durable completion-record creation.
+
 #### Event-to-surface flow
 
 1. Renderer reports the current chat's session id to Electron Main; navigating

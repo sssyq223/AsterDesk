@@ -233,6 +233,7 @@ function fixture(screenshotPng, options = {}) {
     if (name === "bring_to_front") {
       return { structuredContent: { landed_on_target: options.landedOnTarget ?? true } };
     }
+    if (name === "list_windows") return { structuredContent: { windows: [{ app_name: "cloudmusic.exe", pid: 42, window_id: 100, bounds: options.liveBounds || options.driverState?.window_bounds }] } };
     // The driver is the source of a running process's executable path. The fixture
     // answers it the way the real one does, so the channel is not declined for a
     // reason the test never meant to exercise.
@@ -357,10 +358,25 @@ test("WGC observation maps a subsequent pixel click into the driver's smaller fr
   assert.equal(result.structuredContent.driver_capture_error, "blank");
   let delivered;
   f.runtime._cuaAction = async (name, payload) => { delivered = { name, payload }; return { content: [], structuredContent: { delivery: "sent" } }; };
-  await f.runtime.callTool("click", { app: "cloudmusic.exe", x: 100, y: 80 }, {});
+  const clicked = await f.runtime.callTool("click", { app: "cloudmusic.exe", x: 100, y: 80 }, {});
+  assert.equal(clicked.isError, undefined, textOf(clicked));
   assert.equal(delivered.name, "click");
   assert.equal(delivered.payload.x, 50);
   assert.equal(delivered.payload.y, 40);
+});
+
+test("WGC pixel input refuses a window moved since capture without sending input", async () => {
+  const shot = wgcFrame();
+  const f = fixture(white, { wgc: shot, driverState: { window_bounds: shot.window_bounds },
+    liveBounds: { ...shot.window_bounds, x: shot.window_bounds.x + 1 } });
+  await f.runtime.callTool("get_app_state", { app: "cloudmusic.exe" }, {});
+  let delivered = false;
+  f.runtime._cuaAction = async () => { delivered = true; };
+  const result = await f.runtime.callTool("click", { app: "cloudmusic.exe", x: 100, y: 80 }, {});
+  assert.equal(result.structuredContent.code, "capture_coordinate_mapping_unavailable");
+  assert.equal(result.structuredContent.delivery, "not_sent");
+  assert.equal(delivered, false);
+  assert.equal(f.runtime.targets.get("cloudmusic.exe")._driverImage, null);
 });
 
 test("tree-only refresh retains WGC image identity but revokes its driver mapping", async () => {

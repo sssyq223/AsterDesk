@@ -22,5 +22,7 @@ try {
   $capture = [WindowGraphicsCapture]::Capture($WindowId, $ProcessId, $MaxDimension, $TimeoutMs)
   $capture | ConvertTo-Json -Compress -Depth 4
 } catch {
-  @{ ok = $false; source = 'wgc'; error = 'wgc_helper_failed'; detail = $_.Exception.GetType().Name } | ConvertTo-Json -Compress
+  $cause = $_.Exception.GetBaseException()
+  $detail = $cause.GetType().Name + ': ' + $cause.Message
+  @{ ok = $false; source = 'wgc'; error = 'wgc_helper_failed'; detail = $detail.Substring(0, [Math]::Min(4096, $detail.Length)) } | ConvertTo-Json -Compress
 }

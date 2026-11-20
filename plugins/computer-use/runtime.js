@@ -647,6 +647,14 @@ function imageToNativePoint(cached, x, y) {
   const px = Number(x);
   const py = Number(y);
   if (!Number.isFinite(px) || !Number.isFinite(py)) return null;
+  if (cached?.capture_source === "wgc") {
+    const mapped = driverPoint(cached, x, y);
+    const bounds = cached._driverImage?.bounds;
+    const elements = cached.element_window_bounds;
+    if (!mapped || !bounds || !elements || bounds.x !== elements.x || bounds.y !== elements.y
+      || bounds.width !== Number(elements.width ?? elements.w) || bounds.height !== Number(elements.height ?? elements.h)) return null;
+    return { x: mapped.x * bounds.width / cached._driverImage.width, y: mapped.y * bounds.height / cached._driverImage.height };
+  }
   const bounds = (cached && cached.window_bounds) || null;
   const frameW = bounds ? Number(bounds.width ?? bounds.w) : NaN;
   const frameH = bounds ? Number(bounds.height ?? bounds.h) : NaN;
@@ -1480,7 +1488,7 @@ class ComputerUseRuntime {
         mapped = await this._dispatch(name, nextArgs, observe);
         if (beforeSig) nextArgs._treeBeforeSig = beforeSig;
       } catch (error) {
-        mapped = runtimeError(error.code || "runtime_error", error.message || String(error), error.code === "stale_tree" ? "not_sent" : "unknown");
+        mapped = runtimeError(error.code || "runtime_error", error.message || String(error), ["stale_tree", "capture_coordinate_mapping_unavailable"].includes(error.code) ? "not_sent" : "unknown");
         if (waiting) mapped.structuredContent.wait = {
           status: this.stoppedByUser || error.code === "stopped_by_user" ? "cancelled" : error.code === "wait_timeout" ? "timeout" : "error",
           predicate: { ...nextArgs.wait_for }, attempts: 0, elapsed_ms: Date.now() - waitStartedAt, reason: "startup_failed", evidence: [],
@@ -2589,6 +2597,7 @@ class ComputerUseRuntime {
     const shipped = imageSize(image);
     const useImageSize = captureSource !== "driver" && shipped.width > 0 && shipped.height > 0;
     const remembered = { ...target,
+      element_window_bounds: structured.window_bounds || null,
       window_bounds: nativeCapture?.ok ? nativeCapture.window_bounds : structured.window_bounds || target.window_bounds || prev.window_bounds,
       _driverImage: nativeCapture?.ok && captureTargetMatch && captureHealth?.trustworthy !== false
         ? driverMapping(nativeCapture, structured, driverImage) : null,
@@ -2632,7 +2641,8 @@ class ComputerUseRuntime {
       ...(captureSource === "wgc" ? { capture_source: "wgc", window_bounds: remembered.window_bounds,
         screenshot_width: remembered.screenshot_width, screenshot_height: remembered.screenshot_height,
         pixel_coordinates_available: Boolean(remembered._driverImage) } : {}),
-      ...(nativeCapture && !nativeCapture.ok ? { capture_fallback: { source: "wgc", reason: nativeCapture.error } } : {}),
+      ...(nativeCapture && !nativeCapture.ok ? { capture_fallback: { source: "wgc", reason: nativeCapture.error,
+        ...(nativeCapture.diagnostic ? { diagnostic: nativeCapture.diagnostic } : {}) } } : {}),
       ...(captureHealth && captureHealth.verdict !== "ok" ? { capture: captureHealth } : {}),
       ...(query ? { query, query_local: false, ...view?.fields, elements_complete: false, tree_markdown: compactElements(elements) } : {}) };
     if (userTouched) {
@@ -2745,6 +2755,23 @@ class ComputerUseRuntime {
     };
   }
 
+  async _verifyPixelGeometry(cached, target) {
+    if (cached.capture_source !== "wgc") return;
+    const epoch = this._sessionEpoch || 0;
+    const windows = await this._listWindowsRaw().catch(() => []);
+    const live = windows.find(w => Number(w.pid) === Number(target.pid) && Number(w.window_id) === Number(target.window_id));
+    const b = live?.bounds || live?.window_bounds;
+    const expected = cached._driverImage?.bounds;
+    if (this.stoppedByUser || epoch !== (this._sessionEpoch || 0) || !b || !expected || live.minimized
+      || Number(b.x) !== expected.x || Number(b.y) !== expected.y
+      || Number(b.width ?? b.w) !== expected.width || Number(b.height ?? b.h) !== expected.height) {
+      cached._driverImage = null;
+      const error = new Error("Window geometry changed or could not be verified; get_app_state before pixel input.");
+      error.code = "capture_coordinate_mapping_unavailable";
+      throw error;
+    }
+  }
+
   async _click(args, observe) {
     const target = await this._resolveTarget(args.app, args.window_id);
     // Protocol first. It is only taken when the app is a Chromium host with an open
@@ -2772,6 +2799,7 @@ class ComputerUseRuntime {
       const point = driverPoint(cached, x, y);
       if (!point) return runtimeError("capture_coordinate_mapping_unavailable",
         "Pixel coordinates cannot be mapped to the driver's capture; use a fresh element_index.", "not_sent");
+      await this._verifyPixelGeometry(cached, target);
       payload.x = point.x;
       payload.y = point.y;
       // Pixel clicks stay allowed, but the cached tree is not trusted for the
@@ -2872,6 +2900,7 @@ class ComputerUseRuntime {
     const to = driverPoint(cached, args.to_x, args.to_y);
     if (!from || !to) return runtimeError("capture_coordinate_mapping_unavailable",
       "Drag coordinates cannot be mapped to the driver's capture; refresh the window state.", "not_sent");
+    await this._verifyPixelGeometry(cached, target);
     return this._cuaAction("drag", {
       pid: target.pid,
       window_id: target.window_id,
@@ -2879,7 +2908,7 @@ class ComputerUseRuntime {
       from_y: from.y,
       to_x: to.x,
       to_y: to.y,
-    }, observe);
+    }, observe, callerDeliveryOpts(args));
   }
   async _typeText(args, observe) {
     const target = await this._resolveTarget(args.app, args.window_id);

@@ -114,6 +114,17 @@
 
 ### E2E-CUA-WGC: Window capture without foreground activation
 
+- Coordinate follow-up: `COMPUTER_USE_COORDINATE_TEST=1 node --test
+  plugins/computer-use/tests/coordinate-native.test.js` compiles a disposable
+  fixture and sends pixel clicks/drag through the production runtime and driver.
+  No UIA upgrade is permitted. Assert received positions within two physical
+  pixels after move/resize and covered capture, and refusal before delivery
+  after a stale geometry change. Do not change system DPI settings. Report
+  measured DPI separately from unit coverage of other coordinate spaces.
+- Notification ownership: `notification-timeout.test.mjs` executes the native
+  IPC handler with a fake Electron notification and controlled timers. Timeout
+  releases ownership; acknowledged display retains ownership until native close.
+
 - Caption follow-up: with `COMPUTER_USE_BANNER_TEST=1`, run
   `banner-caption-native.test.js` on each installed PowerShell host. The real
   Node writer must update the native pill through opening, typing and neutral
