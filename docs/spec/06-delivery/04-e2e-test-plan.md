@@ -121,6 +121,13 @@
   pixels after move/resize and covered capture, and refusal before delivery
   after a stale geometry change. Do not change system DPI settings. Report
   measured DPI separately from unit coverage of other coordinate spaces.
+- Tree-timeout follow-up: the coordinate fixture injects a zero-node UIA timeout
+  while retaining real WGC/driver frames, then repeats with a missing driver
+  frame. Assert one capture for a retained frame, exactly one screenshot-only
+  recovery for a missing frame, disabled element tokens, and subsequent real
+  pixel delivery within two physical pixels. Unit checks also reject foreign,
+  stale, mismatched and malformed frames, preserve unknown action delivery,
+  forbid automatic input replay, and abort recovery on session replacement.
 - Notification ownership: `notification-timeout.test.mjs` executes the native
   IPC handler with a fake Electron notification and controlled timers. Timeout
   releases ownership; acknowledged display retains ownership until native close.

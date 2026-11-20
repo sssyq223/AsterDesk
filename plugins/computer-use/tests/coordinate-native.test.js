@@ -79,6 +79,42 @@ test("real WGC points reach the isolated fixture through driver pixels after res
     const up = await until(() => { const v = read("up.json"); return v.count > count && v; });
     count = up.count;
     assert.ok(Math.abs(up.x - target.width * .75) <= 2 && Math.abs(up.y - target.height * .75) <= 2, JSON.stringify(up));
+    // Inject only UIA timeout metadata at the driver boundary. WGC, driver PNGs,
+    // HWND geometry and received pixel input remain real in both recovery paths.
+    for (const frame of ["retained", "missing"]) {
+      const originalCua = runtime._cua;
+      let reads = 0;
+      runtime._cua = async function(name, args, ...rest) {
+        const result = await originalCua.call(this, name, args, ...rest);
+        if (name !== "get_window_state") return result;
+        reads++;
+        if (args.include_accessibility_tree === false) return result;
+        const state = result.structuredContent;
+        assert.equal(Number(state.pid), target.pid);
+        assert.equal(Number(state.window_id), target.window_id);
+        return { ...result, isError: false,
+          content: frame === "missing" ? [] : result.content,
+          structuredContent: { ...(frame === "missing" ? { pid: state.pid, window_id: state.window_id } : state),
+            elements: [], degraded: true, degraded_reason: "Injected UIA timeout after 0 nodes",
+            truncated: true, truncation_reason: "timeout", elements_complete: false } };
+      };
+      let recovered;
+      try {
+        recovered = await call("get_app_state", { window_id: target.window_id, include_tree: true, refresh: true });
+      } finally { runtime._cua = originalCua; }
+      assert.equal(recovered.structuredContent.tree_unavailable, true);
+      assert.equal(recovered.structuredContent.snapshot_actionable, false);
+      assert.equal(recovered.structuredContent.pixel_coordinates_available, true);
+      assert.equal(reads, frame === "retained" ? 1 : 2);
+      const result = await call("click", { window_id: target.window_id,
+        x: recovered.structuredContent.screenshot_width * .25, y: recovered.structuredContent.screenshot_height * .25,
+        delivery_mode: "foreground" });
+      assert.notEqual(result.isError, true, JSON.stringify(result));
+      const received = await until(() => { const v = read("click.json"); return v.count > count && v; });
+      count = received.count;
+      assert.ok(Math.abs(received.x - target.width * .25) <= 2 && Math.abs(received.y - target.height * .25) <= 2, JSON.stringify(received));
+      console.log(JSON.stringify({ phase: "injected_tree_timeout", frame, reads, received }));
+    }
     await call("get_app_state", { window_id: target.window_id, include_tree: false, refresh: true });
     fs.writeFileSync(path.join(dir, "command"), "move");
     await until(() => read("ready.json").x !== target.x);

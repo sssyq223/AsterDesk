@@ -183,6 +183,14 @@ WGC success supplies the displayed image with `capture_source: "wgc"`.
 The driver still collects the UIA tree and its own coordinate frame, without
 raising the target. A driver error can degrade the tree while retaining the
 WGC image; it cannot make that image authorize unverified coordinates.
+When a tree timeout includes a fresh driver PNG and matching physical bounds,
+retain that capture independently of the tree. Require explicit matching PID
+and HWND, reject cached/stale/foreign frames, and discard all element tokens.
+If the frame is missing or cannot be verified, allow at most one bounded
+screenshot-only driver read without activation or input replay. Failure keeps
+the WGC image viewable but pixel input unavailable. Never reuse an earlier
+observation's mapping to repair a new frame. Preserve the original tree error
+even when screenshot-only recovery succeeds.
 The driver capture backend is opaque to this plugin: do not label it PrintWindow
 without implementation evidence. The existing standalone PrintWindow helper
 remains unchanged; it is not invoked by this WGC path.

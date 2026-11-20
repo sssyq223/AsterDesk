@@ -10,6 +10,9 @@ the plugin and start a new conversation to load the updated skills.
 
 ### 0.5.10
 
+- Keep independently verified pixel mapping when UIA times out. A missing driver
+  frame gets one screenshot-only read; tree tokens remain invalid and actions
+  are never replayed automatically.
 - Map WGC pixels through independently verified full/visible window bounds,
   preserving border offsets and screenshot scaling. Refuse stale geometry and
   mixed-space UIA upgrades; retain bounded capture-helper diagnostics.

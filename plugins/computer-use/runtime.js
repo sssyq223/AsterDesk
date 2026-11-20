@@ -1032,6 +1032,25 @@ function uiaCaptureTimeout(result) {
   return /timed[ _-]?out|timeout|provider.{0,80}unresponsive|unresponsive.{0,80}provider/i.test(text);
 }
 
+// A timed-out tree can accompany a valid driver frame. Retain only independently
+// verified capture fields; no element token or tree status crosses this boundary.
+function driverFrameForWgc(result, target, shot) {
+  const s = structuredOf(result);
+  const stale = s.cached === true || s.from_cache === true || s.cache_hit === true
+    || s.fresh === false || s.image_stale === true || /^(cache|cached)$/i.test(String(s.source || ""));
+  if ((captureFailed(result) && !uiaCaptureTimeout(result)) || stale
+    || s._capture_target_match === false || nestedTargetMismatch(result, target)
+    || Number(s.pid) !== Number(target.pid) || Number(s.window_id) !== Number(target.window_id)) return null;
+  const image = imageFromResult(result);
+  const mapping = driverMapping(shot, s, image);
+  if (!mapping) return null;
+  return { content: [image], structuredContent: {
+    pid: Number(s.pid), window_id: Number(s.window_id), window_bounds: { ...mapping.bounds },
+    screenshot_width: mapping.width, screenshot_height: mapping.height,
+    ...(s.capture_id ? { capture_id: s.capture_id } : {}),
+  } };
+}
+
 function liveTreeGuard(result, target) {
   const structured = structuredOf(result);
   if (captureFailed(result)) return { usable: false, reason: "capture_failed", elements: [] };
@@ -2477,10 +2496,17 @@ class ComputerUseRuntime {
       delete treeError.elements;
       delete treeError.tree_markdown;
       const fallbackContext = context || { active: true, deadline: Math.min(captureContext.deadline, Date.now() + 10000) };
-      // One read-only fallback; never activate the owner or repeat the action.
+      // Preserve a valid frame even when UIA timed out. If it is missing, make
+      // at most one screenshot-only read; never activate or repeat the action.
       try {
-        result = nativeCapture?.ok ? { content: [], structuredContent: {} } : await this._waitStep(() => this._cua("get_window_state",
-          { ...payload, include_accessibility_tree: false }, Math.max(1, fallbackContext.deadline - Date.now())), fallbackContext);
+        const retained = nativeCapture?.ok ? driverFrameForWgc(result, target, nativeCapture) : null;
+        if (retained) result = retained;
+        else {
+          result = await this._waitStep(() => this._cua("get_window_state",
+            { ...payload, include_accessibility_tree: false }, Math.max(1, fallbackContext.deadline - Date.now())), fallbackContext);
+          if (nativeCapture?.ok) result = driverFrameForWgc(result, target, nativeCapture)
+            || { content: [], structuredContent: {} };
+        }
         checkWait();
       } catch (error) {
         checkWait();
@@ -2495,7 +2521,7 @@ class ComputerUseRuntime {
       result = { ...result, structuredContent: screenshotState };
     }
     if (captureFailed(result) && nativeCapture?.ok) {
-      treeError = { ...structuredOf(result), message: textFromResult(result) };
+      treeError = treeError || { ...structuredOf(result), message: textFromResult(result) };
       result = { content: [], structuredContent: { tree_unavailable: true, tree_error: treeError,
         tree_actionable: false, snapshot_actionable: false, elements_complete: false } };
     }
