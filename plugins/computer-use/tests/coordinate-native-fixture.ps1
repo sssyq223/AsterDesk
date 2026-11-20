@@ -13,6 +13,8 @@ public class CoordinateFixture : Form {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
   [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out Point p);
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point p);
   string dir; int count=0; Form cover; Timer timer;
   public CoordinateFixture(string directory) {
     dir=directory; Text="AsterDesk isolated coordinate fixture";
@@ -22,6 +24,8 @@ public class CoordinateFixture : Form {
     Bounds=new Rectangle(100,120,1400,850); BackColor=Color.White;
     timer=new Timer(); timer.Interval=50;
     timer.Tick += delegate {
+      Point cursor; GetCursorPos(out cursor);
+      File.WriteAllText(Path.Combine(dir,"pointer.json"),String.Format("{{\"x\":{0},\"y\":{1},\"window_id\":{2}}}",cursor.X,cursor.Y,WindowFromPoint(cursor).ToInt64()));
       string p=Path.Combine(dir,"command"); if(!File.Exists(p)) return;
       string command=File.ReadAllText(p); File.Delete(p);
       if(command=="close") { Close(); return; }
@@ -41,8 +45,12 @@ public class CoordinateFixture : Form {
   protected override void OnPaint(PaintEventArgs e) {
     base.OnPaint(e);
     e.Graphics.FillRectangle(Brushes.SteelBlue,0,0,ClientSize.Width/2,ClientSize.Height);
-    foreach(var p in new[]{new Point(60,60),new Point(ClientSize.Width-60,60),new Point(60,ClientSize.Height-60),new Point(ClientSize.Width-60,ClientSize.Height-60),new Point(ClientSize.Width/2,ClientSize.Height/2)})
+    Rect r; GetWindowRect(Handle,out r); Point origin=PointToScreen(Point.Empty);
+    foreach(double fraction in new[]{0.25,0.75}) {
+      Point p=new Point((int)((r.R-r.L)*fraction)+r.L-origin.X,(int)((r.B-r.T)*fraction)+r.T-origin.Y);
       e.Graphics.FillEllipse(Brushes.Lime,p.X-10,p.Y-10,20,20);
+      e.Graphics.DrawString("Pixel target",Font,Brushes.Black,p.X+14,p.Y-8);
+    }
   }
   protected override void OnMouseDown(MouseEventArgs e) {
     base.OnMouseDown(e); Rect r; GetWindowRect(Handle,out r); Point p=PointToScreen(e.Location);

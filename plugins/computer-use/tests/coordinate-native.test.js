@@ -56,6 +56,12 @@ test("real WGC points reach the isolated fixture through driver pixels after res
         }
         const x = s.screenshot_width * fraction, y = s.screenshot_height * fraction;
         const result = await call("click", { window_id: target.window_id, x, y, delivery_mode: "foreground" });
+        if (result.isError) {
+          const cached = runtime.targets.get("coordinatefixture.exe");
+          console.log(JSON.stringify({ phase, target, mapping: cached?._driverImage,
+            screenshot: [s.screenshot_width, s.screenshot_height], pointer: read("pointer.json"),
+            received: fs.existsSync(path.join(dir, "click.json")) ? read("click.json") : null }));
+        }
         assert.notEqual(result.isError, true, JSON.stringify(result));
         assert.notEqual(result.structuredContent?.route, "accessibility", "pixel test must not upgrade to UIA");
         const received = await until(() => { const v = read("click.json"); return v.count > count && v; });
@@ -80,6 +86,9 @@ test("real WGC points reach the isolated fixture through driver pixels after res
     assert.equal(stale.structuredContent.code, "capture_coordinate_mapping_unavailable");
     assert.equal(stale.structuredContent.action_result.delivery, "not_sent");
     assert.equal(read("click.json").count, count);
+  } catch (error) {
+    console.log(JSON.stringify({ runtime_error: runtime.lastError, interrupt: runtime.lastInterrupt, driver_stderr: runtime.stderrTail }));
+    throw error;
   } finally {
     runtime.stop("coordinate fixture complete", { source: "test" });
     fs.writeFileSync(path.join(dir, "command"), "close");
