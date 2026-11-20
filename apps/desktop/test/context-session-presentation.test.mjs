@@ -33,7 +33,7 @@ test("context inspector owns animation and popover state per session, not per pe
 });
 
 test("collapsed result badges are compact without shrinking paths or expanded tool text", () => {
-  const css = readFileSync(new URL("../src/styles/chat-readability.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../../../packages/chat-ui/src/readability.css", import.meta.url), "utf8");
   const badge = css.match(/\.thread-content \.tool-row-head\.is-result \.tool-chip\s*\{([^}]+)\}/)?.[1];
   assert.ok(badge);
   assert.match(badge, /font-size:\s*var\(--text-sm\)/);

@@ -1,11 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { RemoteAttachment } from "./attachment-image";
+import { RemoteMarkdown } from "./markdown";
 import { mobileToolName } from "../src/tool-label";
 import { flushSync } from "react-dom";
 import { MessageFrame, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button, ToolActionIcon, getToolAction } from "@asterdesk/chat-ui/transcript";
 import type { AskToolQuestion } from "@asterdesk/shared";
 import "@asterdesk/chat-ui/messages.css";
+import "@asterdesk/chat-ui/prose.css";
+import "@asterdesk/chat-ui/readability.css";
 import "./transcript.css";
 
 // Protocol projection belongs to the remote client; no Electron/store dependencies.
@@ -14,7 +17,7 @@ type Group = { request: Message | null; responses: Message[]; metrics: { steps: 
 type TurnState = { active: boolean; startedAt: number; endedAt: number; visibleEndedAt?: number; status?: string; activity?: string };
 type Props = {
  groups: Group[]; turnState: TurnState; expandTools: boolean; hasMoreHistory: boolean; loadingHistory: boolean;
- displayText(message: Message): string; renderMarkdown(root: HTMLElement, value: string): void;
+ displayText(message: Message): string;
  modelLabel(modelId?: string, providerId?: string): string;
  timestamp(value?: string): {dateTime: string; short: string; full: string} | null;
  loadAttachmentImage?(messageId: string, index: number): Promise<string>;
@@ -36,11 +39,6 @@ function Clock({ state }: { state: TurnState }) {
  return <>用时{elapsed(Math.max(0, (state.active ? state.visibleEndedAt || now : state.endedAt) - state.startedAt))}</>;
 }
 function elapsed(ms: number) { const seconds = Math.max(0, Math.ceil(ms / 1000)); return seconds < 60 ? `${seconds}秒` : `${Math.floor(seconds / 60)}分${seconds % 60}秒`; }
-function Markdown({ text, render }: { text: string; render: Props['renderMarkdown'] }) {
- const ref = useRef<HTMLDivElement>(null);
- useLayoutEffect(() => { if (ref.current) render(ref.current, text); }, [text, render]);
- return <div ref={ref} className="message-text prose-chat markdown-content" />;
-}
 function MessageView({ message, metadata, props, showMetadata = true }: { message: Message; metadata?: Message; props: Props; showMetadata?: boolean }) {
  const user = message.role === 'user', origin = message.sessionMessage;
  const time = props.timestamp(message.createdAt), model = !user ? props.modelLabel(message.modelId || metadata?.modelId, message.providerId || metadata?.providerId) : '';
@@ -50,7 +48,7 @@ function MessageView({ message, metadata, props, showMetadata = true }: { messag
   before={['error','queued','canceled'].includes(message.status || '') ? <div className="message-state">{message.status === 'queued' ? '已加入队列' : message.status === 'canceled' ? '已取消' : '发送失败'}</div> : null}
   content={<>
    {message.attachments?.length ? <div className="message-attachments" role="list">{message.attachments.map((a, i) => <RemoteAttachment attachment={a} messageId={message.id} index={i} load={props.loadAttachmentImage} key={`${a.id || i}:${a.ref || ""}`} />)}</div> : null}
-   {user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <Markdown text={props.displayText(message)} render={props.renderMarkdown} />}
+   {user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <RemoteMarkdown text={props.displayText(message)} streaming={message.status === 'streaming'} />}
   </>}
   actions={showMetadata ? <div className="message-actions message-meta">
    {model ? <span className="message-meta-model">{model}</span> : null}
@@ -79,9 +77,9 @@ function Parts({ messages, props }: { messages: Message[]; props: Props }) {
  const nodes: ReactNode[] = [];
  for (let i = 0; i < messages.length;) {
   const message = messages[i];
-  if (message.role !== 'tool') { nodes.push(<MessageView key={message.id} message={message} props={props} showMetadata={message.role === 'user'} />); i++; continue; }
+  if (message.role !== 'tool') { nodes.push(<div className="turn-process-step" key={message.id}><MessageView message={message} props={props} showMetadata={message.role === 'user'} /></div>); i++; continue; }
   const tools: Message[] = []; while (i < messages.length && messages[i].role === 'tool') tools.push(messages[i++]);
-  nodes.push(<Tools key={message.id} messages={tools} props={props} />);
+  nodes.push(<div className="turn-process-step" key={message.id}><Tools messages={tools} props={props} /></div>);
  }
  return <>{nodes}</>;
 }

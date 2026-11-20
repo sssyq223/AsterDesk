@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { transformSync } from "esbuild";
 
 import { mobileClientHtml } from "./mobile-client";
 
@@ -7,6 +8,13 @@ function scriptFrom(html: string): string {
 }
 
 describe("mobile client profiles", () => {
+  it("keeps each style block valid when removing legacy transcript overrides", () => {
+    const html = mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode: "lan" });
+    for (const [, css] of html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) {
+      const result = transformSync(css, { loader: "css", logLevel: "silent" });
+      expect(result.warnings.filter(warning => warning.id === "css-syntax-error")).toEqual([]);
+    }
+  });
   it("emits valid JavaScript for both transports", () => {
     for (const mode of ["lan", "relay"] as const) {
       const script = scriptFrom(mobileClientHtml({ appVersion: "test", subprotocol: "racp.v1", mode }));

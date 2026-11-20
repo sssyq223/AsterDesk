@@ -1,4 +1,42 @@
 /*
+  User bubble. The wrap constraint lives on the column alone. `max-content`
+  (not `fit-content`) sizes to the prompt instead of the available stretch;
+  a percentage max-width on this plate used to inflate short chip+text
+  turns to the 82%/600px ceiling. Stacking percentage max-widths on both
+  (78% × 78%) is what previously wrapped short prompts at ~60% of the
+  thread width.
+*/
+.message-row.user .message-bubble,
+.message-row.session-message .message-bubble {
+  width: max-content;
+  max-width: 100%;
+  border-radius: var(--radius-md);
+  padding: 10px 15px;
+  font-size: var(--text-base);
+  line-height: var(--leading-chat);
+}
+
+/* Keep selected user text readable against the intentionally black bubble.
+   The global selection foreground follows the page theme and can become
+   nearly black on this dark message surface. */
+.message-row.user .message-bubble {
+  background: var(--appearance-user-bg, var(--ds-user-message-bg));
+  color: var(--appearance-user-fg, var(--ds-user-message-fg));
+}
+
+.message-row.user .message-bubble::selection,
+.message-row.user .message-bubble *::selection {
+  background: #858585;
+  color: #202124;
+}
+
+.message-row.assistant {
+  padding-top: 6px;
+  padding-bottom: 14px;
+}
+
+
+/*
   Transcript messages — user/assistant rows, bubbles, edit and revision states,
   hover action toolbars, permission cards, error notices, and the Codex-style
   tool activity/tool row disclosures.
@@ -4586,4 +4624,20 @@
   .asktool-dialog[open] { animation: none; }
   .asktool-stack-front { transition: none; }
   .asktool-stack-front:hover:not(:disabled) { transform: none; }
+}
+
+/* Component button reset shared by browser hosts without a CSS framework. */
+:where(.thread-content, .chat-ui) button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* A message projected inside a process step uses the same prose rhythm as an
+   assistant fragment; the step's flex gap owns its vertical spacing. */
+.turn-process-step > .message-row {
+  padding-block: 0;
 }

@@ -15993,3 +15993,21 @@ an explicit isolated investigation, not an always-running product feature.
   Ordinary assistant replies remain fully visible and attachment layout is
   unchanged. Coverage: message-text-collapse.test.mjs,
   session-message-presentation.test.mjs and user-image-layout.test.mjs.
+
+### Shared remote transcript rendering (2026-11-20)
+
+- Build `@asterdesk/chat-ui` and `@asterdesk/remote-web`, then run remote-web tests.
+- Run `node packages/remote-web/scripts/check-shared-transcript.mjs` with
+  `ASTERDESK_PLAYWRIGHT_MODULE` and `ASTERDESK_BROWSER_EXECUTABLE` pointing to a
+  temporary Playwright installation and local Chromium-compatible browser.
+  Optional `PI_SCRATCH_DIR` receives screenshots. This fixture uses generated
+  production styles/components and synthetic messages, without pairing, a live
+  Host, user sessions, or provider requests.
+- At 390px and 768px verify prose/tool font and line-height parity, no page-wide
+  horizontal overflow, shared paragraph spacing, and zero duplicate process-row
+  padding. Expand/collapse individual tools, tool groups, and completed processes;
+  the final response remains visible.
+- Check GFM nested lists, tasks, escaped table pipes, code and strikethrough. Raw
+  HTML and unsafe links remain inert; Markdown images initiate no network request.
+- Retain the shared scope through session switch, loading/error and empty states;
+  test existing appearance preferences, authenticated attachments and decisions.

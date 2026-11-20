@@ -10,7 +10,7 @@ import { catalogs } from "@asterdesk/i18n";
 import { createServer } from "vite";
 
 const styles = await readFile(new URL("../src/styles/messages.css", import.meta.url), "utf8");
-const readabilityStyles = await readFile(new URL("../src/styles/chat-readability.css", import.meta.url), "utf8");
+const readabilityStyles = await readFile(new URL("../../../packages/chat-ui/src/readability.css", import.meta.url), "utf8");
 // Exact selector membership: a declaration on an unrelated row cannot satisfy
 // these contracts. SSR below checks contents, not browser layout measurements.
 function rule(selector) {

@@ -1,0 +1,437 @@
+/*
+ * Readability overrides for the conversation. Keep these selectors after feature
+ * styles so the readable scale wins without changing the user's global font
+ * setting. Prose and tool rows are 14px, thinking and tool details are
+ * 13px, and code/metadata are 12px.
+ */
+.thread-content {
+  --chat-reading-leading: 1.75;
+  --chat-transcript-line-height: calc(
+    var(--text-base) * var(--chat-reading-leading)
+  );
+  /* Preserve the original elapsed-label-to-body line-box gap: the ordinary
+   * row gap plus the lower half of the centered clock's unused height. */
+  --turn-first-content-gap: calc(
+    var(--chat-transcript-row-gap, 8px) +
+    max(0px, (var(--turn-process-header-height, 34px) - var(--chat-transcript-line-height)) / 2)
+  );
+  /* Execution rows use the same vertical distance as one readable prose line. */
+  --chat-transcript-gap: calc(
+    var(--text-base) * var(--chat-reading-leading)
+  );
+  /* Tool metadata follows the neutral waiting-model status, not blue activity ink. */
+  --chat-tool-ink: var(--ds-info);
+  --chat-tool-heading: var(--ds-info);
+}
+
+.thread-content .prose-chat:not(.thinking-prose) {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+  color: var(--ds-text-primary);
+}
+
+.thread-content .thinking-prose {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+  color: var(--chat-tool-ink);
+}
+
+/* Tool rows and their live status use the same 14px scale as assistant
+   Markdown. Keep this selector explicit so a tool keeps that size when it is
+   expanded. */
+.thread-content :is(.tool-row-header, .tool-activity-header,
+  .tool-row-name, .tool-row-summary, .tool-row-agent,
+  .tool-activity-label, .tool-activity-count, .tool-activity-thinking-summary,
+  .working-indicator-label,
+  .working-elapsed, .subagent-activity-metrics, .subagent-topology-node-summary) {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+  color: var(--chat-tool-ink);
+}
+
+/* Inline transcript counters use the same proportional numeric face as prose.
+   Their font size stays owned by each component; only the glyph style is
+   unified so elapsed time, step totals and edit summaries read as one line. */
+.thread-content :is(
+  .tool-activity-label,
+  .tool-activity-count,
+  .working-elapsed,
+  .tool-row-diff-counts.diff-counts,
+  .transcript-completed-changes-label,
+  .transcript-completed-changes-totals > .diff-counts,
+  .transcript-completed-changes-file > .diff-counts > span
+) {
+  font-family: var(--font-sans);
+  font-variant-numeric: proportional-nums;
+  font-feature-settings: "pnum";
+  font-weight: var(--font-weight-normal);
+}
+
+/* Tool action labels share the muted ink and baseline of their path/summary. */
+.thread-content .tool-row-name {
+  font-weight: var(--font-weight-normal);
+}
+
+/* Run commands use the same readable prose metrics as adjacent tool rows;
+   the command itself remains copyable without shrinking or switching to a
+   separate monospace face in the collapsed header. */
+.thread-content .tool-row-head.is-run .tool-row-summary {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+}
+
+/* Expanded tool content follows prose. Keep the rule scoped to tool output:
+   Markdown fenced blocks and semantic error/add/delete colours stay separate. */
+.thread-content .tool-row :is(.tool-row-content, .tool-file-list,
+  .tool-match-list, .tool-fields, .tool-match-line-text, .tool-match-line-no,
+  .tool-chip, .tool-row-section-head, .message-meta-chip) code {
+  font-family: var(--font-sans);
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.thread-content .tool-row :is(.tool-row-content:not(.is-error), .tool-match-line-text) {
+  color: var(--ds-text-primary);
+}
+
+.thread-content :is(.tool-row-content, .tool-file-list, .tool-match-list,
+  .tool-fields, .tool-match-line-text, .tool-match-line-no, .tool-chip,
+  .tool-row-section-head, .message-meta-chip) {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+  color: var(--chat-tool-ink);
+}
+
+/* Model and behavior labels are one type step below the response body. */
+.thread-content .message-meta-chip:is(.model, .mode) {
+  font-size: var(--text-md);
+}
+
+/* Right-side tool metadata shares the compact line-range badge scale.
+   Keep this inside tool headers: prose, turn totals and detail rows retain
+   their existing typography. */
+.thread-content .tool-row-head :is(.tool-chip, .tool-row-state,
+  .tool-row-status, .tool-row-diff-counts.diff-counts) {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.thread-content .tool-row-head .tool-chip {
+  padding: 0 4px;
+}
+
+/* Expanded Edit blocks use the shared diff rails, whose base rule is tuned
+   for the work panel. In the transcript they are part of the response body,
+   so keep their face, scale, line height and ink aligned with normal prose. */
+.thread-content .tool-diff,
+.thread-content .tool-diff .diff-line,
+.thread-content .tool-diff .diff-line-text {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+  color: var(--ds-text-primary);
+}
+
+.thread-content .tool-diff .diff-line-sign {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+}
+
+/* Recorded Write/Edit changes are transcript details, not the compact work
+   panel list. Align both their disclosure and diff with ordinary tool output. */
+.thread-content .review-change-card:not(.is-compact) {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.thread-content .review-change-card:not(.is-compact) > .review-change-card-header {
+  box-sizing: border-box;
+  min-height: var(--chat-transcript-line-height, 24.5px);
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+  color: var(--chat-tool-ink);
+}
+
+.thread-content .review-change-card:not(.is-compact) :is(
+  .review-change-card-path, .review-change-card-counts.diff-counts
+) {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--chat-reading-leading);
+}
+
+.thread-content .review-change-card:not(.is-compact) .review-change-card-caret {
+  opacity: 1;
+}
+
+.thread-content .review-change-card:not(.is-compact) .review-change-card-mark {
+  width: auto;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--ds-tile);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.thread-content .review-change-card:not(.is-compact) > .review-change-card-body {
+  margin: 4px 0 6px;
+}
+
+.thread-content .review-change-card:not(.is-compact) :is(
+  .review-change-diff, .diff-line, .diff-line-text, .diff-line-sign,
+  .review-change-note, .review-change-rollback, .review-change-rollback-note,
+  .review-change-state
+) {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+}
+
+.thread-content :is(.tool-row-header, .tool-activity-header) {
+  color: var(--chat-tool-heading);
+}
+
+.thread-content :is(.tool-row-name, .tool-activity-label) {
+  color: var(--chat-tool-ink);
+  font-weight: var(--font-weight-normal);
+}
+
+/* A running tool row uses the same quiet ink as its completed counterpart.
+   Keep the elapsed/turn label rule separate: that label is the live clock,
+   while this selector owns the file/search/bash action text. */
+.thread-content .tool-row-name.running {
+  color: var(--ds-text-muted);
+}
+
+/* A quiet sweep across the currently executing tool's text. The gradient has
+   to live on ONE painted box: `background-size` percentages resolve against
+   that box, so a per-span gradient gave the short action label and the long
+   command each their own pass instead of one continuous sweep. A collapsed
+   group already sweeps a single label span; a running row paints its whole
+   header once and shows that one gradient through both text spans. Background
+   paint changes no layout or scroll geometry. Keep ordinary ink when clipping
+   is unsupported, reduced motion is requested, or details hide it. */
+@supports (background-clip: text) {
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .thread-content .tool-activity-group.is-tool-running:not(.open) > .tool-activity-header > .tool-activity-label,
+    .thread-content .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header {
+      --tool-sweep-peak: color-mix(in srgb, var(--gray-0) 85%, var(--chat-tool-ink));
+      background-image: linear-gradient(105deg,
+        var(--chat-tool-ink) 0%, var(--chat-tool-ink) 39%,
+        var(--tool-sweep-peak) 49%, var(--chat-tool-ink) 59%, var(--chat-tool-ink) 100%);
+      background-size: 260% 100%;
+      background-position: 100% 0;
+      background-clip: text;
+      -webkit-background-clip: text;
+      animation: tool-running-text-sweep 3.2s cubic-bezier(.35, 0, .3, 1) infinite;
+    }
+
+    /* The gradient only reaches the glyphs whose own ink is transparent. The
+       icon, agent chip, caret and status keep their paint and stay legible. */
+    .thread-content .tool-activity-group.is-tool-running:not(.open) > .tool-activity-header > .tool-activity-label,
+    .thread-content .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header > :is(.tool-row-name, .tool-row-summary) {
+      color: transparent;
+    }
+
+    /* Nested tool rows inside a folded group do not need their own paint loop. */
+    .thread-content .tool-activity-collapse[aria-hidden="true"] .tool-row.is-tool-running:not(.open):not(.subagent-topology-node) > .tool-row-head > .tool-row-header {
+      animation-play-state: paused;
+    }
+  }
+}
+
+@keyframes tool-running-text-sweep {
+  0%, 8% { background-position: 100% 0; }
+  72%, 100% { background-position: 0% 0; }
+}
+
+.thread-content .tool-activity-thinking-summary {
+  color: var(--ds-text-muted);
+  font-weight: var(--font-weight-normal);
+}
+
+.thinking-preview-markdown strong {
+  font-weight: var(--font-weight-semibold);
+}
+
+.thinking-preview-markdown code {
+  font-family: var(--font-mono);
+  font-size: inherit;
+  /* Monospace font metrics must not increase a one-line preview's height. */
+  line-height: var(--leading-none);
+}
+
+.thread-content :is(.tool-row-state, .tool-row-status) {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+}
+
+/*
+ * The running process label mixes CJK glyphs with Latin digits in one span.
+ * A synthesized 500 weight makes the CJK part look larger than the elapsed
+ * value on Windows, even though both use the same font size. Keep this line
+ * at regular weight so “正在执行 · 用时17秒” shares one visual scale.
+ */
+.thread-content .tool-activity-label {
+  font-weight: var(--font-weight-normal);
+}
+
+.thread-content :is(.tool-row-summary, .tool-activity-preview,
+  .tool-activity-count) {
+  color: var(--chat-tool-ink);
+}
+
+/* The live process label and its step count form one metadata pair. */
+.thread-content .tool-activity-count {
+  color: var(--chat-tool-ink);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-normal);
+}
+
+/* The turn clock has one style in both live and settled states. The running
+   class belongs to tool labels; it must not make this header fade on pause. */
+.thread-content .turn-process-label {
+  color: var(--chat-tool-ink);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-normal);
+  opacity: 1;
+}
+
+/* All first-output paths preserve the original elapsed-to-body spacing.
+ * The divider itself stays inside the fixed header; its following margin
+ * also works when a collapsed process is followed by a sibling answer. */
+.thread-content .turn-process > .tool-activity-header {
+  margin-bottom: calc(var(--turn-first-content-gap) - var(--chat-transcript-row-gap, 8px));
+}
+
+.thread-content .transcript-runtime-status:not([data-docked-prompt="true"]) {
+  --transcript-body-gap: var(--turn-first-content-gap);
+}
+
+.thread-content .turn-process:has(> .tool-activity-header) > .turn-process-runtime-phase,
+.thread-content .turn-process:has(> .tool-activity-header) > .turn-process-body > .turn-process-runtime-phase:first-child {
+  margin-top: 0;
+}
+
+/* Ordinary process summaries share the prose/wait line box at every position.
+ * Compaction can split one tool batch into adjacent summaries: retaining the
+ * 34px header on later groups adds centering space around both text lines.
+ * The process gap alone owns their spacing; clocks and topology stay separate. */
+.thread-content .turn-process > .turn-process-body
+  > .turn-process-step > .tool-activity-group:not(.has-subagents) > .tool-activity-header {
+  height: var(--chat-transcript-line-height);
+  min-height: var(--chat-transcript-line-height);
+  padding-block: 0;
+}
+
+/* A solid card edge lacks the half-leading surrounding a plain text row.
+ * Restore that space outside the tile so its prose-facing gaps follow the
+ * same rhythm as prose next to an ordinary tool summary, at every font size. */
+.thread-content .tool-activity-group.has-subagents {
+  margin-block: max(0px, calc((var(--chat-transcript-line-height) - var(--text-base)) / 2));
+}
+
+.thread-content :is(
+  .turn-process > .tool-activity-header,
+  .transcript-runtime-timing
+)::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--ds-border-default);
+  pointer-events: none;
+}
+
+/* Thinking uses the same transcript ink as ordinary tool rows. The muted token
+   is blue-gray in the light theme, which makes the first thought look faded. */
+.thread-content :is(
+  .tool-row.thinking > .tool-row-header,
+  .tool-row.thinking > .tool-row-header:hover,
+  .tool-row.thinking .tool-row-icon,
+  .tool-row.thinking .tool-row-name,
+  .tool-activity-thinking-inline,
+  .tool-row-thinking-preview,
+  .thinking-prose
+) {
+  color: var(--chat-tool-ink);
+}
+
+/* Keep semantic error/success/warning ink: readability must not erase state. */
+.thread-content :is(.tool-row-content.is-error, .tool-chip.is-error) {
+  color: var(--ds-error);
+}
+
+/* Phase ink comes from the parent indicator (warning/info/purple). */
+.thread-content .run-activity-indicator .working-indicator-label,
+.thread-content .run-activity-indicator .working-elapsed {
+  color: inherit;
+}
+
+.thread-content .prose-chat code {
+  /* Inline code shares the prose baseline; block code keeps its compact scale below. */
+  font-size: inherit;
+  vertical-align: baseline;
+}
+
+.thread-content .prose-chat pre code,
+.thread-content .prose-chat .code-block code {
+  line-height: inherit;
+}
+
+.thread-content .prose-chat pre,
+.thread-content .prose-chat .code-block pre,
+.thread-content .prose-chat .code-block pre code {
+  font-size: var(--text-sm);
+}
+
+/* Waiting/retry labels share the body prose scale instead of the compact
+   tool-heading scale. */
+.thread-content .working-indicator-label,
+.thread-content .working-elapsed {
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+}
+
+/* Retry action and elapsed wait form one status line; the button must not
+   inherit the smaller generic copy-button scale. */
+.thread-content .run-activity-retry-now {
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+}
+
+/* Runtime status below tool rows stays on the same 14px transcript scale. */
+.thread-content :is(
+  .transcript-runtime-status > .run-activity-indicator,
+  .tool-activity-runtime-status > .run-activity-indicator
+) {
+  font-size: var(--text-base);
+  line-height: var(--chat-reading-leading);
+  padding-block: 0;
+}
+.thread-content :is(
+  .transcript-runtime-status .working-indicator-label,
+  .transcript-runtime-status .working-elapsed,
+  .tool-activity-runtime-status .working-indicator-label,
+  .tool-activity-runtime-status .working-elapsed
+) {
+  line-height: var(--chat-reading-leading);
+}

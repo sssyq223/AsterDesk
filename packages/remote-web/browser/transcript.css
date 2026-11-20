@@ -1,16 +1,18 @@
 /* Remote platform tokens only. Component geometry and disclosure styles come from chat-ui/messages.css. */
 #chat,#interactionStack {
- --ds-text-primary:var(--text);--ds-text-secondary:var(--text);--ds-text-muted:var(--muted);--ds-text-faint:var(--muted);
+ font-family:var(--font-sans);
+ --ds-text-primary:var(--text);--ds-text-secondary:var(--text);--ds-text-muted:var(--muted);--ds-text-faint:var(--muted);--ds-info:var(--muted);
  --ds-tile:var(--surface);--ds-bg-main:var(--page);--ds-bg-sidebar:#e2e8ef;--ds-bg-hover:var(--surface-raised);--ds-bg-active:var(--surface-raised);
  --ds-bg-elevated-opaque:var(--surface);--ds-shadow-dialog:var(--shadow);--radius-lg:16px;--text-lg:16px;--leading-normal:1.5;
  --ds-border:var(--line);--ds-border-default:var(--line);--ds-border-subtle:var(--line);--ds-border-strong:var(--line-strong);--ds-accent:var(--text);--ds-warning:var(--warning);--ds-error:var(--danger);--ds-success:var(--success);
- --ds-activity-ink:var(--muted);--ds-activity-heading:var(--text);--chat-tool-ink:var(--muted);
+ --ds-activity-ink:var(--muted);--ds-activity-heading:var(--text);
  --radius-md:12px;--radius-sm:8px;--radius-round:999px;--leading-chat:1.55;--leading-compact:1.4;--leading-row:18px;
  /* Prose reading rhythm comes from chat-ui/messages.css (`--leading-prose` /
     `--chat-reading-leading`), which now declares its own defaults. Do not
     reintroduce a copy here — remote previously had no definition at all, so
     the chain collapsed to `line-height: normal`. */
- --text-base:14px;--text-md:14px;--text-sm:13px;--text-xs:12px;--text-xs-plus:12px;--text-2xs:11px;--font-size-base:14px;--font-size-sm:13px;
+ --text-base:var(--mobile-message-size,14px);--text-md:14px;--text-sm:13px;--text-xs:12px;--text-xs-plus:12px;--text-2xs:11px;--font-size-base:14px;--font-size-sm:13px;
+ --font-sans:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;--font-mono:ui-monospace,Consolas,monospace;--gray-0:#fff;--leading-relaxed:1.65;--tracking-normal:0;--text-sm-plus:13px;--radius-md-plus:14px;--radius-3xs:3px;--ds-accent-soft:var(--surface-raised);
  --font-weight-normal:400;--font-weight-medium:500;--font-weight-semibold:600;--tracking-wide:.02em;
  --motion-duration-fast:120ms;--motion-duration-normal:180ms;--motion-ease-out:ease-out;
  /* The user bubble is painted exactly the way the desktop paints it: the
@@ -20,18 +22,8 @@
  --ds-user-message-bg:#000000;--ds-user-message-fg:#ffffff;
 }
 :root[data-theme=dark] #chat,:root[data-theme=dark] #interactionStack {--ds-bg-sidebar:#25343f;--ds-user-message-bg:#000000;--ds-user-message-fg:#ffffff}
-/* Reset legacy global mobile button defaults at the platform boundary. */
-#chat button:not(.history-load),#interactionStack button:not(:where(.asktool-card-compact *)) {font:inherit;min-height:0;border:0;background:transparent;color:inherit;font-weight:400}
-/* That reset is id-scoped, so its `color: inherit` outranks the component rules
-   in chat-ui/messages.css and painted tool chrome as plain prose. Re-assert the
-   shared tool ink here — the token chain is the same one the shared rules use,
-   so the remote still inherits the desktop's contrast instead of a local value. */
-#chat button.tool-activity-header,#chat button.tool-row-header {color:var(--chat-tool-ink, var(--ds-info, var(--ds-text-primary)))}
-#chat .message-row {display:flex;flex-direction:row;padding:12px 0;content-visibility:visible;contain-intrinsic-size:none}
-#chat .message-row.user .message-text,#chat .message-row.session-message .message-text {max-width:none;padding:0;border-radius:0;background:transparent;color:inherit;line-height:inherit}
-#chat .message-row.user .message-bubble {background:var(--appearance-user-bg, var(--ds-user-message-bg));color:var(--appearance-user-fg, var(--ds-user-message-fg))}
-#chat .message-row.assistant .message-bubble {padding:0}
-#chat .message-text {font-size:var(--mobile-message-size,14px)}
+/* Remote document scrolling owns row visibility; shared CSS owns row geometry. */
+#chat .message-row {content-visibility:visible;contain-intrinsic-size:none}
 /* Attachment labels live inside the bubble, whose foreground may invert in dark mode. */
 #chat .message-bubble .message-attachments {margin-bottom:6px}
 #chat .message-bubble .message-attachments:empty {display:none}
@@ -41,19 +33,6 @@
 #chat .turn-group {border:0;padding:0 0 20px}
 #chat .turn-group + .turn-group {padding-top:16px}
 #chat .turn-response {padding:0;margin-top:8px}
-#chat .tool-activity-group {width:auto;margin:0}
-#chat .tool-activity-label {font-weight:400;font-size:14px}
-#chat .tool-activity-header {padding:4px 0;min-height:28px;text-align:left}
-/* Nested rows sit on the same ink line as the disclosure above them. chat-ui draws
-   `.tool-row-header` with `margin:0 -4px; padding:2px 4px` — a pair that cancels out so
-   the row's content starts on the row's own left edge. The row-header rule below
-   overrides that padding to `6px 0`, which leaves the -4px margin uncompensated and
-   pulls every nested row 4px left. Re-add exactly that 4px here; 12px read as an
-   indent one level deeper than the parent, because the parent header has no such offset. */
-#chat .tool-activity-body {display:block;margin:0;padding:0 0 0 4px;border:0}
-#chat .tool-activity-icon {width:16px;height:16px}
-#chat .tool-row {margin:0;border:0;background:transparent;overflow:visible}
-#chat .tool-row-header {display:flex;gap:6px;align-items:center;width:100%;text-align:left;padding:6px 0}
 #chat .tool-row-body pre,#interactionStack pre {max-height:210px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;border-radius:8px;background:var(--surface-raised);font:12px/1.55 ui-monospace,Consolas,monospace}
 #chat .transcript-runtime-phase:empty {display:none}
 #chat .transcript-runtime-phase {font-size:13px;color:var(--muted)}
@@ -69,13 +48,4 @@
 #interactionStack .approval-modes input {width:auto;margin:0 6px 0 0}
 #interactionStack .permission-card-prompt {white-space:pre-wrap;overflow-wrap:anywhere}
 #interactionStack button:disabled {opacity:.5;cursor:not-allowed}
-/* The settled-turn divider (desktop: chat-readability.css `.thread-content
-   :is(.turn-process > .tool-activity-header, .transcript-runtime-timing)::after`).
-   chat-ui/messages.css only declares `position:relative` on that header and leaves
-   the hairline to the platform layer, which remote never loaded — hence the
-   missing line under 「用时 · N 个步骤」. Absolute so it adds no layout height. */
-#chat .turn-process > .tool-activity-header,
-#chat .transcript-runtime-timing { position:relative }
-#chat .turn-process > .tool-activity-header::after,
-#chat .transcript-runtime-timing::after { content:"";position:absolute;inset-inline:0;bottom:0;height:1px;background:var(--ds-border-default,var(--line));pointer-events:none }
 @media(prefers-reduced-motion:reduce){#chat *{transition:none!important}}

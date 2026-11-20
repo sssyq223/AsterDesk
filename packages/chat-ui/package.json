@@ -18,7 +18,13 @@
       "types": "./dist/tool-display.d.ts",
       "import": "./dist/tool-display.js"
     },
-    "./messages.css": "./src/messages.css"
+    "./messages.css": "./src/messages.css",
+    "./markdown": {
+      "types": "./dist/markdown.d.ts",
+      "import": "./dist/markdown.js"
+    },
+    "./readability.css": "./src/readability.css",
+    "./prose.css": "./src/prose.css"
   },
   "peerDependencies": {
     "lucide-react": "^1.31.0",
@@ -35,6 +41,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@asterdesk/shared": "workspace:*"
+    "@asterdesk/shared": "workspace:*",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
   }
 }
