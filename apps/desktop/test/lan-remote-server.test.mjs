@@ -181,7 +181,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
     assert.match(page, /\.tool-activity-group\[open\]>summary \.tool-activity-caret\{transform:rotate\(90deg\)\}/, "mobile tool disclosure should show its expanded state");
     assert.match(page, /\.composer-toolbar button,\.composer-toolbar select,\.composer-toolbar \.menu-trigger\{font-size:12px;font-weight:400\}/, "mobile composer controls should use the desktop toolbar type weight");
     assert.match(script, /function isMobileThinkingActive\(message\)/, "mobile thinking rows should share the desktop active-state rule");
-    assert.match(script, /isMobileThinkingActive\(message\)\|\|message\.attachments/, "completed thinking-only messages should disappear in compact mode");
+    assert.match(script, /message\.thinking\?\.trim\(\)\|\|message\.attachments/, "completed thinking-only messages remain available to the shared disclosure");
     assert.doesNotMatch(script, /<span>已思考<\/span>/, "compact mobile history should not retain completed thinking placeholders");
     assert.match(script, /events\/unsubscribe/, "mobile client should release the previous session subscription");
     assert.match(script, /call\('project\/list'\)/, "mobile client should load the project catalog");

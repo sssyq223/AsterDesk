@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { ThinkingRowView } from "@asterdesk/chat-ui/transcript";
 import type {
   MessageAttachment,
   MessageUsage,
@@ -706,37 +707,15 @@ export const ThinkingRow = memo(function ThinkingRow({
   const text = thinkingText(message);
   if (!text.trim()) return null;
   return (
-    <div className={`tool-row thinking ${open ? "open" : ""}`}>
-      <button
-        ref={titleRef}
-        className="tool-row-header"
-        aria-expanded={open}
-        aria-controls={detailsId}
-        aria-label={t(open ? "chat.thinkingHide" : "chat.thinkingShow")}
-        onClick={toggleRow}
-      >
-        <span className="tool-row-icon">
-          <IconSparkles size={15} aria-hidden />
-        </span>
-        <span className={`tool-row-name ${streaming ? "running" : ""}`}>
-          {t(streaming ? "chat.thinking" : "chat.thinkingDone")}
-        </span>
-        <span className="tool-row-caret" aria-hidden>
-          <IconChevronRight size={12} />
-        </span>
-      </button>
-      {open ? (
-        <div className="tool-row-body" id={detailsId}>
-          <DisclosureCollapseRail
-            label={t("chat.thinkingHide")}
-            onCollapse={collapseRow}
-          />
-          <div className="prose-chat thinking-prose" tabIndex={0} role="region" aria-label={t("chat.thinkingShow")}>
-            <Markdown source={text} renderDiagrams={false} />
-          </div>
-        </div>
-      ) : null}
-    </div>
+    <ThinkingRowView open={open} streaming={streaming} detailsId={detailsId} titleRef={titleRef}
+      label={t(streaming ? "chat.thinking" : "chat.thinkingDone")}
+      toggleLabel={t(open ? "chat.thinkingHide" : "chat.thinkingShow")} onToggle={toggleRow}
+      icon={<IconSparkles size={15} aria-hidden />} caret={<IconChevronRight size={12} />}>
+      <DisclosureCollapseRail label={t("chat.thinkingHide")} onCollapse={collapseRow} />
+      <div className="prose-chat thinking-prose" tabIndex={0} role="region" aria-label={t("chat.thinkingShow")}>
+        <Markdown source={text} renderDiagrams={false} />
+      </div>
+    </ThinkingRowView>
   );
 }, (previous, next) =>
   previous.message === next.message &&

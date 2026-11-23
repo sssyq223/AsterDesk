@@ -15,7 +15,7 @@ import { loadStyles } from "./helpers/styles.mjs";
 const composerSource = await readComposerSource();
 const composerToolbarSource = await readComposerModule("ComposerToolbar.tsx");
 const composerModelPickerSource = await readComposerModule("ComposerModelPicker.tsx");
-const transcriptSource = await readTranscriptSource();
+const transcriptSource = (await readTranscriptSource()) + await readFile(new URL("../../../packages/chat-ui/src/thinking-row.tsx", import.meta.url), "utf8");
 const transcriptSharedSource = await readTranscriptModule("shared.tsx");
 const transcriptToolRowSource = await readTranscriptModule("ToolRow.tsx");
 const transcriptActivityGroupSource = await readTranscriptModule("ActivityGroup.tsx");
@@ -211,7 +211,8 @@ test("transcript keeps assistant thinking in a separate disclosure", () => {
   assert.match(transcriptActivityGroupSource, /state\.settings\?\.showThinking === true/);
   assert.match(transcriptActivityGroupSource, /if \(!showThinking\) return null;\s*return <ThinkingRow/);
   assert.match(transcriptSharedSource, /if \(!text\.trim\(\)\) return null/);
-  assert.match(transcriptSharedSource, /\{open \? \([\s\S]*?Markdown source=\{text\}/);
+  assert.match(transcriptSharedSource, /ThinkingRowView open=\{open\}[\s\S]*?Markdown source=\{text\}/);
+  assert.match(transcriptSource, /\{open \? <div className="tool-row-body"/);
   assert.doesNotMatch(transcriptSharedSource, /className="tool-row-thinking-preview"/);
   assert.match(transcriptSource, /onlyThinking = items\.every/);
   assert.match(stylesSource, /\.thinking-prose/);

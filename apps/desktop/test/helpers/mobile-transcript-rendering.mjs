@@ -202,6 +202,43 @@ export async function assertMobileTranscriptRendering(script) {
     assert.doesNotMatch(ownModel, /WRONG_ACCOUNT/);
     const thinking = row("thinking", "assistant", "", { thinking: "PRIVATE_THINKING" });
     assert.doesNotMatch(render([request, thinking, final]), /data-message-id="thinking"|PRIVATE_THINKING|已思考/);
+    const restoredThought = render([request, thinking, final], { preferences: { expandTools: true } });
+    ordered(restoredThought, ['tool-row thinking', '已思考', 'FINAL_ANSWER']);
+    assert.doesNotMatch(restoredThought, /PRIVATE_THINKING/, 'full thought remains behind its disclosure');
+    const liveThought = row('live-thought', 'assistant', '', { thinking: 'FIRST_LINE\n## **LATEST_LINE**', status: 'streaming' });
+    const liveOptions = { turnState: { active: true, status: '正在工作' } };
+    const liveThoughtHtml = render([request, tool('before-thought', 1), liveThought], liveOptions);
+    ordered(liveThoughtHtml, ['已运行命令', '正在思考', '<strong>LATEST_LINE</strong>']);
+    assert.doesNotMatch(liveThoughtHtml, /FIRST_LINE|正在工作/);
+    const answerWithThinking = render([request, { ...final, thinking: 'RETAINED_THOUGHT' }]);
+    ordered(answerWithThinking, ['已思考', 'FINAL_ANSWER']);
+    assert.doesNotMatch(answerWithThinking, /正在思考/);
+    assert.doesNotMatch(render([request, { ...thinking, thinking: '   ' }, final], { preferences: { expandTools: true } }), /tool-row thinking/);
+    const settledOldThought = render([request, liveThought, { ...final, status: 'streaming' }], liveOptions);
+    assert.doesNotMatch(settledOldThought, /正在思考|LATEST_LINE/);
+    const { ThinkingRowView, ThinkingPreview, latestThinkingPreviewLine } = await server.ssrLoadModule('/packages/chat-ui/src/transcript.tsx');
+    const expandedThought = renderToStaticMarkup(createElement(ThinkingRowView, {
+      open: true, streaming: false, detailsId: 'thought-body', label: '已思考', toggleLabel: '收起思考内容', onToggle() {},
+      preview: createElement(ThinkingPreview, { source: latestThinkingPreviewLine('LATEST_LINE') }),
+    }, createElement('div', { className: 'thinking-prose' }, 'FULL_THOUGHT')));
+    assert.match(expandedThought, /aria-expanded="true"/);
+    assert.match(expandedThought, /id="thought-body"[\s\S]*FULL_THOUGHT/);
+    assert.doesNotMatch(expandedThought, /LATEST_LINE/, 'expanded body replaces the short preview');
+    const eventApi = new Function('text',
+      'let transcript=new Map(),hasMoreHistory=false,turnState={active:true};' +
+      mobileSection(script, 'function messageText(', 'function formatElapsed(') +
+      mobileSection(script, 'function applyMessageEvent(', 'function handleSessionEvent(') +
+      'return {apply:applyMessageEvent,get:()=>transcript.get("delta-thought"),normalizeItem,visibleMessage};'
+    )(value => value == null ? '' : String(value));
+    eventApi.apply({ type: 'message_start', message: { id: 'delta-thought', role: 'assistant', content: '', thinking: '' } }, 'streaming');
+    for (const deltaThinking of ['FIRST_LINE\n', '**LATEST_LINE**']) eventApi.apply({ type: 'message_update', stream: 'delta', message: { id: 'delta-thought', role: 'assistant' }, deltaThinking });
+    assert.equal(eventApi.get().thinking, 'FIRST_LINE\n**LATEST_LINE**');
+    assert.equal(Boolean(eventApi.visibleMessage(eventApi.get())), true);
+    eventApi.apply({ type: 'message_update', stream: 'delta', message: { id: 'delta-thought', role: 'assistant' }, resetThinking: true, deltaThinking: 'REPLACED' });
+    assert.equal(eventApi.get().thinking, 'REPLACED');
+    const historyThought = eventApi.normalizeItem({ id: 'saved', itemType: 'message', status: 'complete', content: { role: 'assistant', content: '', thinking: 'HISTORY_THOUGHT' } });
+    assert.equal(historyThought.thinking, 'HISTORY_THOUGHT');
+    assert.equal(Boolean(eventApi.visibleMessage(historyThought)), true);
     const internal = row("internal", "assistant", "<environment_context>PRIVATE_CONTEXT</environment_context>");
     assert.doesNotMatch(render([request, internal, final]), /PRIVATE_CONTEXT/);
 
