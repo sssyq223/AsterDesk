@@ -68,6 +68,7 @@ export function renderSidebar(element: HTMLElement, props: Props) {
 }
 
 export { renderTranscript, renderInteractions, clearTranscript } from "./transcript";
+export { renderQueuedPrompts } from "./queued-prompts";
 /* The mobile client's own script is a template string, so anything it calls at
    runtime must hang off this bundle's global. Re-export the shared classifier
    instead of the client keeping a private 5-bucket heuristic. */

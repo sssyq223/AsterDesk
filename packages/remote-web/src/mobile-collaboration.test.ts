@@ -71,13 +71,15 @@ describe("shared mobile collaboration presentation", () => {
 
   it("only human queued turns receive reorder/cancel controls", () => {
     const root = new Element();
-    const render = new Function("document", "$", `${presentation()}; let queuedTurns=[]; const queueSummary=()=>"[附件] 消息",queuedTurnCopy=()=>"消息",bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{},syncComposerInset=()=>{},queueBusy=false; ${section("function renderQueue(){", "function interactionKey(")}; return turns=>{queuedTurns=turns;renderQueue()}`)(documentStub, () => root);
+    let items: { id: string; summary: string; bindDrag(): void; onEdit(): void; onRemove(): void }[] = [];
+    const sidebar = { renderQueuedPrompts: (_root: unknown, props: { items: typeof items }) => { items = props.items; } };
+    const render = new Function("AsterDeskSidebar", "$", `${presentation()}; let queuedTurns=[]; const queueSummary=()=>"[附件] 消息",queuedTurnCopy=()=>"消息",bindQueueDrag=()=>{},openQueueEditor=()=>{},cancelQueuedTurn=()=>{},syncComposerInset=()=>{},queueBusy=false; ${section("function renderQueue(){", "function interactionKey(")}; return turns=>{queuedTurns=turns;renderQueue()}`)(sidebar, () => root);
     render([{ id: "c", sessionMessageId: "callback", queuePosition: 1 }]);
-    expect(root.hidden).toBe(true); expect(root.children).toHaveLength(0);
+    expect(root.hidden).toBe(true);
+    expect(items).toHaveLength(0);
     render([{ id: "c", sessionMessageId: "callback" }, { id: "u", queuePosition: 2 }]);
-    expect(root.children).toHaveLength(1); expect(root.querySelectorAll("button")).toHaveLength(3);
-    expect(root.querySelectorAll("button").map(button=>button.textContent)).toEqual(["⠿", "编辑", "取消"]);
-    expect(root.querySelector(".queue-copy")?.textContent).toBe("[附件] 消息");
+    expect(root.hidden).toBe(false);
+    expect(items).toEqual([{ id: "u", summary: "[附件] 消息", title: "消息", bindDrag: expect.any(Function), onEdit: expect.any(Function), onRemove: expect.any(Function) }]);
   });
 
   it("shared transcript adapter navigates provenance without exposing an unavailable source", async () => {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
@@ -45,6 +46,14 @@ export async function assertMobileTranscriptRendering(script) {
   try {
     const renderer = await server.ssrLoadModule("/packages/remote-web/browser/transcript.tsx");
     const { getToolAction } = await server.ssrLoadModule("/packages/chat-ui/src/tool-display.ts");
+    const { MobileQueuedPrompts } = await server.ssrLoadModule("/packages/remote-web/browser/queued-prompts.tsx");
+    const queueHtml = renderToStaticMarkup(createElement(MobileQueuedPrompts, {
+      items: Array.from({ length: 7 }, (_, i) => ({ id: String(i), summary: `消息 ${i}`, title: `完整消息 ${i}` })), busy: false,
+    }));
+    assert.match(queueHtml, /class="composer-queued-prompts" role="list"/);
+    assert.equal((queueHtml.match(/role="listitem"/g) ?? []).length, 7, "overflow rows stay reachable");
+    assert.equal((queueHtml.match(/lucide-trash-2/g) ?? []).length, 7);
+    assert.equal((queueHtml.match(/lucide-pencil/g) ?? []).length, 7);
     const element = {};
     let lastProps;
     const actions = [];
@@ -268,7 +277,8 @@ async function assertMobileQueueActions(script) {
   const document = { body, createElement: tag => Object.assign(new Element(), { tag }) };
   const queued = { id: "queued", queuedInput: { text: "QUESTION\nSECOND LINE", attachmentNames: ["phone.png"] } };
   const message = { id: "queued-row", role: "user", turnId: queued.id, text: queued.queuedInput.text, status: "queued" };
-  const api = new Function("document", "stack", "call", "notices", "initial", "message", `
+  let queueProps;
+  const api = new Function("document", "stack", "call", "notices", "initial", "message", "AsterDeskSidebar", `
     ${mobileSection(script, "// These shared presentation", "const PINNED_SESSIONS_KEY=")}
     const currentSession='test-session',transcript=new Map([[message.id,message]]),$=()=>stack;
     let queuedTurns=[initial],renderCount=0;
@@ -280,14 +290,14 @@ async function assertMobileQueueActions(script) {
   `)(document, stack, async (method, payload) => {
     calls.push([method, payload]);
     return { turn: { ...queued, queuedInput: { ...queued.queuedInput, text: payload.text ?? queued.queuedInput.text } } };
-  }, notices, queued, message);
+  }, notices, queued, message, { renderQueuedPrompts: (_element, props) => { queueProps = props; } });
   api.renderQueue();
   assert.equal(stack.hidden, false);
-  assert.equal(stack.querySelectorAll(".queue-copy")[0].textContent, "[附件] QUESTION SECOND LINE");
-  assert.match(stack.querySelectorAll(".queue-copy")[0].title, /附件：phone\.png/);
-  const buttons = stack.querySelectorAll("button");
-  assert.deepEqual(buttons.map(button => button.textContent), ["⠿", "编辑", "取消"]);
-  buttons[1].onclick();
+  assert.equal(queueProps.items.length, 1);
+  assert.equal(queueProps.items[0].summary, "[附件] QUESTION SECOND LINE");
+  assert.match(queueProps.items[0].title, /附件：phone\.png/);
+  assert.equal(typeof queueProps.items[0].bindDrag, "function");
+  queueProps.items[0].onEdit();
   const dialog = body.children[0];
   assert.equal(dialog.querySelectorAll("textarea")[0].value, queued.queuedInput.text);
   dialog.querySelectorAll("textarea")[0].value = "EDITED QUESTION";
@@ -298,11 +308,11 @@ async function assertMobileQueueActions(script) {
   assert.equal(dialog.closed, true);
   await api.prioritizeQueuedTurn(queued);
   assert.deepEqual(calls.shift(), ["turn/prioritize", { turnId: "queued" }]);
-  await stack.querySelectorAll("button").find(button => button.textContent === "取消").onclick();
+  await queueProps.items[0].onRemove();
   assert.deepEqual(calls.shift(), ["turn/cancel", { turnId: "queued" }]);
   assert.equal(message.status, "canceled");
   assert.equal(stack.hidden, true);
-  assert.equal(stack.children.length, 0);
+  assert.equal(queueProps.items.length, 0);
   assert.ok(api.renderCount() >= 2, "queue edits and cancellation refresh the transcript");
 }
 

@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type UIEvent, type WheelEvent } from "react";
+import { QueuedPromptActionIcon, QueuedPromptList, QueuedPromptRow } from "@asterdesk/chat-ui/transcript";
 import type { TFunction } from "i18next";
 import { TooltipButton } from "../../../components/ui";
 import {
-  IconArrowUp,
   IconFolder,
-  IconTrash,
-  IconPencil,
   IconX,
 } from "../../../components/icons";
 import type { ComposerDropItem } from "../../../lib/composer-drop";
@@ -231,10 +229,9 @@ export function ComposerStatus({
         </div>
       ) : null}
       {queuedPrompts.length ? (
-        <div
+        <QueuedPromptList
           ref={queueScrollRef}
-          className={`composer-queued-prompts${dragging ? " is-reordering" : ""}`}
-          role="list"
+          reordering={dragging}
           aria-label={t("chat.queuedPrompts")}
           onScroll={handleQueueScroll}
           onWheel={handleQueueWheel}
@@ -277,11 +274,9 @@ export function ComposerStatus({
               mutationLocked ? `${action} · ${pendingLabel}` : action;
             const dragSource = dragPreview?.sourceId === item.id;
             return (
-              <div
+              <QueuedPromptRow
                 key={item.id}
-                className={`composer-queued-prompt${dragSource ? " is-drag-source" : ""}`}
-                role="listitem"
-                data-testid="queued-prompt"
+                className={dragSource ? "is-drag-source" : undefined}
                 data-drop-position={dragPreview?.targetId === item.id ? dragPreview.placement : undefined}
                 data-priority={priority ? "true" : "false"}
                 aria-busy={sending}
@@ -290,86 +285,90 @@ export function ComposerStatus({
                   previewDrop(event, item.id, event.clientY < rect.top + rect.height / 2 ? "before" : "after");
                 }}
                 onDrop={commitDrop}
-              >
-                <button
-                  type="button"
-                  className="composer-queued-prompt-action composer-queued-prompt-drag"
-                  draggable={draggable}
-                  disabled={!draggable}
-                  title={t("chat.dragQueuedPrompt")}
-                  aria-label={t("chat.dragQueuedPrompt")}
-                  aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                  onDragStart={(event) => {
-                    if (!draggable) { event.preventDefault(); return; }
-                    dragDropPendingRef.current = false;
-                    setDragPreview(null);
-                    dragSourceRef.current = { sessionId: item.sessionId, id: item.id };
-                    dragDropPendingRef.current = false;
-                    clearDragPreview();
-                    setDragging(true);
-                    event.dataTransfer.clearData();
-                    event.dataTransfer.setData(QUEUE_DRAG_MIME, JSON.stringify({ sessionId: item.sessionId, id: item.id }));
-                    event.dataTransfer.effectAllowed = "move";
-                  }}
-                  onKeyDown={(event) => {
-                    if (!draggable || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
-                    event.preventDefault();
-                    const index = queuedPrompts.indexOf(item);
-                    const target = queuedPrompts[index + (event.key === "ArrowUp" ? -1 : 1)];
-                    if (target) void moveQueuedPrompt(item.id, {
-                      sessionId: item.sessionId, targetId: target.id,
-                      placement: event.key === "ArrowUp" ? "before" : "after",
-                    });
-                  }}
-                >
-                  <span aria-hidden="true">⠿</span>
-                </button>
-                <span className="composer-queued-prompt-text" title={receiptLabel ? `${receiptLabel} · ${label}` : label}>
+                dragHandle={(
+                  <button
+                    type="button"
+                    className="composer-queued-prompt-action composer-queued-prompt-drag"
+                    draggable={draggable}
+                    disabled={!draggable}
+                    title={t("chat.dragQueuedPrompt")}
+                    aria-label={t("chat.dragQueuedPrompt")}
+                    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                    onDragStart={(event) => {
+                      if (!draggable) { event.preventDefault(); return; }
+                      dragDropPendingRef.current = false;
+                      setDragPreview(null);
+                      dragSourceRef.current = { sessionId: item.sessionId, id: item.id };
+                      dragDropPendingRef.current = false;
+                      clearDragPreview();
+                      setDragging(true);
+                      event.dataTransfer.clearData();
+                      event.dataTransfer.setData(QUEUE_DRAG_MIME, JSON.stringify({ sessionId: item.sessionId, id: item.id }));
+                      event.dataTransfer.effectAllowed = "move";
+                    }}
+                    onKeyDown={(event) => {
+                      if (!draggable || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+                      event.preventDefault();
+                      const index = queuedPrompts.indexOf(item);
+                      const target = queuedPrompts[index + (event.key === "ArrowUp" ? -1 : 1)];
+                      if (target) void moveQueuedPrompt(item.id, {
+                        sessionId: item.sessionId, targetId: target.id,
+                        placement: event.key === "ArrowUp" ? "before" : "after",
+                      });
+                    }}
+                  >
+                    <span aria-hidden="true">⠿</span>
+                  </button>
+                )}
+                summaryTitle={receiptLabel ? `${receiptLabel} · ${label}` : label}
+                summary={<>
                   {receiptLabel ? <span role="status">{receiptLabel} · </span> : null}
                   {label}{sending ? <span role="status"> · {t("chat.steeringSubmitting")}</span> : null}
-                </span>
-                <TooltipButton
-                  type="button"
-                  className="composer-queued-prompt-action composer-queued-prompt-send-now"
-                  tooltip={sendLabel}
-                  ariaLabel={sendLabel}
-                  disabled={sendNowLocked}
-                  aria-disabled={sendNowLocked}
-                  onClick={() => void sendQueuedNow(item.id)}
-                >
-                  <IconArrowUp size={14} aria-hidden />
-                </TooltipButton>
-                <TooltipButton
-                  type="button"
-                  className="composer-queued-prompt-action composer-queued-prompt-remove"
-                  tooltip={actionLabel(t("chat.removeQueuedPrompt"))}
-                  ariaLabel={actionLabel(t("chat.removeQueuedPrompt"))}
-                  disabled={mutationLocked}
-                  aria-disabled={mutationLocked}
-                  onPointerDown={(event) => {
-                    event.preventDefault();
-                    event.stopPropagation();
-                  }}
-                  onClick={(event) => {
-                    event?.preventDefault?.();
-                    event?.stopPropagation?.();
-                    void removeQueuedPrompt(item.id);
-                  }}
-                >
-                  <IconTrash size={14} aria-hidden />
-                </TooltipButton>
-                <TooltipButton
-                  type="button"
-                  className="composer-queued-prompt-action composer-queued-prompt-edit"
-                  tooltip={actionLabel(t("chat.editQueuedPrompt"))}
-                  ariaLabel={actionLabel(t("chat.editQueuedPrompt"))}
-                  disabled={mutationLocked}
-                  aria-disabled={mutationLocked}
-                  onClick={() => editQueuedPrompt(item.id)}
-                >
-                  <IconPencil size={14} aria-hidden />
-                </TooltipButton>
-              </div>
+                </>}
+                actions={<>
+                  <TooltipButton
+                    type="button"
+                    className="composer-queued-prompt-action composer-queued-prompt-send-now"
+                    tooltip={sendLabel}
+                    ariaLabel={sendLabel}
+                    disabled={sendNowLocked}
+                    aria-disabled={sendNowLocked}
+                    onClick={() => void sendQueuedNow(item.id)}
+                  >
+                    <QueuedPromptActionIcon action="send-now" />
+                  </TooltipButton>
+                  <TooltipButton
+                    type="button"
+                    className="composer-queued-prompt-action composer-queued-prompt-remove"
+                    tooltip={actionLabel(t("chat.removeQueuedPrompt"))}
+                    ariaLabel={actionLabel(t("chat.removeQueuedPrompt"))}
+                    disabled={mutationLocked}
+                    aria-disabled={mutationLocked}
+                    onPointerDown={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                    }}
+                    onClick={(event) => {
+                      event?.preventDefault?.();
+                      event?.stopPropagation?.();
+                      void removeQueuedPrompt(item.id);
+                    }}
+                  >
+                    <QueuedPromptActionIcon action="remove" />
+                  </TooltipButton>
+                  <TooltipButton
+                    type="button"
+                    className="composer-queued-prompt-action composer-queued-prompt-edit"
+                    tooltip={actionLabel(t("chat.editQueuedPrompt"))}
+                    ariaLabel={actionLabel(t("chat.editQueuedPrompt"))}
+                    disabled={mutationLocked}
+                    aria-disabled={mutationLocked}
+                    onClick={() => editQueuedPrompt(item.id)}
+                  >
+                    <QueuedPromptActionIcon action="edit" />
+                  </TooltipButton>
+                </>}
+              />
             );
           })}
           <div
@@ -382,7 +381,7 @@ export function ComposerStatus({
             }}
             onDrop={dropAfterLast}
           />
-        </div>
+        </QueuedPromptList>
       ) : null}
       {enhancementError ? (
         <div className="composer-enhancement-error" role="alert">

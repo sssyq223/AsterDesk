@@ -3,6 +3,7 @@ export { SharedChatView } from "./shared-chat-view.js";
 export { QuestionCard, DecisionReceipt, type DecisionReceiptProps } from "./question-card.js";
 export { Button } from "./button.js";
 export { ToolActionIcon } from "./tool-action-icon.js";
+export { QueuedPromptList, QueuedPromptRow, QueuedPromptActionIcon } from "./queued-prompts.js";
 export * from "./tool-display.js";
 export type Translate = (key: string, options?: Record<string, unknown>) => string;
 type DivProps = ComponentPropsWithRef<"div"> & { [key: `data-${string}`]: string | undefined };
