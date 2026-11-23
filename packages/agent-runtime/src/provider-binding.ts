@@ -238,7 +238,14 @@ export function buildProviderModel(
           ...(deepseekCompat ?? {}),
           supportsDeveloperRole: catalogModel.compat?.supportsDeveloperRole === true,
         }
-      : catalogModel.compat;
+      : binding.api === "openai-responses"
+        ? {
+            ...(catalogModel.compat ?? {}),
+            // Responses may normalize omitted strict flags into required fields.
+            // Let pi-ai emit strict:false and preserve optional tool arguments.
+            supportsStrictMode: catalogModel.compat?.supportsStrictMode ?? true,
+          }
+        : catalogModel.compat;
   return {
     ...catalogModel,
     id: provider.modelId,
