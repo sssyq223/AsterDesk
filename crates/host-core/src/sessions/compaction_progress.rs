@@ -93,7 +93,10 @@ mod tests {
         let db = Database::open(&path).unwrap();
         write(&db, &session.id, progress("running", 2)).unwrap();
         db.boot_maintenance().unwrap();
-        assert_eq!(read(&db, &session.id).unwrap().unwrap().phase, "interrupted");
+        assert_eq!(
+            read(&db, &session.id).unwrap().unwrap().phase,
+            "interrupted"
+        );
         write(&db, &session.id, progress("running", 3)).unwrap();
         let mut moved = progress("running", 3);
         moved.through_message_id = "new-tail".into();

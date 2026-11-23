@@ -9,6 +9,7 @@ export const zhTW = {
     uiCrashed: "介面出現了問題",
   },
   common: {
+    retry: "重試",
     close: "關閉",
     cancel: "取消",
     save: "儲存",

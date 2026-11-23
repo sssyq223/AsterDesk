@@ -1,4 +1,4 @@
-# Bounded browser interactions and target-local device metrics
+# ADR: Bounded browser interactions and target-local device metrics
 
 - Status: Accepted for implementation
 - Date: 2026-11-20

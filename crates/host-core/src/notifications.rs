@@ -119,7 +119,13 @@ pub fn insert_for_terminal_turn(
              LEFT JOIN assistant_session_identities identity ON identity.session_id = s.id
              WHERE t.id = ?1",
             params![turn_id],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, bool>(2)?)),
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, bool>(2)?,
+                ))
+            },
         )
         .optional()?
     else {
@@ -172,7 +178,12 @@ pub fn insert_for_terminal_turn(
         )?;
         tx.execute(
             "INSERT INTO kv (ns, key, value_json, updated_at) VALUES (?1, ?2, ?3, ?4)",
-            params![ASSISTANT_REPORT_NS, id, serde_json::to_string(report)?, created_at],
+            params![
+                ASSISTANT_REPORT_NS,
+                id,
+                serde_json::to_string(report)?,
+                created_at
+            ],
         )?;
     }
 
@@ -203,8 +214,14 @@ pub fn insert_for_terminal_turn(
 
 pub fn list(db: &Database, unread_only: bool, limit: i64) -> Result<(Vec<Notification>, i64)> {
     let limit = limit.clamp(1, NOTIFICATION_KEEP);
-    let filter = if unread_only { "WHERE read_at IS NULL" } else { "" };
-    let sql = format!("SELECT * FROM ({NOTIFICATION_SELECT}) {filter} ORDER BY created_at DESC, id DESC LIMIT ?1");
+    let filter = if unread_only {
+        "WHERE read_at IS NULL"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "SELECT * FROM ({NOTIFICATION_SELECT}) {filter} ORDER BY created_at DESC, id DESC LIMIT ?1"
+    );
     let mut stmt = db.conn().prepare_cached(&sql)?;
     let rows = stmt.query_map(params![limit], notification_from_row)?;
     let mut notifications = rows.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -218,7 +235,8 @@ pub fn list(db: &Database, unread_only: bool, limit: i64) -> Result<(Vec<Notific
     }
     let unread_count = db.conn().query_row(
         &format!("SELECT COUNT(*) FROM ({NOTIFICATION_SELECT}) WHERE read_at IS NULL"),
-        [], |row| row.get(0),
+        [],
+        |row| row.get(0),
     )?;
     Ok((notifications, unread_count))
 }
@@ -239,15 +257,17 @@ pub fn mark_read(db: &Database, id: &str) -> Result<bool> {
         mark_memory(db, "memory-notification-read", Some(candidate_id))?;
         return Ok(db.memory_candidate_get(candidate_id)?.is_some());
     }
-    let updated = db.conn().prepare_cached(
-        "UPDATE notifications SET read_at = COALESCE(read_at, ?1) WHERE id = ?2"
-    )?.execute(params![now_ms(), id])?;
+    let updated = db
+        .conn()
+        .prepare_cached("UPDATE notifications SET read_at = COALESCE(read_at, ?1) WHERE id = ?2")?
+        .execute(params![now_ms(), id])?;
     Ok(updated > 0)
 }
 
 pub fn mark_all_read(db: &Database) -> Result<()> {
     mark_memory(db, "memory-notification-read", None)?;
-    db.conn().prepare_cached("UPDATE notifications SET read_at = ?1 WHERE read_at IS NULL")?
+    db.conn()
+        .prepare_cached("UPDATE notifications SET read_at = ?1 WHERE read_at IS NULL")?
         .execute(params![now_ms()])?;
     Ok(())
 }
@@ -349,12 +369,28 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("test.sqlite");
         let db = Database::open(&path).unwrap();
-        let session = sessions::create_session(&db, Some("Preferences".into()), None, None, None, None).unwrap();
-        let candidate = db.memory_candidate_create(&session.id, "global", "", "Answer style", "Start with a summary", "preference", "test", None).unwrap();
+        let session =
+            sessions::create_session(&db, Some("Preferences".into()), None, None, None, None)
+                .unwrap();
+        let candidate = db
+            .memory_candidate_create(
+                &session.id,
+                "global",
+                "",
+                "Answer style",
+                "Start with a summary",
+                "preference",
+                "test",
+                None,
+            )
+            .unwrap();
         let (items, unread) = list(&db, false, 200).unwrap();
         assert_eq!(unread, 1);
         assert_eq!(items[0].kind, "memory.pending");
-        assert_eq!(items[0].memory_candidate_id.as_deref(), Some(candidate.id.as_str()));
+        assert_eq!(
+            items[0].memory_candidate_id.as_deref(),
+            Some(candidate.id.as_str())
+        );
         assert_eq!(list(&db, false, 200).unwrap().0.len(), 1);
         let id = items[0].id.clone();
         assert!(mark_read(&db, &id).unwrap());
@@ -364,12 +400,34 @@ mod tests {
         assert_eq!(list(&db, false, 200).unwrap().0.len(), 1);
         clear(&db).unwrap();
         assert!(list(&db, false, 200).unwrap().0.is_empty());
-        assert_eq!(db.memory_candidate_get(&candidate.id).unwrap().unwrap().status, "pending");
-        let next = db.memory_candidate_create(&session.id, "global", "", "Another preference", "Use concise replies", "preference", "test", None).unwrap();
+        assert_eq!(
+            db.memory_candidate_get(&candidate.id)
+                .unwrap()
+                .unwrap()
+                .status,
+            "pending"
+        );
+        let next = db
+            .memory_candidate_create(
+                &session.id,
+                "global",
+                "",
+                "Another preference",
+                "Use concise replies",
+                "preference",
+                "test",
+                None,
+            )
+            .unwrap();
         assert_eq!(list(&db, true, 200).unwrap().1, 1);
         mark_all_read(&db).unwrap();
         assert_eq!(list(&db, true, 200).unwrap().1, 0);
-        db.conn().execute("UPDATE memory_candidates SET status = 'rejected' WHERE id = ?1", params![next.id]).unwrap();
+        db.conn()
+            .execute(
+                "UPDATE memory_candidates SET status = 'rejected' WHERE id = ?1",
+                params![next.id],
+            )
+            .unwrap();
         assert!(list(&db, false, 200).unwrap().0.is_empty());
     }
 }

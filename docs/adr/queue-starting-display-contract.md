@@ -1,8 +1,8 @@
-# Queue starting presentation: evidence gate
+# ADR: Queue starting presentation: evidence gate
 
-Status: diagnostic decision; no production behavior change.
+- Status: Diagnostic decision; no production behavior change.
 
-## Finding
+## Context and finding
 
 A synthetic `applyQueueChanged({ dispatch: { status: "starting", entry },
 entries: [entry] })` does produce both the provisional user bubble and an ordinary

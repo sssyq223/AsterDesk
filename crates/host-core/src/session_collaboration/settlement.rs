@@ -71,7 +71,9 @@ pub(super) fn callback(db: &Database, message: &Message) -> Result<Option<Messag
                 params![message.id, message.plugin_id, message.target_session_id, message.source_session_id, result],
                 |row| row.get(0),
             )?;
-            if delivered { return Ok(None); }
+            if delivered {
+                return Ok(None);
+            }
         }
     }
     // A removed sender cannot receive a callback. The original result stays queryable.
@@ -118,14 +120,21 @@ pub(super) fn callback(db: &Database, message: &Message) -> Result<Option<Messag
 /// Repeated terminal notifications return the same receipt, never a new one.
 pub fn settle_turn(db: &Database, turn_id: &str) -> Result<Option<Message>> {
     let tx = db.conn().unchecked_transaction()?;
-    let mut originals = db.conn()
-        .prepare_cached(&format!("{} WHERE turn_id=?1 ORDER BY created_at,id", repository::SELECT))?
+    let mut originals = db
+        .conn()
+        .prepare_cached(&format!(
+            "{} WHERE turn_id=?1 ORDER BY created_at,id",
+            repository::SELECT
+        ))?
         .query_map(params![turn_id], repository::row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     // Startup interruption is terminal even if a stale turn/outbox event arrives.
     // Only return already-persisted receipts; never backfill historical interruptions.
     let mut receipt = None;
-    for message in originals.iter().filter(|message| message.status == "interrupted") {
+    for message in originals
+        .iter()
+        .filter(|message| message.status == "interrupted")
+    {
         if receipt.is_none() && message.notify_on_completion && message.kind != "completion" {
             receipt = repository::existing(
                 db,
@@ -161,10 +170,13 @@ pub fn settle_turn(db: &Database, turn_id: &str) -> Result<Option<Message>> {
     for message in originals {
         db.conn().execute("UPDATE session_collaboration_messages SET status=?2,result=?3,error=?4,updated_at=?5 WHERE id=?1",
             params![message.id,outcome,report,error,now_ms()])?;
-        let updated = repository::get(db, &message.id)?.ok_or_else(|| anyhow!("NOT_FOUND: settled message"))?;
+        let updated = repository::get(db, &message.id)?
+            .ok_or_else(|| anyhow!("NOT_FOUND: settled message"))?;
         // Persist every callback; the existing outbox drains them individually.
         let next = callback(db, &updated)?;
-        if receipt.is_none() { receipt = next; }
+        if receipt.is_none() {
+            receipt = next;
+        }
     }
     tx.commit()?;
     Ok(receipt)
@@ -246,9 +258,11 @@ pub fn recover(db: &Database) -> Result<()> {
     for mut message in interrupted {
         // Never derive success from a terminal turn whose transcript outbox did
         // not settle, nor promote intermediate assistant output as a result.
-        db.conn().execute("UPDATE session_collaboration_messages SET status='interrupted',result=NULL,
+        db.conn().execute(
+            "UPDATE session_collaboration_messages SET status='interrupted',result=NULL,
             error='Execution interrupted by application restart',updated_at=?2 WHERE id=?1",
-            params![message.id, now_ms()])?;
+            params![message.id, now_ms()],
+        )?;
         message.status = "interrupted".into();
         message.result = None;
         message.error = Some("Execution interrupted by application restart".into());

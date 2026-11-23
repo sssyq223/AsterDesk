@@ -230,15 +230,22 @@ impl Database {
             migrate_v20_to_v21(&conn, path)?;
         }
         let daily_version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if daily_version == 21 { migrate_v21_to_v22(&conn, path)?; }
-        let independent_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-        if independent_version == 22 { migrate_v22_to_v23(&conn, path)?; }
+        if daily_version == 21 {
+            migrate_v21_to_v22(&conn, path)?;
+        }
+        let independent_version: i64 =
+            conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if independent_version == 22 {
+            migrate_v22_to_v23(&conn, path)?;
+        }
         let task_version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if task_version == 23 {
             let backup = create_migration_backup(&conn, path, 23)?;
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(crate::session_collaboration::TASK_GRANTS_SCHEMA)
-                .with_context(|| format!("migrate task grants; backup {} remains", backup.display()))?;
+                .with_context(|| {
+                    format!("migrate task grants; backup {} remains", backup.display())
+                })?;
             tx.pragma_update(None, "user_version", 24)?;
             tx.commit()?;
         }
@@ -257,7 +264,12 @@ impl Database {
             let backup = create_migration_backup(&conn, path, 25)?;
             let tx = conn.unchecked_transaction()?;
             tx.execute_batch(include_str!("../session_collaboration/outcomes.sql"))
-                .with_context(|| format!("migrate collaboration outcomes; backup {} remains", backup.display()))?;
+                .with_context(|| {
+                    format!(
+                        "migrate collaboration outcomes; backup {} remains",
+                        backup.display()
+                    )
+                })?;
             tx.pragma_update(None, "user_version", 26)?;
             tx.commit()?;
         }

@@ -1,6 +1,6 @@
-# Assistant Git worktree discovery and authorization
+# ADR: Assistant Git worktree discovery and authorization
 
-Status: Accepted for implementation; packaged user acceptance pending.
+- Status: Accepted for implementation; packaged user acceptance pending.
 
 ## Context
 

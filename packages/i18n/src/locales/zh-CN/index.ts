@@ -9,6 +9,7 @@ export const zhCN = {
     uiCrashed: "界面出现了问题",
   },
   common: {
+    retry: "重试",
     close: "关闭",
     cancel: "取消",
     save: "保存",

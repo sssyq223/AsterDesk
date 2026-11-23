@@ -42,6 +42,7 @@
 - [18-line-anchored-edit-contract.md](03-runtime/18-line-anchored-edit-contract.md)
 - [19-remote-agent-control-protocol.md](03-runtime/19-remote-agent-control-protocol.md)
 - [20-speech.md](03-runtime/20-speech.md)
+- [compaction-presentation.md](03-runtime/compaction-presentation.md)
 
 ## 4. UX
 - [README.md](04-ux/README.md)
@@ -91,6 +92,7 @@
 - [14-plugin-roadmap.md](07-plugins/14-plugin-roadmap.md)
 - [15-plugin-center.md](07-plugins/15-plugin-center.md)
 - [16-trusted-extensions.md](07-plugins/16-trusted-extensions.md)
+- [17-computer-use-capture.md](07-plugins/17-computer-use-capture.md)
 
 ## 8. Meta
 - [README.md](08-meta/README.md)

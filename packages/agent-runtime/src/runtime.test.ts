@@ -6528,7 +6528,25 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
 
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
-    expect(host.call).not.toHaveBeenCalled();
+    // Failed summaries persist presentation state, never a context checkpoint.
+    await (runtime as any).compactionPresentation.beforeCheckpoint();
+    const progressId = (runtime as any).compactionPresentation.current.id;
+    expect(progressId).toEqual(expect.any(String));
+    expect(host.call.mock.calls).toEqual(
+      ["running", "failed"].map((phase) => [
+        "session.setCompactionProgress",
+        {
+          sessionId: "session-1",
+          progress: {
+            version: 1,
+            id: progressId,
+            throughMessageId: "recent-user",
+            phase,
+            attempt: 1,
+          },
+        },
+      ]),
+    );
     expect((runtime as any).fullEntries).toHaveLength(2);
     expect((runtime as any).agent.state.messages[0]).not.toEqual(
       expect.objectContaining({ role: "compactionSummary" }),
@@ -6624,16 +6642,35 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     });
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
-    expect(host.call).not.toHaveBeenCalled();
+    // Failed summaries persist presentation state, never a context checkpoint.
+    await (runtime as any).compactionPresentation.beforeCheckpoint();
+    const progressId = (runtime as any).compactionPresentation.current.id;
+    expect(progressId).toEqual(expect.any(String));
+    expect(host.call.mock.calls).toEqual(
+      ["running", "failed"].map((phase) => [
+        "session.setCompactionProgress",
+        {
+          sessionId: "session-1",
+          progress: {
+            version: 1,
+            id: progressId,
+            throughMessageId: "recent-user",
+            phase,
+            attempt: 1,
+          },
+        },
+      ]),
+    );
     await runtime.dispose();
   });
 
   it("does not persist a fallback after a summary failure", async () => {
     const host = {
-      call: vi
-        .fn()
-        .mockRejectedValueOnce(new Error("compaction payload too large"))
-        .mockResolvedValue(undefined),
+      call: vi.fn(async (method: string) => {
+        if (method === "session.appendCompaction") {
+          throw new Error("compaction payload too large");
+        }
+      }),
     };
     const runtime = createRuntime({
       host,
@@ -6664,7 +6701,25 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
 
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
-    expect(host.call).not.toHaveBeenCalled();
+    // Failed summaries persist presentation state, never a context checkpoint.
+    await (runtime as any).compactionPresentation.beforeCheckpoint();
+    const progressId = (runtime as any).compactionPresentation.current.id;
+    expect(progressId).toEqual(expect.any(String));
+    expect(host.call.mock.calls).toEqual(
+      ["running", "failed"].map((phase) => [
+        "session.setCompactionProgress",
+        {
+          sessionId: "session-1",
+          progress: {
+            version: 1,
+            id: progressId,
+            throughMessageId: "recent-user",
+            phase,
+            attempt: 1,
+          },
+        },
+      ]),
+    );
     await runtime.dispose();
   });
 
@@ -6707,7 +6762,25 @@ describe("DesktopAgentRuntime per-turn context protection", () => {
     await expect((runtime as any).runCompaction("threshold", false)).resolves.toBe(false);
 
     expect(generateCompaction).not.toHaveBeenCalled();
-    expect(host.call).not.toHaveBeenCalled();
+    // Failed summaries persist presentation state, never a context checkpoint.
+    await (runtime as any).compactionPresentation.beforeCheckpoint();
+    const progressId = (runtime as any).compactionPresentation.current.id;
+    expect(progressId).toEqual(expect.any(String));
+    expect(host.call.mock.calls).toEqual(
+      ["running", "failed"].map((phase) => [
+        "session.setCompactionProgress",
+        {
+          sessionId: "session-1",
+          progress: {
+            version: 1,
+            id: progressId,
+            throughMessageId: "recent-user",
+            phase,
+            attempt: 1,
+          },
+        },
+      ]),
+    );
     await runtime.dispose();
   });
 

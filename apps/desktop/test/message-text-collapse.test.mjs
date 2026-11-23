@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { closeFixtureBrowser } from './helpers/fixture-browser-cleanup.mjs';
 import { build } from 'vite';
 import WebSocket from 'ws';
 
@@ -14,46 +15,6 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const browser = process.env.ASTERDESK_TEST_BROWSER ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const modulePath = path => JSON.stringify(path.replaceAll('\\', '/'));
 
-async function browserClosedWithin(closed, timeoutMs) {
-  let timer;
-  try {
-    return await Promise.race([
-      closed.then(() => true),
-      new Promise(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function closeFixtureBrowser(child, socket, closed) {
-  try {
-    if (!child?.pid) return;
-    const running = () => child.exitCode === null && child.signalCode === null;
-    if (running() && socket?.readyState === WebSocket.OPEN) {
-      // Ask Chromium to shut down its renderers and release the profile first.
-      // A closing transport may reject delivery; the owned-process fallback still applies.
-      try { socket.send(JSON.stringify({ id: 0, method: 'Browser.close' })); } catch {}
-    }
-    if (await browserClosedWithin(closed, 5000)) return;
-    if (running()) {
-      if (process.platform === 'win32') {
-        await new Promise((resolve, reject) => {
-          // Only this fixture's PID and its descendants; never kill Edge by image name.
-          execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, error => {
-            if (error && running()) reject(error);
-            else resolve();
-          });
-        });
-      } else {
-        child.kill('SIGKILL');
-      }
-    }
-    assert.equal(await browserClosedWithin(closed, 10000), true, 'fixture browser did not close');
-  } finally {
-    socket?.terminate();
-  }
-}
 
 // Production MessageRow and CSS in isolated Chromium; clipboard is the external seam.
 test('long message bubbles default to eight visual lines and preserve full copy and edit', {

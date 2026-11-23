@@ -5,7 +5,6 @@ import {
   ipcMain,
   nativeTheme,
   Notification as SystemNotification,
-  screen,
   Tray,
 } from "electron";
 import { createNativeNotificationDelivery } from "./native-notification-delivery";
@@ -33,78 +32,39 @@ import {
   APP_VERSION,
   IPC,
   IPC_WHITELIST,
-  KEYBOARD_SHORTCUTS,
-  keybindingToElectronAccelerator,
-  resolveKeybinding,
   type AgentEventEnvelope,
   type AppMenuCommand,
   type CloseBehavior,
   type KeybindingOverrides,
   type PlanExecutionFinishStatus,
 } from "@asterdesk/shared";
-import {
-  genericModelConfig,
-  summarizeSessionTitle,
-} from "@asterdesk/agent-runtime";
+import { genericModelConfig } from "@asterdesk/agent-runtime";
 import { AgentExtensionBridge } from "./agent-extensions";
-import { registerAgentExtensionIpc } from "./agent-extensions-ipc";
-import { isTemplateName, scaffold } from "@asterdesk/plugin-devkit";
 
 import { HostProcess } from "./host-process";
 import {
   knownProjectGroups,
   pluginWorkspaceInfo,
   refreshProjectGroups,
+  withGitBranch,
 } from "./workspace-roots";
-import {
-  shouldCreateTaskNotification as shouldCreateTaskNotificationPolicy,
-  shouldShowNativeNotification,
-} from "./notification-policy";
+import { shouldShowNativeNotification } from "./notification-policy";
 import { PersistenceOutbox } from "./persistence-outbox";
 import { AgentSidecar } from "./agent-sidecar";
 import { Logger, ignoreBrokenStdio } from "./logger";
 import { installMainProcessErrorHandlers } from "./main-process-errors";
-import {
-  isDbSchemaTooNewError,
-} from "./host-boot-diagnostics";
 import {
   ModelsDevCatalog,
   modelConfigFromModelsDev,
 } from "./models-dev-catalog";
 import { VendorOAuth } from "./oauth";
 import { AppUpdaterController } from "./updater";
-import { catalogs, resolveLocale } from "@asterdesk/i18n";
 import {
-  baseWindowBounds,
-  clampBoundsOriginToWorkArea,
-  displayWorkAreaKey,
   emptyWorkPanelReservationState,
-  isWorkPanelOuterResizeEdge,
-  parseWorkPanelChatWidth,
-  parseWorkPanelReservationWidth,
-  planWorkPanelChatResize,
-  planWorkPanelReservation,
-  reconcileBaseWindowBounds,
-  WORK_PANEL_MAX_WIDTH,
-  WORK_PANEL_MIN_WIDTH,
-  windowBoundsEqual,
-  type DisplayTransition,
   type WindowBounds,
   type WorkPanelReservationState,
 } from "./work-panel-window";
-import {
-  appendPromptFallbackPaths,
-  durableUserMessageId,
-  preparePromptAttachments,
-  type PreparedPromptAttachment,
-} from "./prompt-attachments";
-import {
-  InflightCheckpointer,
-  executionFromResponse,
-  executionListFromResponse,
-  planExecutionFromUnknown,
-} from "@asterdesk/host-runtime";
-import { readWindowState, writeWindowState } from "./window-preferences";
+import { InflightCheckpointer } from "@asterdesk/host-runtime";
 import {
   applyDevelopmentUserData,
   desktopDataDir,
@@ -116,22 +76,6 @@ import type { McpControlController, McpControlServer } from "./mcp-control";
 import type { AgentHostBridge } from "./agent-host-bridge";
 import type { LanRemoteServer } from "./lan-remote-server";
 import type { RelayRemoteService } from "./relay-remote-service";
-import { registerAppIpc } from "./ipc/app-ipc";
-import { registerNotificationIpc } from "./ipc/notification-ipc";
-import { registerSessionIpc } from "./ipc/session-ipc";
-import { registerSettingsIpc } from "./ipc/settings-ipc";
-import { registerProviderIpc } from "./ipc/provider-ipc";
-import {
-  createComposerTemplateLoader,
-  registerWorkspaceIpc,
-} from "./ipc/workspace-ipc";
-import {
-  registerComposerIpc,
-} from "./ipc/composer-ipc";
-import { registerWindowIpc } from "./ipc/window-ipc";
-import { registerPullsIpc } from "./ipc/pulls-ipc";
-import { registerScheduledIpc } from "./ipc/scheduled-ipc";
-import { registerAgentIpc } from "./ipc/agent-ipc";
 import { registerIpcHandlers } from "./ipc/register";
 import {
   type WindowLifecycleState,
@@ -172,12 +116,6 @@ import {
 import { createWorkPanelRuntime } from "./bootstrap/work-panel";
 import { createCloseBehaviorRuntime } from "./bootstrap/close-behavior";
 import { registerShutdownHandlers, type ShutdownState } from "./bootstrap/shutdown";
-import { registerDiagnosticsIpc } from "./ipc/diagnostics-ipc";
-import { registerMarketIpc } from "./ipc/market-ipc";
-import { registerMcpIpc } from "./ipc/mcp-ipc";
-import { registerPluginIpc } from "./ipc/plugin-ipc";
-import { registerPluginUiIpc } from "./ipc/plugin-ui-ipc";
-import { registerSkillsIpc } from "./ipc/skills-ipc";
 import { stripWinLongPrefix } from "./path-utils";
 import { createTaskbarBadgeRefresher } from "./taskbar-badge";
 import { describeError, isHostUnavailable } from "./main-error-utils";
@@ -1088,23 +1026,6 @@ const {
   isStaleTerminalEvent,
 } = sessionCoordination;
 
-async function withGitBranch<T extends { path?: string; name?: string } | null | undefined>(
-  workspace: T,
-): Promise<T> {
-  if (!workspace || !workspace.path) return workspace;
-  try {
-    const { readFile } = await import("node:fs/promises");
-    const { join } = await import("node:path");
-    const head = await readFile(join(workspace.path, ".git/HEAD"), "utf8");
-    const match = head.match(/ref:\s*refs\/heads\/(.+)$/m);
-    return {
-      ...workspace,
-      branch: match?.[1]?.trim() || "detached",
-    };
-  } catch {
-    return { ...workspace, branch: undefined };
-  }
-}
 
 /**
  * Applies a close-behavior choice. The tray icon is owned by D216 and stays

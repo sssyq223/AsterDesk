@@ -1,4 +1,4 @@
-# Stable compaction presentation across retries
+# ADR: Stable compaction presentation across retries
 
 - Status: Accepted
 - Date: 2026-11-20

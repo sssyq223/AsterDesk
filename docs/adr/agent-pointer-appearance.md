@@ -1,4 +1,4 @@
-# Shared agent pointer appearance
+# ADR: Shared agent pointer appearance
 
 - Status: Accepted for implementation
 - Date: 2026-11-20

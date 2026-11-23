@@ -9,6 +9,11 @@ const harness = vi.hoisted(() => ({
   idle: true,
 }));
 vi.mock("./memory-diagnostics.js", () => ({ startMemoryDiagnostics: () => () => {} }));
+// These desktop-session tests must not load the unrelated native Pi SDK graph.
+vi.mock("./native-pi-session.js", () => ({
+  NATIVE_PI_SESSION_PREFIX: "native-pi:",
+  nativePiService: () => { throw new Error("Unexpected native Pi session access"); },
+}));
 vi.mock("@asterdesk/shared", async (original) => ({
   ...await original<typeof import("@asterdesk/shared")>(),
   readNdjsonLines: (_input: unknown, receive: (line: string) => Promise<void>) => { harness.receive = receive; },
@@ -49,13 +54,28 @@ describe("sidecar lifecycle admission", () => {
     const historyStarted = deferred<void>();
     const compaction = deferred<void>();
     const compactStarted = deferred<void>();
-    harness.history.mockImplementation(() => { historyStarted.resolve(); return history.promise; });
-    harness.compact.mockImplementation(() => { compactStarted.resolve(); return compaction.promise; });
+    harness.history.mockReset().mockImplementation((method: string) => {
+      if (method === "session.getContext") {
+        historyStarted.resolve();
+        return history.promise;
+      }
+      if (method === "plans.abort") return Promise.resolve({ ok: true });
+      throw new Error(`Unexpected host method: ${method}`);
+    });
+    harness.compact.mockReset().mockImplementation(() => { compactStarted.resolve(); return compaction.promise; });
     harness.abort.mockReset().mockResolvedValue(undefined);
     harness.dispose.mockReset().mockResolvedValue(undefined);
-    await import("./sidecar.js");
-    const request = (id: string, method: string, extra = {}) => harness.receive!(JSON.stringify({ id, method, params: { sessionId: "A", ...extra } }));
+    const pending: Promise<void>[] = [];
     try {
+      await import("./sidecar.js");
+      // Capture this module instance's receiver rather than a later test's hook.
+      const receive = harness.receive!;
+      const request = (id: string, method: string, extra = {}) => {
+        const operation = receive(JSON.stringify({ id, method, params: { sessionId: "A", ...extra } }));
+        pending.push(operation);
+        return operation;
+      };
+      const reply = (id: string) => writes.map((line) => JSON.parse(line)).find((frame) => frame.id === id);
       const compact = request("compact", "agent.compact", {
         provider: { id: "fixture", modelId: "fixture", authKind: "none" },
         commandShell: { id: "bash", label: "Bash", dialect: "posix", available: true, isDefault: true },
@@ -63,7 +83,7 @@ describe("sidecar lifecycle admission", () => {
       await historyStarted.promise;
       const cancel = request("cancel", method);
       await request("release-before", "sidecar.releaseIdleSession");
-      expect(writes.some((s) => s.includes('"released":false'))).toBe(true);
+      expect(reply("release-before")).toEqual({ jsonrpc: "2.0", id: "release-before", result: { released: false } });
       expect(harness.abort).not.toHaveBeenCalled();
       expect(harness.dispose).not.toHaveBeenCalled();
       history.resolve({ session: { messages: [] } });
@@ -71,13 +91,21 @@ describe("sidecar lifecycle admission", () => {
       // Cancellation must finish while compaction remains unresolved.
       await cancel;
       expect(method === "agent.abort" ? harness.abort : harness.dispose).toHaveBeenCalledOnce();
-      expect(writes.some((s) => s.includes('"id":"compact"'))).toBe(false);
+      expect(reply("cancel")).toEqual({ jsonrpc: "2.0", id: "cancel", result: { ok: true } });
+      expect(reply("compact")).toBeUndefined();
+      expect(harness.history.mock.calls).toEqual([
+        ["session.getContext", { id: "A" }],
+        ...(method === "agent.abort" ? [["plans.abort", { sessionId: "A" }]] : []),
+      ]);
       compaction.resolve();
       await compact;
+      expect(reply("compact")).toEqual({ jsonrpc: "2.0", id: "compact", result: { accepted: true } });
       await request("release-after", "sidecar.releaseIdleSession");
-      expect(writes.some((s) => s.includes('"id":"release-after"') && s.includes('"released":true'))).toBe(true);
+      expect(reply("release-after")).toEqual({ jsonrpc: "2.0", id: "release-after", result: { released: true } });
     } finally {
+      history.resolve({ session: { messages: [] } });
       compaction.resolve();
+      await Promise.all(pending);
       for (const listener of process.listeners("exit")) if (!beforeExit.includes(listener)) process.removeListener("exit", listener);
       for (const listener of process.listeners("unhandledRejection")) if (!beforeRejection.includes(listener)) process.removeListener("unhandledRejection", listener);
       for (const listener of process.stdin.listeners("end")) if (!beforeStdinEnd.includes(listener)) process.stdin.removeListener("end", listener as () => void);

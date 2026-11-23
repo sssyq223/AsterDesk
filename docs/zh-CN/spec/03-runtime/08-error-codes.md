@@ -52,11 +52,14 @@ type AppError = {
 | `AGENT_UNAVAILABLE` | 是的 | pi sidecar 不是 running/reachable |
 | `APP_DEGRADED` | 是的 | 应用程序以有限的功能运行 |
 | `INTERNAL` | 也许 | 意外的内部故障 |
+| `UNKNOWN_ERROR` | 否 | 无法确定来源；停止自动重放提供商请求，而不将问题归咎于服务 |
 | `INVALID_ARGUMENT` | 不 | 请求 schema/args 无效，包括错误 file/directory 类型的本机工具路径 |
 | `INVALID_PARAMS` | 不 | host-core RPC 参数校验失败（数字码 `1002`）；sidecar 和渲染器原样透传 |
 | `UNAUTHORIZED` | 不 | capability/auth 边界拒绝呼叫 |
 | `NOT_FOUND` | 不 | 未找到实体 |
 | `SESSION_NOT_FOUND` | 不 | 会话作用域的 RPC（包括 `tools.execute`）点名了主机没有的会话；未知 id 永远不会继承全局工作区 |
+| `SESSION_GET_FAILED` | 否 | 主机无法读取会话上下文；应检查持久化诊断，而不是重放提供商请求 |
+| `PERMISSION_DENIED` | 否 | 主机身份或权限策略拒绝了该操作 |
 | `CONFLICT` | 也许 | 状态冲突/资源繁忙 |
 | `UNSUPPORTED` | 不 | 该操作在此界面上没有实现，例如没有桌面窗口时的受信任扩展提示（规格 16 §9） |
 | `FORBIDDEN` | 不 | RACP：主体的角色不允许该方法（规格 19 §13） |
@@ -72,7 +75,7 @@ type AppError = {
 | `NETWORK_RESOLVE_FAILED` | 是的 | 主进程公网策略守卫无法判定目标主机：本地 DNS 解析没有返回答案,或在返回前抛错。请求仍与策略拒绝一样被拒,但没有判定任何地址,因此任何界面或日志都不得把它描述成地址校验的判定结果。与 `NETWORK_ERROR` 不同,后者是请求本身的失败。可重试：当解析器或代理开始应答同一主机时,同一请求即可成功（ADR 0243,issue #419）。 |
 | `HOST_SHUTTING_DOWN` | 是的 | 主机收到 EOF 正在排空；调用被拒绝而不是被启动 |
 | `RATE_LIMITED` | 是的 | 某个按调用方计的主机预算（插件会话导入、批量操作）在其窗口内被超出 |
-| `LIMIT_EXCEEDED` | 不 | 载荷超过了固定的主机上限（条目数、字节数）并被拒绝 |
+| `LIMIT_EXCEEDED` | 不 | 载荷超过固定的主机上限（条目数、字节数或 64 MiB 的 NDJSON 请求行）并被拒绝 |
 
 `HOST_UNAVAILABLE` 是为丢失或损坏的主机 process/transport 保留的，
 不是普通的入学压力。 RPC 容量返回 `HOST_OVERLOADED`，并且
@@ -83,6 +86,24 @@ stdio 与 Tokio 的动态阻塞池隔离，因此后一种情况
 
 ### 3. 2 Agent/会话
 
+提供商分类保留已知应用错误代码，并优先使用已捕获的 HTTP 状态，而不是正文关键词。
+已识别的本地异常分类为 `INTERNAL`，禁用自动重试。未知失败以终止性的 `UNKNOWN_ERROR` 结束。
+取消必须有中止信号、错误或规范的内部取消消息作为依据；提供商提到上游 abort 不代表用户取消。
+
+| 代码 | 可重试 | 含义 |
+|---|---|---|
+| `PROVIDER_REQUEST_INVALID` | 否 | 提供商拒绝了请求参数或不受支持的请求；无正文的 400/422 可以获得现有的一次输出上限修复 |
+| `PROVIDER_ENDPOINT_NOT_FOUND` | 否 | HTTP 404 且没有明确的模型缺失证据；检查端点/API 配置 |
+| `PROVIDER_QUOTA_EXHAUSTED` | 否 | HTTP 402 或余额/配额明确耗尽，包括 HTTP 429 上的 `insufficient_quota` |
+| `NETWORK_CONFIGURATION_ERROR` | 否 | 证书验证或代理认证/配置失败；不得绕过证书或回退为直连 |
+
+HTTP 413 使用 `PAYLOAD_TOO_LARGE`，除非提供商明确指出上下文或 token 溢出。
+HTTP 404 只有存在模型证据时才使用 `MODEL_NOT_CONFIGURED`。HTTP 认证状态优先于正文中的网络措辞。
+已知的瞬时网络错误、HTTP 408/409、限流及临时网关故障保留有界重试。
+不受支持的 HTTP 4xx 和 501/505 不重放。桌面错误分类映射稳定代码及 HTTP 诊断，而不是原始消息关键词；
+应用失败、压缩失败和突变保护绝不重新标记为提供商失败。原生通知使用相同的本地化代码说明。
+这些变化不改写历史错误记录。
+
 | 代码 | 可重审的 | 意义 |
 |---|---|---|
 | `AGENT_BUSY` | 不 | 会话已经有活动轮次；父级终态错误后的残留子智能体不会让会话保持忙碌（D352） |
@@ -90,13 +111,18 @@ stdio 与 Tokio 的动态阻塞池隔离，因此后一种情况
 | `TURN_NOT_FOUND` | 不 | 使 id 无效 |
 | `TURN_ABORTED` | 不 | 回合被 user/system 中止 |
 | `MODEL_NOT_CONFIGURED` | 不 | 未选择可用模型，或提供商因未知而拒绝所选模型 |
-| `PROVIDER_ERROR` | 是的 | 上游提供商故障；可重试的故障（5xx 网关）最多获得四次同回合重试，格式错误的 400/422 请求是终止的 |
+| `PROVIDER_ERROR` | 视情况 | 已确认的上游故障；临时网关故障获得有界重试，不支持的协议响应（如 501/505）保持终止性 |
 | `PROVIDER_UNAUTHORIZED` | 不 | bad/missing 提供商凭证 |
-| `PROVIDER_RATE_LIMITED` | 是的 | 供应商费率有限 |
+| `PROVIDER_RATE_LIMITED` | 是 | 提供商限流；运行时在请求准备和流式阶段合计静默重试，最多连续二十次，之后才发出终态事件 |
 | `CONTEXT_TOO_LARGE` | 不 | 恢复后 prompt/context 仍超出安全模型预算、发生第二个提供程序溢出或禁用自动恢复 |
 | `CONTEXT_COMPACTION_FAILED` | 不 | 自动保留尾部恢复无法准备、持久或适合检查点，或手动检查点摘要生成/持久追加失败；受保护的下一个提供程序请求不会启动 |
-| `STREAM_FAILED` | 是的 | 提供程序流在完整响应之前终止、提前关闭或以其他方式结束；最多四次同回合重试可能会在终止事件之前发生 |
+| `STREAM_FAILED` | 是 | 提供商流在完整响应前被终止、提前关闭或以其他方式结束；终态事件之前最多连续重试二十次 |
 | `EMPTY_MODEL_RESPONSE` | 是的 | 模型在没有工具调用且没有可见文本的情况下结束了两次：一次是流式传输，一次是在自动重新运行后；对 Host 账本完成通知的第一条回复除外（规范 02-agent-runtime §5e、D446） |
+| `GOAL_COMPLETION_REQUIRED` | 是 | 已批准的 Goal 耗尽有界续行预算，却没有通过 `CompleteGoal` 证据审核；执行被中断，而不被记录为完成（规格 02-agent-runtime §5e.2） |
+| `GOAL_ACCEPTANCE_CRITERIA_MISSING` | 是 | 已批准的 Goal 没有可解析的验收标准章节，无法安全审核完成情况 |
+| `GOAL_COMPLETION_AUDIT_INVALID` | 是 | `CompleteGoal` 遗漏、重复了某个已批准标准，将其标为未满足，或未提供具体证据 |
+| `GOAL_PROGRESS_INVALID` | 否 | Goal 进度检查点缺少执行身份、回合尝试或受支持的进展结果 |
+| `MEMORY_MANAGEMENT_FAILED` | 否 | 主机拥有的记忆管理失败；重试前应检查返回的错误和当前状态 |
 | `PROMPT_ENHANCEMENT_EMPTY` | 不 | 一次性增强模型没有返回任何文本 |
 | `SPEECH_NOT_CONFIGURED` | 不 | 设置里没有绑定转写或朗读 |
 | `SPEECH_PROTOCOL_UNSUPPORTED` | 不 | 语音协议未知或不支持该角色 |
@@ -118,7 +144,7 @@ stdio 与 Tokio 的动态阻塞池隔离，因此后一种情况
 | `TOOL_TIMEOUT` | 是的 | 工具执行超时 |
 | `TOOL_FAILED` | 也许 | 工具已执行但失败 |
 | `TOOL_ABORTED` | 不 | 工具在完成前被用户停止或回合中止取消 |
-| `MUTATION_RETRY_BUDGET_EXHAUSTED` | 是 | 重复保护在同路径 `Edit` 或 shell patch 反复失败后终止了本轮；携带 `details.kind`（`edit` 或 `patch-command`）与最后一个工具错误代码 |
+| `MUTATION_RETRY_BUDGET_EXHAUSTED` | 是 | 重复保护在同路径 `Edit` 或 shell patch 失败后终止本轮；携带 `details.kind`（`edit` 或 `patch-command`）、最后一个工具错误代码，以及按失败类别给出的 `details.recovery` 提示 |
 | `PROCESS_RESOURCE_EXHAUSTED` | 是的 | shell 进程无法启动，因为操作系统暂时耗尽了进程资源 |
 | `SHELL_NOT_FOUND` | 不 | 目录回退后没有有效的平台 shell 可用；消息承载指引 |
 | `COMMAND_SHELL_CHANGED` | 不 | 固定的 shell ID 或方言在执行前已更改 |
@@ -140,7 +166,7 @@ stdio 与 Tokio 的动态阻塞池隔离，因此后一种情况
 | `PLAN_REQUIRES_INTERACTIVE_SESSION` | 不 | unattended/scheduled Plan 或 Goal 运行无法请求批准 |
 | `PLAN_NOT_FOUND` | 不 | 没有审批记录与该提案 id 匹配 |
 | `PLAN_SESSION_NOT_FOUND` | 不 | Plan/Goal RPC 点名了主机没有的会话 |
-| `PLAN_WORKSPACE_REQUIRED` | 不 | 会话没有持久化的项目；临时会话无法进入 Plan 或 Goal |
+| `PLAN_WORKSPACE_REQUIRED` | 不 | 无法解析或创建会话的项目工作区或隔离 scratch 工作区 |
 | `PLAN_ALREADY_ACTIVE` | 不 | 会话已经有一份正在协商的契约 |
 | `PLAN_ALREADY_PENDING` | 不 | 同一回合的审批仍在等待时又收到了一次提交 |
 | `PLAN_ALREADY_RESOLVED` | 不 | 第二次 approve/reject 到达了一个已经裁决的审批 |
@@ -186,7 +212,8 @@ stdio 与 Tokio 的动态阻塞池隔离，因此后一种情况
 | `EDIT_TAG_MISMATCH` | `Read` 之后可以 | tag 无法哈希出实时文件且漂移恢复拒绝；携带实时 tag 与锚点处的当前内容 |
 | `EDIT_TAG_UNKNOWN` | `Read` 之后可以 | tag 格式正确，但本会话没有为该路径记录过对应内容 |
 | `EDIT_LINES_UNSEEN` | 是 | 锚点引用了会话从未显示过的行；携带被揭示的内容 |
-| `EDIT_PARSE_FAILED` | 否 | 操作头格式错误、无冒号头下出现正文行、缺少正文，或出现 `-`/上下文行 |
+| `EDIT_CONTENT_MISMATCH` | 修正目标后可以 | PatchEdit 原文与请求范围不一致；重试前修正目标和 expectedText。不会发生任何写入。 |
+| `EDIT_PARSE_FAILED` | 否 | 操作头格式错误、无冒号头下出现正文行、缺少正文，或出现 `-`/上下文行；主机消息在可能时指出所需语法 |
 | `EDIT_RANGE_INVALID` | 否 | 范围反向、行号越界、操作重叠，或锚点重复 |
 | `EDIT_BLOCK_UNRESOLVED` | 否 | `N*` 定位符无法解析；消息给出纯范围替代方案 |
 | `EDIT_REGISTER_EMPTY` | 否 | 从未设置的寄存器粘贴 |
@@ -204,6 +231,7 @@ reveal 不并入任何行，必须重新读取。
 在第一次出现时就计数，而耗尽额度的那次失败会以 §3.3 的
 `MUTATION_RETRY_BUDGET_EXHAUSTED` 出现在 assistant 行上
 （[18-line-anchored-edit-contract](/zh-CN/spec/03-runtime/18-line-anchored-edit-contract) §9.3）。
+其 `details.recovery` 值区分语法修正与重新读取路径，避免后续操作在载荷本身格式错误时盲目重新读取文件。
 
 ### 3. 5 秘密/设置
 
@@ -309,19 +337,16 @@ Node sidecar 将提供商 SDK 错误映射到：
 - `NETWORK_ERROR`
 - `STREAM_FAILED`
 
-精确的 `terminated` 提供商消息和等效的过早流关闭
-消息映射到 `STREAM_FAILED`。请求设置阶段或响应后的
-`PROVIDER_RATE_LIMITED` 使用共享的运行时预算：初始尝试之后最多五次重试，
-且设置和流式传输失败一起计数。非 429 瞬时故障——`STREAM_FAILED`、
-`NETWORK_ERROR`、`TIMEOUT` 以及可重试的 `PROVIDER_ERROR`（例如上游网关
-502/503/504）——共享它们自己的有界预算：初始尝试之后最多四次重试，同样
-跨请求设置和流式传输一起计数，并且与 429 预算相互独立。两个预算都是
-可中止的。429 路径在客户端退避之前先遵循 `retry-after-ms`、`retry-after`
-秒和 HTTP 日期标头，并将等待上限设为 30 秒；非 429 路径应用相同的优先级，
-上限为 8 秒，在其他情况下依次等待 1 秒、2 秒、4 秒，然后是 8 秒。只有失败
-的请求会被重放；会话及其工具状态保持不变。来自格式错误的 400/422 请求的
-不可重试 `PROVIDER_ERROR` 永远不会进入任何预算。预算耗尽后的失败仍然是
-致命的。
+精确的 `terminated` 提供商消息及等效的过早断流消息映射为 `STREAM_FAILED`。
+请求准备阶段或响应后的 `PROVIDER_RATE_LIMITED` 使用共享运行时预算：首次尝试后最多连续重试二十次，
+请求准备和流式失败一起计数。成功响应会在工具结果续行发起下一次提供商请求之前重置计数器。
+非 429 瞬时故障——`STREAM_FAILED`、`NETWORK_ERROR`、`TIMEOUT` 和可重试的 `PROVIDER_ERROR`
+（如上游网关 502/503/504）——共享另一个有界预算：首次尝试后最多连续重试二十次，
+同样跨请求准备与流式阶段计数，并与 429 预算独立。两个预算都可中止。
+429 路径在客户端退避前优先遵循 `retry-after-ms`、`retry-after` 秒值及 HTTP 日期标头，
+等待上限为 30 秒；非 429 路径使用相同优先级，上限为 8 秒，否则依次等待 1、2、4 秒，
+后续重试保持 8 秒。只重放失败的请求；会话及工具状态不变。
+格式错误的 400/422 请求产生的不可重试 `PROVIDER_ERROR` 永不进入任何预算。
 
 `NETWORK_ERROR` 以有界的 `details` 携带真正失败的传输层：
 `networkCategory`（`dns`、`tls`、`timeout`、`refused`、`unreachable`、

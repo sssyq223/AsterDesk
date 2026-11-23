@@ -4,6 +4,13 @@
 - Scope: Renderer presentation only
 - Implements: `docs/spec/04-ux/09-interaction-patterns.md`, request clock invariant
 
+## Context
+
+A new ordinary or queued-start user request can arrive while an older runtime
+turn is still active. The runtime ID alone cannot establish which request owns
+its elapsed time or activity phase. The renderer needs request-specific timing
+without changing durable messages or clearing the running lane.
+
 ## Decision
 
 A runtime turn ID is not proof that the newest ordinary user row owns that

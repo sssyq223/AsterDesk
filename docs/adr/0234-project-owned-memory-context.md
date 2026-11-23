@@ -46,7 +46,7 @@ application does not implement.
 
 The `kv/projectMemory` model above remains the compatibility projection for the
 legacy user-authored editor. For durable layered memory introduced afterward,
-ADR 0247 supersedes `kv` as the authority: SQLite `memory_records` owns
+[ADR layered-memory-compaction-and-reference-benchmark](layered-memory-compaction-and-reference-benchmark.md) supersedes `kv` as the authority: SQLite `memory_records` owns
 project/session/global records, while the project-root `MEMORY.md` is a
 readable projection rebuilt by Host. The legacy editor must not bypass scope,
 revision, candidate confirmation, or sensitive-content checks.

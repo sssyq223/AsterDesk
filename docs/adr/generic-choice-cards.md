@@ -1,6 +1,13 @@
-# Generic choice cards through asktool
+# ADR: Generic choice cards through asktool
 
-Status: accepted for implementation, 2026-10-31.
+- Status: Accepted for implementation, 2026-10-31.
+
+## Context
+
+Text-only asktool options do not carry the descriptions, images, sources and
+bounded facts needed to compare researched candidates. The shared question
+interaction needs reusable comparison metadata without introducing a shopping
+schema, a task catalogue or execution authority.
 
 ## Decision
 Extend AskToolQuestion additively with optional optionDetails. Keep options as strings and answers unchanged. Each detail binds to an exact unique option label and may contain a description, imageUrl, sourceUrl and bounded label/value facts. This is a reusable comparison interaction, not a shopping schema or a replacement for task tracking.

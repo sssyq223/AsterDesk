@@ -1,6 +1,6 @@
-# Interruptible foreground command and delegation waits
+# ADR: Interruptible foreground command and delegation waits
 
-Status: Accepted (2026-11-12)
+- Status: Accepted (2026-11-12)
 
 ## Context
 

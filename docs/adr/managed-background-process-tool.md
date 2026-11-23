@@ -1,6 +1,6 @@
-# Managed background process tool
+# ADR: Managed background process tool
 
-Status: Accepted (2026-11-11)
+- Status: Accepted (2026-11-11)
 
 ## Context
 

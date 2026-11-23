@@ -1,6 +1,6 @@
-# Verified collaboration pause outcomes
+# ADR: Verified collaboration pause outcomes
 
-Status: Accepted for implementation; packaged user acceptance pending.
+- Status: Accepted for implementation; packaged user acceptance pending.
 
 ## Context
 

@@ -1,4 +1,4 @@
-# Session-scoped agent sidecar processes
+# ADR 0304: Session-scoped agent sidecar processes
 
 - Date: 2026-11-18
 - Status: Accepted for implementation in feat/git-repo-ui

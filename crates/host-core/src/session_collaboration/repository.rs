@@ -60,7 +60,9 @@ pub(super) fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
         updated_at: ms_to_ts(row.get(15)?),
         remaining_hops: row.get(16)?,
         permission_ceiling: row.get(17)?,
-        task_outcome: row.get::<_, Option<String>>(18)?.and_then(|text|serde_json::from_str(&text).ok()),
+        task_outcome: row
+            .get::<_, Option<String>>(18)?
+            .and_then(|text| serde_json::from_str(&text).ok()),
     })
 }
 

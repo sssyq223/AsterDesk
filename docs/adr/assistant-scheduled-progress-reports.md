@@ -1,7 +1,7 @@
-# One-shot scheduled progress reports
+# ADR: One-shot scheduled progress reports
 
 Date: 2026-10-31
-Status: Implemented; packaged and real-model acceptance pending.
+- Status: Implemented; packaged and real-model acceptance pending.
 
 ## Context
 

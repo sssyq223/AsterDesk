@@ -1,5 +1,6 @@
 use super::*;
 
+mod pause_outcomes;
 #[path = "recovery_tests.rs"]
 mod recovery_tests;
 
@@ -182,11 +183,22 @@ fn turn_bound_result_and_callback_are_durable_and_exactly_once() {
     );
     assert_eq!(get(&db, &message.id).unwrap().unwrap().status, "completed");
     assert_eq!(get(&db, &receipt.id).unwrap().unwrap().status, "queued");
-    assert_eq!(repository::pending_callbacks(&db, Some(&parent)).unwrap()[0].id, receipt.id);
+    assert_eq!(
+        repository::pending_callbacks(&db, Some(&parent)).unwrap()[0].id,
+        receipt.id
+    );
     drop(db);
     let db = Database::open(&path).unwrap();
-    assert_eq!(repository::pending_callbacks(&db, Some(&parent)).unwrap().len(), 1);
-    assert_eq!(repository::pending_callbacks(&db, Some(&parent)).unwrap()[0].id, receipt.id);
+    assert_eq!(
+        repository::pending_callbacks(&db, Some(&parent))
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        repository::pending_callbacks(&db, Some(&parent)).unwrap()[0].id,
+        receipt.id
+    );
     assert_eq!(turn_count(&db, &parent), 0);
 }
 
@@ -254,20 +266,38 @@ fn received_messages_support_human_edit_and_delete_without_rewriting_delivery() 
         let child = session(&db, "Child");
         let prefix = ui("user", "Previous request");
         sessions::append_message(&db, &child, &prefix, None).unwrap();
-        let delivery = send_record(&db, &json!({"sourceSessionId":parent,
+        let delivery = send_record(
+            &db,
+            &json!({"sourceSessionId":parent,
             "pluginId":"pi.session-orchestrator", "content":"Original request",
-            "idempotencyKey":"editable", "notifyOnCompletion":true}), &child, kind).unwrap();
+            "idempotencyKey":"editable", "notifyOnCompletion":true}),
+            &child,
+            kind,
+        )
+        .unwrap();
         let turn = begin_turn(&db, &child, &delivery.id, None, None).unwrap();
         let received = ui("user", &delivery.content);
         sessions::append_message(&db, &child, &received, Some(&turn)).unwrap();
-        sessions::append_message(&db, &child, &ui("assistant", "Original answer"), Some(&turn)).unwrap();
-        assert!(sessions::delete_message(&db, &child, &received.id).unwrap_err().to_string().contains("CONFLICT"));
+        sessions::append_message(
+            &db,
+            &child,
+            &ui("assistant", "Original answer"),
+            Some(&turn),
+        )
+        .unwrap();
+        assert!(sessions::delete_message(&db, &child, &received.id)
+            .unwrap_err()
+            .to_string()
+            .contains("CONFLICT"));
         sessions::end_turn(&db, &turn, "completed", None, None, false).unwrap();
         settle_turn(&db, &turn).unwrap();
         let original_receipt = serde_json::to_value(get(&db, &delivery.id).unwrap()).unwrap();
         let later = ui("user", "Later unrelated request");
         sessions::append_message(&db, &child, &later, None).unwrap();
-        let original = sessions::get_session(&db, &child).unwrap().unwrap().messages;
+        let original = sessions::get_session(&db, &child)
+            .unwrap()
+            .unwrap()
+            .messages;
         let mut forged = original.clone();
         forged[1].content = "Edited but attributed to the agent".into();
         assert!(sessions::replace_messages(&db, &child, &forged).is_err());
@@ -280,20 +310,43 @@ fn received_messages_support_human_edit_and_delete_without_rewriting_delivery() 
         human.revision_count = Some(stamp.revision_count);
         human.active_revision = Some(stamp.active_revision);
         sessions::append_message(&db, &child, &human, None).unwrap();
-        let edited = sessions::get_session(&db, &child).unwrap().unwrap().messages;
+        let edited = sessions::get_session(&db, &child)
+            .unwrap()
+            .unwrap()
+            .messages;
         assert_eq!(edited[1].content, "My corrected request");
         assert!(edited[1].session_message.is_none());
-        let restored = sessions::activate_message_revision(&db, &child, &received.id, 1, &[]).unwrap();
+        let restored =
+            sessions::activate_message_revision(&db, &child, &received.id, 1, &[]).unwrap();
         assert_eq!(restored[1].content, "Original request");
         assert_eq!(restored[1].session_message, original[1].session_message);
-        assert_eq!(sessions::delete_message(&db, &child, &received.id).unwrap(), 2);
-        assert_eq!(serde_json::to_value(get(&db, &delivery.id).unwrap()).unwrap(), original_receipt);
-        assert!(sessions::get_session(&db, &parent).unwrap().unwrap().messages.is_empty());
+        assert_eq!(
+            sessions::delete_message(&db, &child, &received.id).unwrap(),
+            2
+        );
+        assert_eq!(
+            serde_json::to_value(get(&db, &delivery.id).unwrap()).unwrap(),
+            original_receipt
+        );
+        assert!(sessions::get_session(&db, &parent)
+            .unwrap()
+            .unwrap()
+            .messages
+            .is_empty());
         drop(db);
         let reopened = Database::open(&db_path).unwrap();
-        let remaining = sessions::get_session(&reopened, &child).unwrap().unwrap().messages;
-        assert_eq!(remaining.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec![prefix.id.as_str(), later.id.as_str()]);
-        assert_eq!(serde_json::to_value(get(&reopened, &delivery.id).unwrap()).unwrap(), original_receipt);
+        let remaining = sessions::get_session(&reopened, &child)
+            .unwrap()
+            .unwrap()
+            .messages;
+        assert_eq!(
+            remaining.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+            vec![prefix.id.as_str(), later.id.as_str()]
+        );
+        assert_eq!(
+            serde_json::to_value(get(&reopened, &delivery.id).unwrap()).unwrap(),
+            original_receipt
+        );
     }
 }
 
@@ -513,32 +566,63 @@ fn a_claim_that_loses_the_race_returns_conflict_and_rolls_back() {
 
 #[test]
 fn delegated_memory_is_explicit_transactional_and_idempotent() {
-    let root = std::env::var_os("PI_SCRATCH_DIR").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let root = std::env::var_os("PI_SCRATCH_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
     let dir = tempfile::tempdir_in(root).unwrap();
     let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
     let parent = session(&db, "Parent");
     let input = json!({"sourceSessionId":parent,"pluginId":"pi.session-orchestrator","content":"Draft plan","title":"Worker","idempotencyKey":"memory-spawn","memoryEnabled":true});
-    let error = spawn(&db, &input).unwrap_err().to_string(); assert!(error.contains("PERMISSION_DENIED"), "{error}");
-    let count: i64 = db.conn().query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0)).unwrap();
-    assert_eq!(count, 1, "failed authorization must roll back worker creation");
-    db.set_setting("activeMemory", &json!({"enabled":true,"sessionIds":[parent],"assistantEnabled":false})).unwrap();
+    let error = spawn(&db, &input).unwrap_err().to_string();
+    assert!(error.contains("PERMISSION_DENIED"), "{error}");
+    let count: i64 = db
+        .conn()
+        .query_row("SELECT COUNT(*) FROM sessions", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(
+        count, 1,
+        "failed authorization must roll back worker creation"
+    );
+    db.set_setting(
+        "activeMemory",
+        &json!({"enabled":true,"sessionIds":[parent],"assistantEnabled":false}),
+    )
+    .unwrap();
     let result = spawn(&db, &input).unwrap();
     let worker = result["sessionId"].as_str().unwrap();
     let settings = db.get_setting("activeMemory").unwrap().unwrap();
-    assert!(settings["sessionIds"].as_array().unwrap().contains(&json!(worker)));
-    assert!(settings["sessionIds"].as_array().unwrap().contains(&json!(parent)));
+    assert!(settings["sessionIds"]
+        .as_array()
+        .unwrap()
+        .contains(&json!(worker)));
+    assert!(settings["sessionIds"]
+        .as_array()
+        .unwrap()
+        .contains(&json!(parent)));
     assert_eq!(settings["assistantEnabled"], false);
     assert_eq!(spawn(&db, &input).unwrap()["sessionId"], worker);
-    let mut changed = input.clone(); changed["memoryEnabled"] = json!(false);
-    assert!(spawn(&db, &changed).unwrap_err().to_string().contains("different memory choice"));
+    let mut changed = input.clone();
+    changed["memoryEnabled"] = json!(false);
+    assert!(spawn(&db, &changed)
+        .unwrap_err()
+        .to_string()
+        .contains("different memory choice"));
     let disable = json!({"sourceSessionId":parent,"pluginId":"pi.session-orchestrator","sessionId":worker,"content":"Continue","idempotencyKey":"memory-disable","memoryEnabled":false});
-    assert!(handle(&db, "session.collaboration.send", &disable).unwrap_err().to_string().contains("AGENT_BUSY"));
+    assert!(handle(&db, "session.collaboration.send", &disable)
+        .unwrap_err()
+        .to_string()
+        .contains("AGENT_BUSY"));
     db.conn().execute("UPDATE session_collaboration_messages SET status='completed' WHERE target_session_id=?1", params![worker]).unwrap();
     handle(&db, "session.collaboration.send", &disable).unwrap();
     let settings = db.get_setting("activeMemory").unwrap().unwrap();
     assert_eq!(settings["sessionIds"], json!([parent]));
-    let mut invalid = disable.clone(); invalid["idempotencyKey"] = json!("invalid-memory"); invalid["memoryEnabled"] = json!("yes");
-    assert!(handle(&db, "session.collaboration.send", &invalid).unwrap_err().to_string().contains("must be boolean"));
+    let mut invalid = disable.clone();
+    invalid["idempotencyKey"] = json!("invalid-memory");
+    invalid["memoryEnabled"] = json!("yes");
+    assert!(handle(&db, "session.collaboration.send", &invalid)
+        .unwrap_err()
+        .to_string()
+        .contains("must be boolean"));
     let plain = json!({"sourceSessionId":parent,"pluginId":"pi.session-orchestrator","sessionId":worker,"content":"Continue","idempotencyKey":"memory-omitted"});
     handle(&db, "session.collaboration.send", &plain).unwrap();
     assert_eq!(db.get_setting("activeMemory").unwrap().unwrap(), settings);
@@ -559,17 +643,36 @@ fn callback_deduplicates_only_consumed_identical_turn_bound_replies() {
         let worker = session(&db, "Worker");
         let mut original = send(&db, &parent, &worker, "task");
         let turn = begin_turn(&db, &worker, &original.id, None, None).unwrap();
-        let report = send_record(&db, &json!({"sourceSessionId":worker,"sourceTurnId":turn,
-            "pluginId":"pi.session-orchestrator","content":"Done","idempotencyKey":"report"}), &parent, "message").unwrap();
-        assert_eq!(report.reply_to_message_id.as_deref(), Some(original.id.as_str()));
-        db.conn().execute("UPDATE session_collaboration_messages SET status=?2 WHERE id=?1", params![report.id, report_status]).unwrap();
+        let report = send_record(
+            &db,
+            &json!({"sourceSessionId":worker,"sourceTurnId":turn,
+            "pluginId":"pi.session-orchestrator","content":"Done","idempotencyKey":"report"}),
+            &parent,
+            "message",
+        )
+        .unwrap();
+        assert_eq!(
+            report.reply_to_message_id.as_deref(),
+            Some(original.id.as_str())
+        );
+        db.conn()
+            .execute(
+                "UPDATE session_collaboration_messages SET status=?2 WHERE id=?1",
+                params![report.id, report_status],
+            )
+            .unwrap();
         original.status = final_status.into();
         original.result = Some(result.into());
-        if final_status == "failed" { original.error = Some("failure after report".into()); }
+        if final_status == "failed" {
+            original.error = Some("failure after report".into());
+        }
         let callback = settlement::callback(&db, &original).unwrap();
         assert_eq!(callback.is_none(), suppress);
         let replay = settlement::callback(&db, &original).unwrap();
-        assert_eq!(callback.as_ref().map(|m| &m.id), replay.as_ref().map(|m| &m.id));
+        assert_eq!(
+            callback.as_ref().map(|m| &m.id),
+            replay.as_ref().map(|m| &m.id)
+        );
         assert!(repository::get(&db, &original.id).unwrap().is_some());
     }
 }
@@ -577,7 +680,8 @@ fn callback_deduplicates_only_consumed_identical_turn_bound_replies() {
 #[test]
 fn assistant_report_waits_for_completion_receipt_even_after_identical_early_message() {
     let root = std::env::var_os("PI_SCRATCH_DIR")
-        .map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
     let dir = tempfile::tempdir_in(root).unwrap();
     let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
     let assistant = session(&db, "Assistant");
@@ -585,31 +689,68 @@ fn assistant_report_waits_for_completion_receipt_even_after_identical_early_mess
     let worker = session(&db, "Worker");
     let dispatch = sessions::begin_turn(&db, &assistant, None, None).unwrap();
     let original = send(&db, &assistant, &worker, "task");
-    assert!(sessions::end_turn(&db, &dispatch, "completed", None, None, true).unwrap().notification.is_none());
+    assert!(
+        sessions::end_turn(&db, &dispatch, "completed", None, None, true)
+            .unwrap()
+            .notification
+            .is_none()
+    );
     let worker_turn = begin_turn(&db, &worker, &original.id, None, None).unwrap();
-    let early = send_record(&db, &json!({"sourceSessionId":worker,"sourceTurnId":worker_turn,
+    let early = send_record(
+        &db,
+        &json!({"sourceSessionId":worker,"sourceTurnId":worker_turn,
         "pluginId":"pi.session-orchestrator","content":"Done","idempotencyKey":"early-report"}),
-        &assistant, "message").unwrap();
+        &assistant,
+        "message",
+    )
+    .unwrap();
     let early_turn = begin_turn(&db, &assistant, &early.id, None, None).unwrap();
-    assert!(sessions::end_turn(&db, &early_turn, "completed", None, None, true).unwrap().notification.is_none());
+    assert!(
+        sessions::end_turn(&db, &early_turn, "completed", None, None, true)
+            .unwrap()
+            .notification
+            .is_none()
+    );
     settle_turn(&db, &early_turn).unwrap();
     sessions::append_message(&db, &worker, &ui("assistant", "Done"), Some(&worker_turn)).unwrap();
     sessions::end_turn(&db, &worker_turn, "completed", None, None, false).unwrap();
     let receipt = settle_turn(&db, &worker_turn).unwrap().unwrap();
     assert_eq!(receipt.kind, "completion");
-    assert_eq!(receipt.reply_to_message_id.as_deref(), Some(original.id.as_str()));
-    assert_eq!(settle_turn(&db, &worker_turn).unwrap().unwrap().id, receipt.id);
+    assert_eq!(
+        receipt.reply_to_message_id.as_deref(),
+        Some(original.id.as_str())
+    );
+    assert_eq!(
+        settle_turn(&db, &worker_turn).unwrap().unwrap().id,
+        receipt.id
+    );
     let report_turn = begin_turn(&db, &assistant, &receipt.id, None, None).unwrap();
     let notification = sessions::end_turn(&db, &report_turn, "completed", None, None, true)
-        .unwrap().notification.unwrap();
+        .unwrap()
+        .notification
+        .unwrap();
     let metadata = notification.assistant_report.unwrap();
     assert_eq!(metadata.task_message_id, original.id);
     assert_eq!(metadata.callback_message_id, receipt.id);
-    assert!(sessions::end_turn(&db, &report_turn, "completed", None, None, true).unwrap().notification.is_none());
-    assert_eq!(crate::notifications::list(&db, false, 50).unwrap().0.len(), 1);
+    assert!(
+        sessions::end_turn(&db, &report_turn, "completed", None, None, true)
+            .unwrap()
+            .notification
+            .is_none()
+    );
+    assert_eq!(
+        crate::notifications::list(&db, false, 50).unwrap().0.len(),
+        1
+    );
     crate::notifications::clear(&db).unwrap();
-    assert_eq!(settle_turn(&db, &worker_turn).unwrap().unwrap().id, receipt.id);
-    assert!(crate::notifications::list(&db, false, 50).unwrap().0.is_empty());
+    assert_eq!(
+        settle_turn(&db, &worker_turn).unwrap().unwrap().id,
+        receipt.id
+    );
+    assert!(crate::notifications::list(&db, false, 50)
+        .unwrap()
+        .0
+        .is_empty());
 }
 #[test]
 fn collaboration_steering_preserves_origin_and_settles_all_receipts() {
@@ -625,9 +766,11 @@ fn collaboration_steering_preserves_origin_and_settles_all_receipts() {
     handle(&db, "session.collaboration.prepareSteer", &request).unwrap();
     assert_eq!(get(&db, &extra.id).unwrap().unwrap().status, "queued");
     let mut row = ui("user", &extra.content);
-    row.id = extra.id.clone(); row.steering = Some(true);
+    row.id = extra.id.clone();
+    row.steering = Some(true);
     row.session_message = Some(repository::origin(&extra));
-    let mut wrong = row.clone(); wrong.content = "forged content".into();
+    let mut wrong = row.clone();
+    wrong.content = "forged content".into();
     assert!(sessions::append_message(&db, &target, &wrong, Some(&turn)).is_err());
     assert!(sessions::append_message(&db, &source, &row, Some(&turn)).is_err());
     sessions::append_message(&db, &target, &row, Some(&turn)).unwrap();
@@ -635,8 +778,22 @@ fn collaboration_steering_preserves_origin_and_settles_all_receipts() {
     assert_eq!(bound.status, "running");
     assert_eq!(bound.turn_id.as_deref(), Some(turn.as_str()));
     let detail = sessions::get_session(&db, &target).unwrap().unwrap();
-    assert_eq!(detail.messages.iter().find(|m|m.id==extra.id).unwrap().session_message, row.session_message);
-    sessions::append_message(&db, &target, &ui("assistant", "Both inputs processed"), Some(&turn)).unwrap();
+    assert_eq!(
+        detail
+            .messages
+            .iter()
+            .find(|m| m.id == extra.id)
+            .unwrap()
+            .session_message,
+        row.session_message
+    );
+    sessions::append_message(
+        &db,
+        &target,
+        &ui("assistant", "Both inputs processed"),
+        Some(&turn),
+    )
+    .unwrap();
     sessions::end_turn(&db, &turn, "completed", None, None, false).unwrap();
     settle_turn(&db, &turn).unwrap();
     settle_turn(&db, &turn).unwrap();
@@ -645,7 +802,7 @@ fn collaboration_steering_preserves_origin_and_settles_all_receipts() {
         assert_eq!(receipt.status, "completed");
         assert_eq!(receipt.result.as_deref(), Some("Both inputs processed"));
         let count:i64=db.conn().query_row("SELECT COUNT(*) FROM session_collaboration_messages WHERE reply_to_message_id=?1 AND kind='completion'", params![id],|r|r.get(0)).unwrap();
-        assert_eq!(count,1);
+        assert_eq!(count, 1);
     }
     assert!(handle(&db, "session.collaboration.prepareSteer", &request).is_err());
 }
@@ -655,91 +812,23 @@ fn upgrades_v24_turn_index_without_losing_receipts() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("pi.sqlite");
     let db = Database::open(&path).unwrap();
-    let source = session(&db, "Source"); let target = session(&db, "Target");
+    let source = session(&db, "Source");
+    let target = session(&db, "Target");
     let original = send(&db, &source, &target, "saved");
     db.conn().execute_batch("DROP INDEX idx_session_collaboration_turn;
         CREATE UNIQUE INDEX idx_session_collaboration_turn ON session_collaboration_messages(turn_id) WHERE turn_id IS NOT NULL;
         PRAGMA user_version=24;").unwrap();
     drop(db);
     let migrated = Database::open(&path).unwrap();
-    assert_eq!(get(&migrated, &original.id).unwrap().unwrap().content, original.content);
+    assert_eq!(
+        get(&migrated, &original.id).unwrap().unwrap().content,
+        original.content
+    );
     let unique:i64=migrated.conn().query_row("SELECT [unique] FROM pragma_index_list('session_collaboration_messages') WHERE name='idx_session_collaboration_turn'",[],|r|r.get(0)).unwrap();
-    assert_eq!(unique,0);
-    let version:i64=migrated.conn().query_row("PRAGMA user_version",[],|r|r.get(0)).unwrap();
-    assert_eq!(version,crate::db::SCHEMA_VERSION);
-}
-
-#[test]
-fn pause_outcome_requires_owned_completed_same_turn_evidence() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
-    let source = session(&db,"source");
-    let target = session(&db,"worker");
-    let task = send(&db,&source,&target,"pause-task");
-    let evidence = send_record(&db,&json!({"sourceSessionId":source,"pluginId":"pi.session-orchestrator","content":"Pause after this segment","idempotencyKey":"pause-evidence","metadata":{"hostTaskOutcome":{"state":"paused"}}}),&target,"message").unwrap();
-    assert!(repository::get(&db,&evidence.id).unwrap().unwrap().task_outcome.is_none());
-    let input = json!({"sourceSessionId":source,"pluginId":"pi.session-orchestrator","sessionId":target,"messageId":task.id,"evidenceMessageId":evidence.id,"note":"Worker confirmed segment 1; remaining segments await continuation"});
-    assert!(handle(&db,"session.collaboration.recordPause",&input).is_err());
-    let turn = begin_turn(&db, &target, &task.id, None, None).unwrap();
-    db.conn().execute("UPDATE session_collaboration_messages SET status='completed',turn_id=?3,result='Stopped after segment 1' WHERE id IN (?1,?2)",params![task.id,evidence.id,turn]).unwrap();
-    let mut bad = input.clone();bad["sourceSessionId"]=json!(target);
-    assert!(handle(&db,"session.collaboration.recordPause",&bad).is_err());
-    bad=input.clone();bad["pluginId"]=json!("another-plugin");
-    assert!(handle(&db,"session.collaboration.recordPause",&bad).is_err());
-    bad=input.clone();bad["evidenceMessageId"]=json!(task.id);
-    assert!(handle(&db,"session.collaboration.recordPause",&bad).is_err());
-    for status in ["running","cancelled","failed","interrupted"] {
-        db.conn().execute("UPDATE session_collaboration_messages SET status=?1 WHERE id=?2",params![status,task.id]).unwrap();
-        assert!(handle(&db,"session.collaboration.recordPause",&input).is_err());
-    }
-    db.conn().execute("UPDATE session_collaboration_messages SET status='completed' WHERE id=?1",params![task.id]).unwrap();
-    db.conn().execute("UPDATE session_collaboration_messages SET turn_id=NULL WHERE id=?1",params![evidence.id]).unwrap();
-    assert!(handle(&db,"session.collaboration.recordPause",&input).is_err());
-    db.conn().execute("UPDATE session_collaboration_messages SET turn_id=?2 WHERE id=?1",params![evidence.id,turn]).unwrap();
-    bad=input.clone();bad["sessionId"]=json!(source);
-    assert!(handle(&db,"session.collaboration.recordPause",&bad).is_err());
-    bad=input.clone();bad["note"]=json!("   ");
-    assert!(handle(&db,"session.collaboration.recordPause",&bad).is_err());
-    for status in ["queued","running","cancelled","failed","interrupted"] {
-        db.conn().execute("UPDATE session_collaboration_messages SET status=?1 WHERE id=?2",params![status,evidence.id]).unwrap();
-        assert!(handle(&db,"session.collaboration.recordPause",&input).is_err());
-    }
-    db.conn().execute("UPDATE session_collaboration_messages SET status='completed',result='' WHERE id=?1",params![evidence.id]).unwrap();
-    assert!(handle(&db,"session.collaboration.recordPause",&input).is_err());
-    db.conn().execute("UPDATE session_collaboration_messages SET result='Stopped after segment 1' WHERE id=?1",params![evidence.id]).unwrap();
-    let stale=send(&db,&source,&target,"newer-task");
-    // Same-millisecond admission still counts as a newer dispatch.
-    db.conn().execute("UPDATE session_collaboration_messages SET created_at=(SELECT created_at FROM session_collaboration_messages WHERE id=?2) WHERE id=?1",params![stale.id,task.id]).unwrap();
-    assert!(handle(&db,"session.collaboration.recordPause",&input).is_err());
-    db.conn().execute("DELETE FROM session_collaboration_messages WHERE id=?1",params![stale.id]).unwrap();
-    let result=handle(&db,"session.collaboration.recordPause",&input).unwrap();
-    assert_eq!(result["message"]["status"],"completed");
-    assert_eq!(result["message"]["taskOutcome"]["state"],"paused");
-    assert_eq!(handle(&db,"session.collaboration.recordPause",&input).unwrap(),result);
-    let projection=handle(&db,"session.collaboration.status",&json!({"sessionId":target,"messageId":task.id})).unwrap();
-    assert!(projection.to_string().contains("paused"));
-    let next=send(&db,&source,&target,"resume-task");
-    assert!(next.task_outcome.is_none());
-    assert_eq!(repository::get(&db,&task.id).unwrap().unwrap().task_outcome.unwrap()["state"],"paused");
-}
-
-#[test]
-fn pause_outcomes_upgrade_v25_and_survive_reopen() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("pi.sqlite");
-    let db = Database::open(&path).unwrap();
-    let source = session(&db,"source");
-    let target = session(&db,"target");
-    let task = send(&db,&source,&target,"task");
-    db.conn().execute_batch("DROP TABLE session_collaboration_outcomes; PRAGMA user_version=25;").unwrap();
-    drop(db);
-    let db=Database::open(&path).unwrap();
-    assert_eq!(db.conn().query_row("PRAGMA user_version",[],|r|r.get::<_,i64>(0)).unwrap(),crate::db::SCHEMA_VERSION);
-    assert!(repository::get(&db,&task.id).unwrap().unwrap().task_outcome.is_none());
-    db.conn().execute("INSERT INTO session_collaboration_outcomes VALUES(?1,?2)",params![task.id,json!({"state":"paused","evidenceMessageId":"fixture"}).to_string()]).unwrap();
-    drop(db);
-    let db=Database::open(&path).unwrap();
-    assert_eq!(repository::get(&db,&task.id).unwrap().unwrap().task_outcome.unwrap()["state"],"paused");
-    db.conn().execute("DELETE FROM session_collaboration_messages WHERE id=?1",params![task.id]).unwrap();
-    assert_eq!(db.conn().query_row("SELECT COUNT(*) FROM session_collaboration_outcomes",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    assert_eq!(unique, 0);
+    let version: i64 = migrated
+        .conn()
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, crate::db::SCHEMA_VERSION);
 }

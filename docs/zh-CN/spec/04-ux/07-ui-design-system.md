@@ -160,6 +160,7 @@ AsterDesk 的行为类似于桌面应用程序 shell，因此意外拖动
 | `--color-accent` | `#FFFFFF`（深色）/`#1a1c1f`（浅色） | 反转灰色墨水 | 主要口音，CTA |
 | `--color-accent-hover` | `#EDEDED`（深色）/`#303030`（浅色） | 灰色-100 / 灰色-700 | 重音悬停 |
 | `--color-accent-soft` | `#AFAFAF`（深色）/`#5d5d5d`（浅色） | 灰色-300 / 灰色-500 | 软口音、链接 |
+| `--color-accent-foreground` | `#0d0d0d`（深色）/`#FFFFFF`（浅色） | gray-1000 / gray-0 | 实心强调色填充上的前景色：徽章数字、填充芯片、对勾。两个主题中都必须定义；前景色未定义会让填充数字继承正文颜色，看起来像一个实心圆点。 |
 | `--color-success` | `#22C55E` | `text-green-500` | 成功，运行完成 |
 | `--color-warning` | `#F59E0B` | `text-amber-500` | 警告、小心 |
 | `--color-error` | `#EF4444` | `text-red-500` | 错误，被拒绝 |
@@ -1038,15 +1039,16 @@ Linux 保留淡入淡出和滑动退出。
 
 ### 11. 7 工具提示
 
-| 财产 | 价值 |
+| 属性 | 值 |
 |---|---|
-| 字体 | 文本-xs |
-| 填充 | px-2 py-1 |
-| 半径 | 半径-sm |
-| 背景 | bg-第三级（深色）； bg-slate-800（轻型） |
-| 文字 | 文本为主 |
-| 延迟 | 300ms 显示，100ms 隐藏 |
-| 最大宽度 | 240像素 |
+| 字体 | text-xs |
+| 内边距 | 6px 10px |
+| 圆角 | 4px |
+| 背景 | 两个主题都使用 `--ds-bg-elevated-opaque` |
+| 文字 | `--ds-text-secondary` |
+| 边框 / 阴影 | `--ds-border-default` / `--ds-raised-shadow` |
+| 延迟 | 300ms 显示；显式组件触发器保留 100ms 离开宽限期 |
+| 最大宽度 | `calc(100vw - 16px)`；长文本换行 |
 
 ### 11. 8 Toast
 

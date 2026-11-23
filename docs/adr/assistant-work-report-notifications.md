@@ -1,4 +1,4 @@
-# Assistant work-report notification classification
+# ADR: Assistant work-report notification classification
 
 - Status: Accepted
 - Scope: Host notification admission and additive shared notification metadata

@@ -21,8 +21,8 @@ use crate::workspace::{resolve_tool_path_with_external, simple_canonicalize, Too
 mod grep_rg;
 pub mod hashline;
 pub mod ignore_rules;
-pub mod shell;
 pub mod process;
+pub mod shell;
 
 pub use hashline::{HashlineContext, HashlineStore};
 

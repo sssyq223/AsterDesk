@@ -3,7 +3,7 @@
 - Status: Accepted
 - Related: [Feedback and clarification](assistant-feedback-clarification.md)
 
-## Problem
+## Context
 
 Startup marked in-flight collaboration records interrupted without a completion
 callback to their source. Users could then continue a worker directly, but those

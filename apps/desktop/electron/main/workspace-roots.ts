@@ -122,3 +122,22 @@ export function pluginWorkspaceInfo(path: string | null): PluginWorkspaceInfo | 
   const name = path.split(/[\\/]/).filter(Boolean).at(-1) || path;
   return { path, name, ...workspaceRootsFor(path) };
 }
+
+/** Add the current Git branch to a workspace without changing lookup fallbacks. */
+export async function withGitBranch<T extends { path?: string; name?: string } | null | undefined>(
+  workspace: T,
+): Promise<T> {
+  if (!workspace || !workspace.path) return workspace;
+  try {
+    const { readFile } = await import("node:fs/promises");
+    const { join } = await import("node:path");
+    const head = await readFile(join(workspace.path, ".git/HEAD"), "utf8");
+    const match = head.match(/ref:\s*refs\/heads\/(.+)$/m);
+    return {
+      ...workspace,
+      branch: match?.[1]?.trim() || "detached",
+    };
+  } catch {
+    return { ...workspace, branch: undefined };
+  }
+}

@@ -1731,10 +1731,26 @@ fn memory_restore_is_scoped_audited_and_reversible() {
     std::fs::create_dir_all(&project).unwrap();
     let db = Database::open(&dir.path().join("pi.sqlite")).unwrap();
     let project_key = project.to_str().unwrap();
-    db.conn().execute("INSERT INTO sessions (id, created_at, updated_at) VALUES ('session-a', 1, 1)", []).unwrap();
+    db.conn()
+        .execute(
+            "INSERT INTO sessions (id, created_at, updated_at) VALUES ('session-a', 1, 1)",
+            [],
+        )
+        .unwrap();
     assert!(!db.active_memory_allowed("session-a").unwrap());
-    assert!(db.execute_memory_tool("memory_search", &serde_json::json!({"query": "release"}), "session-a", Some(project_key)).is_err());
-    db.set_setting("activeMemory", &serde_json::json!({"enabled": true, "sessionIds": ["session-a"]})).unwrap();
+    assert!(db
+        .execute_memory_tool(
+            "memory_search",
+            &serde_json::json!({"query": "release"}),
+            "session-a",
+            Some(project_key)
+        )
+        .is_err());
+    db.set_setting(
+        "activeMemory",
+        &serde_json::json!({"enabled": true, "sessionIds": ["session-a"]}),
+    )
+    .unwrap();
     assert!(db.active_memory_allowed("session-a").unwrap());
     assert!(!db.active_memory_allowed("another-session").unwrap());
     let record = db
@@ -1806,8 +1822,19 @@ fn memory_restore_is_scoped_audited_and_reversible() {
         )
         .unwrap();
     assert_eq!(audit_count, 2);
-    db.set_setting("activeMemory", &serde_json::json!({"enabled": false, "sessionIds": ["session-a"]})).unwrap();
-    assert!(db.execute_memory_tool("memory_get", &serde_json::json!({"id": record.id}), "session-a", Some(project_key)).is_err());
+    db.set_setting(
+        "activeMemory",
+        &serde_json::json!({"enabled": false, "sessionIds": ["session-a"]}),
+    )
+    .unwrap();
+    assert!(db
+        .execute_memory_tool(
+            "memory_get",
+            &serde_json::json!({"id": record.id}),
+            "session-a",
+            Some(project_key)
+        )
+        .is_err());
     assert!(db.memory_get(&record.id, false).unwrap().is_some());
 }
 

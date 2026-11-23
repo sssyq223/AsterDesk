@@ -11,8 +11,8 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::transcripts::{self, CompactionRecord, MessageRecord, RevisionRecord};
 
-mod task_snapshot;
 pub mod compaction_progress;
+mod task_snapshot;
 
 pub const MODES: [&str; 3] = ["plan", "goal", "agent"];
 
@@ -675,7 +675,9 @@ fn preview_value(value: Value, limit: usize) -> (Value, bool) {
     // Count JSON-escaped UTF-8 bytes only until the remaining budget is spent.
     // The returned character count lets the existing text marker keep a prefix.
     fn string_prefix(text: &str, budget: &mut usize) -> (usize, bool) {
-        if !spend(budget, 2) { return (0, false); }
+        if !spend(budget, 2) {
+            return (0, false);
+        }
         let mut chars = 0;
         for ch in text.chars() {
             let cost = match ch {
@@ -683,7 +685,9 @@ fn preview_value(value: Value, limit: usize) -> (Value, bool) {
                 '\u{0000}'..='\u{001f}' => 6,
                 _ => ch.len_utf8(),
             };
-            if !spend(budget, cost) { return (chars, false); }
+            if !spend(budget, cost) {
+                return (chars, false);
+            }
             chars += 1;
         }
         (chars, true)
@@ -725,7 +729,9 @@ fn preview_value(value: Value, limit: usize) -> (Value, bool) {
                 let fits = spend(budget, 2);
                 *truncated |= !fits;
                 for (key, item) in object {
-                    if *budget == 0 || output.len() >= 256 || !spend(budget, 2)
+                    if *budget == 0
+                        || output.len() >= 256
+                        || !spend(budget, 2)
                         || !string_prefix(&key, budget).1
                     {
                         *budget = 0;
@@ -763,7 +769,9 @@ fn preview_value(value: Value, limit: usize) -> (Value, bool) {
 }
 
 fn cap_record_block_value(value: &mut Value, budget: &mut usize) -> bool {
-    let Value::String(text) = value else { return false; };
+    let Value::String(text) = value else {
+        return false;
+    };
     let (clipped, truncated) = truncate_display_text(std::mem::take(text), *budget);
     *budget = budget.saturating_sub(clipped.chars().count());
     *text = clipped;
@@ -776,31 +784,57 @@ fn cap_record_block_value(value: &mut Value, budget: &mut usize) -> bool {
 /// payloads still use the ordinary structural preview budget.
 fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
     fn fields(value: &Value, keys: &[&str]) -> serde_json::Map<String, Value> {
-        keys.iter().filter_map(|key| {
-            let value = value.get(*key)?;
-            match value {
-                Value::String(text) if text.len() <= 1024 => Some(((*key).into(), value.clone())),
-                Value::Bool(_) | Value::Number(_) | Value::Null => Some(((*key).into(), value.clone())),
-                _ => None,
-            }
-        }).collect()
+        keys.iter()
+            .filter_map(|key| {
+                let value = value.get(*key)?;
+                match value {
+                    Value::String(text) if text.len() <= 1024 => {
+                        Some(((*key).into(), value.clone()))
+                    }
+                    Value::Bool(_) | Value::Number(_) | Value::Null => {
+                        Some(((*key).into(), value.clone()))
+                    }
+                    _ => None,
+                }
+            })
+            .collect()
     }
     fn change(value: &Value) -> Value {
         let mut out = fields(value, &["path", "root"]);
         if let Some(stats) = value.get("changeStats").filter(|v| v.is_object()) {
-            out.insert("changeStats".into(), Value::Object(fields(stats,
-                &["version", "additions", "deletions", "complete", "binary"])));
+            out.insert(
+                "changeStats".into(),
+                Value::Object(fields(
+                    stats,
+                    &["version", "additions", "deletions", "complete", "binary"],
+                )),
+            );
         }
         Value::Object(out)
     }
     fn delegation(value: &Value) -> Value {
-        let mut out = fields(value, &[
-            "delegationId", "agent", "modelId", "thinkingLevel", "status",
-            "startedAt", "completedAt", "turns", "toolCalls", "lastToolName",
-            "resumedFrom", "modelChangedFrom",
-        ]);
+        let mut out = fields(
+            value,
+            &[
+                "delegationId",
+                "agent",
+                "modelId",
+                "thinkingLevel",
+                "status",
+                "startedAt",
+                "completedAt",
+                "turns",
+                "toolCalls",
+                "lastToolName",
+                "resumedFrom",
+                "modelChangedFrom",
+            ],
+        );
         if let Some(error) = value.get("error").filter(|v| v.is_object()) {
-            out.insert("error".into(), Value::Object(fields(error, &["code", "message"])));
+            out.insert(
+                "error".into(),
+                Value::Object(fields(error, &["code", "message"])),
+            );
         }
         Value::Object(out)
     }
@@ -808,9 +842,14 @@ fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
         return preview_value(value, limit);
     };
     let has_delegation = details.get("delegationId").is_some_and(Value::is_string)
-        || ["delegations", "stopped"].iter().any(|key| details.get(*key).is_some_and(Value::is_array));
-    if !has_delegation && details.get("changeStats").is_none() && details.get("review").is_none()
-        && details.get("fileChanges").is_none() {
+        || ["delegations", "stopped"]
+            .iter()
+            .any(|key| details.get(*key).is_some_and(Value::is_array));
+    if !has_delegation
+        && details.get("changeStats").is_none()
+        && details.get("review").is_none()
+        && details.get("fileChanges").is_none()
+    {
         return preview_value(value, limit);
     }
     let mut retained = change(details).as_object().unwrap().clone();
@@ -818,8 +857,13 @@ fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
         retained.extend(delegation(details).as_object().unwrap().clone());
         for key in ["delegations", "stopped"] {
             if let Some(entries) = details.get(key).and_then(Value::as_array) {
-                if entries.len() > 128 { return preview_value(value, limit); }
-                retained.insert(key.into(), Value::Array(entries.iter().map(delegation).collect()));
+                if entries.len() > 128 {
+                    return preview_value(value, limit);
+                }
+                retained.insert(
+                    key.into(),
+                    Value::Array(entries.iter().map(delegation).collect()),
+                );
             }
         }
     }
@@ -827,14 +871,35 @@ fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
         // Preserve review identity, rollback and binary state for exactly the
         // same accounting as the live result. displayTruncated on the message
         // triggers a full detail read; do not reinterpret review.truncated.
-        retained.insert("review".into(), Value::Object(fields(review, &[
-            "version", "snapshotId", "messageId", "path", "operation", "status",
-            "state", "additions", "deletions", "binary", "truncated", "reversible",
-        ])));
+        retained.insert(
+            "review".into(),
+            Value::Object(fields(
+                review,
+                &[
+                    "version",
+                    "snapshotId",
+                    "messageId",
+                    "path",
+                    "operation",
+                    "status",
+                    "state",
+                    "additions",
+                    "deletions",
+                    "binary",
+                    "truncated",
+                    "reversible",
+                ],
+            )),
+        );
     }
     if let Some(files) = details.get("fileChanges").and_then(Value::as_array) {
-        if files.len() > 128 { return preview_value(value, limit); }
-        retained.insert("fileChanges".into(), Value::Array(files.iter().map(change).collect()));
+        if files.len() > 128 {
+            return preview_value(value, limit);
+        }
+        retained.insert(
+            "fileChanges".into(),
+            Value::Array(files.iter().map(change).collect()),
+        );
     }
     let mut protected = serde_json::Map::new();
     protected.insert("details".into(), Value::Object(retained));
@@ -843,9 +908,13 @@ fn preview_tool_result(value: Value, limit: usize) -> (Value, bool) {
     }
     // Only the bounded projection is serialized, never the full tool result.
     let reserved = serde_json::to_vec(&protected).map_or(usize::MAX, |bytes| bytes.len());
-    if reserved >= limit { return preview_value(value, limit); }
+    if reserved >= limit {
+        return preview_value(value, limit);
+    }
     let (mut preview, truncated) = preview_value(value, limit - reserved);
-    if !truncated { return (preview, false); }
+    if !truncated {
+        return (preview, false);
+    }
     if let Some(object) = preview.as_object_mut() {
         for (key, value) in protected {
             if key == "details" {
@@ -931,16 +1000,36 @@ fn record_to_ui_for_display(mut record: MessageRecord, limit: usize) -> UiMessag
 // Keep other tools on their normal preview: e.g. images and change cards can
 // appear outside the disclosure.
 fn defer_folded_output(record: &mut MessageRecord) -> bool {
-    if !matches!(record.tool_name.as_deref(), Some("Bash" | "Read" | "ReadContext" | "Grep")) {
+    if !matches!(
+        record.tool_name.as_deref(),
+        Some("Bash" | "Read" | "ReadContext" | "Grep")
+    ) {
         return false;
     }
-    let Some(block) = record.blocks.as_array_mut().and_then(|blocks| blocks.iter_mut()
-        .find(|block| block.get("type").and_then(Value::as_str) == Some("tool_call")))
-        .and_then(Value::as_object_mut) else { return false };
-    let Some(result) = block.get_mut("result").and_then(Value::as_object_mut) else { return false };
-    if !result.get("details").is_some_and(Value::is_object) ||
-        result.get("content").is_some_and(|content| !content.as_array().is_some_and(|items|
-            items.iter().all(|item| item.get("type").and_then(Value::as_str) == Some("text")))) {
+    let Some(block) = record
+        .blocks
+        .as_array_mut()
+        .and_then(|blocks| {
+            blocks
+                .iter_mut()
+                .find(|block| block.get("type").and_then(Value::as_str) == Some("tool_call"))
+        })
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    let Some(result) = block.get_mut("result").and_then(Value::as_object_mut) else {
+        return false;
+    };
+    if !result.get("details").is_some_and(Value::is_object)
+        || result.get("content").is_some_and(|content| {
+            !content.as_array().is_some_and(|items| {
+                items
+                    .iter()
+                    .all(|item| item.get("type").and_then(Value::as_str) == Some("text"))
+            })
+        })
+    {
         return false;
     }
     let mut omitted = result.remove("content").is_some();
@@ -966,7 +1055,9 @@ fn record_to_ui_with_options(mut record: MessageRecord, options: &SessionReadOpt
     } else {
         options.content_limit
     };
-    let Some(limit) = limit else { return record_to_ui(record); };
+    let Some(limit) = limit else {
+        return record_to_ui(record);
+    };
     // Search focus text stays lossless. Do not mark it clipped just because
     // the ordinary content cap would have shortened this restored text.
     let focused = options.message_around.as_deref() == Some(record.id.as_str())
@@ -982,10 +1073,14 @@ fn record_to_ui_with_options(mut record: MessageRecord, options: &SessionReadOpt
             }
         }
         let mut message = record_to_ui_for_display(record, limit);
-        if let Some(content) = content { message.content = content; }
+        if let Some(content) = content {
+            message.content = content;
+        }
         message
     } else {
-        let deferred = options.folded_tool_details && record.role == "tool" && defer_folded_output(&mut record);
+        let deferred = options.folded_tool_details
+            && record.role == "tool"
+            && defer_folded_output(&mut record);
         let mut message = record_to_ui_for_display(record, limit);
         message.display_truncated |= deferred;
         message
@@ -1148,9 +1243,17 @@ fn clone_compaction_for_fork(
     compaction.through_message_id = message_ids.get(&compaction.through_message_id)?.clone();
     compaction.id = Uuid::new_v4().to_string();
     if let Some(details) = compaction.details.as_mut().and_then(Value::as_object_mut) {
-        if let Some(anchor) = details.get("presentation").and_then(|p| p.get("throughMessageId"))
-            .and_then(Value::as_str).and_then(|id| message_ids.get(id)).cloned() {
-            details.insert("presentation".into(), serde_json::json!({"id": compaction.id, "throughMessageId": anchor}));
+        if let Some(anchor) = details
+            .get("presentation")
+            .and_then(|p| p.get("throughMessageId"))
+            .and_then(Value::as_str)
+            .and_then(|id| message_ids.get(id))
+            .cloned()
+        {
+            details.insert(
+                "presentation".into(),
+                serde_json::json!({"id": compaction.id, "throughMessageId": anchor}),
+            );
         } else {
             details.remove("presentation");
         }
@@ -1660,13 +1763,18 @@ pub(crate) fn session_layout(
     session_layout_for_read(db, session_id, true)
 }
 
-fn session_layout_for_read(db: &Database, session_id: &str, index_ids: bool) -> Result<transcripts::TranscriptLayout> {
+fn session_layout_for_read(
+    db: &Database,
+    session_id: &str,
+    index_ids: bool,
+) -> Result<transcripts::TranscriptLayout> {
     let cached = layout_cache()
         .lock()
         .ok()
         .and_then(|guard| guard.get(session_id).cloned())
         .unwrap_or_default();
-    let layout = transcripts::refresh_layout_for_read(db.data_dir(), session_id, cached, index_ids)?;
+    let layout =
+        transcripts::refresh_layout_for_read(db.data_dir(), session_id, cached, index_ids)?;
     if let Ok(mut guard) = layout_cache().lock() {
         guard.insert(session_id.to_string(), layout.clone());
     }
@@ -1806,8 +1914,11 @@ fn page_starts_turn_boundary(messages: &[MessageRecord]) -> bool {
 /// Metadata only: never opens or indexes the transcript/checkpoints.
 pub fn get_session_summary(db: &Database, id: &str) -> Result<Option<SessionSummary>> {
     let sql = format!("{SUMMARY_SELECT} AND s.id = ?1");
-    Ok(db.conn().prepare_cached(&sql)?
-        .query_row(params![id], summary_from_row).optional()?)
+    Ok(db
+        .conn()
+        .prepare_cached(&sql)?
+        .query_row(params![id], summary_from_row)
+        .optional()?)
 }
 
 pub fn get_session_with_options(
@@ -1834,17 +1945,30 @@ pub fn get_session_message(db: &Database, id: &str, message_id: &str) -> Result<
     if layout.message_count() == 0 {
         return Ok(None);
     }
-    let Some(position) = transcripts::find_message_position(db.data_dir(), id, &layout, message_id)? else {
+    let Some(position) =
+        transcripts::find_message_position(db.data_dir(), id, &layout, message_id)?
+    else {
         return Ok(None);
     };
     let read = transcripts::read_transcript_messages_with_layout(
-        db.data_dir(), id, &layout, position, Some(1),
+        db.data_dir(),
+        id,
+        &layout,
+        position,
+        Some(1),
     )?;
-    Ok(read.messages.into_iter().find(|record| record.id == message_id).map(record_to_ui))
+    Ok(read
+        .messages
+        .into_iter()
+        .find(|record| record.id == message_id)
+        .map(record_to_ui))
 }
 
 fn get_session_read(
-    db: &Database, id: &str, options: SessionReadOptions, context_only: bool,
+    db: &Database,
+    id: &str,
+    options: SessionReadOptions,
+    context_only: bool,
 ) -> Result<Option<SessionDetail>> {
     let summary = get_session_summary(db, id)?;
     let Some(summary) = summary else {
@@ -1855,14 +1979,32 @@ fn get_session_read(
         if context_only {
             let layout = session_layout(db, id)?;
             let read = transcripts::read_context_with_layout(db.data_dir(), id, &layout)?;
-            (dedupe_records(read.messages), read.compactions, None, None, None, None)
+            (
+                dedupe_records(read.messages),
+                read.compactions,
+                None,
+                None,
+                None,
+                None,
+            )
         } else if options.conversation_limit.is_some_and(|limit| limit > 0) {
             let layout = session_layout_for_read(db, id, !options.folded_tool_details)?;
             let (start, end) = conversation_window(db, id, &layout, &options)?;
-            let read = transcripts::read_transcript_page_with_layout(db.data_dir(), id, &layout,
-                start, Some(end.saturating_sub(start)))?;
-            (dedupe_records(read.messages), read.compactions, Some(start as i64), Some(start > 0),
-                Some(end as i64), Some(end < layout.message_count()))
+            let read = transcripts::read_transcript_page_with_layout(
+                db.data_dir(),
+                id,
+                &layout,
+                start,
+                Some(end.saturating_sub(start)),
+            )?;
+            (
+                dedupe_records(read.messages),
+                read.compactions,
+                Some(start as i64),
+                Some(start > 0),
+                Some(end as i64),
+                Some(end < layout.message_count()),
+            )
         } else if let Some(raw_limit) = options.message_limit.filter(|limit| *limit > 0) {
             let limit = raw_limit.min(1_000) as usize;
             // Window coordinates are physical transcript lines, so they must be
@@ -1954,17 +2096,24 @@ fn get_session_read(
     });
     let navigation_parent = match parent_call_id {
         Some(call_id) => {
-            transcripts::read_tool_call(db.data_dir(), id, &session_layout(db, id)?, call_id)?.map(
-                |record| record_to_ui_with_options(record, &options),
-            )
+            transcripts::read_tool_call(db.data_dir(), id, &session_layout(db, id)?, call_id)?
+                .map(|record| record_to_ui_with_options(record, &options))
         }
         None => None,
     };
     // Recover an interrupted append/cleanup pair without resurrecting a completed slot.
     let mut progress = compaction_progress::read(db, id)?;
-    if progress.as_ref().is_some_and(|progress| compactions.iter().any(|record|
-        record.details.as_ref().and_then(|d| d.get("presentation")).and_then(|p| p.get("id"))
-            .and_then(Value::as_str) == Some(progress.id.as_str()))) {
+    if progress.as_ref().is_some_and(|progress| {
+        compactions.iter().any(|record| {
+            record
+                .details
+                .as_ref()
+                .and_then(|d| d.get("presentation"))
+                .and_then(|p| p.get("id"))
+                .and_then(Value::as_str)
+                == Some(progress.id.as_str())
+        })
+    }) {
         compaction_progress::clear(db, id)?;
         progress = None;
     }
@@ -2033,7 +2182,12 @@ pub fn fork_session_through_with_side_ask(
     side_ask_parent: Option<&Value>,
 ) -> Result<ForkSessionResult> {
     fork_session_through_with_side_ask_options(
-        db, source_id, title, through_message_id, side_ask_parent, None,
+        db,
+        source_id,
+        title,
+        through_message_id,
+        side_ask_parent,
+        None,
     )
 }
 
@@ -2079,7 +2233,8 @@ pub fn fork_session_through_with_side_ask_options(
     }
     // Each checkpoint is remapped on its own: a message-scoped fork can cut the
     // anchor of a later checkpoint while the earlier ones stay intact.
-    let compactions: Vec<CompactionRecord> = read.compactions
+    let compactions: Vec<CompactionRecord> = read
+        .compactions
         .into_iter()
         .filter_map(|record| clone_compaction_for_fork(record, &message_ids, &tool_call_ids))
         .collect();
@@ -2135,8 +2290,10 @@ pub fn fork_session_through_with_side_ask_options(
         if let Some(options) = response_options {
             // Read only the requested child page under the same transaction and
             // RPC lock. A read failure rolls back the index and cleans up below.
-            response = Some(get_session_with_options(db, &id, options)?
-                .ok_or_else(|| anyhow!("fork response not found: {id}"))?);
+            response = Some(
+                get_session_with_options(db, &id, options)?
+                    .ok_or_else(|| anyhow!("fork response not found: {id}"))?,
+            );
         }
         tx.commit()?;
         Ok(())
@@ -2706,14 +2863,27 @@ fn compaction_valid_for_records(compaction: &CompactionRecord, records: &[Messag
 
 /// Withdraw only the settled latest human round; durable effects are untouched.
 pub fn withdraw_assistant_round(db: &Database, session_id: &str, expected: &str) -> Result<()> {
-    if !crate::assistant_identity::is_assistant(db, session_id)? || session_has_running_turn(db, session_id)? {
-        return Err(anyhow!("Only an idle assistant conversation can be withdrawn"));
+    if !crate::assistant_identity::is_assistant(db, session_id)?
+        || session_has_running_turn(db, session_id)?
+    {
+        return Err(anyhow!(
+            "Only an idle assistant conversation can be withdrawn"
+        ));
     }
     let detail = get_session(db, session_id)?.ok_or_else(|| anyhow!("session not found"))?;
-    let index = detail.messages.iter().rposition(|m| m.role == "user")
+    let index = detail
+        .messages
+        .iter()
+        .rposition(|m| m.role == "user")
         .ok_or_else(|| anyhow!("no user round"))?;
-    if detail.messages[index].id != expected || detail.messages[index..].iter().any(|m| m.session_message.is_some()) {
-        return Err(anyhow!("Latest round changed or contains collaboration messages"));
+    if detail.messages[index].id != expected
+        || detail.messages[index..]
+            .iter()
+            .any(|m| m.session_message.is_some())
+    {
+        return Err(anyhow!(
+            "Latest round changed or contains collaboration messages"
+        ));
     }
     replace_messages(db, session_id, &detail.messages[..index])
 }
@@ -2723,12 +2893,16 @@ pub fn withdraw_assistant_round(db: &Database, session_id: &str, expected: &str)
 /// Retain replacement's collaboration checks, index repair and turn attribution.
 pub fn delete_message(db: &Database, session_id: &str, message_id: &str) -> Result<usize> {
     if session_has_running_turn(db, session_id)? {
-        return Err(anyhow!("CONFLICT: cannot delete messages in a running session"));
+        return Err(anyhow!(
+            "CONFLICT: cannot delete messages in a running session"
+        ));
     }
-    let detail = get_session(db, session_id)?
-        .ok_or_else(|| anyhow!("NOT_FOUND: session not found"))?;
+    let detail =
+        get_session(db, session_id)?.ok_or_else(|| anyhow!("NOT_FOUND: session not found"))?;
     let mut messages = detail.messages;
-    let index = messages.iter().position(|message| message.id == message_id)
+    let index = messages
+        .iter()
+        .position(|message| message.id == message_id)
         .ok_or_else(|| anyhow!("NOT_FOUND: message is not in this session"))?;
     let mut end = index + 1;
     if messages[index].role == "user" {
@@ -2759,31 +2933,49 @@ pub struct SmartStopRequest {
 pub fn smart_stop(db: &Database, session_id: &str, request: &SmartStopRequest) -> Result<()> {
     let valid_id = |id: &str| !id.trim().is_empty() && id.len() <= 256;
     let ids = &request.expected_tail_ids;
-    if !valid_id(session_id) || !valid_id(&request.target_user_id)
-        || ids.is_empty() || ids.len() > 1024
+    if !valid_id(session_id)
+        || !valid_id(&request.target_user_id)
+        || ids.is_empty()
+        || ids.len() > 1024
         || ids.iter().any(|id| !valid_id(id))
         || ids.first() != Some(&request.target_user_id)
         || ids.iter().collect::<std::collections::HashSet<_>>().len() != ids.len()
     {
-        return Err(anyhow!("CONFLICT: invalid or oversized smart-stop boundary"));
+        return Err(anyhow!(
+            "CONFLICT: invalid or oversized smart-stop boundary"
+        ));
     }
     if session_has_running_turn(db, session_id)? {
-        return Err(anyhow!("CONFLICT: cannot undo a prompt in a running session"));
+        return Err(anyhow!(
+            "CONFLICT: cannot undo a prompt in a running session"
+        ));
     }
-    let detail = get_session(db, session_id)?
-        .ok_or_else(|| anyhow!("CONFLICT: session not found"))?;
+    let detail =
+        get_session(db, session_id)?.ok_or_else(|| anyhow!("CONFLICT: session not found"))?;
     let messages = detail.messages;
-    let index = messages.iter().position(|message| message.id == request.target_user_id)
+    let index = messages
+        .iter()
+        .position(|message| message.id == request.target_user_id)
         .ok_or_else(|| anyhow!("CONFLICT: smart-stop target not found"))?;
     let tail = &messages[index..];
-    if tail.len() != ids.len() || tail.iter().zip(ids).any(|(message, id)| &message.id != id)
+    if tail.len() != ids.len()
+        || tail.iter().zip(ids).any(|(message, id)| &message.id != id)
         || tail[0].role != "user"
-        || tail.iter().any(|message| message.steering == Some(true) || message.session_message.is_some())
-        || tail[1..].iter().any(|message| message.role != "assistant"
-            || !message.content.trim().is_empty()
-            || message.thinking.as_deref().is_some_and(|text| !text.trim().is_empty()))
+        || tail
+            .iter()
+            .any(|message| message.steering == Some(true) || message.session_message.is_some())
+        || tail[1..].iter().any(|message| {
+            message.role != "assistant"
+                || !message.content.trim().is_empty()
+                || message
+                    .thinking
+                    .as_deref()
+                    .is_some_and(|text| !text.trim().is_empty())
+        })
     {
-        return Err(anyhow!("CONFLICT: smart-stop tail changed or response already started"));
+        return Err(anyhow!(
+            "CONFLICT: smart-stop tail changed or response already started"
+        ));
     }
     replace_messages(db, session_id, &messages[..index])?;
     let _ = transcripts::remove_inflight(db.data_dir(), session_id);
@@ -2806,7 +2998,9 @@ pub fn replace_messages(db: &Database, session_id: &str, messages: &[UiMessage])
         &records,
         &compactions,
     )?;
-    if compaction_progress::read(db, session_id)?.is_some_and(|p| !records.iter().any(|r| r.id == p.through_message_id)) {
+    if compaction_progress::read(db, session_id)?
+        .is_some_and(|p| !records.iter().any(|r| r.id == p.through_message_id))
+    {
         compaction_progress::clear(db, session_id)?;
     }
     let conn = db.conn();
@@ -3325,15 +3519,23 @@ pub fn save_active_branch_revision(
     }
     let layout = session_layout(db, session_id)?;
     let mut messages = if layout.has_unique_complete_positions() {
-        let Some(start) = layout.last_revision_user else { return Ok(None) };
+        let Some(start) = layout.last_revision_user else {
+            return Ok(None);
+        };
         let tail = transcripts::read_transcript_messages_with_layout(
-            db.data_dir(), session_id, &layout, start, None,
+            db.data_dir(),
+            session_id,
+            &layout,
+            start,
+            None,
         )?;
         tail.messages.into_iter().map(record_to_ui).collect()
     } else {
         // Retried IDs keep their first logical position and their last body.
         // Preserve that ordering for legacy, duplicate or incomplete records.
-        let Some(detail) = get_session(db, session_id)? else { return Ok(None) };
+        let Some(detail) = get_session(db, session_id)? else {
+            return Ok(None);
+        };
         detail.messages
     };
     let Some(root_index) = messages
@@ -3381,7 +3583,8 @@ pub fn save_active_branch_revision(
 
     let root = &mut messages[root_index];
     if root.revision_root_id.as_deref() != Some(root_user_id.as_str())
-        || root.revision_count != Some(total) || root.active_revision != Some(active)
+        || root.revision_count != Some(total)
+        || root.active_revision != Some(active)
     {
         root.revision_root_id = Some(root_user_id.clone());
         root.revision_count = Some(total);
@@ -4119,7 +4322,9 @@ mod tests {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
         let path = transcripts::transcript_path(db.data_dir(), &session.id).unwrap();
-        if path.is_file() { std::fs::remove_file(&path).unwrap(); }
+        if path.is_file() {
+            std::fs::remove_file(&path).unwrap();
+        }
         // A directory cannot be read as a transcript on any supported platform.
         std::fs::create_dir_all(&path).unwrap();
         let summary = get_session_summary(&db, &session.id).unwrap().unwrap();
@@ -4191,37 +4396,57 @@ mod tests {
         }
     }
 
-
     #[test]
     fn compaction_presentation_survives_retry_and_remaps_on_fork() {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
-        let messages = [user_msg("u1", "first", "2026-07-28T00:00:00Z"),
+        let messages = [
+            user_msg("u1", "first", "2026-07-28T00:00:00Z"),
             user_msg("u2", "origin", "2026-07-28T00:00:01Z"),
-            user_msg("u3", "newer", "2026-07-28T00:00:02Z")];
+            user_msg("u3", "newer", "2026-07-28T00:00:02Z"),
+        ];
         replace_messages(&db, &session.id, &messages).unwrap();
-        let progress = || serde_json::from_value(json!({"version":1,"id":"slot", "throughMessageId":"u2", "phase":"failed", "attempt":1})).unwrap();
+        let progress = || {
+            serde_json::from_value(json!({"version":1,"id":"slot", "throughMessageId":"u2", "phase":"failed", "attempt":1})).unwrap()
+        };
         compaction_progress::write(&db, &session.id, progress()).unwrap();
         replace_messages(&db, &session.id, &messages[..2]).unwrap();
-        assert!(get_session(&db, &session.id).unwrap().unwrap().compaction_progress.is_some());
+        assert!(get_session(&db, &session.id)
+            .unwrap()
+            .unwrap()
+            .compaction_progress
+            .is_some());
         replace_messages(&db, &session.id, &messages).unwrap();
         let mut receipt = checkpoint("u2", "u3");
         receipt.details = Some(json!({"presentation":{"id":"slot","throughMessageId":"u2"}}));
         append_compaction(&db, &session.id, &receipt).unwrap();
-        assert!(compaction_progress::read(&db, &session.id).unwrap().is_none());
+        assert!(compaction_progress::read(&db, &session.id)
+            .unwrap()
+            .is_none());
         // Simulate a crash between the durable append and pending-slot cleanup.
         compaction_progress::write(&db, &session.id, progress()).unwrap();
         let restored = get_session(&db, &session.id).unwrap().unwrap();
         assert!(restored.compaction_progress.is_none());
-        assert!(compaction_progress::read(&db, &session.id).unwrap().is_none());
-        let ForkSessionResult::Created(child) = fork_session_through(&db, &session.id, None, None).unwrap() else { panic!("expected fork"); };
+        assert!(compaction_progress::read(&db, &session.id)
+            .unwrap()
+            .is_none());
+        let ForkSessionResult::Created(child) =
+            fork_session_through(&db, &session.id, None, None).unwrap()
+        else {
+            panic!("expected fork");
+        };
         let cp = child.compaction.unwrap();
-        assert_eq!(cp.details.unwrap()["presentation"]["throughMessageId"], child.messages[1].id);
+        assert_eq!(
+            cp.details.unwrap()["presentation"]["throughMessageId"],
+            child.messages[1].id
+        );
         assert_eq!(cp.through_message_id, child.messages[2].id);
         assert!(child.compaction_progress.is_none());
         compaction_progress::write(&db, &session.id, progress()).unwrap();
         replace_messages(&db, &session.id, &messages[..1]).unwrap();
-        assert!(compaction_progress::read(&db, &session.id).unwrap().is_none());
+        assert!(compaction_progress::read(&db, &session.id)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -5578,8 +5803,17 @@ mod tests {
     fn assistant_withdrawal_is_latest_idle_and_preserves_earlier_history() {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
-        for (id, text) in [("first", "Earlier context"), ("last", "Question to withdraw")] {
-            append_message(&db, &session.id, &user_msg(id, text, "2025-05-01T00:00:00Z"), None).unwrap();
+        for (id, text) in [
+            ("first", "Earlier context"),
+            ("last", "Question to withdraw"),
+        ] {
+            append_message(
+                &db,
+                &session.id,
+                &user_msg(id, text, "2025-05-01T00:00:00Z"),
+                None,
+            )
+            .unwrap();
         }
         assert!(withdraw_assistant_round(&db, &session.id, "last").is_err());
         crate::assistant_identity::register(&db, &session.id).unwrap();
@@ -5859,20 +6093,32 @@ mod tests {
 
     #[test]
     fn fork_long_history_keeps_durable_checkpoints_but_reads_one_source_and_one_page() {
-        let root = std::env::var_os("PI_SCRATCH_DIR").map(std::path::PathBuf::from)
+        let root = std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         let dir = tempfile::tempdir_in(root).unwrap();
         let db = Database::open(&dir.path().join("test.sqlite")).unwrap();
-        let source = create_session_with_options(&db, SessionCreateOptions {
-            title: Some("Long source".into()), provider_id: Some("provider-1".into()),
-            model_id: Some("model-1".into()), thinking_level: Some("high".into()),
-            permission_mode: Some("auto".into()), ..Default::default()
-        }).unwrap();
+        let source = create_session_with_options(
+            &db,
+            SessionCreateOptions {
+                title: Some("Long source".into()),
+                provider_id: Some("provider-1".into()),
+                model_id: Some("model-1".into()),
+                thinking_level: Some("high".into()),
+                permission_mode: Some("auto".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let mut messages = Vec::new();
         let mut checkpoints = Vec::new();
         for index in 0..128 {
             let user = user_msg(&format!("u-{index}"), "prompt", "2026-07-28T00:00:00Z");
-            let mut tool = user_msg(&format!("t-{index}"), &"x".repeat(8192), "2026-07-28T00:00:01Z");
+            let mut tool = user_msg(
+                &format!("t-{index}"),
+                &"x".repeat(8192),
+                "2026-07-28T00:00:01Z",
+            );
             tool.role = "tool".into();
             tool.tool_name = Some("Read".into());
             tool.tool_call_id = Some(format!("call-{index}"));
@@ -5880,25 +6126,37 @@ mod tests {
             let mut assistant = user_msg(&format!("a-{index}"), "answer", "2026-07-28T00:00:02Z");
             assistant.role = "assistant".into();
             let mut cp = checkpoint(&user.id, &assistant.id);
-            cp.retained_tail = Some(json!([{"toolCallId":format!("call-{index}"), "content":"z".repeat(16384)}]));
+            cp.retained_tail =
+                Some(json!([{"toolCallId":format!("call-{index}"), "content":"z".repeat(16384)}]));
             checkpoints.push(cp);
             messages.extend([user, tool, assistant]);
         }
         replace_messages(&db, &source.id, &messages).unwrap();
         save_message_revision(&db, &source.id, "u-0", &messages[..3], true).unwrap();
-        let mut records: Vec<_> = messages.iter().map(|message| ui_to_record(message).0).collect();
-        records[0].meta = Some(json!({"revisionRootId":"u-0", "revisionCount":2, "activeRevision":2}));
+        let mut records: Vec<_> = messages
+            .iter()
+            .map(|message| ui_to_record(message).0)
+            .collect();
+        records[0].meta =
+            Some(json!({"revisionRootId":"u-0", "revisionCount":2, "activeRevision":2}));
         records[0].blocks.as_array_mut().unwrap().push(json!({
             "type":"attachment", "kind":"image", "name":"image.png", "ref":"synthetic/image.png", "mimeType":"image/png"
         }));
-        transcripts::write_transcript_with_compactions(db.data_dir(), &source.id, &source.created_at,
-            &records, &checkpoints).unwrap();
+        transcripts::write_transcript_with_compactions(
+            db.data_dir(),
+            &source.id,
+            &source.created_at,
+            &records,
+            &checkpoints,
+        )
+        .unwrap();
         invalidate_transcript_layout(&source.id);
         let source_path = transcripts::transcript_path(db.data_dir(), &source.id).unwrap();
         let source_bytes = std::fs::read(&source_path).unwrap();
         let revision_path = transcripts::revisions_path(db.data_dir(), &source.id).unwrap();
         let revision_bytes = std::fs::read(&revision_path).unwrap();
-        let source_summary = serde_json::to_value(get_session_summary(&db, &source.id).unwrap()).unwrap();
+        let source_summary =
+            serde_json::to_value(get_session_summary(&db, &source.id).unwrap()).unwrap();
 
         // Reproduce only the old source-read sequence, on synthetic data. Count
         // canonical passes/bytes deterministically rather than asserting timing.
@@ -5909,8 +6167,11 @@ mod tests {
         let old_io = transcripts::FULL_TRANSCRIPT_READ_IO.with(|io| io.get());
         assert_eq!(old_io, (3, source_bytes.len() * 3));
         let options = SessionReadOptions {
-            conversation_limit: Some(10), history_byte_budget: Some(512 * 1024),
-            history_record_budget: Some(256), content_limit: Some(65536), tool_content_limit: Some(4096),
+            conversation_limit: Some(10),
+            history_byte_budget: Some(512 * 1024),
+            history_record_budget: Some(256),
+            content_limit: Some(65536),
+            tool_content_limit: Some(4096),
             ..Default::default()
         };
         let parent = json!({"sessionId":source.id,"messageId":"a-127","question":"why?"});
@@ -5919,15 +6180,29 @@ mod tests {
         transcripts::INDEXED_CHECKPOINT_READS.with(|count| count.set(0));
         let started = std::time::Instant::now();
         let ForkSessionResult::Created(page) = fork_session_through_with_side_ask_options(
-            &db, &source.id, None, None, Some(&parent), Some(options.clone()),
-        ).unwrap() else { panic!("expected paged fork") };
+            &db,
+            &source.id,
+            None,
+            None,
+            Some(&parent),
+            Some(options.clone()),
+        )
+        .unwrap() else {
+            panic!("expected paged fork")
+        };
         let elapsed = started.elapsed();
         let new_io = transcripts::FULL_TRANSCRIPT_READ_IO.with(|io| io.get());
         assert_eq!(new_io, (1, source_bytes.len()));
         // Existing byte accounting includes trailing checkpoint lines, so this
         // checkpoint-heavy tail keeps one complete conversation, not ten.
-        assert_eq!(transcripts::INDEXED_MESSAGE_READS.with(|count| count.get()), 3);
-        assert_eq!(transcripts::INDEXED_CHECKPOINT_READS.with(|count| count.get()), 1);
+        assert_eq!(
+            transcripts::INDEXED_MESSAGE_READS.with(|count| count.get()),
+            3
+        );
+        assert_eq!(
+            transcripts::INDEXED_CHECKPOINT_READS.with(|count| count.get()),
+            1
+        );
         assert_eq!(page.messages.len(), 3);
         assert_eq!(page.summary.message_count, 384);
         assert_eq!(page.message_start, Some(381));
@@ -5939,28 +6214,39 @@ mod tests {
         assert_eq!(page.summary.model_id, source.model_id);
         assert_eq!(page.summary.thinking_level, source.thinking_level);
         assert_eq!(page.summary.permission_mode, source.permission_mode);
-        assert!(page.messages.iter().any(|message| message.display_truncated));
+        assert!(page
+            .messages
+            .iter()
+            .any(|message| message.display_truncated));
         assert_eq!(page.compactions.len(), 128);
-        assert!(page.compactions[..127].iter().all(|cp| cp.retained_tail.is_none()));
+        assert!(page.compactions[..127]
+            .iter()
+            .all(|cp| cp.retained_tail.is_none()));
         assert!(page.compactions[127].retained_tail.is_some());
         let response_bytes = serde_json::to_vec(&page).unwrap().len();
         eprintln!("synthetic fork: 384 messages/128 checkpoints, canonical source I/O {old_io:?} -> {new_io:?}, response {response_bytes} bytes, elapsed {elapsed:?}");
         assert!(response_bytes < 512 * 1024);
 
-        let child = transcripts::read_transcript_with_compactions(db.data_dir(), &page.summary.id).unwrap();
+        let child =
+            transcripts::read_transcript_with_compactions(db.data_dir(), &page.summary.id).unwrap();
         assert_eq!(child.messages.len(), records.len());
         assert_eq!(child.compactions.len(), 128);
         for (index, (original, copied)) in records.iter().zip(&child.messages).enumerate() {
             assert_ne!(copied.id, original.id);
             let mut expected = original.clone();
             expected.id = copied.id.clone();
-            if index == 0 { expected.meta = None; }
+            if index == 0 {
+                expected.meta = None;
+            }
             if index % 3 == 1 {
                 let call = &copied.blocks[0]["callId"];
                 assert_ne!(call, &original.blocks[0]["callId"]);
                 expected.blocks[0]["callId"] = call.clone();
             }
-            assert_eq!(serde_json::to_value(copied).unwrap(), serde_json::to_value(expected).unwrap());
+            assert_eq!(
+                serde_json::to_value(copied).unwrap(),
+                serde_json::to_value(expected).unwrap()
+            );
         }
         for (index, cp) in child.compactions.iter().enumerate() {
             let mut expected = checkpoints[index].clone();
@@ -5968,41 +6254,87 @@ mod tests {
             expected.id = cp.id.clone();
             expected.first_kept_message_id = Some(child.messages[index * 3].id.clone());
             expected.through_message_id = child.messages[index * 3 + 2].id.clone();
-            expected.retained_tail.as_mut().unwrap()[0]["toolCallId"] = child.messages[index * 3 + 1].blocks[0]["callId"].clone();
-            assert_eq!(serde_json::to_value(cp).unwrap(), serde_json::to_value(expected).unwrap());
+            expected.retained_tail.as_mut().unwrap()[0]["toolCallId"] =
+                child.messages[index * 3 + 1].blocks[0]["callId"].clone();
+            assert_eq!(
+                serde_json::to_value(cp).unwrap(),
+                serde_json::to_value(expected).unwrap()
+            );
         }
-        assert!(!transcripts::revisions_path(db.data_dir(), &page.summary.id).unwrap().exists());
+        assert!(
+            !transcripts::revisions_path(db.data_dir(), &page.summary.id)
+                .unwrap()
+                .exists()
+        );
         let context = get_session_context(&db, &page.summary.id).unwrap().unwrap();
-        assert_eq!(context.compaction.unwrap().retained_tail, child.compactions.last().unwrap().retained_tail);
+        assert_eq!(
+            context.compaction.unwrap().retained_tail,
+            child.compactions.last().unwrap().retained_tail
+        );
         let ForkSessionResult::Created(early) = fork_session_through_with_side_ask_options(
-            &db, &source.id, None, Some("a-2"), None, Some(options.clone()),
-        ).unwrap() else { panic!("expected early fork") };
-        let prefix = transcripts::read_transcript_with_compactions(db.data_dir(), &early.summary.id).unwrap();
+            &db,
+            &source.id,
+            None,
+            Some("a-2"),
+            None,
+            Some(options.clone()),
+        )
+        .unwrap() else {
+            panic!("expected early fork")
+        };
+        let prefix =
+            transcripts::read_transcript_with_compactions(db.data_dir(), &early.summary.id)
+                .unwrap();
         assert_eq!((prefix.messages.len(), prefix.compactions.len()), (9, 3));
         for (index, cp) in prefix.compactions.iter().enumerate() {
             assert_eq!(cp.through_message_id, prefix.messages[index * 3 + 2].id);
         }
         let count = list_sessions(&db).unwrap().len();
         let files = || {
-            let mut names: Vec<_> = std::fs::read_dir(source_path.parent().unwrap()).unwrap()
-                .map(|entry| entry.unwrap().file_name()).collect();
-            names.sort(); names
+            let mut names: Vec<_> = std::fs::read_dir(source_path.parent().unwrap())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
         };
         let before_files = files();
-        assert!(matches!(fork_session_through_with_side_ask_options(
-            &db, &source.id, None, Some("missing"), None, Some(options.clone()),
-        ).unwrap(), ForkSessionResult::NotFound));
+        assert!(matches!(
+            fork_session_through_with_side_ask_options(
+                &db,
+                &source.id,
+                None,
+                Some("missing"),
+                None,
+                Some(options.clone()),
+            )
+            .unwrap(),
+            ForkSessionResult::NotFound
+        ));
         // Fail after partial child indexing, not before the copy starts.
-        db.conn().execute_batch("CREATE TEMP TRIGGER fail_fork_index BEFORE INSERT ON messages
-            WHEN NEW.seq = 2 BEGIN SELECT RAISE(ABORT, 'injected fork index failure'); END;").unwrap();
+        db.conn()
+            .execute_batch(
+                "CREATE TEMP TRIGGER fail_fork_index BEFORE INSERT ON messages
+            WHEN NEW.seq = 2 BEGIN SELECT RAISE(ABORT, 'injected fork index failure'); END;",
+            )
+            .unwrap();
         assert!(fork_session_through_with_side_ask_options(
-            &db, &source.id, None, None, None, Some(options),
-        ).is_err());
+            &db,
+            &source.id,
+            None,
+            None,
+            None,
+            Some(options),
+        )
+        .is_err());
         assert_eq!(list_sessions(&db).unwrap().len(), count);
         assert_eq!(files(), before_files);
         assert_eq!(std::fs::read(&source_path).unwrap(), source_bytes);
         assert_eq!(std::fs::read(&revision_path).unwrap(), revision_bytes);
-        assert_eq!(serde_json::to_value(get_session_summary(&db, &source.id).unwrap()).unwrap(), source_summary);
+        assert_eq!(
+            serde_json::to_value(get_session_summary(&db, &source.id).unwrap()).unwrap(),
+            source_summary
+        );
     }
 
     #[test]
@@ -6305,7 +6637,10 @@ mod tests {
         assert!(save_active_branch_revision(&db, &session.id)
             .unwrap()
             .is_none());
-        assert_eq!(transcripts::FULL_TRANSCRIPT_READ_IO.with(|io| io.get()), (0, 0));
+        assert_eq!(
+            transcripts::FULL_TRANSCRIPT_READ_IO.with(|io| io.get()),
+            (0, 0)
+        );
         assert!(list_message_revisions(&db, &session.id, "u1")
             .unwrap()
             .is_empty());
@@ -6626,7 +6961,13 @@ mod tests {
     fn delete_message_preserves_neighbors_and_rejects_stale_ids() {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
-        for (id, role) in [("u0", "user"), ("u1", "user"), ("a1", "assistant"), ("u2", "user"), ("a2", "assistant")] {
+        for (id, role) in [
+            ("u0", "user"),
+            ("u1", "user"),
+            ("a1", "assistant"),
+            ("u2", "user"),
+            ("a2", "assistant"),
+        ] {
             let mut message = user_msg(id, id, "2025-05-01T00:00:00Z");
             message.role = role.into();
             append_message(&db, &session.id, &message, None).unwrap();
@@ -6634,9 +6975,26 @@ mod tests {
         assert_eq!(delete_message(&db, &session.id, "u1").unwrap(), 2);
         assert_eq!(delete_message(&db, &session.id, "a2").unwrap(), 1);
         let detail = get_session(&db, &session.id).unwrap().unwrap();
-        assert_eq!(detail.messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["u0", "u2"]);
-        assert!(delete_message(&db, &session.id, "u1").unwrap_err().to_string().contains("NOT_FOUND"));
-        assert_eq!(get_session(&db, &session.id).unwrap().unwrap().messages.len(), 2);
+        assert_eq!(
+            detail
+                .messages
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["u0", "u2"]
+        );
+        assert!(delete_message(&db, &session.id, "u1")
+            .unwrap_err()
+            .to_string()
+            .contains("NOT_FOUND"));
+        assert_eq!(
+            get_session(&db, &session.id)
+                .unwrap()
+                .unwrap()
+                .messages
+                .len(),
+            2
+        );
     }
 
     #[test]
@@ -6644,9 +7002,25 @@ mod tests {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
         let turn = begin_turn(&db, &session.id, Some("p1"), Some("m1")).unwrap();
-        append_message(&db, &session.id, &user_msg("u1", "keep", "2025-05-01T00:00:00Z"), Some(&turn)).unwrap();
-        assert!(delete_message(&db, &session.id, "u1").unwrap_err().to_string().contains("CONFLICT"));
-        assert_eq!(get_session(&db, &session.id).unwrap().unwrap().messages.len(), 1);
+        append_message(
+            &db,
+            &session.id,
+            &user_msg("u1", "keep", "2025-05-01T00:00:00Z"),
+            Some(&turn),
+        )
+        .unwrap();
+        assert!(delete_message(&db, &session.id, "u1")
+            .unwrap_err()
+            .to_string()
+            .contains("CONFLICT"));
+        assert_eq!(
+            get_session(&db, &session.id)
+                .unwrap()
+                .unwrap()
+                .messages
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -6655,7 +7029,13 @@ mod tests {
         let session = create_session(&db, None, None, None, None, None).unwrap();
         let body = "x".repeat(1024 * 1024);
         for i in 0..66 {
-            append_message(&db, &session.id, &user_msg(&format!("u{i}"), &body, "2025-05-01T00:00:00Z"), None).unwrap();
+            append_message(
+                &db,
+                &session.id,
+                &user_msg(&format!("u{i}"), &body, "2025-05-01T00:00:00Z"),
+                None,
+            )
+            .unwrap();
         }
         assert_eq!(delete_message(&db, &session.id, "u33").unwrap(), 1);
         let detail = get_session(&db, &session.id).unwrap().unwrap();
@@ -7176,14 +7556,31 @@ mod tests {
         let session = create_session(&db, None, None, None, None, None).unwrap();
         let mut messages = Vec::new();
         for group in 0..23 {
-            messages.push(user_msg(&format!("user-{group}"), "request", "2025-05-01T00:00:00Z"));
+            messages.push(user_msg(
+                &format!("user-{group}"),
+                "request",
+                "2025-05-01T00:00:00Z",
+            ));
             for index in 0..8 {
-                let mut message = user_msg(&format!("part-{group}-{index}"), "body", "2025-05-01T00:00:00Z");
+                let mut message = user_msg(
+                    &format!("part-{group}-{index}"),
+                    "body",
+                    "2025-05-01T00:00:00Z",
+                );
                 match index {
-                    1 | 4 => { message.steering = Some(true); }
-                    3 => { message.parent_tool_call_id = Some(format!("task-{group}")); }
-                    2 | 5 => { message.role = "tool".into(); message.tool_name = Some("Read".into()); }
-                    _ => { message.role = "assistant".into(); }
+                    1 | 4 => {
+                        message.steering = Some(true);
+                    }
+                    3 => {
+                        message.parent_tool_call_id = Some(format!("task-{group}"));
+                    }
+                    2 | 5 => {
+                        message.role = "tool".into();
+                        message.tool_name = Some("Read".into());
+                    }
+                    _ => {
+                        message.role = "assistant".into();
+                    }
                 }
                 messages.push(message);
             }
@@ -7192,19 +7589,44 @@ mod tests {
         let mut before = None;
         let mut all = Vec::new();
         for (first, expected_groups) in [(13, 10), (3, 10), (0, 3)] {
-            let page = get_session_with_options(&db, &session.id, SessionReadOptions {
-                conversation_limit: Some(10), message_before: before, ..Default::default()
-            }).unwrap().unwrap();
+            let page = get_session_with_options(
+                &db,
+                &session.id,
+                SessionReadOptions {
+                    conversation_limit: Some(10),
+                    message_before: before,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .unwrap();
             assert_eq!(page.messages[0].id, format!("user-{first}"));
             assert_eq!(page.messages.len(), expected_groups * 9);
-            assert_eq!(page.messages.iter().filter(|m| m.steering == Some(true)).count(), expected_groups * 2);
+            assert_eq!(
+                page.messages
+                    .iter()
+                    .filter(|m| m.steering == Some(true))
+                    .count(),
+                expected_groups * 2
+            );
             before = page.message_start;
             let mut ids: Vec<_> = page.messages.into_iter().map(|m| m.id).collect();
-            ids.append(&mut all); all = ids;
+            ids.append(&mut all);
+            all = ids;
         }
-        assert_eq!(all, messages.iter().map(|m| m.id.clone()).collect::<Vec<_>>());
+        assert_eq!(
+            all,
+            messages.iter().map(|m| m.id.clone()).collect::<Vec<_>>()
+        );
         // The model's canonical read remains uncapped.
-        assert_eq!(get_session(&db, &session.id).unwrap().unwrap().messages.len(), messages.len());
+        assert_eq!(
+            get_session(&db, &session.id)
+                .unwrap()
+                .unwrap()
+                .messages
+                .len(),
+            messages.len()
+        );
     }
 
     #[test]
@@ -7214,19 +7636,41 @@ mod tests {
         let mut messages = vec![user_msg("request", "large turn", "2025-05-01T00:00:00Z")];
         for index in 0..1100 {
             let mut tool = user_msg(&format!("tool-{index}"), "output", "2025-05-01T00:00:00Z");
-            tool.role = "tool".into(); tool.tool_name = Some("Read".into()); messages.push(tool);
+            tool.role = "tool".into();
+            tool.tool_name = Some("Read".into());
+            messages.push(tool);
         }
         replace_messages(&db, &session.id, &messages).unwrap();
-        let page = get_session_with_options(&db, &session.id, SessionReadOptions {
-            conversation_limit: Some(1), ..Default::default()
-        }).unwrap().unwrap();
+        let page = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                conversation_limit: Some(1),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(page.messages.len(), 1101);
         assert_eq!(page.has_more_before, Some(false));
         // The index also extends when a new request is appended.
-        append_message(&db, &session.id, &user_msg("next", "next", "2025-05-01T00:00:00Z"), None).unwrap();
-        let tail = get_session_with_options(&db, &session.id, SessionReadOptions {
-            conversation_limit: Some(1), ..Default::default()
-        }).unwrap().unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &user_msg("next", "next", "2025-05-01T00:00:00Z"),
+            None,
+        )
+        .unwrap();
+        let tail = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                conversation_limit: Some(1),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(tail.messages.len(), 1);
         assert_eq!(tail.messages[0].id, "next");
         assert_eq!(tail.message_start, Some(1101));
@@ -7238,11 +7682,24 @@ mod tests {
         let session = create_session(&db, None, None, None, None, None).unwrap();
         let turn = begin_turn(&db, &session.id, None, None).unwrap();
         for id in ["request", "guidance-a", "guidance-b"] {
-            append_message(&db, &session.id, &user_msg(id, id, "2025-05-01T00:00:00Z"), Some(&turn)).unwrap();
+            append_message(
+                &db,
+                &session.id,
+                &user_msg(id, id, "2025-05-01T00:00:00Z"),
+                Some(&turn),
+            )
+            .unwrap();
         }
-        let page = get_session_with_options(&db, &session.id, SessionReadOptions {
-            conversation_limit: Some(1), ..Default::default()
-        }).unwrap().unwrap();
+        let page = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                conversation_limit: Some(1),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(page.messages.len(), 3);
         assert_eq!(page.has_more_before, Some(false));
     }
@@ -7283,38 +7740,72 @@ mod tests {
         let messages = budget_messages(&[16; 23]);
         replace_messages(&db, &session.id, &messages).unwrap();
         for limit in [10, 50] {
-            let page = get_session_with_options(&db, &session.id, SessionReadOptions {
-                conversation_limit: Some(limit),
-                ..ui_history_options()
-            }).unwrap().unwrap();
+            let page = get_session_with_options(
+                &db,
+                &session.id,
+                SessionReadOptions {
+                    conversation_limit: Some(limit),
+                    ..ui_history_options()
+                },
+            )
+            .unwrap()
+            .unwrap();
             assert_eq!(page.message_start, Some(39));
             assert_eq!(page.message_end, Some(69));
             assert_eq!(page.messages.len(), 30);
         }
-        let legacy = get_session_with_options(&db, &session.id, SessionReadOptions {
-            conversation_limit: Some(50),
-            ..Default::default()
-        }).unwrap().unwrap();
+        let legacy = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                conversation_limit: Some(50),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(legacy.messages.len(), messages.len());
-        assert_eq!(get_session(&db, &session.id).unwrap().unwrap().messages.len(), messages.len());
-        assert_eq!(get_session_context(&db, &session.id).unwrap().unwrap().messages.len(), messages.len());
+        assert_eq!(
+            get_session(&db, &session.id)
+                .unwrap()
+                .unwrap()
+                .messages
+                .len(),
+            messages.len()
+        );
+        assert_eq!(
+            get_session_context(&db, &session.id)
+                .unwrap()
+                .unwrap()
+                .messages
+                .len(),
+            messages.len()
+        );
     }
 
     #[test]
     fn history_budget_mixed_large_tools_selects_before_reading_and_pages_without_gaps() {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
-        let sizes: Vec<_> = (0..23).map(|i| if i % 3 == 0 { 300 * 1024 } else { 16 }).collect();
+        let sizes: Vec<_> = (0..23)
+            .map(|i| if i % 3 == 0 { 300 * 1024 } else { 16 })
+            .collect();
         let messages = budget_messages(&sizes);
         replace_messages(&db, &session.id, &messages).unwrap();
         let mut before = None;
         let mut all = Vec::new();
         loop {
             transcripts::INDEXED_MESSAGE_READS.with(|count| count.set(0));
-            let page = get_session_with_options(&db, &session.id, SessionReadOptions {
-                message_before: before,
-                ..ui_history_options()
-            }).unwrap().unwrap();
+            let page = get_session_with_options(
+                &db,
+                &session.id,
+                SessionReadOptions {
+                    message_before: before,
+                    ..ui_history_options()
+                },
+            )
+            .unwrap()
+            .unwrap();
             let start = page.message_start.unwrap();
             let end = page.message_end.unwrap();
             assert_eq!(end, before.unwrap_or(messages.len() as i64));
@@ -7323,25 +7814,41 @@ mod tests {
             assert_eq!(end % 3, 0);
             assert!(page.messages.len() < 30);
             // Counts full MessageRecord decodes, not the lightweight cold index scan.
-            transcripts::INDEXED_MESSAGE_READS.with(|count| assert_eq!(count.get(), (end - start) as usize));
+            transcripts::INDEXED_MESSAGE_READS
+                .with(|count| assert_eq!(count.get(), (end - start) as usize));
             assert_eq!(page.has_more_before, Some(start > 0));
             assert_eq!(page.has_more_after, Some(end < messages.len() as i64));
             let mut ids: Vec<_> = page.messages.into_iter().map(|m| m.id).collect();
             ids.append(&mut all);
             all = ids;
-            if start == 0 { break; }
+            if start == 0 {
+                break;
+            }
             before = Some(start);
         }
         let unique: std::collections::HashSet<_> = all.iter().collect();
         assert_eq!(unique.len(), messages.len());
-        assert_eq!(all, messages.iter().map(|m| m.id.clone()).collect::<Vec<_>>());
+        assert_eq!(
+            all,
+            messages.iter().map(|m| m.id.clone()).collect::<Vec<_>>()
+        );
         let full = get_session_context(&db, &session.id).unwrap().unwrap();
         assert_eq!(full.messages[1].content.len(), 300 * 1024);
-        let legacy = get_session_with_options(&db, &session.id, SessionReadOptions {
-            conversation_limit: Some(10), ..Default::default()
-        }).unwrap().unwrap();
+        let legacy = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                conversation_limit: Some(10),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(legacy.messages.len(), 30);
-        assert!(legacy.messages.iter().any(|m| m.content.len() == 300 * 1024));
+        assert!(legacy
+            .messages
+            .iter()
+            .any(|m| m.content.len() == 300 * 1024));
     }
 
     #[test]
@@ -7350,22 +7857,34 @@ mod tests {
         let session = create_session(&db, None, None, None, None, None).unwrap();
         replace_messages(&db, &session.id, &budget_messages(&[16; 12])).unwrap();
         for budget in [6, 7] {
-            let page = get_session_with_options(&db, &session.id, SessionReadOptions {
-                history_byte_budget: Some(u64::MAX),
-                history_record_budget: Some(budget),
-                ..ui_history_options()
-            }).unwrap().unwrap();
+            let page = get_session_with_options(
+                &db,
+                &session.id,
+                SessionReadOptions {
+                    history_byte_budget: Some(u64::MAX),
+                    history_record_budget: Some(budget),
+                    ..ui_history_options()
+                },
+            )
+            .unwrap()
+            .unwrap();
             assert_eq!(page.messages.len(), 6);
             assert_eq!(page.message_start, Some(30));
         }
         let layout = session_layout(&db, &session.id).unwrap();
         let exact = layout.message_source_bytes(30, 36);
         for (budget, expected) in [(exact, 6), (exact - 1, 3)] {
-            let page = get_session_with_options(&db, &session.id, SessionReadOptions {
-                history_byte_budget: Some(budget),
-                history_record_budget: None,
-                ..ui_history_options()
-            }).unwrap().unwrap();
+            let page = get_session_with_options(
+                &db,
+                &session.id,
+                SessionReadOptions {
+                    history_byte_budget: Some(budget),
+                    history_record_budget: None,
+                    ..ui_history_options()
+                },
+            )
+            .unwrap()
+            .unwrap();
             assert_eq!(page.messages.len(), expected);
         }
     }
@@ -7375,9 +7894,16 @@ mod tests {
         let db = test_db();
         let session = create_session(&db, None, None, None, None, None).unwrap();
         replace_messages(&db, &session.id, &budget_messages(&[1024 * 1024])).unwrap();
-        let page = get_session_with_options(&db, &session.id, SessionReadOptions {
-            history_record_budget: Some(1), ..ui_history_options()
-        }).unwrap().unwrap();
+        let page = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                history_record_budget: Some(1),
+                ..ui_history_options()
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(page.messages.len(), 3);
         assert_eq!(page.message_start, Some(0));
         assert_eq!(page.message_end, Some(3));
@@ -7388,9 +7914,16 @@ mod tests {
         assert_eq!(full.messages[1].content.len(), 1024 * 1024);
         let context = get_session_context(&db, &session.id).unwrap().unwrap();
         assert_eq!(context.messages[1].content.len(), 1024 * 1024);
-        let empty = get_session_with_options(&db, &session.id, SessionReadOptions {
-            message_before: Some(0), ..ui_history_options()
-        }).unwrap().unwrap();
+        let empty = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                message_before: Some(0),
+                ..ui_history_options()
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert!(empty.messages.is_empty());
         assert_eq!(empty.message_end, Some(0));
     }
@@ -7401,32 +7934,70 @@ mod tests {
         let session = create_session(&db, None, None, None, None, None).unwrap();
         let turn = begin_turn(&db, &session.id, None, None).unwrap();
         for id in ["request", "guidance"] {
-            append_message(&db, &session.id, &user_msg(id, id, "2025-05-01T00:00:00Z"), Some(&turn)).unwrap();
+            append_message(
+                &db,
+                &session.id,
+                &user_msg(id, id, "2025-05-01T00:00:00Z"),
+                Some(&turn),
+            )
+            .unwrap();
         }
         for id in ["steering", "nested"] {
             let mut message = user_msg(id, id, "2025-05-01T00:00:00Z");
-            if id == "steering" { message.steering = Some(true); }
-            else { message.parent_tool_call_id = Some("task".into()); }
+            if id == "steering" {
+                message.steering = Some(true);
+            } else {
+                message.parent_tool_call_id = Some("task".into());
+            }
             append_message(&db, &session.id, &message, None).unwrap();
         }
         let (retry, _) = ui_to_record(&user_msg("request", "last write", "2025-05-01T00:00:01Z"));
-        transcripts::append_message(db.data_dir(), &session.id, "2025-05-01T00:00:00Z", &retry).unwrap();
-        append_message(&db, &session.id, &user_msg("next", "next", "2025-05-01T00:00:02Z"), None).unwrap();
+        transcripts::append_message(db.data_dir(), &session.id, "2025-05-01T00:00:00Z", &retry)
+            .unwrap();
+        append_message(
+            &db,
+            &session.id,
+            &user_msg("next", "next", "2025-05-01T00:00:02Z"),
+            None,
+        )
+        .unwrap();
         let options = SessionReadOptions {
-            history_byte_budget: Some(1), history_record_budget: Some(1), ..ui_history_options()
+            history_byte_budget: Some(1),
+            history_record_budget: Some(1),
+            ..ui_history_options()
         };
-        let tail = get_session_with_options(&db, &session.id, options.clone()).unwrap().unwrap();
+        let tail = get_session_with_options(&db, &session.id, options.clone())
+            .unwrap()
+            .unwrap();
         assert_eq!(tail.message_start, Some(5));
         assert_eq!(tail.messages[0].id, "next");
-        let older = get_session_with_options(&db, &session.id, SessionReadOptions {
-            message_before: tail.message_start, ..options
-        }).unwrap().unwrap();
+        let older = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                message_before: tail.message_start,
+                ..options
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert_eq!(older.message_start, Some(0));
         assert_eq!(older.message_end, Some(5));
         assert_eq!(older.messages.len(), 4);
-        assert_eq!(older.messages.iter().find(|m| m.id == "request").unwrap().content, "last write");
+        assert_eq!(
+            older
+                .messages
+                .iter()
+                .find(|m| m.id == "request")
+                .unwrap()
+                .content,
+            "last write"
+        );
         assert!(older.messages.iter().any(|m| m.steering == Some(true)));
-        assert!(older.messages.iter().any(|m| m.parent_tool_call_id.is_some()));
+        assert!(older
+            .messages
+            .iter()
+            .any(|m| m.parent_tool_call_id.is_some()));
     }
 
     #[test]
@@ -7450,9 +8021,17 @@ mod tests {
             messages[1].tool_result = Some(result.clone());
             replace_messages(&db, &session.id, &messages).unwrap();
             for _ in 0..2 {
-                let page = get_session_with_options(&db, &session.id, SessionReadOptions {
-                    folded_tool_details:true, tool_content_limit:Some(4096), ..ui_history_options()
-                }).unwrap().unwrap();
+                let page = get_session_with_options(
+                    &db,
+                    &session.id,
+                    SessionReadOptions {
+                        folded_tool_details: true,
+                        tool_content_limit: Some(4096),
+                        ..ui_history_options()
+                    },
+                )
+                .unwrap()
+                .unwrap();
                 let tool = &page.messages[1];
                 assert!(tool.display_truncated);
                 let preview = tool.tool_result.as_ref().unwrap();
@@ -7461,14 +8040,19 @@ mod tests {
                     "TaskStop" => &preview["details"]["stopped"][0],
                     _ => &preview["details"]["delegations"][0],
                 };
-                assert_eq!(item["status"], "completed", "{name} loses settlement on reload");
+                assert_eq!(
+                    item["status"], "completed",
+                    "{name} loses settlement on reload"
+                );
                 assert_eq!(item["delegationId"], "delegate-1");
                 assert_eq!(item["completedAt"], 2000);
                 assert_eq!(item["error"]["code"], "TEST");
                 assert!(item.get("report").is_none());
                 assert!(serde_json::to_vec(preview).unwrap().len() < 4600);
             }
-            let detail = get_session_message(&db, &session.id, &messages[1].id).unwrap().unwrap();
+            let detail = get_session_message(&db, &session.id, &messages[1].id)
+                .unwrap()
+                .unwrap();
             assert_eq!(detail.tool_result, Some(result));
         }
     }
@@ -7485,15 +8069,23 @@ mod tests {
             "additions":47,"deletions":2,"reversible":true});
         let mut result = json!({"content":[{"type":"text","text":"body".repeat(30000)}],
             "details":{"changeStats":stats,"path":"src/main.py","root":"workspace","review":review},"isError":false});
-        result["details"]["review"]["hunks"] = json!([{"header":"@@","lines":"diff".repeat(30000)}]);
+        result["details"]["review"]["hunks"] =
+            json!([{"header":"@@","lines":"diff".repeat(30000)}]);
         messages[1].tool_result = Some(result.clone());
         replace_messages(&db, &session.id, &messages).unwrap();
         let path = transcripts::transcript_path(db.data_dir(), &session.id).unwrap();
         let original = std::fs::read(&path).unwrap();
         for _ in 0..2 {
-            let page = get_session_with_options(&db, &session.id, SessionReadOptions {
-                tool_content_limit: Some(4096), ..ui_history_options()
-            }).unwrap().unwrap();
+            let page = get_session_with_options(
+                &db,
+                &session.id,
+                SessionReadOptions {
+                    tool_content_limit: Some(4096),
+                    ..ui_history_options()
+                },
+            )
+            .unwrap()
+            .unwrap();
             let tool = &page.messages[1];
             let preview = tool.tool_result.as_ref().unwrap();
             assert!(tool.display_truncated);
@@ -7503,7 +8095,9 @@ mod tests {
             assert_eq!(preview["details"]["root"], "workspace");
             assert!(serde_json::to_vec(preview).unwrap().len() < 4600);
         }
-        let detail = get_session_message(&db, &session.id, &messages[1].id).unwrap().unwrap();
+        let detail = get_session_message(&db, &session.id, &messages[1].id)
+            .unwrap()
+            .unwrap();
         assert_eq!(detail.tool_result, Some(result));
         assert_eq!(std::fs::read(path).unwrap(), original);
     }
@@ -7511,14 +8105,14 @@ mod tests {
     #[test]
     fn tool_content_file_change_preview_preserves_small_multi_path_and_rollback_results() {
         let details = json!({"root":"workspace","path":"old.txt",
-            "changeStats":{"version":1,"complete":false,"binary":true},
-            "review":{"version":1,"snapshotId":"s","messageId":"c","path":"old.txt",
-                "operation":"delete","status":"deleted","state":"rolledBack","additions":0,
-                "deletions":4,"binary":true,"truncated":true,"reversible":false},
-            "fileChanges":[
-                {"path":"old.txt","root":"workspace","changeStats":{"version":1,"complete":true,"additions":0,"deletions":4}},
-                {"path":"new.txt","root":"external","changeStats":{"version":1,"complete":true,"additions":4,"deletions":0}}
-            ]});
+        "changeStats":{"version":1,"complete":false,"binary":true},
+        "review":{"version":1,"snapshotId":"s","messageId":"c","path":"old.txt",
+            "operation":"delete","status":"deleted","state":"rolledBack","additions":0,
+            "deletions":4,"binary":true,"truncated":true,"reversible":false},
+        "fileChanges":[
+            {"path":"old.txt","root":"workspace","changeStats":{"version":1,"complete":true,"additions":0,"deletions":4}},
+            {"path":"new.txt","root":"external","changeStats":{"version":1,"complete":true,"additions":4,"deletions":0}}
+        ]});
         let small = json!({"details":details,"isError":false});
         let (preview, clipped) = preview_tool_result(small.clone(), 4096);
         assert!(!clipped);
@@ -7530,7 +8124,10 @@ mod tests {
         assert_eq!(preview["details"], details);
         // Unrelated tool data keeps the original structural budget behavior.
         let unrelated = json!({"content":"x".repeat(10000),"details":{"path":"file","other":true}});
-        assert_eq!(preview_tool_result(unrelated.clone(), 4096), preview_value(unrelated, 4096));
+        assert_eq!(
+            preview_tool_result(unrelated.clone(), 4096),
+            preview_value(unrelated, 4096)
+        );
     }
 
     #[test]
@@ -7546,7 +8143,10 @@ mod tests {
                             "hunks":[{"header":"@@","lines":"diff".repeat(10000)}]}},"isError":is_error});
                 let (preview, truncated) = preview_tool_result(result.clone(), 4096);
                 assert!(truncated);
-                assert_eq!(preview["details"]["changeStats"], result["details"]["changeStats"]);
+                assert_eq!(
+                    preview["details"]["changeStats"],
+                    result["details"]["changeStats"]
+                );
                 assert_eq!(preview["details"]["path"], "backend/domain_api.py");
                 assert_eq!(preview["details"]["root"], root);
                 assert_eq!(preview["isError"], is_error);
@@ -7554,7 +8154,10 @@ mod tests {
                 assert!(preview["details"]["review"].get("hunks").is_none());
                 assert!(serde_json::to_vec(&preview).unwrap().len() < 4600);
                 let (again, _) = preview_tool_result(preview.clone(), 4096);
-                assert_eq!(again["details"]["changeStats"], preview["details"]["changeStats"]);
+                assert_eq!(
+                    again["details"]["changeStats"],
+                    preview["details"]["changeStats"]
+                );
             }
         }
     }
@@ -7565,46 +8168,92 @@ mod tests {
         let session = create_session(&db, None, None, None, None, None).unwrap();
         let mut messages = budget_messages(&[100_000]);
         messages[1].tool_args = Some(json!({"input": "a".repeat(100_000)}));
-        messages[1].tool_result = Some(json!({"content": [{"type":"text", "text":"r".repeat(100_000)}]}));
+        messages[1].tool_result =
+            Some(json!({"content": [{"type":"text", "text":"r".repeat(100_000)}]}));
         messages[2].content = "ordinary answer".repeat(1000);
         replace_messages(&db, &session.id, &messages).unwrap();
         let path = transcripts::transcript_path(db.data_dir(), &session.id).unwrap();
         let original = std::fs::read(&path).unwrap();
         let options = SessionReadOptions {
-            content_limit: Some(65536), tool_content_limit: Some(4096), ..ui_history_options()
+            content_limit: Some(65536),
+            tool_content_limit: Some(4096),
+            ..ui_history_options()
         };
-        let page = get_session_with_options(&db, &session.id, options).unwrap().unwrap();
+        let page = get_session_with_options(&db, &session.id, options)
+            .unwrap()
+            .unwrap();
         let preview = &page.messages[1];
         assert_eq!(preview.content.chars().count(), 4096);
         assert!(preview.display_truncated);
-        assert_eq!(serde_json::to_value(preview).unwrap()["displayTruncated"], true);
-        assert!(preview.tool_args.as_ref().unwrap()["input"].as_str().unwrap().len() <= 4096);
-        assert!(preview.tool_result.as_ref().unwrap()["content"][0]["text"].as_str().unwrap().len() <= 4096);
+        assert_eq!(
+            serde_json::to_value(preview).unwrap()["displayTruncated"],
+            true
+        );
+        assert!(
+            preview.tool_args.as_ref().unwrap()["input"]
+                .as_str()
+                .unwrap()
+                .len()
+                <= 4096
+        );
+        assert!(
+            preview.tool_result.as_ref().unwrap()["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .len()
+                <= 4096
+        );
         assert_eq!(page.messages[2].content, messages[2].content);
         assert!(!page.messages[2].display_truncated);
         let mut record = ui_to_record(&messages[1]).0;
         assert!(cap_record_blocks_for_display(&mut record, 4096));
         assert!(record.blocks[0]["text"].as_str().unwrap().len() <= 4096);
         assert!(record.blocks[0]["args"]["input"].as_str().unwrap().len() <= 4096);
-        assert!(record.blocks[0]["result"]["content"][0]["text"].as_str().unwrap().len() <= 4096);
+        assert!(
+            record.blocks[0]["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .len()
+                <= 4096
+        );
         transcripts::INDEXED_MESSAGE_READS.with(|count| count.set(0));
-        let detail = get_session_message(&db, &session.id, &messages[1].id).unwrap().unwrap();
+        let detail = get_session_message(&db, &session.id, &messages[1].id)
+            .unwrap()
+            .unwrap();
         transcripts::INDEXED_MESSAGE_READS.with(|count| assert_eq!(count.get(), 1));
         assert_eq!(detail.content, messages[1].content);
         assert_eq!(detail.tool_args, messages[1].tool_args);
         assert_eq!(detail.tool_result, messages[1].tool_result);
         assert!(!detail.display_truncated);
-        assert!(serde_json::to_value(&detail).unwrap().get("displayTruncated").is_none());
+        assert!(serde_json::to_value(&detail)
+            .unwrap()
+            .get("displayTruncated")
+            .is_none());
         assert_eq!(std::fs::read(&path).unwrap(), original);
-        assert!(ui_to_record(preview).0.meta.as_ref().and_then(|meta| meta.get("displayTruncated")).is_none());
-        for full in [get_session(&db, &session.id), get_session_context(&db, &session.id)] {
+        assert!(ui_to_record(preview)
+            .0
+            .meta
+            .as_ref()
+            .and_then(|meta| meta.get("displayTruncated"))
+            .is_none());
+        for full in [
+            get_session(&db, &session.id),
+            get_session_context(&db, &session.id),
+        ] {
             let full = full.unwrap().unwrap();
             assert_eq!(full.messages[1].tool_result, messages[1].tool_result);
             assert!(!full.messages[1].display_truncated);
         }
-        let tool_only = get_session_with_options(&db, &session.id, SessionReadOptions {
-            tool_content_limit: Some(4096), ..Default::default()
-        }).unwrap().unwrap();
+        let tool_only = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                tool_content_limit: Some(4096),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
         assert!(tool_only.messages[1].display_truncated);
         assert_eq!(tool_only.messages[2].content, messages[2].content);
     }
@@ -7620,20 +8269,34 @@ mod tests {
         tool.tool_result = Some(json!({"content":[{"type":"text","text":"output"}],
             "details":{"stdout":"output","stderr":"failure","exitCode":2,"truncated":true}}));
         replace_messages(&db, &session.id, &messages).unwrap();
-        let page = get_session_with_options(&db, &session.id, SessionReadOptions {
-            folded_tool_details: true, tool_content_limit: Some(4096), ..ui_history_options()
-        }).unwrap().unwrap();
+        let page = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                folded_tool_details: true,
+                tool_content_limit: Some(4096),
+                ..ui_history_options()
+            },
+        )
+        .unwrap()
+        .unwrap();
         let head = &page.messages[1];
         assert!(head.display_truncated && head.content.is_empty());
         assert_eq!(head.tool_args, messages[1].tool_args);
-        assert_eq!(head.tool_result, Some(json!({"details":{"exitCode":2,"truncated":true}})));
+        assert_eq!(
+            head.tool_result,
+            Some(json!({"details":{"exitCode":2,"truncated":true}}))
+        );
         assert_eq!(page.messages[2].content, messages[2].content);
-        let full = get_session_message(&db, &session.id, &head.id).unwrap().unwrap();
+        let full = get_session_message(&db, &session.id, &head.id)
+            .unwrap()
+            .unwrap();
         assert_eq!(full.tool_result, messages[1].tool_result);
         assert_eq!(full.content, messages[1].content);
 
         // Generated images are visible even with the tool disclosure closed.
-        messages[1].tool_result = Some(json!({"content":[{"type":"image","data":"abc"}],"details":{}}));
+        messages[1].tool_result =
+            Some(json!({"content":[{"type":"image","data":"abc"}],"details":{}}));
         let mut record = ui_to_record(&messages[1]).0;
         assert!(!defer_folded_output(&mut record));
         assert_eq!(record_to_ui(record).tool_result, messages[1].tool_result);
@@ -7646,12 +8309,19 @@ mod tests {
         let other = create_session(&db, None, None, None, None, None).unwrap();
         let message = user_msg("one", "original", "2025-05-01T00:00:00Z");
         append_message(&db, &first.id, &message, None).unwrap();
-        assert!(get_session_message(&db, &other.id, "one").unwrap().is_none());
-        assert!(get_session_message(&db, "missing", "one").unwrap().is_none());
-        assert!(get_session_message(&db, &first.id, "unknown").unwrap().is_none());
+        assert!(get_session_message(&db, &other.id, "one")
+            .unwrap()
+            .is_none());
+        assert!(get_session_message(&db, "missing", "one")
+            .unwrap()
+            .is_none());
+        assert!(get_session_message(&db, &first.id, "unknown")
+            .unwrap()
+            .is_none());
         let mut record = ui_to_record(&message).0;
         record.blocks = json!([{"type":"text", "text":"last write"}]);
-        transcripts::append_message(db.data_dir(), &first.id, &message.created_at, &record).unwrap();
+        transcripts::append_message(db.data_dir(), &first.id, &message.created_at, &record)
+            .unwrap();
         let detail = get_session_message(&db, &first.id, "one").unwrap().unwrap();
         assert_eq!(detail.content, "last write");
         assert!(!detail.display_truncated);
@@ -7668,15 +8338,29 @@ mod tests {
         // Imported/legacy transcripts can carry the same physical ID in two sessions.
         let mut other_record = ui_to_record(&message).0;
         other_record.blocks = json!([{"type":"text", "text":"other session"}]);
-        transcripts::append_message(db.data_dir(), &other.id, &message.created_at, &other_record).unwrap();
-        assert_eq!(get_session_message(&db, &first.id, "shared").unwrap().unwrap().content, "original");
-        assert_eq!(get_session_message(&db, &other.id, "shared").unwrap().unwrap().content, "other session");
+        transcripts::append_message(db.data_dir(), &other.id, &message.created_at, &other_record)
+            .unwrap();
+        assert_eq!(
+            get_session_message(&db, &first.id, "shared")
+                .unwrap()
+                .unwrap()
+                .content,
+            "original"
+        );
+        assert_eq!(
+            get_session_message(&db, &other.id, "shared")
+                .unwrap()
+                .unwrap()
+                .content,
+            "other session"
+        );
         let path = transcripts::transcript_path(db.data_dir(), &first.id).unwrap();
         let before = std::fs::read(&path).unwrap();
         for id in ["shared", "missing"] {
             transcripts::LAYOUT_READ_IO.with(|io| io.set((0, 0)));
             let selected = get_session_message(&db, &first.id, id).unwrap();
-            transcripts::LAYOUT_READ_IO.with(|io| assert_eq!(io.get().0, usize::from(selected.is_some())));
+            transcripts::LAYOUT_READ_IO
+                .with(|io| assert_eq!(io.get().0, usize::from(selected.is_some())));
         }
         assert_eq!(std::fs::read(&path).unwrap(), before);
 
@@ -7684,26 +8368,73 @@ mod tests {
         let replacement = user_msg("change", "replaced", &message.created_at);
         replace_messages(&db, &first.id, &[replacement.clone()]).unwrap();
         assert_eq!(std::fs::metadata(&path).unwrap().len(), before.len() as u64);
-        assert!(get_session_message(&db, &first.id, "shared").unwrap().is_none());
-        assert_eq!(get_session_message(&db, &first.id, "change").unwrap().unwrap().content, "replaced");
+        assert!(get_session_message(&db, &first.id, "shared")
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            get_session_message(&db, &first.id, "change")
+                .unwrap()
+                .unwrap()
+                .content,
+            "replaced"
+        );
         let mut edited = replacement.clone();
         edited.content = "same id new body".into();
         replace_messages(&db, &first.id, &[edited.clone()]).unwrap();
-        assert_eq!(get_session_message(&db, &first.id, "change").unwrap().unwrap().content, edited.content);
-        append_message(&db, &first.id, &user_msg("tail", "tail", &message.created_at), None).unwrap();
-        assert!(get_session_message(&db, &first.id, "tail").unwrap().is_some());
+        assert_eq!(
+            get_session_message(&db, &first.id, "change")
+                .unwrap()
+                .unwrap()
+                .content,
+            edited.content
+        );
+        append_message(
+            &db,
+            &first.id,
+            &user_msg("tail", "tail", &message.created_at),
+            None,
+        )
+        .unwrap();
+        assert!(get_session_message(&db, &first.id, "tail")
+            .unwrap()
+            .is_some());
         let unchanged = std::fs::read(&path).unwrap();
         assert!(delete_message(&db, &first.id, "shared").is_err());
         assert_eq!(std::fs::read(&path).unwrap(), unchanged);
         assert_eq!(delete_message(&db, &first.id, "change").unwrap(), 1);
-        assert!(get_session_message(&db, &first.id, "change").unwrap().is_none());
-        assert!(get_session_message(&db, &first.id, "tail").unwrap().is_some());
-        assert_eq!(truncate_from(&db, &first.id, Some("tail"), None).unwrap().kept_count, 0);
-        assert!(get_session_message(&db, &first.id, "tail").unwrap().is_none());
-        assert_eq!(get_session_message(&db, &other.id, "shared").unwrap().unwrap().content, "other session");
+        assert!(get_session_message(&db, &first.id, "change")
+            .unwrap()
+            .is_none());
+        assert!(get_session_message(&db, &first.id, "tail")
+            .unwrap()
+            .is_some());
+        assert_eq!(
+            truncate_from(&db, &first.id, Some("tail"), None)
+                .unwrap()
+                .kept_count,
+            0
+        );
+        assert!(get_session_message(&db, &first.id, "tail")
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            get_session_message(&db, &other.id, "shared")
+                .unwrap()
+                .unwrap()
+                .content,
+            "other session"
+        );
         assert!(delete_session(&db, &first.id).unwrap());
-        assert!(get_session_message(&db, &first.id, "shared").unwrap().is_none());
-        assert_eq!(get_session_message(&db, &other.id, "shared").unwrap().unwrap().content, "other session");
+        assert!(get_session_message(&db, &first.id, "shared")
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            get_session_message(&db, &other.id, "shared")
+                .unwrap()
+                .unwrap()
+                .content,
+            "other session"
+        );
     }
 
     #[test]
@@ -7720,14 +8451,22 @@ mod tests {
             {"type":"tool_call", "args":{"input":"x".repeat(100_000)}}
         ]);
         let options = SessionReadOptions {
-            tool_content_limit: Some(1), content_limit: Some(65536), ..Default::default()
+            tool_content_limit: Some(1),
+            content_limit: Some(65536),
+            ..Default::default()
         };
         let preview = record_to_ui_with_options(assistant.clone(), &options);
         assert_eq!(preview.content, "normal answer");
         assert!(preview.display_truncated);
         assert!(!record_to_ui(assistant).display_truncated);
-        let focused = record_to_ui_with_options(ui_to_record(&user_msg("focus", &"x".repeat(10000), "now")).0,
-            &SessionReadOptions { content_limit: Some(128), message_around: Some("focus".into()), ..Default::default() });
+        let focused = record_to_ui_with_options(
+            ui_to_record(&user_msg("focus", &"x".repeat(10000), "now")).0,
+            &SessionReadOptions {
+                content_limit: Some(128),
+                message_around: Some("focus".into()),
+                ..Default::default()
+            },
+        );
         assert_eq!(focused.content.len(), 10000);
         assert!(!focused.display_truncated);
     }
@@ -7742,9 +8481,16 @@ mod tests {
         tool.tool_result = Some(numbers.clone());
         tool.tool_args = Some(numbers.clone());
         append_message(&db, &session.id, &tool, None).unwrap();
-        let page = get_session_with_options(&db, &session.id, SessionReadOptions {
-            tool_content_limit: Some(4096), ..Default::default()
-        }).unwrap().unwrap();
+        let page = get_session_with_options(
+            &db,
+            &session.id,
+            SessionReadOptions {
+                tool_content_limit: Some(4096),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .unwrap();
         let preview = &page.messages[0];
         assert!(preview.display_truncated);
         assert_eq!(preview.content, "small");
@@ -7754,7 +8500,9 @@ mod tests {
             // Marker overhead is intentionally outside the soft source budget.
             assert!(serde_json::to_vec(value).unwrap().len() < 4608);
         }
-        let detail = get_session_message(&db, &session.id, "numeric-tool").unwrap().unwrap();
+        let detail = get_session_message(&db, &session.id, "numeric-tool")
+            .unwrap()
+            .unwrap();
         assert!(!detail.display_truncated);
         assert_eq!(detail.tool_result, Some(numbers.clone()));
         assert_eq!(detail.tool_args, Some(numbers));
@@ -7779,7 +8527,11 @@ mod tests {
         assert_eq!(preview["_truncated"], true);
         assert!(serde_json::to_vec(&preview).unwrap().len() < 4608);
 
-        for text in ["\u{0001}".repeat(4096), "界".repeat(4096), "\"".repeat(4096)] {
+        for text in [
+            "\u{0001}".repeat(4096),
+            "界".repeat(4096),
+            "\"".repeat(4096),
+        ] {
             let (preview, clipped) = preview_value(json!(text), 4096);
             assert!(clipped);
             assert!(serde_json::to_vec(&preview).unwrap().len() <= 4096);

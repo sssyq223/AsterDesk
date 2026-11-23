@@ -744,7 +744,8 @@ fn imports_a_directory_with_skill_md_in_link_mode() {
     #[cfg(windows)]
     if let Err(error) = &result {
         if error.chain().any(|cause| {
-            cause.downcast_ref::<std::io::Error>()
+            cause
+                .downcast_ref::<std::io::Error>()
                 .is_some_and(|error| error.raw_os_error() == Some(1314))
         }) {
             assert!(error.to_string().contains("Developer Mode or elevation"));
@@ -793,7 +794,8 @@ fn imports_a_file_in_link_mode() {
     #[cfg(windows)]
     if let Err(error) = &result {
         if error.chain().any(|cause| {
-            cause.downcast_ref::<std::io::Error>()
+            cause
+                .downcast_ref::<std::io::Error>()
                 .is_some_and(|error| error.raw_os_error() == Some(1314))
         }) {
             assert!(error.to_string().contains("Developer Mode or elevation"));

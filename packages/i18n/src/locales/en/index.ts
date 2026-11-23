@@ -8,6 +8,7 @@ export const en = {
   },
   /** Verbs and states that mean the same thing wherever they appear. */
   common: {
+    retry: "Retry",
     close: "Close",
     cancel: "Cancel",
     save: "Save",

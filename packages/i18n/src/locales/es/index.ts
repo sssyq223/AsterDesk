@@ -9,6 +9,7 @@ export const es = {
     "uiCrashed": "Algo salió mal con la interfaz"
   },
   "common": {
+    retry: "Reintentar",
     "close": "Cerrar",
     "cancel": "Cancelar",
     "save": "Guardar",

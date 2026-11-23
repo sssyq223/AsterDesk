@@ -1,6 +1,6 @@
 # ADR: Authenticated cross-session steering
 
-Status: Accepted for implementation (2026-10-30)
+- Status: Accepted for implementation (2026-10-30)
 
 ## Context
 

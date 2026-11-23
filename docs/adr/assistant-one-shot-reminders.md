@@ -1,7 +1,7 @@
-# Local one-shot assistant reminders
+# ADR: Local one-shot assistant reminders
 
 Date: 2026-10-30
-Status: Accepted for the desktop one-shot increment; packaged/live acceptance pending.
+- Status: Accepted for the desktop one-shot increment; packaged/live acceptance pending.
 
 ## Context
 

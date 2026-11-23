@@ -10,6 +10,7 @@ export const tr = {
   },
   /** Verbs and states that mean the same thing wherever they appear. */
   common: {
+    retry: "Yeniden dene",
     close: "Kapat",
     cancel: "İptal",
     save: "Kaydet",

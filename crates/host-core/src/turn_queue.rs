@@ -205,11 +205,18 @@ pub fn edit_text(db: &Database, id: &str, content: &str) -> Result<bool> {
         "SELECT COALESCE(attachments_json, '[]') FROM turn_queue WHERE id = ?1 AND session_message_id IS NULL",
         params![id], |row| row.get(0),
     ).optional()?;
-    let Some(attachments) = attachments else { return Ok(false); };
-    if content.trim().is_empty() && serde_json::from_str::<Vec<serde_json::Value>>(&attachments)?.is_empty() {
+    let Some(attachments) = attachments else {
+        return Ok(false);
+    };
+    if content.trim().is_empty()
+        && serde_json::from_str::<Vec<serde_json::Value>>(&attachments)?.is_empty()
+    {
         return Err(anyhow!("queued input cannot be empty"));
     }
-    Ok(conn.execute("UPDATE turn_queue SET content = ?2 WHERE id = ?1 AND session_message_id IS NULL", params![id, content])? > 0)
+    Ok(conn.execute(
+        "UPDATE turn_queue SET content = ?2 WHERE id = ?1 AND session_message_id IS NULL",
+        params![id, content],
+    )? > 0)
 }
 
 pub fn remove(db: &Database, id: &str) -> Result<bool> {
@@ -618,7 +625,7 @@ mod tests {
                 .execute_batch("ALTER TABLE turn_queue DROP COLUMN priority;")
                 .unwrap();
             db.conn().execute_batch("DROP TRIGGER IF EXISTS memory_candidate_origin; DROP TRIGGER IF EXISTS memory_record_origin; DROP TRIGGER IF EXISTS memory_confirmation_origin; DROP TRIGGER IF EXISTS memory_origin_before_session_delete; DROP TABLE IF EXISTS memory_origins;").unwrap();
-        db.conn().pragma_update(None, "user_version", 16).unwrap();
+            db.conn().pragma_update(None, "user_version", 16).unwrap();
         }
         let db = Database::open(&path).unwrap();
         let version: i64 = db

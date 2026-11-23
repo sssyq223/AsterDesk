@@ -9,6 +9,7 @@ export const de = {
     "uiCrashed": "Mit der Schnittstelle ist ein Fehler aufgetreten"
   },
   "common": {
+    retry: "Erneut versuchen",
     "close": "Schließen",
     "cancel": "Abbrechen",
     "save": "Speichern",

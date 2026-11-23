@@ -15,13 +15,25 @@ pub fn prepare_append(
 ) -> Result<UiMessage> {
     // A collaborative correction is distinct from an ordinary human steering row.
     if input.role == "user" && input.steering == Some(true) && input.session_message.is_some() {
-        let turn = turn_id.ok_or_else(|| anyhow!("PERMISSION_DENIED: steering requires its owning turn"))?;
-        let id = input.session_message.as_ref().and_then(|origin| origin.get("messageId"))
-            .and_then(|value| value.as_str()).ok_or_else(|| anyhow!("PERMISSION_DENIED: missing steering receipt"))?;
+        let turn = turn_id
+            .ok_or_else(|| anyhow!("PERMISSION_DENIED: steering requires its owning turn"))?;
+        let id = input
+            .session_message
+            .as_ref()
+            .and_then(|origin| origin.get("messageId"))
+            .and_then(|value| value.as_str())
+            .ok_or_else(|| anyhow!("PERMISSION_DENIED: missing steering receipt"))?;
         let delivery = validate_steering(db, session_id, id, turn)?;
-        if input.id != id || input.content != delivery.content
-            || input.attachments.as_ref().is_some_and(|items| !items.is_empty()) {
-            return Err(anyhow!("PERMISSION_DENIED: steering content does not match its receipt"));
+        if input.id != id
+            || input.content != delivery.content
+            || input
+                .attachments
+                .as_ref()
+                .is_some_and(|items| !items.is_empty())
+        {
+            return Err(anyhow!(
+                "PERMISSION_DENIED: steering content does not match its receipt"
+            ));
         }
         db.conn().execute("UPDATE session_collaboration_messages SET status='running',turn_id=?2,updated_at=?3 WHERE id=?1 AND status='queued'",
             params![id, turn, crate::db::now_ms()])?;
@@ -32,7 +44,10 @@ pub fn prepare_append(
     let delivery = match turn_id {
         Some(turn) => db
             .conn()
-            .prepare_cached(&format!("{} WHERE turn_id=?1 ORDER BY created_at,id LIMIT 1", repository::SELECT))?
+            .prepare_cached(&format!(
+                "{} WHERE turn_id=?1 ORDER BY created_at,id LIMIT 1",
+                repository::SELECT
+            ))?
             .query_row(params![turn], repository::row)
             .optional()?,
         None => None,
@@ -116,20 +131,44 @@ pub fn validate_replacement(db: &Database, session_id: &str, messages: &[UiMessa
 }
 
 /// Validate without claiming: an ended runtime must still be able to fall back to its queue.
-pub(super) fn validate_steering(db: &Database, session_id: &str, message_id: &str, turn_id: &str) -> Result<repository::Message> {
-    let message = repository::get(db, message_id)?.ok_or_else(|| anyhow!("NOT_FOUND: session message"))?;
+pub(super) fn validate_steering(
+    db: &Database,
+    session_id: &str,
+    message_id: &str,
+    turn_id: &str,
+) -> Result<repository::Message> {
+    let message =
+        repository::get(db, message_id)?.ok_or_else(|| anyhow!("NOT_FOUND: session message"))?;
     if message.target_session_id != session_id || message.kind == "completion" {
-        return Err(anyhow!("PERMISSION_DENIED: invalid collaboration steering target"));
+        return Err(anyhow!(
+            "PERMISSION_DENIED: invalid collaboration steering target"
+        ));
     }
-    if message.status != "queued" && !(message.status == "running" && message.turn_id.as_deref() == Some(turn_id)) {
-        return Err(anyhow!("CONFLICT: steering receipt already settled or bound elsewhere"));
+    if message.status != "queued"
+        && !(message.status == "running" && message.turn_id.as_deref() == Some(turn_id))
+    {
+        return Err(anyhow!(
+            "CONFLICT: steering receipt already settled or bound elsewhere"
+        ));
     }
-    let turn: Option<(String, String, Option<String>, Option<String>)> = db.conn().query_row(
-        "SELECT session_id,status,provider_id,model_id FROM turns WHERE id=?1", params![turn_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))).optional()?;
-    let (target, status, provider, model) = turn.ok_or_else(|| anyhow!("TURN_NOT_FOUND: steering turn missing"))?;
-    if target != session_id { return Err(anyhow!("PERMISSION_DENIED: steering turn belongs to another session")); }
-    if status != "running" { return Err(anyhow!("TURN_NOT_FOUND: steering turn ended")); }
+    let turn: Option<(String, String, Option<String>, Option<String>)> = db
+        .conn()
+        .query_row(
+            "SELECT session_id,status,provider_id,model_id FROM turns WHERE id=?1",
+            params![turn_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    let (target, status, provider, model) =
+        turn.ok_or_else(|| anyhow!("TURN_NOT_FOUND: steering turn missing"))?;
+    if target != session_id {
+        return Err(anyhow!(
+            "PERMISSION_DENIED: steering turn belongs to another session"
+        ));
+    }
+    if status != "running" {
+        return Err(anyhow!("TURN_NOT_FOUND: steering turn ended"));
+    }
     super::permissions::check_target(db, session_id, &message.permission_ceiling)?;
     super::task_grants::check_begin(db, &message, provider.as_deref(), model.as_deref())?;
     Ok(message)

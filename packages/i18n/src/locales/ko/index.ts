@@ -10,6 +10,7 @@ export const ko = {
   },
   /** Verbs and states that mean the same thing wherever they appear. */
   common: {
+    retry: "다시 시도",
     close: "닫기",
     cancel: "취소",
     save: "저장",

@@ -9,11 +9,16 @@ fn invalid() -> JsonRpcError {
 }
 
 fn valid_sort(value: &Value) -> bool {
-    matches!(value.as_str(), Some("recent" | "created" | "oldest" | "name" | "manual"))
+    matches!(
+        value.as_str(),
+        Some("recent" | "created" | "oldest" | "name" | "manual")
+    )
 }
 
 fn valid_metadata(value: &Value, project: bool) -> bool {
-    let Some(fields) = value.as_object() else { return false };
+    let Some(fields) = value.as_object() else {
+        return false;
+    };
     fields.iter().all(|(key, value)| match key.as_str() {
         "pinned" | "archived" => value.is_boolean(),
         "collapsed" if project => value.is_boolean(),
@@ -22,7 +27,10 @@ fn valid_metadata(value: &Value, project: bool) -> bool {
         "name" if project => value.as_str().is_some_and(|s| s.chars().count() <= 80),
         "sideAskParent" if !project => value.as_object().is_some_and(|parent| {
             ["sessionId", "messageId"].iter().all(|key| {
-                parent.get(*key).and_then(Value::as_str).is_some_and(|s| !s.is_empty())
+                parent
+                    .get(*key)
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty())
             }) && parent.iter().all(|(key, value)| {
                 let limit = match key.as_str() {
                     "sessionId" | "messageId" => 200,
@@ -44,19 +52,37 @@ fn validate(value: &Value) -> Result<(), JsonRpcError> {
         return Err(invalid());
     }
     for (field, project) in [("sessionMeta", false), ("projectMeta", true)] {
-        let entries = root.get(field).and_then(Value::as_object).ok_or_else(invalid)?;
-        if !entries.iter().all(|(key, meta)| !key.is_empty() && key.len() <= 32768 && valid_metadata(meta, project)) {
+        let entries = root
+            .get(field)
+            .and_then(Value::as_object)
+            .ok_or_else(invalid)?;
+        if !entries.iter().all(|(key, meta)| {
+            !key.is_empty() && key.len() <= 32768 && valid_metadata(meta, project)
+        }) {
             return Err(invalid());
         }
     }
-    let view = root.get("sessionView").and_then(Value::as_object).ok_or_else(invalid)?;
-    let paths = root.get("openProjectPaths").and_then(Value::as_array).ok_or_else(invalid)?;
-    let recents = root.get("recentProjects").and_then(Value::as_array).ok_or_else(invalid)?;
+    let view = root
+        .get("sessionView")
+        .and_then(Value::as_object)
+        .ok_or_else(invalid)?;
+    let paths = root
+        .get("openProjectPaths")
+        .and_then(Value::as_array)
+        .ok_or_else(invalid)?;
+    let recents = root
+        .get("recentProjects")
+        .and_then(Value::as_array)
+        .ok_or_else(invalid)?;
     for recent in recents {
         let fields = recent.as_object().ok_or_else(invalid)?;
-        if !recent["path"].as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 32768)
+        if !recent["path"]
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty() && s.len() <= 32768)
             || !recent["name"].is_string()
-            || !recent["openedAt"].as_f64().is_some_and(|n| n.is_finite() && n >= 0.0)
+            || !recent["openedAt"]
+                .as_f64()
+                .is_some_and(|n| n.is_finite() && n >= 0.0)
             || !fields.iter().all(|(key, value)| match key.as_str() {
                 "path" | "name" | "branch" | "color" => value.is_string(),
                 "openedAt" => value.is_number(),
@@ -67,10 +93,14 @@ fn validate(value: &Value) -> Result<(), JsonRpcError> {
             return Err(invalid());
         }
     }
-    if !valid_sort(&value["projectSort"]) || view.len() != 2
+    if !valid_sort(&value["projectSort"])
+        || view.len() != 2
         || !valid_sort(&value["sessionView"]["sort"])
         || !value["sessionView"]["archived"].is_boolean()
-        || !paths.iter().all(|p| p.as_str().is_some_and(|s| !s.trim().is_empty() && s.len() <= 32768))
+        || !paths.iter().all(|p| {
+            p.as_str()
+                .is_some_and(|s| !s.trim().is_empty() && s.len() <= 32768)
+        })
     {
         return Err(invalid());
     }
@@ -89,7 +119,11 @@ pub(super) fn load(db: &Database, legacy: Value) -> Result<Value, JsonRpcError> 
 pub(super) fn save(db: &Database, patch: Value) -> Result<Value, JsonRpcError> {
     let fields = patch.as_object().ok_or_else(invalid)?;
     let mut saved = db.get_setting(KEY).map_err(internal)?.ok_or_else(|| {
-        rpc_err(1002, "Load sidebar preferences before saving", "INVALID_PARAMS")
+        rpc_err(
+            1002,
+            "Load sidebar preferences before saving",
+            "INVALID_PARAMS",
+        )
     })?;
     for (key, value) in fields {
         match key.as_str() {
@@ -97,11 +131,16 @@ pub(super) fn save(db: &Database, patch: Value) -> Result<Value, JsonRpcError> {
                 let changes = value.as_object().ok_or_else(invalid)?;
                 let entries = saved[key].as_object_mut().ok_or_else(invalid)?;
                 for (id, meta) in changes {
-                    if meta.is_null() { entries.remove(id); }
-                    else { entries.insert(id.clone(), meta.clone()); }
+                    if meta.is_null() {
+                        entries.remove(id);
+                    } else {
+                        entries.insert(id.clone(), meta.clone());
+                    }
                 }
             }
-            "projectSort" | "sessionView" | "openProjectPaths" | "recentProjects" => saved[key] = value.clone(),
+            "projectSort" | "sessionView" | "openProjectPaths" | "recentProjects" => {
+                saved[key] = value.clone()
+            }
             _ => return Err(invalid()),
         }
     }
@@ -132,7 +171,11 @@ mod tests {
         {
             let db = Database::open(&file).unwrap();
             assert_eq!(load(&db, legacy()).unwrap(), legacy());
-            save(&db, json!({"sessionMeta":{"one":{"pinned":false}},"openProjectPaths":[]})).unwrap();
+            save(
+                &db,
+                json!({"sessionMeta":{"one":{"pinned":false}},"openProjectPaths":[]}),
+            )
+            .unwrap();
             save(&db, json!({"sessionMeta":{"two":{"pinned":true}}})).unwrap();
         }
         let db = Database::open(&file).unwrap();
@@ -151,7 +194,11 @@ mod tests {
         assert!(save(&db, json!({"sessionMeta":{"one":{"pinned":"yes"}}})).is_err());
         assert!(save(&db, json!({"openProjectPaths":[],"unknown":true})).is_err());
         assert_eq!(load(&db, Value::Null).unwrap(), legacy());
-        save(&db, json!({"sessionMeta":{"one":null},"projectMeta":{"D:/project":null}})).unwrap();
+        save(
+            &db,
+            json!({"sessionMeta":{"one":null},"projectMeta":{"D:/project":null}}),
+        )
+        .unwrap();
         assert_eq!(load(&db, legacy()).unwrap()["sessionMeta"], json!({}));
     }
 }

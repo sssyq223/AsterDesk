@@ -9,8 +9,8 @@ mod parse;
 mod store;
 mod tag;
 
-pub use guards::check_expected_ranges;
 pub use apply::{apply_edit, canonical_key, encode_success, record_post_write, ToolError};
+pub use guards::check_expected_ranges;
 #[allow(unused_imports)]
 pub use parse::mv_dest;
 pub use store::HashlineStore;

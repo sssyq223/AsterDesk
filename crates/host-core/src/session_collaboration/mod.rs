@@ -14,9 +14,9 @@ mod permissions;
 mod projections;
 mod provenance;
 mod repository;
-mod task_outcome;
 mod settlement;
 mod task_grants;
+mod task_outcome;
 pub const TASK_GRANTS_SCHEMA: &str = task_grants::SCHEMA;
 pub use provenance::{prepare_append, validate_replacement};
 pub use repository::{get, Message};
@@ -38,19 +38,37 @@ pub(super) fn string<'a>(input: &'a Value, key: &str, limit: usize) -> Result<&'
 
 // Only explicit delegation choices alter a worker's existing authorization.
 fn memory_choice(input: &Value) -> Result<Option<bool>> {
-    input.get("memoryEnabled").map(|v| v.as_bool().ok_or_else(|| anyhow!("INVALID_ARGUMENT: memoryEnabled must be boolean"))).transpose()
+    input
+        .get("memoryEnabled")
+        .map(|v| {
+            v.as_bool()
+                .ok_or_else(|| anyhow!("INVALID_ARGUMENT: memoryEnabled must be boolean"))
+        })
+        .transpose()
 }
-fn memory_receipt_key(id: &str) -> String { format!("collaborationMemory:{id}") }
+fn memory_receipt_key(id: &str) -> String {
+    format!("collaborationMemory:{id}")
+}
 fn check_memory_retry(db: &Database, input: &Value, message: &Message) -> Result<()> {
     let requested = memory_choice(input)?;
-    let previous = db.get_setting(&memory_receipt_key(&message.id))?.and_then(|v| v.as_bool());
-    if previous != requested { return Err(anyhow!("IDEMPOTENCY_CONFLICT: idempotency key reused with different memory choice")); }
+    let previous = db
+        .get_setting(&memory_receipt_key(&message.id))?
+        .and_then(|v| v.as_bool());
+    if previous != requested {
+        return Err(anyhow!(
+            "IDEMPOTENCY_CONFLICT: idempotency key reused with different memory choice"
+        ));
+    }
     Ok(())
 }
 fn apply_memory_choice(db: &Database, input: &Value, message: &Message) -> Result<()> {
-    let Some(enabled) = memory_choice(input)? else { return Ok(()); };
+    let Some(enabled) = memory_choice(input)? else {
+        return Ok(());
+    };
     if crate::assistant_identity::is_assistant(db, &message.target_session_id)? {
-        return Err(anyhow!("PERMISSION_DENIED: cannot alter assistant memory through delegation"));
+        return Err(anyhow!(
+            "PERMISSION_DENIED: cannot alter assistant memory through delegation"
+        ));
     }
     // The caller owns the delivery transaction. Replays return before this
     // check, so a running delivery can be reconciled without reauthorizing it.
@@ -59,15 +77,31 @@ fn apply_memory_choice(db: &Database, input: &Value, message: &Message) -> Resul
          OR EXISTS(SELECT 1 FROM session_collaboration_messages WHERE target_session_id=?1 AND status IN ('queued','running'))",
         params![message.target_session_id], |row| row.get(0),
     )?;
-    if busy { return Err(anyhow!("AGENT_BUSY: wait for target work to settle before changing memory authorization")); }
-    let mut settings = db.get_setting("activeMemory")?.unwrap_or(json!({"enabled":false,"sessionIds":[]}));
-    if enabled && settings.get("enabled").and_then(Value::as_bool) != Some(true) {
-        return Err(anyhow!("PERMISSION_DENIED: enable memory in desktop settings first"));
+    if busy {
+        return Err(anyhow!(
+            "AGENT_BUSY: wait for target work to settle before changing memory authorization"
+        ));
     }
-    let mut ids = settings.get("sessionIds").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut settings = db
+        .get_setting("activeMemory")?
+        .unwrap_or(json!({"enabled":false,"sessionIds":[]}));
+    if enabled && settings.get("enabled").and_then(Value::as_bool) != Some(true) {
+        return Err(anyhow!(
+            "PERMISSION_DENIED: enable memory in desktop settings first"
+        ));
+    }
+    let mut ids = settings
+        .get("sessionIds")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     ids.retain(|v| v.as_str() != Some(message.target_session_id.as_str()));
-    if enabled { ids.push(json!(message.target_session_id)); }
-    if ids.len() > 100 { return Err(anyhow!("INVALID_ARGUMENT: at most 100 memory sessions")); }
+    if enabled {
+        ids.push(json!(message.target_session_id));
+    }
+    if ids.len() > 100 {
+        return Err(anyhow!("INVALID_ARGUMENT: at most 100 memory sessions"));
+    }
     settings["sessionIds"] = json!(ids);
     db.set_setting("activeMemory", &settings)?;
     db.set_setting(&memory_receipt_key(&message.id), &json!(enabled))?;
@@ -79,7 +113,13 @@ fn send_record(db: &Database, input: &Value, target: &str, kind: &str) -> Result
 }
 
 // Only the validated durable-grant path may supply a saved hop budget.
-fn send_record_with_hops(db: &Database, input: &Value, target: &str, kind: &str, saved_hops: Option<i64>) -> Result<Message> {
+fn send_record_with_hops(
+    db: &Database,
+    input: &Value,
+    target: &str,
+    kind: &str,
+    saved_hops: Option<i64>,
+) -> Result<Message> {
     let source = string(input, "sourceSessionId", 256)?;
     let plugin = string(input, "pluginId", 256)?;
     let content = string(input, "content", 65_536)?;
@@ -145,8 +185,12 @@ fn send_record_with_hops(db: &Database, input: &Value, target: &str, kind: &str,
                     "SELECT id FROM session_collaboration_messages WHERE turn_id=?1 AND target_session_id=?2 AND source_session_id=?3 AND plugin_id=?4 AND status='running' LIMIT 1",
                     params![turn, source, target, plugin], |row| row.get::<_, String>(0),
                 ).optional()?
-            } else { None }
-        } else { None },
+            } else {
+                None
+            }
+        } else {
+            None
+        },
         result: None,
         error: None,
         created_at: at.clone(),
@@ -154,7 +198,11 @@ fn send_record_with_hops(db: &Database, input: &Value, target: &str, kind: &str,
         remaining_hops: match saved_hops {
             Some(hops) if (1..=8).contains(&hops) => hops,
             Some(_) => return Err(anyhow!("LIMIT_EXCEEDED: invalid task communication budget")),
-            None => repository::remaining_hops(db, source, input.get("sourceTurnId").and_then(Value::as_str))?,
+            None => repository::remaining_hops(
+                db,
+                source,
+                input.get("sourceTurnId").and_then(Value::as_str),
+            )?,
         },
         permission_ceiling,
     };
@@ -170,7 +218,12 @@ fn spawn(db: &Database, input: &Value) -> Result<Value> {
     Ok(result)
 }
 
-fn spawn_record(db: &Database, input: &Value, saved_hops: Option<i64>, task_project: Option<&str>) -> Result<Value> {
+fn spawn_record(
+    db: &Database,
+    input: &Value,
+    saved_hops: Option<i64>,
+    task_project: Option<&str>,
+) -> Result<Value> {
     let source = string(input, "sourceSessionId", 256)?;
     let plugin = string(input, "pluginId", 256)?;
     let key = string(input, "idempotencyKey", 256)?;
@@ -229,7 +282,9 @@ fn spawn_record(db: &Database, input: &Value, saved_hops: Option<i64>, task_proj
                 .get("modelId")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            project_path: task_project.map(str::to_owned).or(parent.summary.project_path),
+            project_path: task_project
+                .map(str::to_owned)
+                .or(parent.summary.project_path),
             thinking_level: Some(parent.summary.thinking_level),
             permission_mode: Some(parent.summary.permission_mode),
         },
@@ -241,7 +296,9 @@ fn spawn_record(db: &Database, input: &Value, saved_hops: Option<i64>, task_proj
 
 pub fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
     match method {
-        method if method.starts_with("session.collaboration.taskGrant.") => task_grants::handle(db, method, input),
+        method if method.starts_with("session.collaboration.taskGrant.") => {
+            task_grants::handle(db, method, input)
+        }
         "session.collaboration.continuation.candidates" => continuation::handle(db, input, false),
         "session.collaboration.continuation.confirm" => continuation::handle(db, input, true),
         "session.collaboration.spawn" => spawn(db, input),
@@ -261,8 +318,12 @@ pub fn handle(db: &Database, method: &str, input: &Value) -> Result<Value> {
         }
         "session.collaboration.recordPause" => task_outcome::record_pause(db, input),
         "session.collaboration.prepareSteer" => {
-            let message = provenance::validate_steering(db, string(input, "sessionId", 256)?,
-                string(input, "messageId", 256)?, string(input, "turnId", 256)?)?;
+            let message = provenance::validate_steering(
+                db,
+                string(input, "sessionId", 256)?,
+                string(input, "messageId", 256)?,
+                string(input, "turnId", 256)?,
+            )?;
             Ok(json!({"message": message}))
         }
         "session.collaboration.message" => {

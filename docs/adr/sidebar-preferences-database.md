@@ -1,4 +1,6 @@
-# Sidebar preferences owned by the Host database
+# ADR: Sidebar preferences owned by the Host database
+
+- Status: Recorded implementation decision; acceptance status was not stated in the original record.
 
 ## Context
 

@@ -1,6 +1,6 @@
-# Coarse live retry visibility for collaboration
+# ADR: Coarse live retry visibility for collaboration
 
-Status: Accepted for implementation; packaged acceptance pending.
+- Status: Accepted for implementation; packaged acceptance pending.
 
 ## Context
 

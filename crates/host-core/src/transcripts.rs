@@ -20,10 +20,10 @@
 //! their session, never by an age or orphan sweep.
 
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -102,10 +102,16 @@ fn read_compaction_display_details<'de, D: serde::Deserializer<'de>>(
         fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
             f.write_str("opaque checkpoint details")
         }
-        fn visit_map<M: serde::de::MapAccess<'de>>(self, mut map: M) -> std::result::Result<Self::Value, M::Error> {
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> std::result::Result<Self::Value, M::Error> {
             let mut fields = serde_json::Map::new();
             while let Some(key) = map.next_key::<String>()? {
-                if matches!(key.as_str(), "generation" | "strategy" | "fallback" | "presentation") {
+                if matches!(
+                    key.as_str(),
+                    "generation" | "strategy" | "fallback" | "presentation"
+                ) {
                     fields.insert(key, map.next_value::<Value>()?);
                 } else {
                     map.next_value::<serde::de::IgnoredAny>()?;
@@ -113,16 +119,31 @@ fn read_compaction_display_details<'de, D: serde::Deserializer<'de>>(
             }
             Ok(Some(Value::Object(fields)))
         }
-        fn visit_seq<S: serde::de::SeqAccess<'de>>(self, mut seq: S) -> std::result::Result<Self::Value, S::Error> {
+        fn visit_seq<S: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: S,
+        ) -> std::result::Result<Self::Value, S::Error> {
             while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
             Ok(None)
         }
-        fn visit_unit<E: serde::de::Error>(self) -> std::result::Result<Self::Value, E> { Ok(None) }
-        fn visit_bool<E: serde::de::Error>(self, _: bool) -> std::result::Result<Self::Value, E> { Ok(None) }
-        fn visit_i64<E: serde::de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> { Ok(None) }
-        fn visit_u64<E: serde::de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> { Ok(None) }
-        fn visit_f64<E: serde::de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> { Ok(None) }
-        fn visit_str<E: serde::de::Error>(self, _: &str) -> std::result::Result<Self::Value, E> { Ok(None) }
+        fn visit_unit<E: serde::de::Error>(self) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_bool<E: serde::de::Error>(self, _: bool) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_i64<E: serde::de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_u64<E: serde::de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_f64<E: serde::de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_str<E: serde::de::Error>(self, _: &str) -> std::result::Result<Self::Value, E> {
+            Ok(None)
+        }
     }
     deserializer.deserialize_any(DisplayDetails)
 }
@@ -130,13 +151,17 @@ fn read_compaction_display_details<'de, D: serde::Deserializer<'de>>(
 impl From<CompactionPreview> for CompactionRecord {
     fn from(value: CompactionPreview) -> Self {
         Self {
-            id: value.id, summary: value.summary,
+            id: value.id,
+            summary: value.summary,
             first_kept_message_id: value.first_kept_message_id,
             through_message_id: value.through_message_id,
             tokens_before: value.tokens_before,
-            provider_id: value.provider_id, model_id: value.model_id,
-            created_at: value.created_at, details: value.details,
-            retained_tail: None, usage: None,
+            provider_id: value.provider_id,
+            model_id: value.model_id,
+            created_at: value.created_at,
+            details: value.details,
+            retained_tail: None,
+            usage: None,
         }
     }
 }
@@ -212,7 +237,11 @@ impl TranscriptLayout {
     }
 
     pub fn has_unique_complete_positions(&self) -> bool {
-        !self.incomplete_line && self.message_positions.as_ref().is_some_and(|ids| ids.len() == self.message_count())
+        !self.incomplete_line
+            && self
+                .message_positions
+                .as_ref()
+                .is_some_and(|ids| ids.len() == self.message_count())
     }
 
     /// Source span for physical message lines, without reading their bodies.
@@ -252,7 +281,8 @@ pub fn find_message_position(
         #[cfg(test)]
         record_layout_read(line.len());
         if sniff_line_kind(&line) == Some("message")
-            && serde_json::from_str::<MessageRecord>(&line).is_ok_and(|record| record.id == message_id)
+            && serde_json::from_str::<MessageRecord>(&line)
+                .is_ok_and(|record| record.id == message_id)
         {
             return Ok(Some(position));
         }
@@ -407,7 +437,12 @@ pub fn refresh_layout(
 /// A first display page only needs physical offsets and request boundaries.
 /// Exact reads build the validated ID index on demand. Already indexed files
 /// keep their complete index, including when a new message has been appended.
-pub fn refresh_layout_for_read(data_dir: &Path, session_id: &str, base: TranscriptLayout, index_ids: bool) -> Result<TranscriptLayout> {
+pub fn refresh_layout_for_read(
+    data_dir: &Path,
+    session_id: &str,
+    base: TranscriptLayout,
+    index_ids: bool,
+) -> Result<TranscriptLayout> {
     let path = transcript_path(data_dir, session_id)?;
     let len = match fs::metadata(&path) {
         Ok(meta) => meta.len(),
@@ -416,11 +451,19 @@ pub fn refresh_layout_for_read(data_dir: &Path, session_id: &str, base: Transcri
         }
         Err(e) => return Err(e).with_context(|| format!("stat {}", path.display())),
     };
-    let base = if index_ids && base.page_only { TranscriptLayout::default() } else { base };
+    let base = if index_ids && base.page_only {
+        TranscriptLayout::default()
+    } else {
+        base
+    };
     if len == base.file_len {
         return Ok(base);
     }
-    let mut base = if len < base.file_len { TranscriptLayout::default() } else { base };
+    let mut base = if len < base.file_len {
+        TranscriptLayout::default()
+    } else {
+        base
+    };
     if base.file_len == 0 {
         // Small transcripts are cheaper to index once for both display and exact reads.
         base.page_only = !index_ids && len >= 32 * 1024 * 1024;
@@ -438,7 +481,12 @@ pub fn refresh_layout_for_read(data_dir: &Path, session_id: &str, base: Transcri
     scan_layout(&path, base, u64::MAX)
 }
 
-fn scan_layout_parallel(path: &Path, len: u64, workers: usize, page_only: bool) -> Result<TranscriptLayout> {
+fn scan_layout_parallel(
+    path: &Path,
+    len: u64,
+    workers: usize,
+    page_only: bool,
+) -> Result<TranscriptLayout> {
     let mut reader = BufReader::new(File::open(path)?);
     let mut starts = vec![0];
     for part in 1..workers {
@@ -455,14 +503,24 @@ fn scan_layout_parallel(path: &Path, len: u64, workers: usize, page_only: bool) 
         let mut jobs = Vec::new();
         for (i, &start) in starts.iter().enumerate() {
             let end = starts.get(i + 1).copied().unwrap_or(u64::MAX);
-            jobs.push(scope.spawn(move || scan_layout(path, TranscriptLayout {
-                file_len: start,
-                page_only,
-                message_positions: (!page_only).then(|| Arc::new(HashMap::new())),
-                ..Default::default()
-            }, end)));
+            jobs.push(scope.spawn(move || {
+                scan_layout(
+                    path,
+                    TranscriptLayout {
+                        file_len: start,
+                        page_only,
+                        message_positions: (!page_only).then(|| Arc::new(HashMap::new())),
+                        ..Default::default()
+                    },
+                    end,
+                )
+            }));
         }
-        jobs.into_iter().map(|job| job.join().map_err(|_| anyhow!("transcript scan worker failed"))?)
+        jobs.into_iter()
+            .map(|job| {
+                job.join()
+                    .map_err(|_| anyhow!("transcript scan worker failed"))?
+            })
             .collect::<Result<Vec<_>>>()
     })?;
     let mut result = TranscriptLayout::default();
@@ -474,7 +532,11 @@ fn scan_layout_parallel(path: &Path, len: u64, workers: usize, page_only: bool) 
         let base = result.message_count();
         result.message_offsets.extend(part.message_offsets);
         if let Some(ids) = part.message_positions {
-            positions.extend(Arc::unwrap_or_clone(ids).into_iter().map(|(id, i)| (id, base + i)));
+            positions.extend(
+                Arc::unwrap_or_clone(ids)
+                    .into_iter()
+                    .map(|(id, i)| (id, base + i)),
+            );
         }
         if let Some(i) = part.last_revision_user {
             result.last_revision_user = Some(base + i);
@@ -499,13 +561,22 @@ fn scan_layout_parallel(path: &Path, len: u64, workers: usize, page_only: bool) 
 // or a nested object (another closing delimiter would follow). A differently
 // ordered import takes the ordinary metadata parser below.
 fn ends_in_non_request_role(line: &str) -> bool {
-    let Some(object) = line.trim_end().strip_suffix('}') else { return false };
+    let Some(object) = line.trim_end().strip_suffix('}') else {
+        return false;
+    };
     let fields = match object.rsplit_once(',') {
-        Some((before, last)) if last.strip_prefix(r#""toolName":""#)
-            .and_then(|name| name.strip_suffix('"')).is_some_and(|name| !name.contains('"')) => before,
+        Some((before, last))
+            if last
+                .strip_prefix(r#""toolName":""#)
+                .and_then(|name| name.strip_suffix('"'))
+                .is_some_and(|name| !name.contains('"')) =>
+        {
+            before
+        }
         _ => object,
     };
-    fields.ends_with(r#","role":"tool""#) || fields.ends_with(r#","role":"assistant""#)
+    fields.ends_with(r#","role":"tool""#)
+        || fields.ends_with(r#","role":"assistant""#)
         || fields.ends_with(r#","role":"system""#)
 }
 
@@ -527,8 +598,11 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout, end: u64) -> Result<Tr
         role: String,
         meta: Option<BoundaryMeta>,
     }
-    let mut request_ids: std::collections::HashSet<String> = layout.request_boundaries
-        .iter().map(|(_, id)| id.clone()).collect();
+    let mut request_ids: std::collections::HashSet<String> = layout
+        .request_boundaries
+        .iter()
+        .map(|(_, id)| id.clone())
+        .collect();
     let mut file = match File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -569,28 +643,42 @@ fn scan_layout(path: &Path, mut layout: TranscriptLayout, end: u64) -> Result<Tr
                     // record is dropped immediately; only its ID is retained.
                     if let Ok(record) = serde_json::from_str::<MessageRecord>(&line) {
                         possible_request = record.role == "user";
-                        if possible_request && record.meta.as_ref()
-                            .and_then(|meta| meta.get("revisionCount")).and_then(Value::as_i64).is_some() {
+                        if possible_request
+                            && record
+                                .meta
+                                .as_ref()
+                                .and_then(|meta| meta.get("revisionCount"))
+                                .and_then(Value::as_i64)
+                                .is_some()
+                        {
                             layout.last_revision_user = Some(layout.message_offsets.len());
                         }
                         Arc::make_mut(positions).insert(record.id, layout.message_offsets.len());
                     }
                 }
-                if let Some(boundary) = possible_request.then(|| serde_json::from_str::<Boundary>(&line).ok()).flatten() {
+                if let Some(boundary) = possible_request
+                    .then(|| serde_json::from_str::<Boundary>(&line).ok())
+                    .flatten()
+                {
                     let meta = boundary.meta.unwrap_or_default();
-                    if boundary.role == "user" && !meta.steering && meta.parent_tool_call_id.is_none()
-                        && request_ids.insert(boundary.id.clone()) {
-                        layout.request_boundaries.push((layout.message_count(), boundary.id));
+                    if boundary.role == "user"
+                        && !meta.steering
+                        && meta.parent_tool_call_id.is_none()
+                        && request_ids.insert(boundary.id.clone())
+                    {
+                        layout
+                            .request_boundaries
+                            .push((layout.message_count(), boundary.id));
                     }
                 }
                 layout.message_offsets.push(offset);
-            },
+            }
             Some("compaction") => {
                 layout.compaction_offsets.push(offset);
                 if let Ok(preview) = serde_json::from_str::<CompactionPreview>(&line) {
                     layout.compaction_previews.push((offset, preview.into()));
                 }
-            },
+            }
             _ => {}
         }
         offset += read as u64;
@@ -872,7 +960,11 @@ pub fn read_transcript(data_dir: &Path, session_id: &str) -> Result<Vec<MessageR
 /// newest element is required for model context. Display-only callers should
 /// use `read_transcript_page_with_layout` to avoid decoding old payloads.
 #[derive(Clone, Copy, PartialEq)]
-enum CheckpointRead { Full, Page, None }
+enum CheckpointRead {
+    Full,
+    Page,
+    None,
+}
 
 #[cfg(test)]
 thread_local! { pub(crate) static INDEXED_CHECKPOINT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
@@ -892,7 +984,10 @@ thread_local! { pub(crate) static LAYOUT_READ_IO: std::cell::Cell<(usize, usize)
 #[cfg(test)]
 fn record_layout_read(bytes: usize) {
     if bytes > 0 {
-        LAYOUT_READ_IO.with(|io| { let (lines, total) = io.get(); io.set((lines + 1, total + bytes)); });
+        LAYOUT_READ_IO.with(|io| {
+            let (lines, total) = io.get();
+            io.set((lines + 1, total + bytes));
+        });
     }
 }
 
@@ -903,30 +998,61 @@ pub fn read_transcript_window_with_layout(
     message_start: usize,
     message_limit: Option<usize>,
 ) -> Result<TranscriptRead> {
-    read_indexed_window(data_dir, session_id, layout, message_start, message_limit, CheckpointRead::Full)
+    read_indexed_window(
+        data_dir,
+        session_id,
+        layout,
+        message_start,
+        message_limit,
+        CheckpointRead::Full,
+    )
 }
 
 /// Display pages retain all lightweight marks and only the newest full checkpoint.
 pub fn read_transcript_page_with_layout(
-    data_dir: &Path, session_id: &str, layout: &TranscriptLayout,
-    message_start: usize, message_limit: Option<usize>,
+    data_dir: &Path,
+    session_id: &str,
+    layout: &TranscriptLayout,
+    message_start: usize,
+    message_limit: Option<usize>,
 ) -> Result<TranscriptRead> {
-    read_indexed_window(data_dir, session_id, layout, message_start, message_limit, CheckpointRead::Page)
+    read_indexed_window(
+        data_dir,
+        session_id,
+        layout,
+        message_start,
+        message_limit,
+        CheckpointRead::Page,
+    )
 }
 
 /// Full-fidelity input for read-only context reconstruction. Never load old full checkpoints.
 pub fn read_context_with_layout(
-    data_dir: &Path, session_id: &str, layout: &TranscriptLayout,
+    data_dir: &Path,
+    session_id: &str,
+    layout: &TranscriptLayout,
 ) -> Result<TranscriptRead> {
-    let mut latest = read_transcript_page_with_layout(data_dir, session_id, layout,
-        layout.message_count(), Some(0))?;
+    let mut latest = read_transcript_page_with_layout(
+        data_dir,
+        session_id,
+        layout,
+        layout.message_count(),
+        Some(0),
+    )?;
     let checkpoint = latest.compactions.pop();
     let mut start = 0;
     if let Some(ref checkpoint) = checkpoint {
-        if let Some(index) = find_message_position(data_dir, session_id, layout, &checkpoint.through_message_id)? {
+        if let Some(index) =
+            find_message_position(data_dir, session_id, layout, &checkpoint.through_message_id)?
+        {
             // Include the containing request so steering and tool boundaries replay correctly.
-            start = layout.request_boundaries.iter().rev()
-                .find(|(position, _)| *position <= index).map(|(position, _)| *position).unwrap_or(0);
+            start = layout
+                .request_boundaries
+                .iter()
+                .rev()
+                .find(|(position, _)| *position <= index)
+                .map(|(position, _)| *position)
+                .unwrap_or(0);
         }
     }
     let mut read = read_transcript_messages_with_layout(data_dir, session_id, layout, start, None)?;
@@ -936,22 +1062,40 @@ pub fn read_context_with_layout(
 
 /// Boundary extension must not reload the checkpoint chain for every prefix.
 pub fn read_transcript_messages_with_layout(
-    data_dir: &Path, session_id: &str, layout: &TranscriptLayout,
-    message_start: usize, message_limit: Option<usize>,
+    data_dir: &Path,
+    session_id: &str,
+    layout: &TranscriptLayout,
+    message_start: usize,
+    message_limit: Option<usize>,
 ) -> Result<TranscriptRead> {
-    read_indexed_window(data_dir, session_id, layout, message_start, message_limit, CheckpointRead::None)
+    read_indexed_window(
+        data_dir,
+        session_id,
+        layout,
+        message_start,
+        message_limit,
+        CheckpointRead::None,
+    )
 }
 
 fn read_indexed_window(
-    data_dir: &Path, session_id: &str, layout: &TranscriptLayout,
-    message_start: usize, message_limit: Option<usize>, checkpoints: CheckpointRead,
+    data_dir: &Path,
+    session_id: &str,
+    layout: &TranscriptLayout,
+    message_start: usize,
+    message_limit: Option<usize>,
+    checkpoints: CheckpointRead,
 ) -> Result<TranscriptRead> {
     let path = transcript_path(data_dir, session_id)?;
     let mut out = TranscriptRead::default();
     if checkpoints == CheckpointRead::Page {
-        out.compactions.extend(layout.compaction_previews.iter()
-            .take(layout.compaction_previews.len().saturating_sub(1))
-            .map(|(_, preview)| preview.clone()));
+        out.compactions.extend(
+            layout
+                .compaction_previews
+                .iter()
+                .take(layout.compaction_previews.len().saturating_sub(1))
+                .map(|(_, preview)| preview.clone()),
+        );
     }
     let total = layout.message_count();
     let start = message_start.min(total);
@@ -969,9 +1113,19 @@ fn read_indexed_window(
             .map(|offset| (*offset, true)),
     );
     match checkpoints {
-        CheckpointRead::Full => wanted.extend(layout.compaction_offsets.iter().map(|offset| (*offset, false))),
-        CheckpointRead::Page => wanted.extend(layout.compaction_previews.last().map(|(offset, _)| (*offset, false))),
-        CheckpointRead::None => {},
+        CheckpointRead::Full => wanted.extend(
+            layout
+                .compaction_offsets
+                .iter()
+                .map(|offset| (*offset, false)),
+        ),
+        CheckpointRead::Page => wanted.extend(
+            layout
+                .compaction_previews
+                .last()
+                .map(|(offset, _)| (*offset, false)),
+        ),
+        CheckpointRead::None => {}
     }
     if wanted.is_empty() {
         return Ok(out);
@@ -1040,7 +1194,10 @@ pub fn read_transcript_window(
     };
     #[cfg(test)]
     if message_start == 0 && message_limit.is_none() {
-        FULL_TRANSCRIPT_READ_IO.with(|io| { let (passes, bytes) = io.get(); io.set((passes + 1, bytes)); });
+        FULL_TRANSCRIPT_READ_IO.with(|io| {
+            let (passes, bytes) = io.get();
+            io.set((passes + 1, bytes));
+        });
     }
     let mut reader = BufReader::new(file);
     let mut line = String::new();
@@ -1054,7 +1211,10 @@ pub fn read_transcript_window(
         }
         #[cfg(test)]
         if message_start == 0 && message_limit.is_none() {
-            FULL_TRANSCRIPT_READ_IO.with(|io| { let (passes, bytes) = io.get(); io.set((passes, bytes + line.len())); });
+            FULL_TRANSCRIPT_READ_IO.with(|io| {
+                let (passes, bytes) = io.get();
+                io.set((passes, bytes + line.len()));
+            });
         }
         // Classify by a bounded prefix scan: a full parse here walks every byte
         // of a large tool payload before the line is even selected.
@@ -1221,7 +1381,9 @@ const LARGE_REVISION_ARCHIVE: u64 = 64 * 1024 * 1024;
 fn branch_snapshot_path(archive: &Path, root: &str, index: i64) -> PathBuf {
     use sha2::{Digest, Sha256};
     let key = hex::encode(Sha256::digest(root.as_bytes()));
-    archive.with_extension("d").join(format!("{key}.{index}.json"))
+    archive
+        .with_extension("d")
+        .join(format!("{key}.{index}.json"))
 }
 
 fn write_branch_snapshot(path: &Path, record: &RevisionRecord) -> Result<()> {
@@ -1264,7 +1426,11 @@ pub fn replace_revision(data_dir: &Path, session_id: &str, record: &RevisionReco
     }
     let path = revisions_path(data_dir, session_id)?;
     let snapshot = branch_snapshot_path(&path, &record.root_user_id, record.revision_index);
-    if snapshot.try_exists()? || path.metadata().is_ok_and(|meta| meta.len() >= LARGE_REVISION_ARCHIVE) {
+    if snapshot.try_exists()?
+        || path
+            .metadata()
+            .is_ok_and(|meta| meta.len() >= LARGE_REVISION_ARCHIVE)
+    {
         return write_branch_snapshot(&snapshot, record);
     }
     if let Some(parent) = path.parent() {
@@ -1286,10 +1452,12 @@ pub fn replace_revision(data_dir: &Path, session_id: &str, record: &RevisionReco
                     let trimmed = trimmed.strip_suffix(b"\r").unwrap_or(trimmed);
                     // Inspect the key only. Other branches can be hundreds of MB,
                     // and their original bytes are copied straight to the new file.
-                    let is_target = serde_json::from_slice::<RevisionKey>(trimmed).is_ok_and(|key| {
-                        key.kind == "revision" && key.root_user_id == record.root_user_id
-                            && key.revision_index == record.revision_index
-                    });
+                    let is_target =
+                        serde_json::from_slice::<RevisionKey>(trimmed).is_ok_and(|key| {
+                            key.kind == "revision"
+                                && key.root_user_id == record.root_user_id
+                                && key.revision_index == record.revision_index
+                        });
                     if !is_target {
                         writer.write_all(&line)?;
                         if !line.ends_with(b"\n") {
@@ -1327,8 +1495,10 @@ pub fn read_revision(
         Ok(bytes) => {
             let current: RevisionRecord = serde_json::from_slice(&bytes)
                 .with_context(|| format!("decode {}", snapshot.display()))?;
-            anyhow::ensure!(current.root_user_id == root_user_id && current.revision_index == revision_index,
-                "revision snapshot key mismatch");
+            anyhow::ensure!(
+                current.root_user_id == root_user_id && current.revision_index == revision_index,
+                "revision snapshot key mismatch"
+            );
             return Ok(Some(current));
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -1412,12 +1582,16 @@ mod tests {
         for input in [
             r#"{"id":"x","role":"tool","toolName":"Read"}"#,
             r#"{"id":"x","role":"assistant"}"#,
-        ] { assert!(ends_in_non_request_role(input)); }
+        ] {
+            assert!(ends_in_non_request_role(input));
+        }
         for input in [
             r#"{"role":"user","meta":{"id":"x","role":"tool","toolName":"Read"}}"#,
             r#"{"role":"user","text":"example: \"role\":\"assistant\""}"#,
             r#"{"role":"user","id":"x","toolName":"Read"}"#,
-        ] { assert!(!ends_in_non_request_role(input)); }
+        ] {
+            assert!(!ends_in_non_request_role(input));
+        }
     }
 
     #[test]
@@ -1445,8 +1619,10 @@ mod tests {
             assert_eq!(actual.request_boundaries, expected.request_boundaries);
             assert_eq!(actual.last_revision_user, expected.last_revision_user);
             assert_eq!(actual.compaction_offsets, expected.compaction_offsets);
-            assert_eq!(serde_json::to_value(actual.compaction_previews).unwrap(),
-                       serde_json::to_value(&expected.compaction_previews).unwrap());
+            assert_eq!(
+                serde_json::to_value(actual.compaction_previews).unwrap(),
+                serde_json::to_value(&expected.compaction_previews).unwrap()
+            );
             let page = scan_layout_parallel(&path, body.len() as u64, workers, true).unwrap();
             assert!(page.message_positions.is_none());
             assert_eq!(page.request_boundaries, actual.request_boundaries);
@@ -1462,22 +1638,54 @@ mod tests {
         let dir = tempdir().unwrap();
         let archive = revisions_path(dir.path(), "s1").unwrap();
         let mut revision = RevisionRecord {
-            root_user_id: "../user".into(), revision_index: 1, created_at: "t".into(),
-            messages: vec![record("old", "legacy")], turns: HashMap::new(),
+            root_user_id: "../user".into(),
+            revision_index: 1,
+            created_at: "t".into(),
+            messages: vec![record("old", "legacy")],
+            turns: HashMap::new(),
         };
         append_revision(dir.path(), "s1", &revision).unwrap();
         revision.revision_index = 2;
         append_revision(dir.path(), "s1", &revision).unwrap();
-        OpenOptions::new().write(true).open(&archive).unwrap().set_len(LARGE_REVISION_ARCHIVE).unwrap();
+        OpenOptions::new()
+            .write(true)
+            .open(&archive)
+            .unwrap()
+            .set_len(LARGE_REVISION_ARCHIVE)
+            .unwrap();
         revision.messages = vec![record("new", "refreshed")];
         replace_revision(dir.path(), "s1", &revision).unwrap();
         assert_eq!(archive.metadata().unwrap().len(), LARGE_REVISION_ARCHIVE);
-        assert_eq!(read_revision(dir.path(), "s1", "../user", 2).unwrap().unwrap().messages[0].id, "new");
-        assert_eq!(read_revision(dir.path(), "s1", "../user", 1).unwrap().unwrap().messages[0].id, "old");
+        assert_eq!(
+            read_revision(dir.path(), "s1", "../user", 2)
+                .unwrap()
+                .unwrap()
+                .messages[0]
+                .id,
+            "new"
+        );
+        assert_eq!(
+            read_revision(dir.path(), "s1", "../user", 1)
+                .unwrap()
+                .unwrap()
+                .messages[0]
+                .id,
+            "old"
+        );
         revision.messages = vec![record("updated", "again")];
         replace_revision(dir.path(), "s1", &revision).unwrap();
-        assert_eq!(read_revision(dir.path(), "s1", "../user", 2).unwrap().unwrap().messages[0].id, "updated");
-        assert_eq!(fs::read_dir(archive.with_extension("d")).unwrap().count(), 1);
+        assert_eq!(
+            read_revision(dir.path(), "s1", "../user", 2)
+                .unwrap()
+                .unwrap()
+                .messages[0]
+                .id,
+            "updated"
+        );
+        assert_eq!(
+            fs::read_dir(archive.with_extension("d")).unwrap().count(),
+            1
+        );
         remove_session_files(dir.path(), "s1");
         assert!(!archive.with_extension("d").exists());
         assert!(!archive.exists());
@@ -1489,7 +1697,10 @@ mod tests {
         append_message(dir.path(), "ids", "t", &record("same", "old")).unwrap();
         append_message(dir.path(), "ids", "t", &record("middle", "middle")).unwrap();
         let layout = refresh_layout(dir.path(), "ids", TranscriptLayout::default()).unwrap();
-        assert_eq!(find_message_position(dir.path(), "ids", &layout, "same").unwrap(), Some(0));
+        assert_eq!(
+            find_message_position(dir.path(), "ids", &layout, "same").unwrap(),
+            Some(0)
+        );
         append_message(dir.path(), "ids", "t", &record("same", "new")).unwrap();
         let path = transcript_path(dir.path(), "ids").unwrap();
         let mut file = OpenOptions::new().append(true).open(&path).unwrap();
@@ -1497,19 +1708,39 @@ mod tests {
         drop(file);
         let layout = refresh_layout(dir.path(), "ids", layout).unwrap();
         assert_eq!(layout.message_count(), 5); // Invalid physical rows still count for paging.
-        assert_eq!(find_message_position(dir.path(), "ids", &layout, "same").unwrap(), Some(2));
-        let selected = read_transcript_messages_with_layout(dir.path(), "ids", &layout, 2, Some(1)).unwrap();
+        assert_eq!(
+            find_message_position(dir.path(), "ids", &layout, "same").unwrap(),
+            Some(2)
+        );
+        let selected =
+            read_transcript_messages_with_layout(dir.path(), "ids", &layout, 2, Some(1)).unwrap();
         assert_eq!(selected.messages[0].blocks, record("same", "new").blocks);
         // Legacy offset-only layouts retain the same validity/latest-wins semantics.
-        let legacy = TranscriptLayout { message_offsets: layout.message_offsets.clone(), file_len: layout.file_len, ..Default::default() };
-        assert_eq!(find_message_position(dir.path(), "ids", &legacy, "same").unwrap(), Some(2));
+        let legacy = TranscriptLayout {
+            message_offsets: layout.message_offsets.clone(),
+            file_len: layout.file_len,
+            ..Default::default()
+        };
+        assert_eq!(
+            find_message_position(dir.path(), "ids", &legacy, "same").unwrap(),
+            Some(2)
+        );
         append_message(dir.path(), "ids", "t", &record("same", "after torn tail")).unwrap();
         let layout = refresh_layout(dir.path(), "ids", layout).unwrap();
-        assert_eq!(find_message_position(dir.path(), "ids", &layout, "same").unwrap(), Some(6));
+        assert_eq!(
+            find_message_position(dir.path(), "ids", &layout, "same").unwrap(),
+            Some(6)
+        );
         let legacy = refresh_layout(dir.path(), "ids", legacy).unwrap();
         assert!(legacy.message_positions.is_none());
-        assert_eq!(find_message_position(dir.path(), "ids", &legacy, "middle").unwrap(), Some(1));
-        assert_eq!(find_message_position(dir.path(), "ids", &legacy, "same").unwrap(), Some(6));
+        assert_eq!(
+            find_message_position(dir.path(), "ids", &legacy, "middle").unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            find_message_position(dir.path(), "ids", &legacy, "same").unwrap(),
+            Some(6)
+        );
     }
 
     #[test]
@@ -1533,26 +1764,61 @@ mod tests {
         let cold_started = std::time::Instant::now();
         let layout = refresh_layout(dir.path(), "large", TranscriptLayout::default()).unwrap();
         LAYOUT_READ_IO.with(|io| assert_eq!(io.get(), (64, line_bytes.iter().sum())));
-        eprintln!("cold layout: lines=64 bytes={} elapsed={:?}", layout.file_len, cold_started.elapsed());
+        eprintln!(
+            "cold layout: lines=64 bytes={} elapsed={:?}",
+            layout.file_len,
+            cold_started.elapsed()
+        );
         let mut measured = Vec::new();
-        for (id, expected) in [("m0", Some(0)), ("m32", Some(32)), ("m63", Some(63)), ("missing", None)] {
+        for (id, expected) in [
+            ("m0", Some(0)),
+            ("m32", Some(32)),
+            ("m63", Some(63)),
+            ("missing", None),
+        ] {
             LAYOUT_READ_IO.with(|io| io.set((0, 0)));
             let started = std::time::Instant::now();
             let warm = refresh_layout(dir.path(), "large", layout.clone()).unwrap();
-            assert!(Arc::ptr_eq(layout.message_positions.as_ref().unwrap(), warm.message_positions.as_ref().unwrap()));
+            assert!(Arc::ptr_eq(
+                layout.message_positions.as_ref().unwrap(),
+                warm.message_positions.as_ref().unwrap()
+            ));
             let position = find_message_position(dir.path(), "large", &warm, id).unwrap();
             assert_eq!(position, expected);
             if let Some(position) = position {
-                let selected = read_transcript_messages_with_layout(dir.path(), "large", &warm, position, Some(1)).unwrap();
+                let selected = read_transcript_messages_with_layout(
+                    dir.path(),
+                    "large",
+                    &warm,
+                    position,
+                    Some(1),
+                )
+                .unwrap();
                 assert_eq!(selected.messages[0].id, id);
-                assert_eq!(selected.messages[0].blocks[0]["data"].as_str().unwrap(), payload);
+                assert_eq!(
+                    selected.messages[0].blocks[0]["data"].as_str().unwrap(),
+                    payload
+                );
             }
             let io = LAYOUT_READ_IO.with(|io| io.get());
-            eprintln!("warm {id}: lines={} bytes={} elapsed={:?}", io.0, io.1, started.elapsed());
+            eprintln!(
+                "warm {id}: lines={} bytes={} elapsed={:?}",
+                io.0,
+                io.1,
+                started.elapsed()
+            );
             measured.push((io, expected.map(|p| (1, line_bytes[p])).unwrap_or((0, 0))));
         }
-        assert_eq!(measured.iter().map(|(actual, _)| *actual).collect::<Vec<_>>(),
-            measured.iter().map(|(_, expected)| *expected).collect::<Vec<_>>());
+        assert_eq!(
+            measured
+                .iter()
+                .map(|(actual, _)| *actual)
+                .collect::<Vec<_>>(),
+            measured
+                .iter()
+                .map(|(_, expected)| *expected)
+                .collect::<Vec<_>>()
+        );
         // A duplicate append updates only the new suffix, never rescans old images.
         let appended = record("m0", "latest");
         append_message(dir.path(), "large", "t", &appended).unwrap();
@@ -1560,20 +1826,40 @@ mod tests {
         let updated = refresh_layout(dir.path(), "large", layout.clone()).unwrap();
         let expected_bytes = tagged("message", &appended).unwrap().len() + 1;
         LAYOUT_READ_IO.with(|io| assert_eq!(io.get(), (1, expected_bytes)));
-        assert_eq!(find_message_position(dir.path(), "large", &updated, "m0").unwrap(), Some(64));
-        assert_eq!(layout.message_positions.as_ref().unwrap().get("m0"), Some(&0));
+        assert_eq!(
+            find_message_position(dir.path(), "large", &updated, "m0").unwrap(),
+            Some(64)
+        );
+        assert_eq!(
+            layout.message_positions.as_ref().unwrap().get("m0"),
+            Some(&0)
+        );
         assert_eq!(updated.message_positions.as_ref().unwrap().len(), 64);
         eprintln!("append refresh: lines=1 bytes={expected_bytes}");
 
         // Shorter files rebuild both offsets and identities, even for direct callers.
         write_transcript(dir.path(), "large", "t", &[record("replacement", "small")]).unwrap();
         let updated = refresh_layout(dir.path(), "large", updated).unwrap();
-        assert_eq!(find_message_position(dir.path(), "large", &updated, "m0").unwrap(), None);
-        assert_eq!(find_message_position(dir.path(), "large", &updated, "replacement").unwrap(), Some(0));
+        assert_eq!(
+            find_message_position(dir.path(), "large", &updated, "m0").unwrap(),
+            None
+        );
+        assert_eq!(
+            find_message_position(dir.path(), "large", &updated, "replacement").unwrap(),
+            Some(0)
+        );
     }
     #[test]
     fn preview_accepts_opaque_details_without_retaining_payloads() {
-        for details in [serde_json::json!(null), serde_json::json!(false), serde_json::json!(5), serde_json::json!(-5), serde_json::json!(2.5), serde_json::json!("opaque"), serde_json::json!(["opaque"])] {
+        for details in [
+            serde_json::json!(null),
+            serde_json::json!(false),
+            serde_json::json!(5),
+            serde_json::json!(-5),
+            serde_json::json!(2.5),
+            serde_json::json!("opaque"),
+            serde_json::json!(["opaque"]),
+        ] {
             let raw = serde_json::json!({ "id":"c", "summary":"summary", "throughMessageId":"m", "tokensBefore":100, "createdAt":"t", "details":details });
             assert!(serde_json::from_value::<CompactionRecord>(raw.clone()).is_ok());
             let preview: CompactionPreview = serde_json::from_value(raw).unwrap();
@@ -1584,7 +1870,15 @@ mod tests {
     #[test]
     fn pages_read_only_latest_payload_and_keep_all_display_marks() {
         let dir = tempfile::tempdir().unwrap();
-        let msg = |id: &str, role: &str, text: &str| MessageRecord { id: id.into(), role: role.into(), blocks: serde_json::json!([{ "type": "text", "text": text }]), tool_name: None, is_error: false, created_at: "t0".into(), meta: None };
+        let msg = |id: &str, role: &str, text: &str| MessageRecord {
+            id: id.into(),
+            role: role.into(),
+            blocks: serde_json::json!([{ "type": "text", "text": text }]),
+            tool_name: None,
+            is_error: false,
+            created_at: "t0".into(),
+            meta: None,
+        };
         append_message(dir.path(), "paged", "t0", &msg("m1", "user", "hello")).unwrap();
         for generation in 1..=3 {
             append_compaction(dir.path(), "paged", "t0", &CompactionRecord {
@@ -1608,27 +1902,52 @@ mod tests {
         for (_, preview) in &layout.compaction_previews {
             assert!(preview.retained_tail.is_none());
             assert!(preview.usage.is_none());
-            assert!(preview.details.as_ref().unwrap().get("retainedUserMessages").is_none());
-            assert_eq!(preview.details.as_ref().unwrap()["presentation"]["throughMessageId"], "m1");
+            assert!(preview
+                .details
+                .as_ref()
+                .unwrap()
+                .get("retainedUserMessages")
+                .is_none());
+            assert_eq!(
+                preview.details.as_ref().unwrap()["presentation"]["throughMessageId"],
+                "m1"
+            );
         }
         INDEXED_CHECKPOINT_READS.with(|count| count.set(0));
-        let page = read_transcript_page_with_layout(dir.path(), "paged", &layout, 0, Some(1)).unwrap();
+        let page =
+            read_transcript_page_with_layout(dir.path(), "paged", &layout, 0, Some(1)).unwrap();
         assert_eq!(page.messages.len(), 1);
         assert_eq!(page.compactions.len(), 3);
         assert_eq!(page.compactions[0].summary, "summary 1");
-        assert_eq!(page.compactions[0].details.as_ref().unwrap()["generation"], 1);
-        assert_eq!(page.compactions[0].details.as_ref().unwrap()["fallback"]["used"], true);
+        assert_eq!(
+            page.compactions[0].details.as_ref().unwrap()["generation"],
+            1
+        );
+        assert_eq!(
+            page.compactions[0].details.as_ref().unwrap()["fallback"]["used"],
+            true
+        );
         assert!(page.compactions[0].retained_tail.is_none());
         assert!(page.compactions[2].retained_tail.is_some());
-        assert!(page.compactions[2].details.as_ref().unwrap().get("retainedUserMessages").is_some());
+        assert!(page.compactions[2]
+            .details
+            .as_ref()
+            .unwrap()
+            .get("retainedUserMessages")
+            .is_some());
         assert!(page.compactions[2].usage.is_some());
         assert_eq!(INDEXED_CHECKPOINT_READS.with(|count| count.get()), 1);
-        let prefix = read_transcript_messages_with_layout(dir.path(), "paged", &layout, 0, Some(1)).unwrap();
+        let prefix =
+            read_transcript_messages_with_layout(dir.path(), "paged", &layout, 0, Some(1)).unwrap();
         assert_eq!(prefix.messages.len(), 1);
         assert!(prefix.compactions.is_empty());
         assert_eq!(INDEXED_CHECKPOINT_READS.with(|count| count.get()), 1);
-        let full = read_transcript_window_with_layout(dir.path(), "paged", &layout, 0, Some(1)).unwrap();
-        assert!(full.compactions.iter().all(|checkpoint| checkpoint.retained_tail.is_some()));
+        let full =
+            read_transcript_window_with_layout(dir.path(), "paged", &layout, 0, Some(1)).unwrap();
+        assert!(full
+            .compactions
+            .iter()
+            .all(|checkpoint| checkpoint.retained_tail.is_some()));
         assert_eq!(INDEXED_CHECKPOINT_READS.with(|count| count.get()), 5);
         // Incremental message appends must preserve the cached display records.
         append_message(dir.path(), "paged", "t0", &msg("m2", "user", "next")).unwrap();
@@ -2227,22 +2546,36 @@ mod tests {
         let user = |id: &str| record(id, "full user content");
         append_message(dir.path(), "cold", created, &user("old")).unwrap();
         append_message(dir.path(), "cold", created, &user("boundary")).unwrap();
-        let cp = CompactionRecord { id: "cp".into(),
-            provider_id: None, model_id: None, created_at: created.into(),
-            summary: "preserved summary".into(), first_kept_message_id: Some("boundary".into()),
-            through_message_id: "boundary".into(), tokens_before: 100000,
-            usage: None, retained_tail: Some(serde_json::json!([{ "role": "user", "content": "kept" }])),
+        let cp = CompactionRecord {
+            id: "cp".into(),
+            provider_id: None,
+            model_id: None,
+            created_at: created.into(),
+            summary: "preserved summary".into(),
+            first_kept_message_id: Some("boundary".into()),
+            through_message_id: "boundary".into(),
+            tokens_before: 100000,
+            usage: None,
+            retained_tail: Some(serde_json::json!([{ "role": "user", "content": "kept" }])),
             details: Some(serde_json::json!({ "retainedTailShape": "recent_window" })),
         };
         append_compaction(dir.path(), "cold", created, &cp).unwrap();
         append_message(dir.path(), "cold", created, &user("after")).unwrap();
         let layout = refresh_layout(dir.path(), "cold", TranscriptLayout::default()).unwrap();
         let read = read_context_with_layout(dir.path(), "cold", &layout).unwrap();
-        assert_eq!(read.messages.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["boundary", "after"]);
+        assert_eq!(
+            read.messages
+                .iter()
+                .map(|m| m.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["boundary", "after"]
+        );
         assert_eq!(read.compactions.len(), 1);
         assert_eq!(read.compactions[0].retained_tail, cp.retained_tail);
         // Missing summary boundary must fall back to full messages, never a fabricated tail.
-        let mut invalid = cp.clone(); invalid.id = "invalid".into(); invalid.through_message_id = "missing".into();
+        let mut invalid = cp.clone();
+        invalid.id = "invalid".into();
+        invalid.through_message_id = "missing".into();
         append_compaction(dir.path(), "cold", created, &invalid).unwrap();
         let layout = refresh_layout(dir.path(), "cold", layout).unwrap();
         let read = read_context_with_layout(dir.path(), "cold", &layout).unwrap();
@@ -2252,8 +2585,10 @@ mod tests {
     #[test]
     fn cold_context_without_checkpoint_keeps_full_messages_and_empty_is_valid() {
         let dir = tempdir().unwrap();
-        let empty = read_context_with_layout(dir.path(), "empty", &TranscriptLayout::default()).unwrap();
-        assert!(empty.messages.is_empty()); assert!(empty.compactions.is_empty());
+        let empty =
+            read_context_with_layout(dir.path(), "empty", &TranscriptLayout::default()).unwrap();
+        assert!(empty.messages.is_empty());
+        assert!(empty.compactions.is_empty());
         let created = "2026-10-27T00:00:00Z";
         let message = record("u", &"x".repeat(10000));
         append_message(dir.path(), "full", created, &message).unwrap();

@@ -3,6 +3,8 @@ import test from "node:test";
 import { dirname, join } from "node:path";
 import { register } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 
 const here = dirname(fileURLToPath(import.meta.url));
 register(pathToFileURL(join(here, "helpers/ts-import-hooks.mjs")));
@@ -13,6 +15,7 @@ const {
   refreshProjectGroups,
   rememberProjectGroups,
   workspaceRootsFor,
+  withGitBranch,
 } = await import("../electron/main/workspace-roots.ts");
 
 /**
@@ -160,4 +163,25 @@ test("refresh replaces the snapshot and reports whether it changed", async () =>
     await refreshProjectGroups({ isAvailable: () => false, call: async () => ({}) }),
     false,
   );
+});
+
+test("workspace branch enrichment preserves identity and lookup fallbacks", async () => {
+  assert.equal(await withGitBranch(null), null);
+  assert.equal(await withGitBranch(undefined), undefined);
+  const noPath = { name: "Unopened workspace" };
+  assert.equal(await withGitBranch(noPath), noPath);
+
+  const path = await mkdtemp(join(tmpdir(), "asterdesk-workspace-branch-"));
+  try {
+    const workspace = { path, name: "Workspace", marker: 42 };
+    assert.deepEqual(await withGitBranch(workspace), { ...workspace, branch: undefined });
+    await mkdir(join(path, ".git"));
+    await writeFile(join(path, ".git", "HEAD"), "ref: refs/heads/feature/nested-name\n");
+    assert.deepEqual(await withGitBranch(workspace), { ...workspace, branch: "feature/nested-name" });
+    await writeFile(join(path, ".git", "HEAD"), "0123456789abcdef\n");
+    assert.deepEqual(await withGitBranch(workspace), { ...workspace, branch: "detached" });
+    assert.equal(Object.hasOwn(workspace, "branch"), false, "enrichment must not mutate the workspace");
+  } finally {
+    await rm(path, { recursive: true, force: true });
+  }
 });

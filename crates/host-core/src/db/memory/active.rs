@@ -1,0 +1,507 @@
+use super::*;
+
+impl Database {
+    /// Small, keyword-free navigation index. Full records remain behind memory_get.
+    pub fn active_memory_directory(
+        &self,
+        session_id: &str,
+        scope: Option<&str>,
+        date: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<Value> {
+        self.require_active_memory(session_id)?;
+        let mode: String = self.conn.query_row(
+            "SELECT mode FROM sessions WHERE id=?1 AND deleted_at IS NULL",
+            params![session_id],
+            |row| row.get(0),
+        )?;
+        if mode != "agent" {
+            return Err(anyhow!("memory directory requires Agent mode"));
+        }
+        let project = self.memory_project_path(session_id)?;
+        let today = chrono::Local::now().date_naive();
+        let mut partitions: Vec<(String, String, Option<String>)> = Vec::new();
+        let cross_project = self.assistant_cross_project_read_allowed(session_id)?;
+        let selected_scope = scope.or(if date.is_some() { Some("daily") } else { None });
+        if cross_project {
+            // Authorization expands navigation as well as search/get, not mutations.
+            if let Some(scope) = selected_scope {
+                if !["global", "project", "session", "daily"].contains(&scope) {
+                    return Err(anyhow!("invalid directory scope"));
+                }
+                let day = if scope == "daily" {
+                    let day = date
+                        .map(str::to_string)
+                        .unwrap_or_else(|| today.to_string());
+                    self.session_daily_memory_key(session_id, project.as_deref(), Some(&day))?;
+                    Some(day)
+                } else {
+                    None
+                };
+                partitions.push((scope.to_string(), String::new(), day));
+            } else {
+                for scope in ["global", "project", "session"] {
+                    partitions.push((scope.to_string(), String::new(), None));
+                }
+                for days in 0..7 {
+                    partitions.push((
+                        "daily".to_string(),
+                        String::new(),
+                        Some((today - chrono::Duration::days(days)).to_string()),
+                    ));
+                }
+            }
+        } else if let Some(scope) = selected_scope {
+            let (key, day) = match scope {
+                "global" => (String::new(), None),
+                "session" => (session_id.to_string(), None),
+                "project" => (
+                    project
+                        .as_deref()
+                        .and_then(canonical_project_path)
+                        .ok_or_else(|| anyhow!("memory tool requires a workspace project"))?,
+                    None,
+                ),
+                "daily" => {
+                    let day = date
+                        .map(str::to_string)
+                        .unwrap_or_else(|| today.to_string());
+                    (
+                        self.session_daily_memory_key(session_id, project.as_deref(), Some(&day))?,
+                        Some(day),
+                    )
+                }
+                _ => return Err(anyhow!("invalid directory scope")),
+            };
+            partitions.push((scope.to_string(), key, day));
+        } else {
+            partitions.push(("global".to_string(), String::new(), None));
+            if let Some(key) = project.as_deref().and_then(canonical_project_path) {
+                partitions.push(("project".to_string(), key, None));
+            }
+            partitions.push(("session".to_string(), session_id.to_string(), None));
+            for days in 0..7 {
+                let day = (today - chrono::Duration::days(days)).to_string();
+                partitions.push((
+                    "daily".to_string(),
+                    self.session_daily_memory_key(session_id, project.as_deref(), Some(&day))?,
+                    Some(day),
+                ));
+            }
+        }
+        if offset > i64::MAX as usize {
+            return Err(anyhow!("directory offset is too large"));
+        }
+        let page_size = limit
+            .clamp(1, 20)
+            .min(if selected_scope.is_none() { 4 } else { 20 });
+        let mut groups = Vec::new();
+        // Reserve ample space for at most ten bounded group headers. Count UTF-8
+        // bytes, not characters; long CJK previews cannot overflow this budget.
+        let mut remaining_bytes = 10_000usize;
+        let mut truncated = false;
+        for (scope, key, day) in partitions {
+            let total: i64 = self.conn.query_row("SELECT COUNT(*) FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL", params![scope, key, cross_project, day.as_deref().unwrap_or("")], |row| row.get(0))?;
+            let mut stmt = self.conn.prepare(
+                "SELECT id, substr(title,1,80), substr(content,1,120), kind, updated_at, revision
+                 FROM memory_records WHERE scope=?1 AND (scope_key=?2 OR (?3=1 AND (?1!='daily' OR json_extract(CASE WHEN json_valid(scope_key) THEN scope_key ELSE '[]' END, '$[1]')=?4))) AND deleted_at IS NULL
+                 ORDER BY pinned DESC, updated_at DESC, id LIMIT ?5 OFFSET ?6"
+            )?;
+            let rows = stmt.query_map(
+                params![
+                    scope,
+                    key,
+                    cross_project,
+                    day.as_deref().unwrap_or(""),
+                    page_size as i64,
+                    offset as i64
+                ],
+                |row| {
+                    Ok(serde_json::json!({
+                        "id": row.get::<_,String>(0)?, "title": row.get::<_,String>(1)?,
+                        "preview": row.get::<_,String>(2)?, "kind": row.get::<_,String>(3)?,
+                        "updatedAt": row.get::<_,i64>(4)?, "revision": row.get::<_,i64>(5)?
+                    }))
+                },
+            )?;
+            let mut entries = Vec::new();
+            for entry in rows {
+                let entry = entry?;
+                let bytes = serde_json::to_vec(&entry)?.len() + 1;
+                if bytes > remaining_bytes {
+                    truncated = true;
+                    break;
+                }
+                remaining_bytes -= bytes;
+                entries.push(entry);
+            }
+            let next = offset + entries.len();
+            let has_more = (next as i64) < total;
+            groups.push(serde_json::json!({"scope":scope,"date":day,"total":total,"offset":offset,
+                "nextOffset":if has_more { Some(next) } else { None },"hasMore":has_more,"entries":entries}));
+        }
+        let directory = serde_json::json!({"version":1,"today":today.to_string(),
+            "projectAvailable":project.is_some(),"recentDays":7,"groups":groups,
+            "assistantCrossProjectRead": self.assistant_cross_project_read_allowed(session_id)?,
+            "truncated":truncated,"readWith":"memory_get","browseWith":"memory_list"});
+        if serde_json::to_vec(&directory)?.len() > 16_000 {
+            return Err(anyhow!("memory directory budget exceeded"));
+        }
+        crate::audit::append(
+            self,
+            "memory_directory_read",
+            None,
+            serde_json::json!({"sessionId":session_id,"scope":selected_scope,"offset":offset,"truncated":truncated}),
+        )?;
+        Ok(directory)
+    }
+
+    pub fn active_memory_allowed(&self, session_id: &str) -> Result<bool> {
+        let value = self
+            .get_setting("activeMemory")?
+            .unwrap_or(serde_json::json!({}));
+        if crate::assistant_identity::is_assistant(self, session_id)? {
+            return Ok(value
+                .get("assistantEnabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true)
+                && crate::sessions::session_exists(self, session_id)?);
+        }
+        Ok(value.get("enabled").and_then(Value::as_bool) == Some(true)
+            && value
+                .get("sessionIds")
+                .and_then(Value::as_array)
+                .is_some_and(|ids| ids.iter().any(|id| id.as_str() == Some(session_id)))
+            && crate::sessions::session_exists(self, session_id)?)
+    }
+
+    pub fn require_active_memory(&self, session_id: &str) -> Result<()> {
+        if !self.active_memory_allowed(session_id)? {
+            return Err(anyhow!("active memory is disabled for this session"));
+        }
+        Ok(())
+    }
+    /// default scope. Project scope is derived from the persisted session root,
+    /// never from an arbitrary tool argument.
+    fn assistant_cross_project_read_allowed(&self, session_id: &str) -> Result<bool> {
+        Ok(crate::assistant_identity::is_assistant(self, session_id)?
+            && self.active_memory_allowed(session_id)?
+            && self
+                .get_setting("activeMemory")?
+                .and_then(|v| v.get("assistantCrossProjectRead").and_then(Value::as_bool))
+                .unwrap_or(false))
+    }
+
+    pub fn assistant_session_summaries(&self, session_id: &str, args: &Value) -> Result<Value> {
+        if !self.assistant_cross_project_read_allowed(session_id)? {
+            return Err(anyhow!("Cross-project read access is disabled"));
+        }
+        let query = args
+            .get("sessionQuery")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if query.len() > 256 {
+            return Err(anyhow!("query too long"));
+        }
+        let offset = args
+            .get("offset")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            .min(100000) as i64;
+        let mut stmt = self.conn.prepare_cached("SELECT s.id, s.title, p.path, s.updated_at,
+            EXISTS(SELECT 1 FROM turns t WHERE t.session_id=s.id AND t.status='running')
+            FROM sessions s LEFT JOIN projects p ON p.id=s.project_id
+            WHERE s.deleted_at IS NULL AND s.id<>?1
+            AND (?2='' OR instr(lower(COALESCE(s.title,'')),lower(?2))>0 OR instr(lower(COALESCE(p.path,'')),lower(?2))>0)
+            ORDER BY s.updated_at DESC, s.id LIMIT 21 OFFSET ?3")?;
+        let mut entries = stmt.query_map(params![session_id,query,offset], |row| Ok(serde_json::json!({
+            "sessionId":row.get::<_,String>(0)?,"title":row.get::<_,Option<String>>(1)?,
+            "projectPath":row.get::<_,Option<String>>(2)?,"updatedAt":row.get::<_,i64>(3)?,"running":row.get::<_,bool>(4)?
+        })))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let has_more = entries.len() > 20;
+        entries.truncate(20);
+        crate::audit::append(
+            self,
+            "assistant_session_directory_read",
+            None,
+            serde_json::json!({"sessionId":session_id,"count":entries.len(),"offset":offset}),
+        )?;
+        Ok(
+            serde_json::json!({"sessions":entries,"hasMore":has_more,"nextOffset":if has_more {Some(offset+20)} else {None},
+            "notice":"Metadata only. A stopped turn is not proof of task completion; search handoff memories for verified progress."}),
+        )
+    }
+
+    fn assistant_memory_read(&self, tool: &str, args: &Value, session_id: &str) -> Result<Value> {
+        let records: Vec<MemoryRecord> = if tool == "memory_get" {
+            vec![self
+                .memory_get(
+                    args.get("id").and_then(Value::as_str).unwrap_or_default(),
+                    false,
+                )?
+                .ok_or_else(|| anyhow!("memory not found"))?]
+        } else {
+            let query = args
+                .get("query")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim();
+            if query.is_empty() || query.len() > 1024 {
+                return Err(anyhow!("query must contain 1..1024 bytes"));
+            }
+            let scope = args.get("scope").and_then(Value::as_str).unwrap_or("");
+            if !["", "global", "project", "session", "daily"].contains(&scope) {
+                return Err(anyhow!("invalid scope"));
+            }
+            let date = args.get("date").and_then(Value::as_str).unwrap_or("");
+            if !date.is_empty() {
+                daily_memory_key(None, Some(date))?;
+            }
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_u64)
+                .unwrap_or(8)
+                .clamp(1, MAX_MEMORY_RESULTS as u64) as usize;
+            // The grant changes readable scope, not query semantics or ranking.
+            self.search_memory_index(query, "(?2='' OR m.scope=?2)", scope, "", date, limit)?
+                .into_iter()
+                .map(|result| result.memory)
+                .collect()
+        };
+        for record in &records {
+            self.conn.execute(
+                "UPDATE memory_records SET accessed_at=?2 WHERE id=?1",
+                params![record.id, now_ms()],
+            )?;
+            crate::audit::append(
+                self,
+                "memory_read",
+                None,
+                serde_json::json!({
+                    "memoryId":record.id,"scope":record.scope,"revision":record.revision,
+                    "sessionId":session_id,"access":"assistantCrossProjectRead"
+                }),
+            )?;
+        }
+        if tool == "memory_get" {
+            return Ok(serde_json::to_value(&records[0])?);
+        }
+        Ok(serde_json::to_value(records.iter().map(|record| serde_json::json!({
+            "id":record.id,"title":record.title,"scope":record.scope,"scopeKey":record.scope_key,
+            "source":record.source,"updatedAt":record.updated_at,"revision":record.revision,
+            "preview":record.content.chars().take(600).collect::<String>(),"readWith":"memory_get"
+        })).collect::<Vec<_>>())?)
+    }
+
+    pub fn execute_memory_tool(
+        &self,
+        tool_name: &str,
+        args: &Value,
+        session_id: &str,
+        project_path: Option<&str>,
+    ) -> Result<Value> {
+        self.require_active_memory(session_id)?;
+        // This grant expands reads only. Mutations continue through the original
+        // session/project ownership checks below, even when the grant is enabled.
+        if matches!(tool_name, "memory_search" | "memory_recall" | "memory_get")
+            && self.assistant_cross_project_read_allowed(session_id)?
+        {
+            return self.assistant_memory_read(tool_name, args, session_id);
+        }
+        let directory = args.get("view").and_then(Value::as_str) == Some("directory")
+            || (args.get("view").is_none()
+                && args.get("scope").is_none()
+                && args.get("date").is_none());
+        if tool_name == "memory_list" && directory {
+            return self.active_memory_directory(
+                session_id,
+                args.get("scope").and_then(Value::as_str),
+                args.get("date").and_then(Value::as_str),
+                args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize,
+                args.get("limit").and_then(Value::as_u64).unwrap_or(4) as usize,
+            );
+        }
+        let target = args
+            .get("id")
+            .and_then(Value::as_str)
+            .map(|id| self.memory_get(id, true))
+            .transpose()?
+            .flatten();
+        let scope = args
+            .get("scope")
+            .and_then(Value::as_str)
+            .or_else(|| target.as_ref().map(|record| record.scope.as_str()))
+            .unwrap_or("daily");
+        let target_date = target
+            .as_ref()
+            .filter(|record| record.scope == "daily")
+            .and_then(|record| {
+                serde_json::from_str::<(Option<String>, String)>(&record.scope_key).ok()
+            })
+            .map(|(_, date)| date);
+        let scope_key = match scope {
+            "daily" => self.session_daily_memory_key(
+                session_id,
+                project_path,
+                args.get("date")
+                    .and_then(Value::as_str)
+                    .or(target_date.as_deref()),
+            )?,
+            "global" => String::new(),
+            "session" => session_id.to_string(),
+            "project" => project_path
+                .ok_or_else(|| anyhow!("memory tool requires a workspace project"))
+                .and_then(|path| {
+                    canonical_project_path(path)
+                        .ok_or_else(|| anyhow!("project path must not be blank"))
+                })?,
+            _ => {
+                return Err(anyhow!(
+                    "memory scope must be daily, global, project, or session"
+                ))
+            }
+        };
+        if tool_name == "memory_recall" {
+            return Ok(serde_json::to_value(
+                self.memory_recall(
+                    args.get("query")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    session_id,
+                    project_path,
+                    args.get("limit").and_then(Value::as_u64).unwrap_or(8) as usize,
+                )?,
+            )?);
+        }
+        if scope == "global" && tool_name == "memory_save" {
+            let candidate = self.memory_candidate_create(
+                session_id,
+                "global",
+                "",
+                args.get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                args.get("content")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                args.get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("preference"),
+                &format!("agent:{session_id}"),
+                args.get("confidence").and_then(Value::as_f64),
+            )?;
+            return Ok(
+                serde_json::json!({"status": "pending_confirmation", "candidate": candidate}),
+            );
+        }
+        if scope == "global"
+            && matches!(
+                tool_name,
+                "memory_update" | "memory_forget" | "memory_restore"
+            )
+        {
+            return Err(anyhow!(
+                "global memory changes require explicit user confirmation"
+            ));
+        }
+        match tool_name {
+            "memory_get" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or_default();
+                ensure_memory_target(self, id, scope, &scope_key, false)?;
+                let record = self
+                    .memory_get(id, false)?
+                    .ok_or_else(|| anyhow!("memory not found"))?;
+                self.conn.execute(
+                    "UPDATE memory_records SET accessed_at = ?1 WHERE id = ?2",
+                    params![now_ms(), id],
+                )?;
+                crate::audit::append(
+                    self,
+                    "memory_read",
+                    None,
+                    serde_json::json!({
+                        "memoryId": record.id,
+                        "scope": record.scope,
+                        "revision": record.revision
+                    }),
+                )?;
+                Ok(serde_json::to_value(record)?)
+            }
+            "memory_search" => Ok(serde_json::to_value(
+                self.memory_search(
+                    args.get("query")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    scope,
+                    &scope_key,
+                    args.get("includeGlobal")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(true),
+                    args.get("limit").and_then(Value::as_u64).unwrap_or(10) as usize,
+                )?,
+            )?),
+            "memory_list" => Ok(serde_json::to_value(self.memory_list(
+                scope,
+                &scope_key,
+                false,
+                args.get("limit").and_then(Value::as_u64).unwrap_or(20) as usize,
+            )?)?),
+            "memory_save" => Ok(serde_json::to_value(
+                self.memory_save(
+                    None,
+                    scope,
+                    &scope_key,
+                    args.get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    args.get("content")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    args.get("kind").and_then(Value::as_str).unwrap_or("fact"),
+                    &format!("agent:{session_id}"),
+                    args.get("confidence").and_then(Value::as_f64),
+                    args.get("pinned").and_then(Value::as_bool).unwrap_or(false),
+                )?,
+            )?),
+            "memory_update" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or_default();
+                ensure_memory_target(self, id, scope, &scope_key, false)?;
+                Ok(serde_json::to_value(self.memory_update(
+                    id,
+                    args.get("expectedRevision").and_then(Value::as_i64),
+                    args.get("title").and_then(Value::as_str),
+                    args.get("content").and_then(Value::as_str),
+                    args.get("kind").and_then(Value::as_str),
+                    args.get("confidence").map(Value::as_f64),
+                    args.get("pinned").and_then(Value::as_bool),
+                )?)?)
+            }
+            "memory_forget" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or_default();
+                ensure_memory_target(self, id, scope, &scope_key, false)?;
+                Ok(serde_json::json!({
+                    "memoryId": id,
+                    "forgotten": self.memory_forget(id)?,
+                }))
+            }
+            "memory_restore" => {
+                let id = args.get("id").and_then(Value::as_str).unwrap_or_default();
+                ensure_memory_target(self, id, scope, &scope_key, true)?;
+                Ok(serde_json::to_value(self.memory_restore(id)?)?)
+            }
+            "memory_recall" => Ok(serde_json::to_value(
+                self.memory_recall(
+                    args.get("query")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    session_id,
+                    project_path,
+                    args.get("limit").and_then(Value::as_u64).unwrap_or(8) as usize,
+                )?,
+            )?),
+            _ => Err(anyhow!("unknown memory tool: {tool_name}")),
+        }
+    }
+}

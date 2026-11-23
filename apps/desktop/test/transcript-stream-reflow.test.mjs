@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
 import { build } from 'vite';
 import WebSocket from 'ws';
+import { closeFixtureBrowser } from './helpers/fixture-browser-cleanup.mjs';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -20,7 +21,7 @@ test('streamed shrink is compensated before paint and reader takeover remains au
   skip: !existsSync(browser), timeout: 90000,
 }, async () => {
   const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), 'transcript-stream-'));
-  let child, socket;
+  let child, socket, browserClosed;
   try {
     const entry = join(dir, 'entry.jsx');
     writeFileSync(entry, `
@@ -123,6 +124,7 @@ window.resultPromise=(async()=>{
     writeFileSync(page, `<!doctype html><meta charset="utf-8"><div id="root"></div><script>${script.replaceAll('</script', '<\\/script')}</script>`);
     child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--disable-background-networking',
       '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, 'about:blank'], {stdio:['ignore','ignore','pipe']});
+    browserClosed = new Promise(resolve => child.once('close', resolve));
     const endpoint = await new Promise((resolve, reject) => {
       let stderr='';
       child.stderr.on('data', data => { stderr+=data; const match=stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/); if(match) resolve(match[1]); });
@@ -148,8 +150,8 @@ window.resultPromise=(async()=>{
     console.log('Chromium pre-paint reflow: '+JSON.stringify(result.samples));
     console.log('Chromium assertions: '+result.checks.length);
   } finally {
-    socket?.close();
-    if(child && child.exitCode===null) { child.kill(); await new Promise(resolve=>child.once('exit',resolve)); }
+    await closeFixtureBrowser(child, socket, browserClosed);
     rmSync(dir,{recursive:true,force:true,maxRetries:20,retryDelay:200});
+    assert.equal(existsSync(dir), false, 'fixture browser profile and page must be removed');
   }
 });
