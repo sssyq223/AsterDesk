@@ -27,28 +27,33 @@ function stubWindow({ pinned = false, platform } = {}) {
   return { window, calls, get pinned() { return pinned; } };
 }
 
+function onPlatform(platform, run) {
+  const descriptor = Object.getOwnPropertyDescriptor(process, "platform");
+  try {
+    Object.defineProperty(process, "platform", { ...descriptor, value: platform });
+    return run();
+  } finally {
+    Object.defineProperty(process, "platform", descriptor);
+  }
+}
+
 test("pinning uses an explicit topmost layer on Windows", () => {
   const fake = stubWindow();
-  const pinned = topmost.toggleMainWindowPinned(fake.window);
+  const pinned = onPlatform("win32", () => topmost.toggleMainWindowPinned(fake.window));
   assert.equal(pinned, true);
   const write = fake.calls.find(([name]) => name === "setAlwaysOnTop");
   assert.deepEqual(write, ["setAlwaysOnTop", true, "screen-saver"]);
 });
 
-test("pinning keeps the macOS floating layer", () => {
-  const { isMainWindowPinned } = topmost;
-  const fake = stubWindow();
-  topmost.toggleMainWindowPinned(fake.window);
-  const write = fake.calls.find(([name]) => name === "setAlwaysOnTop");
-  // The level is chosen from the running platform, so on non-Windows hosts the
-  // pin must not request the Windows-only screen-saver level.
-  if (process.platform === "win32") {
-    assert.equal(write[2], "screen-saver");
-  } else {
-    assert.equal(write[2], "floating");
-  }
-  assert.equal(isMainWindowPinned(fake.window), true);
-});
+for (const platform of ["darwin", "linux"]) {
+  test(`pinning keeps the floating layer on ${platform}`, () => {
+    const fake = stubWindow();
+    onPlatform(platform, () => topmost.toggleMainWindowPinned(fake.window));
+    const write = fake.calls.find(([name]) => name === "setAlwaysOnTop");
+    assert.deepEqual(write, ["setAlwaysOnTop", true, "floating"]);
+    assert.equal(topmost.isMainWindowPinned(fake.window), true);
+  });
+}
 
 test("releasing a pin restores the Z-order inside the normal band", () => {
   const fake = stubWindow();

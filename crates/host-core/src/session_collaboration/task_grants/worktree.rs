@@ -89,7 +89,12 @@ mod tests {
     }
     #[test]
     fn verifies_real_linked_worktrees_and_rejects_copied_markers() {
-        let temp = tempfile::tempdir_in(std::env::var("PI_SCRATCH_DIR").unwrap()).unwrap();
+        let temp = tempfile::tempdir_in(
+            std::env::var_os("PI_SCRATCH_DIR")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir),
+        )
+        .unwrap();
         let root = temp.path().join("repo");
         let linked = temp.path().join("linked workspace");
         fs::create_dir(&root).unwrap();

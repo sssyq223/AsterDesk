@@ -228,7 +228,12 @@ fn task_grant_v23_migration_preserves_existing_sessions() {
 
 #[test]
 fn desktop_grant_has_no_fabricated_turn_and_cannot_be_forged_by_plugin() {
-    let dir = tempfile::tempdir_in(std::env::var("PI_SCRATCH_DIR").unwrap()).unwrap();
+    let dir = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
     let db = Database::open(&dir.path().join("desktop.sqlite")).unwrap();
     let source = session(&db, dir.path());
     let input = json!({"taskId":"desktop-test","sourceSessionId":source,"expiresAt":now_ms()+60000,"maxDeliveries":8,"providerId":"provider","modelId":"model"});
@@ -269,7 +274,12 @@ fn desktop_grant_has_no_fabricated_turn_and_cannot_be_forged_by_plugin() {
 
 #[test]
 fn desktop_grant_accepts_verified_worktree_without_broadening_target_scope() {
-    let temp = tempfile::tempdir_in(std::env::var("PI_SCRATCH_DIR").unwrap()).unwrap();
+    let temp = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
     let root = temp.path().join("repo");
     let linked = temp.path().join("linked workspace");
     std::fs::create_dir(&root).unwrap();
@@ -358,7 +368,12 @@ fn busy_target_blocks_new_delivery_but_replays_existing_receipt() {
 
 #[test]
 fn desktop_workers_inherit_explicit_source_permissions_without_upgrading_old_grants() {
-    let dir = tempfile::tempdir_in(std::env::var("PI_SCRATCH_DIR").unwrap()).unwrap();
+    let dir = tempfile::tempdir_in(
+        std::env::var_os("PI_SCRATCH_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir),
+    )
+    .unwrap();
     let db = Database::open(&dir.path().join("permission-settings.sqlite")).unwrap();
     let source = session(&db, dir.path());
     let make_grant = |task: &str| {
