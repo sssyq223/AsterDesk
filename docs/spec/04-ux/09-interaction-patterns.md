@@ -1775,12 +1775,13 @@ This does not prevent state changes — it makes them instant.
 
 ### Sent user image thumbnails (2026-11-12)
 
-Image attachments appear above and outside the user text bubble, aligned to its
-right edge. Each thumbnail reserves a 120 by 120 CSS-pixel square before loading;
+On desktop and the remote companion, image attachments appear above and outside
+the user text bubble, aligned to its right edge. Both hosts use the shared image
+row and thumbnail styles. Each thumbnail reserves a 96 by 96 CSS-pixel square before loading;
 images fill that square with cover cropping, without distortion. Multiple images
 wrap within the message column. Image-only messages do not render an empty text
-bubble. Opening a thumbnail uses the shared gallery with the original image and
-aspect ratio. Message copy still includes its image after this layout separation.
+bubble. Opening a thumbnail preserves the original image and aspect ratio in
+the host preview. Remote loading, retry, and preview remain authenticated. Message copy still includes its image after this layout separation.
 
 
 ### Long elapsed durations (2026-11-12)

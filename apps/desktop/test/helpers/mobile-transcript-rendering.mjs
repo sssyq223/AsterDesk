@@ -186,8 +186,14 @@ export async function assertMobileTranscriptRendering(script) {
     ] })]);
     assert.match(queued, /data-message-id="queued-image"/);
     assert.match(queued, /已加入队列/);
-    assert.match(queued, /class="remote-image-thumbnail"[^>]*aria-label="正在加载 phone\.png"[^>]*aria-busy="true"/);
+    assert.match(queued, /class="message-attachment-image message-attachment-square remote-image-thumbnail"[^>]*aria-label="正在加载 phone\.png"[^>]*aria-busy="true"/);
     assert.match(queued, /附件 · notes\.txt/);
+    ordered(queued, ['class="message-attachments message-user-images"', 'remote-image-thumbnail', 'class="message-bubble"', '附件 · notes.txt']);
+    const imageOnly = render([row("image-only", "user", "", { attachments: [{ kind: "image", name: "only.png" }] })]);
+    assert.match(imageOnly, /message-user-images/);
+    assert.doesNotMatch(imageOnly, /class="message-bubble"/, "image-only messages have no empty text plate");
+    const imageText = render([row("image-text", "user", "IMAGE_CAPTION", { attachments: [{ mimeType: "image/png", name: "caption.png" }] })]);
+    ordered(imageText, ['message-user-images', 'remote-image-thumbnail', 'class="message-bubble"', 'IMAGE_CAPTION']);
     assert.doesNotMatch(queued, /<img/, "pending image previews must not invent an unauthenticated URL");
     const markdown = render([request, { ...final, text: "**BOLD_TEXT**\n\n```js\nconst safe = 1;\n```\n\n| 方案 | 可行性 | 说明 |\n| --- | :---: | ---: |\n| A | yes | detail |\n\n<script>unsafe()</script>\n\n[bad](javascript:alert(1)) ![remote](https://example.invalid/image.png)" }]);
     assert.match(markdown, /<strong>BOLD_TEXT<\/strong>/);

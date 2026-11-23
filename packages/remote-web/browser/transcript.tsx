@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { RemoteAttachment } from "./attachment-image";
 import { RemoteMarkdown } from "./markdown";
 import { flushSync } from "react-dom";
-import { MessageFrame, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button, ToolActionIcon } from "@asterdesk/chat-ui/transcript";
+import { MessageFrame, MessageImageRow, ActivityGroupView, TurnProcessView, ToolRowView, PermissionCardView, QuestionCard, SharedChatView, Button, ToolActionIcon } from "@asterdesk/chat-ui/transcript";
 import type { AskToolQuestion } from "@asterdesk/shared";
 import "@asterdesk/chat-ui/messages.css";
 import "@asterdesk/chat-ui/prose.css";
@@ -43,11 +43,19 @@ function MessageView({ message, metadata, props, showMetadata = true }: { messag
  const user = message.role === 'user', origin = message.sessionMessage;
  const time = props.timestamp(message.createdAt), model = !user ? props.modelLabel(message.modelId || metadata?.modelId, message.providerId || metadata?.providerId) : '';
  const sideAsk = !user && message.status !== 'streaming' && !!message.text?.trim();
+ const attachments = (message.attachments || []).map((attachment, index) => ({ attachment, index }));
+ const isImage = ({ attachment }: typeof attachments[number]) => attachment.kind === 'image' || !!attachment.mimeType?.startsWith('image/');
+ const images = user ? attachments.filter(isImage) : [];
+ const inlineAttachments = user ? attachments.filter(item => !isImage(item)) : attachments;
+ const renderAttachment = ({ attachment, index }: typeof attachments[number]) => <RemoteAttachment attachment={attachment} messageId={message.id} index={index} load={props.loadAttachmentImage} key={`${attachment.id || index}:${attachment.ref || ""}`} />;
  return <MessageFrame rowProps={{ className: `message-row ${origin ? 'session-message' : message.role}${message.status === 'streaming' ? ' streaming' : ''}${message.status === 'queued' ? ' queued' : ''}${message.status === 'canceled' ? ' canceled' : ''}`, 'data-message-id': message.id, role: 'article', 'aria-label': origin ? 'Agent 消息' : user ? '用户消息' : '助手消息' }}
-  showBubble={!!(message.text || message.attachments?.length)}
-  before={['error','queued','canceled'].includes(message.status || '') ? <div className="message-state">{message.status === 'queued' ? '已加入队列' : message.status === 'canceled' ? '已取消' : '发送失败'}</div> : null}
+  showBubble={!!(message.text || inlineAttachments.length)}
+  before={<>
+   {['error','queued','canceled'].includes(message.status || '') ? <div className="message-state">{message.status === 'queued' ? '已加入队列' : message.status === 'canceled' ? '已取消' : '发送失败'}</div> : null}
+   {images.length ? <MessageImageRow aria-label="消息图片">{images.map(renderAttachment)}</MessageImageRow> : null}
+  </>}
   content={<>
-   {message.attachments?.length ? <div className="message-attachments" role="list">{message.attachments.map((a, i) => <RemoteAttachment attachment={a} messageId={message.id} index={i} load={props.loadAttachmentImage} key={`${a.id || i}:${a.ref || ""}`} />)}</div> : null}
+   {inlineAttachments.length ? <div className="message-attachments" role="list">{inlineAttachments.map(renderAttachment)}</div> : null}
    {user ? <div className="message-text message-user-text selectable">{props.displayText(message)}</div> : <RemoteMarkdown text={props.displayText(message)} streaming={message.status === 'streaming'} />}
   </>}
   actions={showMetadata ? <div className="message-actions message-meta">

@@ -7,6 +7,10 @@ export { QueuedPromptList, QueuedPromptRow, QueuedPromptActionIcon } from "./que
 export * from "./tool-display.js";
 export type Translate = (key: string, options?: Record<string, unknown>) => string;
 type DivProps = ComponentPropsWithRef<"div"> & { [key: `data-${string}`]: string | undefined };
+/** Sent images occupy their own row above the text bubble on every host. */
+export function MessageImageRow({ children, ...props }: ComponentPropsWithRef<"div">) {
+ return <div {...props} className="message-attachments message-user-images" role="list">{children}</div>;
+}
 /** Desktop DOM is authoritative. Slots preserve native rendering/menus without platform imports. */
 export function MessageFrame({ rowProps, bubbleProps, showBubble = true, content, actions, before }: {
  rowProps: DivProps; bubbleProps?: DivProps; showBubble?: boolean; content: ReactNode; actions?: ReactNode; before?: ReactNode;
