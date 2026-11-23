@@ -226,6 +226,7 @@ export async function assertMobileTranscriptRendering(script) {
     assert.doesNotMatch(expandedThought, /LATEST_LINE/, 'expanded body replaces the short preview');
     const eventApi = new Function('text',
       'let transcript=new Map(),hasMoreHistory=false,turnState={active:true};' +
+      mobileSection(script, 'const applyMessageUpdate=', 'const chatView=') +
       mobileSection(script, 'function messageText(', 'function formatElapsed(') +
       mobileSection(script, 'function applyMessageEvent(', 'function handleSessionEvent(') +
       'return {apply:applyMessageEvent,get:()=>transcript.get("delta-thought"),normalizeItem,visibleMessage};'
