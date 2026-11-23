@@ -10,11 +10,12 @@ describe("Chinese mobile tool names", () => {
     ["TaskList", "查看子任务"], ["Task", "委派任务"], ["ToolSearch", "查找工具"],
     ["GenerateImage", "生成图片"], ["ViewImage", "查看图片"], ["BrowserPreview", "预览页面"],
     ["plugin_pi_browser_Browser", "操作浏览器"], ["plugin_pi_session_orchestrator_SessionTask", "会话协作"],
-    ["mcp_server_read_file", "调用扩展工具"], ["plugin_unknown_CustomAction", "调用扩展工具"],
+    ["Process", "管理后台进程"],
+    ["mcp_server_read_file", "server read file"], ["plugin_unknown_CustomAction", "unknown CustomAction"],
     ["MemorySearch", "搜索记忆"], ["memory_update", "管理记忆"],
     ["EnterGoalMode", "进入目标模式"], ["CompleteGoal", "完成目标"],
     ["asktool", "询问用户"], ["Skill", "加载技能"], ["new_context", "开启新上下文"],
-    ["自定义工具", "自定义工具"], ["UnknownTool", "调用工具"], ["toString", "调用工具"],
+    ["自定义工具", "自定义工具"], ["UnknownTool", "UnknownTool"], ["toString", "toString"],
     [undefined, "调用工具"], ["", "调用工具"],
   ])("%s renders as %s", (name, label) => expect(mobileToolName(name)).toBe(label));
 });

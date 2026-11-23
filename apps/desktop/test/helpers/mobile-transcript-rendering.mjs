@@ -112,6 +112,34 @@ export async function assertMobileTranscriptRendering(script) {
     assert.match(expanded, /aria-expanded="true" aria-controls="tools-bash-1"/);
     assert.match(expanded, /已运行命令/);
     assert.doesNotMatch(expanded, /tool-activity-count/, "step totals belong to the turn, not each tool batch");
+    const processStart = tool("process-start", 2, { toolName: "functions.Process", toolArgs: { action: "start", command: "Get-CimInstance Win32_Process" } });
+    const processLogs = tool("process-logs", 3, { toolName: "Process", toolArgs: { action: "logs", processId: "PRIVATE_PROCESS_ID" } });
+    const processHtml = render([request, processStart, processLogs, final], { preferences: { expandTools: true } });
+    assert.match(processHtml, /class="tool-activity-icon"[^>]*><svg[^>]*lucide-wrench/, "a completed batch uses the wrench");
+    assert.match(processHtml, /data-message-id="process-start"[^>]*>.*?class="tool-row-icon"><svg[^>]*lucide-square-play/, "a process start row uses the same play glyph as desktop");
+    assert.match(processHtml, /已启动后台进程、已读取进程日志/, "a batch distinguishes different actions of the same tool");
+    assert.match(processHtml, /aria-label="已启动后台进程"/);
+    assert.match(processHtml, /aria-label="已读取进程日志"/);
+    assert.match(processHtml, /class="tool-row-summary"[^>]*>Get-CimInstance Win32_Process</);
+    assert.doesNotMatch(processHtml, /调用工具|PRIVATE_PROCESS_ID|<pre>/, "raw payloads remain behind the individual disclosure");
+    const mixedProcess = render([request, processStart, { ...processLogs, toolStatus: "running" }], { turnState: { active: true }, preferences: { expandTools: true } });
+    assert.match(mixedProcess, /class="tool-activity-icon"[^>]*><svg[^>]*lucide-wrench/, "the wrench remains visible while the batch is running");
+    assert.match(mixedProcess, /已启动后台进程、正在读取进程日志/, "a live batch preserves the completed action's tense");
+    assert.doesNotMatch(mixedProcess, /正在工作|turn-process-phase/, "active tools do not add a redundant runtime status line");
+    const genericWorking = render([request, { ...processLogs, toolStatus: "running" }], { turnState: { active: true, status: "正在工作" } });
+    assert.doesNotMatch(genericWorking, /正在工作|turn-process-phase/, "explicit generic status is hidden while tool activity remains visible");
+    assert.match(genericWorking, /正在读取进程日志/);
+    const otherTools = render([request,
+      tool("file-read", 1, { toolName: "Read", toolArgs: { path: "src/example.ts" } }),
+      tool("file-search", 2, { toolName: "Grep", toolArgs: { pattern: "example" } }),
+      tool("bash-wait", 2, { toolName: "Bash", toolArgs: { action: "wait", taskId: "PRIVATE_TASK_ID" } }),
+      tool("custom", 3, { toolName: "functions.CustomCheck", toolArgs: { secret: "PRIVATE_ARGUMENT" } }),
+      final], { preferences: { expandTools: true } });
+    assert.match(otherTools, /已读取文件、已搜索内容、已读取命令结果、已CustomCheck/);
+    assert.match(otherTools, /data-message-id="file-read"[^>]*>.*?class="tool-row-icon"><svg[^>]*lucide-file-text/);
+    assert.match(otherTools, /data-message-id="file-search"[^>]*>.*?class="tool-row-icon"><svg[^>]*lucide-search/);
+    assert.match(otherTools, /class="tool-row-summary"[^>]*>src\/example\.ts</);
+    assert.doesNotMatch(otherTools, /PRIVATE_TASK_ID|PRIVATE_ARGUMENT/);
     const separated = render([request, tool("batch-a", 1), tool("batch-b", 2), row("between", "assistant", "BETWEEN"), tool("batch-c", 3), final], { preferences: { expandTools: true } });
     ordered(separated, ['id="tools-batch-a"', 'data-message-id="batch-a"', 'data-message-id="batch-b"', "BETWEEN", 'id="tools-batch-c"', 'data-message-id="batch-c"']);
     assert.equal((separated.match(/class="tool-activity-group/g) || []).length, 2, "only consecutive tools share a disclosure");

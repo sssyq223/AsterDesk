@@ -308,6 +308,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(twoBatches, /class="tool-activity-preview"/);
     assert.match(twoBatches, /已读取文件/);
     assert.match(twoBatches, /正在阅读文件/);
+    assert.equal([...twoBatches.matchAll(/class="tool-activity-icon[^\"]*"[^>]*><svg[^>]*lucide-wrench/g)].length, 2, "settled and live summaries both use the wrench");
     // A later tool part must not hide the earlier visible activity row while
     // the same turn is still live; doing so shrinks the scroll content and
     // lets the browser clamp the pinned viewport downward.
@@ -327,6 +328,8 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
       messageId: "mixed-search", requestId: 2, query: "SEARCH",
     });
     assert.match(expandedMixed, /class="tool-activity-icon mixed"/);
+    assert.match(expandedMixed, /class="tool-activity-icon mixed"[^>]*><svg[^>]*lucide-wrench/);
+    assert.match(expandedMixed, /class="tool-row-icon"[^>]*><svg[^>]*lucide-search/);
     const finishedBatches = renderBatch([...batchMessages.slice(0, -1),
       row("read-c", "tool", "READ C", { toolName: "Read", toolStatus: "success" }),
       row("batch-final", "assistant", "VISIBLE CONCLUSION", { status: "complete" })], false);

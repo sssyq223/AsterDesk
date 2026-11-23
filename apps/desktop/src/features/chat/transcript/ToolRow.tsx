@@ -31,7 +31,6 @@ import {
   getBashTaskAction,
   getBrowserToolResultSummary,
   getBrowserElementLabel,
-  getBrowserToolFavicon,
   getBrowserToolSite,
   getBrowserToolTarget,
   getToolDisplayName,
@@ -160,9 +159,6 @@ export const ToolRow = memo(function ToolRow({
   const status = message.toolStatus;
   const action = getToolAction(message.toolName);
   const browserAction = getBrowserToolAction(message.toolName, message.toolArgs);
-  const browserFavicon = browserAction
-    ? getBrowserToolFavicon(message.toolResult)
-    : "";
   // A run row states what the command did, not what the call around it did: an
   // exit code the shell reported outranks a tool call that came back fine
   // (D227). Property reads only, so a streaming row can afford it every tick.
@@ -482,13 +478,7 @@ export const ToolRow = memo(function ToolRow({
             <span
               className={`tool-row-icon${lifecycle ? " is-subagent" : ""}`}
             >
-              {memoryDisplay ? <Fingerprint size={15} aria-hidden /> : (<ToolActionIcon
-                action={action}
-                sessionAction={sessionAction}
-                processAction={processAction}
-                browserAction={browserAction}
-                favicon={browserFavicon}
-              />)}
+              {memoryDisplay ? <Fingerprint size={15} aria-hidden /> : <ToolActionIcon tool={message} />}
             </span>
             <span
               className={`tool-row-name${browserTitle ? " has-purpose" : ""} ${status === "running" && action !== "run" ? "running" : ""}`}

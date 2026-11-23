@@ -1,6 +1,6 @@
 import { formatElapsedDuration } from "../../../lib/elapsed-duration";
 import { Fingerprint } from "lucide-react";
-import { ActivityGroupView } from "@asterdesk/chat-ui/transcript";
+import { ActivityGroupView, ToolActionIcon } from "@asterdesk/chat-ui/transcript";
 import { SharedChatView } from "../../../lib/shared-chat-view";
 import { memoryToolDisplay } from "../../../lib/memory-tool-display";
 import {
@@ -50,7 +50,6 @@ import {
   getSessionTaskAction,
   getProcessToolAction,
   getBrowserElementLabel,
-  getBrowserToolFavicon,
   getToolAction,
   getToolSummary,
   getToolSummaryValue,
@@ -65,12 +64,10 @@ import {
   IconContextCompaction,
   IconWifi,
   IconWorkflow,
-  IconWrench,
 } from "../../../components/icons";
 import {
   TOOL_ACTION_KEYS,
   TOOL_RUNNING_KEYS,
-  ToolActionIcon,
   DisclosureCollapseRail,
   useAutomaticDisclosure,
   ThinkingRow,
@@ -522,22 +519,6 @@ export const ActivityGroup = memo(function ActivityGroup({
     && !renderedItems.some((item) => item.kind === "tool" && memoryToolDisplay(item.message, t))
     ? toolBatchLabels(renderedItems, false, t).join("、")
     : label;
-  // While a batch is live, use the latest concrete tool action icon. This keeps
-  // Read/File and Bash/Terminal icons stable even when the group has mixed rows.
-  const liveLatestIcon = liveLatestTool ? (
-    <ToolActionIcon
-      action={getToolAction(liveLatestTool.message.toolName)}
-      sessionAction={getSessionTaskAction(liveLatestTool.message.toolName, liveLatestTool.message.toolArgs)}
-      processAction={getProcessToolAction(liveLatestTool.message.toolName, liveLatestTool.message.toolArgs)}
-      browserAction={getBrowserToolAction(
-        liveLatestTool.message.toolName,
-        liveLatestTool.message.toolArgs,
-      )}
-      favicon={getBrowserToolFavicon(liveLatestTool.message.toolResult)}
-    />
-  ) : lastItem?.kind === "hostedSearch" ? (
-    <IconSearch size={14} />
-  ) : null;
   const memoryIcon = live
     ? !!liveLatestTool && !!memoryToolDisplay(liveLatestTool.message, t)
     : renderedItems.some(item => item.kind === "tool") && renderedItems.every(item => item.kind === "tool" && !!memoryToolDisplay(item.message, t));
@@ -545,21 +526,8 @@ export const ActivityGroup = memo(function ActivityGroup({
     <Fingerprint size={15} aria-hidden />
   ) : hasSubagentTopology ? (
     <IconWorkflow size={15} />
-  ) : live && liveLatestIcon ? (
-    liveLatestIcon
-  ) : hasMixedToolActions ? (
-    <IconWrench size={15} />
   ) : latestTool ? (
-    <ToolActionIcon
-      action={getToolAction(latestTool.message.toolName)}
-      sessionAction={getSessionTaskAction(latestTool.message.toolName, latestTool.message.toolArgs)}
-      processAction={getProcessToolAction(latestTool.message.toolName, latestTool.message.toolArgs)}
-      browserAction={getBrowserToolAction(
-        latestTool.message.toolName,
-        latestTool.message.toolArgs,
-      )}
-      favicon={getBrowserToolFavicon(latestTool.message.toolResult)}
-    />
+    <ToolActionIcon />
   ) : lastItem?.kind === "hostedSearch" ? (
     <IconSearch size={14} />
   ) : (
