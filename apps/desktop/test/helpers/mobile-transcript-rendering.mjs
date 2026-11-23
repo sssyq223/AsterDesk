@@ -45,6 +45,31 @@ export async function assertMobileTranscriptRendering(script) {
   });
   try {
     const renderer = await server.ssrLoadModule("/packages/remote-web/browser/transcript.tsx");
+    const { sessionActivityPreview } = await server.ssrLoadModule("/packages/remote-web/browser/session-preview.ts");
+    assert.equal(sessionActivityPreview({ kind: "assistant", text: "正在检查手机列表" }), "正在检查手机列表");
+    assert.equal(sessionActivityPreview(undefined), "");
+    const preview = sessionActivityPreview({ kind: "tools", tools: [
+      { id: "p", toolName: "Process", toolArgs: { action: "logs" }, status: "running" },
+      { id: "r", toolName: "Read", toolArgs: { path: "src/mobile.ts" }, status: "completed" },
+    ] });
+    assert.match(preview, /正在读取进程日志/);
+    assert.ok(preview.includes("已读取文件") && preview.includes("src/mobile.ts"));
+    const timers = [], rows = [{ id: "other", status: "running" }, { id: "current", status: "running" }];
+    let paints = 0, pulls = 0;
+    const activityApi = new Function("sessions", "setTimeout", "decorateSessionRows", "refresh",
+      mobileSection(script, "let catalogRefreshSequence=", "async function refresh()") +
+      mobileSection(script, "function handleSessionEvent(", "function rpc(") +
+      "return {apply:handleSessionEvent,updates:activityUpdates};"
+    )(rows, callback => { timers.push(callback); return timers.length; }, () => paints++, () => pulls++);
+    activityApi.apply({ scope: "host", kind: "session.activity", sessionId: "other", payload: { activity: { kind: "assistant", text: "读取完成" } } });
+    activityApi.apply({ scope: "host", kind: "session.activity", sessionId: "other", payload: { activity: { kind: "assistant", text: "开始验证" } } });
+    assert.equal(rows[0].activity.text, "开始验证");
+    assert.equal(rows[1].activity, undefined);
+    assert.equal(timers.length, 1, "streaming updates coalesce without refreshing the catalogue");
+    timers.shift()(); assert.equal(paints, 1); assert.equal(pulls, 0);
+    activityApi.apply({ scope: "host", kind: "session.activity", sessionId: "other", payload: { activity: null } });
+    assert.equal(rows[0].activity, undefined);
+
     const { getToolAction } = await server.ssrLoadModule("/packages/chat-ui/src/tool-display.ts");
     const { MobileQueuedPrompts } = await server.ssrLoadModule("/packages/remote-web/browser/queued-prompts.tsx");
     const queueHtml = renderToStaticMarkup(createElement(MobileQueuedPrompts, {

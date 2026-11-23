@@ -124,6 +124,14 @@ export const RacpSessionSchema = Type.Object({
   revision: Type.Integer({ minimum: 0 }),
   createdAt: Type.String(),
   updatedAt: Type.String(),
+  activity: Type.Optional(Type.Union([
+    Type.Object({ kind: Type.Literal("assistant"), text: Type.String({ maxLength: 240 }) }),
+    Type.Object({ kind: Type.Literal("tools"), tools: Type.Array(Type.Object({
+      id: Type.String(), toolName: Type.String(),
+      toolArgs: Type.Record(Type.String(), Type.String({ maxLength: 180 })),
+      status: Type.Union([Type.Literal("running"), Type.Literal("completed"), Type.Literal("error")]),
+    }), { maxItems: 4 }) }),
+  ])),
 });
 export type RacpSession = Static<typeof RacpSessionSchema>;
 
@@ -170,6 +178,7 @@ export const RACP_EVENT_KINDS = [
   "session.created",
   "session.changed",
   "session.archived",
+  "session.activity",
   "host.changed",
   "turn.queued",
   "turn.started",
@@ -191,7 +200,7 @@ export const RACP_EVENT_KINDS = [
   "resync.required",
 ] as const;
 export type RacpEventKind = (typeof RACP_EVENT_KINDS)[number];
-export const RacpEventKindSchema = Type.Union([Type.Literal("session.created"), Type.Literal("session.changed"), Type.Literal("session.archived"), Type.Literal("host.changed"), Type.Literal("turn.queued"), Type.Literal("turn.started"), Type.Literal("turn.completed"), Type.Literal("turn.interrupted"), Type.Literal("turn.failed"), Type.Literal("turn.canceled"), Type.Literal("turn.activity"), Type.Literal("item.started"), Type.Literal("item.delta"), Type.Literal("item.completed"), Type.Literal("tool.progress"), Type.Literal("terminal.changed"), Type.Literal("terminal.output"), Type.Literal("approval.requested"), Type.Literal("approval.resolved"), Type.Literal("input.requested"), Type.Literal("input.resolved"), Type.Literal("resync.required")]);
+export const RacpEventKindSchema = Type.Union([Type.Literal("session.created"), Type.Literal("session.changed"), Type.Literal("session.archived"), Type.Literal("session.activity"), Type.Literal("host.changed"), Type.Literal("turn.queued"), Type.Literal("turn.started"), Type.Literal("turn.completed"), Type.Literal("turn.interrupted"), Type.Literal("turn.failed"), Type.Literal("turn.canceled"), Type.Literal("turn.activity"), Type.Literal("item.started"), Type.Literal("item.delta"), Type.Literal("item.completed"), Type.Literal("tool.progress"), Type.Literal("terminal.changed"), Type.Literal("terminal.output"), Type.Literal("approval.requested"), Type.Literal("approval.resolved"), Type.Literal("input.requested"), Type.Literal("input.resolved"), Type.Literal("resync.required")]);
 
 /**
  * Ephemeral kinds are delivered live, never sequenced, never replayed, and

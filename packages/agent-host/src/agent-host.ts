@@ -43,6 +43,7 @@ import {
 
 import { ApprovalBroker, type ApprovalPort } from "./approvals.js";
 import { racpError } from "./errors.js";
+import { sessionActivity } from "./session-activity.js";
 import { EventHub, type SubscribeParams, type SubscribeResult, type SubscriptionSink } from "./event-log.js";
 import {
   MemoryQueueStore,
@@ -133,6 +134,7 @@ type TurnRecord = RacpTurn & {
 };
 
 type SessionState = {
+  activity?: RacpSession["activity"];
   contextUsage?: RacpSessionSnapshot["contextUsage"];
   id: string;
   revision: number;
@@ -271,6 +273,15 @@ export class AgentHost {
       agentName: envelope.agentName,
     };
 
+    const previousActivity = state.activity;
+    if (event.type !== "agent_start" || !envelope.parentToolCallId) {
+      state.activity = sessionActivity(state.activity, event,
+        event.type === "message_update" ? state.activeItems.get(event.message.id)?.content as UiMessage | undefined : undefined);
+    }
+    if (JSON.stringify(previousActivity) !== JSON.stringify(state.activity)) this.hub.publish({
+      scope: "host", sessionId: state.id, revision: state.revision, kind: "session.activity",
+      payload: { sessionId: state.id, activity: state.activity ?? null },
+    });
     switch (event.type) {
       case "agent_start": {
         const turn = this.ensureTurn(state, turnId ?? envelope.turnId ?? this.ids.next("turn"));
@@ -1360,6 +1371,7 @@ export class AgentHost {
       revision: state.revision,
       createdAt: summary.createdAt,
       updatedAt: summary.updatedAt,
+      ...(state.activity ? { activity: state.activity } : {}),
     };
   }
 

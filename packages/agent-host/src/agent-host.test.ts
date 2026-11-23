@@ -1386,3 +1386,42 @@ describe("collaboration input identity", () => {
     expect(runtime.prompts[1].userMessageId).toBeUndefined();
   });
 });
+
+
+describe("AgentHost session activity", () => {
+  it("projects bounded live session activity and notifies host subscribers across sessions", async () => {
+    const { host, sessions } = build();
+    sessions.summaries.set("s2", summary("s2"));
+    const events: RacpEventEnvelope[] = [];
+    host.subscribe(viewer, { scope: "host" }, { deliver: event => events.push(event), close: () => {} });
+    host.ingest(envelope("s1", "a", { type: "agent_start" }));
+    host.ingest(envelope("s2", "b", { type: "agent_start" }));
+    host.ingest(envelope("s1", "a", { type: "message_start", message: message("m1", "") }));
+    for (const deltaText of ["正在核对 ", "手机列表"]) host.ingest(envelope("s1", "a", {
+      type: "message_update", stream: "delta", message: message("m1", ""), deltaText,
+    }));
+    expect((await host.snapshot("s1")).session.activity).toEqual({ kind: "assistant", text: "正在核对 手机列表" });
+    expect((await host.snapshot("s2")).session.activity).toBeUndefined();
+    const before = events.length;
+    host.ingest(envelope("s1", "a", { type: "message_update", stream: "delta", message: message("m1", ""), deltaThinking: "private reasoning" }));
+    expect(events).toHaveLength(before);
+    for (let i = 0; i < 6; i++) host.ingest(envelope("s2", "b", {
+      type: "tool_start", toolCallId: "c" + i, toolName: "Read", args: { path: "src/file.ts", token: "SECRET", content: "PRIVATE" },
+    }));
+    host.ingest(envelope("s2", "b", { type: "tool_end", toolCallId: "c5", result: "PRIVATE RESULT", isError: true }));
+    const activity = (await host.snapshot("s2")).session.activity;
+    expect(activity?.kind).toBe("tools");
+    if (activity?.kind !== "tools") throw new Error("expected tools");
+    expect(activity.tools.map(tool => tool.id)).toEqual(["c2", "c3", "c4", "c5"]);
+    expect(activity.tools[3]).toMatchObject({ status: "error", toolArgs: { path: "src/file.ts" } });
+    expect(JSON.stringify(events)).not.toMatch(/SECRET|PRIVATE|private reasoning/);
+    expect(events.filter(event => event.kind === "session.activity").map(event => event.sessionId)).toContain("s2");
+    host.ingest(envelope("s1", "a", { type: "message_end", message: message("m1", "x".repeat(300) + "最新进展", "complete") }));
+    const final = (await host.snapshot("s1")).session.activity;
+    expect(final?.kind === "assistant" && final.text.length).toBe(240);
+    expect(final?.kind === "assistant" && final.text.endsWith("最新进展")).toBe(true);
+    host.ingest(envelope("s1", "next", { type: "agent_start" }));
+    expect((await host.snapshot("s1")).session.activity).toBeUndefined();
+    expect(events.at(-1)).toMatchObject({ kind: "session.activity", payload: { sessionId: "s1", activity: null } });
+  });
+});

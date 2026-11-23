@@ -149,6 +149,86 @@
       },
       "updatedAt": {
         "type": "string"
+      },
+      "activity": {
+        "anyOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "text"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "assistant"
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 240
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "tools"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "tools"
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "toolName",
+                    "toolArgs",
+                    "status"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "toolName": {
+                      "type": "string"
+                    },
+                    "toolArgs": {
+                      "type": "object",
+                      "patternProperties": {
+                        "^.*$": {
+                          "type": "string",
+                          "maxLength": 180
+                        }
+                      }
+                    },
+                    "status": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "running"
+                        },
+                        {
+                          "type": "string",
+                          "const": "completed"
+                        },
+                        {
+                          "type": "string",
+                          "const": "error"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "maxItems": 4
+              }
+            }
+          }
+        ]
       }
     }
   },
@@ -376,6 +456,10 @@
           {
             "type": "string",
             "const": "session.archived"
+          },
+          {
+            "type": "string",
+            "const": "session.activity"
           },
           {
             "type": "string",
@@ -701,6 +785,86 @@
           },
           "updatedAt": {
             "type": "string"
+          },
+          "activity": {
+            "anyOf": [
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "text"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "assistant"
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 240
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "tools"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "tools"
+                  },
+                  "tools": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "toolName",
+                        "toolArgs",
+                        "status"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "toolName": {
+                          "type": "string"
+                        },
+                        "toolArgs": {
+                          "type": "object",
+                          "patternProperties": {
+                            "^.*$": {
+                              "type": "string",
+                              "maxLength": 180
+                            }
+                          }
+                        },
+                        "status": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "const": "running"
+                            },
+                            {
+                              "type": "string",
+                              "const": "completed"
+                            },
+                            {
+                              "type": "string",
+                              "const": "error"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    "maxItems": 4
+                  }
+                }
+              }
+            ]
           }
         }
       },
