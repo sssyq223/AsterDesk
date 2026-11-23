@@ -12,7 +12,7 @@ const require = createRequire(import.meta.url);
 // summary only knows about path/query. These assertions pin the readable
 // behaviour: a browser row always names a page, never raw JSON.
 
-const sourcePath = new URL("../src/lib/tool-display.ts", import.meta.url);
+const sourcePath = new URL("../../../packages/chat-ui/src/tool-display.ts", import.meta.url);
 const source = readFileSync(sourcePath, "utf8");
 
 // Strip the module's own imports and evaluate only the pure helpers under test.

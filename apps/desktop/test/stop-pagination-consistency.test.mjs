@@ -77,13 +77,13 @@ test('the actual transcript latch releases stopped turns but accepts a different
  const code=ts.transpileModule(source.slice(start,end),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
 // The slice below now delegates the final decision to the extracted helper, so
 // the test injects the real implementation instead of stubbing the predicate.
-const { resolveTranscriptRunning, transcriptHasLiveTurn } = await import(
+const { advanceTranscriptTurnLatch, resolveTranscriptRunning, transcriptHasLiveTurn } = await import(
   "../src/lib/transcript-live-turn.ts"
 );
-const run=new Function('latestTurnResult','runtimeTurnId','isRunning','agentActivity','runtimeTurnLatchRef','request','readingWindow','resolveTranscriptRunning','transcriptHasLiveTurn','runtimeReported','messages',code+'return transcriptRunning;');
+const run=new Function('latestTurnResult','runtimeTurnId','isRunning','agentActivity','runtimeTurnLatchRef','request','readingWindow','resolveTranscriptRunning','transcriptHasLiveTurn','runtimeReported','messages','advanceTranscriptTurnLatch','sessionId',code+'return transcriptRunning;');
 const terminal={turnId:'old',status:'completed',errorCode:'TURN_ABORTED'};
-const latch=()=>({current:{active:true,turnId:'old'}});
-const decide=(...args)=>run(...args,resolveTranscriptRunning,transcriptHasLiveTurn,true,[]);
+const latch=()=>({current:{sessionId:'s',active:true,turnId:'old'}});
+const decide=(...args)=>run(...args,resolveTranscriptRunning,transcriptHasLiveTurn,true,[],advanceTranscriptTurnLatch,'s');
 assert.equal(decide(terminal,'old',false,{phase:'waiting-model'},latch(),{id:'request'},false),false);
 assert.equal(decide(terminal,undefined,false,undefined,latch(),{id:'request'},false),false);
 assert.equal(decide(terminal,'new',true,{phase:'waiting-model'},latch(),{id:'next'},false),true);

@@ -9,7 +9,7 @@ const [store, transcript, messagesStyles, chatShellStyles, proseStyles, en, zh] 
   await Promise.all([
     readStoreSource(),
     readTranscriptSource(),
-    read("../src/styles/messages.css"),
+    read("../../../packages/chat-ui/src/messages.css"),
     read("../src/styles/chat-shell.css"),
     read("../../../packages/chat-ui/src/prose.css"),
     read("../../../packages/i18n/src/locales/en/index.ts"),
@@ -39,7 +39,7 @@ test("active turns show immediate and phase-specific feedback without a progress
   assert.match(transcript, /role="tooltip"/);
   assert.match(transcript, /aria-describedby=\{retryErrorDetailsId\}/);
   assert.match(transcript, /state\.agentStatuses\[sessionId\]\?\.activity/);
-  assert.match(transcript, /const specializedActivity = agentActivity/);
+  assert.match(transcript, /const specializedActivity = requestOwnsRuntime \? agentActivity : undefined/);
   assert.match(transcript, /!hasSpecializedActivity/);
   assert.match(transcript, /const showPendingTurn = transcriptRunning && lastEntry\?\.kind !== "assistant-turn"/);
   assert.match(transcript, /<TurnProcessLabel[\s\S]*?timing=/);
@@ -53,7 +53,7 @@ test("active turns show immediate and phase-specific feedback without a progress
     /planningState === "planning"[\s\S]*!activeToolGroup[\s\S]*!assistantIsAnswering/,
   );
   const planningBlock =
-    transcript.match(/function PlanningIndicator\([\s\S]*?\n\}/)?.[0] ?? "";
+    transcript.match(/function PlanningIndicator\([\s\S]*?\r?\n\}/)?.[0] ?? "";
   assert.match(planningBlock, /working-indicator-mark/);
   assert.doesNotMatch(planningBlock, /IconListChecks|IconTarget/);
   assert.match(messagesStyles, /\.planning-state-indicator\s*\{/);

@@ -1,19 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFileSync,writeFileSync,mkdtempSync,rmSync,existsSync} from 'node:fs';
-import {dirname,resolve,join} from 'node:path';
+import {writeFileSync,mkdtempSync,rmSync,existsSync} from 'node:fs';
+import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {fileURLToPath,pathToFileURL} from 'node:url';
+import {pathToFileURL} from 'node:url';
 import {execFileSync} from 'node:child_process';
+import { loadStylesSync } from './helpers/styles.mjs';
 const edge=process.env.ASTERDESK_TEST_BROWSER??'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
-function styles(file,seen=new Set()){
- if(seen.has(file))return '';seen.add(file);
- return readFileSync(file,'utf8').replace(/@import\s+["']([^"']+)["'][^;]*;/g,(_,spec)=>spec.startsWith('.')?styles(resolve(dirname(file),spec),seen):'');
-}
 test('empty reconnect slots yield to resumed content without moving the elapsed header',{skip:!existsSync(edge),timeout:60000},()=>{
  const dir=mkdtempSync(join(process.env.PI_SCRATCH_DIR??tmpdir(),'retry-gap-'));
  try{
- const css=styles(fileURLToPath(new URL('../src/styles/globals.css',import.meta.url)));
+ const css=loadStylesSync();
  const html=`<!doctype html><html><meta charset="utf-8"><style>${css}</style><body><div class="thread-content" style="width:600px">
  <section id="turn" class="turn-process active"><button id="clock" class="tool-activity-header">Elapsed 26s</button><div id="phase" class="transcript-runtime-phase turn-process-runtime-phase"><div class="run-activity-indicator">Reconnecting</div></div><div id="body" class="turn-process-body"><div class="prose-chat">Resumed English response</div></div></section>
  <div id="prefix" class="transcript-runtime-status"><div id="prefixClock" class="transcript-runtime-timing">Elapsed</div><div id="prefixPhase" class="transcript-runtime-phase">Reconnecting</div></div>

@@ -199,7 +199,16 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     })));
     assert.doesNotMatch(foldedRuntime, /正在补救空回复/);
     assert.match(foldedRuntime, /turn-process-step"[\s\S]*上下文自动压缩/);
-    assert.match(foldedRuntime, /turn-process-step" hidden="" inert=""[\s\S]*上下文自动压缩/);
+    // Compaction has a durable visible slot even while the process is folded;
+    // tool/prose disclosures still obey their independent hidden/inert rules.
+    const visibleCheckpoint = (html) => {
+      const slot = html.match(/<div class="turn-process-step"([^>]*)><button\b([^>]*data-compaction-id="checkpoint"[^>]*)>/);
+      assert.ok(slot, "checkpoint must have its own direct process slot");
+      assert.doesNotMatch(slot[1], /\bhidden\b|\binert\b/);
+      assert.equal((html.match(/data-compaction-id="checkpoint"/g) ?? []).length, 1);
+      return slot[2];
+    };
+    assert.doesNotMatch(visibleCheckpoint(foldedRuntime), /\bdisabled\b/);
     const renderCheckpoint = (entry, search = null) => renderToStaticMarkup(
       h(I18nextProvider, { i18n }, h(TranscriptSearchContext.Provider, { value: search },
         h(AssistantTurn, { entry, isActive: false }))));
@@ -210,7 +219,8 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     };
     const foldedCheckpoint = renderCheckpoint(finishedCheckpoint);
     assert.match(foldedCheckpoint, /aria-expanded="false"/);
-    assert.match(foldedCheckpoint, /turn-process-step" hidden="" inert=""[\s\S]*上下文自动压缩/);
+    assert.doesNotMatch(visibleCheckpoint(foldedCheckpoint), /\bdisabled\b/);
+    assert.ok(foldedCheckpoint.indexOf('data-compaction-id="checkpoint"') < foldedCheckpoint.indexOf("CHECKPOINT FINAL ANSWER"));
     assert.match(foldedCheckpoint, /<\/section>[\s\S]*CHECKPOINT FINAL ANSWER/);
     const expandedCheckpoint = renderCheckpoint(finishedCheckpoint, {
       messageId: "compaction-tool", requestId: 1, query: "result",
@@ -219,6 +229,20 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.match(expandedCheckpoint, /上下文自动压缩/);
     assert.doesNotMatch(expandedCheckpoint, /turn-process-step" hidden/);
     assert.equal((expandedCheckpoint.match(/data-compaction-id="checkpoint"/g) ?? []).length, 1);
+    visibleCheckpoint(expandedCheckpoint);
+    // Retry/failure updates retain the checkpoint id and chronological slot;
+    // a summary-less slot cannot open a nonexistent summary dialog.
+    for (const [phase, attempt] of [["running", 1], ["failed", 1], ["running", 2], ["interrupted", 2]]) {
+      const retryEntry = {
+        ...finishedCheckpoint,
+        parts: finishedCheckpoint.parts.map(part => part.kind === "compaction"
+          ? { ...part, mark: { ...part.mark, phase, attempt, summary: undefined } } : part),
+      };
+      const html = renderCheckpoint(retryEntry);
+      assert.match(visibleCheckpoint(html), /\bdisabled=""/);
+      assert.ok(html.indexOf('data-compaction-id="checkpoint"') < html.indexOf("CHECKPOINT FINAL ANSWER"));
+      assert.doesNotMatch(html, /class="transcript-compaction-dialog"/);
+    }
     const expanded = render(false, { messageId: "a", requestId: 1, query: "REASONING" });
     assert.match(expanded, /aria-expanded="true"/);
     assert.match(processHeader(expanded), /tool-activity-caret/);
@@ -229,7 +253,13 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     assert.doesNotMatch(expanded, /tool-row thinking/);
     assert.doesNotMatch(expanded, /tool-activity-thinking-inline/);
     assert.doesNotMatch(expanded, /REASONING/);
-    assert.match(expanded, /data-message-id="tool"/);
+    assert.doesNotMatch(expanded, /data-message-id="tool"/);
+    assert.match(expanded, /<div class="tool-activity-body" id="[^"]+"><\/div>/);
+    const toolExpanded = render(false, { messageId: "tool", requestId: 2, query: "TOOL RESULT" });
+    assert.match(toolExpanded, /<div class="tool-activity-group\s+open\s*"><button class="tool-activity-header" aria-expanded="true"/);
+    assert.match(toolExpanded, /data-message-id="tool"/);
+    assert.ok(toolExpanded.indexOf("INTERMEDIATE") < toolExpanded.indexOf('data-message-id="tool"'));
+    assert.ok(toolExpanded.indexOf('data-message-id="tool"') < toolExpanded.indexOf("FINAL CONCLUSION"));
     assert.match(expanded, /INTERMEDIATE/);
     const history = render(false, null, false);
     assert.match(history, /2 个步骤/);
@@ -274,7 +304,7 @@ test("whole-turn SSR: live header, final collapse, search expansion, steering an
     const groupStates = (html) => [...html.matchAll(/class="tool-activity-group ([^"]*)"/g)].map((match) => match[1]);
     const twoBatches = renderBatch(batchMessages, true);
     assert.deepEqual(groupStates(twoBatches).map((state) => /\bopen\b/.test(state)), [false, false]);
-    assert.match(twoBatches, /class="tool-activity-group\s+active"[\s\S]*?正在阅读文件/);
+    assert.deepEqual(groupStates(twoBatches).map((state) => state.trim().split(/\s+/).filter(Boolean)), [[], ["active", "is-tool-running"]]);
     assert.doesNotMatch(twoBatches, /class="tool-activity-preview"/);
     assert.match(twoBatches, /已读取文件/);
     assert.match(twoBatches, /正在阅读文件/);

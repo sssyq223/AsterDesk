@@ -32,8 +32,10 @@ test("chat links use the shared pointer-anchored menu", () => {
 
 test("local chat file links resolve before they are revealed", () => {
   assert.match(previewHookSource, /export function useRevealChatFileRef\(\)/);
-  assert.match(previewHookSource, /api\.fsResolveRef\(anchored \?\? raw, sessionId\)/);
-  assert.match(previewHookSource, /api\.fsReveal\(match\.absolutePath\)/);
+  assert.match(previewHookSource, /api\.fsResolveRef\(anchored \?\? raw, sessionId, true\)/);
+  assert.match(previewHookSource, /if \(result\.cancelled \|\| useAppStore\.getState\(\)\.activeSessionId !== sessionId\) return/);
+  assert.match(previewHookSource, /if \(!result\.match\) throw new Error\("file reference did not resolve"\)/);
+  assert.match(previewHookSource, /await api\.fsReveal\(result\.match\.absolutePath, sessionId\)/);
   assert.match(previewHookSource, /chat\.fileRefMissing/);
 });
 

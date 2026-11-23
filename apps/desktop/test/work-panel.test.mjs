@@ -73,8 +73,15 @@ test("work panel exposes close and maximize controls with a separate reopen entr
   );
   assert.match(
     globalStyles,
-    /:root\[data-platform="win32"\] \.app-work-panel-toggle,[\s\S]*?right:\s*calc\(\s*var\(--ds-window-controls-width\)\s*\+\s*var\(--ds-work-panel-control-gap\)\s*\)/,
+    /:root\[data-platform="win32"\] \.app-work-panel-toggle,\s*:root\[data-platform="linux"\] \.app-work-panel-toggle\s*\{\s*right:\s*var\(--ds-window-controls-width\);\s*\}/,
   );
+  // The toggle and window controls now share full-height contiguous hit bands;
+  // the dock's in-flow action gap must not be added to the OS control offset.
+  const toggleRule = globalStyles.match(/\.app-work-panel-toggle \{([^}]*)\}/)?.[1];
+  assert.ok(toggleRule);
+  assert.match(toggleRule, /top: 0;/);
+  assert.match(toggleRule, /width: var\(--ds-titlebar-button-width\);/);
+  assert.match(toggleRule, /height: var\(--ds-toolbar-height\);/);
   assert.match(appSource, /!workPanelOpen && !presentedWorkPanelOpen && !workPanelExiting/);
   assert.match(appSource, /onClose=\{togglePresentedWorkPanel\}/);
   assert.match(panelSource, /className="work-panel-close"[\s\S]*?onClick=\{onClose\}/);
@@ -93,14 +100,13 @@ test("work panel exposes close and maximize controls with a separate reopen entr
   );
   assert.match(
     globalStyles,
-    /\.work-panel-header \{[^}]*padding:\s*0 12px;/s,
+    /\.work-panel-header \{[^}]*padding:\s*0 0 0 12px;/s,
   );
-  // The action group states spacing only: the divider, inset, and margin that
-  // used to set the three panel buttons apart are gone, so they read as one
-  // group with the fixed collapse toggle at the shared control gap.
+  // Window buttons form one contiguous hit band; the header content keeps
+  // the shared gap without inserting space between those native controls.
   assert.match(
     globalStyles,
-    /\.work-panel-actions \{[^}]*gap:\s*var\(--ds-work-panel-control-gap\);/s,
+    /\.work-panel-actions \{[^}]*gap:\s*0;/s,
   );
   assert.doesNotMatch(
     globalStyles,

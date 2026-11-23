@@ -47,12 +47,15 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
       writes.push(this.scrollTop);
     },
   };
+  const promptRow = { getBoundingClientRect: () => ({ top: layout.viewportTop + layout.rowTop - el.scrollTop }) };
+  const earlierRow = { getBoundingClientRect: () => ({ top: layout.viewportTop - el.scrollTop }) };
   const content = {
     getBoundingClientRect: () => ({
       height: layout.body + layout.inset + layout.runway,
       bottom: layout.viewportTop + layout.contentTop + layout.body + layout.inset + layout.runway - el.scrollTop,
     }),
-    querySelector: () => ({ getBoundingClientRect: () => ({ top: layout.viewportTop + layout.rowTop - el.scrollTop }) }),
+    querySelector: () => promptRow,
+    querySelectorAll: () => [earlierRow, promptRow],
     style: {
       setProperty: (_, value) => { layout.runway = Number.parseFloat(value); },
       removeProperty: key => { if (key === "--submitted-turn-runway") layout.runway = 0; },
@@ -67,6 +70,7 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
     userReleasedFollowRef: ref(false), pinnedRef: ref(!reserve),
     submittedTurnActiveRef: ref(reserve), submittedTurnRunwayRef: ref(runway),
     submittedTopSpaceRef: ref(null),
+    submittedTurnReadingPositionRef: ref(false),
     submittedTurnAnchorOffsetRef: ref(undefined), submittedMotionRef: ref(null), bottomMotionRef: ref(null), submittedMotionStartedRef: ref(false),
     followLayoutRef: ref(null), layoutHeldRef: ref(false), followFrameRef: ref(0),
     lastScrollTopRef: ref(el.scrollTop), lastLaidOutScrollTopRef: ref(el.scrollTop), lastScrollGestureAtRef: ref(-Infinity),
@@ -88,7 +92,7 @@ function harness({ reserve = false, runway = 0, reducedMotion = true, readingWin
     scrollToBottom: (...args) => automatic(...args),
   };
   deps.meaningfulDistanceFromBottom = extract('meaningfulDistanceFromBottom', deps);
-  for (const name of ['recordScrollPosition', 'cancelBottomMotion', 'cancelSubmittedMotion', 'clearSubmittedTurnRunway', 'cancelFollowScroll', 'refreshJumpVisibility', 'writeBottom', 'positionSubmittedTurn', 'followScrollNow', 'scheduleFollowScroll']) {
+  for (const name of ['recordScrollPosition', 'cancelBottomMotion', 'cancelSubmittedMotion', 'clearSubmittedTurnRunway', 'retainSubmittedReadingPosition', 'cancelFollowScroll', 'refreshJumpVisibility', 'writeBottom', 'positionSubmittedTurn', 'followScrollNow', 'scheduleFollowScroll']) {
     deps[name] = extract(name, deps);
   }
   automatic = extract('automaticScrollRef.current', deps);
@@ -186,7 +190,9 @@ test('hidden body growth exhausting runway hands running revisit to natural foll
 test('manual takeover keeps the latest native reading position on running revisit', () => {
   for (const reserve of [false, true]) {
     const h = retainedHarness({ reserve }); h.run();
-    h.input({ type: 'wheel', deltaY: -100 }); h.el.scrollTop -= 120; h.scroll();
+    // History takeover must actually move the live tail offscreen. Small
+    // scrolls with visible answer space now adopt a reader-adjusted canvas.
+    h.input({ type: 'wheel', deltaY: -400 }); h.el.scrollTop -= 400; h.scroll();
     h.el.scrollTop -= 30; h.scroll();
     const top = h.el.scrollTop;
     h.setVisible(false); h.scroll(); h.layout.body += 600; h.frame();
@@ -196,6 +202,38 @@ test('manual takeover keeps the latest native reading position on running revisi
     assert.equal(h.deps.userReleasedFollowRef.current, true);
     assert.equal(h.deps.pinnedRef.current, false);
     assert.equal(h.deps.submittedTurnActiveRef.current, false);
+  }
+});
+
+test('reader-adjusted canvas survives a running revisit until streamed body exhausts it', () => {
+  for (const exhaustedWhileHidden of [false, true]) {
+    const h = retainedHarness({ reserve: true }); h.run();
+    h.input({ type: 'wheel', deltaY: -100 }); h.el.scrollTop -= 120; h.scroll();
+    h.el.scrollTop -= 30; h.scroll(); h.frame();
+    const top = h.el.scrollTop;
+    const runway = h.layout.runway;
+    assert.ok(runway > 0);
+    assert.equal(h.deps.submittedTurnReadingPositionRef.current, true);
+    assert.equal(h.deps.submittedTurnActiveRef.current, true);
+    assert.equal(h.deps.userReleasedFollowRef.current, false);
+    assert.equal(h.deps.pinnedRef.current, false);
+    h.setVisible(false); h.scroll();
+    const growth = exhaustedWhileHidden ? runway + 100 : 40;
+    h.layout.body += growth; h.run(); h.observe(); h.frame();
+    assert.equal(h.layout.runway, runway, 'hidden geometry must not consume the canvas');
+    assert.equal(h.deps.lastLaidOutScrollTopRef.current, top);
+    h.setVisible(true); h.frame(); h.run();
+    if (exhaustedWhileHidden) {
+      assert.equal(h.layout.runway, 0);
+      assert.equal(h.deps.submittedTurnActiveRef.current, false);
+      assert.equal(h.deps.pinnedRef.current, true);
+      assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
+    } else {
+      assert.equal(h.el.scrollTop, top, 'visible answer space keeps the chosen native offset');
+      assert.equal(h.layout.runway, runway - growth);
+      assert.equal(h.deps.submittedTurnActiveRef.current, true);
+      assert.equal(h.deps.pinnedRef.current, false);
+    }
   }
 });
 
@@ -321,11 +359,12 @@ test('same-frame dock and text growth consumes runway rather than freezing strea
 
 test('manual return clears abandoned runway even when the active flag is already false', () => {
   const h = harness({ reserve: true }); h.run();
-  h.input({ type: 'wheel', deltaY: -100 });
-  h.el.scrollTop -= 120; h.scroll();
+  h.input({ type: 'wheel', deltaY: -400 });
+  h.el.scrollTop -= 400; h.scroll();
   assert.equal(h.deps.submittedTurnActiveRef.current, false);
   assert.ok(h.layout.runway > 0, 'reading does not clamp away the reserve');
-  h.el.scrollTop = h.el.scrollHeight - h.el.clientHeight;
+  // A long drag returns to the real tail, not through abandoned blank padding.
+  h.el.scrollTop = h.el.scrollHeight - h.layout.runway - h.el.clientHeight;
   h.deps.lastScrollGestureAtRef.current = -Infinity; // long scrollbar drag
   h.scroll();
   assert.equal(h.layout.runway, 0);
@@ -582,30 +621,57 @@ test('short-answer collapse keeps the original submitted reading anchor', () => 
 });
 
 
-test('manual downward return reaches the real tail before residual runway', () => {
+test('manual downward return adopts visible answer space before natural bottom follow', () => {
   const h = harness({ reserve: true }); h.run();
-  h.input({ type: 'wheel', deltaY: -100 });
-  h.el.scrollTop -= 120; h.scroll();
-  assert.ok(h.layout.runway > 0);
+  h.input({ type: 'wheel', deltaY: -400 });
+  h.el.scrollTop -= 400; h.scroll();
+  assert.equal(h.deps.userReleasedFollowRef.current, true, 'history navigation remains independent');
+  const runway = h.layout.runway;
+  assert.ok(runway > 0);
   h.input({ type: 'wheel', deltaY: 100 });
-  h.el.scrollTop = Math.max(0, h.el.scrollHeight - h.layout.runway - h.el.clientHeight);
-  h.scroll();
-  assert.equal(h.layout.runway, 0, 'real tail contact consumes abandoned reserve immediately');
+  const visibleSpace = 80;
+  const chosenTop = Math.max(0, h.layout.body + h.layout.inset - h.el.clientHeight) + visibleSpace;
+  h.el.scrollTop = chosenTop; h.scroll();
+  assert.equal(h.layout.runway, runway, 'the native event must not abruptly clamp answer space');
   assert.equal(h.deps.userReleasedFollowRef.current, false);
-  assert.equal(h.deps.pinnedRef.current, true);
+  assert.equal(h.deps.pinnedRef.current, false);
+  assert.equal(h.deps.submittedTurnActiveRef.current, true);
+  h.frame();
+  assert.equal(h.el.scrollTop, chosenTop);
+  assert.equal(h.layout.runway, visibleSpace, 'reconciliation measures the reader-selected canvas');
   h.layout.body += 60; h.observe();
+  assert.equal(h.layout.runway, visibleSpace - 60);
+  assert.equal(h.el.scrollTop, chosenTop, 'streamed output consumes space without moving the reader');
+  h.layout.body += 40; h.observe();
+  assert.equal(h.layout.runway, 0);
+  assert.equal(h.deps.submittedTurnActiveRef.current, false);
+  assert.equal(h.deps.pinnedRef.current, true);
   assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
 });
 
-test('downward input at the real tail consumes active runway without a second scroll event', () => {
+test('downward input retains the answer canvas without a scroll event; explicit jump clears it', () => {
   const h = harness({ reserve: true }); h.run();
-  assert.ok(h.layout.runway > 0);
-  h.el.scrollTop = Math.max(0, h.el.scrollHeight - h.layout.runway - h.el.clientHeight);
+  const runway = h.layout.runway;
+  assert.ok(runway > 0);
+  h.el.scrollTop = h.el.scrollHeight - h.el.clientHeight;
+  const chosenTop = h.el.scrollTop;
   h.input({ type: 'wheel', deltaY: 1 });
-  assert.equal(h.layout.runway, 0);
-  assert.equal(h.deps.submittedTurnActiveRef.current, false);
+  assert.equal(h.layout.runway, runway);
+  assert.equal(h.deps.submittedTurnActiveRef.current, true);
+  assert.equal(h.deps.submittedTurnReadingPositionRef.current, true);
   assert.equal(h.deps.userReleasedFollowRef.current, false);
+  assert.equal(h.deps.pinnedRef.current, false);
+  h.run();
+  assert.equal(h.el.scrollTop, chosenTop);
+  h.layout.body += 60; h.observe();
+  assert.equal(h.el.scrollTop, chosenTop);
+  assert.equal(h.layout.runway, runway - 60);
+  h.jump();
+  assert.equal(h.layout.runway, 0, 'an explicit jump is independent of reader canvas retention');
+  assert.equal(h.deps.submittedTurnActiveRef.current, false);
+  assert.equal(h.deps.submittedTurnReadingPositionRef.current, false);
   assert.equal(h.deps.pinnedRef.current, true);
+  assert.equal(h.el.scrollTop, h.el.scrollHeight - h.el.clientHeight);
 });
 
 

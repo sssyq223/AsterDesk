@@ -84,7 +84,9 @@ test('history loading sentinel keeps the same box before, during and after a pag
   assert.match(rule, /(?:^|[;\s])height:\s*26px;/);
   assert.match(rule, /min-height:\s*26px;/);
   assert.match(rule, /box-sizing:\s*border-box;/);
-  assert.match(rule, /line-height:\s*22px;/);
+  assert.match(rule, /line-height:\s*var\(--leading-git-graph\);/);
+  const tokens = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8');
+  assert.match(tokens, /--leading-git-graph:\s*22px;/);
   assert.match(rule, /padding:\s*2px 0;/);
   assert.match(rule, /white-space:\s*nowrap;/);
   assert.match(rule, /overflow:\s*hidden;/);

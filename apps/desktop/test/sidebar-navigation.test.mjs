@@ -365,7 +365,8 @@ test("session hover cards expose readable models and keyboard-navigable session 
   assert.doesNotMatch(hoverSource, /sessionCollaboration\.provider/);
   assert.doesNotMatch(hoverSource, /nav\.hoverCardLocalTask/);
   assert.match(hoverSource, /data-session-link=\{summary\.createdBySession\.sessionId\}/);
-  assert.match(hoverSource, /summary\.createdSessions\.slice\(0, 8\)/);
+  assert.match(hoverSource, /const createdSessions = visibleCreatedSessions\(summary\?\.createdSessions, sessionMeta, sessions\)/);
+  assert.match(hoverSource, /createdSessions\.slice\(0, 8\)/);
   assert.match(hoverSource, /type="button"/);
   assert.match(hoverSource, /onClick=\{\(\) => openSessionReference/);
   assert.match(hoverSource, /onFocusCapture=\{keepVisible\}/);

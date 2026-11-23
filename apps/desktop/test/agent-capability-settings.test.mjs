@@ -355,19 +355,27 @@ test("Settings lists shipped builtin subagents with a switch of their own", () =
   assert.match(subagentSettings, /owned\.filter\(\(row\) => row\.enabled\)/);
   assert.match(subagentSettings, /catalog\.builtins/);
   assert.match(subagents, /extensions\.subagents\.sourceBuiltin/);
-  assert.match(subagents, /extensions\.subagents\.copy/);
+  assert.match(subagents, /extensions\.subagents\.edit/);
   assert.match(subagents, /draftFromDefinition/);
-  assert.match(subagents, /copyBuiltin/);
-  assert.match(subagents, /presetId: definition\.name/);
-  assert.match(subagents, /initialPresetId=\{editor\.presetId\}/);
-  // A builtin row keeps its badge and Copy as mine, gains the switch, and still
-  // has no Reveal or Delete: there is no file behind it.
+  assert.match(subagents, /configureBuiltin/);
+  assert.match(subagents, /builtinHandle: definition\.name/);
+  assert.match(subagents, /builtinHandle=\{editor\.builtinHandle\}/);
+  const configure = subagents.slice(subagents.indexOf("const configureBuiltin"), subagents.indexOf("const save = async"));
+  assert.match(configure, /owned\.find\(\(row\) => row\.id === definition\.name\)/);
+  assert.match(configure, /if \(existing\) \{\s*void openEdit\(existing\);\s*return;/);
+  assert.match(configure, /id: definition\.name,\s*name: definition\.name,\s*enabled: definition\.enabled/);
+  assert.match(subagents, /name: builtinHandle \?\? draft\.name\.trim\(\)/);
+  // Builtins now customize the same handle through the full editor, not Copy
+  // as mine. Their activation switch still has no Reveal or Delete action.
   const builtinRow = subagents.slice(
     subagents.indexOf("const renderBuiltin"),
     subagents.indexOf("const renderRow"),
   );
   assert.notEqual(builtinRow, "", "builtin row renderer should be present");
-  assert.match(builtinRow, /IconCopy/);
+  assert.match(builtinRow, /IconPencil/);
+  assert.match(builtinRow, /onOpen=\{\(\) => configureBuiltin\(definition\)\}/);
+  assert.match(builtinRow, /onClick=\{\(\) => configureBuiltin\(definition\)\}/);
+  assert.doesNotMatch(builtinRow, /IconCopy|extensions\.subagents\.copy/);
   assert.match(builtinRow, /<CapabilityToggle/);
   assert.match(builtinRow, /checked=\{definition\.enabled\}/);
   assert.doesNotMatch(

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { register } from "node:module";
+import { createRequire, register } from "node:module";
 import test from "node:test";
 import ts from "typescript";
 register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const nativeRequire = createRequire(import.meta.url);
 const parser = await import("../src/lib/decision-record.ts");
 const questions = [{ question: "Original question", options: ["A", "B"], multiSelect: true }];
 const full = { id: "choice", role: "tool", toolName: "asktool", toolCallId: "call", toolStatus: "success", content: "", toolResult: { details: { questions, answers: [["B", "Original custom answer"]] } } };
@@ -28,12 +29,14 @@ function harness(initial = { sessionId: "s", source: preview }) {
     new Function("require", "exports", js)(name => {
       if (name === "react") return react;
       if (name in imports) return imports[name];
+      if (name.startsWith("node:")) return nativeRequire(name);
       throw Error(`Unexpected dependency: ${name}`);
     }, exports);
     return exports;
   }
   const hook = load("../src/hooks/use-tool-message-detail.ts", {
     "../lib/api": { api: { getSessionMessage: (sessionId, messageId) => new Promise((resolve, reject) => calls.push({ sessionId, messageId, resolve, reject })) } },
+    "../stores/app-store": { useAppStore: selector => selector({ activeSessionId: props.sessionId, selectingSessionId: null }) },
   });
   const component = load("../src/components/DecisionHistory.tsx", {
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },

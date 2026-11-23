@@ -38,7 +38,7 @@ test('reserve reaches zero exactly when meaningful content reaches readable bott
 });
 test('reader input cancels automatic work even after the placement animation has finished',()=>{
  const active={current:true},manual={current:false},pinned={current:true};let canceled=0;
- const run=extract('markScrollGesture',{readScrollInputContext:()=>({}),scrollRef:{current:{}},contentRef:{current:{}},isScrollGestureInput:()=>true,lastScrollGestureAtRef:{current:0},cancelBottomMotion:()=>canceled++,cancelFollowScroll:()=>canceled++,cancelSubmittedMotion:()=>canceled++,submittedTurnActiveRef:active,userReleasedFollowRef:manual,pinnedRef:pinned,refreshJumpVisibility:()=>{},releaseDisclosureAnchor:()=>{},settledHistoryAnchorRef:{current:null}});
+ const run=extract('markScrollGesture',{retainSubmittedReadingPosition:()=>false,readScrollInputContext:()=>({}),scrollRef:{current:{}},contentRef:{current:{}},isScrollGestureInput:()=>true,lastScrollGestureAtRef:{current:0},cancelBottomMotion:()=>canceled++,cancelFollowScroll:()=>canceled++,cancelSubmittedMotion:()=>canceled++,submittedTurnActiveRef:active,userReleasedFollowRef:manual,pinnedRef:pinned,refreshJumpVisibility:()=>{},releaseDisclosureAnchor:()=>{},settledHistoryAnchorRef:{current:null}});
  run({type:'wheel'});assert.equal(canceled,3);assert.equal(manual.current,true);assert.equal(active.current,false);assert.equal(pinned.current,false);
 });
 test('turn completion uses the common owner without resetting runway or manual reading',()=>{

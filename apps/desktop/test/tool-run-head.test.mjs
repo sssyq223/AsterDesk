@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 const transcript = await readTranscriptSource();
 const styles = await readFile(
-  new URL("../src/styles/messages.css", import.meta.url),
+  new URL("../../../packages/chat-ui/src/messages.css", import.meta.url),
   "utf8",
 );
 const readabilityStyles = await readFile(
@@ -60,7 +60,7 @@ test("collapsed run heads leave command copying to expanded details", () => {
 
 test("the caret remains the only secondary control in the collapsed head", () => {
   assert.match(transcript, /className="tool-row-caret is-toggle"/);
-  assert.match(transcript, /aria-hidden="true"\n\s+tabIndex=\{-1\}/);
+  assert.match(transcript, /aria-hidden="true"\r?\n\s+tabIndex=\{-1\}/);
   // Its reveal rule followed it out of the header.
   assert.match(styles, /\.tool-row-header:focus-visible ~ \.tool-row-caret,/);
   assert.match(styles, /\.tool-row-caret\.is-toggle \{[^}]*width: 20px/);
@@ -170,6 +170,10 @@ test("real running Bash/PowerShell markup preserves long commands and fixed cont
   try {
     const { ToolRow } = await server.ssrLoadModule("/src/features/chat/transcript/ToolRow.tsx");
     const { ActivityGroup } = await server.ssrLoadModule("/src/features/chat/transcript/ActivityGroup.tsx");
+    const { TranscriptSearchContext } = await server.ssrLoadModule("/src/lib/transcript-search-context.ts");
+    const revealGroup = (props) => createElement(TranscriptSearchContext.Provider, {
+      value: { messageId: "long-command", requestId: 1 },
+    }, createElement(ActivityGroup, props));
     const i18n = createInstance();
     await i18n.init({ lng: "en", resources: { en: { translation: catalogs.en } } });
     const render = (component, props) => renderToStaticMarkup(
@@ -184,8 +188,8 @@ test("real running Bash/PowerShell markup preserves long commands and fixed cont
           toolStatus, toolArgs: { command }, createdAt: "2026-09-13T00:00:00.000Z" };
         for (const html of [
           render(ToolRow, { message }),
-          render(ActivityGroup, { items: [{ kind: "tool", message }], isActive: true }),
-          render(ActivityGroup, { items: [{ kind: "tool", message }], isActive: true, embedded: true }),
+          render(revealGroup, { items: [{ kind: "tool", message }], isActive: true }),
+          render(revealGroup, { items: [{ kind: "tool", message }], isActive: true, embedded: true }),
         ]) {
           const expectedActionLabel = toolStatus === "running" ? "Running" : "Ran";
           assert.match(html, new RegExp(`<span class="tool-row-name[^\\"]*">${expectedActionLabel}<\\/span>`));

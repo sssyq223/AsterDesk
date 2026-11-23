@@ -82,12 +82,13 @@ test('reserve is consumed without moving the anchor until the answer fills the v
 test('the actual placement hook animates once and holds the prompt while tokens consume runway',()=>{
  const c=clock();let intrinsic=1200,reserve=0,bottom=0,starts=0;
  const scroller={scrollTop:400,clientHeight:800,get scrollHeight(){return intrinsic+reserve;},getBoundingClientRect:()=>({top:0}),scrollTo({top}){this.scrollTop=top;}};
- const content={getBoundingClientRect:()=>({height:intrinsic+reserve}),style:{setProperty:(key,value)=>{reserve=parseFloat(value);}},querySelector:()=>({getBoundingClientRect:()=>({top:1000-scroller.scrollTop})})};
+ const row={getBoundingClientRect:()=>({top:1000-scroller.scrollTop})};
+ const content={getBoundingClientRect:()=>({height:intrinsic+reserve}),style:{setProperty:(key,value)=>{reserve=parseFloat(value);}},querySelector:()=>row,querySelectorAll:()=>[row]};
  const motion={current:null},started={current:false},active={current:true},runway={current:0};
  const position=callback('positionSubmittedTurn',{
  scrollRef:{current:scroller},contentRef:{current:content},messages:[{id:'request',role:'user'},{id:'guidance',role:'user',steering:true}],
  submittedTopSpaceRef:{current:null},paneVisible:true,getComputedStyle:()=>({paddingBottom:String(reserve)}),transcriptHasLayout:()=>true,CSS:{escape:x=>x},submittedTurnPlacement,
- submittedMotionRef:motion,submittedMotionStartedRef:started,submittedTurnActiveRef:active,submittedTurnRunwayRef:runway,submittedTurnAnchorOffsetRef:{current:undefined},
+ submittedMotionRef:motion,submittedMotionStartedRef:started,submittedTurnActiveRef:active,submittedTurnRunwayRef:runway,submittedTurnAnchorOffsetRef:{current:undefined},submittedTurnReadingPositionRef:{current:false},
  pinnedRef:{current:false},userReleasedFollowRef:{current:false},setShowJump:()=>{},clearSubmittedTurnRunway:()=>{active.current=false;reserve=0;},
  lastScrollTopRef:{current:0},lastLaidOutScrollTopRef:{current:0},scrollToBottom:()=>bottom++,
  window:{matchMedia:()=>({matches:false})},animateSubmittedScroll:options=>{starts++;return animateSubmittedScroll({...options,...c});},
@@ -103,7 +104,7 @@ test('real reader input cancels placement and releases both held anchors immedia
  let canceled=0,released=0;
  const active={current:true},pinned={current:false},manual={current:false},anchor={current:{messageId:'old'}};
  const handler=callback('markScrollGesture',{
- cancelBottomMotion:()=>{},readScrollInputContext:()=>({}),scrollRef:{current:null},contentRef:{current:null},
+ cancelBottomMotion:()=>{},retainSubmittedReadingPosition:()=>false,readScrollInputContext:()=>({}),scrollRef:{current:null},contentRef:{current:null},
  isScrollGestureInput:()=>true,lastScrollGestureAtRef:{current:0},submittedMotionRef:{current:{}},
  cancelFollowScroll:()=>{},refreshJumpVisibility:()=>{},cancelSubmittedMotion:()=>canceled++,submittedTurnActiveRef:active,pinnedRef:pinned,userReleasedFollowRef:manual,
  releaseDisclosureAnchor:()=>released++,settledHistoryAnchorRef:anchor,

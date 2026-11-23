@@ -24,7 +24,7 @@ const reviewSource = await readFile(
   "utf8",
 );
 const messageStylesSource = await readFile(
-  new URL("../src/styles/messages.css", import.meta.url),
+  new URL("../../../packages/chat-ui/src/messages.css", import.meta.url),
   "utf8",
 );
 const workPanelStylesSource = await readFile(
@@ -209,7 +209,7 @@ test("chat renders one message-owned card immediately after its tool row", () =>
   assert.equal(transcriptSource.includes("review-changes-entry"), false);
   assert.match(
     transcriptSource,
-    /<ToolRow message=\{item\.message\} \/>[\s\S]*<ReviewChangeCard message=\{item\.message\} \/>/,
+    /<ToolRow\s+message=\{item\.message\}\s+onUserInteraction=\{claimDisclosure\}\s+\{\.\.\.\(item\.delegate \? \{ delegate: item\.delegate \} : \{\}\)\}\s*\/>\s*<ReviewChangeCard message=\{item\.message\} \/>/,
   );
   assert.doesNotMatch(transcriptSource, /workspaceDiff|findWorkspaceChange/);
   assert.match(cardSource, /function inlineDiffParts\(text: string, counterpart\?: string\)/);

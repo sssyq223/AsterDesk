@@ -50,7 +50,7 @@ test('settings expose independent menus and a HEX text input, never a native pal
   assert.match(source,/while \(queued.current !== null\)/);
   const css=readFileSync(new URL('../src/styles/settings.css',import.meta.url),'utf8');
   assert.match(css,/:root\[data-color-sidebar\] :is\(\.sidebar, \.sidebar-surface, \.sidebar-rail\)/);
-  const messages=readFileSync(new URL('../src/styles/messages.css',import.meta.url),'utf8');
+  const messages=readFileSync(new URL('../../../packages/chat-ui/src/messages.css',import.meta.url),'utf8');
   assert.match(messages,/var\(--appearance-session-bg, var\(--ds-bg-sidebar\)\)/);
 });
 

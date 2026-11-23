@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
 
+const nativeRequire = createRequire(import.meta.url);
 function load(relative, mocks = {}) {
   const source = readFileSync(new URL(relative, import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, { compilerOptions: {
@@ -10,6 +12,7 @@ function load(relative, mocks = {}) {
   }});
   const exports = {};
   new Function('require', 'exports', outputText)((id) => {
+    if (id.startsWith('node:')) return nativeRequire(id);
     assert.ok(id in mocks, `Unexpected dependency: ${id}`);
     return mocks[id];
   }, exports);
@@ -167,6 +170,7 @@ function renderStatus(state) {
     'react-i18next': { useTranslation: () => ({ t: (key, options) => options ? `${key}:${JSON.stringify(options)}` : key }) },
     './icons': new Proxy({}, { get: (_, key) => key }),
     '../stores/app-store': { useAppStore: store },
+    '../lib/elapsed-duration': load('../src/lib/elapsed-duration.ts'),
     '../lib/plan-mode-state': { isActivePlanExecution: (p) => ['queued', 'running'].includes(p.executionState) },
   });
   return GoalStatusBar();

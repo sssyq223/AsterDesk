@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { register } from "node:module";
 import { pathToFileURL } from "node:url";
+import ts from "typescript";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const desktopRoot = join(here, "..");
@@ -55,20 +56,27 @@ test("the optional MCP control server reuses IPC and synchronizes renderer state
 
 test("native picker handlers and secret-write channels stay out of the MCP catalog", () => {
   const pickerKeys = [];
-  const handlePattern = /handle(?:WithEvent)?\(\s*IPC\.invoke\.([A-Za-z0-9_]+)/g;
   for (const source of [pluginIpc, workspaceIpc, extensionIpc]) {
-    const starts = [...source.matchAll(handlePattern)];
-    for (let index = 0; index < starts.length; index += 1) {
-      const from = starts[index].index ?? 0;
-      const to = index + 1 < starts.length ? (starts[index + 1].index ?? source.length) : source.length;
-      const block = source.slice(from, to);
-      if (block.includes("showOpenDialog")) pickerKeys.push(starts[index][1]);
-    }
+    const file = ts.createSourceFile("ipc.ts", source, ts.ScriptTarget.Latest, true);
+    const visit = (node) => {
+      if (ts.isCallExpression(node) && /^(?:handle|handleWithEvent)$/.test(node.expression.getText(file))) {
+        const key = node.arguments[0]?.getText(file).match(/^IPC\.invoke\.([A-Za-z0-9_]+)$/)?.[1];
+        // Inspect only this callback: declarations between registrations belong to neither.
+        const callback = node.arguments[1]?.getText(file) ?? "";
+        if (key && callback.includes("showOpenDialog")) pickerKeys.push(key);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
   }
   assert.ok(pickerKeys.includes("pluginLoadDev"));
   assert.ok(pickerKeys.includes("projectOpen"));
 
   const catalog = new Set(MCP_CONTROL_CATALOG_CHANNEL_KEYS);
+  // Interactive chat recovery owns a picker through its helper, outside registration.
+  assert.match(workspaceIpc, /const recoverChatRef = createSessionLinkRecovery\(\{[\s\S]*?chooseDirectory:[\s\S]*?dialog\.showOpenDialog\(/);
+  assert.match(workspaceIpc, /IPC\.invoke\.fsResolveRef,[\s\S]*?return recoverChatRef\(ref, input\.sessionId, input\.interactive === true\)/);
+  assert.equal(catalog.has("fsResolveRef"), false, "interactive chat recovery must stay excluded");
   const invokeKeys = new Set(ipcInvokeKeys(protocol));
   for (const key of pickerKeys) {
     assert.equal(catalog.has(key), false, `${key} is a native picker`);

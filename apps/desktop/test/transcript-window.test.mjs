@@ -35,7 +35,7 @@ test("reaching the top only loads a genuinely older page", () => {
 test("history prepends preserve a visible message anchor, not live-tail height changes", () => {
   assert.match(
     transcript,
-    /restoreHistoryAnchor\(el, historyAnchorRef.current\)[\s\S]*?\}, \[messages\]\)/,
+    /restoreHistoryAnchor\(el, historyAnchorRef.current\)[\s\S]*?\}, \[messages, historyPageHead, scrollToBottom, cancelSubmittedMotion, positionSubmittedTurn\]\)/,
   );
   assert.match(transcript, /const hasEarlierHistory = hasMoreBefore;/);
   assert.match(transcript, /onRevealEarlier=\{revealEarlierHistory\}/);
@@ -44,11 +44,11 @@ test("history prepends preserve a visible message anchor, not live-tail height c
 test("the first full mount uses a settle veil instead of a visible row budget", () => {
   assert.match(
     transcript,
-    /const settleFirstCommit =\s*settleInitialRef\.current &&\s*!readingWindow &&\s*firstCommit &&\s*allHistoryEntries\.length > 0;/,
+    /const settleFirstCommit =\s*settleInitialRef\.current &&\s*!readingWindow &&\s*firstCommit;/,
   );
   assert.match(
     transcript,
-    /useState<"covering" \| "leaving" \| "off">\(\s*\(\) => \(settleFirstCommit \? "covering" : "off"\),?\s*\)/,
+    /useState<"covering" \| "leaving" \| "off">\(\s*\(\) => \(\(settleFirstCommit \|\| sessionLoading\) && !readingWindow \? "covering" : "off"\),?\s*\)/,
   );
   assert.match(transcript, /if \(!veilCovering \|\| !paneVisible\) return;/);
   assert.doesNotMatch(transcript, /minHeight.*TRANSCRIPT_INITIAL_MOUNT/);

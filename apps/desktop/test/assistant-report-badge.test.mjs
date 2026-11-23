@@ -26,7 +26,8 @@ test('sidebar unread numeral is a compact chip with readable ink', () => {
   // a large dot, and `line-height: 1` centers the digit in its own box.
   assert.match(badge, /height:\s*16px;/);
   assert.match(badge, /min-width:\s*16px;/);
-  assert.match(badge, /line-height:\s*1;/);
+  assert.match(badge, /line-height:\s*var\(--leading-none\);/);
+  assert.match(tokens, /--leading-none:\s*1;/);
 });
 
 // The toast row is top-aligned, so vertical padding pushed the action label

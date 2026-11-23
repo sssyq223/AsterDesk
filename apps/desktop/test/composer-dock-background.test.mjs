@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 const composer = readFileSync(new URL('../src/styles/composer.css', import.meta.url), 'utf8');
-const messages = readFileSync(new URL('../src/styles/messages.css', import.meta.url), 'utf8');
+const messages = readFileSync(new URL('../../../packages/chat-ui/src/messages.css', import.meta.url), 'utf8');
 const tokens = readFileSync(new URL('../src/styles/tokens.css', import.meta.url), 'utf8');
 
 test('floating composer paints an opaque background including its queue gaps', () => {

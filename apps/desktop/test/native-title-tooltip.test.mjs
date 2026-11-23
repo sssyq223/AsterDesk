@@ -16,7 +16,11 @@ function cssFile(file, seen = new Set()) {
   if (seen.has(file)) return "";
   seen.add(file);
   return readFileSync(file, "utf8").replace(/@import\s+["']([^"']+)["'][^;]*;/g,
-    (_, spec) => spec.startsWith(".") ? cssFile(resolve(dirname(file), spec), seen) : "");
+    (_, spec) => {
+      if (spec.startsWith(".")) return cssFile(resolve(dirname(file), spec), seen);
+      const shared = /^@asterdesk\/chat-ui\/(sidebar|messages|prose|readability)\.css$/.exec(spec);
+      return shared ? cssFile(resolve(root, `../../packages/chat-ui/src/${shared[1]}.css`), seen) : "";
+    }).replace(/^@theme\s*\{/gm, ":root {");
 }
 
 // Run the real React host, shared hook/portal and queue component in Chromium.

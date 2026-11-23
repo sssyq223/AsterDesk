@@ -135,7 +135,7 @@ test("navigation during a fork retains the child and page boundaries without ste
     assert.equal(f.state().sessionHistory.child.messageStart, 750);
     await f.slice.selectSession("child");
     assert.equal(f.reads.length, 1);
-    assert.deepEqual(f.reads[0], { id: "child", ...tail }, "later selection only revalidates a bounded tail, never full history");
+    assert.deepEqual(f.reads[0], { id: "child", ...tail, foldedToolDetails: true }, "later selection only revalidates a bounded tail with folded tool details, never full history");
     assert.equal(f.state().sessionHistory.child.hasMoreBefore, true);
   }
 });

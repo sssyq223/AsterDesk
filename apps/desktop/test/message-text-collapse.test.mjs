@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { build } from 'vite';
 import WebSocket from 'ws';
 
@@ -14,12 +14,53 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const browser = process.env.ASTERDESK_TEST_BROWSER ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const modulePath = path => JSON.stringify(path.replaceAll('\\', '/'));
 
+async function browserClosedWithin(closed, timeoutMs) {
+  let timer;
+  try {
+    return await Promise.race([
+      closed.then(() => true),
+      new Promise(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function closeFixtureBrowser(child, socket, closed) {
+  try {
+    if (!child?.pid) return;
+    const running = () => child.exitCode === null && child.signalCode === null;
+    if (running() && socket?.readyState === WebSocket.OPEN) {
+      // Ask Chromium to shut down its renderers and release the profile first.
+      // A closing transport may reject delivery; the owned-process fallback still applies.
+      try { socket.send(JSON.stringify({ id: 0, method: 'Browser.close' })); } catch {}
+    }
+    if (await browserClosedWithin(closed, 5000)) return;
+    if (running()) {
+      if (process.platform === 'win32') {
+        await new Promise((resolve, reject) => {
+          // Only this fixture's PID and its descendants; never kill Edge by image name.
+          execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }, error => {
+            if (error && running()) reject(error);
+            else resolve();
+          });
+        });
+      } else {
+        child.kill('SIGKILL');
+      }
+    }
+    assert.equal(await browserClosedWithin(closed, 10000), true, 'fixture browser did not close');
+  } finally {
+    socket?.terminate();
+  }
+}
+
 // Production MessageRow and CSS in isolated Chromium; clipboard is the external seam.
 test('long message bubbles default to eight visual lines and preserve full copy and edit', {
   skip: !existsSync(browser), timeout: 90000,
 }, async () => {
   const dir = mkdtempSync(join(process.env.PI_SCRATCH_DIR ?? tmpdir(), 'message-collapse-'));
-  let child, socket;
+  let child, socket, browserClosed;
   try {
     const entry = join(dir, 'entry.jsx');
     writeFileSync(entry, `
@@ -109,6 +150,8 @@ window.resultPromise=(async()=>{
 body{margin:0;font:16px/24px sans-serif;--leading-chat:24px;--font-scale:1;--chat-prose-max-width:100%;--text-sm:13px}#root{width:600px}.message-bubble{max-width:100%}</style><div id="root"></div><script>${script.replaceAll('</script', '<\\/script')}</script>`);
     child = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--disable-background-networking',
       '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, 'about:blank'], {stdio:['ignore','ignore','pipe']});
+    // Observe close immediately: it includes stdio release and cannot race cleanup.
+    browserClosed = new Promise(resolve => child.once('close', resolve));
     const endpoint = await new Promise((resolve, reject) => {
       let stderr='';
       child.stderr.on('data', data => { stderr+=data; const match=stderr.match(/DevTools listening on (ws:\/\/[^\s]+)/); if(match) resolve(match[1]); });
@@ -132,8 +175,8 @@ body{margin:0;font:16px/24px sans-serif;--leading-chat:24px;--font-scale:1;--cha
     assert.equal(result.error,undefined,JSON.stringify(result,null,2));
     console.log('Chromium assertions: '+result.checks.length);
   } finally {
-    socket?.close();
-    if(child && child.exitCode===null) { child.kill(); await new Promise(resolve=>child.once('exit',resolve)); }
+    await closeFixtureBrowser(child, socket, browserClosed);
     rmSync(dir,{recursive:true,force:true,maxRetries:20,retryDelay:200});
+    assert.equal(existsSync(dir), false, 'fixture browser profile and page must be removed');
   }
 });

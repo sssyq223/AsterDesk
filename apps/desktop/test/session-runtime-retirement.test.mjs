@@ -20,6 +20,8 @@ function fixture() {
     new Function('require', 'exports', code)(id => {
       if (id.endsWith('/api')) return { api };
       if (id === '@asterdesk/shared') return load(resolve(src, '../../../packages/shared/src/index.ts'));
+      // Resolve built shared UI modules directly in this CommonJS test harness.
+      if (id.startsWith('@asterdesk/chat-ui/')) return createRequire(path)(resolve(src, '../../../packages/chat-ui/dist', `${id.slice('@asterdesk/chat-ui/'.length)}.js`));
       if (!id.startsWith('.')) return createRequire(path)(id);
       const base = resolve(dirname(path), id.replace(/\.js$/, '.ts'));
       const file = [base, base + '.ts', resolve(base, 'index.ts')].find(existsSync);

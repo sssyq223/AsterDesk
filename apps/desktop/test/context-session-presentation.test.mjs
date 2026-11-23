@@ -34,11 +34,13 @@ test("context inspector owns animation and popover state per session, not per pe
 
 test("collapsed result badges are compact without shrinking paths or expanded tool text", () => {
   const css = readFileSync(new URL("../../../packages/chat-ui/src/readability.css", import.meta.url), "utf8");
-  const badge = css.match(/\.thread-content \.tool-row-head\.is-result \.tool-chip\s*\{([^}]+)\}/)?.[1];
+  const badge = css.match(/\.thread-content \.tool-row-head :is\(\.tool-chip, \.tool-row-state,\s*\.tool-row-status, \.tool-row-diff-counts\.diff-counts\)\s*\{([^}]+)\}/)?.[1];
   assert.ok(badge);
   assert.match(badge, /font-size:\s*var\(--text-sm\)/);
   assert.match(badge, /line-height:\s*var\(--leading-normal\)/);
-  assert.match(badge, /padding:\s*0 4px/);
+  const padding = css.match(/\.thread-content \.tool-row-head \.tool-chip\s*\{([^}]+)\}/)?.[1];
+  assert.ok(padding);
+  assert.match(padding, /padding:\s*0 4px/);
   const tokens = readFileSync(new URL("../src/styles/tokens.css", import.meta.url), "utf8");
   assert.match(tokens, /--text-sm:\s*calc\(12px \* var\(--font-scale\)\)/);
   assert.match(css, /\.thread-content :is\(\.tool-row-content,[\s\S]*?font-size: var\(--text-base\)/);

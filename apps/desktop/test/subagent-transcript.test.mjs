@@ -33,7 +33,7 @@ const topologySource = await readFile(
   "utf8",
 );
 const toolDisplaySource = await readFile(
-  new URL("../src/lib/tool-display.ts", import.meta.url),
+  new URL("../../../packages/chat-ui/src/tool-display.ts", import.meta.url),
   "utf8",
 );
 const englishCatalogSource = await readFile(
@@ -145,7 +145,8 @@ test("a Task row is expandable and names the delegate it used", () => {
   assert.match(transcriptSource, /TOOL_ACTION_KEYS.*delegate: "chat\.toolDelegated"/s);
   assert.match(transcriptSource, /TOOL_RUNNING_KEYS.*delegate: "chat\.toolDelegating"/s);
   assert.match(transcriptSource, /className="tool-row-agent"/);
-  assert.match(transcriptSource, /case "delegate":\n\s+return <IconBot/);
+  assert.match(transcriptSource, /delegate: Bot,/);
+  assert.match(transcriptSource, /const Glyph = ACTION_GLYPHS\[action\] \?\? Wrench;/);
 });
 
 test("a Task node shows the effective model after the subagent name", () => {

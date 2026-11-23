@@ -66,6 +66,7 @@ function harness({ role = "user", sessionMessage, assistant = false, running = f
     "@asterdesk/chat-ui/transcript": { MessageFrame: "frame" },
     "./AssistantTimeMarker": { AssistantTimeMarker: "marker", useConversationMessageSpacing: () => false },
     "./SessionMessageOrigin": { SessionMessageOrigin: "origin" },
+    "./CollapsibleMessageText": { CollapsibleMessageText: "collapsible-message-text" },
     "./shared": { CopyButton: "copy", LinkifiedText: "text", FileRefChip: "file", MessageAttachmentImage: "image" },
     "./TranscriptMenu": { useChatTextActions: () => ({}), useTranscriptMenu: () => (_event, next) => { menu = next; } },
   };

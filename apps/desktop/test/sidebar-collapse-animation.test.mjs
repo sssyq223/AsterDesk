@@ -336,7 +336,8 @@ test("the sidebar toggle never captures a stale collapsed state", () => {
   // functional-update form must not come back.
   assert.match(appSource, /const toggleSidebar = useCallback\(\(\) => \{/);
   assert.match(appSource, /if \(sidebarCollapsedRef\.current\) reopenSidebar\(\);/);
-  assert.match(appSource, /else setSidebarCollapsed\(true\);/);
+  assert.match(appSource, /else handleSidebarResizeCollapse\(\);/);
+  assert.match(appSource, /const handleSidebarResizeCollapse = useCallback\(\(\) => \{\s*transferSidebarSpace\(true, sidebarWidthRef\.current\);\s*autoCollapsedSidebarRef\.current = false;\s*setSidebarCollapsed\(true\);/);
   assert.doesNotMatch(
     appSource,
     /setSidebarCollapsed\(\(collapsed\) => !collapsed\)/,

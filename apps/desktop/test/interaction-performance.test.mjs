@@ -61,8 +61,10 @@ test("bootstrap cannot replay navigation after destination state changes", () =>
   assert.doesNotMatch(subscriptions, /bootstrap\(\)/);
 });
 
-test("stream rendering avoids duplicate frame state and coalesces following", () => {
-  assert.match(transcript, /const displayed = message\.content \|\| "";/);
+test("stream rendering scopes buffered reveal to one owner and coalesces following", () => {
+  assert.match(transcript, /const displayed = useStreamingText\(\s*message\.content \|\| "",\s*isActive && message\.status === "streaming",\s*animate,/);
+  assert.match(transcript, /useContext\(StreamingRevealContext\) === message\.id/);
+  assert.match(transcript, /<StreamingRevealContext\.Provider value=\{latestRevealMessageId\(messages, paneVisible && !readingWindow\)\}/);
   assert.doesNotMatch(transcript, /useTypewriter/);
   assert.doesNotMatch(transcript, /setVisibleLen/);
   assert.match(transcript, /const scheduleFollowScroll = useCallback/);
@@ -148,7 +150,8 @@ test("a new user turn reserves answer space before bottom follow", () => {
   const turnStartEffect = transcript.match(
     /\/\/ A new user turn starts with a Codex-style reading window[\s\S]*?useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[[\s\S]*?\]\);/,
   )?.[1] ?? "";
-  assert.match(turnStartEffect, /const turnStarted = isRunning && !wasRunningRef\.current/);
+  assert.match(turnStartEffect, /const turnStarted = insertedUser \|\| \(presentingTurn && !wasRunningRef\.current && !continuingQueuedTurn\) \|\| queuedTurnStarted/);
+  assert.match(turnStartEffect, /const insertedUser = sameSession && previousStartup\.acceptingSubmission &&\s*!sessionLoading && !readingWindow && latestUserId !== undefined/);
   assert.match(turnStartEffect, /cancelFollowScroll\(\)/);
   assert.match(turnStartEffect, /submittedTurnActiveRef\.current = true/);
   assert.match(turnStartEffect, /pinnedRef\.current = false/);
@@ -171,7 +174,7 @@ test("layout clamps after send cannot release transcript follow as a gesture", (
     /isScrollGestureInput\(event\.type as ScrollInputType, input\)/,
   );
   assert.match(transcript, /el\.addEventListener\("wheel", markScrollGesture/);
-  assert.match(transcript, /className="thread-wrap"\s+ref=\{wrapRef\}/);
+  assert.match(transcript, /className=\{`thread-wrap\$\{assistant \? " assistant-conversation" : ""\}`\}\s+ref=\{wrapRef\}/);
   assert.match(transcript, /const gesturing = isRecentScrollGesture\(/);
   assert.match(
     transcript,
@@ -194,7 +197,7 @@ test("session activation pins the latest record before the first paint", () => {
   // first layout: settle at the newest turn with no cross-session state to
   // unwind, before the first paint.
   const activationEffect = transcript.match(
-    /useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[cancelFollowScroll, releaseDisclosureAnchor, scrollToBottom\]\);/,
+    /useLayoutEffect\(\(\) => \{\s*releaseDisclosureAnchor\(\);([\s\S]*?)\n  \}, \[cancelFollowScroll, releaseDisclosureAnchor, scrollToBottom\]\);/,
   )?.[1];
   assert.ok(activationEffect);
   assert.match(activationEffect, /cancelFollowScroll\(\)/);
@@ -209,7 +212,7 @@ test("a revealed pane restores its own scroll position in the layout phase", () 
   // scroller can be clamped while its content grows off screen, and a passive
   // effect would leave one visible frame at the wrong offset (ADR 0137).
   const revealEffect = transcript.match(
-    /useLayoutEffect\(\(\) => \{([\s\S]*?)\n  \}, \[cancelFollowScroll, clearSubmittedTurnRunway, paneVisible, releaseDisclosureAnchor, scrollToBottom\]\);/,
+    /useLayoutEffect\(\(\) => \{(\s*const el = scrollRef\.current;\s*const becameHidden =[\s\S]*?)\n  \}, \[cancelFollowScroll, clearSubmittedTurnRunway, paneVisible, presentingTurn, positionSubmittedTurn, releaseDisclosureAnchor, scrollToBottom\]\);/,
   )?.[1];
   assert.ok(revealEffect, "the reveal must restore position in a layout effect");
   assert.match(revealEffect, /retainedScrollTopRef\.current = lastLaidOutScrollTopRef\.current/);
@@ -226,13 +229,17 @@ test("a pane mounts its complete loaded history in one stable projection", () =>
   assert.match(transcript, /const minimapMessages = useMemo\(\(\) => visible, \[visible\]\);/);
 });
 
-test("a long pane hides settle work without paging its visible rows", () => {
+test("a long pane enters from primary data without geometry polling or speculative paging", () => {
   assert.match(
     transcript,
-    /const settleFirstCommit =\s*settleInitialRef\.current &&\s*!readingWindow &&\s*firstCommit &&\s*allHistoryEntries\.length > 0;/,
+    /const settleFirstCommit =\s*settleInitialRef\.current &&\s*!readingWindow &&\s*firstCommit;/,
   );
   assert.match(transcript, /if \(!veilCovering \|\| !paneVisible\) return;/);
-  assert.match(transcript, /reduceTranscriptSettle\(/);
+  assert.match(transcript, /new TranscriptEntryPreparation\(\)\.step\(\{\s*loading: sessionLoading && entries\.length === 0,/);
+  const preparation = transcript.match(/useLayoutEffect\(\(\) => \{\s*if \(!veilCovering \|\| !paneVisible\) return;[\s\S]*?\n  \}, \[/)?.[0];
+  assert.ok(preparation, "primary-data entry is resolved in the layout phase");
+  assert.doesNotMatch(preparation, /reduceTranscriptSettle|requestAnimationFrame|loadOlder|scrollHeight|clientHeight/);
+  assert.match(preparation, /if \(action === "reveal"\) \{\s*setVeilPhase\("leaving"\);\s*finishColdEntry\(\)/);
   assert.doesNotMatch(transcript, /setHydrated\(|setWindowSize\(/);
 });
 

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
 const root = new URL("../../../", import.meta.url);
+const nativeRequire = createRequire(import.meta.url);
 const transpile = (path) => ts.transpileModule(readFileSync(new URL(path, root), "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
@@ -57,6 +59,7 @@ function fixture(limit = productionLimit) {
         rpcTimeoutMs: () => 1000,
         readNdjsonLines: (_stream, callback) => { onLine = callback; return { close() {} }; },
       };
+      if (name.startsWith("node:")) return nativeRequire(name);
       throw new Error(`Unexpected import: ${name}`);
     },
   };

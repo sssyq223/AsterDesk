@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 
 const desktopSourceRoot = fileURLToPath(new URL("../../src/", import.meta.url));
 const transcriptRoot = join(desktopSourceRoot, "features/chat/transcript");
+const sharedTranscriptPaths = ["transcript.tsx", "tool-action-icon.tsx"].map((name) =>
+  fileURLToPath(new URL(`../../../../packages/chat-ui/src/${name}`, import.meta.url)),
+);
 
 async function sourceFiles(directory) {
   const entries = await readdir(directory, { withFileTypes: true });
@@ -20,10 +23,10 @@ async function sourceFiles(directory) {
   return nested.flat();
 }
 
-/** Read the legacy facade and all transcript domain modules together. */
+/** Read the facade, transcript domain modules, and shared rendering components. */
 export async function readTranscriptSource() {
   const facade = join(desktopSourceRoot, "components/ChatTranscript.tsx");
-  const paths = [facade, ...(await sourceFiles(transcriptRoot))];
+  const paths = [facade, ...(await sourceFiles(transcriptRoot)), ...sharedTranscriptPaths];
   const chunks = await Promise.all(
     paths.map(async (path) => {
       const source = await readFile(path, "utf8");
@@ -49,7 +52,7 @@ function sourceFilesSync(directory) {
 
 export function readTranscriptSourceSync() {
   const facade = join(desktopSourceRoot, "components/ChatTranscript.tsx");
-  return [facade, ...sourceFilesSync(transcriptRoot)]
+  return [facade, ...sourceFilesSync(transcriptRoot), ...sharedTranscriptPaths]
     .map((path) => `\n/* ${relative(desktopSourceRoot, path)} */\n${readFileSync(path, "utf8")}`)
     .join("\n");
 }

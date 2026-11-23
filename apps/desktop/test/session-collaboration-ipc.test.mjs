@@ -174,12 +174,38 @@ test("idle or unrelated live activity cannot replace the durable status", async 
   }
 });
 
-test("live read failures remain unavailable instead of pretending a stored result is current", async () => {
-  const unavailable = new Error("Agent runtime restarted");
-  const { handle } = harness(async () => ({ ...summary, status: "completed" }), {
-    call: async () => { throw unavailable; },
+test("live read failures preserve durable outcomes and their original observation", async () => {
+  for (const status of ["completed", "failed", "cancelled", "interrupted"]) {
+    const stored = Object.freeze({
+      ...summary,
+      status,
+      createdBySession: Object.freeze({ sessionId: "parent", title: "Parent" }),
+    });
+    const liveCalls = [];
+    const { handle, calls } = harness(async () => stored, {
+      call: async (method, input) => {
+        liveCalls.push({ method, input });
+        throw new Error("Agent runtime restarted");
+      },
+    });
+    const next = await handle({ sessionId: summary.sessionId });
+    assert.equal(next, stored, "an optional live read must not replace the durable result");
+    assert.equal(next.status, status);
+    assert.equal(next.observedAt, stored.observedAt, "a failed live read must not invent a fresh observation");
+    assert.equal(next.createdBySession, stored.createdBySession);
+    assert.equal(next.activity, undefined, "a failed live read must not invent runtime activity");
+    assert.deepEqual(calls, [{ method: "session.collaboration.status", input: { sessionId: summary.sessionId } }]);
+    assert.deepEqual(liveCalls, [{ method: "agent.getStatus", input: { sessionId: summary.sessionId } }]);
+  }
+});
+
+test("durable read failures still reject when optional live status is also unavailable", async () => {
+  const unavailable = new Error("Host read failed");
+  const { handle, calls } = harness(async () => { throw unavailable; }, {
+    call: async () => { throw new Error("Agent runtime restarted"); },
   });
-  await assert.rejects(handle({ sessionId: summary.sessionId }), (error) => error === unavailable);
+  await assert.rejects(handle({ sessionId: summary.sessionId }), error => error === unavailable);
+  assert.deepEqual(calls, [{ method: "session.collaboration.status", input: { sessionId: summary.sessionId } }]);
 });
 
 test("the renderer preserves failed Result codes and details", async () => {

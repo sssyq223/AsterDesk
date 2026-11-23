@@ -33,7 +33,7 @@ test("origin sits inside hover actions, not above bubble; alignment is shared", 
  assert.ok(row.indexOf('<SessionMessageOrigin origin=')>row.indexOf('<div className="message-actions">'));
  assert.match(row, /<LinkifiedText text=\{displayContent\}/);
  assert.match(row, /<CopyButton text=\{displayContent\}/);
- const css=readFileSync(new URL("../src/styles/messages.css",import.meta.url),"utf8");
+ const css=readFileSync(new URL("../../../packages/chat-ui/src/messages.css",import.meta.url),"utf8");
  for(const suffix of ["", " .message-line", " .message-actions"]) {
   assert.ok(css.includes(`.message-row.user${suffix},\n.message-row.session-message${suffix} {`));
  }

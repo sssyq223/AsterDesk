@@ -11,6 +11,13 @@ const uiSource = source("components/ui.tsx");
 
 function assertLocalizedIconTooltip(relativePath, key) {
   const contents = source(relativePath);
+  if (relativePath === "components/ContextUsageInspector.tsx") {
+    assert.equal(key, "chat.usageContextAria");
+    assert.match(contents, /const contextLabel = contextKnown \? t\("chat\.usageContextAria", ariaArguments\)/);
+    assert.match(contents, /const accessibleLabel = awaitingUsage\s*\? `[^\n]*\$\{contextLabel\}[^\n]*`\s*: contextLabel;/);
+    assert.match(contents, /tooltip=\{accessibleLabel\}\s*ariaLabel=\{accessibleLabel\}/);
+    return;
+  }
   const ariaLabel = `aria-label={t("${key}"`;
   const sharedAriaLabel = `ariaLabel={t("${key}"`;
   const title = `title={t("${key}"`;
@@ -90,7 +97,8 @@ test("the shared tooltip hook always has an exit path", () => {
 test("shared tooltip uses a readable small-corner rectangle, including message metadata", () => {
   const css = source("styles/ui-kit.css");
   const block = css.match(/\.ui-tooltip \{([^}]+)\}/)[1];
-  assert.match(block, /border-radius: 4px/);
+  assert.match(block, /border-radius: var\(--radius-3xs\)/);
+  assert.match(source("styles/tokens.css"), /--radius-3xs:\s*4px;/);
   assert.match(block, /padding: 6px 10px/);
   assert.match(block, /font-size: var\(--text-xs\)/);
   assert.match(block, /background: var\(--ds-bg-elevated-opaque\)/);

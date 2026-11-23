@@ -91,9 +91,9 @@ for (const corrupt of ['controller.json', 'tasks.json', 'restart.json']) {
     assert.equal(assistant.assistantCoordinator, true);
     assert.equal(assistant.assistantPersona, 'Only the assistant');
     assert.equal(assistant.allowSubagents, false);
-    assert.deepEqual(assistant.pluginTools.map(tool => tool.name), ['AssistantStatus', 'AssistantProposeTask', collaborationTool]);
-    assert.equal(assistant.pluginTools[2].parameters, f.catalog[0].schema);
-    assert.deepEqual(assistant.pluginTools[2].planSafeActions, ['list']);
+    assert.deepEqual(assistant.pluginTools.map(tool => tool.name), ['AssistantReminder', 'AssistantStatus', 'AssistantProposeTask', collaborationTool]);
+    assert.equal(assistant.pluginTools[3].parameters, f.catalog[0].schema);
+    assert.deepEqual(assistant.pluginTools[3].planSafeActions, ['list']);
     assert.deepEqual(assistant.pluginSkills, []);
     assert.deepEqual(assistant.trustedExtensions, []);
     assert.deepEqual(diskReads, [], 'classification/launch must not read controller, task, or restart state');

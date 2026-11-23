@@ -124,7 +124,9 @@ test("the session menu deletes on the second click, not the first", () => {
   );
   // Nothing closes the menu on the first click, so the second one can land on
   // the very same item.
-  assert.doesNotMatch(request, /closeMenus/);
+  assert.match(request, /if \(assistantSessionIds\.has\(session\.id\)\) \{ closeMenus\(\); return; \}/);
+  const ordinaryDelete = request.slice(request.indexOf("if (armedDelete !== session.id)"));
+  assert.doesNotMatch(ordinaryDelete, /closeMenus/);
 });
 
 test("both delete labels ship in every catalog and read the same", () => {

@@ -5,6 +5,9 @@ import {
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { register } from "node:module";
+register(new URL("./helpers/ts-import-hooks.mjs", import.meta.url));
+const { verifiedChatSegments } = await import("../src/lib/verified-chat-files.ts");
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -80,7 +83,7 @@ test("a tool row and a tool result row open a file where the message body does",
   assert.doesNotMatch(toolDetails, /openFileInWorkPanel/);
 });
 
-test("user-message bare paths wait for fs/resolveRef before becoming chips", async () => {
+test("user-message bare paths stay text while explicit refs and attachments keep stable chips", async () => {
   const [verified, files] = await Promise.all([
     read("../src/hooks/use-verified-chat-text.ts"),
     read("../src/lib/verified-chat-files.ts"),
@@ -89,8 +92,23 @@ test("user-message bare paths wait for fs/resolveRef before becoming chips", asy
   assert.match(transcript, /attachments=\{message\.attachments\}/);
   assert.match(verified, /useAppStore\(\(s\) => s\.workspace\?\.path\)/);
   assert.doesNotMatch(verified, /useAppStore\(\(s\) => s\.workspace\)(?!\?)/);
-  assert.match(verified, /api\.fsResolveRef\(/);
-  assert.match(files, /MAX_MESSAGE_CANDIDATES = 32/);
-  assert.match(files, /MAX_CONCURRENT_LOOKUPS = 4/);
+  assert.doesNotMatch(verified, /api\.fsResolveRef\(|useEffect|useState|verifyChatFiles\(/);
+  assert.match(verified, /return useMemo\(\(\) => verifiedChatSegments\(/);
+  assert.match(verified, /new Set\(attachments\?\.map\(\(attachment\) => attachment\.ref\)\)/);
   assert.match(files, /!segment\.text\.startsWith\("@\"\)/);
+  const file = (text, path) => ({ kind: "target", text, target: { kind: "file", path } });
+  const bare = file("src/example.ts", "src/example.ts");
+  const explicit = file("@src/explicit.ts", "src/explicit.ts");
+  const attachment = file("upload.txt", "upload.txt");
+  const url = { kind: "target", text: "https://example.test", target: { kind: "url", url: "https://example.test" } };
+  const segments = [bare, explicit, attachment, url];
+  const original = structuredClone(segments);
+  const trusted = new Set(["upload.txt"]);
+  const expected = [{ kind: "text", text: bare.text }, explicit, attachment, url];
+  // Repeated first-paint/history projections cannot asynchronously promote a
+  // bare path; structured trust and explicit refs are the only chip inputs.
+  assert.deepEqual(verifiedChatSegments(segments, trusted), expected);
+  assert.deepEqual(verifiedChatSegments(segments, trusted), expected);
+  assert.deepEqual(segments, original, "projection must not mutate input");
+  assert.deepEqual(verifiedChatSegments([attachment], new Set()), [{ kind: "text", text: attachment.text }]);
 });

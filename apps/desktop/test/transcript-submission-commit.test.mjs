@@ -92,7 +92,8 @@ window.resultPromise = (async () => {
       const reserveBeforeRunning=runway();
       phase='running'; running=true; render();
       check(Math.abs(runway()-reserveBeforeRunning)<1.1, 'running flag does not restart placement');
-      for (let start=performance.now(); performance.now()-start<280;) {
+      // Submission placement takes 500ms; sample completion after it settles.
+      for (let start=performance.now(); performance.now()-start<560;) {
         await frame();
         check(runway()>0 && !writes.some(w=>w.runway===0), 'every sending frame retains runway');
       }

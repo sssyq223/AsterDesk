@@ -4,11 +4,12 @@ import test from "node:test";
 import { loadStyles } from "./helpers/styles.mjs";
 
 const stylesSource = await loadStyles();
+const pluginsStyles = await readFile(new URL("../src/styles/plugins.css", import.meta.url), "utf8");
 
 function pluginsSection(source) {
-  const start = source.indexOf("/* ---- Plugins marketplace");
-  assert.ok(start >= 0, "plugins marketplace section missing");
-  return source.slice(start);
+  const start = source.indexOf(pluginsStyles);
+  assert.ok(start >= 0, "plugins stylesheet missing from the cascade");
+  return source.slice(start, start + pluginsStyles.length);
 }
 
 test("plugins page styles use design tokens in both themes", () => {
