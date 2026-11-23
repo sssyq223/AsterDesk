@@ -127,13 +127,13 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 
 /* ---------- 列表：全屏覆盖层 ---------- */
 .session-drawer{position:fixed;z-index:30;inset:0;width:100%;max-width:none;display:flex;flex-direction:column;
-  padding:calc(8px + env(safe-area-inset-top)) 0 0;border:0;background:var(--page);box-shadow:none;overflow:hidden;
+  padding:calc(8px + env(safe-area-inset-top)) 0 var(--mobile-tab-safe);border:0;background:var(--page);box-shadow:none;overflow:hidden;
   transform:translateX(-102%);visibility:hidden;transition:transform .3s cubic-bezier(.32,.72,0,1),visibility .3s}
 #app[data-view="list"] .session-drawer,#app[data-view="settings"] .session-drawer{transform:none;visibility:visible}
 .drawer-view,#mobileSettings{flex:1;min-height:0;height:auto;display:flex;flex-direction:column;
   width:min(100%,596px);margin-inline:auto}
 .drawer-head,.drawer-actions,.drawer-footer,#drawerScrim{display:none!important}
-#sessions{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:var(--mobile-tab-safe);
+#sessions{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:12px;
   -webkit-overflow-scrolling:touch;background:var(--page);scrollbar-width:none}
 #sessions::-webkit-scrollbar,#mobileSettings::-webkit-scrollbar,#messages::-webkit-scrollbar{display:none;width:0;height:0}
 /* 共享 sidebar.css 给 #sessionDrawer 铺了 #f0f4f8，手机端要纯色白底。 */
@@ -362,7 +362,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 .sheet-cancel button:active{background:var(--surface-raised)}
 
 /* ---------- 设置页 ---------- */
-#mobileSettings{overflow-y:auto;overscroll-behavior:contain;padding:0 16px var(--mobile-tab-safe)}
+#mobileSettings{overflow-y:auto;overscroll-behavior:contain;padding:0 16px 16px}
 .settings-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;
   min-height:39px;margin:0 -16px 4px;padding:2px 16px 6px;background:var(--page)}
 .settings-head h2{position:absolute;left:0;right:0;margin:0;font-size:26px;line-height:1.2;font-weight:760;
@@ -395,12 +395,9 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.conversation::-webkit-scrollbar
 @keyframes breathe{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.82)}}
 @keyframes pulse{50%{opacity:.25}}
 
-/* ---------- 底部 Tab（液态玻璃：靠模糊成型，不靠颗粒与硬边） ----------
-   #sessions / #mobileSettings 都留了 --mobile-tab-safe 底部空白，内容不会滑到
-   栏下，所以这里不需要用不透明膜遮字，可以真做通透。旧配方用 93% 不透明底 +
-   0.22/0.3 的 feTurbulence 沙粒 + 1px 纯白描边，等于先把背景盖死再撒一层噪声，
-   是拟物时代的做法。液态玻璃的材质全在 backdrop-filter 上：底色只留一层很薄的
-   膜，颗粒压到几乎不可见（0.04/0.05），边缘用 0 .5px 低对比镜面线取代纯白硬边。 */
+/* Bottom navigation. The drawer reserves --mobile-tab-safe outside its
+   scrolling children, so list/settings content is clipped above the glass bar
+   throughout scrolling, including the bottom safe area. */
 #tabbar{position:fixed;z-index:38;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));
   width:min(calc(100% - 24px),596px);display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:5px;border-radius:999px;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23g)' opacity='0.04'/%3E%3C/svg%3E"),
