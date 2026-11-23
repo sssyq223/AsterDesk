@@ -237,7 +237,7 @@ test("LAN preview pairs over HTTP and initializes RACP-WS with the cookie", asyn
       turnState.endedAt;
     `).runInNewContext({ Date, Number });
     assert.equal(timingApi, 3000, "finishing after host cleanup must retain the last visible completion time");
-    const metricsSource = mobileSection(script, "function turnProcessMetrics(group)", "let transcriptScrollSignature=");
+    const metricsSource = mobileSection(script, "const countTurnProcessSteps=", "const applyMessageUpdate=") + mobileSection(script, "function turnProcessMetrics(", "let transcriptScrollSignature=");
     const metrics = JSON.parse(new Script(
       `${metricsSource};JSON.stringify(turnProcessMetrics({request:{role:'user',createdAt:'2026-01-01T00:00:00.000Z'},responses:[{role:'assistant',text:'progress',status:'complete',createdAt:'2026-01-01T00:00:01.000Z',responseDurationMs:1000},{role:'tool',createdAt:'2026-01-01T00:00:04.000Z'},{role:'assistant',text:'answer',status:'complete',createdAt:'2026-01-01T00:00:07.000Z',responseDurationMs:1000}]}))`,
     ).runInNewContext());

@@ -45,6 +45,45 @@ export async function assertMobileTranscriptRendering(script) {
   });
   try {
     const renderer = await server.ssrLoadModule("/packages/remote-web/browser/transcript.tsx");
+    {
+      const { buildTranscriptEntries } = await server.ssrLoadModule('/apps/desktop/src/lib/assistant-turns.ts');
+      const { projectTurnProcess, projectThinkingVisibility, turnProcessStepCount } = await server.ssrLoadModule('/apps/desktop/src/lib/turn-process.ts');
+      const counterInput = new Function('text',mobileSection(script,'function messageText(','function formatElapsed(')+';return {normalizeMessage,storableMessage};')(value=>value==null?'':String(value));
+      const metricApi = new Function(
+        mobileSection(script, 'const countTurnProcessSteps=', 'const applyMessageUpdate=') +
+        mobileSection(script, 'function turnProcessMetrics(', 'let transcriptScrollSignature=') +
+        ';return (responses,active)=>turnProcessMetrics({responses},active).steps;'
+      )();
+      const msg = (id, role, text, extra = {}) => ({id, role, text, content:text, status:'complete', createdAt:'2026-01-01T00:00:00.000Z', ...extra});
+      const req = msg('counter-user', 'user', 'request');
+      const cases = [
+        [msg('progress','assistant','progress'),msg('tool','tool','result')],
+        [msg('p1','assistant','one'),msg('t1','tool','result'),msg('p2','assistant','two'),msg('t2','tool','result',{status:'streaming'})],
+        [msg('progress','assistant','progress'),msg('tool','tool','result'),msg('answer','assistant','answer')],
+        [msg('thought','assistant','',{thinking:'thinking',status:'streaming'})],
+        [msg('thought','assistant','',{thinking:'thinking',status:'streaming'}),msg('answer','assistant','answer',{status:'streaming'})],
+        [msg('thought','assistant','progress',{thinking:'thinking'}),msg('tool','tool','result')],
+        [msg('thought1','assistant','',{thinking:'one'}),msg('thought2','assistant','',{thinking:'two'}),msg('tool','tool','result')],
+        [msg('search','assistant','',{hostedSearch:{rounds:[{id:'search-1',status:'completed'},{id:'search-2',status:'completed'}]}}),msg('answer','assistant','answer')],
+        [msg('tool','tool','result'),msg('steering','user','continue',{steering:true}),msg('p','assistant','progress'),msg('next','tool','result')],
+        [msg('progress','assistant','progress'),msg('empty','assistant','',{status:'streaming'})],
+        [msg('progress','assistant','progress'),msg('child','tool','nested',{parentToolCallId:'parent'})],
+        [msg('progress','assistant','progress'),msg('error','assistant','',{error:{message:'failed'},status:'error'})],
+      ];
+      for (const active of [false,true]) for (const responses of cases) {
+        const {entries} = buildTranscriptEntries([req,...responses]);
+        const entry = entries.find(e=>e.kind==='assistant-turn');
+        assert.ok(entry, 'desktop turn must exist');
+        const {process,responses:answers} = projectTurnProcess(entry);
+        const expected = turnProcessStepCount(projectThinkingVisibility(process,false).filter(p=>p.kind!=='message'||p.message.role!=='user'),'compact',active,answers.some(p=>p.message.content.trim()),false);
+        assert.equal(metricApi(responses.map(message=>counterInput.normalizeMessage(message)).filter(counterInput.storableMessage),active),expected,JSON.stringify({active,responses}));
+      }
+      assert.equal(metricApi(cases[1],true),4,'two process replies and two tools remain four live steps');
+      assert.equal(metricApi(cases[7],false),2,'provider search rounds count separately');
+      const screenshot = [msg('p1','assistant','one'),...Array.from({length:6},(_,i)=>msg('t'+i,'tool','result')),msg('p2','assistant','two'),...Array.from({length:8},(_,i)=>msg('u'+i,'tool','result')),msg('p3','assistant','three'),msg('last','tool','',{status:'streaming'})];
+      assert.equal(metricApi(screenshot,true),18,'live trailing tool retains all three process replies');
+    }
+
     const { sessionActivityPreview } = await server.ssrLoadModule("/packages/remote-web/browser/session-preview.ts");
     assert.equal(sessionActivityPreview({ kind: "assistant", text: "正在检查手机列表" }), "正在检查手机列表");
     assert.equal(sessionActivityPreview(undefined), "");

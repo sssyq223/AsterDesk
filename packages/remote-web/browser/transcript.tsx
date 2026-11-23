@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { mobileToolPresentation } from "./tool-presentation";
 import { createRoot, type Root } from "react-dom/client";
 import { RemoteAttachment } from "./attachment-image";
@@ -110,6 +110,9 @@ function Parts({ messages, props, active }: { messages: Message[]; props: Props;
 function Turn({ group, latest, props }: { group: Group; latest: boolean; props: Props }) {
  const [open, setOpen] = useState(props.expandTools);
  const active = latest && props.turnState.active;
+ const observedSteps = useRef(0);
+ if (active) observedSteps.current = Math.max(observedSteps.current, group.metrics.steps);
+ const stableSteps = Math.max(group.metrics.steps, observedSteps.current);
  // Only a successfully completed turn can promote its last reply to a conclusion.
  const concluded = !active && (!latest || props.turnState.status === '已完成' || !props.turnState.status);
  let finalIndex = -1;
@@ -119,11 +122,11 @@ function Turn({ group, latest, props }: { group: Group; latest: boolean; props: 
  const parts = group.responses.filter((_, i) => i !== finalIndex);
  const metadata = [...group.responses].reverse().find(m => m.modelId || m.providerId);
  const measured = latest && props.turnState.endedAt ? props.turnState.endedAt - props.turnState.startedAt : group.metrics.durationMs;
- const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{group.metrics.steps ? <><span className="transcript-meta-separator">·</span>{group.metrics.steps} 个步骤</> : null}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={measured ? '用时' + elapsed(measured) : undefined} steps={group.metrics.steps ? `${group.metrics.steps} 个步骤` : undefined} /></span>;
+ const label = active ? <span className="tool-activity-label turn-process-label"><Clock state={props.turnState} />{stableSteps ? <><span className="transcript-meta-separator">·</span>{stableSteps} 个步骤</> : null}</span> : <span className="tool-activity-label turn-process-label"><SharedChatView kind="summary" elapsed={measured ? '用时' + elapsed(measured) : undefined} steps={stableSteps ? `${stableSteps} 个步骤` : undefined} /></span>;
  return <section className="turn-group">
   {group.request ? <MessageView message={group.request} props={props} /> : null}
   <div className="turn-response assistant-turn" data-turn-settled={!active ? 'true' : undefined}>
-   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!group.metrics.steps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.status !== '正在工作' ? props.turnState.status : undefined}>
+   <TurnProcessView processOpen={processOpen} isActive={active} hasBody={parts.length > 0} showHeader={active || parts.length > 0 || !!measured || !!stableSteps} detailsId={'process-' + (group.request?.id || group.responses[0]?.id || 'empty')} onToggle={() => setOpen(!open)} label={label} caret={<Chevron />} runtimePhase={active && props.turnState.status !== '正在工作' ? props.turnState.status : undefined}>
     {processOpen ? <Parts messages={parts} props={props} active={active} /> : null}
    </TurnProcessView>
    {final ? <MessageView message={final} metadata={metadata} props={props} /> : null}
