@@ -639,14 +639,34 @@ function isFirstConversationRequest(){return !hasMoreHistory&&![...transcript.va
 function latestUsage(){return [...transcript.values()].reverse().find(message=>!message.parentToolCallId&&message.usage)?.usage||null}
 function renderContext(){const model=selectedModel();const usage=latestUsage();const windowSize=Number(remoteContextUsage?.contextWindow)||Number(model?.contextWindow)||128000;const componentTotal=usage?['inputTokens','outputTokens','reasoningTokens','cacheReadTokens','cacheWriteTokens'].reduce((sum,key)=>sum+(Number(usage[key])||0),0):0;const used=remoteContextUsage?.contextTokens??(componentTotal||Number(usage?.totalTokens)||0);const hasUsage=Boolean(usage)||remoteContextUsage?.contextTokens!==undefined;const usedPercent=used?Math.min(100,Math.max(1,Math.round(used/windowSize*100))):0;const percent=remoteContextUsage?.display==='used'?usedPercent:100-usedPercent;const level=!hasUsage?'unknown':usedPercent>=90?'critical':usedPercent>=75?'warning':'comfortable';$('#context').dataset.level=level;$('#contextPanel').dataset.level=level;$('#contextValue').textContent=hasUsage?percent+'%':'--';$('#contextValue').title=remoteContextUsage?.display==='used'?'上下文已用':'上下文剩余';$('#contextRing').style.setProperty('--context-percent',percent+'%');$('#contextPercent').textContent=hasUsage?percent+'%':'--';$('#contextMeter').style.width=percent+'%';$('#contextDetail').textContent=hasUsage?formatTokens(used)+' / '+formatTokens(windowSize)+'，剩余 '+formatTokens(Math.max(0,windowSize-used)):'等待模型返回用量数据'}
 function renderPendingAttachments(){const root=$('#attachmentList');root.innerHTML='';root.hidden=!pendingAttachments.length;pendingAttachments.forEach((attachment,index)=>{const chip=document.createElement('div');chip.className='attachment-chip';const label=document.createElement('span');label.textContent=attachment.name;const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+attachment.name);remove.onclick=()=>{pendingAttachments.splice(index,1);renderPendingAttachments()};chip.append(label,remove);root.appendChild(chip)});renderSubmitControl()}
+async function completeHistoryTurn(page,sessionId,isCurrent){
+ let items=[...(page.items||[])],hasMore=Boolean(page.hasMore);
+ const startsTurn=item=>{const message=normalizeItem(item);return message?.role==='user'&&!message.steering};
+ const cursors=new Set();
+ while(hasMore&&items.length&&!startsTurn(items[0])){
+  const beforeItemId=items[0].id;
+  if(!beforeItemId||cursors.has(beforeItemId))throw new Error('历史消息分页未前进，请重试');
+  cursors.add(beforeItemId);
+  const older=await call('session/history',{sessionId,beforeItemId,limit:100});
+  if(!isCurrent())return null;
+  const existing=new Set(items.map(item=>item.id)),prefix=(older.items||[]).filter(item=>!existing.has(item.id));
+  if(!prefix.length&&older.hasMore)throw new Error('历史消息分页未前进，请重试');
+  let boundary=-1;for(let index=prefix.length-1;index>=0;index--)if(startsTurn(prefix[index])){boundary=index;break}
+  items=[...(boundary>=0?prefix.slice(boundary):prefix),...items];
+  hasMore=Boolean(older.hasMore)||boundary>0;
+ }
+ return {items,hasMore};
+}
 async function loadOlderHistory(){
   if(!currentSession||!hasMoreHistory||loadingHistory)return;
   loadingHistory=true;renderTranscript();
   const beforeHeight=document.documentElement.scrollHeight,sessionId=currentSession,selection=sessionSelection,socket=ws;
   const isCurrent=()=>sessionId===currentSession&&selection===sessionSelection&&socket===ws;
   try{
-    const result=await call('session/history',{sessionId,...(oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
+    const page=await call('session/history',{sessionId,...(oldestItemId?{beforeItemId:oldestItemId}:{}),limit:100});
     if(!isCurrent())return;
+    const result=await completeHistoryTurn(page,sessionId,isCurrent);
+    if(!result||!isCurrent())return;
     const older=new Map();
     for(const item of result.items||[]){const message=normalizeItem(item);if(message&&storableMessage(message))older.set(message.id,message)}
     for(const [id,message] of transcript)if(!older.has(id))older.set(id,message);
@@ -906,9 +926,11 @@ async function selectSession(session,element){
     const snapshot=attached.snapshot||{};remoteContextUsage=null;applyRemoteContextUsage(snapshot.contextUsage);
     // Hydrate before subscribing: replay may arrive before the subscribe response.
     transcript=new Map();
-    const historyItems=snapshot.items||[];const activeItems=snapshot.activeItems||[];
-    transcript=mergeTranscriptHistory(historyItems.map(normalizeItem),activeItems.map(normalizeItem),Boolean(snapshot.hasMoreHistory));
-    oldestItemId=historyItems[0]?.id||null;hasMoreHistory=Boolean(snapshot.hasMoreHistory);
+    const history=await completeHistoryTurn({items:snapshot.items||[],hasMore:snapshot.hasMoreHistory},session.id,isCurrent);
+    if(!history||!isCurrent())return;
+    const historyItems=history.items;const activeItems=snapshot.activeItems||[];
+    transcript=mergeTranscriptHistory(historyItems.map(normalizeItem),activeItems.map(normalizeItem),history.hasMore);
+    oldestItemId=historyItems[0]?.id||null;hasMoreHistory=history.hasMore;
     queuedTurns=[...(snapshot.queuedTurns||[])].filter(turn=>turn.status==='queued');
     pendingInteractions=pendingInteractions.filter(item=>item.request.sessionId!==session.id);
     for(const request of snapshot.pendingApprovals||[])enqueueInteraction('approval',request);

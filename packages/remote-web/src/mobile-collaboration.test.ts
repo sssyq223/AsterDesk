@@ -132,11 +132,31 @@ function selectionHarness(transport: (method: string, params: any) => Promise<an
     const AsterDeskSidebar={clearTranscript:()=>{}},openProjects=new Set(),openToolGroups=new Set(),noop=()=>{},saveCurrentDraft=noop,hideSelectionToolbar=noop,closeSideAskPanel=noop,renderPendingAttachments=noop,renderProjects=noop,renderQueue=noop,renderTranscript=noop,renderComposerControls=noop,renderInteractions=noop,syncComposerInset=noop,setDrawer=noop,scrollToLatest=noop,applyDraft=noop,loadDraft=noop,projectKeyFor=s=>s.id;
     const startTimer=()=>{},enqueueInteraction=(type,request)=>pendingInteractions.push({type,request});
     const rpc=(_,method,params)=>transport(method,params);
+    const call=(method,params)=>rpc(ws,method,params);
+    ${section("async function completeHistoryTurn(", "async function loadOlderHistory(")}
     ${section("async function selectSession(", "function projectLabelFor(")}
     return {selectSession,live:m=>upsertMessage(normalizeMessage(m)),state:()=>({currentSession,currentSubscription,currentSessionMeta,transcript,queuedTurns,pendingInteractions})};`)(documentStub, query, transport);
 }
 
 describe("snapshot and subscription recovery", () => {
+  it("hydrates the user request together with a turn cut by the snapshot limit", async () => {
+    const requests: any[] = [];
+    const item = (id: string, role: string) => ({ id, itemType: "message", content: { id, role, content: id } });
+    const api = selectionHarness(async (method, params) => {
+      requests.push({ method, params });
+      if (method === "session/attach") return { session: { id: "s" }, snapshot: {
+        items: [item("reply", "assistant")], activeItems: [], hasMoreHistory: true,
+      } };
+      if (method === "session/history") return { items: [item("prior", "assistant"), item("request", "user"), item("commentary", "assistant")], hasMore: false };
+      if (method === "events/subscribe") return { subscriptionId: "sub" };
+      return {};
+    });
+    await api.selectSession({ id: "s" });
+    expect([...api.state().transcript.keys()]).toEqual(["request", "commentary", "reply"]);
+    expect(requests.find(request => request.method === "session/history").params.beforeItemId).toBe("reply");
+    expect(api.state().currentSubscription).toBe("sub");
+  });
+
   it("keeps events arriving before subscription acknowledgement and restores pending approvals", async () => {
     let api: any;
     api = selectionHarness(async (method, params) => {
